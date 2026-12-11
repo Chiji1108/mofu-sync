@@ -253,11 +253,12 @@ later feature with its own rules (PROTOCOL.md, section 10).
 
 ### 5.1 A rule for each column
 
-Mofu can tell when two changes really met. With every column it sends, a
-device says how far it had received from the sync actor when the app first
-edited that column. If someone else has changed the column since, the two
-edits were made without sight of each other. That is a conflict, and the app
-says, column by column, what happens then:
+Mofu can tell when two changes really met. Both sides keep a version for
+every column of every row: the server's count at the change that last set
+it. With each column a device sends, it says which version its edit was made
+on. If the server's version of the column is newer, someone else changed it
+in between, and the two edits were made without sight of each other. That is
+a conflict, and the app says, column by column, what happens then:
 
 | Rule | On a conflict | For |
 | --- | --- | --- |
@@ -269,9 +270,11 @@ says, column by column, what happens then:
 - **The rule lives on the server only.** A device sends the same thing
   whatever the rule is, and writes back whatever the server settled on. A
   rule can be changed without releasing the app.
-- **It costs a device one number per edited column.** No clocks and no
-  version per column on the device: the server's order already says what a
-  device has seen.
+- **The device keeps the versions; that is Mofu's work, not the app's.**
+  They sit in Mofu's own table beside the app's and are written with every
+  value received. They are the server's numbers, so no device clock is
+  involved, and they make the test exact whenever the edit was made, even
+  halfway through catching up.
 - **Mofu does not implement a text CRDT.** A column under a function holds
   the document as the library stores it; the server merges; the device is
   handed the merged value to fold into the document it has open.
@@ -336,13 +339,12 @@ write.
 - A trigger records that a row was inserted, that these columns of a row
   were updated, or that a row was deleted. It records no value. Several
   edits to one field are one mark, and nothing is stored twice.
-- Two small things ride on a mark: for each updated column, how far the
-  device had received when the column was first edited (section 5.1); for
-  a counter, how much has been added (section 5.2).
-- When Mofu sends, it reads the current values, writes the batch down
-  exactly as it will be sent, and clears the marks, in one transaction. From
-  then on the batch is fixed: sent again after a lost connection, it is the
-  same bytes. An edit made meanwhile is a new mark for the next batch.
+- One thing rides on a mark: for a counter, how much has been added
+  (section 5.2).
+- Beside the marks Mofu keeps the version of every column it has received
+  (section 5.1). A column the app has edited and not yet had answered keeps
+  the version it was edited on, because nothing received is written over
+  it.
 
 When Mofu itself writes (applying what the server sent), a flag in its own
 table tells the triggers to record nothing. The flag is set and cleared
@@ -633,8 +635,8 @@ someone needs one.
   (section 6.5).
 - Whether several rows the app wrote in one transaction can be made to
   arrive together or not at all.
-- A device that edits a column while it is still catching up may be told
-  of a conflict that was not one (PROTOCOL.md, section 12).
+- How the device packs its column versions. One record per column of every
+  row is the plain way and costs the most room.
 - Read rules finer than a whole sync actor. Not in the first version.
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.
