@@ -11,9 +11,9 @@ Mofu Sync adds sync to an app that already keeps its data in SQLite.
 - On the device, the app keeps using its own SQLite database through its own
   library (SeaORM, SQLiteData, Room). Mofu adds a few tables and triggers to
   that database and moves changes in and out of it.
-- On the server, the app's actors keep the same tables in their own SQLite.
-  An actor here is a Cloudflare Durable Object, or anything shaped like one
-  (section 7.1). Mofu runs inside those actors, puts changes in order and
+- On the server, the app's sync actors keep the same tables in their own
+  SQLite. A sync actor is a Cloudflare Durable Object, or anything shaped
+  like one (section 7.1). Mofu runs inside them, puts changes in order and
   passes them on to every connected device.
 
 The app brings its database, its sign-in and its rules for who may do what.
@@ -26,23 +26,26 @@ declarations, its transactions, its way of telling the screen.
 - **Not a database.** It does not replace the app's store or its query API.
   Tables that are not synced, and columns the server never sees, live beside
   the synced ones, join with them and are written in the same transaction.
-- **Not a CRDT.** Each space has one actor that decides the order, so
+- **Not a CRDT.** Each sync actor decides the order of its own changes, so
   every device ends at the same state without one (section 5).
 - **Not peer to peer.** Devices talk to the server only.
 - **Not end-to-end encrypted.** The server holds the tables and checks what is
   written to them, so it reads the values. This is a property of the design,
   not something to add later.
-- **Not for any server.** The server must be an actor with its own SQLite
-  (section 7.1). Mofu does not run on a shared database behind stateless
-  handlers, and does not try to.
+- **Not for any server.** The server must be made of actors, each with its own
+  SQLite (section 7.1). Mofu does not run on a shared database behind
+  stateless handlers, and does not try to.
 - **Not a history.** Mofu brings every device to the same latest state. What
   the values were on the way there is not kept or carried (sections 6.1 and
   7.3). An app that shows history keeps it in a table of its own.
 
 ## 2. The two things Mofu knows
 
-- **Space.** One actor: its tables and the order of the changes made
-  to them. To Mofu a space is a named container. Whether it belongs to one
+- **Sync actor.** A stateful actor on the server that owns a SQLite
+  database, decides the order of the changes made to it and keeps the
+  connected devices in step with it. An app may have other actors that
+  sync nothing; Mofu does not see those. To Mofu a sync actor is a named
+  container. Whether it belongs to one
   person, a group or an organization is the app's business; the app chooses
   the names (`user:{id}`, `group:{id}`).
 - **Identity.** An opaque string naming who is connected. The app's sign-in
@@ -53,14 +56,18 @@ Users, groups, organizations, members and roles are not Mofu's concepts. An
 app that needs them keeps them in its own tables, which may themselves be
 synced.
 
+The clients' API spells the name out (`syncActor`). `actor` alone already
+means something else in Swift.
+
 From the start the design allows:
 
-- one device connected to several spaces at once (its own, and each group it
-  is in);
-- several identities connected to one space, each under different rules.
+- one device connected to several sync actors at once (its own, and each group
+  it is in);
+- several identities connected to one sync actor, each under different rules.
 
-Work that crosses spaces (copying a row from a person's space into a group's)
-stays outside Mofu: the app writes it as a call from one actor to another.
+Work that crosses sync actors (copying a row from a person's sync actor into a
+group's) stays outside Mofu: the app writes it as a call from one actor to
+another.
 
 ## 3. Tables
 
@@ -102,8 +109,8 @@ how the two sides are known to agree.
 The check knows the differences that are allowed:
 
 - a device table may have columns the server does not (device-only columns);
-- a device table has a column naming the space a row belongs to, where the
-  server has none (section 3.4);
+- a device table has a column naming the sync actor a row belongs to, where
+  the server has none (section 3.4);
 - tables not named to Mofu are ignored on both sides.
 
 ### 3.3 What a synced table must hold to
@@ -123,18 +130,18 @@ are not synced carry none. The check enforces the ones it can see.
   and rows arrive one by one, so a row can arrive before the row it points
   to. Synced tables do not enforce foreign keys against each other, and a
   uniqueness rule other than the key will reject one of two honest devices.
-- **A row does not move between spaces.** Moving is a delete in one space
-  and an insert, under a new key, in the other.
+- **A row does not move between sync actors.** Moving is a delete in one sync
+  actor and an insert, under a new key, in the other.
 
-### 3.4 One device, many spaces
+### 3.4 One device, many sync actors
 
-A group's actor holds one group's rows. A device holds the rows of
-every group it is in, in one table. So on the device each synced table says
-which space a row belongs to: either a column holds it, or the whole table
-belongs to one fixed space (the person's own). The app says which when it
+A group's sync actor holds one group's rows. A device holds the rows of every
+group it is in, in one table. So on the device each synced table says which
+sync actor a row belongs to: either a column holds it, or the whole table
+belongs to one fixed sync actor (the person's own). The app says which when it
 names the table to Mofu.
 
-Everything Mofu keeps on the device is kept per space.
+Everything Mofu keeps on the device is kept per sync actor.
 
 ### 3.5 Changing the tables later
 
@@ -143,7 +150,7 @@ an older version of the app than others. So a change is made in an order
 that every version in use can live with.
 
 - **The server changes first.** A new server is deployed, then the apps that
-  need it. A space never meets a table or column it does not know.
+  need it. A sync actor never meets a table or column it does not know.
 - **Adding is free.** A new table, or a new column that is nullable or has a
   default, can be added at any time. Older apps neither send it nor keep it
   (section 6.6).
@@ -159,19 +166,20 @@ that every version in use can live with.
 - **The key does not change.** A table that needs another key is a new
   table.
 
-How a device and a space carry this out is in sections 6.7 and 7.4.
+How a device and a sync actor carry this out is in sections 6.7 and 7.4.
 
 ## 4. Who may do what
 
 The app writes the rules in plain TypeScript. Mofu calls them at the right
 moments and enforces the answer.
 
-- **Connecting.** When a device connects to a space, Mofu asks the app whether
-  this identity may, and whether it may write. The app answers from its own
-  tables (a `members` table in the same actor is the usual place).
-- **Reading is per space.** An identity that may connect receives every
-  synced row of the space. What must not be seen by everyone in a space
-  belongs in another space.
+- **Connecting.** When a device connects to a sync actor, Mofu asks the app
+  whether this identity may, and whether it may write. The app answers from
+  its own tables (a `members` table in the same sync actor is the usual
+  place).
+- **Reading is per sync actor.** An identity that may connect receives every
+  synced row of the sync actor. What must not be seen by everyone in a sync
+  actor belongs in another sync actor.
 - **Writing.** For each change, Mofu calls the table's check with the
   identity, the change and the current row. The check accepts, rejects, or
   accepts with corrected values (a name cut to its limit). Because it runs
@@ -185,7 +193,7 @@ moments and enforces the answer.
   must not count on it.
 
 The checks run inside the transaction that applies the change, so they are
-ordinary synchronous functions over the space's own tables. A rule that
+ordinary synchronous functions over the sync actor's own tables. A rule that
 needs the network is settled before the device connects, or kept in a table.
 
 There is no policy language and no engine that walks relations. A rule is a
@@ -258,11 +266,11 @@ app's can run under the flag.
 
 ### 6.2 Sending
 
-- Each batch has a number, counted up per space. The server remembers the
+- Each batch has a number, counted up per sync actor. The server remembers the
   last number it applied for each client and applies a batch once, however
   often it is sent.
-- One batch is in flight per space at a time. The server's answer says, per
-  change, whether it was applied, and carries the values the server holds
+- One batch is in flight per sync actor at a time. The server's answer says,
+  per change, whether it was applied, and carries the values the server holds
   for those columns. Mofu writes those back unless the app has changed the
   column again. That is how a corrected or rejected change returns to the
   device.
@@ -273,9 +281,9 @@ app's can run under the flag.
 
 ### 6.3 Receiving
 
-- The device keeps, per space, how far it has received (a cursor). On
+- The device keeps, per sync actor, how far it has received (a cursor). On
   connecting it sends the cursor and gets everything after it, read from the
-  space at one moment.
+  sync actor at one moment.
 - Received changes and the new cursor are written in one transaction.
 - A received value for a column the device has itself changed and not yet had
   answered is skipped: the answer to its own change will carry the settled
@@ -283,7 +291,7 @@ app's can run under the flag.
 - Columns of the device's table that are not synced are never touched, except
   that a row deleted elsewhere is deleted whole.
 - If the server is not the one the device last spoke to, the device takes the
-  whole space again.
+  whole sync actor again.
 
 ### 6.4 Turning sync on where there is already data
 
@@ -291,11 +299,12 @@ An app may gain sync after its users have data (an update that adds it), or a
 person may sign in on a second device that already has some.
 
 Rows that were there before Mofu's triggers have no marks and would never be
-sent. So when a table is first joined to a space, the app chooses:
+sent. So when a table is first joined to a sync actor, the app chooses:
 
 - **keep**: every row already there is marked as inserted and goes to the
-  space, where it merges with what the space has (section 5);
-- **replace**: the rows already there are removed and the space's are taken.
+  sync actor, where it merges with what the sync actor has (section 5);
+- **replace**: the rows already there are removed and the sync actor's are
+  taken.
 
 Mofu never does either without being told.
 
@@ -322,8 +331,8 @@ Triggers make sure nothing is missed. They do not tell anyone.
 - A device does not write columns it does not know, so an old app cannot wipe
   a new column.
 - A device that receives a column it does not know drops it. When the app is
-  updated and its schema number rises, Mofu takes every space again from the
-  start, so the dropped values arrive.
+  updated and its schema number rises, Mofu takes every sync actor again from
+  the start, so the dropped values arrive.
 - The server names the oldest schema number it still takes; older apps are
   told to update.
 
@@ -360,7 +369,7 @@ its own.
 
 Mofu needs four things from where it runs:
 
-- one writer per space, so the order of changes is simply the order they
+- one writer per sync actor, so the order of changes is simply the order they
   were applied;
 - a SQLite database that belongs to that writer;
 - writes that commit together;
@@ -376,8 +385,8 @@ The server is therefore in two parts, as the clients are:
   once and calls the app's checks. It depends on two things only: "run SQL in
   a transaction" and "send to a socket". It imports nothing from a host, so
   the protocol's vectors run against it in Node.
-- **A binding** (`@mofu-sync/cloudflare`) joins the core to a host: its SQLite,
-  its sockets, its way of sleeping.
+- **A binding** (`@mofu-sync/cloudflare`) joins the core to a host: its
+  SQLite, its sockets, its way of sleeping.
 
 No more is abstracted than those two things until a second binding is
 actually written.
@@ -387,7 +396,7 @@ actually written.
 A sketch, to show where the app's code goes; names are not settled.
 
 ```ts
-export class GroupSpace extends DurableObject {
+export class GroupActor extends DurableObject {
   mofu = mofu(this.ctx, {
     schema,                                   // the Drizzle tables
     connect: (identity, db) => memberOf(db, identity) ? "write" : null,
@@ -408,7 +417,7 @@ export class GroupSpace extends DurableObject {
 
 ### 7.3 What Mofu does there
 
-- **Orders.** Each applied change gets the space's next version.
+- **Orders.** Each applied change gets the sync actor's next version.
 - **Keeps a version per column** of each row, in its own table beside the
   app's, and the keys that were deleted.
 - **Applies a batch once**, by the client's batch number. Ordering, the
@@ -433,24 +442,24 @@ to a synced table on the server would reach no device.
 
 ### 7.4 When the tables change
 
-There is no moment at which every space is migrated: there may be very many,
-and most are asleep.
+There is no moment at which every sync actor is migrated: there may be very
+many, and most are asleep.
 
-- **A space changes its tables when it next wakes.** The app runs its own
+- **A sync actor changes its tables when it next wakes.** The app runs its own
   migration there, as Durable Objects already do, before Mofu is given the
   tables.
 - **Mofu then makes its own records match.** It drops the versions it kept
   for a column or table that is gone. A new column needs none: every row
   holds the default, as it does on every device, and the column gets a
   version when someone first sets it.
-- **The oldest schema number a space takes is the app's to raise.** It is
+- **The oldest schema number a sync actor takes is the app's to raise.** It is
   raised before a column or table is removed, so that no app still sending
   it can connect.
 
 ## 8. On the wire
 
-One WebSocket per device and space. [PROTOCOL.md](PROTOCOL.md) says what is
-sent and what each side does on hearing it.
+One WebSocket per device and sync actor. [PROTOCOL.md](PROTOCOL.md) says what
+is sent and what each side does on hearing it.
 
 Mofu's own messages are protobuf, generated for each language with `buf`.
 That is the only schema language in the project and the app never sees it.
@@ -496,12 +505,12 @@ is its repository's root.
    client is built, so that the first does not settle what the others
    cannot follow.
 3. `@mofu-sync/server`, `@mofu-sync/cloudflare` and `mofu-seaorm`, with one
-   identity per space. First used by Deadlock字幕 (Rust only, small data,
+   identity per sync actor. First used by Deadlock字幕 (Rust only, small data,
    sync not yet released).
 4. `mofu-sqlitedata` and `mofu-room`.
-5. Several identities per space, several spaces per device, turning someone
-   away. Pochical moves over last: it has users, and its clock-based ordering
-   is replaced by the rule of section 5 when it does.
+5. Several identities per sync actor, several sync actors per device, turning
+   someone away. Pochical moves over last: it has users, and its clock-based
+   ordering is replaced by the rule of section 5 when it does.
 6. A thin browser client (connects, keeps rows in memory, writes straight
    through; not local-first) when Pochical gets a web version.
 
@@ -518,7 +527,7 @@ someone needs one.
   (section 6.5).
 - Whether several rows the app wrote in one transaction can be made to
   arrive together or not at all.
-- Read rules finer than a whole space. Not in the first version.
+- Read rules finer than a whole sync actor. Not in the first version.
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.
 - The rest of PROTOCOL.md's own list.

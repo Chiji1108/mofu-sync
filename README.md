@@ -8,4 +8,4 @@ Room). Mofu adds the plumbing that carries changes between the device's
 SQLite and a Durable Object's.
 
 Nothing is implemented yet. The design is in [DESIGN.md](DESIGN.md), and what
-a device and a space say to each other in [PROTOCOL.md](PROTOCOL.md).
+a device and a sync actor say to each other in [PROTOCOL.md](PROTOCOL.md).
