@@ -1,0 +1,8 @@
+# Tool versions and tasks for the whole repository.
+# Every language also builds with its own tool alone; mise is a convenience.
+monorepo_root = true
+
+[monorepo]
+# A folder joins by having its own mise.toml. `swift` and `kotlin` are
+# listed here when they exist.
+config_roots = ["packages/*", "crates/*"]
