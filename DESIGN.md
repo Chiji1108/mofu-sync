@@ -153,8 +153,8 @@ are not synced carry none. The check enforces the ones it can see.
   counter: two devices would give the same number to different rows. A fixed
   name (a setting's name) is fine too; two devices that make the same row
   then merge into one.
-- **A key is never used again** for a different row, and a deleted row does
-  not come back.
+- **A key is never used again** for a different row. A deleted row does not
+  come back for as long as the delete is remembered (section 5).
 - **A column added later is nullable or has a default**, the same on both
   sides. An older app inserts rows without it (section 3.5).
 - **Promises between rows can break for a moment.** Columns merge one by one
@@ -253,8 +253,19 @@ The server decides, column by column, in the order it took the changes.
   changes. An update to a row the server does not have is answered "gone",
   so nothing half-made appears whatever the server has forgotten.
 
-Deleted keys are kept for good in the first version. Forgetting them is a
-later feature with its own rules (PROTOCOL.md, section 10).
+**Deletes are remembered for a period the app sets**, 90 days unless it
+says otherwise, or for good. The server forgets a delete when it is older
+than the period and every device seen within the period has received it.
+
+- A device that was away for longer takes the whole sync actor again. Its
+  own unsent changes are kept.
+- The promise to the app: nothing younger than the period brings a deleted
+  row back. An insert older than that, never sent until now or restored
+  from an old copy of the database, makes the row again, because the server
+  can no longer tell it from a new row. A shorter period saves room and
+  rows written; a longer one widens the promise.
+
+The rules are in PROTOCOL.md, section 2.1.
 
 ### 5.1 A rule for each column
 
@@ -494,6 +505,7 @@ A sketch, to show where the app's code goes; names are not settled.
 export class GroupActor extends DurableObject {
   mofu = mofu(this.ctx, {
     schema,                                   // the Drizzle tables
+    forgetDeletesAfter: days(90),             // or "never"
     connect: (identity, db) => memberOf(db, identity) ? "write" : null,
     tables: {
       members:  { write: (identity, change, db) => ownerOnly(db, identity, change) },
@@ -535,7 +547,7 @@ export class GroupActor extends DurableObject {
 **State, not a log.** To answer "everything after cursor N" the server
 selects the columns whose version is greater than N and reads their current
 values from the app's tables, all in one reading. Nothing grows with the
-number of edits; only the record of deleted keys grows.
+number of edits; the record of deleted keys is cut back as section 5 says.
 
 **Mofu's records are packed by the row.** A Durable Object is billed by the
 row written, and holds 10 GB at most. So Mofu keeps one record for each row

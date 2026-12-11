@@ -93,10 +93,42 @@ Beside the app's tables, in the same database:
 - **row versions**: for each row, the version at which it was inserted.
 - **column versions**: for each column of each row, the version of the
   change that last set it.
-- **deleted keys**: for each deleted row, its table, key and the version of
-  the delete. Version 1 never forgets one.
+- **deleted keys**: for each deleted row, its table, key, the version of the
+  delete and when it was made, until the actor forgets it (section 2.1).
+- **floor**: the version of the newest delete the actor has forgotten. 0
+  while it has forgotten none.
 - **clients**: for each client id, the number of the last batch applied from
-  it and the answer that was sent.
+  it, the answer that was sent, the cursor it gave in its last hello and
+  when that was.
+
+### 2.1 Forgetting deleted keys
+
+The app sets a period, or says never. The actor forgets deleted keys oldest
+first, and may forget one only when both hold:
+
+- the delete is older than the period;
+- every client that has said hello within the period gave a cursor at or
+  above the delete's version.
+
+The first keeps a promise to the app (below). The second only spares
+devices a restart: a device whose cursor is below the floor is sent the
+whole actor again (section 4.2), so every device ends in the same state
+wherever the floor is.
+
+What forgetting changes:
+
+- An *insert* whose key was deleted and forgotten makes the row anew. The
+  actor cannot tell it from the first insert of a row it never had. So the
+  promise is: **an insert younger than the period never brings back a
+  deleted row; an older one may.** It can be older only if it was never
+  sent (a device offline for longer than the period) or if the database was
+  restored from a copy made before the period.
+- An *update* or *delete* of a forgotten row is answered as for any missing
+  row (section 5.2). Forgetting does not change it.
+
+After the same period the actor may drop the answer it kept for a client.
+It never drops the client's last batch number: that number is what stops a
+batch from being applied twice, however late it is sent again.
 
 ## 3. What the device keeps
 
@@ -164,8 +196,13 @@ The actor answers with one of:
 | answer | the kept answer, when hello's `in flight` equals `last batch` |
 | restart | whether what follows is the whole actor, not a continuation |
 
-`restart` is set when the device's cursor is greater than the actor's
-version (the actor is not the one the device last spoke to).
+`restart` is set when:
+
+- the device's cursor is greater than the actor's version (the actor is not
+  the one the device last spoke to);
+- the device's cursor is below the floor (the actor has forgotten deletes
+  the device never received);
+- hello's `in flight` equals `last batch` and the answer is no longer kept.
 
 ### 4.3 The batch that was in flight
 
@@ -176,7 +213,9 @@ its number with welcome's `last batch`:
   handles the answer in welcome as in section 5.4, except that it leaves its
   cursor where it is. Catching up, which comes next, then brings anything
   newer; nothing of the batch is marked any more, so nothing newer is
-  skipped.
+  skipped. If welcome carries no answer (the actor has dropped it, and
+  `restart` is set), the device removes the batch in flight and takes the
+  whole actor, which holds what the batch did.
 - **greater**: the batch was not applied. It stays in flight, and the device
   sends the same message again once it has caught up.
 - **less**: the device's database is older than what the actor has seen (it
@@ -240,7 +279,8 @@ rejected does not undo the others.
 
 For an *insert*:
 
-1. If the key is among the deleted keys, the result is *gone*.
+1. If the key is among the deleted keys, the result is *gone*. A key the
+   actor has forgotten (section 2.1) is not among them.
 2. If there is already such a row, two devices made the same row. The
    change is treated as an *update* of its columns: each value column with
    base 0, each counter's value as an amount.
@@ -424,9 +464,8 @@ Not in version 1; the message layouts keep space for them.
 - Further kinds of column change beside a value to set and an amount to
   add, such as the changed part of a document.
 - Messages an actor passes to the other sockets without keeping.
-- Forgetting deleted keys. It needs, decided together: how old a cursor may
-  be, what a device with an older one does, and what happens to its waiting
-  marks for rows that were deleted and forgotten.
+- A lighter restart: the device names the keys it holds and the actor says
+  which are gone, in place of sending every row.
 
 ## 11. What the vectors must cover
 
@@ -484,6 +523,17 @@ Deleting and starting over:
 - a row the device lacks arrives while continuing;
 - a cursor ahead of the actor; a client id the actor has not seen;
 - a database restored from a copy (batch number behind the actor's).
+
+Forgetting deletes:
+
+- a delete is not forgotten before the period, nor while a client seen
+  within the period has not received it;
+- a device with a cursor below the floor restarts, and keeps its marked
+  rows;
+- that device's update to a row deleted and forgotten is answered *gone*;
+- an insert of a forgotten key makes the row, and reaches every device;
+- a lost answer that has been dropped: the device restarts and the batch is
+  not applied twice, its additions to counters included.
 
 Rules, shapes and the app:
 
