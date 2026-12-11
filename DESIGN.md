@@ -1,8 +1,8 @@
 # Mofu Sync: design
 
-Status: draft. Nothing here is implemented. Sections marked **Proposal** are
-this document's suggestion and have not been agreed; **Open** lists what is
-still undecided. Everything else was decided before this document was written.
+Status: draft. Nothing here is implemented. **Open** (section 11) lists what
+is still undecided; a few places say what must be tried before it can be
+relied on.
 
 ## 1. What it is
 
@@ -17,7 +17,9 @@ Mofu Sync adds sync to an app that already keeps its data in SQLite.
   passes them on to every connected device.
 
 The app brings its database, its sign-in and its rules for who may do what.
-Mofu is the plumbing between the two SQLite databases.
+Mofu is the plumbing between the two SQLite databases. Each client is made
+to sit inside one data library as that library's users expect: its table
+declarations, its transactions, its way of telling the screen.
 
 ### What it is not
 
@@ -33,6 +35,9 @@ Mofu is the plumbing between the two SQLite databases.
 - **Not for any server.** The server must be an actor with its own SQLite
   (section 7.1). Mofu does not run on a shared database behind stateless
   handlers, and does not try to.
+- **Not a history.** Mofu brings every device to the same latest state. What
+  the values were on the way there is not kept or carried (sections 6.1 and
+  7.3). An app that shows history keeps it in a table of its own.
 
 ## 2. The two things Mofu knows
 
@@ -66,53 +71,70 @@ write them is Drizzle, because the server is TypeScript and Drizzle
 gives the types the app's checks are written against. Underneath, what Mofu
 relies on is the SQLite table itself.
 
-Each device declares the same tables in its own way: a Room entity, a
+Each device declares the same tables in its own way: a Room `@Entity`, a
 SQLiteData `@Table`, a `CREATE TABLE` in Rust. Nothing is generated across
 languages.
 
-Both sides are SQLite, so a table means the same thing on both and a value
-needs no translation. What travels is a table's name, a row's key, a column's
-name and a SQLite value (integer, real, text, blob or null). There is no
-separate wire schema for the app's data.
+Both sides are SQLite, so a table means the same thing on both. What travels
+is a table's name, a row's key, a column's name and a SQLite value (integer,
+real, text, blob or null). There is no separate wire schema for the app's
+data.
 
-### 3.2 The check
+One value needs care: a SQLite integer is 64 bits, and JavaScript's ordinary
+number does not hold every one of them. Whether the server carries them
+whole has to be tried on a Durable Object before it is promised (section 11).
 
-A check, not a generator, keeps the two sides in step.
+### 3.2 Telling Mofu, and the check
 
-- Each platform's tests open the database the app would create and write out
-  the shape of its synced tables (name, columns, declared types, not-null,
-  key), as SQLite reports it.
-- `@mofu-sync/check` compares that with the server's definitions and fails CI
-  when they differ.
+Two things are kept apart: how the app names its synced tables to Mofu, and
+how the two sides are known to agree.
+
+- **Naming them** uses the library's own declarations: the app hands Mofu its
+  `@Table` types, its `@Entity` classes, its Drizzle tables. That is the
+  typed, natural thing in each library, and it is all the app writes.
+- **Agreeing** is judged from the database, not from the declarations. A
+  declaration says what the app's code expects; it does not say what
+  not-null, default or key the table really has. So each platform's tests
+  open the database the app would create and write out the shape of its
+  synced tables as SQLite reports it, and `@mofu-sync/check` compares that
+  with the server's and fails CI when they differ.
 
 The check knows the differences that are allowed:
 
 - a device table may have columns the server does not (device-only columns);
 - a device table has a column naming the space a row belongs to, where the
   server has none (section 3.4);
-- tables not marked as synced are ignored on both sides.
+- tables not named to Mofu are ignored on both sides.
 
 ### 3.3 What a synced table must hold to
 
 Mofu takes rows the app wrote, so synced tables carry a few rules. Tables that
-are not synced carry none.
+are not synced carry none. The check enforces the ones it can see.
 
-- **The key is made on the device.** A random id, not a counter: two devices
-  would give the same number to different rows.
-- **A key is never used again** for a different row.
+- **The key is one column and is made on the device.** A random id, not a
+  counter: two devices would give the same number to different rows. A fixed
+  name (a setting's name) is fine too; two devices that make the same row
+  then merge into one.
+- **A key is never used again** for a different row, and a deleted row does
+  not come back.
+- **A column added later is nullable or has a default**, the same on both
+  sides. An older app inserts rows without it.
 - **Promises between rows can break for a moment.** Columns merge one by one
   and rows arrive one by one, so a row can arrive before the row it points
-  to. Synced tables do not enforce foreign keys against each other.
+  to. Synced tables do not enforce foreign keys against each other, and a
+  uniqueness rule other than the key will reject one of two honest devices.
+- **A row does not move between spaces.** Moving is a delete in one space
+  and an insert, under a new key, in the other.
 
 ### 3.4 One device, many spaces
 
 A group's actor holds one group's rows. A device holds the rows of
 every group it is in, in one table. So on the device each synced table says
 which space a row belongs to: either a column holds it, or the whole table
-belongs to one fixed space (the person's own).
+belongs to one fixed space (the person's own). The app says which when it
+names the table to Mofu.
 
-**Proposal.** The device declares this per table when it registers the table
-with Mofu: `space: column("group_id")` or `space: fixed("user")`.
+Everything Mofu keeps on the device is kept per space.
 
 ## 4. Who may do what
 
@@ -122,43 +144,55 @@ moments and enforces the answer.
 - **Connecting.** When a device connects to a space, Mofu asks the app whether
   this identity may, and whether it may write. The app answers from its own
   tables (a `members` table in the same actor is the usual place).
-- **Writing.** For each change, Mofu calls the table's check with the identity,
-  the change and the current row. The check accepts, rejects, or accepts with
-  corrected values (a name cut to its limit).
+- **Reading is per space.** An identity that may connect receives every
+  synced row of the space. What must not be seen by everyone in a space
+  belongs in another space.
+- **Writing.** For each change, Mofu calls the table's check with the
+  identity, the change and the current row. The check accepts, rejects, or
+  accepts with corrected values (a name cut to its limit). Because it runs
+  for every change, a member who lost the right to write is refused from
+  that moment on.
 - **A rejected change is not applied.** The device that sent it is told, and
   given the server's value so it can put its copy back.
+- **Turning someone away.** The app can tell Mofu to close an identity's
+  sockets (a member was removed). Nothing more is sent to them. What their
+  device already holds stays there; Mofu cannot take it back, and an app
+  must not count on it.
+
+The checks run inside the transaction that applies the change, so they are
+ordinary synchronous functions over the space's own tables. A rule that
+needs the network is settled before the device connects, or kept in a table.
 
 There is no policy language and no engine that walks relations. A rule is a
 function, so it can say anything and is tested like any other code.
 
-**Open.** Reading is all or nothing per space in this draft: an identity that may
-connect receives every synced row. Per-row or per-column read rules would
-need the server to filter what each socket receives, and to send rows that
-become visible later. Whether to design for that now is undecided.
-
 ## 5. When two changes meet
+
+The rule is server-ordered, column-level last-write-wins.
 
 - **Per column, the change the server took later stays.** The device's clock
   is not used. A change made offline at 10:00 and delivered at 12:00 wins
-  over one made and delivered at 11:00.
+  over one made and delivered at 11:00. That is the rule, not an accident of
+  it.
 - **Columns are independent.** Two devices changing different columns of one
   row both keep their change.
+- **A delete stays.** The app deletes a row with an ordinary `DELETE`. Mofu
+  remembers that the key was deleted, in its own table. Later changes to
+  that key are dropped, and the device that sent them is told the row is
+  gone.
+- **An update never makes a row.** Inserting and updating are different
+  changes. An update to a row the server does not have is answered "gone",
+  so nothing half-made appears whatever the server has forgotten.
 
-**Proposal: deleting.**
-
-- The app deletes a row with an ordinary `DELETE`. Mofu remembers that the key
-  was deleted in its own table; the app's table keeps no mark.
-- A delete the server took stays: later changes to that key are dropped, and
-  the device that sent them is told the row is gone.
-- A delete that arrives after a change to the same row deletes the row.
+Deleted keys are kept for good in the first version. Forgetting them is a
+later feature with its own rules (PROTOCOL.md, section 10).
 
 ### 5.1 What is left room for
 
 Only the rule above is built first. The protocol keeps room for two things
 that are hard to add once old apps are in use:
 
-- **A kind on every change.** Today the only kinds are "set these columns" and
-  "delete this row". Later kinds apply a delta instead of a value:
+- **A kind on every change.** Later kinds apply a delta instead of a value:
   - adding to a number (counts);
   - a column merged by a function the app supplies on both sides. This is how
     collaborative text is meant to work: the column holds a Yjs (or similar)
@@ -171,60 +205,93 @@ nested data are rows. Neither needs anything from Mofu.
 
 ## 6. On the device
 
-Mofu is given the connection the app already has open. It creates its own
-tables, prefixed `mofu_`, in the same database.
+Mofu is given the database the app already has open. It creates its own
+tables, prefixed `mofu_`, in it.
 
 ### 6.1 Taking the app's changes
 
 For each synced table Mofu creates triggers. When the app writes a row in the
-ordinary way, the trigger records, in the same transaction, which columns of
-which row changed. The app's write and the record commit together or not at
-all, whichever library made the write.
+ordinary way, the trigger records it in the same transaction. The app's write
+and the record commit together or not at all, whichever library made the
+write.
+
+**Waiting changes are marks; a sent batch is values.**
+
+- A trigger records that a row was inserted, that these columns of a row
+  were updated, or that a row was deleted. It records no value. Several
+  edits to one field are one mark, and nothing is stored twice.
+- When Mofu sends, it reads the current values, writes the batch down
+  exactly as it will be sent, and clears the marks, in one transaction. From
+  then on the batch is fixed: sent again after a lost connection, it is the
+  same bytes. An edit made meanwhile is a new mark for the next batch.
 
 When Mofu itself writes (applying what the server sent), a flag in its own
-table tells the triggers to record nothing.
-
-**Proposal: marks, not values.** The trigger records `(table, key, column)`
-as changed, not the new value. When Mofu sends, it reads the current values
-from the app's table. Several edits to one field become one change, and
-nothing is stored twice.
+table tells the triggers to record nothing. The flag is set and cleared
+inside Mofu's write transaction. SQLite lets one transaction write at a
+time and shows no other connection what is uncommitted, so no write of the
+app's can run under the flag.
 
 ### 6.2 Sending
 
-- Changes are sent in batches. Each batch has a number, counted up per
-  database. The server remembers the last number it applied for each client
-  and applies a batch once, however often it is sent.
-- A batch stays marked as in flight until the server answers. The answer says,
-  per change, whether it was applied, and carries the values the server now
-  holds for those columns. Mofu writes those back, which is how a corrected or
-  rejected change returns to the device.
-- Marks survive the app being closed. A change is lost only if the database
-  is.
+- Each batch has a number, counted up per space. The server remembers the
+  last number it applied for each client and applies a batch once, however
+  often it is sent.
+- One batch is in flight per space at a time. The server's answer says, per
+  change, whether it was applied, and carries the values the server holds
+  for those columns. Mofu writes those back unless the app has changed the
+  column again. That is how a corrected or rejected change returns to the
+  device.
+- If the answer is lost, the device learns on reconnecting that the batch was
+  applied and is given the answer again, before it takes any newer changes.
+- Marks and the batch survive the app being closed. A change is lost only if
+  the database is.
 
 ### 6.3 Receiving
 
 - The device keeps, per space, how far it has received (a cursor). On
-  connecting it sends the cursor and gets everything after it.
+  connecting it sends the cursor and gets everything after it, read from the
+  space at one moment.
+- Received changes and the new cursor are written in one transaction.
 - A received value for a column the device has itself changed and not yet had
   answered is skipped: the answer to its own change will carry the settled
   value.
-- If the server says the cursor is too old or the client is unknown, the
-  device takes the whole space again. Local rows the server no longer has are
-  removed unless the device still has an unanswered change for them.
+- Columns of the device's table that are not synced are never touched, except
+  that a row deleted elsewhere is deleted whole.
+- If the server is not the one the device last spoke to, the device takes the
+  whole space again.
 
-### 6.4 Noticing
+### 6.4 Turning sync on where there is already data
+
+An app may gain sync after its users have data (an update that adds it), or a
+person may sign in on a second device that already has some.
+
+Rows that were there before Mofu's triggers have no marks and would never be
+sent. So when a table is first joined to a space, the app chooses:
+
+- **keep**: every row already there is marked as inserted and goes to the
+  space, where it merges with what the space has (section 5);
+- **replace**: the rows already there are removed and the space's are taken.
+
+Mofu never does either without being told.
+
+### 6.5 Noticing
 
 Triggers make sure nothing is missed. They do not tell anyone.
 
-- **The screen.** Mofu writes through the app's own connection, so the app's
-  library notices as it would any write (`@FetchAll`, a Room `Flow`).
-- **Mofu itself.** A commit on the connection wakes the sender.
-- **Other processes** (a widget, an app extension, another tab) write through
-  their own connection, which Mofu does not hear. Their marks are in the
-  table all the same; Mofu sends them when it next looks (on coming to the
-  front, on a platform notification). Late, never lost.
+- **The screen.** Mofu writes through the app's own database, so the app's
+  library notices as it would any write. With SQLiteData that database is the
+  GRDB writer `@FetchAll` already watches. With Room it must be checked that
+  writes made this way reach a `Flow`; if they do not, Mofu tells Room which
+  tables changed.
+- **Mofu itself.** A commit on the app's connection wakes the sender. How
+  that hooks into a connection the app owns differs by library and is part of
+  each client's work.
+- **Other processes** (a widget, an app extension) write through their own
+  connection, which Mofu does not hear. Their marks are in the table all the
+  same; Mofu sends them when it next looks (on coming to the front, on a
+  platform notification). Late, never lost.
 
-### 6.5 Old and new versions of the app
+### 6.6 Old and new versions of the app
 
 - The app declares a schema number for its synced tables.
 - A device does not write columns it does not know, so an old app cannot wipe
@@ -268,8 +335,7 @@ actually written.
 
 ### 7.2 Inside a Durable Object
 
-**Proposal: the shape of the API.** A sketch, to show where the app's code
-goes; names are not settled.
+A sketch, to show where the app's code goes; names are not settled.
 
 ```ts
 export class GroupSpace extends DurableObject {
@@ -291,62 +357,59 @@ export class GroupSpace extends DurableObject {
 }
 ```
 
-What Mofu does there:
+### 7.3 What Mofu does there
 
 - **Orders.** Each applied change gets the space's next version.
 - **Keeps a version per column** of each row, in its own table beside the
   app's, and the keys that were deleted.
-- **Applies a batch once**, by the client's batch number, in one transaction
-  with the app's tables.
-- **Calls the app's checks** on connecting and on every change.
-- **Answers** the sender and **passes the change on** to every other socket.
+- **Applies a batch once**, by the client's batch number. Ordering, the
+  app's checks, the app's tables, the versions and the record of the batch
+  are one transaction.
+- **Answers** the sender and **passes the change on** to every other socket,
+  after the transaction has committed.
 - **Sleeps.** Sockets are hibernating ones; keepalives are answered without
   waking the actor.
 - **Shakes hands** on protocol and schema versions, and tells a device to
   start over when it must.
 
-**Proposal: no log.** Sync is by state. To answer "everything after cursor
-N" the server selects the columns whose version is greater than N and reads
-their current values from the app's tables. Nothing grows with the number of
-edits; only the record of deleted keys grows, and it can be cut at a horizon
-older than which a device is told to start over.
+**State, not a log.** To answer "everything after cursor N" the server
+selects the columns whose version is greater than N and reads their current
+values from the app's tables, all in one reading. Nothing grows with the
+number of edits; only the record of deleted keys grows.
 
-The app's own code may write to synced tables on the server too (a scheduled
-job, a call from another actor). **Open:** whether that goes through a Mofu
-function or is caught by triggers as on the device.
+**The app's own writes go through Mofu.** A scheduled job, or a call from
+another actor, changes a synced table by calling a function of Mofu's, which
+gives the change a version and passes it on like any other. A plain SQL write
+to a synced table on the server would reach no device.
 
 ## 8. On the wire
 
-One WebSocket per device and space. Mofu's own messages are roughly:
+One WebSocket per device and space. [PROTOCOL.md](PROTOCOL.md) says what is
+sent and what each side does on hearing it.
 
-| From | Message | Carries |
-| --- | --- | --- |
-| device | hello | protocol version, schema number, client id, cursor |
-| server | welcome | the space's version, or an instruction to start over or update |
-| device | push | a batch number and its changes |
-| server | answer | per change: applied or not, and the settled values |
-| server | changes | changes by others, and the version they bring the device to |
+Mofu's own messages are protobuf, generated for each language with `buf`.
+That is the only schema language in the project and the app never sees it.
 
-**Proposal.** These messages are protobuf, generated for each language with
-`buf`. That is the only schema language in the project and the app never sees
-it.
-
-The protocol is written down as a document with test vectors that every
-implementation runs. No implementation is the reference. A client depends on
-nothing but "run SQL" and "run a transaction", so one for another SQLite
-library or another language can be added by anyone.
+The protocol is a document with test vectors that every implementation runs.
+No implementation is the reference. A client depends on nothing but "run
+SQL" and "run a transaction", so one for another SQLite library or another
+language can be added by anyone.
 
 ## 9. Packages
 
-| Where | Name | What |
+| Where | Name | Sits inside |
 | --- | --- | --- |
-| npm | `@mofu-sync/server` | the server's core, apart from any host |
-| npm | `@mofu-sync/cloudflare` | the core joined to Durable Objects |
-| npm | `@mofu-sync/check` | the check of section 3.2 |
-| crates.io | `mofu-sync` | the Rust client's core, apart from any SQLite library |
-| crates.io | `mofu-rusqlite` | the core joined to rusqlite |
-| Swift | `mofu-sync/mofu-sqlitedata` | the Swift client |
-| Maven | `dev.mofusync:mofu-room` | the Android client |
+| npm | `@mofu-sync/server` | nothing: the server's core, apart from any host |
+| npm | `@mofu-sync/cloudflare` | Durable Objects, with Drizzle tables |
+| npm | `@mofu-sync/check` | CI: the check of section 3.2 |
+| crates.io | `mofu-sync` | nothing: the Rust client's core |
+| crates.io | `mofu-rusqlite` | rusqlite |
+| Swift | `mofu-sync/mofu-sqlitedata` | SQLiteData and its `@Table` |
+| Maven | `dev.mofusync:mofu-room` | Room and its `@Entity` |
+
+`mofu-sqlitedata` writes through the GRDB database that SQLiteData hands the
+app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
+for apps that use GRDB alone can be cut out of it when someone needs one.
 
 This repository holds the protocol, its vectors, the server, the Rust crates
 and the Android library, so a change to the protocol changes all of them at
@@ -355,32 +418,28 @@ is its repository's root.
 
 ## 10. Order of work
 
-1. The protocol document and its vectors.
+1. The protocol and its vectors (PROTOCOL.md, section 11).
 2. `@mofu-sync/server`, `@mofu-sync/cloudflare` and `mofu-rusqlite`, with one
-   identity per space. First
-   used by Deadlock字幕 (Rust only, small data, sync not yet released).
-3. `mofu-sqlitedata` and `mofu-room`, several identities per space. Pochical moves
-   over last: it has users, and its clock-based ordering is replaced by the
-   rule of section 5 when it does.
-4. A thin browser client (connects, keeps rows in memory, writes straight
+   identity per space. First used by Deadlock字幕 (Rust only, small data,
+   sync not yet released).
+3. `mofu-sqlitedata` and `mofu-room`.
+4. Several identities per space, several spaces per device, turning someone
+   away. Pochical moves over last: it has users, and its clock-based ordering
+   is replaced by the rule of section 5 when it does.
+5. A thin browser client (connects, keeps rows in memory, writes straight
    through; not local-first) when Pochical gets a web version.
 
-Clients for other SQLite libraries (Expo, wa-sqlite) and bindings for other
-hosts (`@mofu-sync/rivet`) wait until someone needs one.
+Clients for other SQLite libraries (GRDB alone, Expo, wa-sqlite) and bindings
+for other hosts (`@mofu-sync/rivet`) wait until someone needs one.
 
 ## 11. Open
 
-- Read rules finer than a whole space (section 4).
-- The delete rule (section 5), and how long deleted keys are remembered.
-- Marks instead of values on the device (section 6.1).
-- State instead of a log on the server (section 7).
-- Server-side writes to synced tables (section 7).
-- Protobuf for Mofu's own messages (section 8).
-- Whether the Swift client sits on GRDB, so it serves both GRDB and
-  SQLiteData.
-- Files (pictures and other large values): R2 beside the space, or left to
-  the app.
-- What happens when a device that already has data connects to a space that
-  already has data (signing in on a second device): a rule of Mofu's, or the
-  app's choice.
-- The license.
+- Whether every 64-bit integer survives the server, or the first version
+  takes only integers a JavaScript number holds exactly (section 3.1).
+- Whether Room sees Mofu's writes without being told (section 6.5).
+- Whether several rows the app wrote in one transaction can be made to
+  arrive together or not at all.
+- Read rules finer than a whole space. Not in the first version.
+- Files (pictures and other large values). Left to the app in the first
+  version: it keeps them where it likes and syncs a reference.
+- The rest of PROTOCOL.md's own list.
