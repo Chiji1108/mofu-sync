@@ -16,6 +16,28 @@ Mofu Sync adds sync to an app that already keeps its data in SQLite.
   like one (section 7.1). Mofu runs inside them, puts changes in order and
   passes them on to every connected device.
 
+```mermaid
+flowchart LR
+    subgraph device [Device]
+        app[The app]
+        lib[Its data library]
+        db[(The app's SQLite<br/>with Mofu's tables and triggers)]
+        client[Mofu client]
+        app --> lib --> db
+        client <--> db
+    end
+    subgraph server [Server]
+        worker[The app's Worker<br/>sign-in, which sync actor]
+        subgraph actor [Sync actor]
+            core[Mofu<br/>order, rules, versions]
+            adb[(The actor's SQLite<br/>the same tables)]
+            core <--> adb
+        end
+        worker --> core
+    end
+    client <-->|WebSocket| worker
+```
+
 The app brings its database, its sign-in and its rules for who may do what.
 Mofu is the plumbing between the two SQLite databases. Each client is made
 to sit inside one data library as that library's users expect: its table
