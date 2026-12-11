@@ -1,9 +1,9 @@
 ---
 title: Mofu Sync
-description: Sync for apps that keep their data in SQLite, with sync actors on Cloudflare Durable Objects.
+description: Mofu Sync adds sync to the SQLite database your app already has. Keep your tables, your ORM and your queries.
 template: splash
 hero:
-  tagline: Sync for apps that keep their data in SQLite, with sync actors on Cloudflare Durable Objects.
+  tagline: Your SQLite. Now in sync.
   actions:
     - text: Read the design
       link: /design/
@@ -21,9 +21,10 @@ import { Aside } from "@astrojs/starlight/components";
   read and argued with.
 </Aside>
 
-The app keeps its own database and its own library (SeaORM, SQLiteData,
-Room). Mofu adds the plumbing that carries changes between the device's
-SQLite and a sync actor's.
+Mofu Sync adds sync to the SQLite database your app already has. Keep your
+tables, your library (SeaORM, SQLiteData, Room) and your queries. Mofu
+carries the changes between the device and a sync actor: a Cloudflare
+Durable Object with a SQLite of its own.
 
 - [The design](/design/) says what Mofu is, what it leaves to the app, and
   why.
