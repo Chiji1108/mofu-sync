@@ -1,0 +1,127 @@
+---
+title: On the server
+---
+
+Mofu runs inside the app's actors. It does not create actors or databases of
+its own.
+
+## What the server must be
+
+Mofu needs four things from where it runs:
+
+- one writer per sync actor, so the order of changes is simply the order they
+  were applied;
+- a SQLite database that belongs to that writer;
+- writes that commit together;
+- WebSockets that stay open while the writer sleeps.
+
+Cloudflare Durable Objects give all four and are the first, and for now the
+only, host. Rivet Actors appear to give the same four; nothing has been built
+or tried there.
+
+The server is therefore in two parts, as the clients are:
+
+- **The core** (`@mofu-sync/server`) orders, keeps versions, applies a batch
+  once and calls the app's checks. It depends on two things only: "run SQL in
+  a transaction" and "send to a socket". It imports nothing from a host, so
+  the protocol's vectors run against it in Node.
+- **A binding** (`@mofu-sync/cloudflare`) joins the core to a host: its
+  SQLite, its sockets, its way of sleeping.
+
+No more is abstracted than those two things until a second binding is
+actually written.
+
+## Inside a Durable Object
+
+A sketch, to show where the app's code goes; names are not settled.
+
+```ts
+export class GroupActor extends DurableObject {
+  mofu = mofu(this.ctx, {
+    schema,                                   // the Drizzle tables
+    forgetDeletesAfter: days(90),             // or "never"
+    changed: (changes) => tellOthers(changes), // after each commit
+    connect: (identity, db) => memberOf(db, identity) ? "write" : null,
+    tables: {
+      members:  { write: (identity, change, db) => ownerOnly(db, identity, change) },
+      messages: {
+        sync: paged({ pageSize: 50 }),
+        write: (identity, change) => trimmed(change),
+      },
+      tasks: {
+        columns: {
+          assignee: { conflict: "reject" },
+          notes:    { conflict: (held, arriving) => mergeDoc(held, arriving) },
+          votes:    counter(),
+        },
+      },
+    },
+  });
+
+  fetch(request: Request) {
+    return this.mofu.fetch(request, { identity: identityOf(request) });
+  }
+  webSocketMessage(ws: WebSocket, message: ArrayBuffer) {
+    return this.mofu.webSocketMessage(ws, message);
+  }
+}
+```
+
+## What Mofu does there
+
+- **Orders.** Each applied change gets the sync actor's next version.
+- **Keeps a version per column** of each row, in its own table beside the
+  app's, and the keys that were deleted.
+- **Applies a batch once**, by the client's batch number. Ordering, the
+  app's checks, the app's tables, the versions and the record of the batch
+  are one transaction.
+- **Answers** the sender and **passes the change on** to every other socket,
+  after the transaction has committed.
+- **Sleeps.** Sockets are hibernating ones; keepalives are answered without
+  waking the actor.
+- **Shakes hands** on protocol and schema versions, and tells a device to
+  start over when it must.
+
+**State, not a log.** To answer "everything after cursor N" the server
+selects the columns whose version is greater than N and reads their current
+values from the app's tables, all in one reading. Nothing grows with the
+number of edits; the record of deleted keys is cut back as [Conflict resolution](/docs/architecture/conflicts) says.
+
+**Mofu's records are packed by the row.** A Durable Object is billed by the
+row written, and holds 10 GB at most. So Mofu keeps one record for each row
+of the app's, not one for each column: the version at which the row was
+made, and the versions of only those columns changed since, packed into one
+value. A row that was inserted and never edited costs its key and one
+number. An update to five columns of a row writes one record of Mofu's
+beside the app's one, not five. This is decided now because changing it
+later would rewrite every record in every sync actor, at the same price.
+
+**The app's own writes go through Mofu.** A scheduled job, or a call from
+another actor, changes a synced table by calling a function of Mofu's, which
+gives the change a version and passes it on like any other. A plain SQL write
+to a synced table on the server would reach no device.
+
+**The app is told, and can ask.** Two more things are open to the app's
+code in a sync actor, both needed for [From one sync actor to another](/docs/architecture/actor-to-actor):
+
+- after a batch has committed, Mofu calls a function of the app's with what
+  changed;
+- the app can ask Mofu for everything changed after a version, in tables it
+  names. It is the reading a device catches up from, so it costs nothing
+  kept.
+
+## When the tables change
+
+There is no moment at which every sync actor is migrated: there may be very
+many, and most are asleep.
+
+- **A sync actor changes its tables when it next wakes.** The app runs its own
+  migration there, as Durable Objects already do, before Mofu is given the
+  tables.
+- **Mofu then makes its own records match.** It drops the versions it kept
+  for a column or table that is gone. A new column needs none: every row
+  holds the default, as it does on every device, and the column gets a
+  version when someone first sets it.
+- **The oldest schema number a sync actor takes is the app's to raise.** It is
+  raised before a column or table is removed, so that no app still sending
+  it can connect.

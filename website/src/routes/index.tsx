@@ -44,7 +44,7 @@ function Home() {
           <div className="flex flex-wrap justify-center gap-3">
             <Link
               to="/docs/$"
-              params={{ _splat: 'design' }}
+              params={{ _splat: '' }}
               className="rounded-full bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
             >
               Explore the design →
@@ -71,20 +71,20 @@ function Home() {
 
         <p className="mx-auto max-w-2xl text-center text-sm text-fd-muted-foreground">
           Nothing is implemented yet. What is here is{' '}
-          <Link to="/docs/$" params={{ _splat: 'design' }} className="underline underline-offset-4">
+          <Link to="/docs/$" params={{ _splat: '' }} className="underline underline-offset-4">
             the design
           </Link>{' '}
           and a draft of{' '}
-          <Link to="/docs/$" params={{ _splat: 'protocol' }} className="underline underline-offset-4">
+          <Link to="/docs/$" params={{ _splat: 'spec' }} className="underline underline-offset-4">
             the protocol
           </Link>
           , written down before the first line of code so that they can be read and argued with.{' '}
           <Link
             to="/docs/$"
-            params={{ _splat: 'design/10-order-of-work' }}
+            params={{ _splat: 'project/roadmap' }}
             className="underline underline-offset-4"
           >
-            The order of work
+            The roadmap
           </Link>{' '}
           says what comes first.
         </p>

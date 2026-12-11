@@ -18,6 +18,6 @@ export function baseOptions(): BaseLayoutProps {
 
 // The front page has no sidebar, so the two parts of the docs go in its bar.
 export const homeLinks: BaseLayoutProps['links'] = [
-  { text: 'Design', url: '/docs/design', active: 'nested-url' },
-  { text: 'Protocol', url: '/docs/protocol', active: 'nested-url' },
+  { text: 'Docs', url: '/docs', active: 'nested-url' },
+  { text: 'Specification', url: '/docs/spec', active: 'nested-url' },
 ];

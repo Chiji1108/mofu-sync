@@ -1,0 +1,107 @@
+---
+title: Tables
+---
+
+## Where the shape is written
+
+The server's table definitions are the source of truth. The first-class way to
+write them is Drizzle, because the server is TypeScript and Drizzle
+gives the types the app's checks are written against. Underneath, what Mofu
+relies on is the SQLite table itself.
+
+Each device declares the same tables in its own way: a Room `@Entity`, a
+SQLiteData `@Table`, a SeaORM entity. Nothing is generated across
+languages.
+
+Both sides are SQLite, so a table means the same thing on both. What travels
+is a table's name, a row's key, a column's name and a SQLite value (integer,
+real, text, blob or null). There is no separate wire schema for the app's
+data.
+
+One value needs care: a SQLite integer is 64 bits, and JavaScript's ordinary
+number does not hold every one of them. Whether the server carries them
+whole has to be tried on a Durable Object before it is promised ([Open questions](/docs/project/open-questions)).
+
+## Telling Mofu, and the check
+
+Two things are kept apart: how the app names its synced tables to Mofu, and
+how the two sides are known to agree.
+
+- **Naming them** uses the library's own declarations: the app hands Mofu its
+  `@Table` types, its `@Entity` classes, its SeaORM entities. That is the
+  typed, natural thing in each library, and it is all the app writes.
+- **Agreeing** is judged from the database, not from the declarations. A
+  declaration says what the app's code expects; it does not say what
+  not-null, default or key the table really has. So each platform's tests
+  open the database the app would create and write out the shape of its
+  synced tables as SQLite reports it, and `@mofu-sync/check` compares that
+  with the server's and fails CI when they differ.
+
+The check knows the differences that are allowed:
+
+- a device table may have columns the server does not (device-only columns);
+- a device table has a column naming the sync actor a row belongs to, where
+  the server has none ([One device, many sync actors](/docs/architecture/tables#one-device-many-sync-actors));
+- tables not named to Mofu are ignored on both sides.
+
+Two things beside the shape are compared, because a device must know them:
+which columns each side holds as counters ([Counters](/docs/architecture/conflicts#counters)), and which tables
+each side holds as paged ([Partial sync](/docs/architecture/partial-sync)).
+
+## What a synced table must hold to
+
+Mofu takes rows the app wrote, so synced tables carry a few rules. Tables that
+are not synced carry none. The check enforces the ones it can see.
+
+- **The key is one column and is made on the device.** A random id, not a
+  counter: two devices would give the same number to different rows. A fixed
+  name (a setting's name) is fine too; two devices that make the same row
+  then merge into one.
+- **A key is never used again** for a different row. A deleted row does not
+  come back for as long as the delete is remembered ([Conflict resolution](/docs/architecture/conflicts)).
+- **A column added later is nullable or has a default**, the same on both
+  sides. An older app inserts rows without it ([Changing the tables later](/docs/architecture/tables#changing-the-tables-later)).
+- **Promises between rows can break for a moment.** Columns merge one by one
+  and rows arrive one by one, so a row can arrive before the row it points
+  to. Synced tables do not enforce foreign keys against each other, and a
+  uniqueness rule other than the key will reject one of two honest devices.
+- **A counter is an integer column, not null, with a default of 0**
+  ([Counters](/docs/architecture/conflicts#counters)).
+- **A row does not move between sync actors.** Moving is a delete in one sync
+  actor and an insert, under a new key, in the other.
+
+## One device, many sync actors
+
+A group's sync actor holds one group's rows. A device holds the rows of every
+group it is in, in one table. So on the device each synced table says which
+sync actor a row belongs to: either a column holds it, or the whole table
+belongs to one fixed sync actor (the person's own). The app says which when it
+names the table to Mofu.
+
+Everything Mofu keeps on the device is kept per sync actor.
+
+## Changing the tables later
+
+An app's tables change as the app grows, and at any moment some devices run
+an older version of the app than others. So a change is made in an order
+that every version in use can live with.
+
+- **The server changes first.** A new server is deployed, then the apps that
+  need it. A sync actor never meets a table or column it does not know.
+- **Adding is free.** A new table, or a new column that is nullable or has a
+  default, can be added at any time. Older apps neither send it nor keep it
+  ([Old and new versions of the app](/docs/architecture/device#old-and-new-versions-of-the-app)).
+- **Removing takes two steps.** First an app is released that no longer
+  uses the column or table, while the server keeps it; a column that older
+  apps must still be able to leave out is nullable or has a default. When
+  the server no longer takes the older apps' schema number, it removes the
+  column or table.
+- **Nothing is renamed or retyped in place.** A new column is added, the
+  values are copied on the server by a write through Mofu ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)),
+  and the old column is removed as above. Some device always holds the old
+  name; there is no moment at which all of them can switch. In the same
+  way a column does not become a counter, or stop being one.
+- **The key does not change.** A table that needs another key is a new
+  table.
+
+How a device and a sync actor carry this out is in [When the app changes its tables](/docs/architecture/device#when-the-app-changes-its-tables) and [When the tables change](/docs/architecture/server#when-the-tables-change).

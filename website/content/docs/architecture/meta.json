@@ -1,0 +1,16 @@
+{
+  "title": "Architecture",
+  "pages": [
+    "concepts",
+    "tables",
+    "partial-sync",
+    "access",
+    "conflicts",
+    "device",
+    "server",
+    "actor-to-actor",
+    "cost",
+    "wire",
+    "packages"
+  ]
+}

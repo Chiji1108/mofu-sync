@@ -1,0 +1,34 @@
+---
+title: Access control
+---
+
+The app writes the rules in plain TypeScript. Mofu calls them at the right
+moments and enforces the answer.
+
+- **Connecting.** When a device connects to a sync actor, Mofu asks the app
+  whether this identity may, and whether it may write. The app answers from
+  its own tables (a `members` table in the same sync actor is the usual
+  place).
+- **Reading is per sync actor.** An identity that may connect receives every
+  synced row of the sync actor. What must not be seen by everyone in a sync
+  actor belongs in another sync actor.
+- **Writing.** For each change, Mofu calls the table's check with the
+  identity, the change and the current row. The check accepts, rejects, or
+  accepts with corrected values (a name cut to its limit). The rule for
+  changes that met ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)) is applied first, so the check sees the
+  change as it would be written. Because it runs
+  for every change, a member who lost the right to write is refused from
+  that moment on.
+- **A rejected change is not applied.** The device that sent it is told, and
+  given the server's value so it can put its copy back.
+- **Turning someone away.** The app can tell Mofu to close an identity's
+  sockets (a member was removed). Nothing more is sent to them. What their
+  device already holds stays there; Mofu cannot take it back, and an app
+  must not count on it.
+
+The checks run inside the transaction that applies the change, so they are
+ordinary synchronous functions over the sync actor's own tables. A rule that
+needs the network is settled before the device connects, or kept in a table.
+
+There is no policy language and no engine that walks relations. A rule is a
+function, so it can say anything and is tested like any other code.
