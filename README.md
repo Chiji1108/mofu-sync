@@ -10,4 +10,4 @@ SQLite and a Durable Object's.
 Nothing is implemented yet. [The design](website/src/content/docs/design/index.md) and
 [the protocol](website/src/content/docs/protocol/index.md), which says what a
 device and a sync actor say to each other, are the pages of the site in
-[`website/`](website/).
+[`website/`](website/), published at <https://mofusync.dev>.
