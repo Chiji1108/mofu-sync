@@ -1,0 +1,5 @@
+{
+  "name": "mofu-sync-repo",
+  "private": true,
+  "packageManager": "pnpm@12.29.0"
+}

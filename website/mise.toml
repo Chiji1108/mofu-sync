@@ -1,0 +1,11 @@
+[tasks.dev]
+description = "Serve the site locally"
+run = "pnpm dev"
+
+[tasks.build]
+description = "Build the site into dist/"
+run = "pnpm build"
+
+[tasks.test]
+description = "Type-check and build the site"
+run = ["pnpm check", "pnpm build"]

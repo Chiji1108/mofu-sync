@@ -1,0 +1,106 @@
+---
+title: "5. When two changes meet"
+sidebar:
+  order: 5
+---
+
+The server decides, column by column, in the order it took the changes.
+
+- **Per column, the change the server took later stays**, unless the app
+  has said otherwise for that column (section [5.1](/design/05-when-two-changes-meet/#51-a-rule-for-each-column)). The device's clock is
+  not used. A change made offline at 10:00 and delivered at 12:00 wins over
+  one made and delivered at 11:00. That is the rule, not an accident of it.
+- **Columns are independent.** Two devices changing different columns of one
+  row both keep their change.
+- **A delete stays.** The app deletes a row with an ordinary `DELETE`. Mofu
+  remembers that the key was deleted, in its own table. Later changes to
+  that key are dropped, and the device that sent them is told the row is
+  gone.
+- **An update never makes a row.** Inserting and updating are different
+  changes. An update to a row the server does not have is answered "gone",
+  so nothing half-made appears whatever the server has forgotten.
+
+**Deletes are remembered for a period the app sets**, 90 days unless it
+says otherwise, or for good. The server forgets a delete when it is older
+than the period and every device seen within the period has received it.
+
+- A device that was away for longer takes the whole sync actor again. Its
+  own unsent changes are kept.
+- The promise to the app: nothing younger than the period brings a deleted
+  row back. An insert older than that, never sent until now or restored
+  from an old copy of the database, makes the row again, because the server
+  can no longer tell it from a new row. A shorter period saves room and
+  rows written; a longer one widens the promise.
+
+The rules are in [the protocol](/protocol/), section [2.1](/protocol/02-what-the-actor-keeps/#21-forgetting-deleted-keys).
+
+## 5.1 A rule for each column
+
+Mofu can tell when two changes really met. Both sides keep a version for
+every column of every row: the server's count at the change that last set
+it. With each column a device sends, it says which version its edit was made
+on. If the server's version of the column is newer, someone else changed it
+in between, and the two edits were made without sight of each other. That is
+a conflict, and the app says, column by column, what happens then:
+
+| Rule | On a conflict | For |
+| --- | --- | --- |
+| last (the default) | the arriving value is written | most columns |
+| reject | the value the server holds stays; the device is told and given it | who a task is assigned to; a slot being booked |
+| a function | the app's function is given the value held and the value arriving, and returns the value to keep | a document merged by Yjs or the like |
+
+- **Without a conflict the value is simply written**, under every rule.
+- **The rule lives on the server only.** A device sends the same thing
+  whatever the rule is, and writes back whatever the server settled on. A
+  rule can be changed without releasing the app.
+- **The device keeps the versions; that is Mofu's work, not the app's.**
+  They sit in Mofu's own table beside the app's and are written with every
+  value received. They are the server's numbers, so no device clock is
+  involved, and they make the test exact whenever the edit was made, even
+  halfway through catching up.
+- **Mofu does not implement a text CRDT.** A column under a function holds
+  the document as the library stores it; the server merges; the device is
+  handed the merged value to fold into the document it has open.
+- **A rule about what the row holds is a check**, not one of these: "no more
+  than ten members", "a booked slot cannot be booked". The check (section
+  [4](/design/04-who-may-do-what/)) reads the tables and rejects. These rules are only about who had seen
+  what.
+
+## 5.2 Counters
+
+A counter is a column that is added to. Two devices that each add one have
+added two.
+
+- **The app writes an ordinary update** (`SET likes = likes + 1`). The
+  trigger sees the value before and after and records the difference. The
+  device sends the sum of the differences and the server adds it. Counters
+  do not conflict.
+- **Both sides must know the column is a counter**, because what is sent
+  changes. The app says so on the server and when it names the table on the
+  device, and the check compares the two (section [3.2](/design/03-tables/#32-telling-mofu-and-the-check)).
+- **Every change a device makes to a counter is an addition.** Setting it
+  to 0 sends "minus what it was"; if someone added one meanwhile, one is
+  left. Only the server, writing through Mofu (section [7.3](/design/07-on-the-server/#73-what-mofu-does-there)), can set a
+  counter to a value.
+- **What the screen shows** is the server's value plus what this device has
+  added and not yet had answered. Mofu keeps the column at that.
+
+**Rows are often the better counter.** Where each thing counted means
+something on its own, a row for each is simpler and says more: one row per
+person and post for a like, one row per device and day for usage. Each row
+has one writer, nothing conflicts, and the count is a `SUM`. A counter
+column is for a number with no such rows behind it.
+
+## 5.3 What is left room for
+
+The protocol keeps room for two things that are hard to add once old apps
+are in use:
+
+- **More kinds of change.** A counter's addition is one kind beside "set
+  this value". Others can follow, such as an update to a document sent as
+  the part that changed, not the whole.
+- **Messages that are passed on and not stored.** Cursors, "typing",
+  presence.
+
+Lists are ordered by an ordinary column holding a sortable position; sets and
+nested data are rows. Neither needs anything from Mofu.

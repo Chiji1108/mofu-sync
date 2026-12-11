@@ -1,0 +1,31 @@
+---
+title: Mofu Sync
+description: Sync for apps that keep their data in SQLite, with sync actors on Cloudflare Durable Objects.
+template: splash
+hero:
+  tagline: Sync for apps that keep their data in SQLite, with sync actors on Cloudflare Durable Objects.
+  actions:
+    - text: Read the design
+      link: /design/
+      icon: right-arrow
+    - text: Read the protocol
+      link: /protocol/
+      variant: minimal
+---
+
+import { Aside } from "@astrojs/starlight/components";
+
+<Aside type="caution" title="Nothing is implemented yet">
+  Mofu Sync is at the design stage. What is here is the design and a draft of
+  the protocol, written down before the first line of code so that they can be
+  read and argued with.
+</Aside>
+
+The app keeps its own database and its own library (SeaORM, SQLiteData,
+Room). Mofu adds the plumbing that carries changes between the device's
+SQLite and a sync actor's.
+
+- [The design](/design/) says what Mofu is, what it leaves to the app, and
+  why.
+- [The protocol](/protocol/) says what a device and a sync actor say to each
+  other, and what each must do on hearing it.
