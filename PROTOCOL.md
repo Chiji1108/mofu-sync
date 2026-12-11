@@ -480,12 +480,15 @@ hold.
 | --- | --- |
 | request | a number the device chooses, to match the answer |
 | table | the paged table |
-| which | one of: *before* an arrival, *after* an arrival, *around* a key |
+| which | one of: *before* an arrival, *after* an arrival, *around* a key, these *keys* |
 | count | how many rows at most; the actor may send fewer than asked |
 
 - *before t*: the newest rows whose arrival is *t* or less.
 - *after a*: the oldest rows whose arrival is greater than *a*.
 - *around k*: the row with key *k* and the rows nearest it on both sides.
+- *keys*: the rows with these keys and no others, wherever they lie. This is
+  how rows found some other way (a search the app ran on its own server)
+  are brought in.
 
 **page**:
 
@@ -493,14 +496,14 @@ hold.
 | --- | --- |
 | request | the request's number |
 | rows | *inserts*, with the values the actor holds and their versions |
-| range | the range these rows are all of |
-| gone | set when *around* named a key the actor has no row for |
+| ranges | the ranges these rows are all of: one, or for *keys* one for each row, holding that row alone |
+| gone | the keys asked for that the actor has no row for |
 
 The range reaches as far as the actor looked: down to 0 when no older row
 is left, up to the actor's version when no newer one is.
 
 The device writes the rows as section 6.2 says, in one transaction with
-adding the range to its held ranges; ranges that touch or overlap become
+adding the ranges to its held ranges; ranges that touch or overlap become
 one. A page is sent in its place among the actor's other messages, so it
 holds what the actor held when it was sent, and every later change comes
 after it.
@@ -617,6 +620,8 @@ Paged tables:
 - an update arrives live for a row the device does not hold;
 - a page arrives for rows of which the device has marked some;
 - *around* a key in a gap, at either end of the table, and for no row;
+- rows asked for by key far from any held range are kept current
+  afterwards, across a reconnect too;
 - a restart keeps only the newest page and the marked rows;
 - the device's own insert is inside its head once answered;
 - a range let go and asked for again.
