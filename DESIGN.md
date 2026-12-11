@@ -113,6 +113,10 @@ The check knows the differences that are allowed:
   the server has none (section 3.4);
 - tables not named to Mofu are ignored on both sides.
 
+One thing beside the shape is compared: which columns each side holds as
+counters (section 5.2). It is the only rule about merging that a device must
+know.
+
 ### 3.3 What a synced table must hold to
 
 Mofu takes rows the app wrote, so synced tables carry a few rules. Tables that
@@ -130,6 +134,8 @@ are not synced carry none. The check enforces the ones it can see.
   and rows arrive one by one, so a row can arrive before the row it points
   to. Synced tables do not enforce foreign keys against each other, and a
   uniqueness rule other than the key will reject one of two honest devices.
+- **A counter is an integer column, not null, with a default of 0**
+  (section 5.2).
 - **A row does not move between sync actors.** Moving is a delete in one sync
   actor and an insert, under a new key, in the other.
 
@@ -162,7 +168,8 @@ that every version in use can live with.
 - **Nothing is renamed or retyped in place.** A new column is added, the
   values are copied on the server by a write through Mofu (section 7.3),
   and the old column is removed as above. Some device always holds the old
-  name; there is no moment at which all of them can switch.
+  name; there is no moment at which all of them can switch. In the same
+  way a column does not become a counter, or stop being one.
 - **The key does not change.** A table that needs another key is a new
   table.
 
@@ -182,7 +189,9 @@ moments and enforces the answer.
   actor belongs in another sync actor.
 - **Writing.** For each change, Mofu calls the table's check with the
   identity, the change and the current row. The check accepts, rejects, or
-  accepts with corrected values (a name cut to its limit). Because it runs
+  accepts with corrected values (a name cut to its limit). The rule for
+  changes that met (section 5.1) is applied first, so the check sees the
+  change as it would be written. Because it runs
   for every change, a member who lost the right to write is refused from
   that moment on.
 - **A rejected change is not applied.** The device that sent it is told, and
@@ -201,12 +210,12 @@ function, so it can say anything and is tested like any other code.
 
 ## 5. When two changes meet
 
-The rule is server-ordered, column-level last-write-wins.
+The server decides, column by column, in the order it took the changes.
 
-- **Per column, the change the server took later stays.** The device's clock
-  is not used. A change made offline at 10:00 and delivered at 12:00 wins
-  over one made and delivered at 11:00. That is the rule, not an accident of
-  it.
+- **Per column, the change the server took later stays**, unless the app
+  has said otherwise for that column (section 5.1). The device's clock is
+  not used. A change made offline at 10:00 and delivered at 12:00 wins over
+  one made and delivered at 11:00. That is the rule, not an accident of it.
 - **Columns are independent.** Two devices changing different columns of one
   row both keep their change.
 - **A delete stays.** The app deletes a row with an ordinary `DELETE`. Mofu
@@ -220,18 +229,70 @@ The rule is server-ordered, column-level last-write-wins.
 Deleted keys are kept for good in the first version. Forgetting them is a
 later feature with its own rules (PROTOCOL.md, section 10).
 
-### 5.1 What is left room for
+### 5.1 A rule for each column
 
-Only the rule above is built first. The protocol keeps room for two things
-that are hard to add once old apps are in use:
+Mofu can tell when two changes really met. With every column it sends, a
+device says how far it had received from the sync actor when the app first
+edited that column. If someone else has changed the column since, the two
+edits were made without sight of each other. That is a conflict, and the app
+says, column by column, what happens then:
 
-- **A kind on every change.** Later kinds apply a delta instead of a value:
-  - adding to a number (counts);
-  - a column merged by a function the app supplies on both sides. This is how
-    collaborative text is meant to work: the column holds a Yjs (or similar)
-    document, devices send updates, the server orders, merges and forwards
-    them. Mofu does not implement a text CRDT.
-- **Messages that are passed on and not stored.** Cursors, "typing", presence.
+| Rule | On a conflict | For |
+| --- | --- | --- |
+| last (the default) | the arriving value is written | most columns |
+| reject | the value the server holds stays; the device is told and given it | who a task is assigned to; a slot being booked |
+| a function | the app's function is given the value held and the value arriving, and returns the value to keep | a document merged by Yjs or the like |
+
+- **Without a conflict the value is simply written**, under every rule.
+- **The rule lives on the server only.** A device sends the same thing
+  whatever the rule is, and writes back whatever the server settled on. A
+  rule can be changed without releasing the app.
+- **It costs a device one number per edited column.** No clocks and no
+  version per column on the device: the server's order already says what a
+  device has seen.
+- **Mofu does not implement a text CRDT.** A column under a function holds
+  the document as the library stores it; the server merges; the device is
+  handed the merged value to fold into the document it has open.
+- **A rule about what the row holds is a check**, not one of these: "no more
+  than ten members", "a booked slot cannot be booked". The check (section
+  4) reads the tables and rejects. These rules are only about who had seen
+  what.
+
+### 5.2 Counters
+
+A counter is a column that is added to. Two devices that each add one have
+added two.
+
+- **The app writes an ordinary update** (`SET likes = likes + 1`). The
+  trigger sees the value before and after and records the difference. The
+  device sends the sum of the differences and the server adds it. Counters
+  do not conflict.
+- **Both sides must know the column is a counter**, because what is sent
+  changes. The app says so on the server and when it names the table on the
+  device, and the check compares the two (section 3.2).
+- **Every change a device makes to a counter is an addition.** Setting it
+  to 0 sends "minus what it was"; if someone added one meanwhile, one is
+  left. Only the server, writing through Mofu (section 7.3), can set a
+  counter to a value.
+- **What the screen shows** is the server's value plus what this device has
+  added and not yet had answered. Mofu keeps the column at that.
+
+**Rows are often the better counter.** Where each thing counted means
+something on its own, a row for each is simpler and says more: one row per
+person and post for a like, one row per device and day for usage. Each row
+has one writer, nothing conflicts, and the count is a `SUM`. A counter
+column is for a number with no such rows behind it.
+
+### 5.3 What is left room for
+
+The protocol keeps room for two things that are hard to add once old apps
+are in use:
+
+- **More kinds of change.** A counter's addition is one kind beside "set
+  this value". Others can follow, such as an update to a document sent as
+  the part that changed, not the whole.
+- **Messages that are passed on and not stored.** Cursors, "typing",
+  presence.
 
 Lists are ordered by an ordinary column holding a sortable position; sets and
 nested data are rows. Neither needs anything from Mofu.
@@ -253,6 +314,9 @@ write.
 - A trigger records that a row was inserted, that these columns of a row
   were updated, or that a row was deleted. It records no value. Several
   edits to one field are one mark, and nothing is stored twice.
+- Two small things ride on a mark: for each updated column, how far the
+  device had received when the column was first edited (section 5.1); for
+  a counter, how much has been added (section 5.2).
 - When Mofu sends, it reads the current values, writes the batch down
   exactly as it will be sent, and clears the marks, in one transaction. From
   then on the batch is fixed: sent again after a lost connection, it is the
@@ -287,7 +351,8 @@ app's can run under the flag.
 - Received changes and the new cursor are written in one transaction.
 - A received value for a column the device has itself changed and not yet had
   answered is skipped: the answer to its own change will carry the settled
-  value.
+  value. A counter is not skipped: the received value is written with this
+  device's unanswered additions on top.
 - Columns of the device's table that are not synced are never touched, except
   that a row deleted elsewhere is deleted whole.
 - If the server is not the one the device last spoke to, the device takes the
@@ -403,6 +468,13 @@ export class GroupActor extends DurableObject {
     tables: {
       members:  { write: (identity, change, db) => ownerOnly(db, identity, change) },
       messages: { write: (identity, change) => trimmed(change) },
+      tasks: {
+        columns: {
+          assignee: { conflict: "reject" },
+          notes:    { conflict: (held, arriving) => mergeDoc(held, arriving) },
+          votes:    counter(),
+        },
+      },
     },
   });
 
@@ -527,6 +599,8 @@ someone needs one.
   (section 6.5).
 - Whether several rows the app wrote in one transaction can be made to
   arrive together or not at all.
+- A device that edits a column while it is still catching up may be told
+  of a conflict that was not one (PROTOCOL.md, section 12).
 - Read rules finer than a whole sync actor. Not in the first version.
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.

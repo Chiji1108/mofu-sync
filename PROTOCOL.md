@@ -19,10 +19,16 @@ who is calling, belong to the app. The reasons behind the rules are in
   (UTF-8) or a blob.
 - **Key**: the value of a table's primary key. Version 1 takes single-column
   keys only.
+- **Column kind**: a synced column is a **value** column, which is set, or
+  a **counter**, an integer which is added to. Device and actor agree on the
+  kind of every column.
 - **Row change**: a table's name, a row's key, and one of
   - **insert**, with every synced column of the row and its value;
-  - **update**, with some of the row's columns and their values;
+  - **update**, with some of the row's columns. A value column comes with
+    its value and a **base**; a counter comes with an **amount** to add;
   - **delete**.
+- **Base**: an actor's version. It says the device had everything up to
+  that version when the app first edited the column.
 
 Everything a device keeps is kept per actor. A row is named by its actor, its
 table and its key; marks, batches and cursors of different actors never mix.
@@ -48,14 +54,23 @@ In the app's database, for each actor it syncs:
 - **cursor**: the version up to which it has everything. 0 at first.
 - **waiting marks**: what the app has changed and Mofu has not yet sent. A
   mark names a row and says one of: the row was inserted; these columns were
-  updated; the row was deleted. A mark holds no values.
+  updated; the row was deleted. A mark holds no values. With each updated
+  value column it holds a base, and with each updated counter the amount
+  added so far.
 - **the batch in flight**, if there is one: its number, and the exact push
   message that was sent, values included. At most one batch is in flight per
   actor. The rows and columns it names count as marked until it is answered.
 - **batch number**: counted up from 1 per actor.
 
+A column is *marked* while a waiting mark or the batch in flight names it.
+Its base is the device's cursor at the moment it became marked, and stays
+the same for as long as it remains marked, except as section 5.4 says. A
+column first edited while the row's insert is in flight takes the cursor at
+that moment.
+
 How the waiting marks combine:
 
+- amounts added to a counter add up;
 - an update to a row with a waiting insert adds nothing: the insert will
   carry the row as it is when sent;
 - a delete replaces the row's waiting update marks;
@@ -113,7 +128,8 @@ its number with welcome's `last batch`:
   sends the same message again once it has caught up.
 - **less**: the device's database is older than what the actor has seen (it
   was restored from a copy). The device turns the batch back into waiting
-  marks and counts on from `last batch`.
+  marks, with the bases and amounts the message carried, and counts on from
+  `last batch`.
 
 ### 4.4 Catching up
 
@@ -141,8 +157,9 @@ that it did not just receive and has no mark for.
 
 Once caught up and with no batch in flight, the device turns its waiting
 marks into a batch. In one transaction it takes the next batch number, reads
-the current values of the marked rows and columns from the app's tables,
-writes down the push message and removes the waiting marks. Then it sends
+the current values of the marked rows and value columns from the app's
+tables, takes the bases and the counters' amounts from the marks, writes
+down the push message and removes the waiting marks. Then it sends
 the message:
 
 | Field | Meaning |
@@ -170,8 +187,9 @@ rejected does not undo the others.
 For an *insert*:
 
 1. If the key is among the deleted keys, the result is *gone*.
-2. If there is already such a row, the change is treated as an *update* of
-   its columns (two devices made the same row; the later one's values stay).
+2. If there is already such a row, two devices made the same row. The
+   change is treated as an *update* of its columns: each value column with
+   base 0, each counter's value as an amount.
 3. If the table or a column is not one the actor knows, the result is
    *rejected*.
 4. The app's check for the table is called with the identity and the change.
@@ -184,12 +202,25 @@ For an *update*:
 
 1. If there is no such row, the result is *gone*, whether or not the key is
    among the deleted keys. An update never makes a row.
-2. Unknown table or column: *rejected*.
-3. The app's check is called with the identity, the change and the row as it
-   is now.
-4. The named columns are written. If the table's constraints refuse it, the
-   result is *rejected*.
-5. The actor's version goes up by one and the named columns take it.
+2. Unknown table or column, a value sent for a counter, or an amount sent
+   for a value column: *rejected*.
+3. Each value column whose version on the actor is greater than its base is
+   in **conflict**: it was changed after what the device had seen. The
+   column's rule decides:
+   - *last*: the arriving value stands;
+   - *reject*: the column is taken out of the change;
+   - a function: the arriving value is replaced by what the app's function
+     returns, given the value held and the value arriving.
+
+   A value column not in conflict stands as sent. Counters are never in
+   conflict.
+4. If no column is left, nothing changes and the result is *applied*.
+5. The app's check is called with the identity, the change as it now
+   stands, and the row as it is now.
+6. The value columns are written and the amounts are added. If the table's
+   constraints refuse it, or a sum does not fit a 64-bit integer, the result
+   is *rejected*.
+7. The actor's version goes up by one and the written columns take it.
 
 For a *delete*:
 
@@ -211,7 +242,9 @@ Each result says:
 - **applied**, **rejected** (with a short reason) or **gone**;
 - the **settled values**: what the actor holds, when the change has been
   judged, for the columns the change named. For a rejected delete, every
-  column of the row. For *gone* or a rejected insert, none.
+  column of the row. For *gone* or a rejected insert, none;
+- the **conflicts**: the value columns found in conflict (section 5.2),
+  whatever their rule then did.
 
 The actor keeps this answer for the client until its next batch.
 
@@ -220,9 +253,15 @@ The actor keeps this answer for the client until its next batch.
 It reads the results against the push message it wrote down. In one
 transaction, with its triggers told to record nothing:
 
-- *applied* or *rejected* update, *applied* insert: write each settled value,
-  unless the row has a waiting mark that covers that column or deletes the
-  row (the app has changed it again; that change goes out next);
+- *applied* or *rejected* update, *applied* insert:
+  - for a value column, write the settled value, unless the row has a
+    waiting mark that covers that column or deletes the row (the app has
+    changed it again; that change goes out next);
+  - for a counter, write the settled value plus the waiting amount, if
+    there is one;
+- for each value column of the batch that has a waiting mark: if its change
+  was *applied* and the column is not among the conflicts, set the mark's
+  base to the answer's version; otherwise leave the base as it is;
 - *gone*, or a rejected insert: delete the row and its waiting marks;
 - rejected delete: put the row back from the settled values;
 - remove the batch in flight;
@@ -234,7 +273,18 @@ when it pushed and the actor sends everything on a socket in the order it
 applied it: every change by others below that version reached the device
 before the answer did.
 
-Rejections and *gone* are handed to the app, which may tell the person.
+Why the base moves, and when it does not. The waiting edit was made on top
+of the value the batch carried. If the actor took that value as sent, the
+edit rests on what the actor now holds, and nothing by anyone else lies
+between. If the column was in conflict, the actor holds something the
+device has not seen (the other device's value, or a merge), so the next
+push must meet the rule again: under *reject* an edit made on top of a
+refused edit is refused too, and under a function the merge is made again
+and loses nothing.
+
+Rejections, *gone* and conflicts are handed to the app with the settled
+values. The app may tell the person, or fold a merged value into what it
+has open.
 
 ## 6. Receiving changes
 
@@ -258,8 +308,11 @@ In one transaction, with its triggers told to record nothing:
 
 - *insert* or *update*: write each column, skipping
   - any column the device's table does not have,
-  - any column marked (waiting or in flight),
+  - any value column that is marked,
   - the whole change, if the row is marked as inserted or deleted.
+
+  A counter is written as the received value, plus the amount the batch in
+  flight carries for it, plus the waiting amount.
 
   Columns of the device's table that are not synced are left as they are.
 - an *update* for a row the device does not have and has no mark for: the
@@ -272,6 +325,12 @@ In one transaction, with its triggers told to record nothing:
 Skipping a marked column loses nothing: every mark ends in an answer, and an
 answer carries what the actor holds for that column once the device's own
 change has been judged.
+
+Adding the amount in flight counts nothing twice. The actor sends on a
+socket in the order it applied, so a value received before the batch's
+answer was read before the batch was applied. After the answer nothing is
+in flight. On reconnecting, the batch is settled before anything is
+received (section 4.3).
 
 ## 7. Being turned away
 
@@ -305,9 +364,8 @@ table or column it does not know from an honest device; it rejects them.
 
 Not in version 1; the message layouts keep space for them.
 
-- A row change kind that carries a delta to apply, not a value to set
-  (adding to a number; an update to a document merged by the app's
-  function).
+- Further kinds of column change beside a value to set and an amount to
+  add, such as the changed part of a document.
 - Messages an actor passes to the other sockets without keeping.
 - Forgetting deleted keys. It needs, decided together: how old a cursor may
   be, what a device with an older one does, and what happens to its waiting
@@ -326,6 +384,29 @@ When two changes meet:
 - a column is edited again while its batch is in flight;
 - a lost answer and a newer change by another device (section 4.3);
 - a change skipped because of a mark is not lost in the end.
+
+Rules for columns:
+
+- under each rule, an edit that is in conflict and one that is not;
+- under *reject*, an edit made on top of a refused edit is refused too;
+- under a function, a second edit made while the first is in flight is
+  merged again, and nothing of the other device's is lost;
+- a value corrected by the app's check is not a conflict for the next edit
+  of the same device;
+- an edit rejected by the app's check, then made again, is not in conflict;
+- an insert that meets an existing row, under each rule;
+- the conflicts reach the app.
+
+Counters:
+
+- two devices add to one counter;
+- a value arrives before, and after, the answer to a batch that adds;
+- an addition whose answer is lost; an addition that is rejected;
+- the app adds again while an addition is in flight;
+- the actor sets a counter while a device has additions unanswered;
+- an insert that meets an existing row adds its counters;
+- a value sent for a counter, and an amount sent for a value column;
+- a sum that does not fit.
 
 Arriving once:
 
@@ -360,6 +441,12 @@ Rules, shapes and the app:
   number cannot hold them all; either the server core is shown to carry them
   whole, or version 1 takes only integers a JavaScript number holds exactly.
   To be settled by trying it on a Durable Object.
+- A base is the cursor, and the cursor does not move while catching up. A
+  column that catching up has just written, edited before catching up
+  ends, gets a base older than what the device saw, and may be found in
+  conflict when it was not. Safe, since no conflict is missed, but under
+  *reject* an honest edit is refused. Applying all of catching up in one
+  transaction would close it.
 - Keys of more than one column.
 - Whether a batch can ask to be applied all or nothing.
 - The largest message, and what a device does with a row that does not fit.
