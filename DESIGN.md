@@ -15,6 +15,11 @@ Mofu Sync adds sync to an app that already keeps its data in SQLite.
   SQLite. A sync actor is a Cloudflare Durable Object, or anything shaped
   like one (section 7.1). Mofu runs inside them, puts changes in order and
   passes them on to every connected device.
+- On both sides, Mofu adds no column to the app's tables. Everything it
+  keeps (versions, marks, cursors) is in tables of its own, prefixed
+  `mofu_`, and they are the same few however many tables the app syncs. The
+  app's models need no field for sync. What Mofu does put on a synced table
+  is its triggers, and the rules of section 3.3.
 
 ```mermaid
 flowchart LR
