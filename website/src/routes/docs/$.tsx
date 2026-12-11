@@ -9,8 +9,7 @@ import {
   MarkdownCopyButton,
   ViewOptionsPopover,
 } from 'fumadocs-ui/layouts/docs/page';
-import { appName, getPageImageUrl, gitConfig, siteUrl } from '@/lib/shared';
-import { staticFunctionMiddleware } from '@tanstack/start-static-server-functions';
+import { appName, gitConfig } from '@/lib/shared';
 import { Suspense, use } from 'react';
 import { useMDXComponents } from '@/components/mdx';
 
@@ -30,8 +29,6 @@ export const Route = createFileRoute('/docs/$')({
             ? [{ name: 'description', content: loaderData.description }]
             : []),
           { property: 'og:title', content: loaderData.title },
-          // link previews need the whole address
-          { property: 'og:image', content: new URL(loaderData.imageUrl, siteUrl).href },
         ]
       : [],
   }),
@@ -41,7 +38,6 @@ const loader = createServerFn({
   method: 'GET',
 })
   .validator((slugs: string[]) => slugs)
-  .middleware([staticFunctionMiddleware])
   .handler(async ({ data: slugs }) => {
     const page = source.getPage(slugs);
     if (!page) throw notFound();
@@ -51,7 +47,6 @@ const loader = createServerFn({
       title: page.data.title,
       description: page.data.description,
       markdownUrl: `${page.url}.md`,
-      imageUrl: getPageImageUrl(page).url,
     };
   });
 

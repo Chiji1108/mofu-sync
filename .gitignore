@@ -1,7 +1,4 @@
 node_modules/
-dist/
-.output/
-.nitro/
 .tanstack/
 .source/
 .cloudflare/

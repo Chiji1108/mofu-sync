@@ -14,6 +14,12 @@ export function Mermaid({ chart }: { chart: string }) {
   return <MermaidContent chart={chart} />;
 }
 
+// Diagrams are drawn in the browser only. Keeping the import out of the
+// server build keeps Mermaid, which is large, out of the Worker.
+const loadMermaid = import.meta.env.SSR
+  ? () => Promise.reject(new Error('Mermaid is not loaded on the server'))
+  : () => import('mermaid');
+
 const cache = new Map<string, Promise<unknown>>();
 
 function cachePromise<T>(key: string, setPromise: () => Promise<T>): Promise<T> {
@@ -36,7 +42,7 @@ function MermaidContent({ chart }: { chart: string }) {
   const theme = useSyncExternalStore(subscribeTheme, () =>
     document.documentElement.classList.contains('dark') ? 'dark' : 'default',
   );
-  const { default: mermaid } = use(cachePromise('mermaid', () => import('mermaid')));
+  const { default: mermaid } = use(cachePromise('mermaid', loadMermaid));
 
   mermaid.initialize({
     startOnLoad: false,
