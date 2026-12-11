@@ -12,6 +12,11 @@ export default defineConfig({
     starlight({
       plugins: [starlightThemeNext()],
       title: "Mofu Sync",
+      logo: {
+        light: "./src/assets/logo-light.svg",
+        dark: "./src/assets/logo-dark.svg",
+      },
+      favicon: "/favicon.svg",
       description:
         "Mofu Sync adds sync to the SQLite database your app already has. Keep your tables, your ORM and your queries.",
       social: [
