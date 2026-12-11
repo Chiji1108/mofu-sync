@@ -4,6 +4,7 @@ title: Device state
 
 In the app's database, for each actor it syncs:
 
+- **actor id**: the id of the actor it was last welcomed by. None at first.
 - **cursor**: the version up to which it has everything. 0 at first.
 - **column versions**: for each value column of each row, the version the
   actor gave with the value the device last wrote there. None for a row the

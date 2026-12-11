@@ -15,6 +15,7 @@ The device's first message.
 | protocol | 1 |
 | schema | the app's schema number for its synced tables |
 | client | the client id |
+| actor | the actor id the device holds, if it holds one |
 | cursor | the device's cursor for this actor |
 | in flight | the number of the batch in flight, or 0 |
 | held | for each paged table, the device's held ranges |
@@ -30,6 +31,7 @@ The actor answers with one of:
 
 | Field | Meaning |
 | --- | --- |
+| actor | the actor's id |
 | version | the actor's version now: the mark up to which catching up reaches |
 | last batch | the number of the last batch applied from this client, 0 if none |
 | answer | the kept answer, when hello's `in flight` is not 0 and equals `last batch` |
@@ -37,8 +39,9 @@ The actor answers with one of:
 
 `restart` is set when:
 
-- the device's cursor is greater than the actor's version (the actor is not
-  the one the device last spoke to);
+- hello names an actor id that is not this actor's (the actor is not the
+  one the device last spoke to, whatever its version);
+- the device's cursor is greater than the actor's version;
 - the device's cursor is below the floor (the actor has forgotten deletes
   the device never received);
 - hello's `in flight` is not 0, equals `last batch`, and the answer is no

@@ -4,6 +4,9 @@ title: Actor state
 
 Beside the app's tables, in the same database:
 
+- **actor id**: 16 random bytes, made when the actor's tables are first
+  created. An actor whose database is put back from a copy is given a new
+  one: it is no longer the actor its devices last spoke to.
 - **version**: a counter, 0 in a new actor. Every row change the actor
   applies takes the next number.
 - **row versions**: for each row, the version at which it was inserted.

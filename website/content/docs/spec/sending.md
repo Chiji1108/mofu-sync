@@ -111,8 +111,9 @@ transaction, with its triggers told to record nothing:
     its version;
   - for a value column the row has a waiting mark for (the app has changed
     it again; that change goes out next), leave the value. If the change
-    was *applied* and the column is not among the conflicts, take the
-    settled version; otherwise leave the version too;
+    was *applied*, the column is not among the conflicts, and the settled
+    value is the value the batch carried, take the settled version;
+    otherwise leave the version too;
   - for a counter, write the settled value plus the waiting amount, if
     there is one;
 - a waiting mark that deletes the row: write nothing;
@@ -137,7 +138,8 @@ was made on top of the value the batch carried. If the actor took that
 value as sent, the edit rests on what the actor now holds, so the column's
 version becomes that one. If the column was in conflict, the actor holds
 something the device has not seen (the other device's value, or a merge).
-The version stays, and the next push meets the rule again: under *reject*
+The same holds when the app's check corrected the value: the waiting edit
+was made on what was sent, not on what was kept. The version stays, and the next push meets the rule again: under *reject*
 an edit made on top of a refused edit is refused too, and under a function
 the merge is made again and loses nothing.
 

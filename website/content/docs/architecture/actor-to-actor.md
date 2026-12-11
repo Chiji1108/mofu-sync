@@ -9,7 +9,10 @@ problem as syncing a device, and the same answer serves: the receiver
 remembers how far it has taken, and asks for what came after.
 
 1. A change commits in the person's sync actor. Mofu tells the app's
-   function.
+   function, and then notes the version it has told. The note is what
+   makes the telling sure: when the sync actor next wakes and its version
+   is past the note, Mofu tells again. So the function may be called twice
+   for one change, and never not at all.
 2. The app tells each group's sync actor concerned that there is news,
    and notes in a table of its own which of them it has yet to reach. An
    alarm tries those again.
@@ -33,6 +36,8 @@ async pull(person: string) {
   const from = takenFrom(this.db, person);
   const news = await personActor(person).shiftsSince(from);
   this.ctx.storage.transactionSync(() => {
+    // two pulls may overlap; the one that finishes last may be the older
+    if (news.version <= takenFrom(this.db, person)) return;
     this.mofu.write(asGroupRows(person, news.changes));
     setTakenFrom(this.db, person, news.version);
   });

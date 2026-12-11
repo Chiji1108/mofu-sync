@@ -22,7 +22,9 @@ Rules for columns:
 - under *reject*, an edit made on top of a refused edit is refused too;
 - under a function, a second edit made while the first is in flight is
   merged again, and nothing of the other device's is lost;
-- a value corrected by the app's check is not a conflict for the next edit
+- a value corrected by the app's check, edited again while in flight: the
+  next push carries the old base and meets the column's rule;
+- a value corrected by the app's check and not edited again
   of the same device;
 - an edit rejected by the app's check, then made again, is not in conflict;
 - an insert that meets an existing row, under each rule;
@@ -54,6 +56,7 @@ Deleting and starting over:
 - a change is applied while a device restarts;
 - a restart keeps the device's unsynced columns and its marked rows;
 - a row the device lacks arrives while continuing;
+- an actor made anew, with a version above the device's cursor;
 - a cursor ahead of the actor; a client id the actor has not seen;
 - a database restored from a copy (batch number behind the actor's);
 - a device that has never pushed reconnects and is not restarted.
