@@ -96,7 +96,8 @@ Each result says:
 - the **settled values**: what the actor holds, when the change has been
   judged, for the columns the change named, each value column with its
   version. For a rejected delete, every
-  column of the row. For *gone* or a rejected insert, none;
+  column of the row. For *gone* or a rejected insert, none. For an applied
+  insert into a paged table, the row's arrival as well;
 - the **conflicts**: the value columns found in conflict (section [5.2](/protocol/05-sending-changes/#52-what-the-actor-does-with-a-batch)),
   whatever their rule then did.
 
@@ -117,6 +118,11 @@ transaction, with its triggers told to record nothing:
   - for a counter, write the settled value plus the waiting amount, if
     there is one;
 - a waiting mark that deletes the row: write nothing;
+- applied insert into a paged table: keep the arrival. It is the answer's
+  version, inside the head, unless the insert met a row that was already
+  there (section [5.2](/protocol/05-sending-changes/#52-what-the-actor-does-with-a-batch)).
+  Then the arrival is that row's, and if it lies outside every held range
+  the device adds a range holding that row alone;
 - *gone*, or a rejected insert: delete the row and its waiting marks;
 - rejected delete: put the row back from the settled values;
 - remove the batch in flight;

@@ -34,7 +34,7 @@ The actor answers with one of:
 | --- | --- |
 | version | the actor's version now: the mark up to which catching up reaches |
 | last batch | the number of the last batch applied from this client, 0 if none |
-| answer | the kept answer, when hello's `in flight` equals `last batch` |
+| answer | the kept answer, when hello's `in flight` is not 0 and equals `last batch` |
 | restart | whether what follows is the whole actor, not a continuation |
 
 `restart` is set when:
@@ -43,7 +43,8 @@ The actor answers with one of:
   the one the device last spoke to);
 - the device's cursor is below the floor (the actor has forgotten deletes
   the device never received);
-- hello's `in flight` equals `last batch` and the answer is no longer kept.
+- hello's `in flight` is not 0, equals `last batch`, and the answer is no
+  longer kept.
 
 ## 4.3 The batch that was in flight
 
@@ -62,7 +63,10 @@ its number with welcome's `last batch`:
 - **less**: the device's database is older than what the actor has seen (it
   was restored from a copy). The device turns the batch back into waiting
   marks, with the amounts the message carried, and counts on from
-  `last batch`.
+  `last batch`. What the copy still had waiting may be something the actor
+  applied long ago. Sent again, a value meets its column's rule like any
+  late edit; an amount is added a second time. A restored copy can count
+  twice, and nothing in the protocol can tell.
 
 ## 4.4 Catching up
 
@@ -102,6 +106,12 @@ A device does not push until it has caught up.
 A device that has restarted and caught up removes every row of this actor
 that it did not just receive and has no mark for, and every held range but
 the new heads.
+
+A row of a paged table kept this way, for its marks, may now lie outside
+every held range, where nothing would keep it current. Before it pushes,
+the device asks for those rows by their keys (section [6.3](/protocol/06-receiving-changes/#63-asking-for-a-page)).
+Each comes back whole, with a range of its own, or is reported gone, and
+then the device deletes it and its marks.
 
 A device given a new head for a table ends its old head at its old cursor,
 which leaves a gap between the two. It fills the gap by asking, when the

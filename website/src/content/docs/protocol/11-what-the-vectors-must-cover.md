@@ -57,7 +57,8 @@ Deleting and starting over:
 - a restart keeps the device's unsynced columns and its marked rows;
 - a row the device lacks arrives while continuing;
 - a cursor ahead of the actor; a client id the actor has not seen;
-- a database restored from a copy (batch number behind the actor's).
+- a database restored from a copy (batch number behind the actor's);
+- a device that has never pushed reconnects and is not restarted.
 
 Paged tables:
 
@@ -71,7 +72,11 @@ Paged tables:
 - *around* a key in a gap, at either end of the table, and for no row;
 - rows asked for by key far from any held range are kept current
   afterwards, across a reconnect too;
-- a restart keeps only the newest page and the marked rows;
+- a restart keeps only the newest page and the marked rows, and the marked
+  rows outside it are asked for by key before the push;
+- the device's insert meets a row another device made long ago, outside
+  every held range;
+- a range is let go while one of its rows has a mark;
 - the device's own insert is inside its head once answered;
 - a range let go and asked for again.
 

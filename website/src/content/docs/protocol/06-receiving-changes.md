@@ -33,6 +33,7 @@ In one transaction, with its triggers told to record nothing:
   flight carries for it, plus the waiting amount.
 
   Columns of the device's table that are not synced are left as they are.
+  For a row of a paged table, the arrival the insert carries is kept.
 - an *update* for a row the device does not have and has no mark for:
   - in a full table, the device is out of step. It sets this actor's cursor
     to 0 and reconnects;
@@ -97,5 +98,8 @@ A request not answered when the socket closes is asked again by the device
 if it still wants the rows.
 
 A device may let go of a held range that is not the head at any time: with
-its triggers told to record nothing, it deletes the rows in it that have no
-mark, and the range. Nothing is said to the actor.
+its triggers told to record nothing, it deletes the rows whose arrival lies
+in it and that have no mark, and the range. Nothing is said to the actor. A
+row left behind for its mark is one the device no longer holds: once the
+mark is answered the device deletes it too, unless a held range covers it
+again by then.
