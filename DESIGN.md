@@ -412,6 +412,13 @@ app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
 for apps that use GRDB alone can be cut out of it when someone needs one.
 `mofu-seaorm` stands the same way to sqlx, which SeaORM sits on.
 
+The three clients (`mofu-seaorm`, `mofu-sqlitedata`, `mofu-room`) have one
+API: the same calls, with the same names and the same meaning, written the
+way each language writes them. All three are called asynchronously, as
+their libraries are. Where a language cannot say something (Room has no
+typed way to point at a column, so it takes a name), that client differs
+there and nowhere else.
+
 This repository holds the protocol, its vectors, the server, the Rust crates
 and the Android library, so a change to the protocol changes all of them at
 once. The Swift package lives in its own repository because a Swift package
@@ -420,14 +427,17 @@ is its repository's root.
 ## 10. Order of work
 
 1. The protocol and its vectors (PROTOCOL.md, section 11).
-2. `@mofu-sync/server`, `@mofu-sync/cloudflare` and `mofu-seaorm`, with one
+2. The client API, written down for all three languages before the first
+   client is built, so that the first does not settle what the others
+   cannot follow.
+3. `@mofu-sync/server`, `@mofu-sync/cloudflare` and `mofu-seaorm`, with one
    identity per space. First used by Deadlock字幕 (Rust only, small data,
    sync not yet released).
-3. `mofu-sqlitedata` and `mofu-room`.
-4. Several identities per space, several spaces per device, turning someone
+4. `mofu-sqlitedata` and `mofu-room`.
+5. Several identities per space, several spaces per device, turning someone
    away. Pochical moves over last: it has users, and its clock-based ordering
    is replaced by the rule of section 5 when it does.
-5. A thin browser client (connects, keeps rows in memory, writes straight
+6. A thin browser client (connects, keeps rows in memory, writes straight
    through; not local-first) when Pochical gets a web version.
 
 Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
