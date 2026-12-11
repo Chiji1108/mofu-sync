@@ -8,5 +8,5 @@ monorepo_root = true
 config_roots = ["website", "packages/*", "crates/*"]
 
 [tools]
-node = "26"
+node = "24"
 pnpm = "12"

@@ -1,22 +1,20 @@
 name: Website
 
-# Checks the site on every pull request that touches it, and puts it on
-# mofusync.dev when such a change reaches main.
+# Checks the site on every pull request that touches it. Deploying is not
+# done here: Cloudflare Workers Builds watches main and puts the site on
+# mofusync.dev, so no Cloudflare credential is kept in this repository.
 on:
   pull_request:
-    paths: &paths
+    paths:
       - website/**
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - mise.toml
       - .github/workflows/website.yml
-  push:
-    branches: [main]
-    paths: *paths
 
 concurrency:
   group: website-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -36,10 +34,3 @@ jobs:
       - run: pnpm check
       - run: pnpm build
       - run: pnpm exec cf deploy dist --dry-run
-      # Only this step is given the secrets, so the steps above also run
-      # for pull requests from forks.
-      - if: github.event_name == 'push'
-        run: pnpm exec cf deploy dist
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
