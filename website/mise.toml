@@ -9,3 +9,7 @@ run = "pnpm build"
 [tasks.test]
 description = "Type-check and build the site"
 run = ["pnpm check", "pnpm build"]
+
+[tasks.deploy]
+description = "Build the site and put it on mofusync.dev"
+run = "pnpm run deploy"
