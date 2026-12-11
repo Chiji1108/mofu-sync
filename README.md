@@ -3,7 +3,7 @@
 Sync for apps that keep their data in SQLite, with Cloudflare Durable Objects
 as the server.
 
-The app keeps its own database and its own library (rusqlite, SQLiteData,
+The app keeps its own database and its own library (SeaORM, SQLiteData,
 Room). Mofu adds the plumbing that carries changes between the device's
 SQLite and a Durable Object's.
 

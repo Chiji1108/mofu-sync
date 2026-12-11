@@ -9,7 +9,7 @@ relied on.
 Mofu Sync adds sync to an app that already keeps its data in SQLite.
 
 - On the device, the app keeps using its own SQLite database through its own
-  library (rusqlite, SQLiteData, Room). Mofu adds a few tables and triggers to
+  library (SeaORM, SQLiteData, Room). Mofu adds a few tables and triggers to
   that database and moves changes in and out of it.
 - On the server, the app's actors keep the same tables in their own SQLite.
   An actor here is a Cloudflare Durable Object, or anything shaped like one
@@ -72,7 +72,7 @@ gives the types the app's checks are written against. Underneath, what Mofu
 relies on is the SQLite table itself.
 
 Each device declares the same tables in its own way: a Room `@Entity`, a
-SQLiteData `@Table`, a `CREATE TABLE` in Rust. Nothing is generated across
+SQLiteData `@Table`, a SeaORM entity. Nothing is generated across
 languages.
 
 Both sides are SQLite, so a table means the same thing on both. What travels
@@ -90,7 +90,7 @@ Two things are kept apart: how the app names its synced tables to Mofu, and
 how the two sides are known to agree.
 
 - **Naming them** uses the library's own declarations: the app hands Mofu its
-  `@Table` types, its `@Entity` classes, its Drizzle tables. That is the
+  `@Table` types, its `@Entity` classes, its SeaORM entities. That is the
   typed, natural thing in each library, and it is all the app writes.
 - **Agreeing** is judged from the database, not from the declarations. A
   declaration says what the app's code expects; it does not say what
@@ -403,13 +403,14 @@ language can be added by anyone.
 | npm | `@mofu-sync/cloudflare` | Durable Objects, with Drizzle tables |
 | npm | `@mofu-sync/check` | CI: the check of section 3.2 |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
-| crates.io | `mofu-rusqlite` | rusqlite |
+| crates.io | `mofu-seaorm` | SeaORM and its entities |
 | Swift | `mofu-sync/mofu-sqlitedata` | SQLiteData and its `@Table` |
 | Maven | `dev.mofusync:mofu-room` | Room and its `@Entity` |
 
 `mofu-sqlitedata` writes through the GRDB database that SQLiteData hands the
 app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
 for apps that use GRDB alone can be cut out of it when someone needs one.
+`mofu-seaorm` stands the same way to sqlx, which SeaORM sits on.
 
 This repository holds the protocol, its vectors, the server, the Rust crates
 and the Android library, so a change to the protocol changes all of them at
@@ -419,7 +420,7 @@ is its repository's root.
 ## 10. Order of work
 
 1. The protocol and its vectors (PROTOCOL.md, section 11).
-2. `@mofu-sync/server`, `@mofu-sync/cloudflare` and `mofu-rusqlite`, with one
+2. `@mofu-sync/server`, `@mofu-sync/cloudflare` and `mofu-seaorm`, with one
    identity per space. First used by Deadlock字幕 (Rust only, small data,
    sync not yet released).
 3. `mofu-sqlitedata` and `mofu-room`.
@@ -429,14 +430,17 @@ is its repository's root.
 5. A thin browser client (connects, keeps rows in memory, writes straight
    through; not local-first) when Pochical gets a web version.
 
-Clients for other SQLite libraries (GRDB alone, Expo, wa-sqlite) and bindings
-for other hosts (`@mofu-sync/rivet`) wait until someone needs one.
+Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
+wa-sqlite) and bindings for other hosts (`@mofu-sync/rivet`) wait until
+someone needs one.
 
 ## 11. Open
 
 - Whether every 64-bit integer survives the server, or the first version
   takes only integers a JavaScript number holds exactly (section 3.1).
 - Whether Room sees Mofu's writes without being told (section 6.5).
+- Whether a commit can be heard on the sqlx connections SeaORM hands out
+  (section 6.5).
 - Whether several rows the app wrote in one transaction can be made to
   arrive together or not at all.
 - Read rules finer than a whole space. Not in the first version.
