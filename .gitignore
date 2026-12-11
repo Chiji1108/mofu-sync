@@ -1,5 +1,7 @@
 node_modules/
 dist/
-.astro/
-.wrangler/
+.output/
+.nitro/
+.tanstack/
+.source/
 .cloudflare/
