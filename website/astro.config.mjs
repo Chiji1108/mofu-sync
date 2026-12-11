@@ -2,7 +2,7 @@
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import mermaid from "astro-mermaid";
-import starlightThemeNext from "starlight-theme-next";
+import starlightThemeNova from "starlight-theme-nova";
 
 export default defineConfig({
   site: "https://mofusync.dev",
@@ -10,7 +10,14 @@ export default defineConfig({
     // Before Starlight, so the diagrams are picked out of the Markdown first.
     mermaid({ autoTheme: true }),
     starlight({
-      plugins: [starlightThemeNext()],
+      plugins: [
+        starlightThemeNova({
+          nav: [
+            { label: "Design", href: "/design/" },
+            { label: "Protocol", href: "/protocol/" },
+          ],
+        }),
+      ],
       title: "Mofu Sync",
       logo: {
         light: "./src/assets/logo-light.svg",
