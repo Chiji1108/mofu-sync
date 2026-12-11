@@ -14,7 +14,7 @@ When two changes meet:
 - a column is edited while the device is catching up, both after its new
   value has arrived and before;
 - a lost answer and a newer change by another device ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch));
-- a change skipped because of a mark is not lost in the end.
+- a change skipped because its column was waiting is not lost in the end.
 
 Rules for columns:
 
@@ -24,8 +24,8 @@ Rules for columns:
   merged again, and nothing of the other device's is lost;
 - a value corrected by the app's check, edited again while in flight: the
   next push carries the old base and meets the column's rule;
-- a value corrected by the app's check and not edited again
-  of the same device;
+- a value corrected by the app's check and not edited again is not a
+  conflict for the next edit of the same device;
 - an edit rejected by the app's check, then made again, is not in conflict;
 - an insert that meets an existing row, under each rule;
 - the conflicts reach the app.
@@ -41,24 +41,42 @@ Counters:
 - a value sent for a counter, and an amount sent for a value column;
 - a sum that does not fit.
 
+The log:
+
+- several edits to one column are one value in the batch;
+- an insert and later updates; an insert and a delete; updates and a
+  delete; a row made again under a key just deleted;
+- unsent operations combined in the log keep the greatest seq;
+- a seq is never given twice, with the clock standing still or set back.
+
 Arriving once:
 
 - a batch sent twice is applied once;
 - the app stops just after sending a batch;
 - the actor applies a batch and the socket closes before the answer;
 - the device stops between applying changes and moving its cursor;
-- marks, batches and cursors of two actors do not mix.
+- a batch sent again after the app was closed is made from the log and says
+  the same;
+- logs, batches and cursors of two actors do not mix.
 
 Deleting and starting over:
 
 - a device offline updates a row that was deleted meanwhile;
 - an update and a delete of one row, in both orders;
 - a change is applied while a device restarts;
-- a restart keeps the device's unsynced columns and its marked rows;
+- a restart keeps the device's unsynced columns and its waiting rows;
 - a row the device lacks arrives while continuing;
 - an actor made anew, with a version above the device's cursor;
 - a cursor ahead of the actor; a client id the actor has not seen;
-- a database restored from a copy (batch number behind the actor's);
+- a database restored from a copy, the lost database having sent since:
+  what the actor applied is removed from the log and not applied again,
+  additions to counters included; what was never sent is sent once;
+- the same, where the lost database had a change rejected;
+- the same, with a batch in flight in the copy;
+- an operation recorded after a restore, with the clock set back, before
+  and after the device first connects;
+- a new actor met with a batch in flight: the batch's operations are sent
+  to it once;
 - a device that has never pushed reconnects and is not restarted.
 
 Paged tables:
@@ -69,15 +87,15 @@ Paged tables:
 - a row inside a held range is edited, and deleted, while the device is
   away; the same for a row outside every held range;
 - an update arrives live for a row the device does not hold;
-- a page arrives for rows of which the device has marked some;
+- a page arrives for rows of which some are waiting;
 - *around* a key in a gap, at either end of the table, and for no row;
 - rows asked for by key far from any held range are kept current
   afterwards, across a reconnect too;
-- a restart keeps only the newest page and the marked rows, and the marked
+- a restart keeps only the newest page and the waiting rows, and the waiting
   rows outside it are asked for by key before the push;
 - the device's insert meets a row another device made long ago, outside
   every held range;
-- a range is let go while one of its rows has a mark;
+- a range is let go while one of its rows is waiting;
 - the device's own insert is inside its head once answered;
 - a range let go and asked for again.
 
@@ -85,7 +103,7 @@ Forgetting deletes:
 
 - a delete is not forgotten before the period, nor while a client seen
   within the period has not received it;
-- a device with a cursor below the floor restarts, and keeps its marked
+- a device with a cursor below the floor restarts, and keeps its waiting
   rows;
 - that device's update to a row deleted and forgotten is answered *gone*;
 - an insert of a forgotten key makes the row, and reaches every device;

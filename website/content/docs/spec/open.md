@@ -9,8 +9,21 @@ title: Open questions
 - The largest page a device may ask for, and how many held ranges hello may
   carry before a device must let some go.
 - Keys of more than one column.
-- Whether a batch can ask to be applied all or nothing.
+- Whether a batch can ask to be applied all or nothing, and whether the
+  changes of one transaction of the app's can be kept together. A trigger
+  cannot see where a transaction ends; the log would need the library's
+  commit hook to say so.
+- A row deleted and made again under the same key before the delete is
+  answered (`INSERT OR REPLACE` does this without a delete being seen at
+  all). This draft sends the insert alone, which the actor takes as an
+  update with base 0 where the row exists.
+- An operation recorded after a database was restored, before the device
+  first connects, while its clock stands behind the seqs the lost database
+  gave ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
+  It is removed as if applied, and the app is told.
 - The largest message, and what a device does with a row that does not fit.
 - What a device should do when its cursor is ahead of the actor. This draft
   restarts, which removes the device's rows the actor no longer has.
-- Two databases with one client id (a copy restored on a second machine).
+- Two databases with one client id, both in use (a copy restored on a
+  second machine). Each finds the other's batches at the actor and takes
+  itself for restored.

@@ -13,7 +13,7 @@ Mofu Sync adds sync to an app that already keeps its data in SQLite.
   like one ([What the server must be](/docs/architecture/server#what-the-server-must-be)). Mofu runs inside them, puts changes in order and
   passes them on to every connected device.
 - On both sides, Mofu adds no column to the app's tables. Everything it
-  keeps (versions, marks, cursors) is in tables of its own, prefixed
+  keeps (versions, a log of unsent changes, cursors) is in tables of its own, prefixed
   `mofu_`, and they are the same few however many tables the app syncs. The
   app's models need no field for sync. What Mofu does put on a synced table
   is its triggers, and the rules of [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to).
