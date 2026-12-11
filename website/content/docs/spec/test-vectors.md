@@ -1,0 +1,99 @@
+---
+title: Test vectors
+---
+
+A vector gives a starting state, what happens (edits, messages in a given
+order, a crash, a reconnect) and the state every party must end in.
+
+When two changes meet:
+
+- two devices change the same column;
+- two devices change different columns of one row;
+- an edit made offline long ago arrives after a newer one;
+- a column is edited again while its batch is in flight;
+- a column is edited while the device is catching up, both after its new
+  value has arrived and before;
+- a lost answer and a newer change by another device ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch));
+- a change skipped because of a mark is not lost in the end.
+
+Rules for columns:
+
+- under each rule, an edit that is in conflict and one that is not;
+- under *reject*, an edit made on top of a refused edit is refused too;
+- under a function, a second edit made while the first is in flight is
+  merged again, and nothing of the other device's is lost;
+- a value corrected by the app's check is not a conflict for the next edit
+  of the same device;
+- an edit rejected by the app's check, then made again, is not in conflict;
+- an insert that meets an existing row, under each rule;
+- the conflicts reach the app.
+
+Counters:
+
+- two devices add to one counter;
+- a value arrives before, and after, the answer to a batch that adds;
+- an addition whose answer is lost; an addition that is rejected;
+- the app adds again while an addition is in flight;
+- the actor sets a counter while a device has additions unanswered;
+- an insert that meets an existing row adds its counters;
+- a value sent for a counter, and an amount sent for a value column;
+- a sum that does not fit.
+
+Arriving once:
+
+- a batch sent twice is applied once;
+- the app stops just after sending a batch;
+- the actor applies a batch and the socket closes before the answer;
+- the device stops between applying changes and moving its cursor;
+- marks, batches and cursors of two actors do not mix.
+
+Deleting and starting over:
+
+- a device offline updates a row that was deleted meanwhile;
+- an update and a delete of one row, in both orders;
+- a change is applied while a device restarts;
+- a restart keeps the device's unsynced columns and its marked rows;
+- a row the device lacks arrives while continuing;
+- a cursor ahead of the actor; a client id the actor has not seen;
+- a database restored from a copy (batch number behind the actor's);
+- a device that has never pushed reconnects and is not restarted.
+
+Paged tables:
+
+- a device away while less than a page arrived: its head goes on;
+- a device away while more than a page arrived: a new head and a gap;
+- the gap filled from both ends until the ranges meet and become one;
+- a row inside a held range is edited, and deleted, while the device is
+  away; the same for a row outside every held range;
+- an update arrives live for a row the device does not hold;
+- a page arrives for rows of which the device has marked some;
+- *around* a key in a gap, at either end of the table, and for no row;
+- rows asked for by key far from any held range are kept current
+  afterwards, across a reconnect too;
+- a restart keeps only the newest page and the marked rows, and the marked
+  rows outside it are asked for by key before the push;
+- the device's insert meets a row another device made long ago, outside
+  every held range;
+- a range is let go while one of its rows has a mark;
+- the device's own insert is inside its head once answered;
+- a range let go and asked for again.
+
+Forgetting deletes:
+
+- a delete is not forgotten before the period, nor while a client seen
+  within the period has not received it;
+- a device with a cursor below the floor restarts, and keeps its marked
+  rows;
+- that device's update to a row deleted and forgotten is answered *gone*;
+- an insert of a forgotten key makes the row, and reaches every device;
+- a lost answer that has been dropped: the device restarts and the batch is
+  not applied twice, its additions to counters included.
+
+Rules, shapes and the app:
+
+- a change rejected, and a change corrected, by the app's check;
+- an identity turned away while connected;
+- devices of an old and a new schema number in one actor;
+- the largest and smallest integers, blobs and nulls arrive unchanged;
+- a change applied from the actor is not recorded as the app's;
+- a write from another connection or process is sent.

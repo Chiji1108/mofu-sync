@@ -1,0 +1,47 @@
+---
+title: "Why Mofu?"
+description: What Mofu is for, and when something else fits better.
+---
+
+Mofu is for an app that already keeps its data in SQLite and wants the same
+data on a person's other devices, or shared with other people, without
+changing how the app reads and writes.
+
+## The app keeps what it has
+
+- **Its database.** Mofu syncs the SQLite file the app already opens. Tables
+  that are not synced sit beside the synced ones, join with them and are
+  written in the same transaction.
+- **Its tables.** Mofu adds no column. What it keeps is in tables of its
+  own, prefixed `mofu_` ([what a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
+- **Its data library.** SeaORM, SQLiteData or Room. Each client is made to
+  sit inside one library as that library's users expect
+  ([Packages](/docs/architecture/packages)).
+- **Its sign-in and its rules.** The app says who is connected and what they
+  may do ([Access control](/docs/architecture/access)).
+
+## One protocol, written down
+
+The protocol is a document with test vectors that every implementation
+runs. No implementation is the reference, so a client for another language
+or another SQLite library can be written from
+[the specification](/docs/spec) alone.
+
+## A server that is asleep most of the time
+
+Each unit of data (a person, a group) is a sync actor: a Cloudflare Durable
+Object with a SQLite of its own. It decides the order of its changes, so
+every device ends in the same state without a CRDT
+([Conflict resolution](/docs/architecture/conflicts)). It sleeps when
+nothing is said to it.
+
+Mofu is designed to be cheap to run before it is designed to be fast to
+sync. That is a design goal, not a measured result: nothing is built yet.
+[Cost](/docs/architecture/cost) says what is given up for it and which
+numbers will be published.
+
+## When something else fits better
+
+Mofu is not a database, not peer to peer and not end-to-end encrypted, and
+it needs a server made of actors.
+[What it is not](/docs#what-it-is-not) has the whole list.

@@ -1,8 +1,16 @@
 {
   "title": "Docs",
   "pages": [
+    "---Introduction---",
     "index",
-    "design",
-    "protocol"
+    "why-mofu",
+    "principles",
+    "status",
+    "---Architecture---",
+    "...architecture",
+    "---Specification---",
+    "...spec",
+    "---Project---",
+    "...project"
   ]
 }
