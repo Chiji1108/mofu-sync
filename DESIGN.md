@@ -118,7 +118,7 @@ are not synced carry none. The check enforces the ones it can see.
 - **A key is never used again** for a different row, and a deleted row does
   not come back.
 - **A column added later is nullable or has a default**, the same on both
-  sides. An older app inserts rows without it.
+  sides. An older app inserts rows without it (section 3.5).
 - **Promises between rows can break for a moment.** Columns merge one by one
   and rows arrive one by one, so a row can arrive before the row it points
   to. Synced tables do not enforce foreign keys against each other, and a
@@ -135,6 +135,31 @@ belongs to one fixed space (the person's own). The app says which when it
 names the table to Mofu.
 
 Everything Mofu keeps on the device is kept per space.
+
+### 3.5 Changing the tables later
+
+An app's tables change as the app grows, and at any moment some devices run
+an older version of the app than others. So a change is made in an order
+that every version in use can live with.
+
+- **The server changes first.** A new server is deployed, then the apps that
+  need it. A space never meets a table or column it does not know.
+- **Adding is free.** A new table, or a new column that is nullable or has a
+  default, can be added at any time. Older apps neither send it nor keep it
+  (section 6.6).
+- **Removing takes two steps.** First an app is released that no longer
+  uses the column or table, while the server keeps it; a column that older
+  apps must still be able to leave out is nullable or has a default. When
+  the server no longer takes the older apps' schema number, it removes the
+  column or table.
+- **Nothing is renamed or retyped in place.** A new column is added, the
+  values are copied on the server by a write through Mofu (section 7.3),
+  and the old column is removed as above. Some device always holds the old
+  name; there is no moment at which all of them can switch.
+- **The key does not change.** A table that needs another key is a new
+  table.
+
+How a device and a space carry this out is in sections 6.7 and 7.4.
 
 ## 4. Who may do what
 
@@ -302,6 +327,30 @@ Triggers make sure nothing is missed. They do not tell anyone.
 - The server names the oldest schema number it still takes; older apps are
   told to update.
 
+### 6.7 When the app changes its tables
+
+The app changes its tables with its own migrations, as before. Mofu follows.
+
+- **Each start, Mofu makes its triggers match the tables.** When the app
+  names its tables, Mofu reads each one's shape from SQLite and makes its
+  triggers again where they differ. So the app migrates first, then names
+  its tables, and writes to them only after. Adding a column or a table
+  needs nothing else.
+- **A migration that removes or rebuilds runs inside a call of Mofu's.**
+  The triggers name the columns they watch, and SQLite does not mend a
+  trigger when its column goes: on 3.50 the column is dropped and every
+  later write to the table fails. So for a migration that drops a column,
+  or rebuilds or drops a synced table, Mofu takes its triggers off first
+  and puts them back after.
+- **What a migration writes inside that call is not sent.** Every device
+  runs the same migration; each sending its result would be the same edit
+  many times over, some of them over newer values. Values that must change
+  for everyone are changed once, on the server (section 3.5).
+- **Marks for what is gone are dropped**: a removed column's, a removed
+  table's.
+- **A table the app stops naming** loses its triggers and marks. The table
+  and its rows are the app's, and stay.
+
 ## 7. On the server
 
 Mofu runs inside the app's actors. It does not create actors or databases of
@@ -381,6 +430,22 @@ number of edits; only the record of deleted keys grows.
 another actor, changes a synced table by calling a function of Mofu's, which
 gives the change a version and passes it on like any other. A plain SQL write
 to a synced table on the server would reach no device.
+
+### 7.4 When the tables change
+
+There is no moment at which every space is migrated: there may be very many,
+and most are asleep.
+
+- **A space changes its tables when it next wakes.** The app runs its own
+  migration there, as Durable Objects already do, before Mofu is given the
+  tables.
+- **Mofu then makes its own records match.** It drops the versions it kept
+  for a column or table that is gone. A new column needs none: every row
+  holds the default, as it does on every device, and the column gets a
+  version when someone first sets it.
+- **The oldest schema number a space takes is the app's to raise.** It is
+  raised before a column or table is removed, so that no app still sending
+  it can connect.
 
 ## 8. On the wire
 
