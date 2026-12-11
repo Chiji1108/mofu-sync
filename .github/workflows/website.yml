@@ -1,0 +1,45 @@
+name: Website
+
+# Checks the site on every pull request that touches it, and puts it on
+# mofusync.dev when such a change reaches main.
+on:
+  pull_request:
+    paths: &paths
+      - website/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - mise.toml
+      - .github/workflows/website.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+      - run: pnpm exec cf deploy dist --dry-run
+      # Only this step is given the secrets, so the steps above also run
+      # for pull requests from forks.
+      - if: github.event_name == 'push'
+        run: pnpm exec cf deploy dist
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
