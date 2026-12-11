@@ -3,30 +3,45 @@ title: Mofu Sync
 description: Mofu Sync adds sync to the SQLite database your app already has. Keep your tables, your ORM and your queries.
 template: splash
 hero:
-  tagline: Your SQLite. Now in sync.
+  title: Your SQLite. Now in sync.
+  tagline: Sync for the SQLite database your app already has, with sync actors on Cloudflare Durable Objects. Keep your tables, your ORM and your queries.
   actions:
-    - text: Read the design
+    - text: Explore the design
       link: /design/
       icon: right-arrow
-    - text: Read the protocol
-      link: /protocol/
+    - text: GitHub
+      link: https://github.com/Chiji1108/mofu-sync
+      icon: github
       variant: minimal
 ---
 
-import { Aside } from "@astrojs/starlight/components";
+import { Aside, Card, CardGrid } from "@astrojs/starlight/components";
+import SyncDiagram from "../../components/SyncDiagram.astro";
 
-<Aside type="caution" title="Nothing is implemented yet">
-  Mofu Sync is at the design stage. What is here is the design and a draft of
-  the protocol, written down before the first line of code so that they can be
-  read and argued with.
+<SyncDiagram />
+
+<CardGrid>
+  <Card title="Bring your own SQLite" icon="database">
+    No new database, and no column added to your tables. What Mofu keeps
+    lives in a few tables of its own.
+  </Card>
+  <Card title="Keep your ORM" icon="puzzle">
+    SeaORM, SQLiteData or Room. Your models and your queries stay as they
+    are.
+  </Card>
+  <Card title="Local-first" icon="laptop">
+    Reads and writes go to the SQLite on the device, with or without a
+    connection. Changes are sent when there is one.
+  </Card>
+  <Card title="Cost-efficient by design" icon="cloudflare">
+    Designed to write few rows, keep little, and sleep when nothing is said.
+    The numbers will be published once they are measured.
+  </Card>
+</CardGrid>
+
+<Aside type="caution" title="Open source, in development">
+  Nothing is implemented yet. What is here is [the design](/design/) and a
+  draft of [the protocol](/protocol/), written down before the first line of
+  code so that they can be read and argued with. [The order of
+  work](/design/10-order-of-work/) says what comes first.
 </Aside>
-
-Mofu Sync adds sync to the SQLite database your app already has. Keep your
-tables, your library (SeaORM, SQLiteData, Room) and your queries. Mofu
-carries the changes between the device and a sync actor: a Cloudflare
-Durable Object with a SQLite of its own.
-
-- [The design](/design/) says what Mofu is, what it leaves to the app, and
-  why.
-- [The protocol](/protocol/) says what a device and a sync actor say to each
-  other, and what each must do on hearing it.
