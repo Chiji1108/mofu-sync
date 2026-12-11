@@ -78,6 +78,14 @@ stateDiagram-v2
   - **update**, with some of the row's columns. A value column comes with
     its value and a **base**; a counter comes with an **amount** to add;
   - **delete**.
+- **Table mode**: a synced table is **full**, held whole by every device,
+  or **paged**, of which a device holds the newest rows and whatever older
+  ones it has asked for. Device and actor agree on the mode of every table.
+- **Arrival**: the version at which the actor inserted a row. Rows of a
+  table are paged in the order of their arrival, so a new row always comes
+  after every row there is.
+- **Range**: the arrivals after one version and up to another, written
+  (*after*, *through*].
 - **Base**: the version of a column's value that an edit was made on: the
   version the device holds for that column when it sends (section 3).
 
@@ -146,6 +154,9 @@ In the app's database, for each actor it syncs:
   message that was sent, values included. At most one batch is in flight per
   actor. The rows and columns it names count as marked until it is answered.
 - **batch number**: counted up from 1 per actor.
+- **held ranges**, for each paged table: the ranges within which the device
+  has every row the actor has. Once the device has caught up, the newest of
+  them reaches its cursor and grows with it: that one is the **head**.
 
 A column is *marked* while a waiting mark or the batch in flight names it.
 While a value column is marked, the device does not write what it receives
@@ -179,6 +190,7 @@ The device's first message.
 | client | the client id |
 | cursor | the device's cursor for this actor |
 | in flight | the number of the batch in flight, or 0 |
+| held | for each paged table, the device's held ranges |
 
 ### 4.2 welcome or refuse
 
@@ -231,6 +243,8 @@ comes from one reading of the actor, taken before the actor reads the
 device's next message, and the last message is marked `caught up`. Changes
 the actor applies afterwards are sent afterwards.
 
+For a full table:
+
 - Continuing from cursor *c*:
   - for every row inserted after *c*, an *insert*;
   - for every other row with a column whose version is greater than *c*, an
@@ -238,10 +252,31 @@ the actor applies afterwards are sent afterwards.
   - for every deleted key whose version is greater than *c*, a *delete*.
 - Restarting: an *insert* for every row, and no deletes.
 
+For a paged table:
+
+- Continuing from cursor *c*:
+  - an *insert* for each of the newest rows that arrived after *c*, a page
+    of them at most (the actor's page size);
+  - for every row within the ranges hello named, with a column whose
+    version is greater than *c*, an *update* with those columns;
+  - for every deleted key of the table whose version is greater than *c*,
+    a *delete*.
+- Restarting: an *insert* for each of the newest rows, a page at most.
+
+Where more rows arrived than a page holds, or the device is restarting, the
+last message names the table's new **head**: the arrival after which the
+device now has every row. Where all of them fitted, no head is named and
+the device's head simply goes on.
+
 A device does not push until it has caught up.
 
 A device that has restarted and caught up removes every row of this actor
-that it did not just receive and has no mark for.
+that it did not just receive and has no mark for, and every held range but
+the new heads.
+
+A device given a new head for a table ends its old head at its old cursor,
+which leaves a gap between the two. It fills the gap by asking, when the
+app wants those rows (section 6.3).
 
 ## 5. Sending changes
 
@@ -394,6 +429,7 @@ that did not come from this socket.
 | changes | row changes with the values the actor holds, each value column with its version |
 | version | the actor's version once these are applied |
 | caught up | set on the last message of catching up |
+| heads | with `caught up`: the new head of each paged table that has one (section 4.4) |
 
 The sender of a batch does not receive its own changes this way; its answer
 carries them.
@@ -412,10 +448,14 @@ In one transaction, with its triggers told to record nothing:
   flight carries for it, plus the waiting amount.
 
   Columns of the device's table that are not synced are left as they are.
-- an *update* for a row the device does not have and has no mark for: the
-  device is out of step. It sets this actor's cursor to 0 and reconnects.
+- an *update* for a row the device does not have and has no mark for:
+  - in a full table, the device is out of step. It sets this actor's cursor
+    to 0 and reconnects;
+  - in a paged table, the row is one the device does not hold. Nothing is
+    done.
 - *delete*: delete the row and its waiting marks. If the batch in flight
-  names the row, its answer will say *gone*.
+  names the row, its answer will say *gone*. A delete of a row the device
+  does not have does nothing.
 - when the message is marked `caught up`, or when the device was already
   caught up: set the cursor to the message's version.
 
@@ -428,6 +468,49 @@ socket in the order it applied, so a value received before the batch's
 answer was read before the batch was applied. After the answer nothing is
 in flight. On reconnecting, the batch is settled before anything is
 received (section 4.3).
+
+### 6.3 Asking for a page
+
+A device that has caught up may ask for rows of a paged table it does not
+hold.
+
+**page request**:
+
+| Field | Meaning |
+| --- | --- |
+| request | a number the device chooses, to match the answer |
+| table | the paged table |
+| which | one of: *before* an arrival, *after* an arrival, *around* a key |
+| count | how many rows at most; the actor may send fewer than asked |
+
+- *before t*: the newest rows whose arrival is *t* or less.
+- *after a*: the oldest rows whose arrival is greater than *a*.
+- *around k*: the row with key *k* and the rows nearest it on both sides.
+
+**page**:
+
+| Field | Meaning |
+| --- | --- |
+| request | the request's number |
+| rows | *inserts*, with the values the actor holds and their versions |
+| range | the range these rows are all of |
+| gone | set when *around* named a key the actor has no row for |
+
+The range reaches as far as the actor looked: down to 0 when no older row
+is left, up to the actor's version when no newer one is.
+
+The device writes the rows as section 6.2 says, in one transaction with
+adding the range to its held ranges; ranges that touch or overlap become
+one. A page is sent in its place among the actor's other messages, so it
+holds what the actor held when it was sent, and every later change comes
+after it.
+
+A request not answered when the socket closes is asked again by the device
+if it still wants the rows.
+
+A device may let go of a held range that is not the head at any time: with
+its triggers told to record nothing, it deletes the rows in it that have no
+mark, and the range. Nothing is said to the actor.
 
 ## 7. Being turned away
 
@@ -524,6 +607,20 @@ Deleting and starting over:
 - a cursor ahead of the actor; a client id the actor has not seen;
 - a database restored from a copy (batch number behind the actor's).
 
+Paged tables:
+
+- a device away while less than a page arrived: its head goes on;
+- a device away while more than a page arrived: a new head and a gap;
+- the gap filled from both ends until the ranges meet and become one;
+- a row inside a held range is edited, and deleted, while the device is
+  away; the same for a row outside every held range;
+- an update arrives live for a row the device does not hold;
+- a page arrives for rows of which the device has marked some;
+- *around* a key in a gap, at either end of the table, and for no row;
+- a restart keeps only the newest page and the marked rows;
+- the device's own insert is inside its head once answered;
+- a range let go and asked for again.
+
 Forgetting deletes:
 
 - a delete is not forgotten before the period, nor while a client seen
@@ -550,6 +647,8 @@ Rules, shapes and the app:
   number cannot hold them all; either the server core is shown to carry them
   whole, or version 1 takes only integers a JavaScript number holds exactly.
   To be settled by trying it on a Durable Object.
+- The largest page a device may ask for, and how many held ranges hello may
+  carry before a device must let some go.
 - Keys of more than one column.
 - Whether a batch can ask to be applied all or nothing.
 - The largest message, and what a device does with a row that does not fit.

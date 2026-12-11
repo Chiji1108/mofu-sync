@@ -140,9 +140,9 @@ The check knows the differences that are allowed:
   the server has none (section 3.4);
 - tables not named to Mofu are ignored on both sides.
 
-One thing beside the shape is compared: which columns each side holds as
-counters (section 5.2). It is the only rule about merging that a device must
-know.
+Two things beside the shape are compared, because a device must know them:
+which columns each side holds as counters (section 5.2), and which tables
+each side holds as paged (section 3.6).
 
 ### 3.3 What a synced table must hold to
 
@@ -201,6 +201,36 @@ that every version in use can live with.
   table.
 
 How a device and a sync actor carry this out is in sections 6.7 and 7.4.
+
+### 3.6 Tables too large to hold whole
+
+By default a device holds every row of a synced table. For a table that
+only grows (the lines of a chat, a feed, a log people read) the app marks
+it **paged**, on the server and where it names the table on the device:
+
+- **A device holds the newest rows, and older ones as it asks.** After time
+  away it is sent the newest page and the changes to the rows it already
+  holds, not everything that came meanwhile. The rest comes a page at a
+  time when the app asks: before these, after these, around this row.
+- **Pages are cut in the order rows reached the server.** The server
+  already numbers every row by when it was made there, so the app adds no
+  column. A new row is always the newest, so a page once held stays whole:
+  nothing later lands inside it. The app sorts and shows the rows by any
+  column it likes; only where the pages are cut is fixed.
+- **Everything else is the same**: writing, the rule for each column,
+  counters, deletes. A device writes to the rows it holds.
+- **Starting over is cheap.** A device that must take the sync actor again
+  takes one page of a paged table.
+- **What it does not do.** The device cannot search rows it does not hold;
+  an app that needs that asks its own server. And pages cannot be cut any
+  other way: not "next month's events", not "the rows that are mine".
+
+**Rows chosen by a condition are not synced as such**, and that is meant. A
+device that held "the rows where this is true" would need the server to
+work out, for every reader, which rows came into view and which left it
+with each change. Mofu's answer to "these people see these rows" is a sync
+actor for them (section 4). A table that is not synced at all is simply not
+named to Mofu.
 
 ## 4. Who may do what
 
@@ -398,6 +428,8 @@ app's can run under the flag.
   that a row deleted elsewhere is deleted whole.
 - If the server is not the one the device last spoke to, the device takes the
   whole sync actor again.
+- For a paged table (section 3.6) the device also keeps which stretches of
+  it are whole, and received changes to rows outside them are passed over.
 
 ### 6.4 Turning sync on where there is already data
 
@@ -509,7 +541,10 @@ export class GroupActor extends DurableObject {
     connect: (identity, db) => memberOf(db, identity) ? "write" : null,
     tables: {
       members:  { write: (identity, change, db) => ownerOnly(db, identity, change) },
-      messages: { write: (identity, change) => trimmed(change) },
+      messages: {
+        sync: paged({ pageSize: 50 }),
+        write: (identity, change) => trimmed(change),
+      },
       tasks: {
         columns: {
           assignee: { conflict: "reject" },
@@ -639,14 +674,14 @@ is its repository's root.
    client is built, so that the first does not settle what the others
    cannot follow.
 3. `@mofu-sync/server`, `@mofu-sync/cloudflare`, `@mofu-sync/better-auth`
-   and `mofu-seaorm`, with one
-   identity per sync actor. First used by Deadlock字幕 (Rust only, small data,
-   sync not yet released).
+   and `mofu-seaorm`, with one identity per sync actor. First used by
+   Deadlock字幕 (Rust only, small data, sync not yet released).
 4. `mofu-sqlitedata` and `mofu-room`.
-5. Several identities per sync actor, several sync actors per device, turning
+5. Paged tables.
+6. Several identities per sync actor, several sync actors per device, turning
    someone away. Pochical moves over last: it has users, and its clock-based
    ordering is replaced by the rule of section 5 when it does.
-6. A thin browser client (connects, keeps rows in memory, writes straight
+7. A thin browser client (connects, keeps rows in memory, writes straight
    through; not local-first) when Pochical gets a web version.
 
 Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
@@ -668,7 +703,8 @@ someone needs one.
   device catches up; reads cost a thousandth of writes).
 - What the triggers cost the app's writes on a device, measured, before the
   first client is built.
-- Read rules finer than a whole sync actor. Not in the first version.
+- Read rules finer than a whole sync actor. Not planned; see the end of
+  section 3.6.
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.
 - The rest of PROTOCOL.md's own list.
