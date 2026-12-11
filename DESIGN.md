@@ -347,7 +347,8 @@ write.
 - One thing rides on a mark: for a counter, how much has been added
   (section 5.2).
 - Beside the marks Mofu keeps the version of every column it has received
-  (section 5.1). A column the app has edited and not yet had answered keeps
+  (section 5.1), packed by the row as the server packs them (section 7.3).
+  A column the app has edited and not yet had answered keeps
   the version it was edited on, because nothing received is written over
   it.
 
@@ -536,6 +537,15 @@ selects the columns whose version is greater than N and reads their current
 values from the app's tables, all in one reading. Nothing grows with the
 number of edits; only the record of deleted keys grows.
 
+**Mofu's records are packed by the row.** A Durable Object is billed by the
+row written, and holds 10 GB at most. So Mofu keeps one record for each row
+of the app's, not one for each column: the version at which the row was
+made, and the versions of only those columns changed since, packed into one
+value. A row that was inserted and never edited costs its key and one
+number. An update to five columns of a row writes one record of Mofu's
+beside the app's one, not five. This is decided now because changing it
+later would rewrite every record in every sync actor, at the same price.
+
 **The app's own writes go through Mofu.** A scheduled job, or a call from
 another actor, changes a synced table by calling a function of Mofu's, which
 gives the change a version and passes it on like any other. A plain SQL write
@@ -640,8 +650,12 @@ someone needs one.
   (section 6.5).
 - Whether several rows the app wrote in one transaction can be made to
   arrive together or not at all.
-- How the device packs its column versions. One record per column of every
-  row is the plain way and costs the most room.
+- What Mofu's writes cost on a Durable Object, measured: rows written for
+  each change and each batch, and whether an index over the newest version
+  of each row earns its extra write (it saves reading every record when a
+  device catches up; reads cost a thousandth of writes).
+- What the triggers cost the app's writes on a device, measured, before the
+  first client is built.
 - Read rules finer than a whole sync actor. Not in the first version.
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.
