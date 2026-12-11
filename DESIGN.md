@@ -548,6 +548,7 @@ language can be added by anyone.
 | npm | `@mofu-sync/server` | nothing: the server's core, apart from any host |
 | npm | `@mofu-sync/cloudflare` | Durable Objects, with Drizzle tables |
 | npm | `@mofu-sync/check` | CI: the check of section 3.2 |
+| npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
 | crates.io | `mofu-seaorm` | SeaORM and its entities |
 | Swift | `mofu-sync/mofu-sqlitedata` | SQLiteData and its `@Table` |
@@ -558,7 +559,17 @@ app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
 for apps that use GRDB alone can be cut out of it when someone needs one.
 `mofu-seaorm` stands the same way to sqlx, which SeaORM sits on.
 
-The three clients (`mofu-seaorm`, `mofu-sqlitedata`, `mofu-room`) have one
+`@mofu-sync/better-auth` is optional and uses only what any app can use.
+Mofu still takes an opaque identity from whatever sign-in the app has
+(section 2); this package is the wiring for one common choice. It turns a
+Better Auth session into the identity before a request reaches a sync
+actor, gives a device a way to open its WebSocket as that session, and
+turns an identity away when Better Auth says the session or membership has
+ended. Packages for other sign-ins can stand beside it.
+
+| npm | `@mofu-sync/check` | CI: the check of section 3.2 |
+| npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
+ `mofu-sqlitedata`, `mofu-room`) have one
 API: the same calls, with the same names and the same meaning, written the
 way each language writes them. All three are called asynchronously, as
 their libraries are. Where a language cannot say something (Room has no
@@ -576,7 +587,8 @@ is its repository's root.
 2. The client API, written down for all three languages before the first
    client is built, so that the first does not settle what the others
    cannot follow.
-3. `@mofu-sync/server`, `@mofu-sync/cloudflare` and `mofu-seaorm`, with one
+3. `@mofu-sync/server`, `@mofu-sync/cloudflare`, `@mofu-sync/better-auth`
+   and `mofu-seaorm`, with one
    identity per sync actor. First used by Deadlock字幕 (Rust only, small data,
    sync not yet released).
 4. `mofu-sqlitedata` and `mofu-room`.
