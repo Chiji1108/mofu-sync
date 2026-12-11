@@ -1,0 +1,36 @@
+name: Website
+
+# Checks the site on every pull request that touches it. Deploying is not
+# done here: Cloudflare Workers Builds watches main and puts the site on
+# mofusync.dev, so no Cloudflare credential is kept in this repository.
+on:
+  pull_request:
+    paths:
+      - website/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - mise.toml
+      - .github/workflows/website.yml
+
+concurrency:
+  group: website-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    env:
+      CF_SEND_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm build
+      - run: pnpm exec cf deploy dist --dry-run
