@@ -17,7 +17,8 @@ sidebar:
   a **counter**, an integer which is added to. Device and actor agree on the
   kind of every column.
 - **Row change**: a table's name, a row's key, and one of
-  - **insert**, with every synced column of the row and its value;
+  - **insert**, with every synced column of the row and its value. Sent by
+    the actor for a paged table, it also carries the row's arrival;
   - **update**, with some of the row's columns. A value column comes with
     its value and a **base**; a counter comes with an **amount** to add;
   - **delete**.

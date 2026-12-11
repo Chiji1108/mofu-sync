@@ -18,6 +18,9 @@ In the app's database, for each actor it syncs:
   message that was sent, values included. At most one batch is in flight per
   actor. The rows and columns it names count as marked until it is answered.
 - **batch number**: counted up from 1 per actor.
+- **arrivals**, for each row of a paged table: the row's arrival, as the
+  actor gave it. None for a row the device made and has not had answered.
+  It is what says which held range a row lies in.
 - **held ranges**, for each paged table: the ranges within which the device
   has every row the actor has. Once the device has caught up, the newest of
   them reaches its cursor and grows with it: that one is the **head**.
