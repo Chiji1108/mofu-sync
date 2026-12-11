@@ -39,6 +39,10 @@ export default defineConfig({
     react(),
     // please see https://tanstack.com/start/latest/docs/framework/react/guide/hosting#nitro for guides on hosting
     nitro({
+      // The server is only used to write the pages out during the build.
+      // Left unset, Nitro picks a Cloudflare preset when it sees Workers
+      // Builds, and then starts wrangler for that, which is not needed.
+      preset: 'node-server',
       prerender: { routes: nitroRoutes },
       // where `cf deploy dist` looks for the built site
       output: { publicDir: 'dist' },
