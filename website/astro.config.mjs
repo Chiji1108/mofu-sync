@@ -13,7 +13,7 @@ export default defineConfig({
       plugins: [starlightThemeNext()],
       title: "Mofu Sync",
       description:
-        "Sync for apps that keep their data in SQLite, with sync actors on Cloudflare Durable Objects.",
+        "Mofu Sync adds sync to the SQLite database your app already has. Keep your tables, your ORM and your queries.",
       social: [
         {
           icon: "github",
