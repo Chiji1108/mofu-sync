@@ -5,4 +5,8 @@ monorepo_root = true
 [monorepo]
 # A folder joins by having its own mise.toml. `swift` and `kotlin` are
 # listed here when they exist.
-config_roots = ["packages/*", "crates/*"]
+config_roots = ["website", "packages/*", "crates/*"]
+
+[tools]
+node = "26"
+pnpm = "12"
