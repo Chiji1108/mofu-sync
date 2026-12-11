@@ -1,12 +1,12 @@
 import { defineConfig } from "cf/config";
 
-// Static files only: no Worker script runs. `cf deploy dist` uploads what
-// `astro build` wrote.
 export default defineConfig({
   worker: {
     name: "mofu-sync-website",
     compatibilityDate: "2026-12-01",
+    compatibilityFlags: ["nodejs_compat"],
+    // TanStack Start's server: it answers what was not written out as a file
+    entrypoint: "@tanstack/react-start/server-entry",
     domains: ["mofusync.dev"],
-    assets: { notFoundHandling: "404-page" },
   },
 });

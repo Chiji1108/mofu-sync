@@ -1,4 +1,4 @@
 /design /docs/design 301
-/design/* /docs/design/:splat 301
 /protocol /docs/protocol 301
+/design/* /docs/design/:splat 301
 /protocol/* /docs/protocol/:splat 301

@@ -3,7 +3,7 @@ description = "Serve the site locally"
 run = "pnpm dev"
 
 [tasks.build]
-description = "Build the site into dist/"
+description = "Build the site and its Worker"
 run = "pnpm build"
 
 [tasks.test]
