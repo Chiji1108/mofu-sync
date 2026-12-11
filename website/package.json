@@ -2,25 +2,41 @@
   "name": "website",
   "private": true,
   "type": "module",
-  "packageManager": "pnpm@12.29.0",
+  "sideEffects": false,
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro preview",
-    "check": "astro check",
-    "deploy": "astro build && cf deploy dist"
+    "dev": "vite dev",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check": "tsc --noEmit",
+    "deploy": "vite build && cf deploy dist"
   },
   "dependencies": {
-    "@astrojs/starlight": "^0.43.2",
-    "astro": "^7.5.0",
-    "astro-mermaid": "^2.2.2",
+    "@tanstack/react-router": "1.170.46",
+    "@tanstack/react-start": "1.170.0",
+    "@tanstack/start-static-server-functions": "1.167.44",
+    "cn": "^0.5.2",
+    "fumadocs-core": "16.20.3",
+    "fumadocs-mdx": "16.1.1",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.3",
     "mermaid": "^12.4.1",
-    "sharp": "^0.35.6",
-    "starlight-theme-nova": "^0.12.3"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "takumi-js": "^2.22.1"
   },
   "devDependencies": {
-    "@astrojs/check": "^0.9.12",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "cf": "^1.0.0",
-    "typescript": "^6.0.3"
-  }
+    "nitro": "3.0.261103-rc",
+    "serve": "^14.2.8",
+    "srvx": "^1.0.8",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "packageManager": "pnpm@12.29.0"
 }

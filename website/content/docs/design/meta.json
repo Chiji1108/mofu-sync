@@ -1,0 +1,19 @@
+{
+  "title": "Design",
+  "pages": [
+    "index",
+    "01-what-it-is",
+    "02-the-two-things-mofu-knows",
+    "03-tables",
+    "04-who-may-do-what",
+    "05-when-two-changes-meet",
+    "06-on-the-device",
+    "07-on-the-server",
+    "08-on-the-wire",
+    "09-packages",
+    "10-order-of-work",
+    "11-open"
+  ],
+  "root": true,
+  "description": "What Mofu is, and why"
+}
