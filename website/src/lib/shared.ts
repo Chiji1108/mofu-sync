@@ -1,6 +1,7 @@
 import { createGetUrl } from 'fumadocs-core/source';
 
 export const appName = 'Mofu Sync';
+export const siteUrl = 'https://mofusync.dev';
 export const docsRoute = '/docs';
 export const docsImageRoute = '/og/docs';
 
