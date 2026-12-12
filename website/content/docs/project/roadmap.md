@@ -9,7 +9,7 @@ title: Roadmap
 2. The client API, written down for all three languages before the first
    client is built, so that the first does not settle what the others
    cannot follow.
-3. `@mofu-sync/server`, `@mofu-sync/cloudflare`, `@mofu-sync/better-auth`
+3. `@mofu-sync/server`, `@mofu-sync/durable-objects`, `@mofu-sync/better-auth`
    and `mofu-seaorm` (SeaORM 2.0 and later), with one identity per sync actor. First used by
    Deadlock字幕 (Rust only, small data, sync not yet released).
 4. `MofuSQLiteData` and `mofu-room` (Room 3.0 and later).
