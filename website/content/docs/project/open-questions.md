@@ -200,7 +200,7 @@ title: Open questions
   back is outside what is promised; whether a client should keep a mark
   outside the database to notice a copy, as a help and not a promise.
   Whether `mofu breaking` should warn of a change of resolution, which
-  keeps the contract and changes what the server does. A reset by a
-  change of contract, or by sync state found broken, is in the
-  specification; only the first is in the model.
+  keeps the contract and changes what the server does. Whether a device
+  that finds its own sync state broken should reset too: neither the
+  specification nor the model has that cause.
 - The rest of [the protocol's own list](/docs/spec/open).
