@@ -97,6 +97,51 @@ SQLite brings every library that runs on it.
   is the SQLite of a Durable Object and Drizzle's tables together
   ([Open questions](/docs/project/open-questions)).
 
+## What a client does, and what it leaves
+
+A client does a great deal inside and shows little outside. The app
+starts it once, opens the sync actors it wants, and from then on reads
+and writes its own tables through its own library.
+
+| | What a client does |
+| --- | --- |
+| Setting up | makes Mofu's tables and triggers; checks the app's tables against the sync definition, and stops where they differ |
+| The client | keeps the client id and the seq; on native platforms, the client marker ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)) |
+| Recording | puts each local change in the outbox, as the column's representation says |
+| Sending | keeps what is not confirmed, joins what joins without loss, sends it, and sends it again |
+| Connecting | the socket, connecting again, waiting longer each time; whether the server takes its protocol and its contract |
+| Receiving | writes confirmed changes, and shows the app its own pending changes over them |
+| Partial sync | which partitions and ranges are held |
+| A sync actor's life | opening one, closing one, a reset |
+| Telling the app | each actor's status, and the outcome of every change that was not applied |
+| Changing tables | runs a migration that rebuilds a synced table without recording what it writes |
+| Rows already there | keeps or replaces them when sync is turned on, as the app says |
+| Presence and broadcast | sends what is to be relayed and gives the app what arrives, which is not sync and promises none of it ([Presence and broadcast](/docs/architecture/presence-and-broadcast)) |
+
+How a value is resolved is not on the list: that is the server's alone
+([Column strategies](/docs/architecture/conflicts#column-strategies)).
+
+| Not a client's | Whose it is |
+| --- | --- |
+| Models, queries, a query builder | the data library the app chose |
+| The app's schema and its migrations | the app, with that library |
+| Signing in, and issuing tokens | the app and its auth. A client is given a function that returns a token, and depends on no auth library |
+| What the app does about a change that was not applied | the app |
+| What the screen holds | SwiftUI, React, Compose |
+| Writing the sync definition out for each platform | the `mofu` command, before the app is built. A client reads the files |
+| Turning a column of one representation into another | the app: a new column, and a migration of its own ([Non-goals](/docs/non-goals)) |
+| Device backups | the platform and the app |
+| Mending a database that is damaged | no one: it is outside what is promised |
+
+The table of what a client does is by duty. The three parts above are
+by what a client sits inside, and they meet like this:
+
+| Duty | Where it lives |
+| --- | --- |
+| What sync means: the protocol, the outbox, recording, applying. The same in every language because the specification and its test vectors are, not because code is shared | the core |
+| Fitting the platform: the SQLite connection, the socket, the client marker, coming to the front and going to the back, telling the screen | the part for the SQLite the app runs on, and the part for the library |
+| What the app calls | the surface of both, and small |
+
 ## What a client's two parts must give
 
 As the server must be of a certain shape
