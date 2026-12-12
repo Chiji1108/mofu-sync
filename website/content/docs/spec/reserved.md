@@ -9,3 +9,14 @@ Not in version 1; the message layouts keep space for them.
 - Messages an actor passes to the other sockets without keeping.
 - A lighter restart: the device names the keys it holds and the actor says
   which are gone, in place of sending every row.
+- A restart from a stored copy: welcome names a copy of the actor as it
+  was at some version, kept outside the actor (an object in R2), and the
+  device takes that and then the change log from that version on. The
+  actor is not woken to send every row. Open with it: rows kept from an
+  identity, which no shared copy may hold; a copy for each partition; how
+  fresh a copy must be, since the change log must still reach back to it;
+  and who may fetch it.
+- Handing the app each entry removed from the change log, for an app that
+  keeps a history of its own. Not for catching up: a device behind the
+  log takes the actor whole, which is bounded by the actor's size and not
+  by how long the device was away.
