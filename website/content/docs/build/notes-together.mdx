@@ -118,21 +118,43 @@ column's value is.
 
 ## What if something goes wrong?
 
-- **Both type in the same place.** Both pieces are kept, in an order
-  Yjs chooses and every device agrees on. Whether the sentence reads
-  well is for the two people.
-- **Someone types for an hour offline.** It is all sent when they
-  reconnect, and merged. Nothing is refused: a merge has no loser.
-- **The tab is closed in the two seconds before a save.** `close` saves
-  what is waiting. A tab that is killed loses up to those two seconds.
-- **The notes grow.** A Yjs document remembers that text was deleted,
-  so the column grows with the edits and does not shrink. It is the one
-  place in Mofu where something grows with the number of edits, and it
-  is the app's choice to use it.
-- **A client with no Yjs** (there may be none for its language) cannot
-  hold this column. In this app the iPhone, Android and desktop
-  examples leave `notes` out: a device does not write, or keep, a column
-  it does not have.
+<Accordions multiple>
+<Accordion title="Both type in the same place.">
+
+Both pieces are kept, in an order
+Yjs chooses and every device agrees on. Whether the sentence reads
+well is for the two people.
+
+</Accordion>
+<Accordion title="Someone types for an hour offline.">
+
+It is all sent when they
+reconnect, and merged. Nothing is refused: a merge has no loser.
+
+</Accordion>
+<Accordion title="The tab is closed in the two seconds before a save.">
+
+`close` saves
+what is waiting. A tab that is killed loses up to those two seconds.
+
+</Accordion>
+<Accordion title="The notes grow.">
+
+A Yjs document remembers that text was deleted,
+so the column grows with the edits and does not shrink. It is the one
+place in Mofu where something grows with the number of edits, and it
+is the app's choice to use it.
+
+</Accordion>
+<Accordion title="A client has no Yjs.">
+
+There may be none for its language. It cannot
+hold this column. In this app the iPhone, Android and desktop
+examples leave `notes` out: a device does not write, or keep, a column
+it does not have.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

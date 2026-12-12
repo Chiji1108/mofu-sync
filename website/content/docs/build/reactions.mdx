@@ -102,16 +102,34 @@ export async function unreact(workspace: string, messageId: string, emoji: strin
 
 ## What if something goes wrong?
 
-- **The message is deleted while someone reacts to it offline.** The
-  reaction is answered *gone* and does nothing. Deleting a message
-  deletes its reactions everywhere, without a delete being sent for
-  each.
-- **The same reaction is made twice**, on two devices. The second
-  insert meets the first's row. There is one row.
-- **Someone reacts under another person's name.** The check refuses it.
-- **A reaction is made to a message the device no longer holds.** It is
-  sent. The device does not keep the row, since it does not hold the
-  message.
+<Accordions multiple>
+<Accordion title="The message is deleted while someone reacts to it offline.">
+
+The
+reaction is answered *gone* and does nothing. Deleting a message
+deletes its reactions everywhere, without a delete being sent for
+each.
+
+</Accordion>
+<Accordion title="The same reaction is made twice, on two devices.">
+
+The second
+insert meets the first's row. There is one row.
+
+</Accordion>
+<Accordion title="Someone reacts under another person's name.">
+
+The check refuses it.
+
+</Accordion>
+<Accordion title="A reaction is made to a message the device no longer holds.">
+
+It is
+sent. The device does not keep the row, since it does not hold the
+message.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

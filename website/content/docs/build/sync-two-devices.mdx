@@ -189,13 +189,27 @@ changed is only what Mofu knew about it.
 
 ## What if something goes wrong?
 
-- **The socket drops while the batch is on its way.** The device cannot
-  tell whether it arrived, so it sends it again. The server applies a
-  batch once however often it is sent.
-- **The server cannot be reached.** The change stays in the log and the
-  app goes on. That is the next chapter.
-- **Two tabs without `?device=`** have the same file open. They are one
-  device seen twice, and only one of them talks to the server.
+<Accordions multiple>
+<Accordion title="The socket drops while the batch is on its way.">
+
+The device cannot
+tell whether it arrived, so it sends it again. The server applies a
+batch once however often it is sent.
+
+</Accordion>
+<Accordion title="The server cannot be reached.">
+
+The change stays in the log and the
+app goes on. That is the next chapter.
+
+</Accordion>
+<Accordion title={<>Two tabs are open without <code>?device=</code>.</>}>
+
+They have the same file open. They are one
+device seen twice, and only one of them talks to the server.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 
@@ -214,7 +228,10 @@ changed is only what Mofu knew about it.
   <Card title="Sync actors and identities" href="/docs/architecture/concepts">
   </Card>
   <Card title="Capturing the app's changes" href="/docs/architecture/device#capturing-the-apps-changes">
-    How a write is noticed and sent [Sending](/docs/architecture/device#sending)
+    How a write is noticed
+  </Card>
+  <Card title="Sending" href="/docs/architecture/device#sending">
+    How it is sent
   </Card>
   <Card title="On the server" href="/docs/architecture/server">
     What the Durable Object does

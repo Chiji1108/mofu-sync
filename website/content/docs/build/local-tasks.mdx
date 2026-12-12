@@ -200,11 +200,21 @@ with the rows the app wrote. Nothing else:
 
 ## What if something goes wrong?
 
-- **Another browser, or a phone, shows nothing.** The tasks are in this
-  browser's file and nowhere else. That is the next chapter.
-- **The browser clears the site's storage**, and the tasks go with it.
-  Chapter 3 asks the browser not to
-  ([Keep a browser from clearing the database](/docs/guides/keep-browser-data)).
+<Accordions multiple>
+<Accordion title="Another browser, or a phone, shows nothing.">
+
+The tasks are in this
+browser's file and nowhere else. That is the next chapter.
+
+</Accordion>
+<Accordion title="The browser clears the site's storage.">
+
+The tasks go with it.
+Chapter 3 asks the browser not to
+([Keep a browser from clearing the database](/docs/guides/keep-browser-data)).
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 
@@ -219,9 +229,9 @@ with the rows the app wrote. Nothing else:
 
 <Cards>
   <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
-    What a table must hold to if it is to be synced later: a key made on the device, and the rest of .
+    What a table must hold to if it is to be synced later: a key made on the device, and the rest
   </Card>
   <Card title="What it is not" href="/docs/what-is-mofu-sync#what-it-is-not">
-    Why Mofu has no way of reading rows of its own .
+    Why Mofu has no way of reading rows of its own
   </Card>
 </Cards>

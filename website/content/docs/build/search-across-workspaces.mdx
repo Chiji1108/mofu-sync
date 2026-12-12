@@ -91,21 +91,43 @@ handed on.
 
 ## What if something goes wrong?
 
-- **A message written a second ago is not found.** The projection is
-  behind by a little. The device has the message already, in the
-  channel.
-- **A message that was deleted is still found.** For as long as the
-  projection is behind. Asking the workspace for the row finds nothing,
-  and the app leaves it out.
-- **The person was removed from a workspace a moment ago.** The members
-  table in the projection is behind by the same little, so for that
-  long the search still finds that workspace's messages. Asking for the
-  row is refused: the workspace's own check is not behind.
-- **The query forgets `kept_from`.** Then a search shows someone a
-  message that was kept from them. Nothing in Mofu catches that: here
-  the app's code is the only check.
-- **The projection is lost.** It is made again from the workspaces.
-  Nothing was only there.
+<Accordions multiple>
+<Accordion title="A message written a second ago is not found.">
+
+The projection is
+behind by a little. The device has the message already, in the
+channel.
+
+</Accordion>
+<Accordion title="A message that was deleted is still found.">
+
+For as long as the
+projection is behind. Asking the workspace for the row finds nothing,
+and the app leaves it out.
+
+</Accordion>
+<Accordion title="The person was removed from a workspace a moment ago.">
+
+The members
+table in the projection is behind by the same little, so for that
+long the search still finds that workspace's messages. Asking for the
+row is refused: the workspace's own check is not behind.
+
+</Accordion>
+<Accordion title={<>The query forgets <code>kept_from</code>.</>}>
+
+Then a search shows someone a
+message that was kept from them. Nothing in Mofu catches that: here
+the app's code is the only check.
+
+</Accordion>
+<Accordion title="The projection is lost.">
+
+It is made again from the workspaces.
+Nothing was only there.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

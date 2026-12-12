@@ -190,18 +190,40 @@ What is passed on goes beside it, on the same socket.
 
 ## What if something goes wrong?
 
-- **The tab loses the network while typing.** Its socket closes, and
-  everyone else stops seeing it typing. Nothing has to be undone.
-- **A cheer is sent while someone is offline.** They never see it. They
-  see the task done, since that is a row.
-- **Someone must not miss it.** Then it is a row, however small. What is
-  passed on is for what can be missed.
-- **A presence is sent on every keystroke.** Each one wakes the actor
-  and is sent to everyone connected. This app says "typing" once, when
-  the box stops being empty; a cursor's position sent sixty times a
-  second is not what this is for.
-- **A client that does not know of presence** (an older app, another
-  language) passes over what it is sent. Sync is not affected.
+<Accordions multiple>
+<Accordion title="The tab loses the network while typing.">
+
+Its socket closes, and
+everyone else stops seeing it typing. Nothing has to be undone.
+
+</Accordion>
+<Accordion title="A cheer is sent while someone is offline.">
+
+They never see it. They
+see the task done, since that is a row.
+
+</Accordion>
+<Accordion title="Someone must not miss it.">
+
+Then it is a row, however small. What is
+passed on is for what can be missed.
+
+</Accordion>
+<Accordion title="A presence is sent on every keystroke.">
+
+Each one wakes the actor
+and is sent to everyone connected. This app says "typing" once, when
+the box stops being empty; a cursor's position sent sixty times a
+second is not what this is for.
+
+</Accordion>
+<Accordion title="A client does not know of presence.">
+
+An older app, or one in another
+language, passes over what it is sent. Sync is not affected.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

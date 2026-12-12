@@ -58,19 +58,41 @@ A history is a reader, like the projection, and promises the opposite:
 
 ## What if something goes wrong?
 
-- **Entries were trimmed before they reached it.** The history has a
-  record that says which versions are missing. It is not an audit log,
-  and must not be called one, unless the actor feeds it and must not
-  skip.
-- **It grows for good**, with every edit. That is why it is not in the
-  core: nothing in a sync actor grows with the number of edits.
-- **Someone asks for their data to be removed.** Plan for it before
-  turning a history on. Whether rows can be removed from the tables
-  Basin keeps, we do not yet know.
-- **A device is far behind.** It does not catch up from the history. It
-  takes the workspace whole.
-- **A row was kept from someone.** The history has it, and whom it was
-  kept from. Whoever may read the history may read everything.
+<Accordions multiple>
+<Accordion title="Entries were trimmed before they reached it.">
+
+The history has a
+record that says which versions are missing. It is not an audit log,
+and must not be called one, unless the actor feeds it and must not
+skip.
+
+</Accordion>
+<Accordion title="It grows for good, with every edit.">
+
+That is why it is not in the
+core: nothing in a sync actor grows with the number of edits.
+
+</Accordion>
+<Accordion title="Someone asks for their data to be removed.">
+
+Plan for it before
+turning a history on. Whether rows can be removed from the tables
+Basin keeps, we do not yet know.
+
+</Accordion>
+<Accordion title="A device is far behind.">
+
+It does not catch up from the history. It
+takes the workspace whole.
+
+</Accordion>
+<Accordion title="A row was kept from someone.">
+
+The history has it, and whom it was
+kept from. Whoever may read the history may read everything.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

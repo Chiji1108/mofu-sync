@@ -201,20 +201,41 @@ made again from the first.
 
 ## What if something goes wrong?
 
-- **The call to the person's actor is lost.** The list is behind until
-  the next change to one of their tasks in that workspace. An app that
-  minds asks on a timer as well.
-- **Two calls overlap.** The one that finishes last may carry the older
-  answer. It sees that the version it holds is not behind what it was
-  given, and writes nothing.
-- **The person's actor was away for longer than the workspace keeps its
-  log.** It is given the tasks whole, and removes what it held of that
-  workspace that is no longer there.
-- **The task is assigned to someone else.** Both are told. It is added
-  to one list and leaves the other.
-- **The person is removed from the workspace.** Their list still has
-  its tasks until those tasks change. This app does not handle it; it
-  would tell the person's actor when a member is removed.
+<Accordions multiple>
+<Accordion title="The call to the person's actor is lost.">
+
+The list is behind until
+the next change to one of their tasks in that workspace. An app that
+minds asks on a timer as well.
+
+</Accordion>
+<Accordion title="Two calls overlap.">
+
+The one that finishes last may carry the older
+answer. It sees that the version it holds is not behind what it was
+given, and writes nothing.
+
+</Accordion>
+<Accordion title="The person's actor was away for longer than the workspace keeps its log.">
+
+It is given the tasks whole, and removes what it held of that
+workspace that is no longer there.
+
+</Accordion>
+<Accordion title="The task is assigned to someone else.">
+
+Both are told. It is added
+to one list and leaves the other.
+
+</Accordion>
+<Accordion title="The person is removed from the workspace.">
+
+Their list still has
+its tasks until those tasks change. This app does not handle it; it
+would tell the person's actor when a member is removed.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

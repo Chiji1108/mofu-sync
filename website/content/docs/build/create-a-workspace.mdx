@@ -159,19 +159,37 @@ for since chapter 1: it says which sync actor each row is sent to.
 
 ## What if something goes wrong?
 
-- **There is no network.** A workspace cannot be made offline: its first
-  member is written by the server, and the server is what says who the
-  owner is. Everything inside a workspace can be done offline; making
-  one cannot.
-- **The request is sent twice.** Two workspaces are made, each with its
-  own name. An app that minds can make the name on the device and send
-  it, so that the second request finds the first's workspace: `create`
-  does nothing when there are members.
-- **Someone opens a name that was never made.** The Durable Object comes
-  into being empty, has no members, and lets no one in.
-- **Someone guesses a name.** They are refused all the same: who may
-  connect is the members table's to say, in chapter 6. The name is not
-  what keeps a workspace private.
+<Accordions multiple>
+<Accordion title="There is no network.">
+
+A workspace cannot be made offline: its first
+member is written by the server, and the server is what says who the
+owner is. Everything inside a workspace can be done offline; making
+one cannot.
+
+</Accordion>
+<Accordion title="The request is sent twice.">
+
+Two workspaces are made, each with its
+own name. An app that minds can make the name on the device and send
+it, so that the second request finds the first's workspace: `create`
+does nothing when there are members.
+
+</Accordion>
+<Accordion title="Someone opens a name that was never made.">
+
+The Durable Object comes
+into being empty, has no members, and lets no one in.
+
+</Accordion>
+<Accordion title="Someone guesses a name.">
+
+They are refused all the same: who may
+connect is the members table's to say, in chapter 6. The name is not
+what keeps a workspace private.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

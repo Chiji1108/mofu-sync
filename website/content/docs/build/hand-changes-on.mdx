@@ -79,21 +79,43 @@ Hand entries on yourself, lose an answer, and let the reader read.
 
 ## What if something goes wrong?
 
-- **The stream cannot be reached.** The actor tries again from its
-  alarm. Sync goes on untouched.
-- **It cannot be reached for so long that the log is trimmed.** The
-  actor says so itself, in a record that names the versions skipped. A
-  reader that meets one takes the workspace whole. An app that cannot
-  have a gap says `skip: 'must not'`, and the log then grows for as
-  long as the stream is away.
-- **The reader is away for longer than the stream keeps records.** It
-  knows from its own clock, and takes every workspace whole.
-- **A workspace is put back.** It hands on, first, that it is an actor
-  not heard from before, under a greater epoch. The reader drops what it
-  held of it and takes it whole.
-- **A reader that is new** reads the registry of the control plane for
-  the workspaces there are. The stream cannot tell it of one that has
-  been quiet.
+<Accordions multiple>
+<Accordion title="The stream cannot be reached.">
+
+The actor tries again from its
+alarm. Sync goes on untouched.
+
+</Accordion>
+<Accordion title="It cannot be reached for so long that the log is trimmed.">
+
+The
+actor says so itself, in a record that names the versions skipped. A
+reader that meets one takes the workspace whole. An app that cannot
+have a gap says `skip: 'must not'`, and the log then grows for as
+long as the stream is away.
+
+</Accordion>
+<Accordion title="The reader is away for longer than the stream keeps records.">
+
+It
+knows from its own clock, and takes every workspace whole.
+
+</Accordion>
+<Accordion title="A workspace is put back.">
+
+It hands on, first, that it is an actor
+not heard from before, under a greater epoch. The reader drops what it
+held of it and takes it whole.
+
+</Accordion>
+<Accordion title="A reader is new.">
+
+It reads the registry of the control plane for
+the workspaces there are. The stream cannot tell it of one that has
+been quiet.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

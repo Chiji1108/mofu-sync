@@ -78,20 +78,42 @@ In the model a page is two messages, so that it can be seen.
 
 ## What if something goes wrong?
 
-- **The person scrolls up with no network.** `older` waits. What is
-  already in the table is still there to read.
-- **A message in an old page is edited by someone else.** The device is
-  sent the change only if it holds that message. If it does not, it
-  gets the edited message when it asks for that page.
-- **A message is deleted between two pages.** A page is made when it is
-  asked for, as the channel stands then, and starts from the oldest
-  message the device holds. Nothing is counted from the top, so nothing
-  is skipped or sent twice.
-- **A device that held a long way back reconnects.** It says what it
-  holds, and is sent the changes to that range since it was last here.
-- **A search finds a message from last year.** The app asks for it by
-  its key, with `fetch`: the row arrives alone, and the channel around
-  it does not.
+<Accordions multiple>
+<Accordion title="The person scrolls up with no network.">
+
+`older` waits. What is
+already in the table is still there to read.
+
+</Accordion>
+<Accordion title="A message in an old page is edited by someone else.">
+
+The device is
+sent the change only if it holds that message. If it does not, it
+gets the edited message when it asks for that page.
+
+</Accordion>
+<Accordion title="A message is deleted between two pages.">
+
+A page is made when it is
+asked for, as the channel stands then, and starts from the oldest
+message the device holds. Nothing is counted from the top, so nothing
+is skipped or sent twice.
+
+</Accordion>
+<Accordion title="A device that held a long way back reconnects.">
+
+It says what it
+holds, and is sent the changes to that range since it was last here.
+
+</Accordion>
+<Accordion title="A search finds a message from last year.">
+
+The app asks for it by
+its key, with `fetch`: the row arrives alone, and the channel around
+it does not.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

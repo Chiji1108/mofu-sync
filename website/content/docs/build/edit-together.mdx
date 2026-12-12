@@ -155,16 +155,28 @@ And an edit to a task someone else deleted:
 
 ## What if something goes wrong?
 
-- **The rule is wrong for the app.** Change it on the server. Devices
-  need no update.
-- **A rule about what the row may hold** ("no more than ten tasks each")
-  is not one of these. It is a check the app writes on the server, which
-  reads the tables and rejects (chapter 6).
-- **A task is deleted and an old device, long offline, still holds an
-  edit to it.** The edit does nothing, however old it is. What has a
-  limit is a task *made* on a device and never sent: the server
-  remembers a delete for ninety days in this app, and an insert older
-  than that makes the task again.
+<Accordions multiple>
+<Accordion title="The rule is wrong for the app.">
+
+Change it on the server. Devices
+need no update.
+
+</Accordion>
+<Accordion title="The app needs a rule about what the rows may hold: no more than ten tasks each.">
+
+That is not one of these. It is a check the app writes on the server, which
+reads the tables and rejects (chapter 6).
+
+</Accordion>
+<Accordion title="A task is deleted and an old device, long offline, still holds an edit to it.">
+
+The edit does nothing, however old it is. What has a
+limit is a task *made* on a device and never sent: the server
+remembers a delete for ninety days in this app, and an insert older
+than that makes the task again.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 
@@ -182,7 +194,7 @@ And an edit to a task someone else deleted:
 
 <Cards>
   <Card title="Conflict resolution" href="/docs/architecture/conflicts">
-    : the rules, counters, and deletes
+    The rules, counters, and deletes
   </Card>
   <Card title="Three rules" href="/docs/architecture/confirmed-and-pending#three-rules">
     Why the device shows the same outcome the server will reach
