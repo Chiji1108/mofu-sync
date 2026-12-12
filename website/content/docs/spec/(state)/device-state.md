@@ -10,29 +10,29 @@ In the app's database, for each actor it syncs:
 
 - **actor id**: the id of the actor it was last welcomed by. None at first.
 - **cursor**: the version up to which it has everything it holds. None at
-  first, and none again from the moment the device is told to restart
+  first, and none again from the moment the device is told to resync
   until it has caught up: a device without a cursor has nothing to
   continue from.
-- **held as**: the identity the device took its rows under, as welcome
+- **synced identity**: the identity the device took its rows under, as welcome
   named it ([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)).
-  Set when a restart is caught up.
-- **seen through**: the greatest version the device has received from
-  this actor. It is kept through a restart, where the cursor is not, and
+  Set when a full resync is caught up.
+- **seen-through version**: the greatest version the device has received from
+  this actor. It is kept through a full resync, where the cursor is not, and
   given up when the actor is found to be another.
 - **confirmed rows**: every row the device holds, as the actor last sent
   it. With each row Mofu keeps, in its own tables:
-  - its generation, and the generations of inserts that met it;
+  - its generation, and the generations of inserts coalesced into it;
   - for each value column, the version the actor gave with its value;
-  - for a row of a table that is paged or divided, its arrival.
+  - for a row of a table that is paged or partitioned, its arrival version.
 
-  A row the log does not name is in the app's table as the actor sent it,
-  and nothing more is kept. For a row the log names, the app's table
+  A row the outbox does not name is in the app's table as the actor sent it,
+  and nothing more is kept. For a row the outbox names, the app's table
   holds what the app sees, and Mofu keeps the confirmed row beside it:
   the row as it was before the app's first unanswered write (taken by the
   trigger in that write's transaction), brought up to date by what
   arrives. Where the app made the row, what is kept is that the actor has
   sent none.
-- **the log**: what the app has changed and the actor has not yet
+- **the outbox**: what the app has changed and the actor has not yet
   confirmed, as one **operation** for each row a write of the app's
   changed, in the order the writes were made. An operation holds:
   - its **seq** ([Seq](#seq));
@@ -41,35 +41,35 @@ In the app's database, for each actor it syncs:
   - for an insert, the value of every synced column that is not a
     merging column; the generation it
     was made *after*, which is that of the last delete of the key still in
-    the log, if there is one; *seen through* as it stood; and for a row
-    that goes with a parent, the parent's generation;
+    the outbox, if there is one; *seen-through version* as it stood; and for a row
+    that follows a parent, the parent's generation;
   - for an update, each value column it changed with the new value and
-    its **base**, the version the device held for that column in the row
+    its **base version**, the version the device held for that column in the row
     the app saw; each counter it changed with the amount added; and each
     merging column it changed, with nothing more
     ([A column that merges](#a-column-that-merges)).
-- **sent through**: the seq of the last operation of the batch in flight,
-  when there is one. The **batch in flight** is the operations of the log
-  up to it, and its number is that seq. At most one batch is in flight per
-  actor.
+- **in-flight batch**: the operations of the outbox up to one seq, from
+  the moment they are sent until a message from the actor says they were
+  applied. That seq is the batch's **number**. At most one batch is in
+  flight per actor.
 - **last seq**: the greatest seq this database has given, for any actor.
-  It is never lowered, whatever leaves the log.
-- **held ranges**, for each partition of a table that is paged or divided:
+  It is never lowered, whatever leaves the outbox.
+- **held ranges**, for each partition of a table that is paged or partitioned:
   the ranges within which the device has every row the actor has for its
   identity. A range that reaches the device's cursor and grows with it is
   the partition's **head**. A device **holds** a partition that has a
   head.
-- **wanted partitions**, for each table that is paged or divided: the
+- **wanted partitions**, for each table that is paged or partitioned: the
   partitions the app has asked the device to hold. They are kept through
-  a restart. A table that is not divided is one partition, which every
+  a full resync. A table that is not partitioned is one partition, which every
   device wants. A wanted partition is held once its first page has
   arrived ([Taking up a partition](/docs/spec/receiving#taking-up-a-partition)).
 
-A table that is neither paged nor divided has no ranges: once the device
-has caught up it has every row. Nothing is kept for a row that goes with a
+A table that is neither paged nor partitioned has no ranges: once the device
+has caught up it has every row. Nothing is kept for a row that follows a
 parent: the device holds it while it has the parent.
 
-An operation leaves the log when a message from the actor says its batch,
+An operation leaves the outbox when a message from the actor says its batch,
 or a later one, was applied ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)),
 and when the app removes its table or its column. Nothing else removes
 one: not a delete that arrives, not a range let go. An operation needs no
@@ -77,7 +77,7 @@ row on the device to be sent.
 
 ## What the app sees
 
-The rows of the app's tables are the confirmed rows with the log applied
+The rows of the app's tables are the confirmed rows with the outbox applied
 on top: each operation in order, by the rule the actor applies a row
 change by ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
 So on the device as on the actor:
@@ -85,19 +85,19 @@ So on the device as on the actor:
 - an insert that finds the row there is an update of it;
 - an update or a delete of a generation the row does not list does
   nothing;
-- an insert of a row that goes with a parent the device does not have, or
+- an insert of a row that follows a parent the device does not have, or
   has under another generation, does nothing;
-- a delete takes the rows that go with the row;
-- a value column changed since the operation's base, under the rule
+- a delete takes the rows that follow the row;
+- a value column changed since the operation's base version, under the rule
   *reject*, keeps its confirmed value.
 
 The device applies what it can know. It does not run the app's check, and
 under a rule that is a function it takes the operation's value. It knows
-nothing of deleted keys or of rows kept from it. Where the actor then
+nothing of tombstones or of rows that exclude it. Where the actor then
 decides otherwise, the confirmed row says so when it arrives.
 
-Whenever a confirmed row changes or an operation leaves the log, the
-device works out again the rows the log names, and writes them with its
+Whenever a confirmed row changes or an operation leaves the outbox, the
+device works out again the rows the outbox names, and writes them with its
 triggers told to record nothing. Columns of the app's table that are not
 synced are left as they are.
 
@@ -108,17 +108,17 @@ value. A trigger cannot say what one document holds that another does
 not, so the operation records only that the column was written.
 
 - **What the app sees.** For a merging column that an operation in the
-  log names, the app's table holds the app's own document. When the rows
+  outbox names, the app's table holds the app's own document. When the rows
   are worked out again, the column is written as the confirmed document
   with the app's own merged into it. A column no operation names is
-  written as confirmed. So a part that arrives is under the app's
+  written as confirmed. So a merge payload that arrives is under the app's
   unanswered writes at once, and takes nothing from them.
 - **What is sent.** When a push is made, a merging column an update names
   carries the part of the app's document that the confirmed document
   does not hold, and an insert carries the app's document. A format that
-  cannot say such a part sends the whole document, which merges to the
+  cannot say such a merge payload sends the whole document, which merges to the
   same.
-- **What was refused.** An operation that did nothing leaves the log, and
+- **What was refused.** An operation that did nothing leaves the outbox, and
   the column is then written as confirmed, unless a later operation still
   names it. One document cannot be told apart into what each write
   added: where a later write of the same column waits, the next push
@@ -135,10 +135,10 @@ A seq is a 64-bit integer. Each operation takes the greater of
 - the device's clock, in microseconds since 1970.
 
 So seqs rise in the order the operations were recorded, and an operation
-keeps its seq for as long as it is in the log, in this database and in any
+keeps its seq for as long as it is in the outbox, in this database and in any
 copy made of it.
 
-The clock is there for one case. When a database is put back from a copy,
+The clock is there for one case. When a database is restored from a backup,
 the operations recorded from then on must not take a seq the lost database
 had already used, or the actor could not tell the two apart
 ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)). A clock that has moved on does that
@@ -153,9 +153,9 @@ A device may join operations of one generation of one row where the
 result is the same, and only there:
 
 - a value column set more than once takes the last value, with the
-  greatest base;
+  greatest base version;
 - the amounts added to a counter add up;
-- writes of a merging column are one part;
+- writes of a merging column are one merge payload;
 - an insert followed by updates is an insert of the row as the updates
   left it (for a counter, the inserted value plus the amounts);
 - updates followed by a delete are a delete.
@@ -166,11 +166,11 @@ meets a row another device made, the delete is of that row.
 A row deleted and made again is two generations: the delete of the one,
 then the insert of the next, which says it was made *after* the first.
 
-A delete of a row is a delete of the rows that go with it. The device
+A delete of a row is a delete of the rows that follow it. The device
 deletes them with the row, and records no operation for them: the row's
 own delete says it.
 
-Operations are joined when a batch is made, and only then. In the log
+Operations are joined when a batch is made, and only then. In the outbox
 each keeps its own seq: a copy of the database must hold the same
 operations under the same seqs as the database it was made from
 ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).

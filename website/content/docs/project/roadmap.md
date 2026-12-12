@@ -23,11 +23,11 @@ title: Roadmap
    against the first on the vectors and in the example app.
 6. `mofu-seaorm` (SeaORM 2.0 and later), for desktop apps. Deadlock字幕
    uses it (Rust only, small data, sync not yet released).
-7. Paged tables, then partitions and rows that go with a row
+7. Paged tables, then partitions and rows that follow a row
    ([Where a row belongs](/docs/architecture/placement)), in each client
    that exists by then.
 8. Several identities per sync actor, several sync actors per device, turning
-   someone away, and rows kept from someone. Pochical moves its data over last: it has users, and its clock-based
+   someone away, and rows that exclude someone. Pochical moves its data over last: it has users, and its clock-based
    ordering is replaced by the rule of [Conflict resolution](/docs/architecture/conflicts) when it does.
 9. The layers outside the actor ([Downstream](/docs/architecture/downstream)):
    copies in R2 first, then the stream and what reads it. Designed now so

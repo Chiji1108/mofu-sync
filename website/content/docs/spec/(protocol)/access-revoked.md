@@ -1,5 +1,5 @@
 ---
-title: Being turned away
+title: Access revoked
 ---
 
 An actor may close a socket at any time because the identity may no longer

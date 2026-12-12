@@ -145,22 +145,22 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
-/// A change of the app's that did not hold, and why.
+/// The outcome of an operation of the app's, where it was not applied.
 #[derive(Clone, Debug)]
-pub struct Told {
+pub struct OperationOutcome {
     pub actor: String,
     pub table: String,
     pub key: Vec<Value>,
-    pub why: Why,
+    pub outcome: Outcome,
 }
 
 #[derive(Clone, Debug)]
-pub enum Why {
+pub enum Outcome {
     /// The app's check on the server refused it, with its reason; or a column's rule did.
     Rejected(String),
     /// The row was deleted, or made again, before the change arrived.
     Gone,
-    /// The database was put back from a copy; whether the change was applied is not known.
+    /// The server no longer holds the result (after a restore, say); whether it was applied is not known.
     Removed,
 }
 
@@ -193,8 +193,8 @@ impl Mofu {
     pub async fn close(&self, _actor: &str) -> Result<(), Error> {
         todo!()
     }
-    /// Changes that did not hold. The rows are already as the server has them.
-    pub fn told(&self) -> broadcast::Receiver<Told> {
+    /// The outcomes of operations that were not applied. The rows are already as the server has them.
+    pub fn outcomes(&self) -> broadcast::Receiver<OperationOutcome> {
         todo!()
     }
     /// A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent.

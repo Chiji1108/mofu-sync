@@ -1,6 +1,6 @@
 import type { Workspace } from './workspace.ts'
 
-// What is passed on and not stored. None of it is in a table, none of it
+// What is relayed and not stored. None of it is in a table, none of it
 // is kept for someone who is offline, and none of it is promised to arrive.
 
 /** Where a person is in the workspace, and whether they are typing there. */

@@ -21,7 +21,7 @@ moments and enforces the answer.
   different rows as a rule, the answer is another sync actor. For the
   exception, the app's check says when a row is made whom it is kept
   from, and the sync actor never sends it to them
-  ([Rows kept from someone](/docs/architecture/placement#rows-kept-from-someone)).
+  ([Rows that exclude someone](/docs/architecture/placement#rows-that-exclude-someone)).
 - **Writing.** For each change, Mofu calls the table's check with the
   identity, the change and the current row. The check accepts, rejects, or
   accepts with corrected values (a name cut to its limit). The rule for
@@ -30,7 +30,7 @@ moments and enforces the answer.
   for every change, a member who lost the right to write is refused from
   that moment on.
 - **A rejected change is not applied.** The device that sent it is told, and
-  given the server's value so it can put its copy back.
+  given the server's value so it can restore its copy.
 - **Turning someone away.** The app can tell Mofu to close an identity's
   sockets (a member was removed). Nothing more is sent to them. What their
   device already holds stays there; Mofu cannot take it back, and an app

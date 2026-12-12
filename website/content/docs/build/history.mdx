@@ -39,7 +39,7 @@ use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES }), basin({
 ```
 
 That line is not in the app: it is here to show where the choice is
-made. It keeps the actor's log until Basin has it.
+made. It keeps the actor's change log until Basin has it.
 
 ## What happens under the hood
 
@@ -49,9 +49,9 @@ A history is a reader, like the projection, and promises the opposite:
 | --- | --- | --- |
 | Holds | the latest state | every change |
 | A record missed | is made good: the workspace is taken whole | cannot be: the gap stays, and is recorded |
-| A record handed on twice | applied once | stored twice, told apart by its versions when read |
+| A record delivered downstream twice | applied once | stored twice, told apart by its versions when read |
 
-- **What was never handed on cannot be had again.** The actor holds the
+- **What was never delivered downstream cannot be had again.** The actor holds the
   latest state, not the changes that led to it.
 - **It starts when it is turned on.** What a workspace did before is
   not in it.
@@ -86,10 +86,10 @@ It does not catch up from the history. It
 takes the workspace whole.
 
 </Accordion>
-<Accordion title="A row was kept from someone.">
+<Accordion title="A row excluded someone.">
 
-The history has it, and whom it was
-kept from. Whoever may read the history may read everything.
+The history has it, and whom it
+excluded. Whoever may read the history may read everything.
 
 </Accordion>
 </Accordions>
@@ -98,9 +98,9 @@ kept from. Whoever may read the history may read everything.
 
 <Quiz
   questions={[
-    {"question": "Why can a workspace's sync actor not say what a task's title was last month?", "options": ["It could, if asked for the right version.", "It keeps the latest state, and a log only long enough for devices to catch up.", "Titles are not logged."], "correct": 1, "explanation": "Keeping every change for good is the one thing the core refuses to do.", "related": "/docs/architecture/downstream#history"},
+    {"question": "Why can a workspace's sync actor not say what a task's title was last month?", "options": ["It could, if asked for the right version.", "It keeps the latest state, and a change log only long enough for devices to catch up.", "Titles are not logged."], "correct": 1, "explanation": "Keeping every change for good is the one thing the core refuses to do.", "related": "/docs/architecture/downstream#history"},
     {"question": "A history fed from the stream missed a day of changes. Can it be made whole again?", "options": ["Yes, by taking each workspace whole.", "No. The state can be had again, but not the changes that led to it. The gap is recorded.", "Yes, from the R2 copies."], "correct": 1, "explanation": "This is how a history differs from a projection.", "related": "/docs/architecture/downstream#two-kinds-of-reader"},
-    {"question": "The app needs a history with no gaps. What does it do?", "options": ["Read the stream more often.", "Have the actor hand its entries to the history itself, as a place that must not be skipped.", "Keep the stream's records for longer."], "correct": 1, "explanation": "The actor's log then grows for as long as that place cannot be reached, which is a choice to make knowingly."},
+    {"question": "The app needs a history with no gaps. What does it do?", "options": ["Read the stream more often.", "Have the actor deliver its entries to the history itself, as a place that must not be skipped.", "Keep the stream's records for longer."], "correct": 1, "explanation": "The actor's change log then grows for as long as that place cannot be reached, which is a choice to make knowingly."},
     {"question": "A history is turned on today. What does it hold of last year?", "options": ["Everything, read back from the actors.", "Nothing, beyond the state each workspace had when it was turned on.", "The last ninety days."], "correct": 1, "explanation": "Even a whole history starts when it is turned on."},
   ]}
 />

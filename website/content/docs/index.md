@@ -23,7 +23,7 @@ pages are the design, the protocol, and the API as it is meant to read.
 | What it sits inside | [Packages](/docs/ecosystem/packages), [Integrations](/docs/ecosystem/integrations) | written |
 | Where the project stands | [Roadmap](/docs/project/roadmap), [Decisions](/docs/project/decisions), [Open questions](/docs/project/open-questions) | written |
 
-## How these pages are divided
+## How these pages are partitioned
 
 Each part answers one kind of question, and a subject such as partial
 sync appears in more than one of them without being said twice.

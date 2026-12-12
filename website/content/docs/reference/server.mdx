@@ -27,8 +27,8 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | `toActor(request, to)` | a Worker | sends a device's request on to its sync actor |
 | `actor(to)` | a Worker | a sync actor to call, for the app's own purposes |
 | `d1(database)` | a Worker | the control plane, in a D1 database |
-| `restore(actor)`, `end(actor)`, `actors(control)` | an operator's Worker | put an actor back, end one, list them |
-| `r2(options)`, `k2(options)` | the options' `use` | copies in R2, and entries handed on to a stream |
+| `restore(actor)`, `end(actor)`, `actors(control)` | an operator's Worker | restore an actor, end one, list them |
+| `r2(options)`, `k2(options)` | the options' `use` | copies in R2, and entries delivered to a stream |
 | `reader(options)` | a Worker of its own | reads the stream on a timer |
 | `projection(options)`, `basin(options)` | a reader's `into` | the latest rows in D1, and every change in Basin |
 
@@ -61,7 +61,7 @@ written:
 | a row is deleted | the row as it is | null |
 
 It answers with nothing to accept the change, with `reject(reason)`, or
-with `values` to set and `keptFrom`, those the row is not sent to.
+with `values` to set and `exclude`, those the row is not sent to.
 
 ## The sync definition
 
@@ -88,5 +88,5 @@ with.
 
 Each change is one row: for an insert the whole row; for an update the
 row, the columns set (`values`) and what they held before (`was`); for
-a delete the row as it was. `since` adds `restart`, which says the
+a delete the row as it was. `since` adds `full_resync`, which says the
 changes are the tables whole and not what follows `after`.

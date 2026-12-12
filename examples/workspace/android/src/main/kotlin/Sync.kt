@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import dev.mofusync.room.Mofu
-import dev.mofusync.room.Why
+import dev.mofusync.room.Outcome
 import java.util.UUID
 
 suspend fun sessionToken(): String? = null
@@ -60,13 +60,13 @@ suspend fun send(db: AppDatabase, body: String) {
 }
 
 suspend fun listen(mofu: Mofu) {
-    // A change that did not hold. The row is already as the server has it;
+    // An operation that was not applied. The row is already as the server has it;
     // this is for telling the person.
-    mofu.told.collect { told ->
-        when (val why = told.why) {
-            is Why.Rejected -> println("${told.table} was not saved: ${why.reason}")
-            Why.Gone -> println("${told.table} was deleted before your change arrived")
-            Why.Removed -> println("a change to ${told.table} may not have been saved")
+    mofu.outcomes.collect { op ->
+        when (val outcome = op.outcome) {
+            is Outcome.Rejected -> println("${op.table} was not saved: ${outcome.reason}")
+            Outcome.Gone -> println("${op.table} was deleted before your change arrived")
+            Outcome.Removed -> println("a change to ${op.table} may not have been saved")
         }
     }
 }

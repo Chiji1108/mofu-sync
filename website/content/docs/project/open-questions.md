@@ -7,7 +7,7 @@ title: Open questions
   device away for long in a busy paged table should be skipped ahead to
   its newest page, which the protocol no longer does.
 - What it costs a device to keep the confirmed row beside each row its
-  log names, and to work that row out again when something arrives: the
+  outbox names, and to work that row out again when something arrives: the
   trigger's extra write, measured with the rest of what the triggers cost.
 - Whether a restart of a Durable Object closes every socket, on which
   [the control plane](/docs/architecture/control-plane#not-yet-known)
@@ -23,12 +23,12 @@ title: Open questions
     of the columns is then checked only when the actor starts;
   - whether one check for a table, given the kind of change, reads
     better than a function for each kind: only an insert may say whom a
-    row is kept from, and the types do not say so;
+    row excludes, and the types do not say so;
   - whether who is asking is always settled in the Worker, as sketched,
     or may also be settled in the actor.
 - What writing the devices' API turned up
   ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
-  - a key of several columns reads differently in each library: SeaORM
+  - a composite primary key reads differently in each library: SeaORM
     and Room declare it on the entity, and the SQLiteData table in the
     example declares none, leaving it to where the table is created. A
     row's key is passed to Mofu as text in two of the three sketches,
@@ -44,8 +44,8 @@ title: Open questions
     check must compare the database, as it already does;
   - Room's documentation does not say whether an app may make triggers
     on Room's tables. The client rests on it, and it is to be tried.
-- Presence and broadcast ([Presence and broadcast](/docs/architecture/passed-on))
-  are in the design, the protocol ([its page](/docs/spec/passed-on)),
+- Presence and broadcast ([Presence and broadcast](/docs/architecture/presence-and-broadcast))
+  are in the design, the protocol ([its page](/docs/spec/presence-and-broadcast)),
   the model and the browser's proposed API. Still open:
   - what a Durable Object keeps with a socket is read as 2KB, from
     PartyKit's pages and not Cloudflare's, and whether it is still there
@@ -152,15 +152,21 @@ title: Open questions
   condition). Not planned ([Partial sync](/docs/architecture/partial-sync)).
   What is fixed when a row is made is another matter, and is designed in
   [Where a row belongs](/docs/architecture/placement).
-- What partitions, rows that go with a row and rows kept from someone
-  leave open: the cost of finding a partition's rows by arrival, a long
+- What partitions, rows that follow a row and rows that exclude someone
+  leave open: the cost of finding a partition's rows by arrival version, a long
   absence in a table of many partitions, the size of a page that carries
   more than its own rows, and whether a deleted row may leave the rows
-  that went with it ([What is not settled](/docs/architecture/placement#what-is-not-settled)).
+  that followed it ([What is not settled](/docs/architecture/placement#what-is-not-settled)).
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.
 - Observing a real app ([Observing](/docs/architecture/observing)): what
   each client must expose of its pending changes, whether watching a
   Durable Object keeps it awake, and who may watch a deployed one. The
   shape of what is observed was drawn from the model alone.
+- The two retention periods ([Terms](/docs/spec/terms#storage-and-recovery)).
+  Whether a tombstone may expire before the change log entry of its delete
+  is trimmed, or the tombstone's period must be the longer. And what an
+  app should be told of the tombstone's period: it is also how long a
+  batch result is kept, so it decides when an operation can come back
+  *removed*.
 - The rest of [the protocol's own list](/docs/spec/open).

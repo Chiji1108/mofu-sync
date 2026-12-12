@@ -6,27 +6,27 @@ import { seen, type Notice, type Snapshot, type Table } from '../../../../packag
 
 export type Person = 'Alice' | 'Bob';
 export type TaskRow = { key: string; title: string; assignee: string; votes: number; notes: string[] };
-export type MessageRow = { key: string; label: string; channel: string; reactions: number; keptFrom: Person[] };
+export type MessageRow = { key: string; label: string; channel: string; reactions: number; excluded: Person[] };
 export type DeviceView = {
   name: Person;
   online: boolean;
   /** The version up to which it has everything. */
   cursor: number | null;
-  /** What the app's table holds: the confirmed rows with the log applied. */
+  /** What the app's table holds: the confirmed rows with the outbox applied. */
   sees: TaskRow[];
   confirmed: TaskRow[];
   /** The channels it holds, and the messages in the app's table. */
   holding: { channel: string; fromTheFirst: boolean }[];
   messages: MessageRow[];
-  log: string[];
-  /** The keys of the tasks a change in the log is for. */
+  outbox: string[];
+  /** The keys of the tasks an operation in the outbox is for. */
   waiting: string[];
-  /** What the app was told of changes that did not hold, each with the protocol's word for why. */
+  /** What the app was told of operations whose outcome is not `applied`, each with the protocol's word for it. */
   told: Notice[];
 };
 export type View = {
   server: { version: number; rows: TaskRow[]; messages: MessageRow[]; epoch: number; copy: number | null };
-  /** What the actor has handed on and no one has read, and one reader of it. */
+  /** What the actor has delivered downstream and no one has read, and one reader of it. */
   downstream: { waiting: string[]; reader: { reached: number; rows: TaskRow[] } };
   devices: DeviceView[];
   /** The devices that could not be asked what they hold. */
@@ -47,7 +47,7 @@ const messages = (tables: Table[]): MessageRow[] =>
     label: `message ${number(r.key)}`,
     channel: r.values.channel as string,
     reactions: rows(tables, 'reactions').filter((c) => c.values.message === r.key).length,
-    keptFrom: r.values.keptFrom as Person[],
+    excluded: r.values.excluded as Person[],
   }));
 
 export function read(snapshot: Snapshot): View {
@@ -64,8 +64,8 @@ export function read(snapshot: Snapshot): View {
             confirmed: tasks(d.local.confirmed),
             holding: d.local.holding.map((h) => ({ channel: h.partition, fromTheFirst: h.fromTheFirst })),
             messages: messages(d.local.tables),
-            log: d.local.pending.map((p) => p.text),
-            waiting: d.local.pending.filter((p) => p.table === 'tasks').map((p) => p.key),
+            outbox: d.local.outbox.map((p) => p.text),
+            waiting: d.local.outbox.filter((p) => p.table === 'tasks').map((p) => p.key),
             told: d.local.notices,
           },
         ]
@@ -76,7 +76,7 @@ export function read(snapshot: Snapshot): View {
   return {
     server,
     downstream: {
-      waiting: seen(actor.handedOn) ? actor.handedOn : [],
+      waiting: seen(actor.delivered) ? actor.delivered : [],
       reader: { reached: reader?.reached ?? 0, rows: reader ? tasks(reader.tables) : [] },
     },
     devices,

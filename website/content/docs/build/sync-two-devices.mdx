@@ -219,11 +219,11 @@ sequenceDiagram
     S->>M: the change, and "your batch is in"
     S->>B: the change
     Note over B: writes the row into its tasks table,<br/>and the screen's query runs again
-    Note over M: drops the change from its log
+    Note over M: drops the change from its outbox
 ```
 
 What each side holds, step by step. A device keeps, in Mofu's own
-tables beside the app's, what the server has confirmed and a log of what
+tables beside the app's, what the server has confirmed and an outbox of what
 the app has changed since.
 
 <SyncSteps scene="first-sync" />
@@ -249,7 +249,7 @@ batch once however often it is sent.
 </Accordion>
 <Accordion title="The server cannot be reached.">
 
-The change stays in the log and the
+The change stays in the outbox and the
 app goes on. That is the next chapter.
 
 </Accordion>
@@ -265,10 +265,10 @@ device seen twice, and only one of them talks to the server.
 
 <Quiz
   questions={[
-    {"question": "Alice adds a task. Before the server has answered, where is the row?", "options": ["Only in the log, until the server confirms it.", "In her app's table and, as an insert, in the log. Not among the confirmed rows.", "In her app's table and among the confirmed rows."], "correct": 1, "explanation": "The app's table has it at once. Mofu knows it as a change not yet confirmed. Step 2 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
-    {"question": "Alice closes the tab the moment she has added the task, before anything is sent. Is the task lost?", "options": ["No. The log entry was written in the same transaction as the row, and is sent the next time the app runs.", "Yes. What was not sent is in memory only.", "No. The browser finishes sending in the background."], "correct": 0, "explanation": "The trigger wrote the log entry with the row, in the app's database.", "related": "/docs/architecture/device#capturing-the-apps-changes"},
+    {"question": "Alice adds a task. Before the server has answered, where is the row?", "options": ["Only in the outbox, until the server confirms it.", "In her app's table and, as an insert, in the outbox. Not among the confirmed rows.", "In her app's table and among the confirmed rows."], "correct": 1, "explanation": "The app's table has it at once. Mofu knows it as a change not yet confirmed. Step 2 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
+    {"question": "Alice closes the tab the moment she has added the task, before anything is sent. Is the task lost?", "options": ["No. The outbox entry was written in the same transaction as the row, and is sent the next time the app runs.", "Yes. What was not sent is in memory only.", "No. The browser finishes sending in the background."], "correct": 0, "explanation": "The trigger wrote the outbox entry with the row, in the app's database.", "related": "/docs/architecture/device#capturing-the-apps-changes"},
     {"question": "The server applies Alice's insert, and the answer never reaches her. Her device sends it again. How many tasks are there?", "options": ["Two, until the app removes the copy.", "One. The sync actor knows the last batch it applied for each client, and does not apply it again.", "One. The second insert is refused because the id is taken."], "correct": 1, "explanation": "A batch that was already applied is answered and not applied. The model's tests read pushes a second time at random and check that nothing is applied twice.", "related": "/docs/spec/sending"},
-    {"question": "Why does Alice's device keep the insert in its log after sending it?", "options": ["So that she can undo it.", "Sending is not being answered: until the change comes back down, it may have to be sent again.", "The log is the app's history, and nothing leaves it."], "correct": 1, "explanation": "Until it is answered, the device cannot tell an applied change from a lost one."},
+    {"question": "Why does Alice's device keep the insert in its outbox after sending it?", "options": ["So that she can undo it.", "Sending is not being answered: until the change comes back down, it may have to be sent again.", "The outbox is the app's history, and nothing leaves it."], "correct": 1, "explanation": "Until it is answered, the device cannot tell an applied change from a lost one."},
   ]}
 />
 

@@ -61,13 +61,13 @@ struct ChannelView: View {
 }
 
 func listen(_ mofu: Mofu) async {
-  // A change that did not hold. The row is already as the server has it;
+  // An operation that was not applied. The row is already as the server has it;
   // this is for telling the person.
-  for await told in mofu.told {
-    switch told.why {
-    case .rejected(let reason): print("\(told.table) was not saved: \(reason)")
-    case .gone: print("\(told.table) was deleted before your change arrived")
-    case .removed: print("a change to \(told.table) may not have been saved")
+  for await op in mofu.outcomes {
+    switch op.outcome {
+    case .rejected(let reason): print("\(op.table) was not saved: \(reason)")
+    case .gone: print("\(op.table) was deleted before your change arrived")
+    case .removed: print("a change to \(op.table) may not have been saved")
     }
   }
 }

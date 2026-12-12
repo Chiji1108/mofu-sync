@@ -22,16 +22,16 @@ exactly these.
 | What happens | What Mofu does | In the model |
 | --- | --- | --- |
 | A socket closes at any moment, and whatever was on its way in either direction is lost | The device reconnects and says where it is; the server sends from there. A batch not applied is sent again; one applied is not applied again | yes |
-| The app is killed between any two transactions | Everything Mofu needs is in the database: the log, the batch in flight, the cursor | yes (state survives a closed socket) |
+| The app is killed between any two transactions | Everything Mofu needs is in the database: the outbox, the in-flight batch, the cursor | yes (state survives a closed socket) |
 | A device says hello again while an older socket of its own is open | The older socket is closed, and nothing read from it is applied | not yet |
 | A device is away longer than the change log reaches | It takes the sync actor whole; its own unanswered changes stay | yes |
 | A device is away longer than deletes are remembered | Its old inserts may make rows again. That is the stated limit | yes |
 | The actor is put to sleep or moved | Its state is in its storage; nothing is kept only in memory | by construction |
-| The server forgets a deleted key, trims its change log | See the two rows above | yes |
+| A tombstone expires, or the server trims its change log | See the two rows above | yes |
 | A write of the app's on the server lands between a device's changes | It takes its place in the server's order like any batch | yes |
 | The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | yes (the check; not a constraint) |
-| A device's database is put back from a copy | Changes the lost database had already sent are not sent twice; the app is told which were removed ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)) | yes |
-| The actor is put back from a copy | Its epoch was raised outside it first; told so, it takes a new id, and every device takes it whole ([The control plane](/docs/architecture/control-plane)) | yes |
+| A device's database is restored from a backup | Changes the lost database had already sent are not sent twice; the app is told which were removed ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)) | yes |
+| The actor is restored | Its epoch was raised outside it first; told so, it takes a new id, and every device takes it whole ([The control plane](/docs/architecture/control-plane)) | yes |
 | A browser clears a site's database | The database comes back empty and takes its sync actors whole, as a new device. Changes it had not sent are lost, and nothing says so afterwards: the app asks the browser to keep the database, and is told whether it will ([On the device](/docs/architecture/device#in-a-browser)) | no |
 | Several tabs, or an app and its widget, have one database open | They are one device. Each writes; one sends and receives | not yet |
 | A database connects as another identity | It takes the sync actor whole | yes |
@@ -45,18 +45,18 @@ For the layers of [Downstream](/docs/architecture/downstream), which are
 designed and not built. Taken for granted of them: a call that reports
 success has stored what it was given. The model has an actor that hands
 its entries on and one reader that keeps its rows; calls that fail or
-succeed unsaid, records read in any order, and an actor put back from a
-copy are among its steps.
+succeed unsaid, records read in any order, and an actor restored
+are among its steps.
 
 | What happens | What Mofu does |
 | --- | --- |
 | The stream cannot be reached | The actor tries again at its next alarm. Sync goes on |
-| It cannot be reached for longer than the change log is kept | Where the place may be skipped, the actor trims and says what it skipped. Where it must not be, the log grows and the app is told |
-| A call to hand entries on ends without saying whether it worked | It is made again; records carry their versions, so a reader applies each once |
+| It cannot be reached for longer than the change log is kept | Where the destination may be skipped, the actor trims and says what it skipped. Where it must not be, the outbox grows and the app is told |
+| A call to deliver entries downstream ends without saying whether it worked | It is made again; records carry their versions, so a reader applies each once |
 | Records of one actor arrive out of order, or twice | A reader applies a record only when it follows where the reader stands |
 | A reader is away for longer than the stream keeps records | A projection takes every actor whole. A history has a gap, on record |
 | A reader is new | It is told the actors by the app, and takes each whole |
-| An actor is put back from a copy | It is born again under a new id; a reader drops what it held under the old one |
+| An actor is restored | It is born again under a new id; a reader drops what it held under the old one |
 | An actor is deleted | It says so first; a reader removes its rows |
 | A reader meets a format it does not know | It stops |
 | A copy in R2 is missing or older than the change log reaches | The actor sends its rows itself, as without copies |
@@ -81,4 +81,4 @@ copy are among its steps.
 - **A stream or a store that loses what it said it stored.** A projection
   is put right the next time it takes an actor whole; a history is not.
 - **Code that reads the stream and should not.** A record carries rows
-  kept from an identity.
+  that exclude an identity.

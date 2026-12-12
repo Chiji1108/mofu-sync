@@ -74,19 +74,19 @@ public struct Holds: Sendable {
   ) -> Holds { fatalError() }
 }
 
-/// A change of the app's that did not hold, and why.
-public struct Told: Sendable {
-  public enum Why: Sendable {
+/// The outcome of an operation of the app's, where it was not applied.
+public struct OperationOutcome: Sendable {
+  public enum Outcome: Sendable {
     /// The app's check on the server refused it, with its reason; or a column's rule did.
     case rejected(String)
     /// The row was deleted, or made again, before the change arrived.
     case gone
-    /// The database was put back from a copy; whether the change was applied is not known.
+    /// The server no longer holds the result (after a restore, say); whether it was applied is not known.
     case removed
   }
   public var actor: String
   public var table: String
-  public var why: Why
+  public var outcome: Outcome
 }
 
 public enum Status: Sendable {
@@ -124,8 +124,8 @@ public final class Mofu: Sendable {
   public func open(_ actor: String) async throws -> Actor { fatalError() }
   /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server.
   public func close(_ actor: String) async throws { fatalError() }
-  /// Changes that did not hold. The rows are already as the server has them.
-  public var told: AsyncStream<Told> { fatalError() }
+  /// The outcomes of operations that were not applied. The rows are already as the server has them.
+  public var outcomes: AsyncStream<OperationOutcome> { fatalError() }
   /// A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent.
   public func migrate(_ migration: (Database) throws -> Void) throws { fatalError() }
   /// Another process wrote to the database (a widget, an extension): send what it recorded.

@@ -1,7 +1,7 @@
 // What the types refuse. Each line below must fail to compile.
 
 import { counter, define, merge, onConflict } from '@mofu-sync/drizzle'
-import { mofu } from '../src/server.ts'
+import { days, mofu } from '../src/server.ts'
 import { yjs } from '@mofu-sync/yjs'
 import * as schema from '../../../examples/workspace/server/schema.ts'
 
@@ -29,7 +29,7 @@ merge(tasks.title, yjs())
 
 declare const ctx: DurableObjectState
 const definition = define({ actor, schema, tables: { tasks: { columns: [onConflict(tasks.done, 'server'), counter(tasks.votes)] } } })
-const rest = { definition, forgetDeletesAfter: 'never' } as const
+const rest = { definition, changeLogRetention: days(30), tombstoneRetention: 'never' } as const
 
 // A column's function is given the column's own type.
 // @ts-expect-error
@@ -49,8 +49,8 @@ define({ actor, schema, tables: { reactions: { follows: { table: messages, by: [
 define({ actor, schema, tables: { reactions: { follows: { table: members, by: [reactions.userId] } } } })
 // a column whose rule is `server`, and no function for it;
 mofu(ctx, { ...rest, policy: { connect: () => null } })
-// rows kept from someone on an update, where only the write that makes the row may say so;
-mofu(ctx, { ...rest, policy: { connect: () => null, write: { tasks: () => ({ keptFrom: ['someone'] }) } } })
+// rows that exclude someone on an update, where only the write that makes the row may say so;
+mofu(ctx, { ...rest, policy: { connect: () => null, write: { tasks: () => ({ exclude: ['someone'] }) } } })
 // on a device, a table that does not match the definition: another key, a
 // column of another type, no column for the actor's name. The types of two
 // schemas cannot be compared; the database is, when it is opened.

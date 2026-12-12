@@ -20,7 +20,7 @@ reach everyone. The app says which state it is in.
 
 **Nothing is needed for it to work.** The app reads and writes its own
 database, which is on the device. Chapter 2 already made every write
-wait in a log until the server has it.
+wait in an outbox until the server has it.
 
 What this chapter adds is what the person is told.
 
@@ -113,7 +113,7 @@ other tab shows the edits.
 ## What happens under the hood
 
 A device keeps two things apart: what the server has confirmed, and the
-log of what the app has changed since. What the app reads is the first
+outbox of what the app has changed since. What the app reads is the first
 with the second applied on top.
 
 Alice renames a task while offline. Meanwhile Bob, online, assigns it
@@ -129,14 +129,14 @@ taken offline and back.
 
 Nothing Alice typed was overwritten on the way, and nothing she saw was
 a mix of old and new: at every step her table is the confirmed row with
-her log applied.
+her outbox applied.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
 <Accordion title="The tab is closed, or the device restarts, while offline.">
 
-The log
+The outbox
 is in the app's database, written in the same transaction as the edit.
 It is sent the next time the app runs.
 
@@ -166,10 +166,10 @@ nothing, and the app is told. That is the next chapter.
 
 <Quiz
   questions={[
-    {"question": "Alice renames a task offline while Bob assigns it to himself. She reconnects. Before her rename is answered, what does her app show?", "options": ["Her title, and no assignee.", "The old title, and Bob as the assignee.", "Her title, and Bob as the assignee."], "correct": 2, "explanation": "What arrives goes into the confirmed row, and her table is the confirmed row with her log applied on top. Step 4 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
-    {"question": "Why does the device keep the confirmed rows apart, when the app's table already has the rows?", "options": ["As a backup, in case the app's table is damaged.", "To take in what arrives, it must start again from what the server said and apply her log over it.", "So that the app can show the two side by side."], "correct": 1, "explanation": "The app's table has her edits mixed in. With that alone, the device could not tell her title from the server's."},
+    {"question": "Alice renames a task offline while Bob assigns it to himself. She reconnects. Before her rename is answered, what does her app show?", "options": ["Her title, and no assignee.", "The old title, and Bob as the assignee.", "Her title, and Bob as the assignee."], "correct": 2, "explanation": "What arrives goes into the confirmed row, and her table is the confirmed row with her outbox applied on top. Step 4 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
+    {"question": "Why does the device keep the confirmed rows apart, when the app's table already has the rows?", "options": ["As a backup, in case the app's table is damaged.", "To take in what arrives, it must start again from what the server said and apply her outbox over it.", "So that the app can show the two side by side."], "correct": 1, "explanation": "The app's table has her edits mixed in. With that alone, the device could not tell her title from the server's."},
     {"question": "Is there a moment when the app shows a row the server will never agree to?", "options": ["No. The app shows only what the server has confirmed.", "No. A device checks its edits by the server's rules before showing them.", "Yes. The app shows her edit before anyone has judged it."], "correct": 2, "explanation": "That is the point of working offline. Chapter 4 is about the edits that do not hold, and how she is told.", "related": "/docs/architecture/conflicts"},
-    {"question": "Alice edits offline, and stays away longer than the server keeps what she missed. What becomes of her edits?", "options": ["They are kept. Her device takes the workspace whole again, then sends its log.", "They are dropped with the rest of what her device held.", "They are applied, without any check, as soon as she connects."], "correct": 0, "explanation": "Starting over replaces what the device holds as confirmed. Its log is its own.", "related": "/docs/architecture/failure-model"},
+    {"question": "Alice edits offline, and stays away longer than the server keeps what she missed. What becomes of her edits?", "options": ["They are kept. Her device takes the workspace whole again, then sends its outbox.", "They are dropped with the rest of what her device held.", "They are applied, without any check, as soon as she connects."], "correct": 0, "explanation": "Starting over replaces what the device holds as confirmed. Its outbox is its own.", "related": "/docs/architecture/failure-model"},
   ]}
 />
 

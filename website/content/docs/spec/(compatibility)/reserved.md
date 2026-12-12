@@ -6,17 +6,17 @@ Not in version 1; the message layouts keep space for them.
 
 - Sending what is said only to some sockets: those that hold a
   partition, or have a channel open
-  ([Presence and broadcast](/docs/spec/passed-on)).
-- A lighter restart: the device names the keys it holds and the actor says
+  ([Presence and broadcast](/docs/spec/presence-and-broadcast)).
+- A lighter resync: the device names the keys it holds and the actor says
   which are gone, in place of sending every row.
-- A restart from a stored copy: welcome names a copy of the actor as it
+- A full resync from a stored copy: welcome names a copy of the actor as it
   was at some version, kept outside the actor (an object in R2), and the
   device takes that and then the change log from that version on. The
-  actor is not woken to send every row. Open with it: rows kept from an
+  actor is not woken to send every row. Open with it: rows that exclude an
   identity, which no shared copy may hold; a copy for each partition; how
   fresh a copy must be, since the change log must still reach back to it;
   and who may fetch it ([Copies](/docs/architecture/downstream#copies)).
 - Handing each entry of the change log on, outside the actor, as it is
   made ([Downstream](/docs/architecture/downstream)). Not for catching
-  up: a device behind the log takes the actor whole, which is bounded by
+  up: a device behind the change log takes the actor whole, which is bounded by
   the actor's size and not by how long the device was away.

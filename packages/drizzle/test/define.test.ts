@@ -100,7 +100,7 @@ test('what cannot be synced is refused when the definition is made', () => {
   bad({ tasks: { columns: [counter(tasks.title as never)] } }, /counter/)
   bad({ reactions: { follows: { table: messages, by: [reactions.messageId] } } }, /is not synced/)
   bad({ messages: {}, reactions: { follows: { table: messages, by: [reactions.messageId, reactions.userId] } } }, /key has 1 column/)
-  bad({ messages: {}, reactions: { paged: true, follows: { table: messages, by: [reactions.messageId] } } }, /neither divided nor paged/)
+  bad({ messages: {}, reactions: { paged: true, follows: { table: messages, by: [reactions.messageId] } } }, /neither partitioned nor paged/)
   bad({ messages: {}, reactions: { follows: { table: messages, by: [messages.id] } } }, /a column of another table/)
   bad({ tasks: { columns: [merge(tasks.notes, doc), merge(tasks.title as never, { format: 'doc', merge: (a: never) => a })] } }, /two formats/)
 })

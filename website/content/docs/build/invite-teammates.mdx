@@ -184,7 +184,7 @@ offer the button; the check is what makes it safe.
 
 Their next change is refused,
 since the checks read the members table as it stands. To close their
-sockets at once the app calls `turnAway`. This app does not yet.
+sockets at once the app calls `revoke`. This app does not yet.
 
 </Accordion>
 <Accordion title="Someone is removed while offline, with edits waiting.">
@@ -229,7 +229,7 @@ arrive, as whoever is signed in then.
     {"question": "Alice is not an owner. Offline, she invites Carol. What happens?", "options": ["Her app refuses at once.", "Carol appears among the members on Alice's device; on reconnecting the server refuses, the row leaves, and Alice is told.", "Carol becomes a member when Alice reconnects."], "correct": 1, "explanation": "It is a write to Alice's own table. Whether it holds is the server's check to say.", "related": "/docs/architecture/access"},
     {"question": "A device sends a change and says it comes from the owner. Is it believed?", "options": ["There is nowhere to say it: the identity is fixed for a socket by the Worker, from the session.", "Yes, if the name it gives is a member's.", "Only when the device is offline."], "correct": 0, "explanation": "A change carries no name. The sync actor is told who is asking before the device says anything.", "related": "/docs/architecture/concepts"},
     {"question": "Why is the check a function on the server and not a rule the device also runs?", "options": ["A device is too slow to run it.", "Only the server's answer counts, and the function reads the members as they are in the transaction that applies the change.", "The device does not have the members table."], "correct": 1, "explanation": "A device can be changed by whoever holds it."},
-    {"question": "May a member read every row of the workspace?", "options": ["Only the rows they wrote.", "Only what their role allows, table by table.", "Yes, but for rows kept from them. What only some should see belongs in another sync actor."], "correct": 2, "explanation": "Reading is by the sync actor: whoever may connect is sent every synced row.", "related": "/docs/architecture/access"},
+    {"question": "May a member read every row of the workspace?", "options": ["Only the rows they wrote.", "Only what their role allows, table by table.", "Yes, but for rows that exclude them. What only some should see belongs in another sync actor."], "correct": 2, "explanation": "Reading is by the sync actor: whoever may connect is sent every synced row.", "related": "/docs/architecture/access"},
   ]}
 />
 
@@ -240,7 +240,7 @@ arrive, as whoever is signed in then.
   </Card>
   <Card title="Sync actors and identities" href="/docs/architecture/concepts">
   </Card>
-  <Card title="Turned away" href="/docs/spec/turned-away">
+  <Card title="Access revoked" href="/docs/spec/access-revoked">
     What a refused device does
   </Card>
   <Card title="Packages" href="/docs/ecosystem/packages">

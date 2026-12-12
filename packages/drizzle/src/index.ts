@@ -53,7 +53,7 @@ export type TableOptions<S extends Schema, K extends keyof S> = {
   /**
    * The row each row of this table follows, and the columns that hold its
    * key. A row is held where its parent is held, by partition and by page;
-   * it is kept from whoever its parent is kept from; and it is deleted
+   * it excludes whoever its parent excludes; and it is deleted
    * with its parent.
    */
   follows?: { table: S[Exclude<keyof S, K>]; by: ColumnOf<S[K]>[] }
@@ -127,7 +127,7 @@ export function define<S extends Schema>(definition: {
     })
 
     const partitionBy = options.partitionBy && own(options.partitionBy, 'the partition column')
-    if (options.follows && (partitionBy || options.paged)) no('a table that follows another is held where its parent is, so it is neither divided nor paged itself')
+    if (options.follows && (partitionBy || options.paged)) no('a table that follows another is held where its parent is, so it is neither partitioned nor paged itself')
 
     tables.push({
       name: config.name,

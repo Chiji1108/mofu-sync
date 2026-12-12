@@ -16,7 +16,7 @@ message Table {
   // The key's columns, in the key's order.
   repeated string key = 2;
   repeated Column columns = 3;
-  // The partition column, if the table is divided.
+  // The partition column, if the table is partitioned.
   optional string partition_by = 4;
   bool paged = 5;
   Follows follows = 6;

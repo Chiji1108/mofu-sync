@@ -53,7 +53,7 @@ things:
 
 - it is held where its message is held: in the same channel, on the same
   page;
-- it is kept from whoever its message is kept from;
+- it excludes whoever its message excludes;
 - it is deleted when its message is.
 
 </Step>
@@ -139,8 +139,8 @@ message.
 <Quiz
   questions={[
     {"question": "Why does a reaction have a key of three columns and not an id made at random, like a task?", "options": ["Three columns take less room than an id.", "The same reaction made on two offline devices is then the same row, and not two.", "So that reactions sort by emoji."], "correct": 1, "explanation": "With the three columns as the key, the second insert finds the first's row.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
-    {"question": "Bob holds only the newest page of a channel. Alice reacts to an old message. What is Bob sent?", "options": ["The reaction, which waits on his device for its message.", "The reaction and its message.", "Nothing of the reaction. When he scrolls up, the message arrives with its reactions."], "correct": 2, "explanation": "A row that goes with another is held where that row is held. The third and fourth steps of the figure.", "related": "/docs/architecture/placement#rows-that-go-with-a-row"},
-    {"question": "A message with two hundred reactions is deleted. How many deletes are sent to each device?", "options": ["One.", "Two hundred and one.", "None: the rows are left out when read."], "correct": 0, "explanation": "A row that goes with another ends with it, on the server and on every device."},
+    {"question": "Bob holds only the newest page of a channel. Alice reacts to an old message. What is Bob sent?", "options": ["The reaction, which waits on his device for its message.", "The reaction and its message.", "Nothing of the reaction. When he scrolls up, the message arrives with its reactions."], "correct": 2, "explanation": "A row that follows another is held where that row is held. The third and fourth steps of the figure.", "related": "/docs/architecture/placement#rows-that-follow-a-row"},
+    {"question": "A message with two hundred reactions is deleted. How many deletes are sent to each device?", "options": ["One.", "Two hundred and one.", "None: the rows are left out when read."], "correct": 0, "explanation": "A row that follows another ends with it, on the server and on every device."},
     {"question": "What does a row for each reaction give that a counter on the message would not?", "options": ["It is cheaper to send.", "It says who reacted, lets them take it back, and lets a person react only once.", "It never conflicts, and a counter can."], "correct": 1, "explanation": "For a number alone, a counter would do and would be cheaper."},
   ]}
 />
@@ -148,7 +148,7 @@ message.
 ## Architecture
 
 <Cards>
-  <Card title="Rows that go with a row" href="/docs/architecture/placement#rows-that-go-with-a-row">
+  <Card title="Rows that follow a row" href="/docs/architecture/placement#rows-that-follow-a-row">
   </Card>
   <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
   </Card>

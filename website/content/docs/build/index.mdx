@@ -16,9 +16,9 @@ Each adds one thing to the app, and with it one idea.
 | | What is made | What it is about | |
 | --- | --- | --- | --- |
 | 1 | [Tasks kept on the device](/docs/build/local-tasks) | SQLite, the app's own tables | written |
-| 2 | [The same tasks on two devices](/docs/build/sync-two-devices) | a sync actor, the log | written |
+| 2 | [The same tasks on two devices](/docs/build/sync-two-devices) | a sync actor, the outbox | written |
 | 3 | [Work offline](/docs/build/work-offline) | confirmed and pending | written |
-| 4 | [Two people, one task](/docs/build/edit-together) | a rule for each column, counters, changes that did not hold | written |
+| 4 | [Two people, one task](/docs/build/edit-together) | a rule for each column, counters, changes that were not applied | written |
 
 **Part II: a workspace**
 
@@ -28,8 +28,8 @@ Each adds one thing to the app, and with it one idea.
 | 6 | [Teammates are invited](/docs/build/invite-teammates) | sign-in, who may connect and write | written |
 | 7 | [Channels and messages](/docs/build/channels-and-messages) | partitions | written |
 | 8 | [Older messages](/docs/build/older-messages) | pages | written |
-| 9 | [Reactions](/docs/build/reactions) | a key of several columns, rows that go with a row | written |
-| 10 | [Someone is blocked](/docs/build/block-someone) | rows kept from an identity | written |
+| 9 | [Reactions](/docs/build/reactions) | a composite primary key, rows that follow a row | written |
+| 10 | [Someone is blocked](/docs/build/block-someone) | rows that exclude an identity | written |
 
 **Part III: working at the same moment**
 
@@ -50,9 +50,9 @@ Each adds one thing to the app, and with it one idea.
 
 | | What is made | What it is about | |
 | --- | --- | --- | --- |
-| 16 | [A workspace put back](/docs/build/put-a-workspace-back) | the control plane, the epoch | written |
-| 17 | [Every change, handed on](/docs/build/hand-changes-on) | downstream, K2 | written |
-| 18 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1, read from what is handed on | written |
+| 16 | [A workspace restored](/docs/build/put-a-workspace-back) | the control plane, the epoch | written |
+| 17 | [Every change, delivered downstream](/docs/build/hand-changes-on) | downstream, K2 | written |
+| 18 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1, read from what is delivered downstream | written |
 | 19 | [A history of changes](/docs/build/history) | Basin | written |
 
 Every chapter has the same parts: the goal; what is built; what happens
@@ -96,8 +96,8 @@ One sync actor for each workspace, and one for each person.
 | --- | --- | --- |
 | `members` | the workspace | who may connect, and who may change the members |
 | `channels` | the workspace | a small table held whole |
-| `messages` | the workspace | divided by channel, taken by the page |
-| `reactions` | the workspace | rows that go with a message; a key of three columns, taken off and put back |
+| `messages` | the workspace | partitioned by channel, taken by the page |
+| `reactions` | the workspace | rows that follow a message; a key of three columns, taken off and added again |
 | `tasks` | the workspace | a rule for each column, a counter, and notes that merge (a Yjs document) |
 
 ## What it is built with
@@ -165,14 +165,14 @@ brought back, and nothing was dropped without her app hearing of it
 | --- | --- | --- |
 | [Tables](/docs/architecture/tables) | its tables, and which are synced | the server and the four devices |
 | [Partial sync](/docs/architecture/partial-sync) | a channel opened, older messages asked for | the four devices |
-| [Where a row belongs](/docs/architecture/placement) | messages by channel, reactions with their message, a message kept from someone who was blocked | the server |
+| [Where a row belongs](/docs/architecture/placement) | messages by channel, reactions with their message, a message that excludes someone who was blocked | the server |
 | [Access control](/docs/architecture/access) | members only; owners change the members | the server |
-| [Presence and broadcast](/docs/architecture/passed-on) | who is typing in a channel; a finished task celebrated on every screen | the server and the browser |
+| [Presence and broadcast](/docs/architecture/presence-and-broadcast) | who is typing in a channel; a finished task celebrated on every screen | the server and the browser |
 | [Conflict resolution](/docs/architecture/conflicts) | two people edit one task; votes are counted; notes typed by two people merge | the server and the browser |
-| [On the device](/docs/architecture/device) | the four apps set up, a message written, a change that did not hold | the four devices |
+| [On the device](/docs/architecture/device) | the four apps set up, a message written, a change that was not applied | the four devices |
 | [On the server](/docs/architecture/server) | the workspace's actor, and the Worker in front of it | the server |
 | [From one sync actor to another](/docs/architecture/actor-to-actor) | a person's own actor holds the tasks that are theirs | the server |
-| [The control plane](/docs/architecture/control-plane) | a workspace put back from a copy, ended, listed | the server |
+| [The control plane](/docs/architecture/control-plane) | a workspace restored, ended, listed | the server |
 | [Downstream](/docs/architecture/downstream) | copies, search across workspaces, a history of changes | the server |
 
 ## What it does not show

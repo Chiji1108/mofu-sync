@@ -19,11 +19,11 @@ or are checked by the [vectors](/docs/spec/test-vectors) of each client.
 | 2 | **What the app sees is the confirmed state with the device's own unconfirmed changes on top**, in the order the app made them. | by construction |
 | 3 | **Once.** A batch is applied once, however often it is sent, and so is each change in it. | at every step; a push is read twice among the steps |
 | 4 | **In order.** The server applies a device's changes in the order the app made them. Every device takes the server's changes in the order the server applied them. | by construction |
-| 5 | **Nothing waits for ever.** Each change of a device is applied, rejected or found gone, and leaves the log, given what is said under [When it ends](#when-it-ends). | at the end |
-| 6 | **Devices agree.** When everything has been delivered and no log holds anything, two devices that hold the same parts of a sync actor for the same identity hold the same rows. | at the end |
+| 5 | **Nothing waits for ever.** Each change of a device is applied, rejected or found gone, and leaves the outbox, given what is said under [When it ends](#when-it-ends). | at the end |
+| 6 | **Devices agree.** When everything has been delivered and no outbox holds anything, two devices that hold the same parts of a sync actor for the same identity hold the same rows. | at the end |
 | 7 | **Alone, the forecast is exact.** A device that is the only writer gets, once confirmed, exactly the rows its app saw, where the server only takes what it is sent ([When the forecast is exact](#when-the-forecast-is-exact)). | at the end |
-| 8 | **The cursor does not go back**, for one actor and one identity. An actor put back from a copy is another actor ([The control plane](/docs/architecture/control-plane)). | at every step |
-| 9 | **No change is dropped unsaid.** A change that did not take effect is handed to the app with the reason: rejected by the app's check, refused by the column's rule, the row gone, or removed with a database put back from a copy. | fixed histories |
+| 8 | **The cursor does not go back**, for one actor and one identity. An actor restored is another actor ([The control plane](/docs/architecture/control-plane)). | at every step |
+| 9 | **No change is dropped unsaid.** A change that did not take effect is handed to the app with the reason: rejected by the app's check, refused by the column's rule, the row gone, or removed with a database restored from a backup. | fixed histories |
 
 ## Rows, and their lives
 
@@ -31,8 +31,8 @@ or are checked by the [vectors](/docs/spec/test-vectors) of each client.
 | --- | --- | --- |
 | 10 | **A delete stays.** An insert made without knowing of a delete, and younger than the period deletes are remembered for, does not bring the row back. An insert made knowing of it makes the row again. | two fixed histories |
 | 11 | **An edit lands on the life it was made on.** An update or a delete made on one generation of a row never changes another, and is not refused on its own. | at every step |
-| 12 | **A row's place never changes**: its partition, its arrival, whom it is kept from, the row it goes with. | one fixed history |
-| 13 | **A row kept from an identity reaches none of its devices**, by any message. | at every step |
+| 12 | **A row's placement never changes**: its partition, its arrival version, whom it excludes, the row it follows. | one fixed history |
+| 13 | **A row that excludes an identity reaches none of its devices**, by any message. | at every step |
 | 14 | **What a device holds of a table is whole.** Of a partition it holds and a range it holds, it has every row the server has for it. | at every step |
 
 ### When it ends
@@ -44,13 +44,13 @@ promised under them:
   push, and does so again whenever it is cut off;
 - every message sent on a socket that stays open is delivered;
 - the app stops writing, on the device and on the server, for long enough
-  for the log to empty: one batch is in flight at a time, so a device that
+  for the outbox to empty: one batch is in flight at a time, so a device that
   never stops writing always has something unsent;
-- the actor is not put back from a copy, and the device's database is
+- the actor is not restored, and the device's database is
   not, again and again without end.
 
 The model's end is this: every device is connected, every message is
-delivered, and each pushes until its log is empty.
+delivered, and each pushes until its outbox is empty.
 
 ### When the forecast is exact
 
@@ -84,12 +84,12 @@ Besides the app's rows and one packed record beside each:
 
 | What | Grows with | Bound |
 | --- | --- | --- |
-| A client's last batch number | databases that have ever pushed | never dropped; a few bytes each. What became of the batch is dropped after the period |
-| A deleted key | deletes, within the period deletes are remembered for | dropped after it; kept for good only where the app says never to forget |
-| The generations a row lists | inserts that met the row | 8 bytes for each; a row made once on one device lists one |
+| A client's last batch number | databases that have ever pushed | never dropped; a few bytes each. The batch result is dropped after the period |
+| A tombstone | deletes, within the period deletes are remembered for | dropped after it; kept for good only where the app says never to forget |
+| The generations a row lists | inserts coalesced into the row | 8 bytes for each; a row made once on one device lists one |
 | The change log | changes within the period | trimmed by age and by room |
 | A column that merges ([Columns that merge](/docs/architecture/conflicts#columns-that-merge)) | the edits made to that document, where the format keeps a trace of them | the format's own; the app chose it. A row's largest size on the server bounds it |
-| A device's log | writes made while it cannot reach the server | none on the device: it is the person's own disk, and the changes are theirs |
+| A device's outbox | writes made while it cannot reach the server | none on the device: it is the person's own disk, and the changes are theirs |
 
 An app with very many databases that push once and never return (a new
 client id for each install) grows the first without end. Whether a
@@ -100,17 +100,17 @@ should it return, is an [open question](/docs/project/open-questions).
 
 For the layers of [Downstream](/docs/architecture/downstream), which are
 designed and not built. 21 and 22 are checked by the model at the end:
-one reader, records lost, repeated and out of order, an actor put back
+one reader, records lost, repeated and out of order, an actor restored
 from a copy.
 
 | | What holds |
 | --- | --- |
 | 19 | **Sync does not wait for what is downstream.** Nothing above depends on a copy, a stream, a projection or a history having been written. It rests on the actor and [the control plane](/docs/architecture/control-plane). |
-| 20 | **The actor stays bounded**, whatever happens downstream, unless the app has named a place that must not be skipped. |
-| 21 | **A projection ends as the actors are.** Once it has read everything handed on, it holds each actor's rows as the actor does, whatever was handed on twice, out of order or not at all. |
-| 22 | **No gap is silent.** Entries that were not handed on are said to be missing, by the actor, without waiting for a later change. |
+| 20 | **The actor stays bounded**, whatever happens downstream, unless the app has named a destination that must not be skipped. |
+| 21 | **A projection ends as the actors are.** Once it has read everything delivered downstream, it holds each actor's rows as the actor does, whatever was delivered downstream twice, out of order or not at all. |
+| 22 | **No gap is silent.** Entries that were not delivered downstream are said to be missing, by the actor, without waiting for a later change. |
 | 23 | **A whole history misses nothing from when it was turned on.** A history that may have gaps holds each gap on record. |
-| 24 | **A copy is never newer or older than it says**, and holds no row kept from anyone. |
+| 24 | **A copy is never newer or older than it says**, and holds no row that excludes anyone. |
 
 ## What is not promised
 
@@ -118,9 +118,9 @@ from a copy.
   are connected. There is no bound.
 - **A device's clock deciding anything.** Order is the server's
   ([Conflict resolution](/docs/architecture/conflicts)).
-- **Anything of what is passed on**: that a presence or a broadcast
+- **Anything of what is relayed**: that a presence or a broadcast
   arrives, in what order, or how soon
-  ([Presence and broadcast](/docs/architecture/passed-on)). What must not
+  ([Presence and broadcast](/docs/architecture/presence-and-broadcast)). What must not
   be lost is a row.
 - **A history**, by the core. Values that were written over are kept
   only as long as syncing needs them. An app that wants one adds it
@@ -135,7 +135,7 @@ from a copy.
   ([Open questions](/docs/spec/open)).
 - **Promises between rows.** A row can arrive before the row it points
   to ([Rules for a synced table](/docs/architecture/tables)).
-- **Secrecy inside a sync actor**, beyond rows kept from an identity. A
+- **Secrecy inside a sync actor**, beyond rows that exclude an identity. A
   device that may connect reads the rest ([Access](/docs/architecture/access)).
 - **Anything against a server that lies**, or a device that does within
   what the app's checks allow ([What can go wrong](/docs/architecture/failure-model)).

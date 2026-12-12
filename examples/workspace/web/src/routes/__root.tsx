@@ -2,7 +2,7 @@ import { Link, Outlet, createRootRoute, retainSearchParams } from '@tanstack/rea
 import { useEffect } from 'react'
 import { Notices } from '../Notices.tsx'
 import { warn } from '../keep.ts'
-import { listen } from '../told.ts'
+import { listen } from '../outcomes.ts'
 
 // The frame every screen is in.
 export const Route = createRootRoute({

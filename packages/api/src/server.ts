@@ -29,6 +29,7 @@ export type Duration = { [brand]: 'duration' }
 export type Layer = { [brand]: 'layer' }
 
 export declare function days(n: number): Duration
+export declare function hours(n: number): Duration
 
 // -------------------------------------------------------------- policy
 
@@ -46,10 +47,10 @@ export type Write<T extends SQLiteTable, I> = {
 
 /**
  * What a check answers. Nothing accepts the change as it is. `values` sets
- * columns the change carries. `keptFrom` names who the row is never sent
+ * columns the change carries. `exclude` names the identities the row is never sent
  * to, and is taken only where the row is made.
  */
-export type Answer<T extends SQLiteTable, I> = void | Rejected | { values?: Partial<Row<T>>; keptFrom?: I[] }
+export type Answer<T extends SQLiteTable, I> = void | Rejected | { values?: Partial<Row<T>>; exclude?: I[] }
 export declare function reject(reason: string): Rejected
 
 /**
@@ -65,13 +66,13 @@ export type Policy<S extends Schema, I> = {
   /** The function for each column whose rule is `server`: what is held, and what arrives, give what is kept. */
   decide?: { [K in keyof S]?: { [C in Col<S[K]>]?: (held: Row<S[K]>[C], arriving: Row<S[K]>[C]) => Row<S[K]>[C] } }
   /**
-   * What devices pass on through this actor and it does not store. Nothing
-   * accepts; `keptFrom` names who is not sent it. Left out, any identity
+   * What devices relay through this actor and it does not store. Nothing
+   * accepts; `exclude` names who is not sent it. Left out, any identity
    * that may connect may say anything to all the others.
    */
   passedOn?: {
-    presence?(identity: I, value: unknown, db: Db<S>): void | Rejected | { keptFrom: I[] }
-    broadcast?(identity: I, event: unknown, db: Db<S>): void | Rejected | { keptFrom: I[] }
+    presence?(identity: I, value: unknown, db: Db<S>): void | Rejected | { exclude: I[] }
+    broadcast?(identity: I, event: unknown, db: Db<S>): void | Rejected | { exclude: I[] }
   }
 }
 
@@ -87,11 +88,25 @@ export type Options<S extends Schema, I> = {
   policy: Policy<S, I>
   /** The most rows of one page, by table. */
   pageSize?: { [K in keyof S]?: number }
-  /** How long a deleted row's key is remembered, so that a late change to it is told *gone*. */
-  forgetDeletesAfter: Duration | 'never'
+  /**
+   * How long an entry of the change log is kept, counted from when its
+   * transaction was made, by the actor's clock. A device that was away for
+   * longer is sent the tables whole when it connects.
+   */
+  changeLogRetention: Duration
+  /** The most room the change log may take, in bytes. Entries are removed oldest first to stay under it. */
+  changeLogMaxBytes?: number
+  /**
+   * How long a tombstone is kept, counted from when the row was deleted, by
+   * the actor's clock. Until then an insert made without knowing of the
+   * delete is answered *gone*; after it, such an insert makes the row
+   * again. The result of a client's last batch may be dropped after the
+   * same period, and an operation of that batch is then told *removed*.
+   */
+  tombstoneRetention: Duration | 'never'
   /** Called after each transaction that changed synced tables. */
   changed?(changes: Changes<S>): void
-  /** What is done with the change log outside the actor: copies in R2, entries handed on to a stream. */
+  /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */
   use?: Layer[]
 }
 
@@ -105,23 +120,23 @@ export type RowChange<S extends Schema> = {
 
 /** What one transaction changed, and the versions before and after it. */
 export type Changes<S extends Schema> = { after: number; version: number; changes: RowChange<S>[] }
-/** `restart` says the changes are the tables whole, not what follows `after`. */
-export type Since<S extends Schema> = Changes<S> & { restart: boolean }
+/** `fullResync` says the changes are the tables whole, not what follows `after`. */
+export type Since<S extends Schema> = Changes<S> & { fullResync: boolean }
 
 /** What `mofu()` gives back in a Durable Object. */
 export type Mofu<S extends Schema, I> = {
   /** The actor's database, for reading and for tables that are not synced. */
   db: Db<S>
-  /** The Durable Object's own handlers, which the app's class passes on. */
+  /** The Durable Object's own handlers, which the app's class forwards to. */
   fetch(request: Request): Promise<Response>
-  /** Passed on from the Durable Object's handler of the same name. */
+  /** Called from the Durable Object's handler of the same name. */
   webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): void
-  /** Passed on from the Durable Object's handler of the same name. */
+  /** Called from the Durable Object's handler of the same name. */
   webSocketClose(ws: WebSocket): void
-  /** Passed on from the Durable Object's handler of the same name. */
+  /** Called from the Durable Object's handler of the same name. */
   alarm(): Promise<void>
 
-  /** The app's own writes. Each is given a version and passed on like a device's. */
+  /** The app's own writes. Each is given a version and relayed like a device's. */
   insert<T extends S[keyof S]>(table: T, row: InferInsertModel<T>): void
   /** Set columns of a row, named by its key's columns. */
   update<T extends S[keyof S]>(table: T, key: Partial<Row<T>>, values: Partial<Row<T>>): void
@@ -132,8 +147,8 @@ export type Mofu<S extends Schema, I> = {
 
   /** Everything changed after a version, in the tables named. */
   since(version: number, options: { tables: S[keyof S][] }): Since<S>
-  /** Close an identity's sockets. */
-  turnAway(identity: I): void
+  /** Revoke an identity's access: its sockets are closed, and its devices stop syncing this actor. */
+  revoke(identity: I): void
   /** Say something once to whoever is connected now. It is not stored. */
   broadcast(event: unknown): void
   /** Several writes of the app's as one transaction. */
@@ -169,7 +184,7 @@ export declare function actor<A extends Rpc.DurableObjectBranded | undefined>(
   to: { actors: DurableObjectNamespace<A>; name: string; control: ControlPlane },
 ): Promise<DurableObjectStub<A>>
 
-/** Put an actor back as it was at a moment. Its epoch is raised first; every device then takes it whole. */
+/** Restore an actor as it was at a moment. Its epoch is raised first; every device then takes it whole. */
 export declare function restore(actor: Actor & { to: Date }): Promise<void>
 /** End an actor: marked ended, said downstream, then its storage deleted. */
 export declare function end(actor: Actor): Promise<void>
@@ -183,15 +198,15 @@ export declare function r2(options: { bucket: R2Bucket }): Layer
 
 /** A stream. K2 has no type in workers-types yet. */
 export type Stream = { [brand]: 'stream' }
-/** The actor's entries handed on to a stream. `must` keeps the change log until they are handed on. */
+/** The actor's entries delivered downstream, to a stream. `must` keeps the change log until they are delivered. */
 export declare function k2(options: { stream: Stream; skip?: 'may' | 'must not' }): Layer
 
 /** Where a reader puts what it reads. */
 export type Into = { [brand]: 'into' }
 /**
  * The actors' rows as tables in D1. Each has two columns more: `actor`,
- * the name of the actor a row came from, and `kept_from`, a JSON list of
- * the identities the row is kept from.
+ * the name of the actor a row came from, and `excluded`, a JSON list of
+ * the row's excluded identities.
  */
 export declare function projection<S extends Schema>(options: { database: D1Database; schema: S; tables: (keyof S)[] }): Into
 /** Every change kept, in Basin. */

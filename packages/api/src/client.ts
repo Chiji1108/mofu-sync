@@ -2,7 +2,7 @@
 // implemented: it is here so that the code on the site is checked by a
 // compiler, and so that what cannot be said in types shows.
 //
-// A client is three parts. This one is the core: the protocol, the log,
+// A client is three parts. This one is the core: the protocol, the outbox,
 // the one rule for applying a change. It is given a database by a package
 // for the SQLite the app runs on (`@mofu-sync/sqlocal`), and the app's
 // tables by a package for the library they are declared in
@@ -45,7 +45,7 @@ export type Database = {
   kept?(): Promise<boolean>
 }
 
-/** The shapes of what this app passes on: a presence, and an event. They are types only. */
+/** The shapes of what this app relays: a presence, and an event. They are types only. */
 export type PassedOn<P, E> = { readonly presence?: P; readonly event?: E }
 export declare function passedOn<P, E = never>(): PassedOn<P, E>
 
@@ -57,7 +57,7 @@ export type Options<S, P = never, E = never> = {
   tables: Tables<S>
   /** A library for each format a merging column names (`yjs()`). */
   formats?: Merged<any>[]
-  /** What is passed on and not stored. Left out, the app passes nothing on. */
+  /** What is relayed and not stored. Left out, the app relays nothing. */
   passedOn?: PassedOn<P, E>
   /** Where the app's Worker is. A sync actor's name is added to it. */
   server: string
@@ -67,19 +67,19 @@ export type Options<S, P = never, E = never> = {
 
 type Row<S, K extends keyof S> = S[K] extends { $inferSelect: infer R } ? R : Record<string, unknown>
 
-/** A change of the app's that did not hold, and why. */
-export type Told<S> = {
+/** The outcome of an operation of the app's, where it was not applied: the app is not told of one that was. */
+export type OperationOutcome<S> = {
   /** The sync actor the row belongs to. */
   actor: string
-  /** The table the change was to. */
+  /** The table the operation was on. */
   table: keyof S
   /** The row's key, by column. */
   key: Record<string, unknown>
-  /** Why it did not hold. The row is already as the server has it. */
-  why:
+  /** The outcome. The row is already as the server has it. */
+  outcome:
     | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's rule
     | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
-    | { kind: 'removed' } // the database was put back from a copy; whether it was applied is not known
+    | { kind: 'removed' } // the server no longer holds the result (after a restore, say); whether it was applied is not known
 }
 
 export type Status =
@@ -146,8 +146,8 @@ export type Mofu<S, P = never, E = never> = {
   open(actor: string): Promise<Actor<S, P, E>>
   /** Stop holding it. Its rows are removed from this device; nothing is deleted on the server. */
   close(actor: string): Promise<void>
-  /** Changes that did not hold. The rows are already as the server has them. */
-  told(listener: (told: Told<S>) => void): () => void
+  /** The outcomes of operations that were not applied. The rows are already as the server has them. */
+  outcomes(listener: (outcome: OperationOutcome<S>) => void): () => void
   /** A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent. */
   migrate(migration: () => Promise<void>): Promise<void>
   /** Whether the browser has promised to keep the database (`navigator.storage.persist()`). */

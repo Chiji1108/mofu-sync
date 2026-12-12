@@ -1,6 +1,6 @@
 ---
 title: "7. Channels and messages"
-description: "A table divided into partitions: a device holds the channels it has open."
+description: "A table partitioned into partitions: a device holds the channels it has open."
 ---
 
 <Callout title="Proposed API" type="warn">
@@ -40,7 +40,7 @@ export const messages = sqliteTable('messages', {
 </Step>
 <Step>
 
-**The messages are divided by channel.** `partitionBy` names a column
+**The messages are partitioned by channel.** `partitionBy` names a column
 that is never changed: a message does not move to another channel.
 
 ```ts title="server/sync.ts"
@@ -147,7 +147,7 @@ network. The app shows what the table has, which may be nothing.
 <Accordion title="A channel is left with a message still unsent.">
 
 The message stays
-in the log and is sent. Leaving lets go of rows, not of changes.
+in the outbox and is sent. Leaving lets go of rows, not of changes.
 
 </Accordion>
 <Accordion title="The app is closed without leaving.">

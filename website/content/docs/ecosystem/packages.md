@@ -77,7 +77,7 @@ A client is a core and two parts that fit it to the app.
 
 | Part | What it is | Examples |
 | --- | --- | --- |
-| The core | The protocol, the log, the one rule for applying a change. One for each language | `@mofu-sync/client`, `mofu-sync` |
+| The core | The protocol, the outbox, the one rule for applying a change. One for each language | `@mofu-sync/client`, `mofu-sync` |
 | For the SQLite the app runs on | The connection, and what watches it | SQLocal, expo-sqlite, GRDB, sqlx |
 | For the library the tables are declared in | The tables' names, columns and keys, in the library's own types | Drizzle, SQLiteData, SeaORM |
 
@@ -108,7 +108,7 @@ Of the SQLite the app runs on:
 - **The app's own connection.** A way to run SQL and a transaction on the
   database the app writes through, so that what Mofu writes and what it
   records commit together.
-- **A commit can be heard**, or Mofu's log watched, so that the sender
+- **A commit can be heard**, or Mofu's outbox watched, so that the sender
   wakes ([Noticing](/docs/architecture/device#noticing)).
 - **Writes it did not make are seen.** A row Mofu writes shows on the
   screen, because whatever watches the database notices or can be told

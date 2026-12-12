@@ -11,7 +11,7 @@ yet. The code is taken from [the example app](/docs/build) and may change
 before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
-Rows that were in a table before Mofu's triggers are not in its log, and
+Rows that were in a table before Mofu's triggers are not in its outbox, and
 would never be sent. So the app says, for each table, what becomes of
 them when the table is first joined to a sync actor.
 
@@ -34,7 +34,7 @@ Mofu does neither without being told.
 <Step>
 
 **Open the sync actor.** With `keep`, every row already there goes
-into the log as an insert and is sent; where the server has a row
+into the outbox as an insert and is sent; where the server has a row
 with the same key, the two meet as any two changes do
 ([Conflict resolution](/docs/architecture/conflicts)). With
 `replace`, the rows are removed and the server's are taken.

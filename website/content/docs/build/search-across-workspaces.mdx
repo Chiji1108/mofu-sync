@@ -31,7 +31,7 @@ projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
 ```
 
 Each table there has two columns more than the workspace's own: `actor`,
-the workspace a row came from, and `kept_from`, those it is kept from.
+the workspace a row came from, and `excluded`, those it excludes.
 
 </Step>
 <Step>
@@ -48,8 +48,8 @@ export async function search(database: D1Database, identity: string, words: stri
        -- Only workspaces this person is a member of.
        JOIN members who ON who.actor = m.actor AND who.userId = ?1
        WHERE m.body LIKE ?2
-       -- The projection holds every row, those kept from someone too.
-       AND NOT EXISTS (SELECT 1 FROM json_each(m.kept_from) WHERE value = ?1)
+       -- The projection holds every row, those that exclude someone too.
+       AND NOT EXISTS (SELECT 1 FROM json_each(m.excluded) WHERE value = ?1)
        LIMIT 50`,
     )
     .bind(identity, `%${words}%`)
@@ -79,10 +79,10 @@ messages asks its workspace for the row, as chapter 8 said, with
 
 The reader in [chapter 17's figure](/docs/build/hand-changes-on) is a
 projection: its own copy of the tasks, kept up by reading what is
-handed on.
+delivered downstream.
 
 - **It is read, never written.** A write goes to the sync actor.
-- **It trails the actors by a little**: by the alarm that hands on and
+- **It trails the actors by a little**: by the alarm that delivers downstream and
   the timer the reader runs on. Rows of two workspaces are not of one
   moment.
 - **Whatever it misses, it takes the workspace whole.** So it can
@@ -114,10 +114,10 @@ long the search still finds that workspace's messages. Asking for the
 row is refused: the workspace's own check is not behind.
 
 </Accordion>
-<Accordion title={<>The query forgets <code>kept_from</code>.</>}>
+<Accordion title={<>The query forgets <code>excluded</code>.</>}>
 
 Then a search shows someone a
-message that was kept from them. Nothing in Mofu catches that: here
+message that excluded them. Nothing in Mofu catches that: here
 the app's code is the only check.
 
 </Accordion>
@@ -134,7 +134,7 @@ Nothing was only there.
 <Quiz
   questions={[
     {"question": "Why can a sync actor not answer this search?", "options": ["A Durable Object cannot run LIKE.", "Each holds one workspace. A question across workspaces needs their rows in one place.", "Search is too slow for an actor."], "correct": 1, "explanation": "This is where questions across actors are answered.", "related": "/docs/architecture/downstream#a-projection"},
-    {"question": "Who makes sure a search does not return a message kept from the person searching?", "options": ["Mofu, as for everything it sends.", "The app's query. The projection holds every row, and Mofu does not stand in front of it.", "D1."], "correct": 1, "explanation": "The reader is the app's own server code, trusted as the actor is. What it answers is the app's to check."},
+    {"question": "Who makes sure a search does not return a message that excludes the person searching?", "options": ["Mofu, as for everything it sends.", "The app's query. The projection holds every row, and Mofu does not stand in front of it.", "D1."], "correct": 1, "explanation": "The reader is the app's own server code, trusted as the actor is. What it answers is the app's to check."},
     {"question": "The search finds a message the device does not hold. How does the device come to show it?", "options": ["The search returns the row, and the app inserts it.", "The device asks its workspace for the row by key, and from then on holds it.", "It cannot be shown until the channel is opened."], "correct": 1, "explanation": "An app that inserted it would make a row the server does not know.", "related": "/docs/architecture/partial-sync"},
     {"question": "The D1 database is deleted by mistake. What is lost?", "options": ["Every message.", "Nothing that was only there: the projection is made again from the workspaces.", "The messages written since the last copy."], "correct": 1, "explanation": "A projection holds the latest state, and that is what the actors hold too."},
   ]}

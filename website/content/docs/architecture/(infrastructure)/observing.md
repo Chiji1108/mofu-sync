@@ -20,7 +20,7 @@ and what is drawn reads only what was observed:
   and what its app has been told;
 - **events**, in order: a message read at the other end of a socket, a
   write by the app, changes applied by the actor, a device connecting or
-  not, an app told that a change did not hold.
+  not, an app told that a change was not applied.
 
 The types are in `packages/inspection`, and they name nothing of the
 model. The intent is that a running server and a running client can be
@@ -40,7 +40,7 @@ second thing is observed.
 
 The protocol's messages are what crosses a socket. Most of what a person
 wants to see does not: a write to the app's table, a change waiting in
-the log, the actor giving a version. So events are their own list, and
+the outbox, the actor giving a version. So events are their own list, and
 the protocol does not change to carry them.
 
 An event says what a message was to the one who read it. The server's
@@ -48,11 +48,11 @@ line is one message in the protocol; observed, it is changes arriving,
 or word that the device's own change was saved, or that it was refused,
 by what the device did on reading it.
 
-A drawing has one colour for a change that did not hold. What is
+A drawing has one colour for a change that was not applied. What is
 observed keeps the protocol's word for why: `rejected` by a rule, `gone`
-with its row, or `removed` when the actor was put back. And a device
+with its row, or `removed` when the actor was restored. And a device
 being offline is not an outcome at all: it is the state of a connection,
-kept apart from what became of any change.
+kept apart from the outcome of any operation.
 
 ## Not observed is not nothing
 

@@ -158,7 +158,7 @@ how the two sides are known to agree.
   rule that names a column of another table, and a document format on a
   column of another type. It cannot see that a counter's
   default is 0, or that the columns a row names its parent by are the
-  parent's key: Drizzle's types do not carry a key of several columns.
+  parent's key: Drizzle's types do not carry a composite primary key.
   Those are checked when the definition is made.
 - **Agreeing** is judged from the database, not from the declarations. A
   declaration says what the app's code expects; it does not say what
@@ -177,7 +177,7 @@ The check knows the differences that are allowed:
 Some things beside the shape are compared, because a device must know them:
 which columns each side holds as counters ([Counters](/docs/architecture/conflicts#counters)) or merges, and by what, which tables
 each side holds as paged ([Partial sync](/docs/architecture/partial-sync)), and for each table its
-partition column and the row its rows go with
+partition column and the row its rows follow
 ([Where a row belongs](/docs/architecture/placement)).
 
 ## What a synced table must hold to
@@ -197,7 +197,7 @@ are not synced carry none. The check enforces the ones it can see.
   Mofu already keeps a version for every column
   ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)).
 - **A key can be used again.** A row deleted and made again under its key
-  (a reaction taken off and put back) is a new row to Mofu, which tells
+  (a reaction taken off and added again) is a new row to Mofu, which tells
   the two apart by a mark of its own
   ([Conflict resolution](/docs/architecture/conflicts)). The app keeps no
   column for it.

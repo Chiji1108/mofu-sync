@@ -1,6 +1,6 @@
 ---
 title: "11. Who is typing"
-description: "Presence and broadcast: passed on to whoever is connected, and not stored."
+description: "Presence and broadcast: relayed to whoever is connected, and not stored."
 ---
 
 <Callout title="Proposed API" type="warn">
@@ -37,7 +37,7 @@ export type Moment = { kind: 'celebrate'; taskId: string }
 **Mofu is told the two types**, and nothing else about them:
 
 ```ts title="web/src/sync.ts"
-// What is passed on and not stored: where each person is, and a moment to share.
+// What is relayed and not stored: where each person is, and a moment to share.
 passedOn: passedOn<Here, Moment>(),
 ```
 
@@ -119,7 +119,7 @@ passedOn: {
   // Where someone is and whether they are typing: small, and not shown to those they blocked.
   presence: (identity, value, db) => {
     if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
-    return { keptFrom: blockedBy(db, identity) }
+    return { exclude: blockedBy(db, identity) }
   },
 },
 ```
@@ -170,9 +170,9 @@ export function Celebration() {
 ## What happens under the hood
 
 There is no figure: the model of the protocol has only what is stored.
-What is passed on goes beside it, on the same socket.
+What is relayed goes beside it, on the same socket.
 
-| | A row | What is passed on |
+| | A row | What is relayed |
 | --- | --- | --- |
 | Stored | yes | no |
 | Sent to someone offline, later | yes | no |
@@ -206,7 +206,7 @@ see the task done, since that is a row.
 <Accordion title="Someone must not miss it.">
 
 Then it is a row, however small. What is
-passed on is for what can be missed.
+relayed is for what can be missed.
 
 </Accordion>
 <Accordion title="A presence is sent on every keystroke.">
@@ -229,17 +229,17 @@ language, passes over what it is sent. Sync is not affected.
 
 <Quiz
   questions={[
-    {"question": "Alice is typing, and her laptop loses the network. What do the others see?", "options": ["Alice typing, until she reconnects and says otherwise.", "Her socket closes, and with it her presence: she is no longer shown typing.", "Nothing changes until the actor next wakes."], "correct": 1, "explanation": "A presence belongs to a connection, and is gone when it closes.", "related": "/docs/architecture/passed-on"},
+    {"question": "Alice is typing, and her laptop loses the network. What do the others see?", "options": ["Alice typing, until she reconnects and says otherwise.", "Her socket closes, and with it her presence: she is no longer shown typing.", "Nothing changes until the actor next wakes."], "correct": 1, "explanation": "A presence belongs to a connection, and is gone when it closes.", "related": "/docs/architecture/presence-and-broadcast"},
     {"question": "Why is the cheer sent by the server and not by the device that ticked the task?", "options": ["A device cannot broadcast.", "The server knows the task was finished: it says so after the commit. A device could cheer a task that is not done.", "So that it is stored for those who are offline."], "correct": 1, "explanation": "What comes from the app's server has no sender, and the app decides what it says."},
     {"question": "Bob was offline when the task was finished. What does he get when he reconnects?", "options": ["The cheer, late.", "The task as done, and no cheer.", "Neither, until he opens the task."], "correct": 1, "explanation": "The task is a row, and rows are caught up on. A broadcast is kept nowhere."},
-    {"question": "Does someone typing move the workspace's version?", "options": ["No. Nothing is written, so there is nothing to order.", "Yes, by one for each presence.", "Only when the presence is checked by the app."], "correct": 0, "explanation": "The version counts changes to rows.", "related": "/docs/architecture/passed-on"},
+    {"question": "Does someone typing move the workspace's version?", "options": ["No. Nothing is written, so there is nothing to order.", "Yes, by one for each presence.", "Only when the presence is checked by the app."], "correct": 0, "explanation": "The version counts changes to rows.", "related": "/docs/architecture/presence-and-broadcast"},
   ]}
 />
 
 ## Architecture
 
 <Cards>
-  <Card title="Presence and broadcast" href="/docs/architecture/passed-on">
+  <Card title="Presence and broadcast" href="/docs/architecture/presence-and-broadcast">
   </Card>
   <Card title="Access control" href="/docs/architecture/access">
     The check on the server

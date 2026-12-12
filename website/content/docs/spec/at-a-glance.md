@@ -12,14 +12,14 @@ sequenceDiagram
     participant D as Device
     participant A as Actor
     participant O as Another device
-    D->>A: hello (cursor, held as)
-    A->>D: welcome (identity, version, restart or not)
+    D->>A: hello (cursor, synced identity)
+    A->>D: welcome (identity, version, full resync or not)
     A->>D: changes, the last marked caught up and naming the last batch
     Note over D: drop what that batch covers, cursor = its version
-    D->>A: push (batch n, the log up to n)
+    D->>A: push (batch n, the outbox up to n)
     Note over A: apply once, in one transaction
-    A->>D: changes (what batch n did, and what became of it)
-    Note over D: drop the log up to n, work the rows out again
+    A->>D: changes (what batch n did, and its batch result)
+    Note over D: drop the outbox up to n, work the rows out again
     A->>O: changes (what batch n did)
     O->>A: push
     A->>O: changes (its own batch)
@@ -28,7 +28,7 @@ sequenceDiagram
 
 The states a device passes through for one actor. Changes from the actor
 may arrive in any state under Connected, and the app may write in any state
-at all; a write only adds operations to the log.
+at all; a write only adds operations to the outbox.
 
 ```mermaid
 stateDiagram-v2
@@ -41,7 +41,7 @@ stateDiagram-v2
         CatchingUp --> Idle: caught up, nothing to send
         CatchingUp --> InFlight: caught up, operations to send
         Idle --> InFlight: the app writes, push
-        InFlight --> Idle: the batch is confirmed, the log is empty
+        InFlight --> Idle: the batch is confirmed, the outbox is empty
         InFlight --> InFlight: the batch is confirmed, push the next
     }
     Connected --> Disconnected: the socket is lost

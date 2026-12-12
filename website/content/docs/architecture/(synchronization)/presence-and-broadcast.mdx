@@ -4,11 +4,11 @@ title: Presence and broadcast
 
 Some things are worth telling the others now and not worth keeping: who
 is here, who is typing, where a cursor is, a moment to share. A sync
-actor passes these on to the sockets it has open and stores nothing.
+actor relays these to the sockets it has open and stores nothing.
 
 They are not sync, and promise none of what sync promises.
 
-| | A row | What is passed on |
+| | A row | What is relayed |
 | --- | --- | --- |
 | Stored | yes | no |
 | Arrives | yes, once the device connects | perhaps, if the device is connected now |
@@ -87,7 +87,7 @@ passedOn: {
   // Where someone is and whether they are typing: small, and not shown to those they blocked.
   presence: (identity, value, db) => {
     if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
-    return { keptFrom: blockedBy(db, identity) }
+    return { exclude: blockedBy(db, identity) }
   },
 ```
 
@@ -142,7 +142,7 @@ celebrate(changes: Changes<typeof schema>) {
 ## In the protocol
 
 Two messages, `say` and `said`, beside the line that carries rows
-([Presence and broadcast](/docs/spec/passed-on)). The
+([Presence and broadcast](/docs/spec/presence-and-broadcast)). The
 [model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
 has them: what is said changes nothing stored, reaches no one it is kept
 from, and is gone with its socket.

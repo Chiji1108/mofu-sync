@@ -194,7 +194,7 @@ ordinary way, the trigger records it in the same transaction. The app's write
 and the record commit together or not at all, whichever library made the
 write.
 
-**The device keeps a log of what it has yet to send.**
+**The device keeps an outbox of what it has yet to send.**
 
 - A trigger records one operation for each row written: that it was
   inserted, with its values; that these columns were updated, with their
@@ -203,27 +203,27 @@ write.
 - Every operation has a number of its own, which it keeps for good. The
   server remembers the last number it has applied from each device. That
   is how a change is applied once, even after the app is closed mid-send
-  or its database is put back from a backup
+  or its database is restored from a backup
   ([Seq](/docs/spec/device-state#seq)).
 - Recording and sending are separate. Three edits to one title are three
   operations on the device, and may be one value sent
   ([How operations combine](/docs/spec/device-state#how-operations-combine)).
-- An operation leaves the log when the server says its batch was applied.
+- An operation leaves the outbox when the server says its batch was applied.
   Until then each is kept as it was recorded, so a device offline for
   weeks holds one for each write.
-- Beside the log Mofu keeps what the server has confirmed. For a row the
+- Beside the outbox Mofu keeps what the server has confirmed. For a row the
   app has not touched, that is the row in the app's table. For a row the
-  log names, Mofu keeps the confirmed row apart, with the version of
+  outbox names, Mofu keeps the confirmed row apart, with the version of
   every column
   ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)).
-- What the app reads is the confirmed rows with the log applied on top,
+- What the app reads is the confirmed rows with the outbox applied on top,
   by the rule the server applies changes by
   ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
 
 The device writes more this way than it would by only noting which columns
 changed, and holds an edited row twice. That is its own SQLite, on the
 person's own machine. What is paid for is the server, and the device's
-log adds nothing there. The server holds the latest state and a short log
+outbox adds nothing there. The server holds the latest state and a short change log
 of its own ([What Mofu does there](/docs/architecture/server#what-mofu-does-there),
 [Cost](/docs/architecture/cost)).
 
@@ -235,39 +235,39 @@ app's can run under the flag.
 
 ## Sending
 
-- A batch is the log up to some operation, and that operation's number is
+- A batch is the outbox up to some operation, and that operation's number is
   the batch's. The server remembers the last number it applied for each
   client.
 - One batch is in flight per sync actor at a time. Nothing is sent back
   for it alone. What the batch did comes down with everyone else's
   changes, in the server's order, marked as the device's own and saying,
   for each change, whether it was applied, rejected or found gone.
-- On reading that, the device drops the batch from its log and works its
+- On reading that, the device drops the batch from its outbox and works its
   rows out again. A change the server corrected or refused shows as the
-  confirmed row, with nothing to put back.
+  confirmed row, with nothing to undo.
 - If that message is lost, the device hears the same on reconnecting,
-  from the change log or from the last message of catching up.
-- The log survives the app being closed. A change is lost only if the
+  from the change log or from the last message of catch-up.
+- The outbox survives the app being closed. A change is lost only if the
   database is.
-- A database put back from a backup may hold operations the server has
+- A database restored from a backup may hold operations the server has
   long applied. The number the server names shows which, and those are
   dropped, not sent again.
 
-A change that did not hold is handed to the app, for telling the person.
-There is nothing to put back: the row is already as the server has it.
+A change that was not applied is handed to the app, for telling the person.
+There is nothing to undo: the row is already as the server has it.
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
 
-```ts title="web/src/told.ts"
-return sync.told((told) => {
-  switch (told.why.kind) {
+```ts title="web/src/outcomes.ts"
+return sync.outcomes((op) => {
+  switch (op.outcome.kind) {
     case 'rejected':
-      return say(`${String(told.table)} was not saved: ${told.why.reason}`)
+      return say(`${String(op.table)} was not saved: ${op.outcome.reason}`)
     case 'gone':
-      return say(`${String(told.table)} was deleted before your change arrived`)
+      return say(`${String(op.table)} was deleted before your change arrived`)
     case 'removed':
-      return say(`a change to ${String(told.table)} may not have been saved`)
+      return say(`a change to ${String(op.table)} may not have been saved`)
   }
 })
 ```
@@ -276,11 +276,11 @@ return sync.told((told) => {
 <Tab value="iPhone">
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
-for await told in mofu.told {
-  switch told.why {
-  case .rejected(let reason): print("\(told.table) was not saved: \(reason)")
-  case .gone: print("\(told.table) was deleted before your change arrived")
-  case .removed: print("a change to \(told.table) may not have been saved")
+for await op in mofu.outcomes {
+  switch op.outcome {
+  case .rejected(let reason): print("\(op.table) was not saved: \(reason)")
+  case .gone: print("\(op.table) was deleted before your change arrived")
+  case .removed: print("a change to \(op.table) may not have been saved")
   }
 }
 ```
@@ -289,11 +289,11 @@ for await told in mofu.told {
 <Tab value="Android">
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
-mofu.told.collect { told ->
-    when (val why = told.why) {
-        is Why.Rejected -> println("${told.table} was not saved: ${why.reason}")
-        Why.Gone -> println("${told.table} was deleted before your change arrived")
-        Why.Removed -> println("a change to ${told.table} may not have been saved")
+mofu.outcomes.collect { op ->
+    when (val outcome = op.outcome) {
+        is Outcome.Rejected -> println("${op.table} was not saved: ${outcome.reason}")
+        Outcome.Gone -> println("${op.table} was deleted before your change arrived")
+        Outcome.Removed -> println("a change to ${op.table} may not have been saved")
     }
 }
 ```
@@ -302,12 +302,12 @@ mofu.told.collect { told ->
 <Tab value="Desktop">
 
 ```rust title="desktop/src/main.rs"
-let mut told = sync.told();
-while let Ok(t) = told.recv().await {
-    match t.why {
-        Why::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
-        Why::Gone => eprintln!("{} was deleted before your change arrived", t.table),
-        Why::Removed => eprintln!("a change to {} may not have been saved", t.table),
+let mut outcomes = sync.outcomes();
+while let Ok(t) = outcomes.recv().await {
+    match t.outcome {
+        Outcome::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
+        Outcome::Gone => eprintln!("{} was deleted before your change arrived", t.table),
+        Outcome::Removed => eprintln!("a change to {} may not have been saved", t.table),
     }
 }
 ```
@@ -339,10 +339,10 @@ while let Ok(t) = told.recv().await {
 An app may gain sync after its users have data (an update that adds it), or a
 person may sign in on a second device that already has some.
 
-Rows that were there before Mofu's triggers are not in the log and would never be
+Rows that were there before Mofu's triggers are not in the outbox and would never be
 sent. So when a table is first joined to a sync actor, the app chooses:
 
-- **keep**: every row already there is put in the log as inserted and goes to the
+- **keep**: every row already there is put in the outbox as inserted and goes to the
   sync actor, where it merges with what the sync actor has ([Conflict resolution](/docs/architecture/conflicts));
 - **replace**: the rows already there are removed and the sync actor's are
   taken.
@@ -382,9 +382,9 @@ Triggers make sure nothing is missed. They do not tell anyone.
 - **Mofu itself.** A commit on the app's connection wakes the sender. How
   that hooks into a connection the app owns differs by library and is part of
   each client's work: GRDB and sqlx can tell of every commit; Room cannot,
-  and there Mofu watches its log through Room's `InvalidationTracker`.
+  and there Mofu watches its outbox through Room's `InvalidationTracker`.
 - **Other processes** (a widget, an app extension) write through their own
-  connection, which Mofu does not hear. Their operations are in the log all the
+  connection, which Mofu does not hear. Their operations are in the outbox all the
   same; Mofu sends them when it next looks (on coming to the front, on a
   platform notification). Late, never lost.
 
@@ -419,7 +419,7 @@ The app changes its tables with its own migrations, as before. Mofu follows.
   runs the same migration; each sending its result would be the same edit
   many times over, some of them over newer values. Values that must change
   for everyone are changed once, on the server ([Changing the tables later](/docs/architecture/tables#changing-the-tables-later)).
-- **What the log holds for what is gone is dropped**: a removed column's
+- **What the outbox holds for what is gone is dropped**: a removed column's
   values, a removed table's operations.
-- **A table the app stops naming** loses its triggers and its operations in the log. The table
+- **A table the app stops naming** loses its triggers and its operations in the outbox. The table
   and its rows are the app's, and stay.

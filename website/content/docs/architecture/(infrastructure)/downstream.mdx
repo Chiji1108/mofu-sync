@@ -47,12 +47,12 @@ Each layer knows the ones above it in this table and none below. The core
 knows of no layer: it is told, when the app sets it up, where to hand its
 entries.
 
-Copies are recommended because they take cost away: a restart is read
+Copies are recommended because they take cost away: a full resync is read
 from R2 and not sent by a woken actor. The stream is not on by default,
 because a stream nobody reads is paid for on every change and gives
 nothing.
 
-Copies and the stream are things the actor does with its own log, so the
+Copies and the stream are things the actor does with its own change log, so the
 app names them where it sets the actor up. A projection reads the stream
 from a Worker of its own, and the actor does not know of it.
 
@@ -88,18 +88,18 @@ entries, where to write copies, and who the caller is
 (`@mofu-sync/better-auth`). It is not a way to change how a batch is
 applied.
 
-## Handing entries on
+## Delivering entries downstream
 
-The change log is the actor's outbox.
+The change log is the actor's transactional outbox.
 
-- **For each place it hands entries to, the actor keeps a number:
-  *handed through***, the version up to which that place has them. Two
-  places are two numbers, so one that fails does not hold back or hide
+- **For each destination it delivers entries to, the actor keeps a number:
+  *delivered through***, the version up to which that destination has them. Two
+  destinations are two numbers, so one that fails does not hold back or hide
   the other.
-- **An alarm hands on what is after it**, many records in one call, and
-  moves the number when the call succeeds. Nothing is handed on inside
+- **An alarm delivers what is after it downstream**, many records in one call, and
+  moves the number when the call succeeds. Nothing is delivered downstream inside
   the transaction that applies a batch, so a device never waits for it.
-- **A record may be handed on twice** (a call whose outcome is not known
+- **A record may be delivered downstream twice** (a call whose outcome is not known
   is made again), and records of one actor may arrive out of order.
 
 Every record carries the number of the stream's format, the actor's id
@@ -112,8 +112,8 @@ There are four kinds of record:
 
 | Record | Says |
 | --- | --- |
-| **entry** | one entry of the change log: the row changes of one transaction, rows kept from an identity among them, with whom each is kept from |
-| **skipped** | the entries from `before` to the version were trimmed before they could be handed on |
+| **entry** | one entry of the change log: the row changes of one transaction, rows that exclude an identity among them, with whom each excludes |
+| **skipped** | the entries from `before` to the version were trimmed before they could be delivered downstream |
 | **born** | this actor exists: the name the app reaches it by, and its id |
 | **ended** | this actor was deleted |
 
@@ -128,30 +128,30 @@ One whose `before` is further on is held until what is missing arrives.
 One stream carries many actors. Order is kept for each actor by these
 versions, not by the stream.
 
-### When the place cannot be reached
+### When the destination cannot be reached
 
-The actor's log is trimmed by age and by room
+The actor's change log is trimmed by age and by room
 ([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)).
-What happens to entries not yet handed on is chosen for each place:
+What happens to entries not yet delivered downstream is chosen for each destination:
 
 - **May skip** (the default). Trimming does not wait. The alarm that
-  trims hands on a *skipped* record for what it removed, so the gap is
+  trims delivers a *skipped* record downstream for what it removed, so the gap is
   said by the actor itself and not left to be inferred from the next
   entry, which for a quiet actor might never come. The actor's size stays
   bounded whatever happens downstream.
-- **Must not skip.** Trimming waits for this place. Nothing is lost, and
-  the actor's log grows for as long as the place cannot be reached; the
+- **Must not skip.** Trimming waits for this destination. Nothing is lost, and
+  the actor's change log grows for as long as the destination cannot be reached; the
   app is told when it passes a size the app sets. A Durable Object holds
   10 GB, so this is a choice to make knowingly.
 
 ### Actors that appear and end
 
-- **An actor hands on *born* before its first entry**, and again under a
-  new id and a greater epoch if it is put back from a copy. A reader that
+- **An actor delivers *born* downstream before its first entry**, and again under a
+  new id and a greater epoch if it is restored. A reader that
   meets a greater epoch for a name it knows drops what it held and takes
   the actor whole; a record of a lesser epoch than the reader has is
   dropped.
-- **An actor that the app deletes through Mofu hands on *ended*** first.
+- **An actor that the app deletes through Mofu delivers *ended* downstream** first.
 - **A reader keeps, for each actor it has heard from, the epoch and the
   version reached.**
 - **A reader that is new reads the registry** of
@@ -165,7 +165,7 @@ Whatever follows the stream does what a device does with the line it
 receives: it keeps, for each actor, the version it has reached, and
 applies entries by the one rule
 ([Confirmed and pending](/docs/architecture/confirmed-and-pending)). It
-has no log of its own, so it is the simple half of a device.
+has no outbox of its own, so it is the simple half of a device.
 
 A projection and a history look alike and promise different things.
 
@@ -174,12 +174,12 @@ A projection and a history look alike and promise different things.
 | What it must hold | the latest state | every change |
 | A record missed | can be made good | cannot |
 | Made good how | the actor is taken whole | it is not; the gap stays |
-| Handed on twice | applied once, by the versions | stored twice, told apart by the versions when read |
+| Delivered downstream twice | applied once, by the versions | stored twice, told apart by the versions when read |
 
 ### A projection
 
 - **It is the app's tables again, in one database**, each row with the
-  actor it came from and whom it is kept from. It holds every row, so
+  actor it came from and whom it excludes. It holds every row, so
   whatever answers from it leaves out what the asker may not read: Mofu
   does not stand in front of it. It is read, never written: a write goes to the
   actor. It trails the actors by a little, and rows of different actors
@@ -201,7 +201,7 @@ version, written to R2. Welcome names it; the device takes it, then the
 change log from that version on
 ([Reserved for later](/docs/spec/reserved)).
 
-- **It holds only rows kept from no one.** The actor sends the rest
+- **It holds only rows that exclude no one.** The actor sends the rest
   itself, to those who may have them.
 - **It is made by the actor's alarm**, when enough has changed since the
   last, and is of use while the change log still reaches back to it. The
@@ -209,7 +209,7 @@ change log from that version on
   never names a copy that is not there.
 - **It is fetched through the app's Worker**, which has already decided
   who may connect.
-- Tables that are paged or divided are not in it. A device asks for those
+- Tables that are paged or partitioned are not in it. A device asks for those
   ([Where a row belongs](/docs/architecture/placement)).
 
 ## History
@@ -220,7 +220,7 @@ record in tables that are only added to.
 
 - **It grows with the edits, for good.** That is the one thing the core
   refuses to do, so it is a layer the app chooses and pays for.
-- **What was never handed on cannot be had again.** The actor holds the
+- **What was never delivered downstream cannot be had again.** The actor holds the
   latest state, not the changes that led to it. So a history is one of
   two things, and the app says which:
   - **A history that may have gaps.** Fed from the stream, or by the
@@ -228,7 +228,7 @@ record in tables that are only added to.
     record, so what is missing is known. This is not an audit log, and
     must not be called one.
   - **A whole history.** The actor hands its entries to the history
-    itself, as a place that must not be skipped. It does not go by way of
+    itself, as a destination that must not be skipped. It does not go by way of
     the stream, which forgets after a time and from which a reader that
     falls behind loses records.
 - **Even a whole history starts when it is turned on.** What an actor did
@@ -236,7 +236,7 @@ record in tables that are only added to.
 - **Removing someone's data** from a history is the app's to plan before
   it turns one on. Whether rows can be removed from the tables Basin
   keeps is not yet known to us.
-- **It is not for catching up.** A device behind the log takes the actor
+- **It is not for catch-up.** A device behind the change log takes the actor
   whole.
 
 ## What Cloudflare gives, as read in December 2026
@@ -262,4 +262,4 @@ Read from Cloudflare's pages, not tried.
   takes the actor whole.
 - Whether Workflows have a place: for work that spans many actors and
   must finish (removing one person from every actor, building a
-  projection anew). Trimming and forgetting stay with the actor's alarm.
+  projection anew). Trimming and tombstone expiry stay with the actor's alarm.

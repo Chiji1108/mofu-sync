@@ -2,8 +2,8 @@
 title: Presence and broadcast
 ---
 
-Two messages carry what is passed on and not stored
-([the design](/docs/architecture/passed-on)). Neither takes a version,
+Two messages carry what is relayed and not stored
+([the design](/docs/architecture/presence-and-broadcast)). Neither takes a version,
 enters the change log or is written to a table, and nothing in the rest
 of the protocol depends on them. A client need not implement them: one
 that never sends `say` and passes over `said` conforms.
@@ -32,14 +32,14 @@ Mofu does not read the bytes.
 
 1. The app's check for what is said is called with the socket's identity
    and the message. It accepts or rejects. Accepting, it may name
-   identities this is kept from. Rejected, nothing more is done and the
+   identities this excludes. Rejected, nothing more is done and the
    sender is not told.
 2. An event is sent as `said` to every other welcomed socket whose
-   identity it is not kept from. It is not sent to the socket that said
+   identity it does not exclude. It is not sent to the socket that said
    it, and nothing of it is kept.
-3. A presence is kept with the socket, under its speaker, with whom it is
-   kept from, in place of the speaker's last. It is sent as `said` to
-   every other welcomed socket whose identity it is not kept from. A
+3. A presence is kept with the socket, under its speaker, with whom it
+   excludes, in place of the speaker's last. It is sent as `said` to
+   every other welcomed socket whose identity it does not exclude. A
    socket that was sent the speaker's last presence and is not sent this
    one is sent `said` with no presence.
 4. A presence of nothing removes what is kept for the speaker, and every
@@ -66,7 +66,7 @@ and so cannot speak as another.
 The actor also sends `said`:
 
 - **after welcome**, to the new socket: one for each presence kept with
-  every other socket and not kept from the new socket's identity;
+  every other socket that does not exclude the new socket's identity;
 - **when a socket closes**, for whatever reason: one with no presence for
   each presence kept with it, to every socket that was sent that
   presence. What was kept with the socket is gone;
