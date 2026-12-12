@@ -22,11 +22,12 @@ export function openNotes(taskId: string) {
   // whole document. Mofu sends only what the server does not have.
   let waiting: ReturnType<typeof setTimeout> | undefined
   let atLatest: ReturnType<typeof setTimeout> | undefined
-  const save = () => {
+  const save = async () => {
     clearTimeout(waiting)
     clearTimeout(atLatest)
     waiting = atLatest = undefined
-    return db.update(tasks).set({ notes: Y.encodeStateAsUpdate(doc) }).where(eq(tasks.id, taskId))
+    // Awaited: a Drizzle query runs only once it is.
+    await db.update(tasks).set({ notes: Y.encodeStateAsUpdate(doc) }).where(eq(tasks.id, taskId))
   }
   doc.on('update', (_update: Uint8Array, origin: unknown) => {
     if (origin === 'arrived') return
