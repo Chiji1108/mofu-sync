@@ -68,6 +68,7 @@ What a listener given to `told` receives.
 | `synced` | nothing to send, and everything received |
 | `incompatible` | the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again |
 | `refused` | the person may not connect to this sync actor, or it has ended |
+| `clientUnconfirmed` | native clients only: the database's client id is not the one this installation is known by. Nothing is sent or received until the app calls `startAsNewClient()` ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)) |
 
 ## What a device holds
 

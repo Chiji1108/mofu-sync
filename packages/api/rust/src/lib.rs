@@ -180,6 +180,10 @@ pub enum Status {
     Incompatible,
     /// The person may not connect to this sync actor, or it has ended.
     Refused,
+    /// This database's client id is not the one this installation is known by: the database may
+    /// have come from a backup or from another machine. Nothing is sent or received until the app
+    /// calls `start_as_new_client`.
+    ClientUnconfirmed,
 }
 
 pub struct Mofu;
@@ -199,6 +203,13 @@ impl Mofu {
     }
     /// The outcomes of operations that were not applied. The rows are already as the server has them.
     pub fn outcomes(&self) -> broadcast::Receiver<OperationOutcome> {
+        todo!()
+    }
+    /// Go on as a new client, where the status is `ClientUnconfirmed`. The database takes a new
+    /// client id, and every sync actor it holds is reset: what was not confirmed leaves the outbox
+    /// and comes through `outcomes` as removed, since the database it came from may have sent it.
+    /// Rows are kept, and each actor is then taken whole.
+    pub async fn start_as_new_client(&self) -> Result<(), Error> {
         todo!()
     }
     /// A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent.

@@ -86,12 +86,18 @@ async fn badge(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
     let workspace = sync.open("workspaces/design-team").await?;
     let mut status = workspace.status();
     while status.changed().await.is_ok() {
-        match *status.borrow() {
+        let now = status.borrow().clone();
+        match now {
             Status::Synced => println!("Synced"),
             Status::Syncing => println!("Syncing"),
             Status::Offline => println!("Offline"),
             Status::Incompatible => println!("This version cannot sync just now. Update the app if you can"),
             Status::Refused => println!("You are no longer in this workspace"),
+            // The database may be a copy. The app asks, then goes on as a new client.
+            Status::ClientUnconfirmed => {
+                println!("This copy of your data came from elsewhere. Changes not yet synced will not be sent");
+                sync.start_as_new_client().await?;
+            }
         }
     }
     Ok(())

@@ -192,12 +192,20 @@ title: Open questions
 - **Reset and contracts.** What a client's API hands the app of an
   operation taken out at a reset beyond its values, and whether a client
   should offer to write them again. How often a device told
-  *incompatible* tries again, and when it stops. What an app should do
-  about device backups, platform by platform, now that a database set
-  back is outside what is promised; whether a client should keep a mark
-  outside the database to notice a copy, as a help and not a promise.
+  *incompatible* tries again, and when it stops.
   Whether `mofu breaking` should warn of a change of resolution, which
   keeps the contract and changes what the server does. Whether a device
   that finds its own sync state broken should reset too: neither the
   specification nor the model has that cause.
+- **The client marker.** Where it is kept rests on what each platform's
+  pages say, and not all were read. Android's guide says Auto Backup
+  leaves out `getNoBackupFilesDir()`, and its rule for a transfer from
+  device to device reads as leaving it out too; that an iOS keychain
+  item for this device only does not move to a new phone, and that it
+  can return on the same one, were not read at the source. All of it is
+  to be tried on devices. Whether iOS should also keep a file left out
+  of backup, to catch a phone erased and restored, which the keychain
+  does not. Whether a desktop marker tied to the machine is worth
+  having. How `startAsNewClient()` is offered to the person: asked, or
+  done for them with a notice.
 - The rest of [the protocol's own list](/docs/spec/open).
