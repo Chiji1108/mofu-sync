@@ -9,6 +9,8 @@
     "conflicts",
     "device",
     "confirmed-and-pending",
+    "invariants",
+    "failure-model",
     "server",
     "actor-to-actor",
     "cost",

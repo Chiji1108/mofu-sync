@@ -2,6 +2,7 @@
   "title": "Project",
   "pages": [
     "roadmap",
+    "decisions",
     "open-questions",
     "contributing"
   ]
