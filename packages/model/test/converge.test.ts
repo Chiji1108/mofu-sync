@@ -893,6 +893,18 @@ vector('a column restarted with the value it held is still another generation, a
   assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['reset'])
 })
 
+vector('a write the check would refuse, made before its column was restarted, is reset and the check is not asked', 2, (w) => {
+  w.step(make(0, 't', 'k', { n: 5 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'add', d: 1, table: 't', key: 'k', amount: 3, bad: true })
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'n', value: 0 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['reset'])
+})
+
 vector('an insert that meets a row does not reach a column the server restarted', 2, (w) => {
   sync(w, 1)
   w.step({ do: 'disconnect', d: 1 })

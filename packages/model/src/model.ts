@@ -218,8 +218,11 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
   }
   // An update or a delete touches the generation it names and no other.
   if (!row || hidden(row) || !row.gens.includes(op.gen)) return { result: 'gone' }
-  if (actor && op.bad) return { result: 'rejected' }
   const gen = row.gens[0]!
+  // A write reaches the generation of the column it was made on, and no other: one made before the column was restarted is taken out, before the app's check is asked.
+  const col = columnOf(op)
+  if (col && row.restarted[col] !== ('on' in op ? op.on : undefined)) return { result: 'reset' }
+  if (actor && op.bad) return { result: 'rejected' }
   if (op.kind === 'restart') {
     if (!actor) return { result: 'applied' }
     row.restarted[op.col] = actor.ver
@@ -229,9 +232,6 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
     else change[op.col] = row[op.col] = [op.value]
     return { result: 'applied', change: structuredClone(change) }
   }
-  // A write reaches the generation of the column it was made on, and no other: one made before the column was restarted is taken out.
-  const col = columnOf(op)
-  if (col && row.restarted[col] !== ('on' in op ? op.on : undefined)) return { result: 'reset' }
   if (op.kind === 'set') {
     const wrote = write(row, op.col, op.value, op.base)
     if (wrote === 'rejected') return { result: 'rejected' }
@@ -568,13 +568,13 @@ export class Actor {
     const { result, change } = apply(this.db, op, { ver: this.version + 1, start, identity, tombstones: this.tombstones, rules: this.rules })
     const col = columnOf(op)
     const truly = (c: Column) => this.columnGens.get(`${id}@${this.born.get(id)}/${c}`)
-    if (col && there && mine && !op.bad) {
+    if (col && there && mine) {
       const on = 'on' in op ? op.on : undefined
       if (on !== truly(col) && change) this.stale.push(`${op.kind} of ${id} was made on another generation of ${col} and changed it`)
       // A value column may be refused by its resolution; nothing else refuses a write made on the column as it is.
       if (on === truly(col) && result === 'reset') this.stale.push(`${op.kind} of ${id} was reset on its own generation of ${col}`)
       if (on !== truly(col) && result !== 'reset') this.stale.push(`${op.kind} of ${id} was made on another generation of ${col} and was not reset`)
-      if (on === truly(col) && result === 'rejected' && op.kind !== 'set') this.stale.push(`${op.kind} of ${id} was refused on its own generation of ${col}`)
+      if (on === truly(col) && result === 'rejected' && op.kind !== 'set' && !op.bad) this.stale.push(`${op.kind} of ${id} was refused on its own generation of ${col}`)
     }
     if (op.kind === 'insert' && before && change?.kind === 'update') {
       for (const c of ['a', 'b', 'n', 's', 'doc'] as const) if (change[c] !== undefined && truly(c) !== undefined) this.stale.push(`an insert of ${id} changed ${c}, which was restarted`)
