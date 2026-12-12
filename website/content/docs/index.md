@@ -13,7 +13,7 @@ Mofu Sync adds sync to an app that already keeps its data in SQLite.
   like one ([What the server must be](/docs/architecture/server#what-the-server-must-be)). Mofu runs inside them, puts changes in order and
   passes them on to every connected device.
 - On both sides, Mofu adds no column to the app's tables. Everything it
-  keeps (versions, marks, cursors) is in tables of its own, prefixed
+  keeps (versions, a log of unsent changes, cursors) is in tables of its own, prefixed
   `mofu_`, and they are the same few however many tables the app syncs. The
   app's models need no field for sync. What Mofu does put on a synced table
   is its triggers, and the rules of [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to).
@@ -59,7 +59,7 @@ declarations, its transactions, its way of telling the screen.
 - **Not for any server.** The server must be made of actors, each with its own
   SQLite ([What the server must be](/docs/architecture/server#what-the-server-must-be)). Mofu does not run on a shared database behind
   stateless handlers, and does not try to.
-- **Not a history on the server.** Mofu brings every device to the same
-  latest state. What the values were on the way there is not kept by the
-  sync actor or carried between devices ([Capturing the app's changes](/docs/architecture/device#capturing-the-apps-changes) and
+- **Not a history.** Mofu brings every device to the same latest state.
+  What the values were on the way there is kept only for as long as a
+  device that was away may need it ([Capturing the app's changes](/docs/architecture/device#capturing-the-apps-changes) and
   [What Mofu does there](/docs/architecture/server#what-mofu-does-there)). An app that shows history keeps it in a table of its own.

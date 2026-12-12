@@ -6,11 +6,32 @@ title: Open questions
   number cannot hold them all; either the server core is shown to carry them
   whole, or version 1 takes only integers a JavaScript number holds exactly.
   To be settled by trying it on a Durable Object.
-- The largest page a device may ask for, and how many held ranges hello may
-  carry before a device must let some go.
+- The largest page a device may ask for.
+- The largest entry of the change log, and whether several entries may
+  share a row so that removing them writes less.
 - Keys of more than one column.
-- Whether a batch can ask to be applied all or nothing.
+- Whether the app's check may set a column the change did not carry (a
+  time of last edit, set by the server). The answer would have to carry
+  it.
+- Whether a batch can ask to be applied all or nothing. That alone would
+  keep the changes of one transaction of the app's together: a device
+  reads its log only between transactions, so a batch is always made of
+  whole ones, and the actor's entry for a batch reaches other devices as
+  one message. What it would not give is judging each transaction of a
+  batch apart. For that the log would have to say where each ends, which a
+  trigger cannot see and a commit hook cannot write; and Room has no such
+  hook.
+- A row deleted and made again under the same key before the delete is
+  answered (`INSERT OR REPLACE` does this without a delete being seen at
+  all). This draft sends the insert alone, which the actor takes as an
+  update with base 0 where the row exists.
+- An operation recorded after a database was restored, before the device
+  first connects, while its clock stands behind the seqs the lost database
+  gave ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
+  It is removed as if applied, and the app is told.
 - The largest message, and what a device does with a row that does not fit.
 - What a device should do when its cursor is ahead of the actor. This draft
   restarts, which removes the device's rows the actor no longer has.
-- Two databases with one client id (a copy restored on a second machine).
+- Two databases with one client id, both in use (a copy restored on a
+  second machine). Each finds the other's batches at the actor and takes
+  itself for restored.

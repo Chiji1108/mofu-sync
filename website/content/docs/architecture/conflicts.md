@@ -20,17 +20,19 @@ The server decides, column by column, in the order it took the changes.
 
 **Deletes are remembered for a period the app sets**, 90 days unless it
 says otherwise, or for good. The server forgets a delete when it is older
-than the period and every device seen within the period has received it.
+than the period.
 
-- A device that was away for longer takes the whole sync actor again. Its
-  own unsent changes are kept.
 - The promise to the app: nothing younger than the period brings a deleted
   row back. An insert older than that, never sent until now or restored
   from an old copy of the database, makes the row again, because the server
   can no longer tell it from a new row. A shorter period saves room and
   rows written; a longer one widens the promise.
 
-The rules are in [the protocol](/docs/spec), [Forgetting deleted keys (tombstone expiry)](/docs/spec/actor-state#forgetting-deleted-keys-tombstone-expiry).
+**What a device missed is kept for a shorter period**, which the app also
+sets. A device that was away for longer takes the whole sync actor again.
+Its own unsent changes are kept.
+
+The rules are in [the protocol](/docs/spec), [Trimming the change log](/docs/spec/actor-state#trimming-the-change-log) and [Forgetting deleted keys (tombstone expiry)](/docs/spec/actor-state#forgetting-deleted-keys-tombstone-expiry).
 
 ## A rule for each column
 

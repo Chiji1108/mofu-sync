@@ -12,8 +12,11 @@ description: The few choices the rest of the design follows from.
 3. **The sync actor decides.** It puts its changes in one order and judges
    each against the app's rules, so devices agree without a CRDT
    ([Conflict resolution](/docs/architecture/conflicts)).
-4. **State, not history.** Mofu brings every device to the same latest
-   state. It keeps nothing that grows with the number of edits
+4. **State, and no more history than is needed.** Mofu brings every
+   device to the same latest state. A sync actor keeps the changes of a
+   recent period, for devices that were away; a device keeps a log of
+   what it has yet to send. Neither keeps anything for good that grows
+   with the number of edits
    ([On the server](/docs/architecture/server#what-mofu-does-there)).
 5. **Cheap to run before fast to sync.** The person at the screen is served
    by the device's own SQLite, so the server may take a moment

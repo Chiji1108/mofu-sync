@@ -4,11 +4,15 @@ title: Open questions
 
 - Whether every 64-bit integer survives the server, or the first version
   takes only integers a JavaScript number holds exactly ([Where the shape is written](/docs/architecture/tables#where-the-shape-is-written)).
-- Whether Room sees Mofu's writes without being told ([Noticing](/docs/architecture/device#noticing)).
-- Whether a commit can be heard on the sqlx connections SeaORM hands out
-  ([Noticing](/docs/architecture/device#noticing)).
-- Whether several rows the app wrote in one transaction can be made to
-  arrive together or not at all.
+- Whether Room 3 sees Mofu's writes without being told, and whether its
+  `InvalidationTracker` will watch a table of Mofu's that is not an entity ([Noticing](/docs/architecture/device#noticing)).
+- Hearing a commit on the sqlx connections SeaORM hands out
+  ([Noticing](/docs/architecture/device#noticing)). sqlx has a commit hook
+  for a connection and a call made for every new connection of a pool, and
+  SeaORM takes a pool the app has built. Not yet tried together.
+- Whether a batch may be applied all or nothing. That is what would make
+  several rows the app wrote in one transaction arrive together or not at
+  all ([Open questions](/docs/spec/open)).
 - What Mofu's writes cost on a Durable Object, measured: rows written for
   each change and each batch, and whether an index over the newest version
   of each row earns its extra write (it saves reading every record when a

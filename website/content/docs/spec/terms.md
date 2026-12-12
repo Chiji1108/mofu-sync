@@ -32,7 +32,7 @@ title: Terms
   version the device holds for that column when it sends ([Device state](/docs/spec/device-state)).
 
 Everything a device keeps is kept per actor. A row is named by its actor, its
-table and its key; marks, batches and cursors of different actors never mix.
+table and its key; logs, batches and cursors of different actors never mix.
 
 ## Other names for these
 
@@ -40,10 +40,12 @@ The protocol uses its own plain words. The usual names for the same things:
 
 | Here | Elsewhere |
 | --- | --- |
-| waiting mark | pending change |
+| the log | outbox, pending changes, change log |
+| waiting | dirty, pending |
 | batch in flight | in-flight or unacknowledged batch |
 | deleted key | tombstone |
+| change log | short log, operation log window |
+| restart | snapshot, full resync |
 | cursor | checkpoint, last seen version |
-| restart | full resync |
 | catching up | initial sync, backfill |
 | held range | window of a partially synced table |
