@@ -1,4 +1,4 @@
-// The protocol as a small program: one actor, a few devices, one table.
+// The protocol as a small program: one actor, a few devices, three tables.
 //
 // It follows the three rules of "Confirmed and pending"
 // (website/content/docs/architecture/confirmed-and-pending.md):
@@ -8,56 +8,89 @@
 //   3. Everything the actor sends comes down one line, and each message says
 //      the last batch of the device's that it includes.
 //
-// What is modelled: one full table that is not divided, with two value
-// columns (`a` under the rule *last*, `b` under *reject*) and one counter
-// (`n`); generations; the log and batches; connecting, catching up and
-// restarting; deleted keys and forgetting them; trimming the change log;
-// writes of the app's on the server.
+// The tables:
 //
-// What is not, yet: paged and divided tables, rows that go with a parent,
-// rows kept from an identity, the app's check, a database put back from a
-// copy, an actor that is another, operations of one row joined in a batch.
+//   t  held whole by every device;
+//   m  divided by an unchanging column (`part`) and paged: a device holds
+//      the partitions it wants, and ranges of each;
+//   c  each row goes with a row of m, and is held with it.
+//
+// Every table has two value columns (`a` under the rule *last*, `b` under
+// *reject*) and one counter (`n`).
+//
+// Also modelled: generations; rows kept from an identity; the app's check
+// refusing a change; batches and what became of each operation; connecting,
+// catching up and restarting; pages; deleted keys and forgetting them;
+// trimming the change log; writes of the app's on the server; a device and
+// an actor put back from a copy; a database that connects as someone else.
+//
+// Not modelled: operations of one row joined in a batch, a restart sent in
+// several messages, schemas, an older socket of the same client.
 
+export type Table = 't' | 'm' | 'c'
 export type Col = 'a' | 'b'
 export const RULE: Record<Col, 'last' | 'reject'> = { a: 'last', b: 'reject' }
+/** How many rows the actor sends in a page. */
+export const PAGE = 2
 
 type Versioned = { value: number; ver: number }
+type Parent = { key: string; gen: number }
 
 /**
  * A row. `gens` is its generation, followed by the generations of inserts
  * that met it: a change that names any of them is a change to this row.
+ * `arrival`, `part`, `parent` and `kept` are its place, and never change.
+ * `kept` is the actor's alone; a device never sees it.
  */
-export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number }
+export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; arrival: number; part?: string; parent?: Parent; kept: number[] }
 export type Rows = Map<string, Row>
+export type Db = Record<Table, Rows>
 
-/** One write of the app's, as a trigger records it. */
-export type Op = { seq: number; key: string; gen: number } & (
-  | { kind: 'insert'; a: number; b: number; n: number; after?: number; seen: number }
+/** One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse. */
+export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean } & (
+  | { kind: 'insert'; a: number; b: number; n: number; after?: number; seen: number; part?: string; parent?: Parent; keep: number[] }
   | { kind: 'set'; col: Col; value: number; base: number }
   | { kind: 'add'; amount: number }
   | { kind: 'delete' }
 )
 
-/** What only the actor has: the version a change takes, the version before its batch, and the deleted keys. */
-type Authority = { ver: number; start: number; deleted: Map<string, { gens: number[]; version: number }> }
+/** What the actor sends of a change it applied. */
+export type Change = { table: Table; key: string; gen: number } & (
+  | { kind: 'insert'; row: Row }
+  | { kind: 'update'; a?: Versioned; b?: Versioned; n?: number; met?: number }
+  | { kind: 'delete' }
+)
+
+export type Verdict = 'applied' | 'rejected' | 'gone'
+type Outcome = { verdict: Verdict; change?: Change }
+
+type Deleted = { gens: number[]; version: number }
+
+/** What only the actor has. `identity` is null for a write of the app's on the server. */
+type Authority = { ver: number; start: number; identity: number | null; deleted: Record<Table, Map<string, Deleted>> }
 
 let nextGen = 1
 /** Stands for 8 random bytes: never the same twice. */
 export const newGeneration = () => nextGen++
 
-const cloneRow = (r: Row): Row => ({ gens: [...r.gens], a: { ...r.a }, b: { ...r.b }, n: r.n })
-const cloneRows = (rows: Rows): Rows => new Map([...rows].map(([k, r]) => [k, cloneRow(r)]))
-export const show = (rows: Rows) => JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)))
+export const emptyDb = (): Db => ({ t: new Map(), m: new Map(), c: new Map() })
+const wire = (r: Row): Row => ({ ...structuredClone(r), kept: [] })
+export const show = (rows: Rows) =>
+  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.arrival, r.part ?? null, r.parent ?? null]))
 
 /**
- * Rule 2: how one change is applied to a set of rows.
+ * Rule 2: how one change is applied.
  *
  * The actor calls it with its authority, and the change is applied for
  * good. A device calls it without, over a copy of its confirmed rows, to
- * work out what the app sees. Returns whether the rows changed.
+ * work out what the app sees.
  */
-export function apply(rows: Rows, op: Op, actor?: Authority): boolean {
+export function apply(db: Db, op: Op, actor?: Authority): Outcome {
+  const rows = db[op.table]
   const row = rows.get(op.key)
+  const at = { table: op.table, key: op.key }
+  // A row kept from the sender is, for the sender, a row that is not there.
+  const hidden = (r: { kept: number[] }) => !!actor && actor.identity !== null && r.kept.includes(actor.identity)
   const write = (r: Row, col: Col, value: number, base: number) => {
     // Changed after what the device had seen, and not by this batch: the column's rule decides.
     if (r[col].ver > base && !(actor && r[col].ver > actor.start) && RULE[col] === 'reject') return false
@@ -65,154 +98,221 @@ export function apply(rows: Rows, op: Op, actor?: Authority): boolean {
     return true
   }
   if (op.kind === 'insert') {
+    let parent: Row | undefined
+    if (op.parent) {
+      parent = db.m.get(op.parent.key)
+      if (!parent || hidden(parent) || !parent.gens.includes(op.parent.gen)) return { verdict: 'gone' }
+    }
     if (row) {
-      // Two devices made the same row: this insert met it.
-      if (!row.gens.includes(op.gen)) row.gens.push(op.gen)
-      write(row, 'a', op.a, 0)
-      write(row, 'b', op.b, 0)
+      if (hidden(row)) return { verdict: 'gone' }
+      // Two devices made the same row: this insert met it. A row's place does not change.
+      if (row.part !== op.part || row.parent?.key !== op.parent?.key) return { verdict: 'rejected' }
+      if (actor && op.bad) return { verdict: 'rejected' }
+      const met = row.gens.includes(op.gen) ? undefined : op.gen
+      if (met !== undefined) row.gens.push(met)
+      const change: Extract<Change, { kind: 'update' }> = { ...at, gen: row.gens[0]!, kind: 'update', met }
+      if (write(row, 'a', op.a, 0)) change.a = { ...row.a }
+      if (write(row, 'b', op.b, 0)) change.b = { ...row.b }
       row.n += op.n
-      return true
+      change.n = row.n
+      return { verdict: 'applied', change }
     }
     if (actor) {
-      const d = actor.deleted.get(op.key)
+      const d = actor.deleted[op.table].get(op.key)
       // Made without knowing of the delete.
-      if (d && !(op.after !== undefined && d.gens.includes(op.after)) && op.seen < d.version) return false
-      actor.deleted.delete(op.key)
+      if (d && !(op.after !== undefined && d.gens.includes(op.after)) && op.seen < d.version) return { verdict: 'gone' }
+      if (op.bad) return { verdict: 'rejected' }
+      actor.deleted[op.table].delete(op.key)
     }
     const ver = actor ? actor.ver : 0
-    rows.set(op.key, { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n })
-    return true
+    const kept = actor ? [...new Set([...op.keep, ...(parent?.kept ?? [])])] : []
+    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, arrival: ver, part: op.part, parent: op.parent && { ...op.parent }, kept }
+    rows.set(op.key, made)
+    return { verdict: 'applied', change: { ...at, gen: op.gen, kind: 'insert', row: wire(made) } }
   }
   // An update or a delete touches the generation it names and no other.
-  if (!row || !row.gens.includes(op.gen)) return false
-  if (op.kind === 'set') return write(row, op.col, op.value, op.base)
+  if (!row || hidden(row) || !row.gens.includes(op.gen)) return { verdict: 'gone' }
+  if (actor && op.bad) return { verdict: 'rejected' }
+  const gen = row.gens[0]!
+  if (op.kind === 'set') {
+    if (!write(row, op.col, op.value, op.base)) return { verdict: 'rejected' }
+    return { verdict: 'applied', change: { ...at, gen, kind: 'update', [op.col]: { ...row[op.col] } } }
+  }
   if (op.kind === 'add') {
     row.n += op.amount
-    return true
+    return { verdict: 'applied', change: { ...at, gen, kind: 'update', n: row.n } }
   }
   rows.delete(op.key)
-  actor?.deleted.set(op.key, { gens: row.gens, version: actor.ver })
-  return true
+  // The rows that go with it go with it.
+  if (op.table === 'm') for (const [k, c] of db.c) if (c.parent!.key === op.key) db.c.delete(k)
+  actor?.deleted[op.table].set(op.key, { gens: row.gens, version: actor.ver })
+  return { verdict: 'applied', change: { ...at, gen, kind: 'delete' } }
 }
 
 // -------------------------------------------------------------- messages
 
-export type Hello = { type: 'hello'; client: number; actor: number | null; cursor: number | null }
+/** `identity` stands for what the app's request says; `heldAs` is the identity the device took its rows under. */
+export type Hello = { type: 'hello'; client: number; identity: number; heldAs: number; actor: number | null; cursor: number | null }
 export type Push = { type: 'push'; batch: number; ops: Op[] }
-export type Up = Hello | Push
+/** Rows of m the device does not hold: the newest of a partition, those before an arrival, or one by its key. */
+export type Ask = { type: 'ask'; part?: string; which: 'newest' | { before: number } | { key: string } }
+export type Up = Hello | Push | Ask
 
-/** A row as the actor holds it after a change, or null where it was deleted. */
-type Image = { key: string; row: Row | null }
+/** A batch of a device's, and the versions it took. */
+export type Batch = { number: number; after: number; version: number }
+/** Arrivals after one version and up to another; `through` is null for a head, which reaches the cursor. */
+export type Range = { after: number; through: number | null }
 
 export type Down =
-  | { type: 'welcome'; actor: number }
+  | { type: 'welcome'; actor: number; restart: boolean }
   | {
       type: 'line'
-      images: Image[]
-      /** The actor's version before these. Absent when the message is the whole actor. */
+      changes: Change[]
+      /** The actor's version before these. Absent when the message is the actor as it stands. */
       after?: number
       version: number
-      /** The last batch of this device's that the actor has applied, as of `version`, and the versions it took. */
+      /** The last batch of this device's that the actor has applied, as of `version`. */
       batch?: Batch
+      /** What became of each operation of that batch, by its seq. */
+      verdicts?: [number, Verdict][]
       caughtUp: boolean
     }
+  | { type: 'page'; which: Ask['which']; rows: { table: Table; key: string; row: Row }[]; ranges: ({ part: string } & Range)[]; version: number }
 
-export type Batch = { number: number; after: number; version: number }
-
-export type Socket = { open: boolean; welcomed: boolean; up: Up[]; down: Down[] }
+export type Socket = { open: boolean; welcomed: boolean; identity: number; up: Up[]; down: Down[] }
 
 // ---------------------------------------------------------------- actor
 
-type Entry = { after: number; version: number; images: Image[]; client?: number; batch?: number }
+type Entry = { after: number; version: number; changes: { change: Change; kept: number[] }[]; client?: number; batch?: number }
+type Client = Batch & { verdicts: [number, Verdict][] }
 
-export type ServerWrite =
-  | { kind: 'insert'; key: string; a: number; b: number; n: number }
-  | { kind: 'set'; key: string; col: Col; value: number }
-  | { kind: 'add'; key: string; amount: number }
-  | { kind: 'delete'; key: string }
+export type ServerWrite = { table: Table; key: string } & (
+  | { kind: 'insert'; a: number; b: number; n: number; part: string; parentKey: string; keep: number[] }
+  | { kind: 'set'; col: Col; value: number }
+  | { kind: 'add'; amount: number }
+  | { kind: 'delete' }
+)
 
 export class Actor {
   id = 1
   version = 0
-  rows: Rows = new Map()
-  deleted = new Map<string, { gens: number[]; version: number }>()
-  clients = new Map<number, Batch>()
+  db: Db = emptyDb()
+  deleted: Record<Table, Map<string, Deleted>> = { t: new Map(), m: new Map(), c: new Map() }
+  clients = new Map<number, Client>()
   log: Entry[] = []
   logStart = 0
   sockets = new Map<number, Socket>()
-  /** Not protocol state: what the actor held at each version, and every batch applied. */
-  history = new Map<number, string>([[0, show(new Map())]])
-  applied: string[] = []
-  /** Not protocol state: the life each generation belongs to, each row's life, and changes that went astray. */
+
+  // Not protocol state: what the checks are made against.
+  /** What the actor held at each version. */
+  history = new Map<number, Db>([[0, emptyDb()]])
+  /** Every operation applied, and what became of it. */
+  outcomes = new Map<string, Verdict>()
+  twice: string[] = []
+  /** The life each generation belongs to, each row's life, and changes that went astray. */
   lives = new Map<number, number>()
   born = new Map<string, number>()
   astray: string[] = []
+  /** Whom each row is kept from, by its generation, and what was sent to one of them. */
+  keptOf = new Map<number, number[]>()
+  leaks: string[] = []
+
+  private send(sock: Socket, m: Down) {
+    const gens = m.type === 'line' ? m.changes.map((c) => c.gen) : m.type === 'page' ? m.rows.map((r) => r.row.gens[0]!) : []
+    for (const g of gens) if (this.keptOf.get(g)?.includes(sock.identity)) this.leaks.push(`a row kept from identity ${sock.identity} was sent to it`)
+    sock.down.push(m)
+  }
+
+  private visible(identity: number) {
+    return (r: { kept: number[] }) => !r.kept.includes(identity)
+  }
 
   /** Connecting, then catching up. */
   hello(sock: Socket, h: Hello) {
-    const batch = this.clients.get(h.client) ?? { number: 0, after: 0, version: 0 }
-    this.clients.set(h.client, batch)
+    const c = this.clients.get(h.client) ?? { number: 0, after: 0, version: 0, verdicts: [] }
+    // What the device holds was sent to someone else: rows may have been kept from one of the two.
+    const restart = h.cursor === null || h.actor !== this.id || h.cursor > this.version || h.cursor < this.logStart || h.heldAs !== h.identity
+    this.clients.set(h.client, c)
     this.sockets.set(h.client, sock)
+    sock.identity = h.identity
     sock.welcomed = true
-    sock.down.push({ type: 'welcome', actor: this.id })
-    const restart = h.cursor === null || h.actor !== this.id || h.cursor > this.version || h.cursor < this.logStart
+    this.send(sock, { type: 'welcome', actor: this.id, restart })
+    const batch = { number: c.number, after: c.after, version: c.version }
     if (restart) {
-      const images = [...this.rows].map(([key, row]) => ({ key, row: cloneRow(row) }))
-      sock.down.push({ type: 'line', images, version: this.version, batch, caughtUp: true })
+      // Tables held whole are sent; of the others a device asks for what it wants.
+      const changes = [...this.db.t].filter(([, r]) => this.visible(h.identity)(r)).map(([key, r]): Change => ({ table: 't', key, gen: r.gens[0]!, kind: 'insert', row: wire(r) }))
+      this.send(sock, { type: 'line', changes, version: this.version, batch, verdicts: c.verdicts, caughtUp: true })
       return
     }
-    for (const e of this.log) {
-      if (e.version > h.cursor!) sock.down.push(this.message(e, h.client))
-    }
-    sock.down.push({ type: 'line', images: [], after: this.version, version: this.version, batch, caughtUp: true })
+    for (const e of this.log) if (e.version > h.cursor!) this.send(sock, this.message(e, h.client, sock))
+    this.send(sock, { type: 'line', changes: [], after: this.version, version: this.version, batch, verdicts: c.verdicts, caughtUp: true })
   }
 
-  private message(e: Entry, to: number): Down {
-    const batch = e.client === to ? { number: e.batch!, after: e.after, version: e.version } : undefined
-    return { type: 'line', images: structuredClone(e.images), after: e.after, version: e.version, batch, caughtUp: false }
+  private message(e: Entry, to: number, sock: Socket): Down {
+    const own = e.client === to
+    const changes = e.changes.filter((c) => this.visible(sock.identity)(c)).map((c) => structuredClone(c.change))
+    const batch = own ? { number: e.batch!, after: e.after, version: e.version } : undefined
+    const verdicts = own && this.clients.get(to)!.number === e.batch ? this.clients.get(to)!.verdicts : undefined
+    return { type: 'line', changes, after: e.after, version: e.version, batch, verdicts, caughtUp: false }
   }
 
   /** A batch: applied once, each operation by the one rule. */
   push(clientId: number, p: Push) {
-    if (p.batch <= this.clients.get(clientId)!.number) return
-    this.applied.push(`${clientId}:${p.batch}`)
+    const c = this.clients.get(clientId)!
+    if (p.batch <= c.number) return
     const after = this.version
-    const images = p.ops.flatMap((op) => this.change(op, after))
-    this.clients.set(clientId, { number: p.batch, after, version: this.version })
-    this.record({ after, version: this.version, images, client: clientId, batch: p.batch })
+    const verdicts: [number, Verdict][] = []
+    const changes = p.ops.flatMap((op) => {
+      const id = `${clientId}:${op.seq}`
+      if (this.outcomes.has(id)) this.twice.push(`operation ${id} was applied twice`)
+      const { verdict, changes } = this.change(op, after, this.sockets.get(clientId)!.identity)
+      this.outcomes.set(id, verdict)
+      verdicts.push([op.seq, verdict])
+      return changes
+    })
+    this.clients.set(clientId, { number: p.batch, after, version: this.version, verdicts })
+    this.record({ after, version: this.version, changes, client: clientId, batch: p.batch })
   }
 
   /** A write of the app's on the server. */
   serverWrite(w: ServerWrite) {
-    const row = this.rows.get(w.key)
+    const row = this.db[w.table].get(w.key)
     if ((w.kind === 'insert') === !!row) return
-    const at = { seq: 0, key: w.key, gen: row?.gens[0] ?? newGeneration() }
+    const at = { seq: 0, table: w.table, key: w.key, gen: row?.gens[0] ?? newGeneration() }
     // The server writes knowing what it holds: nothing is in conflict, and a deleted key may be made again.
-    const op: Op =
-      w.kind === 'insert' ? { ...at, kind: 'insert', a: w.a, b: w.b, n: w.n, seen: this.version }
-      : w.kind === 'set' ? { ...at, kind: 'set', col: w.col, value: w.value, base: this.version }
-      : w.kind === 'add' ? { ...at, kind: 'add', amount: w.amount }
-      : { ...at, kind: 'delete' }
+    let op: Op
+    if (w.kind === 'insert') {
+      const p = w.table === 'c' ? this.db.m.get(w.parentKey) : undefined
+      if (w.table === 'c' && !p) return
+      op = { ...at, kind: 'insert', a: w.a, b: w.b, n: w.n, seen: this.version, part: w.table === 'm' ? w.part : undefined, parent: p && { key: w.parentKey, gen: p.gens[0]! }, keep: w.keep }
+    } else if (w.kind === 'set') op = { ...at, kind: 'set', col: w.col, value: w.value, base: this.version }
+    else if (w.kind === 'add') op = { ...at, kind: 'add', amount: w.amount }
+    else op = { ...at, kind: 'delete' }
     const after = this.version
-    const images = this.change(op, after)
-    this.record({ after, version: this.version, images })
+    const { changes } = this.change(op, after, null)
+    this.record({ after, version: this.version, changes })
   }
 
-  private change(op: Op, start: number): Image[] {
-    const was = this.rows.has(op.key)
-    const mine = was && this.lives.get(op.gen) === this.born.get(op.key)
-    if (!apply(this.rows, op, { ver: this.version + 1, start, deleted: this.deleted })) {
-      if (mine && (op.kind === 'add' || op.kind === 'delete')) this.astray.push(`${op.kind} of ${op.key} was refused on its own life`)
-      return []
+  private change(op: Op, start: number, identity: number | null) {
+    const id = `${op.table}/${op.key}`
+    const before = this.db[op.table].get(op.key)
+    const there = !!before && !(identity !== null && before.kept.includes(identity))
+    const mine = there && this.lives.get(op.gen) === this.born.get(id)
+    const kept = before?.kept
+    const { verdict, change } = apply(this.db, op, { ver: this.version + 1, start, identity, deleted: this.deleted })
+    if (!change) {
+      if (verdict === 'gone' && mine && op.kind !== 'insert') this.astray.push(`${op.kind} of ${id} was refused on its own life`)
+      return { verdict, changes: [] }
     }
     this.version++
-    if (op.kind === 'insert') {
-      if (!was) this.born.set(op.key, this.version)
-      this.lives.set(op.gen, this.born.get(op.key)!)
-    } else if (!mine) this.astray.push(`${op.kind} of ${op.key} changed a life it was not made on`)
-    this.history.set(this.version, show(this.rows))
-    const row = this.rows.get(op.key)
-    return [{ key: op.key, row: row ? cloneRow(row) : null }]
+    this.history.set(this.version, structuredClone(this.db))
+    if (change.kind === 'insert') {
+      this.born.set(id, this.version)
+      this.keptOf.set(op.gen, this.db[op.table].get(op.key)!.kept)
+    }
+    if (op.kind === 'insert') this.lives.set(op.gen, this.born.get(id)!)
+    else if (!mine) this.astray.push(`${op.kind} of ${id} changed a life it was not made on`)
+    return { verdict, changes: [{ change, kept: kept ?? this.db[op.table].get(op.key)!.kept }] }
   }
 
   /** One transaction: an entry in the change log, and a message down every line. */
@@ -221,8 +321,31 @@ export class Actor {
     for (const [client, sock] of this.sockets) {
       if (!sock.open || !sock.welcomed) continue
       // A batch that changed nothing is still told to the device that sent it.
-      if (e.version > e.after || e.client === client) sock.down.push(this.message(e, client))
+      if (e.version > e.after || e.client === client) this.send(sock, this.message(e, client, sock))
     }
+  }
+
+  /** Rows of m a device asked for, with the rows that go with them, and the ranges they are all of. */
+  ask(sock: Socket, q: Ask) {
+    const see = this.visible(sock.identity)
+    const all = [...this.db.m].filter(([, r]) => see(r)).sort(([, x], [, y]) => y.arrival - x.arrival)
+    let found: [string, Row][]
+    const ranges: ({ part: string } & Range)[] = []
+    if (typeof q.which === 'object' && 'key' in q.which) {
+      const key = q.which.key
+      found = all.filter(([k]) => k === key)
+      for (const [, r] of found) ranges.push({ part: r.part!, after: r.arrival - 1, through: r.arrival })
+    } else {
+      const upTo = q.which === 'newest' ? this.version : q.which.before
+      const older = all.filter(([, r]) => r.part === q.part && r.arrival <= upTo)
+      found = older.slice(0, PAGE)
+      ranges.push({ part: q.part!, after: older[PAGE]?.[1].arrival ?? 0, through: q.which === 'newest' ? null : upTo })
+    }
+    const rows = found.flatMap(([key, r]) => [
+      { table: 'm' as const, key, row: wire(r) },
+      ...[...this.db.c].filter(([, c]) => c.parent!.key === key && see(c)).map(([k, c]) => ({ table: 'c' as const, key: k, row: wire(c) })),
+    ])
+    this.send(sock, { type: 'page', which: q.which, rows, ranges, version: this.version })
   }
 
   /** Trimming the change log. */
@@ -233,63 +356,122 @@ export class Actor {
 
   /** Forgetting deleted keys. */
   forget() {
-    this.deleted.clear()
+    for (const d of Object.values(this.deleted)) d.clear()
   }
 }
 
 // --------------------------------------------------------------- device
 
+export type Told = Verdict | 'removed'
+
 export class Device {
   id: number
+  /** Who the app says this database is, and who it was when it took what it holds. */
+  identity: number
+  heldAs: number
   actorId: number | null = null
   cursor: number | null = null
   /** The greatest version this device has had from the actor. */
   seen = 0
   /** Rule 1: what the actor has confirmed... */
-  confirmed: Rows = new Map()
+  confirmed: Db = emptyDb()
   /** ...and what the app has changed since, in order. */
   log: Op[] = []
   sent: number | null = null
   lastSeq = 0
+  /** The device's clock, set by the world. */
+  clock = 0
+  /** Partitions of m the app wants, and the ranges held of each. */
+  wanted = new Set<string>()
+  ranges = new Map<string, Range[]>()
   caughtUp = false
-  private pushedHere = false
+  pushedHere = false
+  askedHere = new Set<string>()
+  /** What the app has been told became of its operations. */
+  told: [number, Told][] = []
 
-  constructor(id: number) {
+  constructor(id: number, identity: number) {
     this.id = id
+    this.identity = this.heldAs = identity
   }
 
   /** What the app sees: the confirmed rows with the log applied on top. */
-  visible(): Rows {
-    const rows = cloneRows(this.confirmed)
-    for (const op of this.log) apply(rows, op)
-    return rows
+  visible(): Db {
+    const db = structuredClone(this.confirmed)
+    for (const op of this.log) apply(db, op)
+    return db
+  }
+
+  holds(part: string, arrival: number) {
+    return (this.ranges.get(part) ?? []).some((r) => arrival > r.after && (r.through === null || arrival <= r.through))
+  }
+
+  private head(part: string) {
+    return (this.ranges.get(part) ?? []).some((r) => r.through === null)
   }
 
   // ---- the app's writes, as the triggers record them ----
 
-  insert(key: string, a: number, b: number, n: number) {
-    if (this.visible().has(key)) return
-    const lastDelete = this.log.findLast((o) => o.key === key && o.kind === 'delete')
-    this.log.push({ seq: ++this.lastSeq, key, gen: newGeneration(), kind: 'insert', a, b, n, after: lastDelete?.gen, seen: this.seen })
+  private next() {
+    return (this.lastSeq = Math.max(this.lastSeq + 1, this.clock))
   }
 
-  set(key: string, col: Col, value: number) {
-    const row = this.visible().get(key)
+  insert(table: Table, key: string, v: { a: number; b: number; n: number; part: string; parentKey: string; keep: number[]; bad?: boolean }) {
+    const db = this.visible()
+    if (db[table].has(key)) return
+    const p = table === 'c' ? db.m.get(v.parentKey) : undefined
+    if (table === 'c' && !p) return
+    const lastDelete = this.log.findLast((o) => o.table === table && o.key === key && o.kind === 'delete')
+    this.log.push({
+      seq: this.next(), table, key, gen: newGeneration(), bad: v.bad, kind: 'insert', a: v.a, b: v.b, n: v.n,
+      after: lastDelete?.gen, seen: this.seen, part: table === 'm' ? v.part : undefined, parent: p && { key: v.parentKey, gen: p.gens[0]! },
+      keep: v.keep.filter((i) => i !== this.identity),
+    })
+  }
+
+  set(table: Table, key: string, col: Col, value: number, bad?: boolean) {
+    const row = this.visible()[table].get(key)
     if (!row) return
     // The edit is made on what the app sees, and that is what it is judged against.
-    this.log.push({ seq: ++this.lastSeq, key, gen: row.gens[0]!, kind: 'set', col, value, base: row[col].ver })
+    this.log.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'set', col, value, base: row[col].ver })
   }
 
-  add(key: string, amount: number) {
-    const row = this.visible().get(key)
-    if (!row) return
-    this.log.push({ seq: ++this.lastSeq, key, gen: row.gens[0]!, kind: 'add', amount })
+  add(table: Table, key: string, amount: number, bad?: boolean) {
+    const row = this.visible()[table].get(key)
+    if (row) this.log.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'add', amount })
   }
 
-  delete(key: string) {
-    const row = this.visible().get(key)
-    if (!row) return
-    this.log.push({ seq: ++this.lastSeq, key, gen: row.gens[0]!, kind: 'delete' })
+  delete(table: Table, key: string, bad?: boolean) {
+    const row = this.visible()[table].get(key)
+    if (row) this.log.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'delete' })
+  }
+
+  // ---- what the device holds of m ----
+
+  private drop(part: string) {
+    for (const [k, r] of this.confirmed.m) {
+      if (r.part !== part || this.holds(part, r.arrival)) continue
+      this.confirmed.m.delete(k)
+      for (const [ck, c] of this.confirmed.c) if (c.parent!.key === k) this.confirmed.c.delete(ck)
+    }
+  }
+
+  want(part: string) {
+    this.wanted.add(part)
+  }
+
+  /** Let go of a partition. Nothing is said to the actor. */
+  unwant(part: string) {
+    this.wanted.delete(part)
+    this.ranges.delete(part)
+    this.askedHere.delete(part)
+    this.drop(part)
+  }
+
+  /** Let go of everything of a partition but its head. */
+  letGo(part: string) {
+    this.ranges.set(part, (this.ranges.get(part) ?? []).filter((r) => r.through === null))
+    this.drop(part)
   }
 
   // ---- the socket ----
@@ -297,16 +479,22 @@ export class Device {
   connect(sock: Socket) {
     this.caughtUp = false
     this.pushedHere = false
-    sock.up.push({ type: 'hello', client: this.id, actor: this.actorId, cursor: this.cursor })
+    this.askedHere = new Set()
+    sock.up.push({ type: 'hello', client: this.id, identity: this.identity, heldAs: this.heldAs, actor: this.actorId, cursor: this.cursor })
   }
 
   disconnected() {
     this.caughtUp = false
   }
 
-  /** Sending: the log up to its newest operation, as recorded. */
+  /** Sending: the log up to its newest operation, as recorded. And asking for the partitions wanted and not held. */
   push(sock: Socket) {
     if (!this.caughtUp) return
+    for (const part of this.wanted) {
+      if (this.head(part) || this.askedHere.has(part)) continue
+      this.askedHere.add(part)
+      sock.up.push({ type: 'ask', part, which: 'newest' })
+    }
     if (this.sent === null) {
       if (this.log.length === 0) return
       this.sent = this.log[this.log.length - 1]!.seq
@@ -315,27 +503,58 @@ export class Device {
     sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.log.filter((o) => o.seq <= this.sent!)) })
   }
 
+  /** Ask for the rows before the oldest held of a partition. */
+  older(sock: Socket, part: string) {
+    const from = Math.min(...(this.ranges.get(part) ?? []).map((r) => r.after))
+    if (this.caughtUp && from > 0 && from !== Infinity) sock.up.push({ type: 'ask', part, which: { before: from } })
+  }
+
+  /** Ask for one row by its key. */
+  fetch(sock: Socket, key: string) {
+    if (this.caughtUp) sock.up.push({ type: 'ask', which: { key } })
+  }
+
   receive(m: Down) {
     if (m.type === 'welcome') {
+      if (m.actor !== this.actorId) {
+        // What the device knew of versions was another actor's.
+        this.seen = 0
+        for (const o of this.log) {
+          if (o.kind === 'set') o.base = 0
+          if (o.kind === 'insert') o.seen = 0
+        }
+      }
       this.actorId = m.actor
+      // A device told to restart has nothing to continue from. It keeps its rows until the actor's arrive.
+      if (m.restart) this.cursor = null
+      return
+    }
+    if (m.type === 'page') {
+      if (m.version !== this.cursor) throw new Error(`a page as of ${m.version} reached a device at ${this.cursor}`)
+      if (m.which === 'newest' && !this.wanted.has(m.ranges[0]!.part)) return
+      for (const { table, key, row } of m.rows) this.confirmed[table].set(key, row)
+      for (const { part, ...range } of m.ranges) this.ranges.set(part, join([...(this.ranges.get(part) ?? []), range]))
       return
     }
     // Rule 3: one line. A socket keeps its order, so each message follows the last.
-    if (m.after === undefined) this.confirmed = new Map()
-    else if (m.after !== this.cursor) throw new Error(`a message after ${m.after} reached a device at ${this.cursor}`)
-    for (const { key, row } of m.images) {
-      if (row) this.confirmed.set(key, row)
-      else this.confirmed.delete(key)
-    }
+    if (m.after === undefined) {
+      // The actor as it stands: what the device held is replaced.
+      this.confirmed = emptyDb()
+      this.ranges = new Map()
+      this.heldAs = this.identity
+    } else if (m.after !== this.cursor) throw new Error(`a message after ${m.after} reached a device at ${this.cursor}`)
+    for (const c of m.changes) this.write(c)
     this.cursor = m.version
     this.seen = Math.max(this.seen, m.version)
     const b = m.batch
     if (b) {
+      const verdicts = new Map(m.verdicts ?? [])
+      for (const o of this.log) if (o.seq <= b.number) this.told.push([o.seq, verdicts.get(o.seq) ?? 'removed'])
       this.log = this.log.filter((o) => o.seq > b.number)
       if (this.sent !== null && this.sent <= b.number) this.sent = null
       // What is left in the log was made on top of what that batch wrote.
       for (const o of this.log) {
-        const row = this.confirmed.get(o.key)
+        const row = this.confirmed[o.table].get(o.key)
         if (o.kind !== 'set' || !row?.gens.includes(o.gen)) continue
         const ver = row[o.col].ver
         if (ver > b.after && ver <= b.version) o.base = Math.max(o.base, ver)
@@ -343,4 +562,42 @@ export class Device {
     }
     if (m.caughtUp) this.caughtUp = true
   }
+
+  /** Write a change into the confirmed rows, if it is of a row the device holds. */
+  private write(c: Change) {
+    const rows = this.confirmed[c.table]
+    const row = rows.get(c.key)
+    if (c.kind === 'insert') {
+      if (row) throw new Error(`an insert of ${c.table}/${c.key} reached a device that has the row`)
+      const p = c.row.parent && this.confirmed.m.get(c.row.parent.key)
+      if (c.table === 't' || (c.table === 'm' && this.head(c.row.part!)) || (c.table === 'c' && p?.gens.includes(c.row.parent!.gen))) rows.set(c.key, c.row)
+      return
+    }
+    if (!row || !row.gens.includes(c.gen)) {
+      if (c.table === 't') throw new Error(`a change to t/${c.key} reached a device that does not have the row`)
+      return
+    }
+    if (c.kind === 'delete') {
+      rows.delete(c.key)
+      if (c.table === 'm') for (const [k, child] of this.confirmed.c) if (child.parent!.key === c.key) this.confirmed.c.delete(k)
+      return
+    }
+    if (c.met !== undefined) row.gens.push(c.met)
+    if (c.a) row.a = c.a
+    if (c.b) row.b = c.b
+    if (c.n !== undefined) row.n = c.n
+  }
+}
+
+/** Ranges of one partition that touch or overlap become one. */
+function join(ranges: Range[]): Range[] {
+  const end = (r: Range) => r.through ?? Infinity
+  const out: Range[] = []
+  for (const r of [...ranges].sort((x, y) => x.after - y.after)) {
+    const last = out[out.length - 1]
+    if (last && r.after <= end(last)) {
+      if (end(r) > end(last)) last.through = r.through
+    } else out.push({ ...r })
+  }
+  return out
 }

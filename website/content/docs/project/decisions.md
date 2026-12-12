@@ -9,6 +9,10 @@ is changed by a new entry above it. What is not yet decided is on [Open question
 
 | Decided | Why | Left aside |
 | --- | --- | --- |
+| **There is no answer to a batch.** What it did, and what became of each change, come down the one line; every message that names a batch says the last one applied | Three cases (a lost answer, a database put back from a copy, a server that is another) became one rule | An answer kept and sent again in welcome |
+| **A device says whose rows it holds** when it connects | The server remembering each database's last identity failed when a connection was cut mid-restart; the model found it | The server keeping the identity |
+| **Starting over sends only tables held whole; a device away for long is not skipped ahead** | One way to come to hold a partition: ask for it | Cutting the change log to the newest page of each partition while catching up |
+| **An operation needs no row on the device** | Rows kept only for their operations needed rules for restarts, for ranges let go and for lost parents | Keeping such rows, and asking for them by key before pushing |
 | **The server is designed for Cloudflare Durable Objects, and is not held back for another host.** A host that can give the same (Rivet Actors, perhaps) may get a binding; the protocol names no host | The server can use what Durable Objects give (hibernating sockets, alarms, their storage) as it is, and the headline already says so | Keeping to what every actor host has in common; ruling other hosts out |
 | **A row lists the generations of inserts that met it**; nothing in a device's log is renamed ([Confirmed and pending](/docs/architecture/confirmed-and-pending#what-the-model-settled)) | Renaming needed the device to learn that its insert met a row, by a message that can be lost | Renaming on the answer; a count of a row's lives (cr-sqlite), which still needs renaming |
 | **An edit on top of an unanswered edit is judged against that edit** | A device writing alone must get what its app saw | Judging it against what the server last sent, which makes a device conflict with itself |

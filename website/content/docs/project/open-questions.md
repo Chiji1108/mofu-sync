@@ -2,10 +2,10 @@
 title: Open questions
 ---
 
-- Whether the three rules of [Confirmed and pending](/docs/architecture/confirmed-and-pending)
-  still hold once the model has paged tables, partitions, rows that go
-  with a row, rows kept from an identity, the app's check and a database
-  put back from a copy. They hold for a table held whole.
+- What the model of [Confirmed and pending](/docs/architecture/confirmed-and-pending)
+  leaves out ([the protocol's list](/docs/spec/open)), and whether a
+  device away for long in a busy paged table should be skipped ahead to
+  its newest page, which the protocol no longer does.
 - What it costs a device to keep the confirmed row beside each row its
   log names, and to work that row out again when something arrives: the
   trigger's extra write, measured with the rest of what the triggers cost.
