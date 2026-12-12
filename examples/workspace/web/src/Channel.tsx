@@ -14,6 +14,7 @@ export function Channel({ id }: { id: string }) {
   // While the channel is on screen the device holds it: its newest page
   // now, and every new message from here on. Leaving lets it go.
   useEffect(() => {
+    setFromTheFirst(false)
     void channel.want().then((held) => setFromTheFirst(held.fromTheFirst))
     return () => void channel.letGo()
   }, [channel])

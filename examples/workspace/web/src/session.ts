@@ -1,8 +1,12 @@
 import { createAuthClient } from 'better-auth/client'
 
-// Sign-in is the app's own, here Better Auth. Its session is kept by the
-// browser, so the person is still signed in with no network.
+// Sign-in is the app's own, here Better Auth.
 export const authClient = createAuthClient({ baseURL: 'https://workspace.example' })
 
+// The session is asked of the server. With no network there is no answer,
+// and whoever was last signed in on this device still is.
+const session = await authClient.getSession()
+if (!session.error) localStorage.setItem('me', session.data?.user.id ?? '')
+
 /** The id of whoever is signed in. It is what the server knows them by. */
-export const me = (await authClient.getSession()).data?.user.id ?? null
+export const me = localStorage.getItem('me') || null
