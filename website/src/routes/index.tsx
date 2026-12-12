@@ -35,12 +35,11 @@ function Home() {
         <section className="flex flex-col items-center gap-6 text-center">
           <p className="text-sm text-fd-muted-foreground">Open source · In development</p>
           <h1 className="text-5xl font-semibold tracking-tight text-balance md:text-7xl">
-            Keep your data library. Add sync.
+            The missing sync layer for Durable Objects.
           </h1>
           <p className="max-w-2xl text-lg text-fd-muted-foreground text-balance">
-            Sync for apps built on SeaORM, SQLiteData or Room, with sync actors on Cloudflare
-            Durable Objects. Mofu brings no database and no query API of its own: it sits inside
-            the library you chose.
+            Local-first sync between your Durable Objects and the SQLite on the device. Keep
+            SeaORM, SQLiteData or Room: Mofu brings no database and no query API of its own.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
