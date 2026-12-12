@@ -65,6 +65,14 @@ title: Open questions
   the host keeps with it, which is read as 2KB and not tried. And how
   often a device may say one before the actor passes over the rest.
 - Whether a rejected `say` should be told to its sender.
+- Which differences between two manifests an actor may take
+  ([Definition](/docs/spec/definition#a-manifest-an-actor-may-take)).
+  The list has been read, and the model has one manifest throughout.
+- The digest is worked out in one place, the generator and the server's
+  package, and so by one implementation. Whether it should still be
+  given by vectors.
+- Whether hello should carry the manifest and not only its digest, so
+  that an actor can say what differs.
 - A device cannot work out what a function rule or the app's check will
   do. Until the confirmed row arrives the app sees its own value.
 - An insert that meets a row made long ago, in a paged table, outside

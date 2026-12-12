@@ -5,9 +5,11 @@
 import type { InferInsertModel, InferSelectModel } from 'drizzle-orm'
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
-import type { Merged } from './merge.ts'
+import type { Manifest } from './definition.ts'
+import type { Defined } from './drizzle.ts'
 
 export { merged, type Merged } from './merge.ts'
+export type { Definition, Manifest } from './definition.ts'
 
 /** The app's Drizzle tables, by the names the app gives them. */
 export type Schema = Record<string, SQLiteTable>
@@ -19,64 +21,49 @@ type CounterCol<T extends SQLiteTable> = { [C in Col<T>]: Row<T>[C] extends numb
 /** The sync actor's own database. The app's functions are called inside the transaction, and are synchronous. */
 export type Db<S extends Schema> = DrizzleSqliteDODatabase<S>
 
-// ------------------------------------------------------------- columns
+// ------------------------------------------------------------- values
 
 declare const brand: unique symbol
-export type Counter = { [brand]: 'counter' }
-export type Paged = { [brand]: 'paged' }
 export type Rejected = { [brand]: 'rejected' }
 export type Duration = { [brand]: 'duration' }
 export type Layer = { [brand]: 'layer' }
 
-export declare function counter(): Counter
-export declare function paged(options: { pageSize: number }): Paged
 export declare function days(n: number): Duration
 
-type Conflict<V> = { conflict: 'last' | 'reject' | ((held: V, arriving: V) => V) }
-type Columns<T extends SQLiteTable> = {
-  [C in Col<T>]?: (C extends CounterCol<T> ? Conflict<Row<T>[C]> | Counter : Conflict<Row<T>[C]>) | Merged<NonNullable<Row<T>[C]>>
+// -------------------------------------------------------------- policy
+
+/** One change of a device's, as the app's check is given it: the column rules have been applied. */
+export type Write<T extends SQLiteTable, I> = {
+  /** Who is writing: the socket's identity. */
+  identity: I
+  /** The row as the actor holds it now. Null for an insert, unless it meets a row another device made. */
+  before: Row<T> | null
+  /** The row as it would be once written. Null for a delete. */
+  after: Row<T> | null
+  /** What the device sent: the columns it set, and how much it added to each counter. */
+  changed: { values: Partial<Row<T>>; amounts: Partial<Record<CounterCol<T>, number>> }
 }
 
-// -------------------------------------------------------------- checks
-
-/** One change of a device's, as it would be written: the column rules have been applied. */
-export type Change<T extends SQLiteTable> =
-  | { kind: 'insert'; values: InferInsertModel<T> }
-  | { kind: 'update'; row: Row<T>; values: Partial<Row<T>>; amounts: Partial<Record<CounterCol<T>, number>> }
-  | { kind: 'delete'; row: Row<T> }
-
-/** Nothing accepts the change as it is. */
+/**
+ * What a check answers. Nothing accepts the change as it is. `values` sets
+ * columns the change carries. `keptFrom` names who the row is never sent
+ * to, and is taken only where the row is made.
+ */
 export type Answer<T extends SQLiteTable, I> = void | Rejected | { values?: Partial<Row<T>>; keptFrom?: I[] }
 export declare function reject(reason: string): Rejected
 
-// -------------------------------------------------------------- tables
-
-/** What is said of one synced table. Nothing said, every column takes the value that arrives last. */
-export type TableOptions<S extends Schema, K extends keyof S, I> = {
-  /** The column that says which partition a row is in. It never changes. */
-  partitionBy?: Col<S[K]>
-  /** The row each row of this table goes with, and the columns that hold its key. */
-  goesWith?: { [P in Exclude<keyof S, K>]: { table: P; by: Col<S[K]>[] } }[Exclude<keyof S, K>]
-  /** `paged({ pageSize })`: a partition is taken a page at a time, newest first. */
-  sync?: Paged
-  /** The app's check on each change, in the transaction that would apply it. It may reject, set values, or name who the row is kept from. */
-  write?(identity: I, change: Change<S[K]>, db: Db<S>): Answer<S[K], I>
-  /** A rule for a column: `counter()`, a column that merges, or what to do when two values meet. */
-  columns?: Columns<S[K]>
-}
-
-/** What `mofu()` is given in a Durable Object. */
-export type Options<S extends Schema, I> = {
-  /** The actor's tables, as Drizzle declares them. */
-  schema: S
-  /** The tables that are synced. One not named here is the app's alone. */
-  tables: { [K in keyof S]?: TableOptions<S, K, I> }
-  /** How long a deleted row's key is remembered, so that a late change to it is told *gone*. */
-  forgetDeletesAfter: Duration | 'never'
+/**
+ * What only the server decides. None of it is in the sync definition, and
+ * no device can work it out: who may connect, what each may write, and
+ * what a column's function makes of two values.
+ */
+export type Policy<S extends Schema, I> = {
   /** May this identity connect, and may it write? */
   connect(identity: I, db: Db<S>): 'write' | 'read' | null
-  /** Called after each transaction that changed synced tables. */
-  changed?(changes: Changes<S>): void
+  /** The app's check on each change to a table, in the transaction that would apply it. A table with none takes every change. */
+  write?: { [K in keyof S]?: (write: Write<S[K], I>, db: Db<S>) => Answer<S[K], I> }
+  /** The function for each column whose rule is `server`: what is held, and what arrives, give what is kept. */
+  decide?: { [K in keyof S]?: { [C in Col<S[K]>]?: (held: Row<S[K]>[C], arriving: Row<S[K]>[C]) => Row<S[K]>[C] } }
   /**
    * What devices pass on through this actor and it does not store. Nothing
    * accepts; `keptFrom` names who is not sent it. Left out, any identity
@@ -86,6 +73,24 @@ export type Options<S extends Schema, I> = {
     presence?(identity: I, value: unknown, db: Db<S>): void | Rejected | { keptFrom: I[] }
     broadcast?(identity: I, event: unknown, db: Db<S>): void | Rejected | { keptFrom: I[] }
   }
+}
+
+// --------------------------------------------------------------- actor
+
+/** What `mofu()` is given in a Durable Object. */
+export type Options<S extends Schema, I> = {
+  /** What this actor and its devices agree on: the tables that are synced, and how. */
+  definition: Defined<S>
+  /** Manifests of earlier builds of the app that may still connect. A device on any other is told to update. */
+  takes?: Manifest[]
+  /** What only the server decides. */
+  policy: Policy<S, I>
+  /** The most rows of one page, by table. */
+  pageSize?: { [K in keyof S]?: number }
+  /** How long a deleted row's key is remembered, so that a late change to it is told *gone*. */
+  forgetDeletesAfter: Duration | 'never'
+  /** Called after each transaction that changed synced tables. */
+  changed?(changes: Changes<S>): void
   /** What is done with the change log outside the actor: copies in R2, entries handed on to a stream. */
   use?: Layer[]
 }
@@ -102,8 +107,6 @@ export type RowChange<S extends Schema> = {
 export type Changes<S extends Schema> = { after: number; version: number; changes: RowChange<S>[] }
 /** `restart` says the changes are the tables whole, not what follows `after`. */
 export type Since<S extends Schema> = Changes<S> & { restart: boolean }
-
-// --------------------------------------------------------------- actor
 
 /** What `mofu()` gives back in a Durable Object. */
 export type Mofu<S extends Schema, I> = {

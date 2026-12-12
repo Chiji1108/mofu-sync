@@ -21,29 +21,40 @@ predicted, and a person whose change did not hold is told.
 <Steps>
 <Step>
 
-**On the server, a rule for each column that needs one.** A column with
+**In the definition, a rule for each column that needs one.** A column with
 no rule takes the value that arrives last.
 
-```diff title="server/workspace.ts"
+```diff title="server/sync.ts"
 -tasks: {},
 +tasks: {
-+  columns: {
-+    assignee: { conflict: 'reject' },
-+    done: { conflict: (held, arriving) => held || arriving }, // once done, done
-+    notes: yjs(), // edits by two people merge
-+    votes: counter(),
-+  },
++  columns: [
++    when(tasks.assignee, 'reject'),
++    when(tasks.done, 'server'), // the server's function decides
++    merge(tasks.notes, yjs()), // edits by two people merge
++    counter(tasks.votes),
++  ],
 +},
 ```
 
 - `assignee` under `reject`: if someone else assigned the task since
   this person last saw it, theirs stays.
-- `done` under a function: once done, done.
+- `done` under `server`: a function on the server decides.
 - `votes` is a counter: what is sent is the amount added.
 - `notes` is for chapter 12.
 
-The rules are on the server only. A device sends the same thing whatever
-the rule, so a rule can be changed without releasing the app.
+Then `pnpm mofu generate`, so that the browser has the same rules.
+
+The function is not in the definition. It is code, and the server's
+alone:
+
+```ts title="server/workspace.ts"
+decide: {
+  tasks: { done: (held, arriving) => held || arriving }, // once done, done
+},
+```
+
+A device shows its own value for `done` until the server's arrives. It
+cannot run the function, and does not need to.
 
 </Step>
 <Step>

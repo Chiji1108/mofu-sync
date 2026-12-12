@@ -1,12 +1,12 @@
 // The proposed API of the Room client, as declarations. Nothing here is
-// implemented, and unlike the other clients' it has not been compiled:
-// it is written from Room 3's documentation.
+// implemented: it is here so that the code on the site is checked by a
+// compiler, and so that what cannot be said in types shows. It is compiled
+// with the example app (examples/workspace/android).
 
 package dev.mofusync.room
 
 import androidx.room3.RoomDatabase
 import kotlin.reflect.KClass
-import kotlin.reflect.KProperty1
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -18,19 +18,64 @@ enum class Existing {
     REPLACE,
 }
 
-/** What Mofu is told of one synced table. The columns are the entity's own properties. */
-class Table<E : Any> {
-    /** The column that holds the name of the sync actor a row belongs to. */
-    fun actor(column: KProperty1<E, String>): Unit = TODO()
-    /** A column held as a counter: what is sent is how much was added. */
-    fun counter(column: KProperty1<E, Long>): Unit = TODO()
-    /** The column that says which partition a row is in. It never changes. */
-    fun partition(column: KProperty1<E, String>): Unit = TODO()
-    /** Held by the page: the newest rows, and older ones as the app asks. */
-    fun paged(): Unit = TODO()
-    /** The row each row of this table goes with, and the columns that hold its key. */
-    fun goesWith(parent: KClass<*>, vararg by: KProperty1<E, *>): Unit = TODO()
-    fun existing(rows: Existing): Unit = TODO()
+enum class ColumnType { INTEGER, REAL, TEXT, BLOB }
+
+/** How changes to a column meet. */
+enum class Rule {
+    /** The value that arrives last stands. */
+    LAST,
+    /** A value made on an older one is refused. */
+    REJECT,
+    /** A function on the server decides. */
+    SERVER,
+    /** What is sent is how much was added. */
+    COUNTER,
+    /** What is sent is a part of a document of the column's format. */
+    MERGE,
+}
+
+/** One column of a synced table. */
+data class ColumnDefinition(
+    val name: String,
+    val type: ColumnType,
+    val nullable: Boolean,
+    val rule: Rule,
+    /** For MERGE: the name of the document's format. */
+    val format: String? = null,
+)
+
+/** The row each row of a table follows, and the columns that hold its key. */
+data class Follows(val table: String, val by: List<String>)
+
+/** One synced table. */
+data class TableDefinition(
+    val name: String,
+    val key: List<String>,
+    val columns: List<ColumnDefinition>,
+    val partitionBy: String? = null,
+    val paged: Boolean = false,
+    val follows: Follows? = null,
+)
+
+/** A sync definition: what `mofu generate` writes. The app does not write one. */
+data class Definition(
+    /** The form of this value. A client refuses one it was not built for. */
+    val format: Int,
+    /** The name of this kind of sync actor. */
+    val actor: String,
+    /** What the device says in hello, and the actor compares. */
+    val digest: String,
+    val tables: List<TableDefinition>,
+)
+
+/** One kind of sync actor a device holds, and where its rows are in the app's tables. */
+class Holds {
+    /** The column, in each of the tables, that holds the name of the sync actor a row belongs to. */
+    fun actor(column: String): Unit = TODO()
+    /** The app's entities for the definition, found by their table names. One not given is not held on this device. */
+    fun tables(vararg entities: KClass<*>): Unit = TODO()
+    /** What is done with rows that were in a table before it was first synced. */
+    fun existing(entity: KClass<*>, rows: Existing): Unit = TODO()
 }
 
 class Config {
@@ -38,9 +83,8 @@ class Config {
     fun server(url: String): Unit = TODO()
     /** Asked for before each connection: what the app's Worker knows the person by. */
     fun token(token: suspend () -> String?): Unit = TODO()
-    /** The number of the app's schema for its synced tables. */
-    fun schema(number: Int): Unit = TODO()
-    fun <E : Any> table(entity: KClass<E>, told: Table<E>.() -> Unit): Unit = TODO()
+    /** A generated definition, and the app's tables that hold it. */
+    fun holds(definition: Definition, told: Holds.() -> Unit): Unit = TODO()
 }
 
 /** A change of the app's that did not hold, and why. */
@@ -66,8 +110,10 @@ data class Held(
 class Mofu private constructor() {
     companion object {
         /**
-         * The database is the app's own, already built and migrated. Mofu's
-         * tables and triggers are made to match the app's tables here.
+         * The database is the app's own, already built and migrated. The
+         * app's tables are read as SQLite reports them and compared with
+         * the definitions; this throws with what differs. Then Mofu's
+         * tables and triggers are made to match.
          */
         suspend fun start(database: RoomDatabase, config: Config.() -> Unit): Mofu = TODO()
     }

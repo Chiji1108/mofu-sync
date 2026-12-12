@@ -8,6 +8,10 @@
 // tables by a package for the library they are declared in
 // (`@mofu-sync/drizzle`).
 
+import type { Merged } from './merge.ts'
+
+export type { Definition, Manifest } from './definition.ts'
+
 /** One synced table as the core sees it, whatever declared it. */
 export type TableInfo = {
   name: string
@@ -20,7 +24,7 @@ export type TableInfo = {
   merged: Record<string, { merge(held: unknown, arriving: unknown): unknown; diff?(current: unknown, confirmed: unknown): unknown }>
   partitionBy?: string
   paged: boolean
-  goesWith?: { table: string; by: string[] }
+  follows?: { table: string; by: string[] }
   existing?: 'keep' | 'replace'
 }
 
@@ -51,14 +55,14 @@ export type Options<S, P = never, E = never> = {
   database: Database
   /** The app's synced tables, from the package for the library they are declared in. */
   tables: Tables<S>
+  /** A library for each format a merging column names (`yjs()`). */
+  formats?: Merged<any>[]
   /** What is passed on and not stored. Left out, the app passes nothing on. */
   passedOn?: PassedOn<P, E>
   /** Where the app's Worker is. A sync actor's name is added to it. */
   server: string
   /** Asked for before each connection: what the app's Worker knows the person by. */
   token(): Promise<string | null>
-  /** The number of the app's schema for its synced tables. */
-  schemaVersion: number
 }
 
 type Row<S, K extends keyof S> = S[K] extends { $inferSelect: infer R } ? R : Record<string, unknown>
@@ -82,7 +86,7 @@ export type Status =
   | 'offline' // not connected; changes are kept and sent later
   | 'syncing' // connected, with changes still to send or to receive
   | 'synced' // nothing to send, and everything received
-  | 'update-needed' // the server no longer takes this app's schema
+  | 'update-needed' // the server no longer takes this app's sync definition
   | 'refused' // the person may not connect to this sync actor, or it has ended
 
 /** How much of a partition this device holds. */

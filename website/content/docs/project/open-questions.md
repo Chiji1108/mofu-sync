@@ -59,6 +59,26 @@ title: Open questions
   - whether a socket that only reads rows should be told of presences at
     all, or asks for them;
   - the calls in Swift, Kotlin and Rust are not written.
+- The sync definition ([The sync definition](/docs/architecture/definition))
+  is in the proposed APIs of all four clients, the example, and the
+  protocol's hello. Still open:
+  - the generator is not built. The example's four generated files and
+    two manifests were written by a stand-in script from manifests
+    copied by hand, and their digests are stand-ins. Nothing checks that
+    they are what `server/sync.ts` says;
+  - the native clients are not given a library for a merging column's
+    format, as a JavaScript client is (`formats`). The example's native
+    apps leave the `notes` column out of their tables;
+  - a native app names the column for the sync actor by a string, and
+    its tables are matched to the definition by name. Both are found
+    wrong only when Mofu starts;
+  - a generated file and the client it is given to can be of different
+    releases. The file says its form, and what a change of form does to
+    apps in the field is not written;
+  - which differences between two manifests are safe is a list that has
+    been read. The model has one definition throughout;
+  - a column whose rule is `server` with no function for it is found
+    when the sync actor starts, not by the compiler.
 - Columns that merge ([Conflict resolution](/docs/architecture/conflicts#columns-that-merge))
   are in the design, the protocol
   ([A column that merges](/docs/spec/device-state#a-column-that-merges)),

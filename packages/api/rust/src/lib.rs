@@ -10,8 +10,67 @@ use tokio::sync::{broadcast, watch};
 
 type Key<E> = <<E as EntityTrait>::PrimaryKey as PrimaryKeyTrait>::ValueType;
 
-/// What Mofu is told of one synced table. The columns are the entity's own.
-pub struct Table<E: EntityTrait>(PhantomData<E>);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ColumnType {
+    Integer,
+    Real,
+    Text,
+    Blob,
+}
+
+/// How changes to a column meet.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rule {
+    /// The value that arrives last stands.
+    Last,
+    /// A value made on an older one is refused.
+    Reject,
+    /// A function on the server decides.
+    Server,
+    /// What is sent is how much was added.
+    Counter,
+    /// What is sent is a part of a document of this format.
+    Merge { format: &'static str },
+}
+
+/// One column of a synced table.
+#[derive(Debug)]
+pub struct ColumnDefinition {
+    pub name: &'static str,
+    pub kind: ColumnType,
+    pub nullable: bool,
+    pub rule: Rule,
+}
+
+/// The row each row of a table follows, and the columns that hold its key.
+#[derive(Debug)]
+pub struct Follows {
+    pub table: &'static str,
+    pub by: &'static [&'static str],
+}
+
+/// One synced table.
+#[derive(Debug)]
+pub struct TableDefinition {
+    pub name: &'static str,
+    pub key: &'static [&'static str],
+    pub columns: &'static [ColumnDefinition],
+    pub partition_by: Option<&'static str>,
+    pub paged: bool,
+    pub follows: Option<Follows>,
+}
+
+/// A sync definition: what `mofu generate` writes. The app does not write one.
+#[derive(Debug)]
+pub struct Definition {
+    /// The form of this value. A client refuses one it was not built for.
+    pub format: u32,
+    /// The name of this kind of sync actor.
+    pub actor: &'static str,
+    /// What the device says in hello, and the actor compares.
+    pub digest: &'static str,
+    pub tables: &'static [TableDefinition],
+}
 
 /// Rows that were in a table before it was first synced.
 pub enum Existing {
@@ -21,35 +80,26 @@ pub enum Existing {
     Replace,
 }
 
-impl<E: EntityTrait> Table<E> {
-    pub fn of(_entity: E) -> Self {
+/// One kind of sync actor a device holds, and where its rows are in the app's tables.
+pub struct Holds;
+
+impl Holds {
+    pub fn of(_definition: &'static Definition) -> Self {
         todo!()
     }
-    /// The column that holds the name of the sync actor a row belongs to.
-    pub fn actor(self, _column: E::Column) -> Self {
+    /// One of the app's entities for the definition, found by its table name. One not given is not held on this device.
+    pub fn table<E: EntityTrait>(self, _entity: E) -> Self {
         todo!()
     }
-    /// The whole table belongs to one sync actor.
+    /// The column, in each of the tables, that holds the name of the sync actor a row belongs to.
+    pub fn actor(self, _column: &str) -> Self {
+        todo!()
+    }
+    /// Every row of the tables belongs to one sync actor.
     pub fn one_actor(self, _name: impl Into<String>) -> Self {
         todo!()
     }
-    /// A column held as a counter: what is sent is how much was added.
-    pub fn counter(self, _column: E::Column) -> Self {
-        todo!()
-    }
-    /// The column that says which partition a row is in. It never changes.
-    pub fn partition(self, _column: E::Column) -> Self {
-        todo!()
-    }
-    /// Held by the page: the newest rows, and older ones as the app asks.
-    pub fn paged(self) -> Self {
-        todo!()
-    }
-    /// The row each row of this table goes with, and the columns that hold its key.
-    pub fn goes_with<P: EntityTrait>(self, _parent: P, _by: impl IntoIterator<Item = E::Column>) -> Self {
-        todo!()
-    }
-    pub fn existing(self, _rows: Existing) -> Self {
+    pub fn existing<E: EntityTrait>(self, _entity: E, _rows: Existing) -> Self {
         todo!()
     }
 }
@@ -69,14 +119,13 @@ impl Builder {
     {
         todo!()
     }
-    /// The number of the app's schema for its synced tables.
-    pub fn schema(self, _number: u32) -> Self {
+    /// A generated definition, and the app's tables that hold it.
+    pub fn holds(self, _holds: Holds) -> Self {
         todo!()
     }
-    pub fn table<E: EntityTrait>(self, _table: Table<E>) -> Self {
-        todo!()
-    }
-    /// Makes Mofu's tables and triggers match the app's tables, and begins sending.
+    /// Reads the app's tables as SQLite reports them and compares them with
+    /// the definitions, failing with what differs. Then makes Mofu's tables
+    /// and triggers match, and begins sending.
     pub async fn start(self) -> Result<Mofu, Error> {
         todo!()
     }
@@ -85,7 +134,7 @@ impl Builder {
 #[derive(Debug)]
 pub enum Error {
     Db(DbErr),
-    /// A table is not what was said of it: a counter that may be null, a partition that is not a column.
+    /// A table is not what its definition says: another key, a column of another type, no column for the actor.
     Table(String),
 }
 
@@ -123,7 +172,7 @@ pub enum Status {
     Syncing,
     /// Nothing to send, and everything received.
     Synced,
-    /// The server no longer takes this app's schema: the app must be updated.
+    /// The server no longer takes this app's sync definition: the app must be updated.
     UpdateNeeded,
     /// The person may not connect to this sync actor, or it has ended.
     Refused,

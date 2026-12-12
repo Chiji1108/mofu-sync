@@ -17,12 +17,11 @@ struct WorkspaceApp: App {
       $0.defaultMofu = try! Mofu(
         for: $0.defaultDatabase,
         server: URL(string: "https://workspace.example/sync")!,
-        schema: 1,
         token: sessionToken,
-        tables: [
-          .table(Task.self, actor: \.workspace, counters: [\.votes]),
-          .table(Message.self, actor: \.workspace, partition: \.channelID, paged: true),
-          .table(Reaction.self, actor: \.workspace, goesWith: Message.self, by: [\.messageID]),
+        // What is synced, and how, is in the generated definition. The app
+        // says which of its tables hold it, and the column for the actor.
+        holds: [
+          .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self], actor: "workspace")
         ]
       )
     }

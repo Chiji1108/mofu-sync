@@ -41,30 +41,33 @@ one row and not two.
 </Step>
 <Step>
 
-**It goes with its message.** The table names the row each of its rows
-goes with, by the columns that hold that row's key:
+**It follows its message.** The definition names the row each of its
+rows follows, by the columns that hold that row's key:
 
-```ts title="server/workspace.ts"
-reactions: {
-  goesWith: { table: 'messages', by: ['messageId'] },
-  write: (identity, change) => {
-    const row = change.kind === 'insert' ? change.values : change.row
-    if (row.userId !== identity) return reject('a reaction is your own')
-  },
-},
+```ts title="server/sync.ts"
+reactions: { follows: { table: messages, by: [reactions.messageId] } },
 ```
 
-A reaction has no partition of its own. Its place is its message's. The
-check is the one from chapter 7 again: a reaction is under the name of
-whoever sent it.
+A reaction has no partition of its own. Following a message means three
+things:
+
+- it is held where its message is held: in the same channel, on the same
+  page;
+- it is kept from whoever its message is kept from;
+- it is deleted when its message is.
 
 </Step>
 <Step>
 
-**The device is told the same:**
+**A reaction is your own.** The check looks at the row before and after:
+no one changes or removes another's, and no one writes one under
+another's name.
 
-```ts title="web/src/sync.ts"
-reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
+```ts title="server/workspace.ts"
+reactions: ({ identity, before, after }) => {
+  if (before && before.userId !== identity) return reject('a reaction is your own')
+  if (after && after.userId !== identity) return reject('a reaction is your own')
+},
 ```
 
 </Step>

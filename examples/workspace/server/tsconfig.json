@@ -9,6 +9,8 @@
     "skipLibCheck": true,
     "types": ["@cloudflare/workers-types"],
     "paths": {
+      "@mofu-sync/cli": ["../../../packages/api/src/cli.ts"],
+      "@mofu-sync/drizzle": ["../../../packages/api/src/drizzle.ts"],
       "@mofu-sync/durable-objects": ["../../../packages/api/src/server.ts"],
       "@mofu-sync/d1": ["../../../packages/api/src/server.ts"],
       "@mofu-sync/r2": ["../../../packages/api/src/server.ts"],

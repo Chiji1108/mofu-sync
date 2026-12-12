@@ -8,6 +8,8 @@
  * A counter is the simplest of these: merging is adding.
  */
 export type Merged<V> = {
+  /** The format's name, as a sync definition says it: the same on every platform. */
+  format: string
   /**
    * What is held with what arrives. The order in which things arrive must
    * not matter, nor must the same thing arriving twice.

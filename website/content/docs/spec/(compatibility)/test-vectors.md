@@ -275,7 +275,10 @@ Rules, shapes and the app:
 
 - a change rejected, and a change corrected, by the app's check;
 - an identity turned away while connected;
-- devices of an old and a new schema number in one actor;
+- devices of an older and a newer manifest in one actor; a device whose
+  manifest the actor does not take is refused; a device whose manifest
+  changed takes the actor whole;
+- the digest of a manifest, given its bytes;
 - the largest and smallest integers, blobs and nulls arrive unchanged;
 - a table keyed by several columns: an insert, an update and a delete; two
   rows that share all but one column of the key; a deleted key answered

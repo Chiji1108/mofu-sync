@@ -47,13 +47,11 @@ export const blocks = sqliteTable(
 says whom the row is kept from:
 
 ```ts title="server/workspace.ts"
-blocks: {
-  write: (identity, change) => {
-    const row = change.kind === 'insert' ? change.values : change.row
-    if (row.blocker !== identity) return reject('a block is your own')
-    // The person blocked is not told.
-    if (change.kind === 'insert') return { keptFrom: [row.blocked] }
-  },
+blocks: ({ identity, before, after }) => {
+  if (before && before.blocker !== identity) return reject('a block is your own')
+  if (after && after.blocker !== identity) return reject('a block is your own')
+  // The person blocked is not told.
+  if (!before && after) return { keptFrom: [after.blocked] }
 },
 ```
 
@@ -65,8 +63,9 @@ part of the check left out in chapter 7:
 
 ```diff title="server/workspace.ts"
    return {
-     values: { body: change.values.body.slice(0, 4000) },
-+    keptFrom: blockedBy(db, identity),
+     values: { body: after.body.slice(0, 4000) },
++    // Said where the row is made: those the author blocked never get it.
++    keptFrom: before ? undefined : blockedBy(db, identity),
    }
 ```
 

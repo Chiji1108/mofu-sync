@@ -18,31 +18,32 @@ server does not change, and does not know which is which.
 
 <Callout type="warn">
 None of the three clients is built, and they come after the browser's
-([Roadmap](/docs/project/roadmap)). The Swift and Rust here compile
-against declarations; the Kotlin has not been compiled.
+([Roadmap](/docs/project/roadmap)). The Swift, Kotlin and Rust here compile
+against declarations.
 </Callout>
 
 ## Build
 
 **What is the same everywhere** is what was said in chapter 2: the app
-opens its database, Mofu is given it, and is told which tables are
-synced. Each is told in its library's own terms.
+opens its database, and Mofu is given it and the sync definition. The
+definition is the one from chapter 2, written out for each language by
+`mofu generate` and committed, so that these builds need neither Node
+nor that command. The app says only which of its tables hold it.
 
 <Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
 <Tab value="iPhone">
 
-With SQLiteData. Columns are key paths:
+With SQLiteData. `Sync.workspace` is in the generated `Sync.gen.swift`:
 
 ```swift title="ios/Sources/Workspace/App.swift"
 $0.defaultMofu = try! Mofu(
   for: $0.defaultDatabase,
   server: URL(string: "https://workspace.example/sync")!,
-  schema: 1,
   token: sessionToken,
-  tables: [
-    .table(Task.self, actor: \.workspace, counters: [\.votes]),
-    .table(Message.self, actor: \.workspace, partition: \.channelID, paged: true),
-    .table(Reaction.self, actor: \.workspace, goesWith: Message.self, by: [\.messageID]),
+  // What is synced, and how, is in the generated definition. The app
+  // says which of its tables hold it, and the column for the actor.
+  holds: [
+    .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self], actor: "workspace")
   ]
 )
 ```
@@ -50,25 +51,17 @@ $0.defaultMofu = try! Mofu(
 </Tab>
 <Tab value="Android">
 
-With Room. Columns are property references:
+With Room. `Sync.workspace` is in the generated `SyncGen.kt`:
 
-```kotlin title="android/Sync.kt"
+```kotlin title="android/src/main/kotlin/Sync.kt"
 val mofu = Mofu.start(db) {
     server("https://workspace.example/sync")
     token(::sessionToken)
-    schema(1)
-    table(TaskEntity::class) {
-        actor(TaskEntity::workspace)
-        counter(TaskEntity::votes)
-    }
-    table(MessageEntity::class) {
-        actor(MessageEntity::workspace)
-        partition(MessageEntity::channelId)
-        paged()
-    }
-    table(ReactionEntity::class) {
-        actor(ReactionEntity::workspace)
-        goesWith(MessageEntity::class, ReactionEntity::messageId)
+    // What is synced, and how, is in the generated definition. The app
+    // says which of its entities hold it, and the column for the actor.
+    holds(Sync.workspace) {
+        tables(TaskEntity::class, MessageEntity::class, ReactionEntity::class)
+        actor("workspace")
     }
 }
 ```
@@ -76,7 +69,7 @@ val mofu = Mofu.start(db) {
 </Tab>
 <Tab value="Desktop">
 
-With SeaORM. Columns are the entity's own:
+With SeaORM. `WORKSPACE` is in the generated `sync_gen.rs`:
 
 ```rust title="desktop/src/main.rs"
 async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
@@ -84,22 +77,14 @@ async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
     Mofu::builder(db)
         .server("https://workspace.example/sync")
         .token(session_token)
-        .schema(1)
-        .table(
-            Table::of(task::Entity)
-                .actor(task::Column::Workspace)
-                .counter(task::Column::Votes),
-        )
-        .table(
-            Table::of(message::Entity)
-                .actor(message::Column::Workspace)
-                .partition(message::Column::ChannelId)
-                .paged(),
-        )
-        .table(
-            Table::of(reaction::Entity)
-                .actor(reaction::Column::Workspace)
-                .goes_with(message::Entity, [reaction::Column::MessageId]),
+        // What is synced, and how, is in the generated definition. The app
+        // says which of its entities hold it, and the column for the actor.
+        .holds(
+            Holds::of(&sync_gen::WORKSPACE)
+                .table(task::Entity)
+                .table(message::Entity)
+                .table(reaction::Entity)
+                .actor("workspace"),
         )
         .start()
         .await
@@ -137,7 +122,7 @@ func send(_ body: String) {
 </Tab>
 <Tab value="Android">
 
-```kotlin title="android/Sync.kt"
+```kotlin title="android/src/main/kotlin/Sync.kt"
 suspend fun send(db: AppDatabase, body: String) {
     // An ordinary write. A trigger records it in the same transaction, and
     // Mofu sends it when it can. Nothing of Mofu's is called.

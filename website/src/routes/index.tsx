@@ -1,7 +1,22 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
+import { DynamicCodeBlock } from 'fumadocs-ui/components/dynamic-codeblock';
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
+import {
+  ArrowDown,
+  ArrowDownUp,
+  Cloud,
+  Code,
+  Database,
+  Gauge,
+  Layers,
+  Terminal,
+  WifiOff,
+  type LucideIcon,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
-import { SyncDiagram } from '@/components/sync-diagram';
+import { SyncSteps } from '@/components/simulators/sync';
+import { definition, generated, writes } from '@/lib/example';
 import { baseOptions, homeLinks } from '@/lib/layout.shared';
 import { gitConfig } from '@/lib/shared';
 
@@ -9,85 +24,293 @@ export const Route = createFileRoute('/')({
   component: Home,
 });
 
-const points: { title: string; body: ReactNode }[] = [
+const clients = [
+  { language: 'TypeScript', where: 'Web', library: 'Drizzle · SQLocal' },
+  { language: 'Swift', where: 'iOS / macOS', library: 'SQLiteData' },
+  { language: 'Kotlin', where: 'Android', library: 'Room' },
+  { language: 'Rust', where: 'Desktop', library: 'SeaORM' },
+];
+
+const objects = ['Workspace A', 'Workspace B', 'Personal'];
+
+const features: { icon: LucideIcon; title: string; body: string }[] = [
   {
-    title: 'No new data layer',
-    body: 'Mofu is not a database and not an ORM. It sits inside Drizzle, SQLiteData, Room or SeaORM, and your models and your queries stay as they are.',
+    icon: Database,
+    title: 'Your tables stay yours.',
+    body: 'Keep your SQLite tables, your ORM and your queries. Mofu brings no database and no query API, and adds no column to a table.',
   },
   {
-    title: 'Your tables stay yours',
-    body: 'No column is added to them. What Mofu keeps lives in a few tables of its own. A synced table follows a few rules, such as a key made on the device.',
-  },
-  {
-    title: 'Local-first',
+    icon: WifiOff,
+    title: 'Local-first by design.',
     body: 'Reads and writes go to the SQLite on the device, with or without a connection. Changes are sent when there is one.',
   },
   {
-    title: 'Cost-efficient by design',
-    body: 'Designed to write few rows, keep little, and sleep when nothing is said. The numbers will be published once they are measured.',
+    icon: Code,
+    title: 'Define sync once.',
+    body: 'What is synced, and how, is written once beside the server’s tables, and generated for TypeScript, Swift, Kotlin and Rust.',
+  },
+  {
+    icon: Layers,
+    title: 'Sync only what you need.',
+    body: 'A table is divided into partitions and held by the page. A device takes the channels it has open, not the whole database.',
+  },
+  {
+    icon: Cloud,
+    title: 'Built for Durable Objects.',
+    body: 'The server is your own Durable Object and its SQLite. There is no sync service to run beside it.',
+  },
+  {
+    icon: Gauge,
+    title: 'Cost-conscious by design.',
+    body: 'Designed to write few rows, keep little, and sleep when nothing is said. Nothing has been measured yet.',
   },
 ];
+
+const checked: { title: string; body: string; to: string }[] = [
+  {
+    title: 'A specification',
+    body: 'The protocol, written before the code: state, messages, versions.',
+    to: 'spec',
+  },
+  {
+    title: 'A model that runs',
+    body: 'The rules as a small program, run on random histories until everyone agrees.',
+    to: 'architecture/confirmed-and-pending',
+  },
+  {
+    title: 'Invariants',
+    body: 'What must hold at every step, and which failures are covered.',
+    to: 'architecture/invariants',
+  },
+  {
+    title: 'Test vectors',
+    body: 'Listed for every client to pass. The vectors themselves are not written yet.',
+    to: 'spec/test-vectors',
+  },
+];
+
+function Heading({ title, children }: { title: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-3 text-center">
+      <h2 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">{title}</h2>
+      <p className="max-w-2xl text-fd-muted-foreground text-balance">{children}</p>
+    </div>
+  );
+}
+
+function Box({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`flex flex-col items-center gap-1 rounded-xl border bg-fd-card p-5 text-center ${className}`}>
+      {children}
+    </div>
+  );
+}
+
+function Architecture() {
+  return (
+    <figure className="mx-auto flex w-full max-w-3xl flex-col items-center [--mofu:#e8913a]">
+      <div className="grid w-full grid-cols-2 gap-3 md:grid-cols-4">
+        {clients.map(({ language, where, library }) => (
+          <Box key={language}>
+            <Database className="mb-1 size-6 text-(--mofu)" aria-hidden />
+            <span className="font-semibold">{language}</span>
+            <span className="text-sm text-fd-muted-foreground">{where}</span>
+            <span className="text-xs text-fd-muted-foreground">{library}</span>
+          </Box>
+        ))}
+      </div>
+      <div className="h-6 border-l-2 border-dashed border-(--mofu)" aria-hidden />
+      <span className="rounded-full border border-(--mofu)/40 bg-(--mofu)/10 px-5 py-1.5 text-sm font-semibold text-(--mofu)">
+        Mofu Sync
+      </span>
+      <div className="h-6 border-l-2 border-dashed border-(--mofu)" aria-hidden />
+      <div className="flex w-full flex-col items-center gap-4 rounded-xl border border-(--mofu) p-5">
+        <div className="text-center">
+          <p className="text-sm text-(--mofu)">Cloudflare</p>
+          <p className="text-2xl font-semibold">Durable Objects</p>
+        </div>
+        <div className="grid w-full grid-cols-3 gap-3">
+          {objects.map((name) => (
+            <Box key={name} className="p-4">
+              <Database className="mb-1 size-5 text-(--mofu)" aria-hidden />
+              <span className="text-sm font-medium">{name}</span>
+              <span className="text-xs text-fd-muted-foreground">SQLite</span>
+            </Box>
+          ))}
+        </div>
+        <p className="text-sm text-fd-muted-foreground">Each Durable Object has its own SQLite database.</p>
+      </div>
+      <figcaption className="sr-only">
+        Apps in TypeScript, Swift, Kotlin and Rust each keep their own SQLite database. Mofu Sync
+        connects them to Durable Objects, each of which has a SQLite database of its own.
+      </figcaption>
+    </figure>
+  );
+}
 
 function Home() {
   return (
     <HomeLayout {...baseOptions()} links={homeLinks}>
-      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-16 px-6 py-16 md:py-24">
-        <section className="flex flex-col items-center gap-6 text-center">
-          <p className="text-sm text-fd-muted-foreground">Open source · In development</p>
-          <h1 className="text-5xl font-semibold tracking-tight text-balance md:text-7xl">
-            The missing sync layer for Durable Objects.
-          </h1>
-          <p className="max-w-2xl text-lg text-fd-muted-foreground text-balance">
-            Local-first sync between your Durable Objects and the SQLite on the device. Keep
-            Drizzle, SQLiteData, Room or SeaORM: Mofu brings no database and no query API of its own.
-          </p>
-          <div className="flex flex-wrap justify-center gap-3">
-            <Link
-              to="/docs/$"
-              params={{ _splat: '' }}
-              className="rounded-full bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
-            >
-              Explore the design →
-            </Link>
-            <a
-              href={`https://github.com/${gitConfig.user}/${gitConfig.repo}`}
-              className="rounded-full border px-5 py-2.5 text-sm font-medium transition-colors hover:bg-fd-accent"
-            >
-              GitHub
-            </a>
+      <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-24 px-6 py-16 md:py-24">
+        <section className="flex flex-col items-center gap-10">
+          <div className="flex flex-col items-center gap-6 text-center">
+            <p className="text-sm text-fd-muted-foreground">Open source · Being designed · Nothing is implemented yet</p>
+            <h1 className="text-5xl font-semibold tracking-tight text-balance md:text-7xl">
+              A sync layer for SQLite in Durable Objects.
+            </h1>
+            <p className="max-w-2xl text-lg text-fd-muted-foreground text-balance">
+              Local-first sync between the SQLite in your Durable Objects and the SQLite on the
+              device. Keep Drizzle, SQLiteData, Room or SeaORM.
+            </p>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Link
+                to="/docs/$"
+                params={{ _splat: '' }}
+                className="rounded-full bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
+              >
+                Explore the design →
+              </Link>
+              <a
+                href={`https://github.com/${gitConfig.user}/${gitConfig.repo}`}
+                className="rounded-full border px-5 py-2.5 text-sm font-medium transition-colors hover:bg-fd-accent"
+              >
+                GitHub
+              </a>
+            </div>
+          </div>
+          <Architecture />
+        </section>
+
+        <section className="flex flex-col gap-8">
+          <Heading title="Write to SQLite. Let Mofu handle the sync.">
+            Your ORM, your queries, no new data layer. This is the example app’s own code: an
+            ordinary write, with nothing of Mofu’s called.
+          </Heading>
+          <div className="mx-auto w-full max-w-3xl">
+            <Tabs items={writes.map((w) => w.language)}>
+              {writes.map(({ language, lang, library, state, file, code }) => (
+                <Tab key={language} value={language}>
+                  <DynamicCodeBlock lang={lang} code={code} codeblock={{ title: file }} />
+                  <p className="mt-2 text-sm text-fd-muted-foreground">
+                    {library} · {state}
+                  </p>
+                </Tab>
+              ))}
+            </Tabs>
+            <div className="mt-4 flex flex-col items-center gap-2 text-sm">
+              <ArrowDown className="size-4 text-fd-muted-foreground" aria-hidden />
+              <Box className="w-full">
+                <span className="font-semibold">SQLite on the device</span>
+              </Box>
+              <span className="flex items-center gap-2 font-medium">
+                <ArrowDownUp className="size-4 text-[#e8913a]" aria-hidden /> Mofu Sync
+              </span>
+              <Box className="w-full border-[#e8913a]">
+                <span className="font-semibold">SQLite in a Durable Object</span>
+              </Box>
+            </div>
           </div>
         </section>
 
-        <SyncDiagram />
+        <section className="flex flex-col gap-8">
+          <Heading title="See sync in action.">
+            Two devices and the server. Step through an edit made offline, or press the buttons
+            and try your own. What runs here is the model the protocol is checked with, not the
+            product.
+          </Heading>
+          <SyncSteps scene="offline-edit" />
+        </section>
+
+        <section className="flex flex-col gap-8">
+          <Heading title="Define once. Generate for every platform.">
+            What is synced, and how, is written once beside the server’s tables. One command
+            writes it out for each client, and nothing else is generated: your tables stay in the
+            library you chose.
+          </Heading>
+          <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-3">
+            <div className="w-full">
+              <DynamicCodeBlock lang="ts" code={definition.code} codeblock={{ title: definition.file }} />
+            </div>
+            <ArrowDown className="size-4 text-fd-muted-foreground" aria-hidden />
+            <div className="flex w-full items-center justify-center gap-2 rounded-xl border bg-fd-muted px-4 py-3 font-mono text-sm">
+              <Terminal className="size-4" aria-hidden /> mofu generate
+            </div>
+            <ArrowDown className="size-4 text-fd-muted-foreground" aria-hidden />
+            <div className="grid w-full grid-cols-2 gap-3 md:grid-cols-4">
+              {generated.map(({ language, library, file }) => (
+                <Box key={language} className="p-4">
+                  <span className="font-semibold">{language}</span>
+                  <span className="text-sm text-fd-muted-foreground">{library}</span>
+                  <span className="font-mono text-xs text-fd-muted-foreground">{file}</span>
+                </Box>
+              ))}
+            </div>
+            <p className="text-center text-sm text-fd-muted-foreground">
+              The command is not built yet: the example’s four files were written as it would
+              write them.{' '}
+              <Link
+                to="/docs/$"
+                params={{ _splat: 'architecture/definition' }}
+                className="underline underline-offset-4"
+              >
+                The sync definition
+              </Link>
+            </p>
+          </div>
+        </section>
 
         <section className="grid gap-4 sm:grid-cols-2">
-          {points.map(({ title, body }) => (
+          {features.map(({ icon: Icon, title, body }) => (
             <div key={title} className="rounded-xl border bg-fd-card p-6">
+              <Icon className="mb-4 size-6" aria-hidden />
               <h2 className="mb-2 font-semibold">{title}</h2>
               <p className="text-sm leading-relaxed text-fd-muted-foreground">{body}</p>
             </div>
           ))}
         </section>
 
-        <p className="mx-auto max-w-2xl text-center text-sm text-fd-muted-foreground">
-          Nothing is implemented yet. What is here is{' '}
-          <Link to="/docs/$" params={{ _splat: '' }} className="underline underline-offset-4">
-            the design
-          </Link>{' '}
-          and a draft of{' '}
-          <Link to="/docs/$" params={{ _splat: 'spec' }} className="underline underline-offset-4">
-            the protocol
-          </Link>
-          , written down before the first line of code so that they can be read and argued with.{' '}
-          <Link
-            to="/docs/$"
-            params={{ _splat: 'project/roadmap' }}
-            className="underline underline-offset-4"
-          >
-            The roadmap
-          </Link>{' '}
-          says what comes first.
-        </p>
+        <section className="flex flex-col gap-8">
+          <Heading title="Designed to be checked.">
+            The design and a draft of the protocol are written down before the first line of
+            code, so that they can be read and argued with.
+          </Heading>
+          <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
+            {checked.map(({ title, body, to }) => (
+              <Link
+                key={title}
+                to="/docs/$"
+                params={{ _splat: to }}
+                className="rounded-xl border bg-fd-card p-5 transition-colors hover:bg-fd-accent"
+              >
+                <h3 className="mb-2 font-semibold">{title}</h3>
+                <p className="text-sm leading-relaxed text-fd-muted-foreground">{body}</p>
+              </Link>
+            ))}
+          </div>
+          <div className="flex flex-col items-center gap-4 text-center">
+            <p className="max-w-2xl text-fd-muted-foreground text-balance">
+              The course builds one app, Mofu Workspace, a chapter at a time: tasks, channels,
+              notes edited together. Its code compiles against the proposed API and does not run
+              yet.
+            </p>
+            <div className="flex flex-wrap justify-center gap-3">
+              <Link
+                to="/docs/$"
+                params={{ _splat: 'build' }}
+                className="rounded-full bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
+              >
+                Build Mofu Workspace →
+              </Link>
+              <Link
+                to="/docs/$"
+                params={{ _splat: 'project/roadmap' }}
+                className="rounded-full border px-5 py-2.5 text-sm font-medium transition-colors hover:bg-fd-accent"
+              >
+                The roadmap
+              </Link>
+            </div>
+          </div>
+        </section>
       </main>
     </HomeLayout>
   );

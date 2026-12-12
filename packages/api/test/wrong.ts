@@ -1,55 +1,56 @@
 // What the types refuse. Each line below must fail to compile.
 
-import { counter, mofu } from '../src/server.ts'
+import { counter, define, merge, when } from '../src/drizzle.ts'
+import { mofu } from '../src/server.ts'
+import { yjs } from '../src/yjs.ts'
 import * as schema from '../../../examples/workspace/server/schema.ts'
 
-declare const ctx: DurableObjectState
-const rest = { schema, forgetDeletesAfter: 'never', connect: () => null } as const
+const { members, messages, reactions, tasks } = schema
+const actor = 'workspace'
 
 // A counter is a number that is never null.
 // @ts-expect-error
-mofu(ctx, { ...rest, tables: { tasks: { columns: { title: counter() } } } })
+counter(tasks.title)
 // A partition is a column of the table.
 // @ts-expect-error
-mofu(ctx, { ...rest, tables: { messages: { partitionBy: 'channel' } } })
-// A row goes with a row of another synced table.
+define({ actor, schema, tables: { messages: { partitionBy: tasks.id } } })
+// A rule is for a column of the table.
 // @ts-expect-error
-mofu(ctx, { ...rest, tables: { reactions: { goesWith: { table: 'lines', by: ['messageId'] } } } })
+define({ actor, schema, tables: { messages: { columns: [counter(tasks.votes)] } } })
+// A row follows a row of another table.
+// @ts-expect-error
+define({ actor, schema, tables: { reactions: { follows: { table: reactions, by: [reactions.messageId] } } } })
 // A table is one of the schema's.
 // @ts-expect-error
-mofu(ctx, { ...rest, tables: { notes: {} } })
-// A rule is given the column's own type.
+define({ actor, schema, tables: { notes: {} } })
+// A Yjs document is bytes, not text.
 // @ts-expect-error
-mofu(ctx, { ...rest, tables: { tasks: { columns: { votes: { conflict: (held: string) => held } } } } })
+merge(tasks.title, yjs())
 
-// What the types do not refuse, and something else must:
+declare const ctx: DurableObjectState
+const definition = define({ actor, schema, tables: { tasks: { columns: [when(tasks.done, 'server'), counter(tasks.votes)] } } })
+const rest = { definition, forgetDeletesAfter: 'never' } as const
+
+// A column's function is given the column's own type.
+// @ts-expect-error
+mofu(ctx, { ...rest, policy: { connect: () => null, decide: { tasks: { done: (held: string) => held } } } })
+// A check is of a table of the schema.
+// @ts-expect-error
+mofu(ctx, { ...rest, policy: { connect: () => null, write: { notes: () => {} } } })
+
+// What the types do not refuse, and making the definition must:
 // a counter with no default of 0, or on a real column;
-mofu(ctx, { ...rest, tables: { tasks: { columns: { votes: counter() } } } })
+define({ actor, schema, tables: { tasks: { columns: [counter(tasks.votes)] } } })
+// two rules for one column;
+define({ actor, schema, tables: { tasks: { columns: [counter(tasks.votes), when(tasks.votes, 'reject')] } } })
 // `by` columns that are not the parent's key, or are in another order;
-mofu(ctx, { ...rest, tables: { reactions: { goesWith: { table: 'messages', by: ['emoji'] } } } })
-// a row that goes with a table not named as synced;
-mofu(ctx, { ...rest, tables: { reactions: { goesWith: { table: 'members', by: ['userId'] } } } })
-// rows kept from someone on an update, where only an insert may say so.
-mofu(ctx, { ...rest, tables: { tasks: { write: () => ({ keptFrom: ['someone'] }) } } })
-
-// ---------------------------------------- Drizzle tables on a device
-
-import type { Synced } from '../src/drizzle.ts'
-import { yjs } from '../src/yjs.ts'
-import { sqliteTable as table, text as txt, integer as int } from 'drizzle-orm/sqlite-core'
-
-const web = {
-  notes: table('notes', { id: txt().primaryKey(), workspace: txt().notNull(), pinned: int().notNull(), stars: int() }),
-}
-type Web = Synced<typeof web>
-
-export const refusedOnTheDevice: Web[] = [
-  // @ts-expect-error the column that names the sync actor holds text
-  { notes: { actor: 'pinned' } },
-  // @ts-expect-error a counter is never null
-  { notes: { actor: 'workspace', counters: ['stars'] } },
-  // @ts-expect-error a partition is a column of the table
-  { notes: { actor: 'workspace', partitionBy: 'folder' } },
-  // @ts-expect-error a Yjs document is bytes, not a number
-  { notes: { actor: 'workspace', merged: { pinned: yjs() } } },
-]
+define({ actor, schema, tables: { reactions: { follows: { table: messages, by: [reactions.emoji] } } } })
+// a row that follows a table not named as synced;
+define({ actor, schema, tables: { reactions: { follows: { table: members, by: [reactions.userId] } } } })
+// a column whose rule is `server`, and no function for it;
+mofu(ctx, { ...rest, policy: { connect: () => null } })
+// rows kept from someone on an update, where only the write that makes the row may say so;
+mofu(ctx, { ...rest, policy: { connect: () => null, write: { tasks: () => ({ keptFrom: ['someone'] }) } } })
+// on a device, a table that does not match the definition: another key, a
+// column of another type, no column for the actor's name. The types of two
+// schemas cannot be compared; the database is, when it is opened.

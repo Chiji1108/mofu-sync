@@ -7,25 +7,24 @@ import { client } from './db.ts'
 import type { Here, Moment } from './presence.ts'
 import { authClient } from './session.ts'
 import * as schema from './schema.ts'
+import { person, workspace } from './sync.gen.ts'
 
 // The app's database is already open and migrated (db.ts). Mofu is given
-// it, and told which of its tables are synced.
+// it, and the definitions the server has, as `mofu generate` wrote them.
 export const sync = await mofu({
   // The SQLite the app runs on, and the library its tables are declared in.
   database: sqlocal(client),
-  tables: tables(schema, {
-    tasks: { actor: 'workspace', counters: ['votes'], merged: { notes: yjs() } },
-    messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
-    reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
-    members: { actor: 'workspace' },
-    channels: { actor: 'workspace' },
-    blocks: { actor: 'workspace' },
+  // Each of this browser's tables has a column the server's does not: the
+  // name of the sync actor a row belongs to.
+  tables: tables(schema, [
+    { definition: workspace, actor: 'workspace' },
     // Rows of the person's own sync actor, not of a workspace.
-    myTasks: { actor: 'person' },
-  }),
+    { definition: person, actor: 'person' },
+  ]),
+  // The library for the format the notes are merged by.
+  formats: [yjs()],
   // What is passed on and not stored: where each person is, and a moment to share.
   passedOn: passedOn<Here, Moment>(),
   server: 'https://workspace.example/sync',
   token: token(authClient),
-  schemaVersion: 1,
 })

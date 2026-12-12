@@ -95,12 +95,13 @@ const roleOf = (db: Db<typeof schema>, identity: Identity) =>
 server for every change, in the transaction that would apply it:
 
 ```ts title="server/workspace.ts"
-members: {
-  write: (identity, _change, db) => {
-    if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
-  },
+members: ({ identity }, db) => {
+  if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
 },
 ```
+
+Checks are part of the server's policy, with who may connect. No device
+has them.
 
 </Step>
 <Step>

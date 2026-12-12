@@ -17,7 +17,8 @@ before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api))
 
 1. Add it on the server and deploy. The column is nullable or has a
    default.
-2. Add it to the app, raise the app's schema number, and release. The
+2. Add it to the app and release: the app is built with the new sync
+   definition, and the server keeps taking the one before. The
    app migrates its database as it always has, before it names its
    tables to Mofu.
 
@@ -38,7 +39,7 @@ export async function dropPriority() {
 }
 ```
 
-3. When the server no longer takes the older apps' schema number, remove
+3. When the server no longer takes the older apps' definition, remove
    it on the server.
 
 Outside that call, SQLite drops the column and leaves the trigger that

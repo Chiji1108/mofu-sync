@@ -1,0 +1,39 @@
+{
+  "actor": "person",
+  "tables": [
+    {
+      "name": "my_tasks",
+      "key": [
+        "workspace",
+        "taskId"
+      ],
+      "columns": [
+        {
+          "name": "workspace",
+          "type": "text",
+          "nullable": false,
+          "rule": "last"
+        },
+        {
+          "name": "taskId",
+          "type": "text",
+          "nullable": false,
+          "rule": "last"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "rule": "last"
+        },
+        {
+          "name": "done",
+          "type": "integer",
+          "nullable": false,
+          "rule": "last"
+        }
+      ],
+      "paged": false
+    }
+  ]
+}

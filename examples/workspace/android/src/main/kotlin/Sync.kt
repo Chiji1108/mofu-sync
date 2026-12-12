@@ -17,19 +17,11 @@ suspend fun start(context: Context): Pair<AppDatabase, Mofu> {
     val mofu = Mofu.start(db) {
         server("https://workspace.example/sync")
         token(::sessionToken)
-        schema(1)
-        table(TaskEntity::class) {
-            actor(TaskEntity::workspace)
-            counter(TaskEntity::votes)
-        }
-        table(MessageEntity::class) {
-            actor(MessageEntity::workspace)
-            partition(MessageEntity::channelId)
-            paged()
-        }
-        table(ReactionEntity::class) {
-            actor(ReactionEntity::workspace)
-            goesWith(MessageEntity::class, ReactionEntity::messageId)
+        // What is synced, and how, is in the generated definition. The app
+        // says which of its entities hold it, and the column for the actor.
+        holds(Sync.workspace) {
+            tables(TaskEntity::class, MessageEntity::class, ReactionEntity::class)
+            actor("workspace")
         }
     }
     return db to mofu

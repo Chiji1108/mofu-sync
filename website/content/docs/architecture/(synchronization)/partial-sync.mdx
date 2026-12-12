@@ -107,7 +107,7 @@ atTheStart = held.fromTheFirst
 </Tab>
 <Tab value="Android">
 
-```kotlin title="android/Sync.kt"
+```kotlin title="android/src/main/kotlin/Sync.kt"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
 val workspace = mofu.open("workspaces/design-team")
 val channel = workspace.partition(MessageEntity::class, "development")

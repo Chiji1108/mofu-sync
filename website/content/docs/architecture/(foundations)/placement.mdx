@@ -158,23 +158,26 @@ from [the example app](/docs/build), and may change before
 the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
+Where a row belongs is in the sync definition, which the server and
+every device share ([The sync definition](/docs/architecture/definition)):
+
+```ts title="server/sync.ts"
+messages: { partitionBy: messages.channelId, paged: true },
+reactions: { follows: { table: messages, by: [reactions.messageId] } },
+```
+
+Whom a row is kept from is the server's alone to say, in its check:
+
 ```ts title="server/workspace.ts"
-messages: {
-  partitionBy: 'channelId',
-  sync: paged({ pageSize: 50 }),
-  write: (identity, change, db) => {
-    if (change.kind !== 'insert') return
-    if (change.values.author !== identity) return reject('a message is written under your own name')
-    return {
-      values: { body: change.values.body.slice(0, 4000) },
-      keptFrom: blockedBy(db, identity),
-    }
-  },
-},
-// ...
-reactions: {
-  goesWith: { table: 'messages', by: ['messageId'] },
-  // ...
+messages: ({ identity, before, after }, db) => {
+  if (before && before.author !== identity) return reject('a message is its author\'s')
+  if (!after) return
+  if (after.author !== identity) return reject('a message is written under your own name')
+  return {
+    values: { body: after.body.slice(0, 4000) },
+    // Said where the row is made: those the author blocked never get it.
+    keptFrom: before ? undefined : blockedBy(db, identity),
+  }
 },
 ```
 

@@ -5,8 +5,52 @@
 import Foundation
 import SQLiteData
 
-/// What Mofu is told of one synced table. The columns are the table's own.
-public struct SyncedTable: Sendable {
+/// One column of a synced table, and how changes to it meet.
+public struct ColumnDefinition: Sendable {
+  public enum ColumnType: Sendable { case integer, real, text, blob }
+  public enum Rule: Sendable {
+    /// The value that arrives last stands.
+    case last
+    /// A value made on an older one is refused.
+    case reject
+    /// A function on the server decides.
+    case server
+    /// What is sent is how much was added.
+    case counter
+    /// What is sent is a part of a document of this format.
+    case merge(format: String)
+  }
+  public init(_ name: String, _ type: ColumnType, nullable: Bool, rule: Rule) { fatalError() }
+}
+
+/// The row each row of a table follows, and the columns that hold its key.
+public struct Follows: Sendable {
+  public init(table: String, by: [String]) { fatalError() }
+}
+
+/// One synced table.
+public struct TableDefinition: Sendable {
+  public init(
+    name: String,
+    key: [String],
+    columns: [ColumnDefinition],
+    partitionBy: String? = nil,
+    paged: Bool = false,
+    follows: Follows? = nil
+  ) { fatalError() }
+}
+
+/// A sync definition: what `mofu generate` writes. The app does not write one.
+public struct Definition: Sendable {
+  /// - Parameters:
+  ///   - format: the form of this value. A client refuses one it was not built for.
+  ///   - actor: the name of this kind of sync actor.
+  ///   - digest: what the device says in hello, and the actor compares.
+  public init(format: Int, actor: String, digest: String, tables: [TableDefinition]) { fatalError() }
+}
+
+/// One kind of sync actor a device holds, and where its rows are in the app's tables.
+public struct Holds: Sendable {
   /// Rows that were in a table before it was first synced.
   public enum Existing: Sendable {
     /// They are sent to the sync actor, and merge with what it has.
@@ -16,26 +60,18 @@ public struct SyncedTable: Sendable {
   }
 
   /// - Parameters:
-  ///   - actor: the column that holds the name of the sync actor a row belongs to.
-  ///   - counters: columns held as counters: what is sent is how much was added.
-  ///   - partition: the column that says which partition a row is in. It never changes.
-  ///   - paged: held by the page: the newest rows, and older ones as the app asks.
-  public static func table<T: Table>(
-    _ table: T.Type,
-    actor: PartialKeyPath<T.TableColumns>,
-    counters: [PartialKeyPath<T.TableColumns>] = [],
-    partition: PartialKeyPath<T.TableColumns>? = nil,
-    paged: Bool = false,
-    existing: Existing? = nil
-  ) -> SyncedTable { fatalError() }
-
-  /// A table whose rows each go with a row of another, named by the columns that hold its key.
-  public static func table<T: Table, Parent: Table>(
-    _ table: T.Type,
-    actor: PartialKeyPath<T.TableColumns>,
-    goesWith parent: Parent.Type,
-    by: [PartialKeyPath<T.TableColumns>]
-  ) -> SyncedTable { fatalError() }
+  ///   - definition: the generated definition.
+  ///   - tables: the app's tables for it, found by their names. A table of
+  ///     the definition that is not given is not held on this device.
+  ///   - actor: the column, in each of those tables, that holds the name of
+  ///     the sync actor a row belongs to.
+  ///   - existing: by table name, what is done with rows that were there first.
+  public static func holds(
+    _ definition: Definition,
+    in tables: [any Table.Type],
+    actor: String,
+    existing: [String: Existing] = [:]
+  ) -> Holds { fatalError() }
 }
 
 /// A change of the app's that did not hold, and why.
@@ -60,7 +96,7 @@ public enum Status: Sendable {
   case syncing
   /// Nothing to send, and everything received.
   case synced
-  /// The server no longer takes this app's schema: the app must be updated.
+  /// The server no longer takes this app's sync definition: the app must be updated.
   case updateNeeded
   /// The person may not connect to this sync actor, or it has ended.
   case refused
@@ -73,14 +109,15 @@ public struct Held: Sendable {
 }
 
 public final class Mofu: Sendable {
-  /// The database is the app's own, already open and migrated. Mofu's
-  /// tables and triggers are made to match the app's tables here.
+  /// The database is the app's own, already open and migrated. The app's
+  /// tables are read as SQLite reports them and compared with the
+  /// definitions; this throws with what differs. Then Mofu's tables and
+  /// triggers are made to match.
   public init(
     for database: any DatabaseWriter,
     server: URL,
-    schema: Int,
     token: @escaping @Sendable () async -> String?,
-    tables: [SyncedTable]
+    holds: [Holds]
   ) throws { fatalError() }
 
   /// Begin holding a sync actor. Its rows arrive in the app's tables.

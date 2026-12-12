@@ -33,6 +33,7 @@ pub mod message {
         #[sea_orm(primary_key, auto_increment = false)]
         pub id: String,
         pub workspace: String,
+        #[sea_orm(column_name = "channelId")]
         pub channel_id: String,
         pub author: String,
         pub body: String,
@@ -49,8 +50,10 @@ pub mod reaction {
     #[sea_orm(table_name = "reactions")]
     pub struct Model {
         #[sea_orm(primary_key, auto_increment = false)]
+        #[sea_orm(column_name = "messageId")]
         pub message_id: String,
         #[sea_orm(primary_key, auto_increment = false)]
+        #[sea_orm(column_name = "userId")]
         pub user_id: String,
         #[sea_orm(primary_key, auto_increment = false)]
         pub emoji: String,
