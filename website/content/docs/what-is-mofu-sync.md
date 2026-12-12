@@ -3,9 +3,16 @@ title: "What is Mofu Sync?"
 description: Sync that sits inside the data library your app already uses.
 ---
 
-Mofu Sync adds sync to an app that keeps its data in SQLite through a data
+Mofu Sync is a local-first sync engine. It adds sync to an app that keeps
+its data in SQLite through a data
 library: Drizzle, SQLiteData, Room or SeaORM. It does not make a data library of its
 own. It sits inside the one the app chose.
+
+| | |
+| --- | --- |
+| **What it is** | a local-first sync engine |
+| **How it is built** | server-authoritative, one sync actor at a time |
+| **In a line** | local-first by design, server-authoritative by choice |
 
 - On the device, the app keeps using its own SQLite database through that
   library. Mofu adds a few tables and triggers to that database and moves
@@ -46,6 +53,39 @@ The app brings its database, its sign-in and its rules for who may do what.
 Mofu is the plumbing between the two SQLite databases. Each client is made
 to sit inside one data library as that library's users expect: its table
 declarations, its transactions, its way of telling the screen.
+
+## What local-first means here
+
+The app's data is on the device, in the app's own SQLite, in the app's
+own tables. The app reads and writes it there, at once, with or without
+a connection. The server is where devices meet, not where the app's
+data lives first.
+
+The term comes with ideals, and Mofu does not meet all of them. Where
+it stands on each:
+
+| Ideal | Mofu |
+| --- | --- |
+| Fast: no waiting on a network | yes: every read and write is the device's SQLite |
+| Several devices | yes |
+| Offline | yes, for reading and writing. What is shared moves again when the server is reached |
+| Working together | yes, through a sync actor |
+| Lasting: the data outlives the service | in part. Each device keeps its data, in an ordinary SQLite file, and the app goes on working on it. Sync stops |
+| Private | no. The server reads the data, to check and resolve what is written |
+| In the user's hands | as far as the app lets it be. Mofu adds no column to the app's tables and keeps no copy the app cannot read |
+
+Three things follow, and they are meant:
+
+- **Only a sync actor confirms a change.** Devices do not sync with
+  each other ([Consistency model](/docs/architecture/consistency)).
+- **The server reads the data.** There is no end-to-end encryption.
+- **Without the server, sync stops.** Each device keeps what it holds
+  and what it wrote; nothing new is shared until a server is there
+  again.
+
+Local-first is how Mofu is designed. It is not a promise that every
+failure is survived or every case rescued: what Mofu leaves out on
+purpose is on [Non-goals](/docs/non-goals).
 
 ## What it is not
 

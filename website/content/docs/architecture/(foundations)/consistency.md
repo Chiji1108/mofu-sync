@@ -3,8 +3,9 @@ title: Consistency model
 description: Who decides what, what a device may rely on, and what is given up for it.
 ---
 
-Mofu Sync is an offline-first sync system in which each sync actor is
-the authority for its own data.
+Mofu Sync is a local-first sync engine. Its architecture is
+server-authoritative, one sync actor at a time: local-first by design,
+server-authoritative by choice.
 
 - **A device owns its local state and its pending changes.** It reads
   and writes its own SQLite, connected or not, and keeps what it has
@@ -16,6 +17,10 @@ the authority for its own data.
 Authority is in one place for each actor, and in many places for an
 app: every person, group or document that is a sync actor decides for
 itself and for nothing else.
+
+Local-first is the way Mofu is designed, not a promise that nothing can
+stop it. [What local-first means here](/docs/what-is-mofu-sync#what-local-first-means-here)
+says which of its ideals Mofu meets and which it does not.
 
 ## Who holds what
 
