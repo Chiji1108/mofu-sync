@@ -3,12 +3,13 @@ title: Decisions
 ---
 
 What has been decided, why, and what was weighed and left. Newest first.
-A decision is changed by a new entry above it, not by editing the old
-one. What is not yet decided is on [Open questions](/docs/project/open-questions).
+Until version 1 an entry is edited where it stands when the decision
+changes, so the page says what holds now. From version 1 on, a decision
+is changed by a new entry above it. What is not yet decided is on [Open questions](/docs/project/open-questions).
 
 | Decided | Why | Left aside |
 | --- | --- | --- |
-| **The server is for Cloudflare Durable Objects only.** The protocol stays free of their terms | One host lets the server use what that host gives (hibernating sockets, alarms, its storage) without a layer over it, and the headline already says so | A binding for Rivet Actors, which was never built or tried |
+| **The server is designed for Cloudflare Durable Objects, and is not held back for another host.** A host that can give the same (Rivet Actors, perhaps) may get a binding; the protocol names no host | The server can use what Durable Objects give (hibernating sockets, alarms, their storage) as it is, and the headline already says so | Keeping to what every actor host has in common; ruling other hosts out |
 | **A row lists the generations of inserts that met it**; nothing in a device's log is renamed ([Confirmed and pending](/docs/architecture/confirmed-and-pending#what-the-model-settled)) | Renaming needed the device to learn that its insert met a row, by a message that can be lost | Renaming on the answer; a count of a row's lives (cr-sqlite), which still needs renaming |
 | **An edit on top of an unanswered edit is judged against that edit** | A device writing alone must get what its app saw | Judging it against what the server last sent, which makes a device conflict with itself |
 | **What a device shows is worked out**: confirmed state, the log on top, one rule for applying on both sides, one line down | Mixing received values into edited rows took a rule for each case, and reading and a model kept finding holes | Mending each case; holding back what is received while there is something to send (PowerSync) |
