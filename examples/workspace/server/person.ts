@@ -35,6 +35,20 @@ export class PersonActor extends DurableObject<Env> {
     tables: { myTasks: {} },
   })
 
+  // The person's device connects here as it does to a workspace.
+  fetch(request: Request) {
+    return this.mofu.fetch(request)
+  }
+  webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
+    this.mofu.webSocketMessage(ws, message)
+  }
+  webSocketClose(ws: WebSocket) {
+    this.mofu.webSocketClose(ws)
+  }
+  alarm() {
+    return this.mofu.alarm()
+  }
+
   // Called by a workspace when a task of this person's changed.
   async pull(workspace: string) {
     const from = this.taken(workspace)

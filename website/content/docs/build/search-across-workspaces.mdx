@@ -43,7 +43,7 @@ projection, so the query itself says what the person may read:
 export async function search(database: D1Database, identity: string, words: string) {
   const { results } = await database
     .prepare(
-      `SELECT m.actor AS workspace, m.channelId, m.id, m.body
+      `SELECT m.actor AS workspace, m.channelId, m.id
        FROM messages m
        -- Only workspaces this person is a member of.
        JOIN members who ON who.actor = m.actor AND who.userId = ?1
