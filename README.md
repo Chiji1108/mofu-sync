@@ -1,12 +1,15 @@
 # Mofu Sync
 
-**Keep your data library. Add sync.**
+**The missing sync layer for Durable Objects.**
 
-Mofu Sync adds sync to an app that keeps its data in SQLite through SeaORM,
-SQLiteData or Room. It is not a database and brings no query API of its
-own: it sits inside the library the app already uses, so the models and
-the queries stay as they are. Mofu carries the changes between the device
-and a sync actor: a Cloudflare Durable Object with a SQLite of its own.
+Mofu Sync keeps the SQLite on a device in step with a sync actor: a
+Cloudflare Durable Object with a SQLite of its own. The app reads and
+writes on the device, with or without a connection, and Mofu carries the
+changes between the two.
+
+On the device Mofu is not a database and brings no query API of its own.
+It sits inside the data library the app already uses (SeaORM, SQLiteData or
+Room), so the models and the queries stay as they are.
 
 Nothing is implemented yet. [The design](website/content/docs/index.md) and
 [the protocol](website/content/docs/spec/index.md), which says what a

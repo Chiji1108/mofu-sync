@@ -17,7 +17,7 @@ export const Route = createRootRoute({
       {
         name: 'description',
         content:
-          'Mofu Sync adds sync to apps built on SeaORM, SQLiteData or Room. Keep your data library, your models and your queries.',
+          'Mofu Sync is a local-first sync layer for Cloudflare Durable Objects. On the device it sits inside SeaORM, SQLiteData or Room, so your models and your queries stay as they are.',
       },
     ],
     links: [
