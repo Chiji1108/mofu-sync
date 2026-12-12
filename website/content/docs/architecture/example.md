@@ -10,9 +10,9 @@ It is chosen because a list of to-dos does not need most of what Mofu
 does. Chat needs rows by the page and by the channel; tasks need two
 people's edits to one row to come out right.
 
-> **Proposed API.** The code is in `examples/workspace` and compiles
-> against the API written as types. Nothing behind the types is built, so
-> the app does not run yet ([Packages](/docs/architecture/packages#the-proposed-api)).
+> **Proposed API.** The code is in `examples/workspace` and is written
+> against the API as declarations. Nothing behind them is built, so the
+> app does not run yet ([Packages](/docs/architecture/packages#the-proposed-api)).
 
 ## What it holds
 
@@ -33,8 +33,9 @@ One sync actor for each workspace, and one for each person.
 | Alice | an iPhone | SQLiteData |
 | Bob | an Android phone | Room |
 | Charlie | a desktop app | SeaORM |
+| Dana | a browser | SQLocal, with Drizzle |
 
-The three are used wherever a page needs someone to do something. One
+They are used wherever a page needs someone to do something. One
 history, to show how they are read:
 
 - Alice, with no network, ticks a task as done.
@@ -50,31 +51,33 @@ brought back, and nothing was dropped without her app hearing of it
 
 ## Where each part is added
 
-| Page | What the app gains | Written |
+| Page | What the app gains | Written for |
 | --- | --- | --- |
-| [Tables](/docs/architecture/tables) | its tables, and which are synced | the server |
-| [Partial sync](/docs/architecture/partial-sync) | a channel opened, older messages asked for | not yet |
-| [Where a row belongs](/docs/architecture/placement) | messages by channel, reactions with their message, a line kept from someone who was blocked | the server |
+| [Tables](/docs/architecture/tables) | its tables, and which are synced | the server and the four devices |
+| [Partial sync](/docs/architecture/partial-sync) | a channel opened, older messages asked for | the four devices |
+| [Where a row belongs](/docs/architecture/placement) | messages by channel, reactions with their message, a message kept from someone who was blocked | the server |
 | [Access control](/docs/architecture/access) | members only; owners change the members | the server |
 | [Conflict resolution](/docs/architecture/conflicts) | two people edit one task; votes are counted | the server |
-| [On the device](/docs/architecture/device) | the three apps set up, and told of a change that did not hold | not yet |
+| [On the device](/docs/architecture/device) | the four apps set up, a message written, a change that did not hold | the four devices |
 | [On the server](/docs/architecture/server) | the workspace's actor, and the Worker in front of it | the server |
-| [From one sync actor to another](/docs/architecture/actor-to-actor) | a person's own actor learns which tasks are theirs | not yet |
-| [The control plane](/docs/architecture/control-plane) | a workspace made, put back from a copy, ended | not yet |
-| [Downstream](/docs/architecture/downstream) | search across workspaces; a history of changes | not yet |
+| [From one sync actor to another](/docs/architecture/actor-to-actor) | a person's own actor holds the tasks that are theirs | the server |
+| [The control plane](/docs/architecture/control-plane) | a workspace put back from a copy, ended, listed | the server |
+| [Downstream](/docs/architecture/downstream) | copies, search across workspaces, a history of changes | the server |
 
 ## What it does not show
 
 - **A channel only some members may read.** Everyone who may connect to
   a workspace is sent every channel. A private channel is a sync actor
   of its own, as a workspace is.
-- **A browser.** A client for the browser is last on the
-  [roadmap](/docs/project/roadmap).
 
 ## Later, an app that runs
 
-The same folder is meant to become the app itself: `server`, then
-`desktop`, `ios` and `android` beside it. It would then be what the
+The same folder is meant to become the app itself: `server`, `web`,
+`ios`, `android` and `desktop` are there now as code that compiles, or
+in Android's case is written, against the proposed API. The server and
+the browser come first ([Roadmap](/docs/project/roadmap)): the browser's
+app is then also a demo, opened from this site, where two tabs with a
+database each edit a task and go offline. It would then be what the
 clients are tried against together, and where things that only show in a
 real app are met: a widget that reads the same database, a notification
 for a row that has just arrived.

@@ -1,0 +1,73 @@
+import MofuSQLiteData
+import SQLiteData
+import SwiftUI
+
+struct ChannelView: View {
+  // Reading is the app's own, through SQLiteData, as before.
+  @FetchAll(Message.where { $0.channelID.eq("development") }) var messages
+  @Dependency(\.defaultDatabase) var database
+  @Dependency(\.defaultMofu) var mofu
+  @State var channel: Mofu.Partition?
+  @State var atTheStart = false
+
+  var body: some View {
+    List {
+      if !atTheStart {
+        Button("Older") { older() }
+      }
+      ForEach(messages) { message in
+        Text(message.body)
+      }
+      Button("Send") { send("Let's ship v1!") }
+    }
+    .task { await open() }
+  }
+
+  func open() async {
+    do {
+      // Hold a workspace: its tasks arrive whole, its messages by the channel.
+      let workspace = try await mofu.open("workspaces/design-team")
+      let channel = workspace.partition(Message.self, "development")
+      // The newest page now, and every new message from here on.
+      atTheStart = try await channel.want().fromTheFirst
+      self.channel = channel
+    } catch {}
+  }
+
+  func older() {
+    SwiftUI.Task {
+      // The person scrolls up.
+      guard let held = try? await channel?.older() else { return }
+      atTheStart = held.fromTheFirst
+    }
+  }
+
+  func send(_ body: String) {
+    // An ordinary write. A trigger records it in the same transaction, and
+    // Mofu sends it when it can. Nothing of Mofu's is called.
+    try? database.write { db in
+      try Message.insert {
+        Message(
+          id: UUID().uuidString,
+          workspace: "workspaces/design-team",
+          channelID: "development",
+          author: "alice",
+          body: body
+        )
+      }
+      .execute(db)
+    }
+  }
+}
+
+func listen(_ mofu: Mofu) async {
+  // A change that did not hold. The row is already as the server has it;
+  // this is for telling the person.
+  for await told in mofu.told {
+    switch told.why {
+    case .rejected(let reason): print("\(told.table) was not saved: \(reason)")
+    case .gone: print("\(told.table) was deleted before your change arrived")
+    case .removed: print("a change to \(told.table) may not have been saved")
+    }
+  }
+}

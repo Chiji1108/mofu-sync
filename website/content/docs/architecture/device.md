@@ -5,6 +5,155 @@ title: On the device
 Mofu is given the database the app already has open. It creates its own
 tables, prefixed `mofu_`, in it.
 
+## Setting it up
+
+> **Proposed API.** This code shows how it is meant to read. It is taken
+> from [the example app](/docs/architecture/example), and may change before
+> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+
+The app opens its database and runs its migrations as before, then names
+its synced tables to Mofu with the library's own types. What is said of
+each table is what the server says of it
+([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)),
+and the column that holds the row's sync actor.
+
+```rust title="desktop/src/main.rs"
+async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
+    // The app has opened its database and run its migrations.
+    Mofu::builder(db)
+        .server("https://workspace.example/sync")
+        .token(session_token)
+        .schema(1)
+        .table(
+            Table::of(task::Entity)
+                .actor(task::Column::Workspace)
+                .counter(task::Column::Votes),
+        )
+        .table(
+            Table::of(message::Entity)
+                .actor(message::Column::Workspace)
+                .partition(message::Column::ChannelId)
+                .paged(),
+        )
+        .table(
+            Table::of(reaction::Entity)
+                .actor(reaction::Column::Workspace)
+                .goes_with(message::Entity, [reaction::Column::MessageId]),
+        )
+        .start()
+        .await
+}
+```
+
+```swift title="ios/Sources/Workspace/App.swift"
+prepareDependencies {
+  $0.defaultDatabase = try! appDatabase()
+  $0.defaultMofu = try! Mofu(
+    for: $0.defaultDatabase,
+    server: URL(string: "https://workspace.example/sync")!,
+    schema: 1,
+    token: sessionToken,
+    tables: [
+      .table(Task.self, actor: \.workspace, counters: [\.votes]),
+      .table(Message.self, actor: \.workspace, partition: \.channelID, paged: true),
+      .table(Reaction.self, actor: \.workspace, goesWith: Message.self, by: [\.messageID]),
+    ]
+  )
+}
+```
+
+```kotlin title="android/Sync.kt"
+val db = Room.databaseBuilder<AppDatabase>(context, "workspace.db")
+    .setDriver(BundledSQLiteDriver())
+    .build()
+val mofu = Mofu.start(db) {
+    server("https://workspace.example/sync")
+    token(::sessionToken)
+    schema(1)
+    table(TaskEntity::class) {
+        actor(TaskEntity::workspace)
+        counter(TaskEntity::votes)
+    }
+    table(MessageEntity::class) {
+        actor(MessageEntity::workspace)
+        partition(MessageEntity::channelId)
+        paged()
+    }
+    table(ReactionEntity::class) {
+        actor(ReactionEntity::workspace)
+        goesWith(MessageEntity::class, ReactionEntity::messageId)
+    }
+}
+```
+
+```ts title="web/src/sync.ts"
+export const client = new SQLocalDrizzle({ databasePath: 'workspace.sqlite3', reactive: true })
+// ...
+export const sync = await mofu(client, {
+  server: 'https://workspace.example/sync',
+  token: sessionToken,
+  schema,
+  schemaVersion: 1,
+  tables: {
+    tasks: { actor: 'workspace', counters: ['votes'] },
+    messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
+    reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
+  },
+})
+```
+
+- **The columns are the library's own**: a SeaORM `Column`, a key path
+  of a SQLiteData table, a property of a Room entity, a column of a
+  Drizzle table. A column that is
+  not the table's does not compile.
+- **Nothing is called to write.** The app writes through its library, and
+  the trigger records it.
+
+```rust title="desktop/src/main.rs"
+// An ordinary write. A trigger records it in the same transaction, and
+// Mofu sends it when it can. Nothing of Mofu's is called.
+message::ActiveModel {
+    id: Set("m-41c7".to_owned()), // made here, at random
+    workspace: Set("workspaces/design-team".to_owned()),
+    channel_id: Set("development".to_owned()),
+    author: Set("charlie".to_owned()),
+    body: Set("Sounds good!".to_owned()),
+}
+.insert(db)
+.await?;
+```
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+// An ordinary write. A trigger records it in the same transaction, and
+// Mofu sends it when it can. Nothing of Mofu's is called.
+try? database.write { db in
+  try Message.insert {
+    Message(
+      id: UUID().uuidString,
+      workspace: "workspaces/design-team",
+      channelID: "development",
+      author: "alice",
+      body: body
+    )
+  }
+  .execute(db)
+}
+```
+
+```kotlin title="android/Sync.kt"
+// An ordinary write. A trigger records it in the same transaction, and
+// Mofu sends it when it can. Nothing of Mofu's is called.
+db.messages().insert(
+    MessageEntity(
+        id = UUID.randomUUID().toString(),
+        workspace = "workspaces/design-team",
+        channelId = "development",
+        author = "bob",
+        body = body,
+    )
+)
+```
+
 ## Capturing the app's changes
 
 For each synced table Mofu creates triggers. When the app writes a row in the
@@ -71,6 +220,52 @@ app's can run under the flag.
   long applied. The number the server names shows which, and those are
   dropped, not sent again.
 
+```ts title="web/src/channel.ts"
+// An ordinary write. A trigger records it in the same transaction, and
+// Mofu sends it when it can. Nothing of Mofu's is called.
+await db.insert(messages).values({
+  id: crypto.randomUUID(),
+  workspace: 'workspaces/design-team',
+  channelId: 'development',
+  author: 'dana',
+  body,
+})
+```
+
+A change that did not hold is handed to the app, for telling the person.
+There is nothing to put back: the row is already as the server has it.
+
+```rust title="desktop/src/main.rs"
+let mut told = sync.told();
+while let Ok(t) = told.recv().await {
+    match t.why {
+        Why::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
+        Why::Gone => eprintln!("{} was deleted before your change arrived", t.table),
+        Why::Removed => eprintln!("a change to {} may not have been saved", t.table),
+    }
+}
+```
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+for await told in mofu.told {
+  switch told.why {
+  case .rejected(let reason): print("\(told.table) was not saved: \(reason)")
+  case .gone: print("\(told.table) was deleted before your change arrived")
+  case .removed: print("a change to \(told.table) may not have been saved")
+  }
+}
+```
+
+```kotlin title="android/Sync.kt"
+mofu.told.collect { told ->
+    when (val why = told.why) {
+        is Why.Rejected -> println("${told.table} was not saved: ${why.reason}")
+        Why.Gone -> println("${told.table} was deleted before your change arrived")
+        Why.Removed -> println("a change to ${told.table} may not have been saved")
+    }
+}
+```
+
 ## Receiving
 
 - The device keeps, per sync actor, how far it has received (a cursor). On
@@ -104,6 +299,33 @@ sent. So when a table is first joined to a sync actor, the app chooses:
   taken.
 
 Mofu never does either without being told.
+
+## In a browser
+
+The browser client sits inside [SQLocal](https://sqlocal.dev): SQLite
+kept in the browser's own file system, with Drizzle on top. It is a
+device like the others, with three things of its own.
+
+- **One file is one device.** Tabs that open the same file are one
+  device seen several times: each writes, each sees what arrives, and
+  one of them, whichever holds a lock, sends and receives. A tab given
+  another file is another device, which is how two tabs show sync in a
+  demo.
+- **The browser may clear the database**, and with it changes not yet
+  sent. Mofu says whether the browser has promised to keep it, and the
+  app asks it to.
+
+```ts title="web/src/channel.ts"
+// A browser may clear a site's storage, and what was not yet sent with
+// it. The app asks the browser to keep it, and says so if it will not.
+if (!(await sync.kept()) && !(await navigator.storage.persist())) {
+  console.warn('Changes made offline may be lost if the browser clears this site')
+}
+```
+
+- **A database that was cleared comes back empty** and takes its sync
+  actors whole, as a new device does. What it had not sent is lost, and
+  nothing can say so afterwards.
 
 ## Noticing
 

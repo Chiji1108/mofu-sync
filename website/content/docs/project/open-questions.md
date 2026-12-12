@@ -26,6 +26,44 @@ title: Open questions
     row is kept from, and the types do not say so;
   - whether who is asking is always settled in the Worker, as sketched,
     or may also be settled in the actor.
+- What writing the devices' API turned up
+  ([The proposed API](/docs/architecture/packages#the-proposed-api)):
+  - a key of several columns reads differently in each library: SeaORM
+    and Room declare it on the entity, and the SQLiteData table in the
+    example declares none, leaving it to where the table is created. A
+    row's key is passed to Mofu as text in two of the three sketches,
+    which is not enough for such a key;
+  - the name a device opens a sync actor by, the value of the column
+    that holds a row's sync actor, and what the app's Worker routes by
+    are one string in the example. Nothing yet says they must be, or
+    checks that they are;
+  - a partition is named by one text value. A partition column of
+    another type is not yet sayable;
+  - Room does not use a column's default when an entity is inserted, so
+    a counter's default of 0 is the entity's own value there, and the
+    check must compare the database, as it already does;
+  - Room's documentation does not say whether an app may make triggers
+    on Room's tables. The client rests on it, and it is to be tried.
+- What is not yet known of the browser
+  ([On the device](/docs/architecture/device#in-a-browser)). SQLocal's
+  documentation was read in December 2026; none of this was tried.
+  - Triggers work, and a trigger can call back into the page, but only
+    for writes made on the same connection. How the tab that sends
+    learns of a write made in another tab is to be settled: SQLocal's
+    reactive queries cross tabs, and a lock and a channel of Mofu's own
+    are the other way.
+  - SQLocal's transaction is what keeps several statements together;
+    Drizzle's own is said not to keep other queries out. What Mofu
+    writes when a message arrives must be one transaction, so it goes
+    through SQLocal's.
+  - Nothing is said of what happens when two tabs write one file at the
+    same moment.
+  - The page must be served cross-origin isolated (two headers). The
+    demo on this site needs them on that page, and a page so served
+    cannot load some things from other origins.
+  - Whether a cleared database can be told from a new one. If the
+    browser keeps a small mark elsewhere (local storage), the app could
+    at least be told that something was lost.
 - What is not yet known of the layers outside the actor: the stream's
   cost, the shape of an entry on it, how a history has someone's data
   removed ([Downstream](/docs/architecture/downstream#not-yet-known)).

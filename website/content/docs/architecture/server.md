@@ -74,13 +74,14 @@ The sync actor is the app's own Durable Object. It is given the tables,
 and the app's rules as functions. Here, a workspace of
 [the example app](/docs/architecture/example).
 
-```ts title="workspace.ts"
-export class WorkspaceActor extends DurableObject {
+```ts title="server/workspace.ts"
+export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     schema,
     forgetDeletesAfter: days(90), // or "never"
     connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
-    changed: (changes) => tellOthers(changes), // after each commit
+    changed: (changes) => this.tellAssignees(changes), // after each commit
+    use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
     tables: {
       members: {
         write: (identity, _change, db) => {
@@ -118,6 +119,8 @@ export class WorkspaceActor extends DurableObject {
   }
 ```
 
+- **`changed` and `use`** are for [other sync actors](/docs/architecture/actor-to-actor)
+  and for what is [downstream](/docs/architecture/downstream).
 - **A check returns nothing to accept**, `reject(reason)` to refuse, or
   the values to write instead and whom the row is kept from
   ([Access control](/docs/architecture/access)).
@@ -130,7 +133,7 @@ A device does not reach a sync actor directly. The app's Worker says who
 is asking and which actor they want, and Mofu sends the request on, with
 the actor's epoch from [the control plane](/docs/architecture/control-plane).
 
-```ts title="worker.ts"
+```ts title="server/worker.ts"
 export default {
   async fetch(request: Request, env: Env) {
     const identity = await identityOf(request)
@@ -151,7 +154,7 @@ its tables.
 
 ## The app's own writes
 
-```ts title="workspace.ts"
+```ts title="server/workspace.ts"
 closeVoting(taskId: string) {
   this.mofu.update(tasks, { id: taskId }, { title: 'Closed' })
   this.mofu.add(tasks, { id: taskId }, { votes: 1 })

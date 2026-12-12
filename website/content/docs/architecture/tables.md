@@ -15,7 +15,7 @@ relies on is the SQLite table itself.
 
 Two tables of [the example app](/docs/architecture/example)'s workspace:
 
-```ts title="schema.ts"
+```ts title="server/schema.ts"
 export const tasks = sqliteTable('tasks', {
   id: text().primaryKey(), // made on the device
   title: text().notNull(),
@@ -41,7 +41,60 @@ would read the same without sync.
 
 Each device declares the same tables in its own way: a Room `@Entity`, a
 SQLiteData `@Table`, a SeaORM entity. Nothing is generated across
-languages.
+languages. The task again, on Alice's iPhone, Bob's Android phone and
+Charlie's desktop:
+
+```rust title="desktop/src/entities.rs"
+#[sea_orm::model]
+#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+#[sea_orm(table_name = "tasks")]
+pub struct Model {
+    #[sea_orm(primary_key, auto_increment = false)]
+    pub id: String,
+    pub workspace: String,
+    pub title: String,
+    pub assignee: Option<String>,
+    pub notes: Option<String>,
+    #[sea_orm(default_value = false)]
+    pub done: bool,
+    #[sea_orm(default_value = 0)]
+    pub votes: i64,
+}
+
+impl ActiveModelBehavior for ActiveModel {}
+```
+
+```swift title="ios/Sources/Workspace/Tables.swift"
+@Table("tasks")
+struct Task: Identifiable {
+  let id: String
+  var workspace: String
+  var title = ""
+  var assignee: String?
+  var notes: String?
+  var done = false
+  var votes = 0
+}
+```
+
+```kotlin title="android/Entities.kt"
+@Entity(tableName = "tasks")
+```
+
+And in Dana's browser, where the library is the server's own:
+
+```ts title="web/src/schema.ts"
+export const tasks = sqliteTable('tasks', {
+  id: text().primaryKey(), // made here, at random
+  workspace: text().notNull(),
+  title: text().notNull(),
+  assignee: text(),
+  notes: text(),
+  done: integer({ mode: 'boolean' }).notNull().default(false),
+```
+
+Each has a column the server's table does not, `workspace`
+([One device, many sync actors](#one-device-many-sync-actors)).
 
 Both sides are SQLite, so a table means the same thing on both. What travels
 is a table's name, a row's key, a column's name and a SQLite value (integer,
@@ -64,7 +117,7 @@ how the two sides are known to agree.
   sync actor is set up, by the table's name: which are synced, and for
   each what is not in the table itself.
 
-  ```ts title="workspace.ts"
+  ```ts title="server/workspace.ts"
   tasks: {
     columns: {
       assignee: { conflict: 'reject' },
@@ -149,6 +202,10 @@ group it is in, in one table. So on the device each synced table says which
 sync actor a row belongs to: either a column holds it, or the whole table
 belongs to one fixed sync actor (the person's own). The app says which when it
 names the table to Mofu.
+
+In the example every table has a `workspace` column, and the app names
+it with the table ([On the device](/docs/architecture/device#setting-it-up)).
+Its value is the sync actor's name, as the app's Worker knows it.
 
 Everything Mofu keeps on the device is kept per sync actor.
 
