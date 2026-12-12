@@ -79,7 +79,9 @@ reconnects.
 
 ## Rows that exclude an identity
 
-The actor sends a socket nothing of a row that excludes its identity: no row
+A row excludes every identity it is not visible to: those its visibility
+lists, or all but those it lists ([Terms](/docs/spec/terms)). The actor
+sends a socket nothing of a row that excludes its identity: no row
 change in a changes message, live or in catch-up, nothing in a
 full resync, no row in a page. Asked for by key, such a row is reported among
 *gone*.
@@ -123,6 +125,13 @@ asked for: its rows come with their parents.
 
 The range reaches as far as the actor looked: down to 0 when no older row
 is left, up to the actor's version when no newer one is.
+
+*Count* bounds the rows the actor reads, not the rows it sends: of the
+rows it read, it sends those visible to the socket's identity. So a page
+may hold fewer rows than were asked for, or none, and its range is the
+same as if every row had been sent. A device that wants more asks again
+from where the range ends; an empty page is not the end of a partition,
+which only a range that starts at 0 is.
 
 The device writes the rows into its confirmed rows, whether or not it has
 a head for their partition, in one transaction with adding the ranges to

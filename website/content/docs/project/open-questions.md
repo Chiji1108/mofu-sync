@@ -194,9 +194,12 @@ title: Open questions
     server: a migration that rebuilds a table drops them unless it runs
     through Mofu, and a tool that compares the database with the app's
     schema may want to remove them. Not tried with Drizzle's.
-  - A page for one identity is read and then filtered by whom each row
-    excludes, which no index helps; where many rows of a partition
-    exclude the reader, a page costs more rows read.
+  - How many rows the actor reads for a page, and whether a device
+    should ask on at once when a page comes back thin: a page is read
+    and then filtered by each row's visibility, which no index helps.
+  - How a fault of the check (a visibility that leaves the writer out)
+    is reported on the server, and whether a device is told more than
+    *rejected*.
   - Whether an index is billed as rows written, which changes how much
     is saved and not whether.
   - How the app reads a row's arrival on the server, to order a chat by

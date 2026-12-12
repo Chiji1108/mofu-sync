@@ -63,7 +63,8 @@ written:
 | a row is deleted | the row as it is | null |
 
 It answers with nothing to accept the change, with `reject(reason)`, or
-with `values` to set and `exclude`, those the row is not sent to.
+with `values` to set and the row's visibility: `exclude`, those the row is
+not sent to, or `include`, the only ones it is sent to.
 
 ## The sync definition
 

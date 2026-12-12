@@ -64,6 +64,11 @@ For an *insert*:
    row: the insert is **coalesced** into it.
    - If the insert would place the row elsewhere (another value in the
      table's partition column, another parent), the result is *rejected*.
+   - The app's check is called as for an insert (step 5). If it
+     rejects, or the visibility it gives is not the row's (step 7), the
+     result is *rejected*: two inserts are one row only where they are
+     sent to the same identities. The sender sees the row, so this tells
+     it nothing it could not read.
    - Otherwise the change is treated as an *update* of that row's
      columns: each value column with base version 0, each counter's value as an
      amount, each set's elements and each map's keys as put in, each merging column's document as a merge payload. The row keeps its generation and its placement, and adds the
@@ -78,15 +83,18 @@ For an *insert*:
 5. The app's check for the table is called with the identity and the change.
    It accepts, rejects with a reason, or accepts with some values corrected.
    A check changes only the values of columns the change carries, and
-   writes nothing else. Accepting, it may also name identities the row
-   excludes. The sender's own identity is never one of them.
+   writes nothing else. Accepting, it may also give the row's
+   visibility: the identities it excludes, or the only identities it is
+   visible to. A visibility that excludes the sender's own identity is a
+   fault of the check: the result is *rejected*, the actor does not mend
+   the list, and it reports the fault to the app on the server.
 6. The row is inserted. Columns the change does not carry take the table's
    defaults. If the table's constraints refuse it, the result is *rejected*.
 7. The actor's version goes up by one; the row and every column take it.
    The row has the generation the insert carried, and its key is no
-   longer among the tombstones. The row excludes those the check
-   named and, if it follows a parent, from those its parent is kept
-   from.
+   longer among the tombstones. The row's visibility is what the check
+   gave, or *all*; if it follows a parent, it is visible to an identity
+   only where its parent is too.
 
 For an *update*:
 
@@ -165,8 +173,8 @@ differences: there is no check; no column is in conflict and none is
 resolved, so the value written stands whatever the column's resolution (a
 merging column is given a merge payload, which is merged in); an insert of a key among the tombstones makes the row
 and takes the key from among them. The actor makes the generation of a
-row it inserts, and an update or a delete is of the row there is. An insert may name identities the row
-excludes, as a check may. It takes versions, is entered in the
+row it inserts, and an update or a delete is of the row there is. An insert may give the row's
+visibility, as a check may, and has no writer that it must be visible to. It takes versions, is entered in the
 change log and is sent to every socket like any other.
 
 ## Batch result

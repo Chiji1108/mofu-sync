@@ -2,9 +2,10 @@
 // and steps that fast-check chooses the order of. It also holds what the
 // checks are made against, which is no partition of the protocol.
 
-import { Actor, Device, Reader, additive, emptyDb, show, type Col, type Contract, type Db, type Rec, type Rules, type Say, type Socket, type Table } from './model.ts'
+import { Actor, Device, Reader, additive, emptyDb, sees, show, type Visibility, type Col, type Contract, type Db, type Rec, type Rules, type Say, type Socket, type Table } from './model.ts'
 
-type Values = { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[] }
+// `exclude` and `include` stand for what the app's check says of who is sent the row: everyone but some, or some only.
+type Values = { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
 
 export type Step =
   | ({ do: 'insert'; d: number; table: Table; key: string; bad: boolean } & Values)
@@ -290,7 +291,7 @@ export class World {
     const out = emptyDb()
     if (dev.cursor === null) return out
     const then = this.actor.history.get(dev.cursor)!
-    const see = (r: { excluded: number[] }) => !r.excluded.includes(dev.syncedIdentity)
+    const see = (r: { visibility: Visibility }) => sees(r.visibility, dev.syncedIdentity)
     for (const [k, r] of then.t) if (see(r)) out.t.set(k, r)
     for (const [k, r] of then.m) if (see(r) && dev.holds(r.partition!, r.arrival)) out.m.set(k, r)
     for (const [k, r] of then.c) if (see(r) && out.m.has(r.parent!.key)) out.c.set(k, r)

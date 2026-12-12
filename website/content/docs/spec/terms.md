@@ -106,14 +106,17 @@ whole actor's.
 - **Arrival version**: the version at which the actor inserted a row. Rows
   of a partition are paged in the order of their arrival versions, so a
   new row always comes after every row there is.
-- **Excluded identities**: the identities an actor never sends a row to.
-  They are fixed when the row is inserted
-  ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
-  Usually there are none.
+- **Visibility**: which identities an actor sends a row to. It is one of
+  three: *all*; *exclude*, every identity but those listed; *include*,
+  those listed and no other. It is fixed when the row is inserted
+  ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)),
+  and is usually *all*. A row is **visible to** the identities it is sent
+  to, and **excludes** every other, whichever of the three says so. A row
+  is always visible to the identity that wrote it.
 - **Row placement**: a row's partition, its arrival version and its
-  excluded identities. A row that follows a parent has its parent's
-  placement, and excludes besides whomever its own insert added. A row's
-  placement never changes.
+  visibility. A row that follows a parent has its parent's placement, and
+  is visible to an identity only where both the parent and what its own
+  insert said are. A row's placement never changes.
 - **Range**: the arrival versions, within one partition, after one version
   and up to another, written (*after*, *through*].
 - **Held range**: a range within which a device has every row the actor
@@ -289,4 +292,4 @@ differs.
 | cursor | checkpoint, last seen version | Not the last version seen: that is the seen-through version. |
 | held range | window, subscription | Of a paged table, by arrival version. |
 | follows | foreign key that cascades | It also decides where the row is synced and whom it is excluded from. |
-| excluded identities | per-row visibility, a deny list | Fixed at insert, and never changed. |
+| visibility | per-row access control, an allow or a deny list | Fixed at insert, and never changed. It decides who is sent a row, not who may do what: that is the app's check and the sync actor. |

@@ -20,6 +20,7 @@
 
 import type { Event, Notice, Snapshot, Table } from '../../inspection/src/index.ts'
 import type { Db, Op, Rec, OperationOutcome } from './model.ts'
+import { sees } from './model.ts'
 import { World, type Step } from './world.ts'
 
 export type Frame = { label: string; note: string; steps: Step[] }
@@ -52,7 +53,7 @@ const tables = (db: Db): Table[] => [
     name: 'messages',
     rows: [...db.m]
       .sort(([x], [y]) => number(x) - number(y))
-      .map(([k, row]) => ({ key: k, values: { channel: row.partition!, excluded: names.filter((who) => row.excluded.includes(identity(who))) } })),
+      .map(([k, row]) => ({ key: k, values: { channel: row.partition!, excluded: names.filter((who) => !sees(row.visibility, identity(who))) } })),
   },
   { name: 'reactions', rows: [...db.c].map(([k, row]) => ({ key: k, values: { message: row.parent!.key } })) },
 ]

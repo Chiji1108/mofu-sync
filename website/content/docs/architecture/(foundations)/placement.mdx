@@ -32,7 +32,7 @@ Every synced row has a placement, of three parts:
 | --- | --- | --- |
 | Partition | a column of the row that is never changed, named by the app. A table with none is one partition | which devices hold the row: those that hold its partition |
 | Arrival | the sync actor's version when it inserted the row | which page the row is in, for a device that holds its partition in part |
-| Excluded identities | the app's check, when the row is inserted. Usually no one | which identities the sync actor never sends the row to |
+| Visibility | the app's check, when the row is inserted. Usually everyone | which identities the sync actor sends the row to: all, all but some, or some only |
 
 A fourth declaration gives a row no placement of its own: **it follows
 another row**, named by columns that are never changed, and has that row's
@@ -120,8 +120,19 @@ rows still arrive one at a time
 
 ## Rows that exclude someone
 
-When a row is inserted, the app's check may say whom it excludes: the
-identities that are never sent it.
+When a row is inserted, the app's check may say its visibility: the
+identities that are never sent it (`exclude`), or the only identities
+that are (`include`). A row excludes everyone it is not sent to,
+whichever way it was said, and all that follows holds for both.
+
+| | Sent to | For |
+| --- | --- | --- |
+| nothing said | everyone connected to the sync actor | nearly every row |
+| `exclude` | everyone but those named | someone blocked |
+| `include` | those named, and no one who comes later | what was made for a few people who will not change: a block, a note to two colleagues |
+
+A sync actor is the boundary that moves: who may connect is asked each
+time. A row's visibility is a boundary that does not.
 
 - **It is said once, by the server, and stored by Mofu** with the row's
   versions. It is not a column the app declares: such a column is synced,
@@ -139,6 +150,20 @@ identities that are never sent it.
   moved, so it never takes a kept row for a message it missed.
 - **The writer is told nothing.** Their row was applied, and they are
   told so. Their other devices receive it.
+- **The writer always sees their row.** A check that leaves the writer
+  out is refused, and reported on the server. Mofu does not add them:
+  it never widens what a check said. The server's own writes have no
+  writer, and may be for anyone.
+- **Two inserts of one key are one row only if they are for the same
+  identities.** Otherwise the second is refused: coalescing them would
+  send what one writer wrote to those the other chose.
+- **A page costs what the actor reads, not what it sends.** There is no
+  index by identity. The actor reads the next rows of the partition,
+  sends those the reader may see, and says how far it looked; a page
+  may be empty and the reader asks on.
+- **Not offered**: changing a row's visibility later, visibility by
+  role or by another table, visibility of single columns, and taking
+  back what was sent.
 - **To the identity it excludes, the row is not there.** A change to
   its key from that identity is answered as a change to a missing row.
 - **It costs only where it is used.** An entry of the change log is sent
@@ -148,7 +173,8 @@ identities that are never sent it.
   rows it holds, and one that connects as someone else takes the sync
   actor whole again: what it held was sent to another reader.
 - **It is for the exception.** Readers who should see different rows as a
-  rule belong in different sync actors. Kept rows are a few among many.
+  rule belong in different sync actors. Such rows are a few among many,
+  and where they are many a reader's pages come back thin.
 
 ## A chat, as an example
 
