@@ -1,0 +1,82 @@
+---
+title: Lifecycles
+---
+
+Where the rules of the protocol come from. Most of what goes wrong in a
+sync engine goes wrong where two things that begin and end meet: a
+message from a socket that has been replaced, a write made for a row that
+has since been deleted and made again, a batch sent to a server that was
+restored in between. Mofu has one rule for all of them.
+
+> Everything that begins and ends has a name. What is sent or kept says
+> which one it was made on. What was made on one does not reach another.
+
+A rule for a new case is first looked for here: which two lifecycles
+meet, and what names each. A case that needs a rule of its own is a sign
+that something that begins and ends has no name yet.
+
+## What begins and ends
+
+| | Named by | Ended by | What was made on the one before |
+| --- | --- | --- | --- |
+| A sync actor's history | actor id, and its epoch | the actor is restored | is handed back to the app at a reset, not sent ([The control plane](/docs/architecture/control-plane)) |
+| A contract | contract digest | the server is deployed, the app is updated | waits where the server does not take it (*incompatible*); is handed back where it would now mean something else ([Connecting](/docs/spec/connecting)) |
+| Whom a database synced as | synced identity | it connects as someone else | the rows are taken again whole; nothing sent to the one is kept for the other |
+| A row's life | row generation | the row is deleted | is answered *gone* |
+| A column's value | column generation | the column is restarted | is answered *reset* ([Restarting a column](/docs/architecture/conflicts#restarting-a-column)) |
+| A batch in the outbox | its number | its result arrives | sent again, it is applied once and answered as it was |
+| What a device holds | cursor, and the ranges it holds | the change log no longer reaches it | the device takes the actor whole, and keeps its outbox |
+| A connection | the socket, in the order hellos were read | the same client says hello again | the socket is closed, and nothing read from it is applied |
+
+The first five are generations in the narrow sense of
+[Terms](/docs/spec/terms#data-model): one inside the next, and a change
+is applied only where all are the ones it was made on. The last three are
+the same rule about what is on its way.
+
+## Two rules beside it
+
+Lifecycles meet safely only if each step is whole and nothing lives
+outside the database.
+
+- **One transaction.** A batch, its checks, the versions it takes and its
+  record are one transaction on the server. A write of the app's and its
+  record are one transaction on the device. There is no moment at which
+  one is done and the other is not.
+- **State is in the database.** The outbox, the in-flight batch, the
+  cursor, what each client was last answered: nothing a side needs to go
+  on is kept only in memory. An app killed and an actor put to sleep
+  come back where they were.
+
+## Where two meet
+
+Each of these is held by the [model](/docs/architecture/confirmed-and-pending#how-it-is-checked),
+by a history written out or by those it makes at random, unless it says
+otherwise.
+
+| Meeting | What holds |
+| --- | --- |
+| A connection replaced, with a push still unread on the old one | Read before the new hello, the push is applied, and not again when it is sent on the new socket. Read after, it is not applied, and is applied once from the new socket |
+| A connection replaced, and the new hello is answered *incompatible* | The earlier socket is closed all the same |
+| A connection replaced, and someone was present on the old one | The others are told they are gone, and hear them again from the new socket |
+| A batch applied, and its answer lost | Sent again, it is answered from what the actor kept, and changes nothing |
+| The change log trimmed while a device is part way through catching up | The device, connecting again, is before the change log's start: it takes the actor whole and ends as the actor is |
+| A full resync cut off part way | The device gave up its cursor when it began; it begins again |
+| A device away longer than deletes are remembered | Its old inserts may make rows again: the stated limit ([What can go wrong](/docs/architecture/failure-model)) |
+| The actor restored while a batch is in flight | The batch is told *removed*, what was never sent is told *reset*, and nothing is made twice |
+| A row deleted and made again while a device edits the old one | The edit is *gone*; the new row is untouched |
+| A column restarted while a device's write to it waits | The write is *reset*; the device stops showing it when it hears, and takes nothing out itself |
+| A column restarted, then the row deleted and made again | The new row has no column generations |
+| A database that connects as another identity with an outbox | It takes the rows whole as the new identity |
+| The server deployed with another contract while sockets are open | A socket the actor would not welcome now is closed before anything is read from it |
+| Several tabs with one database | One device. Not in the model |
+| The app killed between a write and the next | Nothing to do: by construction |
+
+## What has no name yet
+
+- **A transaction of the app's on a device.** Its writes are operations
+  in the outbox, and a batch may hold more or less than one transaction.
+- **A page asked for and not yet answered**, across a reconnect. The
+  model asks again; that nothing of the first answer is used is by the
+  socket having closed.
+
+Both are on [Open questions](/docs/project/open-questions).

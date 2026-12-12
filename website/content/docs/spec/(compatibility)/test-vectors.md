@@ -322,7 +322,12 @@ The change log and tombstone expiry:
 - a write of the app's on the server is logged like a batch; one that
   inserts a tombstone makes the row;
 - a push read from a socket after the same client has said hello on
-  another is not applied;
+  another is not applied; read before, it is applied, and not again
+  when it is sent on the next;
+- an earlier socket is closed though the new hello is answered
+  *incompatible*, and who was present on it is gone for the others;
+- the change log is trimmed while a device is part way through catching
+  up;
 - `since` answered with the whole: the receiver removes what it no longer
   holds;
 - a tombstone expires by age alone;

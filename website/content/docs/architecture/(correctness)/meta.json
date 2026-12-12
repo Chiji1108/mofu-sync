@@ -2,6 +2,7 @@
   "title": "Correctness",
   "defaultOpen": true,
   "pages": [
+    "lifecycles",
     "invariants",
     "failure-model"
   ]

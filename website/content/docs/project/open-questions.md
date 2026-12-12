@@ -13,6 +13,9 @@ title: Open questions
   [the control plane](/docs/architecture/control-plane#not-yet-known)
   rests; and whether a client long unseen may be dropped from an actor
   ([What stays](/docs/architecture/invariants#what-stays)).
+- What begins and ends and has no name ([Lifecycles](/docs/architecture/lifecycles#what-has-no-name-yet)): a
+  transaction of the app's on a device, and a page asked for and not
+  yet answered when the socket closes.
 - A column restarted ([Restarting a column](/docs/architecture/conflicts#restarting-a-column)):
   - the model's operations each write one column, and it joins none. That
     an update of several columns loses only the restarted one, and that

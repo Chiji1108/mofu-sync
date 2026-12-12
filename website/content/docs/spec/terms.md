@@ -62,7 +62,7 @@ its actor id names; the row's; and the column's. It is applied only where
 all three are the ones it was made on. What ends each is different (an
 actor restored, a row deleted, a column restarted) and so is what the app
 is told, but the rule is one: **what was made on one generation does not
-reach another.**
+reach another** ([Lifecycles](/docs/architecture/lifecycles)).
 - **Coalesced insert**: an insert of a key that the actor already had a
   row for, where the rules let the two be one row
   ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).

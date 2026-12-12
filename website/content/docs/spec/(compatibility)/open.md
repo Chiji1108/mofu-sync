@@ -50,7 +50,7 @@ title: Open questions
   batch; a full resync sent in several messages; pages asked *after* an
   arrival version and *around* a key; the resolutions *any*, *all* and *server*; a map; a value the
   app's check corrects; a format's own merge (the model's document is a
-  set, merged by union); schemas; a socket of the same client still open.
+  set, merged by union); schemas.
 - A write of a merging column that the app's check refuses, while a
   later write of the same column waits in the outbox, is sent again with
   that write ([A column that merges](/docs/spec/device-state#a-column-that-merges)).

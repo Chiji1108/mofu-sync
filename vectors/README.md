@@ -68,12 +68,14 @@ fixes the order in which messages arrive:
 | `actorReads` | the actor reads the next message from device `d` |
 | `deviceReads` | device `d` reads the next message from the actor |
 | `replay` | the actor is given device `d`'s last push a second time |
+| `reopen` | device `d` loses its connection and connects again, while the actor still has the socket and what was sent on it |
+| `actorReadsEarlier` | the actor reads the next message from the oldest such socket of device `d`, or with none left finds it closed |
 
 What the server and its operator do:
 
 | Step | What happens |
 | --- | --- |
-| `serverInsert`, `serverSet`, `serverAdd`, `serverMerge`, `serverDelete`, `serverShout` | a write of the app's own on the server, and a broadcast from it |
+| `serverInsert`, `serverSet`, `serverAdd`, `serverMerge`, `serverRestart`, `serverDelete`, `serverShout` | a write of the app's own on the server (`serverRestart` restarts a column), and a broadcast from it |
 | `rules` | the server is deployed with other resolutions |
 | `deploy`, `rollback`, `release` | the server takes another contract (`breaking` or one that only adds), goes back to the one before, and the newest build of the app becomes one for the contract the server has |
 | `trim`, `forget` | the change log is trimmed, tombstones expire |
