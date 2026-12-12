@@ -9,7 +9,7 @@ title: Packages
 | npm | `@mofu-sync/check` | CI: the check of [Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check) |
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
-| crates.io | `mofu-seaorm` | SeaORM and its entities |
+| crates.io | `mofu-seaorm` | SeaORM 2.0 and later, and its entities |
 | Swift | `MofuSQLiteData`, from this repository | SQLiteData and its `@Table` |
 | Maven | `dev.mofusync:mofu-room` | Room 3.0 and later (`androidx.room3`), and its `@Entity` |
 
@@ -32,6 +32,22 @@ way each language writes them. All three are called asynchronously, as
 their libraries are. Where a language cannot say something (Room has no
 typed way to point at a column, so it takes a name), that client differs
 there and nowhere else.
+
+## Versions supported
+
+Mofu is made for the current releases of the libraries it sits inside, not
+for their past.
+
+- **No effort is spent on old majors.** A client names the lowest version
+  of its library it works with, and that is a recent one: SeaORM 2.0, Room
+  3.0. The lowest for SQLiteData is set when that client is written.
+- **The newest stable API is used**, where an older one would also have
+  done.
+- **What Mofu needs of SQLite is written down**: the lowest version, and
+  each feature a client relies on, beside the client that relies on it.
+  Not yet listed; so far the design asks for nothing beyond triggers.
+- **Both ends are tested.** CI runs each client against the lowest version
+  it names and against the newest stable one.
 
 One repository holds all of it, so a change to the protocol changes every
 language in one pull request:
