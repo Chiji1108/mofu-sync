@@ -31,7 +31,7 @@ exactly these.
 | A write of the app's on the server lands between a device's changes | It takes its place in the server's order like any batch | yes |
 | The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | yes (the check; not a constraint) |
 | A device's database is put back from a copy | Changes the lost database had already sent are not sent twice; the app is told which were removed ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)) | yes |
-| The actor is put back from a copy | It has a new id; every device takes it whole | yes |
+| The actor is put back from a copy | Its epoch was raised outside it first; told so, it takes a new id, and every device takes it whole ([The control plane](/docs/architecture/control-plane)) | yes |
 | A database connects as another identity | It takes the sync actor whole | yes |
 | The device's clock is wrong, or goes back | Order does not use it. It is read for one thing only, a number that must not repeat after a restore ([Seq](/docs/spec/device-state#seq)) | yes |
 | Devices of an older and a newer schema share a sync actor | Columns a side does not have are passed over; a schema too old is refused | not yet |
@@ -41,7 +41,10 @@ exactly these.
 
 For the layers of [Downstream](/docs/architecture/downstream), which are
 designed and not built. Taken for granted of them: a call that reports
-success has stored what it was given.
+success has stored what it was given. The model has an actor that hands
+its entries on and one reader that keeps its rows; calls that fail or
+succeed unsaid, records read in any order, and an actor put back from a
+copy are among its steps.
 
 | What happens | What Mofu does |
 | --- | --- |
@@ -55,6 +58,8 @@ success has stored what it was given.
 | An actor is deleted | It says so first; a reader removes its rows |
 | A reader meets a format it does not know | It stops |
 | A copy in R2 is missing or older than the change log reaches | The actor sends its rows itself, as without copies |
+| A copy is written to R2 and the actor stops before noting it | The actor names a copy only after noting it, so the object is unused, and written over by the next |
+| The control plane cannot be reached | New connections wait; open sockets go on ([The control plane](/docs/architecture/control-plane#what-can-go-wrong-here)) |
 
 ## Not defended against
 

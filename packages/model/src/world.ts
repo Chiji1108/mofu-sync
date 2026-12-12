@@ -2,7 +2,7 @@
 // and steps that fast-check chooses the order of. It also holds what the
 // checks are made against, which is no part of the protocol.
 
-import { Actor, Device, emptyDb, show, type Col, type Db, type Socket, type Table } from './model.ts'
+import { Actor, Device, Reader, emptyDb, show, type Col, type Db, type Rec, type Socket, type Table } from './model.ts'
 
 type Values = { a: number; b: number; n: number; part: string; parentKey: string; keep: number[] }
 
@@ -20,6 +20,10 @@ export type Step =
   | { do: 'serverAdd'; table: Table; key: string; amount: number }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
+  // A push read a second time; the actor handing its entries on; a reader reading one record of those waiting.
+  | { do: 'replay'; d: number }
+  | { do: 'handOn'; outcome: 'stored' | 'lost' | 'unknown' }
+  | { do: 'read'; i: number }
 
 const closed = (): Socket => ({ open: false, welcomed: false, identity: 0, up: [], down: [] })
 
@@ -28,6 +32,11 @@ export class World {
   devices: Device[]
   socks: Socket[]
   clock = 0
+  /** The actor's epoch, kept outside it. */
+  epoch = 0
+  /** What the actor has handed on and no reader has read, and one reader. */
+  stream: Rec[] = []
+  reader = new Reader()
   private actorCopy?: object
   private deviceCopies: (object | undefined)[] = []
   private restored = false
@@ -57,11 +66,29 @@ export class World {
       }
       case 'actorRestore': {
         if (!this.actorCopy) return
-        // An actor put back from a copy is given a new id.
-        Object.assign(this.actor, structuredClone(this.actorCopy), { id: this.clock + 1, sockets: new Map() })
+        // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all.
+        this.epoch++
+        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map() })
         this.restored = true
         this.devices.forEach((_, d) => this.close(d))
         return
+      }
+      case 'handOn': {
+        this.actor.wake(this.epoch)
+        const { records, to } = this.actor.handOn()
+        // A call may fail, or store everything and not say so.
+        if (s.outcome !== 'lost') this.stream.push(...records)
+        if (s.outcome === 'stored') this.actor.handedTo(to)
+        return
+      }
+      case 'read': {
+        if (this.stream.length === 0) return
+        // Records are read in no order.
+        const [r] = this.stream.splice(s.i % this.stream.length, 1)
+        return this.reader.read(r!, () => {
+          this.actor.wake(this.epoch)
+          return this.actor
+        })
       }
     }
     const dev = this.devices[s.d]!
@@ -101,11 +128,20 @@ export class World {
       case 'actorReads': {
         const m = sock.open ? sock.up.shift() : undefined
         if (!m) return
-        if (m.type === 'hello') this.actor.hello(sock, m)
-        else if (m.type === 'push') this.actor.push(dev.id, m)
-        else this.actor.ask(sock, m)
+        if (m.type === 'hello') {
+          // The app's Worker tells the actor its epoch with every connection.
+          this.actor.wake(this.epoch)
+          this.actor.hello(sock, m)
+        } else if (m.type === 'push') {
+          sock.lastPush = m
+          this.actor.push(dev.id, m)
+        } else this.actor.ask(sock, m)
         return
       }
+      case 'replay':
+        // The last push of this socket, read again.
+        if (sock.open && sock.lastPush) this.actor.push(dev.id, structuredClone(sock.lastPush))
+        return
       case 'deviceReads': {
         const m = sock.open ? sock.down.shift() : undefined
         if (!m) return
@@ -150,9 +186,11 @@ export class World {
         const held = [...dev.wanted].every((p) => dev.ranges.get(p)?.some((r) => r.through === null))
         if (this.socks[d]!.up.length > 0 || dev.log.length > 0 || !dev.caughtUp || !held) quiet = false
       })
-      if (quiet) return
+      if (quiet) break
+      if (round === 59) throw new Error('the world does not settle')
     }
-    throw new Error('the world does not settle')
+    this.step({ do: 'handOn', outcome: 'stored' })
+    while (this.stream.length > 0) this.step({ do: 'read', i: 0 })
   }
 
   /** What a device should hold as confirmed: what the actor held for it at its cursor. */
@@ -172,7 +210,7 @@ export class World {
     const out = [...this.problems, ...this.actor.twice, ...this.actor.astray, ...this.actor.leaks]
     this.devices.forEach((dev, d) => {
       // A device that last spoke to another actor, or is restarting, holds what it held until the actor's rows arrive.
-      if (dev.cursor === null || dev.actorId !== this.actor.id) return
+      if (dev.cursor === null || dev.actorId !== this.actor.id || this.actor.epoch !== this.epoch) return
       const want = this.expected(dev)
       for (const t of ['t', 'm', 'c'] as const) {
         if (show(want[t]) !== show(dev.confirmed[t])) out.push(`device ${dev.id} at ${dev.cursor}, table ${t}: actor had ${show(want[t])}, device holds ${show(dev.confirmed[t])}`)
@@ -191,6 +229,11 @@ export class World {
     for (const dev of this.devices) {
       if (dev.log.length > 0) out.push(`device ${dev.id}: ${dev.log.length} operations still in the log`)
       if (dev.cursor !== this.actor.version || dev.actorId !== this.actor.id || dev.heldAs !== dev.identity) out.push(`device ${dev.id} is not where the actor is`)
+    }
+    // A reader that has read everything handed on holds what the actor holds.
+    if (this.reader.reached !== this.actor.version) out.push(`the reader is at ${this.reader.reached}, the actor at ${this.actor.version}`)
+    for (const t of ['t', 'm', 'c'] as const) {
+      if (show(this.reader.db[t]) !== show(this.actor.db[t])) out.push(`table ${t}: the actor has ${show(this.actor.db[t])}, the reader ${show(this.reader.db[t])}`)
     }
     return out
   }

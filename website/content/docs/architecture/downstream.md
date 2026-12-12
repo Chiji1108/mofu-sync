@@ -7,13 +7,15 @@ to start over from, a stream of changes, tables to query across actors,
 and a history. This page is a design. None of it is in
 [the protocol](/docs/spec) yet, and none of it is needed for sync.
 
-## The core stands alone
+## Told after the fact
 
-Everything Mofu promises ([What always holds](/docs/architecture/invariants))
-holds with a Durable Object and nothing else. The reason is not taste. A
-write to R2, to a stream or to D1 cannot be part of the actor's
-transaction, so nothing a device relies on may depend on one having
-happened.
+Sync is the actors and [the control plane](/docs/architecture/control-plane),
+and both are always there
+([Three parts](/docs/architecture/server#three-parts-and-what-each-answers-for)).
+What is on this page comes after them. A write to R2 or to a stream
+cannot be part of the actor's transaction, so the actor commits first and
+tells what is downstream afterwards, and nothing a device relies on
+waits for that.
 
 So the truth stays where it is: the app's tables in the actor, and the
 versions beside them. The change log is not the truth. It is what the
@@ -31,7 +33,7 @@ every old entry must be read by every later schema.
 
 | Layer | Package | Where it runs | What it is for | In the recommended deployment |
 | --- | --- | --- | --- | --- |
-| Core | `@mofu-sync/server`, `@mofu-sync/durable-objects` | the actor | Sync | always |
+| Sync | `@mofu-sync/server`, `@mofu-sync/durable-objects`, `@mofu-sync/d1` | the actor, and the control plane | Sync | always |
 | Copies | `@mofu-sync/r2` | the actor | A device starts over without the actor sending every row | yes |
 | Stream | `@mofu-sync/k2` | the actor | The actors' changes, for anything outside them to follow | when something reads it |
 | Projections | `@mofu-sync/d1` | a reader of the stream | Tables to query across sync actors | the app's choice |
@@ -68,7 +70,6 @@ mofu = mofu(this.ctx, {
 // In a Worker of its own, on a timer
 export default reader({
   stream: env.CHANGES,
-  actors: () => listActors(),        // for a reader that is new
   into: [d1({ database: env.READ })],
 });
 ```
@@ -95,8 +96,9 @@ The change log is the actor's outbox.
 - **A record may be handed on twice** (a call whose outcome is not known
   is made again), and records of one actor may arrive out of order.
 
-Every record carries the number of the stream's format, the actor's id,
-the version **before** it and the version after it. The format's number
+Every record carries the number of the stream's format, the actor's id
+and epoch ([The control plane](/docs/architecture/control-plane)), the
+version **before** it and the version after it. The format's number
 is the stream's own and moves apart from the protocol's: a reader that
 meets a number it does not know stops, and does not guess.
 
@@ -139,16 +141,17 @@ What happens to entries not yet handed on is chosen for each place:
 ### Actors that appear and end
 
 - **An actor hands on *born* before its first entry**, and again under a
-  new id if it is put back from a copy. A reader that meets a new id for
-  a name it knows drops what it held under the old one.
+  new id and a greater epoch if it is put back from a copy. A reader that
+  meets a greater epoch for a name it knows drops what it held and takes
+  the actor whole; a record of a lesser epoch than the reader has is
+  dropped.
 - **An actor that the app deletes through Mofu hands on *ended*** first.
-- **A reader keeps a list of the actors it has heard from**, with the
-  version reached for each. That list is the registry; nothing else
-  keeps one.
-- **A reader that is new is told the actors by the app.** The app can
-  name them, since it routes requests to them. Records that are older
-  than the stream keeps cannot tell a new reader of an actor that has
-  been quiet.
+- **A reader keeps, for each actor it has heard from, the epoch and the
+  version reached.**
+- **A reader that is new reads the registry** of
+  [the control plane](/docs/architecture/control-plane#the-registry).
+  Records that are older than the stream keeps cannot tell a new reader
+  of an actor that has been quiet.
 
 ## Two kinds of reader
 
@@ -193,7 +196,9 @@ change log from that version on
 - **It holds only rows kept from no one.** The actor sends the rest
   itself, to those who may have them.
 - **It is made by the actor's alarm**, when enough has changed since the
-  last, and is of use while the change log still reaches back to it.
+  last, and is of use while the change log still reaches back to it. The
+  object is written first and noted in the actor after, so the actor
+  never names a copy that is not there.
 - **It is fetched through the app's Worker**, which has already decided
   who may connect.
 - Tables that are paged or divided are not in it. A device asks for those
@@ -247,7 +252,6 @@ Read from Cloudflare's pages, not tried.
 - Whether an entry should be cut where it is larger than a record.
 - How long a reader holds a record that came ahead of its turn before it
   takes the actor whole.
-- How the app names its actors to a new reader where there are very many.
 - Whether Workflows have a place: for work that spans many actors and
   must finish (removing one person from every actor, building a
   projection anew). Trimming and forgetting stay with the actor's alarm.

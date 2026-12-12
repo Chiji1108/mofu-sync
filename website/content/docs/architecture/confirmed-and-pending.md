@@ -154,7 +154,7 @@ nothing on a device that is online.
 By a program, before it is written as rules.
 
 - `packages/model` holds the protocol as a small program: an actor, a
-  few devices, one table, and steps (a write, a message delivered, a
+  few devices, three tables, a reader downstream, and steps (a write, a message delivered, a
   socket dropped, an answer lost, a restart, a deleted key forgotten)
   taken in an order chosen at random by fast-check.
 - What must hold is on [What always holds](/docs/architecture/invariants),
@@ -163,18 +163,22 @@ By a program, before it is written as rules.
   the model covers so far.
 - The rules are also broken on purpose, one at a time (a generation not
   looked at, a base not raised, a deleted key ignored), to see that the
-  checks notice. Of thirty-two such breaks, twenty-eight are noticed by
-  random histories and three by fixed ones. The one that is not is the refusal
-  of a repeated batch, which no step can send.
+  checks notice. Of forty-five such breaks, forty-three are noticed, by
+  random histories or by fixed ones. The two that are not change nothing
+  in the end: a reader that is not told the actor's epoch when it takes
+  the actor whole, and a reader that waits for *born* where it could go by
+  the epoch alone. Each is put right by the *born* record that follows.
 - A history that breaks one of these is cut down by fast-check to the
   shortest that still does, and that history becomes a
   [vector](/docs/spec/test-vectors).
 - The model has a table held whole, a table divided and paged, and a
   table whose rows go with rows of that one; two identities and rows
   kept from one; the app's check refusing a change; restarts, trimming
-  and forgetting; a device and a server put back from a copy; a database
-  that connects as someone else. It holds over 300,000 random histories
-  of each of three mixes. What it leaves out is listed with
+  and forgetting; a device and a server put back from a copy, with the
+  server's epoch kept outside it; a database that connects as someone
+  else; a push read twice; and the actor handing its entries on to one
+  reader, through calls that fail or succeed unsaid, read in any order.
+  It holds over 150,000 random histories of each of three mixes. What it leaves out is listed with
   [the protocol's open questions](/docs/spec/open).
 
 Random histories do not prove there is no hole, and the model is one

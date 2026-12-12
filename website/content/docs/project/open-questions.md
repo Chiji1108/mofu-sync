@@ -9,6 +9,10 @@ title: Open questions
 - What it costs a device to keep the confirmed row beside each row its
   log names, and to work that row out again when something arrives: the
   trigger's extra write, measured with the rest of what the triggers cost.
+- Whether a restart of a Durable Object closes every socket, on which
+  [the control plane](/docs/architecture/control-plane#not-yet-known)
+  rests; and whether a client long unseen may be dropped from an actor
+  ([What stays](/docs/architecture/invariants#what-stays)).
 - What is not yet known of the layers outside the actor: the stream's
   cost, the shape of an entry on it, how a history has someone's data
   removed ([Downstream](/docs/architecture/downstream#not-yet-known)).

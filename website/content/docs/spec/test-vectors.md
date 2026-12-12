@@ -67,6 +67,7 @@ The log:
 Arriving once:
 
 - a batch read from a socket that should have been closed is not applied;
+- a push read twice from one socket is applied once;
 - the app stops just after sending a batch;
 - the actor applies a batch and the socket closes before the device reads
   what it did: catching up brings it, with what became of it;
@@ -87,6 +88,9 @@ Deleting and starting over:
 - a restart keeps the device's unsynced columns and its log, and the app
   sees its rows until the actor's arrive;
 - an actor made anew, with a version above the device's cursor;
+- an actor put back from a copy that has since passed the device's
+  cursor: it has learnt its epoch and has another id, and the device
+  restarts;
 - a cursor ahead of the actor; a client id the actor has not seen;
 - a database restored from a copy, the lost database having sent since:
   what the actor applied is removed from the log and not applied again,

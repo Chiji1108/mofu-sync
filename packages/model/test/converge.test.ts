@@ -47,6 +47,9 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 1, arbitrary: one('forget') },
     { weight: 1, arbitrary: one('actorBackup') },
     { weight: 1, arbitrary: one('actorRestore') },
+    { weight: 1, arbitrary: one('replay', { d }) },
+    { weight: 2, arbitrary: one('handOn', { outcome: fc.constantFrom('stored', 'stored', 'lost', 'unknown') }) },
+    { weight: 3, arbitrary: one('read', { i: fc.nat(20) }) },
   ) as fc.Arbitrary<Step>
 }
 
@@ -242,13 +245,11 @@ test('an edit made under an actor since put back from a copy is judged as made o
 test('an insert the check refuses, where it meets a row, changes nothing', () => {
   const w = new World(2)
   w.step(make(0, 't', 'k'))
-  w.settle()
-  w.step({ do: 'disconnect', d: 1 })
-  w.step({ do: 'delete', d: 0, table: 't', key: 'k', bad: false })
-  w.step(make(0, 't', 'k', { a: 2 }))
-  w.settle()
+  sync(w, 0)
+  // Device 1 has never heard of the row.
   w.step(make(1, 't', 'k', { a: 3, n: 2, bad: true }))
   w.settle()
   assert.deepEqual(w.differences(), [])
-  assert.deepEqual(values(w.actor.db.t), [['k', 2, 1, 0]])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected'])
 })
