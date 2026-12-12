@@ -50,7 +50,7 @@ by what the device did on reading it.
 
 A drawing has one colour for a change that was not applied. What is
 observed keeps the protocol's word for why: `rejected` by a rule, `gone`
-with its row, or `removed` when the actor was restored. And a device
+with its row, `removed` where no result will come, or `reset` where it was never sent. And a device
 being offline is not an outcome at all: it is the state of a connection,
 kept apart from the outcome of any operation.
 

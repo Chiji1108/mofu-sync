@@ -2,7 +2,7 @@
 // and steps that fast-check chooses the order of. It also holds what the
 // checks are made against, which is no partition of the protocol.
 
-import { Actor, Device, Reader, emptyDb, show, type Col, type Db, type Rec, type Rules, type Say, type Socket, type Table } from './model.ts'
+import { Actor, Device, Reader, additive, emptyDb, show, type Col, type Contract, type Db, type Rec, type Rules, type Say, type Socket, type Table } from './model.ts'
 
 type Values = { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[] }
 
@@ -13,7 +13,7 @@ export type Step =
   | { do: 'merge'; d: number; table: Table; key: string; payload: number[]; bad: boolean }
   | { do: 'elements'; d: number; table: Table; key: string; value: number[]; bad: boolean }
   | { do: 'delete'; d: number; table: Table; key: string; bad: boolean }
-  | { do: 'connect' | 'disconnect' | 'push' | 'actorReads' | 'deviceReads' | 'backup' | 'restore'; d: number }
+  | { do: 'connect' | 'disconnect' | 'push' | 'actorReads' | 'deviceReads'; d: number }
   | { do: 'want' | 'unwant' | 'letGo' | 'older'; d: number; partition: string }
   | { do: 'fetch'; d: number; key: string }
   | { do: 'identity'; d: number; identity: number }
@@ -27,6 +27,10 @@ export type Step =
   | { do: 'serverMerge'; table: Table; key: string; payload: number[] }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
+  // The server is deployed with another contract, one that only adds or one that does not; it goes back to the one before; a device's app is updated to the newest build.
+  | { do: 'deploy'; breaking: boolean }
+  | { do: 'rollback' }
+  | { do: 'update'; d: number }
   // The server deployed with other resolutions. No device is told: a resolution is no part of what they agree on.
   | { do: 'rules'; rules: Rules }
   // A push read a second time; the actor delivering its entries downstream; a reader reading one record of those waiting.
@@ -40,7 +44,6 @@ export class World {
   actor = new Actor()
   devices: Device[]
   socks: Socket[]
-  clock = 0
   /** The actor's epoch, excluded outside it. */
   epoch = 0
   /** What the actor has delivered downstream and no reader has read, and one reader. */
@@ -48,8 +51,13 @@ export class World {
   reader = new Reader()
   /** A copy of the actor, to restore it from. */
   actorCopy?: { version: number }
-  private deviceCopies: (object | undefined)[] = []
-  private restored = false
+  private actorRestored = false
+  /** The contract of the newest build, the server's before its last deploy, and the one each operation was recorded under. */
+  private release: Contract = { family: 0, level: 0 }
+  private previous?: Contract
+  private families = 0
+  private madeUnder = new Map<string, Contract>()
+  private resetByUpdate = false
   /** The cursor each device had, and for which actor and identity, to see that it does not go back. */
   private last: ({ actor: number; identity: number; cursor: number } | undefined)[] = []
   problems: string[] = []
@@ -66,7 +74,19 @@ export class World {
   }
 
   step(s: Step) {
-    this.clock++
+    this.run(s)
+    for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeUnder.has(`${dev.id}:${o.seq}`)) this.madeUnder.set(`${dev.id}:${o.seq}`, dev.contract)
+  }
+
+  /** The server's contract is another: a socket it no longer takes is closed before anything is read from it or sent to it. */
+  private deployed(contract: Contract) {
+    this.actor.contract = contract
+    this.socks.forEach((sock, d) => {
+      if (sock.open && sock.contract && !additive(sock.contract, contract)) this.close(d)
+    })
+  }
+
+  private run(s: Step) {
     switch (s.do) {
       case 'serverInsert': return this.actor.serverWrite({ ...s, kind: 'insert' })
       case 'serverSet': return this.actor.serverWrite({ ...s, kind: 'set' })
@@ -75,6 +95,15 @@ export class World {
       case 'serverDelete': return this.actor.serverWrite({ ...s, kind: 'delete' })
       case 'trim': return this.actor.trim()
       case 'rules': return void (this.actor.rules = s.rules)
+      case 'deploy':
+        this.previous = this.actor.contract
+        this.release = s.breaking ? { family: ++this.families, level: 0 } : { family: this.release.family, level: this.release.level + 1 }
+        return this.deployed(this.release)
+      case 'rollback':
+        if (!this.previous) return
+        this.deployed(this.previous)
+        this.previous = undefined
+        return
       case 'serverShout': {
         this.events.set(this.nextEvent, { from: null, identity: null, exclude: [], bad: false })
         return this.actor.broadcast(this.nextEvent++)
@@ -89,9 +118,9 @@ export class World {
         if (!this.actorCopy) return
         // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all.
         this.epoch++
-        // The resolutions are the server's code, not the actor's storage: a restore leaves them.
-        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules })
-        this.restored = true
+        // The resolutions and the contract are the server's code, not the actor's storage: a restore leaves them.
+        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules, contract: this.actor.contract })
+        this.actorRestored = true
         this.devices.forEach((_, d) => this.close(d))
         return
       }
@@ -115,7 +144,6 @@ export class World {
     }
     const dev = this.devices[s.d]!
     const sock = this.socks[s.d]!
-    dev.clock = this.clock
     switch (s.do) {
       case 'insert': return dev.insert(s.table, s.key, s)
       case 'set': return dev.set(s.table, s.key, s.col, s.value, s.bad)
@@ -138,17 +166,11 @@ export class World {
         this.close(s.d)
         dev.identity = s.identity
         return
-      case 'backup':
-        this.deviceCopies[s.d] = structuredClone({ ...dev })
-        return
-      case 'restore':
-        if (!this.deviceCopies[s.d]) return
+      case 'update':
+        // The app starts again as the newest build.
         this.close(s.d)
-        // What a device says and hears of presence is in memory, not in the database a copy is of.
-        Object.assign(dev, structuredClone(this.deviceCopies[s.d]), { caughtUp: false, welcomed: false, mine: dev.mine, others: {}, heard: dev.heard })
-        this.restored = true
-        this.last[s.d] = undefined
-        return
+        if (!additive(dev.contract, this.release)) this.resetByUpdate = true
+        return dev.update(this.release)
       case 'connect':
         if (sock.open) return
         this.socks[s.d] = { ...closed(), open: true }
@@ -163,6 +185,10 @@ export class World {
           this.actor.wake(this.epoch)
           this.actor.hello(sock, m)
         } else if (m.type === 'push') {
+          // Nothing is read from a socket whose contract the actor does not take, and no operation is applied that the actor would read differently.
+          if (!sock.contract || !additive(sock.contract, this.actor.contract)) this.problems.push(`a push of device ${dev.id} was read under a contract the actor does not take`)
+          for (const o of m.ops) if (!additive(this.madeUnder.get(`${dev.id}:${o.seq}`)!, this.actor.contract)) this.problems.push(`operation ${o.seq} of device ${dev.id} was recorded under a contract the actor does not read`)
+          if (m.ops.length === 0) this.problems.push(`device ${dev.id} pushed a batch with nothing in it`)
           sock.lastPush = m
           this.actor.push(dev.id, m)
         } else if (m.type === 'say') this.said(s.d, sock, m)
@@ -179,6 +205,8 @@ export class World {
         const told = dev.told.length
         const heard = dev.heard.length
         dev.receive(m, sock)
+        // Told that its contract is not taken, the socket is closed: the device tries again later.
+        if (dev.incompatible) return this.close(s.d)
         for (const h of dev.heard.slice(heard)) {
           // An event is heard from whoever the actor says, never by its sender, by one it excludes, or if the check refused it.
           const e = this.events.get(h.event)!
@@ -187,7 +215,9 @@ export class World {
         // What the app was told is what the actor did.
         for (const [seq, result] of dev.told.slice(told)) {
           const did = this.actor.outcomes.get(`${dev.id}:${seq}`)
-          if (result === 'removed' ? !this.restored : result !== did) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}; the actor did ${did}`)
+          // A reset is told only after an actor was restored, and only of what the actor as it now is never applied.
+          const lost = this.actorRestored || this.resetByUpdate
+          if (result === 'reset' ? !lost || did !== undefined : result === 'removed' ? !lost : result !== did) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}; the actor did ${did}`)
         }
         return
       }
@@ -219,6 +249,11 @@ export class World {
 
   /** Let every message through, every log empty out and every wanted partition be taken up. Throws if that never happens. */
   settle() {
+    // Every app is updated to a build the server takes.
+    this.release = this.actor.contract
+    this.devices.forEach((dev, d) => {
+      if (!additive(dev.contract, this.actor.contract)) this.step({ do: 'update', d })
+    })
     for (let round = 0; round < 60; round++) {
       let quiet = true
       this.devices.forEach((dev, d) => {

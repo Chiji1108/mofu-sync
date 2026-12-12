@@ -16,6 +16,14 @@ exactly these.
 - **A socket** delivers what it delivers in the order it was sent, whole
   and unchanged. It may stop at any point.
 - **Random bytes do not repeat**: client ids, actor ids, generations.
+- **A device's database only moves forward.** It is not set back to an
+  earlier state, and not copied and opened in two places, while it keeps
+  its client id. A device restored from a backup that holds the database
+  breaks this, and so does a file copied from one machine to another.
+  Mofu does not detect it and does not recover from it: the server can
+  take operations of the copy for ones it has applied, and drop them. An
+  app keeps the database out of device backups, or starts a restored
+  device with an empty one; the server has the data.
 
 ## Expected, and what is done
 
@@ -30,13 +38,14 @@ exactly these.
 | A tombstone expires, or the server trims its change log | See the two rows above | yes |
 | A write of the app's on the server lands between a device's changes | It takes its place in the server's order like any batch | yes |
 | The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | yes (the check; not a constraint) |
-| A device's database is restored from a backup | Changes the lost database had already sent are not sent twice; the app is told which were removed ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)) | yes |
-| The actor is restored | Its epoch was raised outside it first; told so, it takes a new id, and every device takes it whole ([The control plane](/docs/architecture/control-plane)) | yes |
+| The actor is restored | Its epoch was raised outside it first; told so, it takes a new id. Every device is reset: it takes the actor whole, and what it had not sent is handed to its app, not sent ([Reset](/docs/spec/connecting#reset), [The control plane](/docs/architecture/control-plane)) | yes |
 | A browser clears a site's database | The database comes back empty and takes its sync actors whole, as a new device. Changes it had not sent are lost, and nothing says so afterwards: the app asks the browser to keep the database, and is told whether it will ([On the device](/docs/architecture/device#in-a-browser)) | no |
 | Several tabs, or an app and its widget, have one database open | They are one device. Each writes; one sends and receives | not yet |
 | A database connects as another identity | It takes the sync actor whole | yes |
-| The device's clock is wrong, or goes back | Order does not use it. It is read for one thing only, a number that must not repeat after a restore ([Seq](/docs/spec/device-state#seq)) | yes |
-| Devices of an older and a newer schema share a sync actor | Columns a side does not have are passed over; a schema too old is refused | not yet |
+| The device's clock is wrong, or goes back | Nothing reads it | by construction |
+| Devices of an older and a newer build share a sync actor | Columns a side does not have are passed over. A build whose contract the server does not take is told *incompatible*: it keeps its changes, sends nothing, and tries again ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)) | yes |
+| The server is deployed with another contract while sockets are open, or goes back to an older one | A socket the actor would not welcome now is closed before anything is read from it or sent to it. A newer app waits, with its changes, for a server that takes it | yes |
+| The app is updated to a contract under which its unsent changes would mean something else (a column made a counter) | The device is reset for that actor: the changes are handed to the app, not sent | yes |
 | A transaction too large to log (a migration that writes every row) | The change log is emptied and every device takes the actor whole | not yet |
 
 ## Outside the actor, and what is done
@@ -65,10 +74,6 @@ are among its steps.
 
 ## Not defended against
 
-- **Two devices running one copy of a database at once** (the same client
-  id on both). The server sees one client whose batch numbers do not
-  agree, and makes it take the actor whole each time. Changes of one of
-  the two can be removed as already sent.
 - **A device that lies** about what it knew: the version a change was
   made on, or that it knew of a delete. It can win a conflict it should
   have lost, or make a deleted row again. It cannot do what the app's

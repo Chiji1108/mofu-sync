@@ -66,7 +66,7 @@ What a listener given to `told` receives.
 | `offline` | not connected; changes are kept and sent later |
 | `syncing` | connected, with changes still to send or to receive |
 | `synced` | nothing to send, and everything received |
-| `update-needed` | the server no longer takes this app's sync definition |
+| `incompatible` | the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again |
 | `refused` | the person may not connect to this sync actor, or it has ended |
 
 ## What a device holds

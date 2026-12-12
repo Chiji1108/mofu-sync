@@ -76,6 +76,7 @@ async fn listen(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
             Outcome::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
             Outcome::Gone => eprintln!("{} was deleted before your change arrived", t.table),
             Outcome::Removed => eprintln!("a change to {} may not have been saved", t.table),
+            Outcome::Reset(_) => eprintln!("a change to {} was not sent, and will not be", t.table),
         }
     }
     Ok(())
@@ -89,7 +90,7 @@ async fn badge(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
             Status::Synced => println!("Synced"),
             Status::Syncing => println!("Syncing"),
             Status::Offline => println!("Offline"),
-            Status::UpdateNeeded => println!("Update the app to go on syncing"),
+            Status::Incompatible => println!("This version cannot sync just now. Update the app if you can"),
             Status::Refused => println!("You are no longer in this workspace"),
         }
     }

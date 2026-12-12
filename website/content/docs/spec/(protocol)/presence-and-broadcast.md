@@ -55,7 +55,7 @@ outlasts the sleep and not the socket.
 | Field | Meaning |
 | --- | --- |
 | connection | the number that names the socket that spoke, among the actor's open sockets. Not in an event of the app's on the server |
-| identity | the value welcome gives for that socket's identity ([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)). Not in an event of the app's on the server |
+| identity | the value welcome gives for that socket's identity ([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)). Not in an event of the app's on the server |
 | speaker | with a presence: as `say` carried it |
 | presence | bytes, or nothing: the speaker is no longer present |
 | event | in place of speaker and presence: bytes |

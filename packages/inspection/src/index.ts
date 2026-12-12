@@ -43,7 +43,7 @@ export type ChangeResult = 'applied' | 'rejected' | 'gone'
  * actor's result, or `removed` where the actor no longer holds one. A
  * removed operation may have been applied.
  */
-export type OperationOutcome = ChangeResult | 'removed'
+export type OperationOutcome = ChangeResult | 'removed' | 'reset'
 /** What an app was told of an operation whose outcome is not `applied`: which, and in what words. */
 export type Notice = { outcome: Exclude<OperationOutcome, 'applied'>; text: string }
 

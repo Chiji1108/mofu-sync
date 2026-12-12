@@ -68,6 +68,7 @@ func listen(_ mofu: Mofu) async {
     case .rejected(let reason): print("\(op.table) was not saved: \(reason)")
     case .gone: print("\(op.table) was deleted before your change arrived")
     case .removed: print("a change to \(op.table) may not have been saved")
+    case .reset: print("a change to \(op.table) was not sent, and will not be")
     }
   }
 }

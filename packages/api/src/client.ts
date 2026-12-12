@@ -81,14 +81,17 @@ export type OperationOutcome<S> = {
   outcome:
     | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's resolution
     | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
-    | { kind: 'removed' } // the server no longer holds the result (after a restore, say); whether it was applied is not known
+    | { kind: 'removed' } // no result will come (after a restore, say); whether it was applied is not known
+    // Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed
+    // what the operation means. `values` is what it wrote, by column, to write again or not; null for a delete.
+    | { kind: 'reset'; values: Record<string, unknown> | null }
 }
 
 export type Status =
   | 'offline' // not connected; changes are kept and sent later
   | 'syncing' // connected, with changes still to send or to receive
   | 'synced' // nothing to send, and everything received
-  | 'update-needed' // the server no longer takes this app's sync definition
+  | 'incompatible' // the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again
   | 'refused' // the person may not connect to this sync actor, or it has ended
 
 /** How much of a partition this device holds. */

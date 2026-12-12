@@ -12,6 +12,8 @@ export function listen() {
         return say(`${String(op.table)} was deleted before your change arrived`)
       case 'removed':
         return say(`a change to ${String(op.table)} may not have been saved`)
+      case 'reset':
+        return say(`a change to ${String(op.table)} was not sent, and will not be`)
     }
   })
 }

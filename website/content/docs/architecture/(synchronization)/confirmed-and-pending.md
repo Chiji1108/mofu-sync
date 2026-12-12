@@ -75,7 +75,7 @@ state with the outbox applied.
 
 - [Generations](/docs/architecture/conflicts), and whether an insert was
   made knowing of a delete.
-- A database restored from a backup, a database that connects as someone
+- A database that connects as someone
   else, taking up a partition, and excluding an identity from rows
   ([Where a row belongs](/docs/architecture/placement)).
 
@@ -109,9 +109,14 @@ Three things the rules left open, decided by what held when run.
   The device knows what it holds, so it says.
 - **One message for a batch, and one rule for its number.** Every message
   that names a batch says the last batch applied. The device drops the
-  operations up to it. A lost message, a database restored from a backup
-  and a server that is another are that one rule, where they were three
-  cases.
+  operations up to it. A lost message is that one rule and nothing more.
+- **A reset, where continuity is lost.** An actor restored is another
+  actor, and an outbox made on the old one is not sent to the new: it is
+  handed to the app. Carrying it over needed rules of its own (base
+  versions set to nothing, edits judged as made on nothing); a reset
+  needs none ([Reset](/docs/spec/connecting#reset)).
+- **A device's database only moves forward.** With that taken for
+  granted, a seq is a counter, and no clock is read.
 - **Starting over sends only the tables held whole.** Of the others a
   device asks for what it wants, as it does the first time. And a device
   away for long is not skipped ahead to the newest page: it is sent what

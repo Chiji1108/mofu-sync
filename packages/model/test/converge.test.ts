@@ -51,8 +51,6 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 4, arbitrary: one('present', { d, speaker: fc.constantFrom(0, 1), value: fc.option(val, { nil: null, freq: 4 }), exclude, bad }) },
     { weight: 2, arbitrary: one('shout', { d, exclude, bad }) },
     { weight: 1, arbitrary: one('serverShout') },
-    { weight: 1, arbitrary: one('backup', { d }) },
-    { weight: 1, arbitrary: one('restore', { d }) },
     { weight: 2, arbitrary: one('serverInsert', { table, key, ...row }) },
     { weight: 1, arbitrary: one('serverSet', { table, key, col, value: val }) },
     { weight: 1, arbitrary: one('serverAdd', { table, key, amount }) },
@@ -63,6 +61,9 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 1, arbitrary: one('forget') },
     { weight: 1, arbitrary: one('actorBackup') },
     { weight: 1, arbitrary: one('actorRestore') },
+    { weight: 1, arbitrary: one('deploy', { breaking: fc.boolean() }) },
+    { weight: 1, arbitrary: one('rollback') },
+    { weight: 1, arbitrary: one('update', { d }) },
     { weight: 1, arbitrary: one('replay', { d }) },
     { weight: 2, arbitrary: one('deliverDownstream', { outcome: fc.constantFrom('stored', 'stored', 'lost', 'unknown') }) },
     { weight: 3, arbitrary: one('read', { i: fc.nat(20) }) },
@@ -198,21 +199,6 @@ test('a device holds a partition it wants, its newest page first, and the rows t
   assert.deepEqual(w.differences(), [])
 })
 
-test('a database restored from a backup sends nothing twice', () => {
-  const w = new World(1)
-  w.step(make(0, 't', 'k', { n: 1 }))
-  w.step({ do: 'backup', d: 0 })
-  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
-  w.settle()
-  w.step({ do: 'restore', d: 0 })
-  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 1, bad: false })
-  w.settle()
-  assert.deepEqual(w.differences(), [])
-  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 4]])
-  // The insert was sent by the database that was lost, and its answer is still excluded.
-  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied'])
-})
-
 test('a change the app\'s check refuses does nothing, and the app is told', () => {
   const w = new World(2)
   w.step(make(0, 't', 'k'))
@@ -246,7 +232,7 @@ test('an insert the app\'s check refuses makes no row, and the app is told', () 
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['rejected'])
 })
 
-test('an edit made under an actor since restored is judged as made on nothing', () => {
+test('an edit made under an actor since restored is not sent to it: it is handed back to the app', () => {
   const w = new World(2)
   w.step(make(1, 't', 'k'))
   w.settle()
@@ -257,11 +243,164 @@ test('an edit made under an actor since restored is judged as made on nothing', 
   w.step({ do: 'disconnect', d: 0 })
   w.step({ do: 'set', d: 0, table: 't', key: 'k', col: 'b', value: 3, bad: false })
   w.step({ do: 'actorRestore' })
-  // The copy's value was not the one the edit was made on: under *reject* it is refused.
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
-  assert.deepEqual(w.devices[0]!.told.at(-1)?.[1], 'rejected')
+  assert.deepEqual(w.devices[0]!.told.at(-1)?.[1], 'reset')
+  assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind), ['set'])
+  assert.deepEqual(w.devices[0]!.outbox, [])
+})
+
+test('at a reset what was in flight is told removed, what was never sent is told reset, and nothing is made twice', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  // An add is applied, and the answer never reaches the device.
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  w.step({ do: 'push', d: 0 })
+  w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'actorBackup' })
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 5, bad: false })
+  w.step({ do: 'actorRestore' })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  // The first add is in the copy and is not made twice; the second never reached any actor.
+  assert.deepEqual(w.actor.db.t.get('k')!.n, 2)
+  assert.deepEqual(w.devices[0]!.told.slice(-2).map(([, v]) => v), ['removed', 'reset'])
+  assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind === 'add' && o.amount), [2, 5])
+})
+
+test('after a reset a device knows only what the actor as it now is has told it', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k'))
+  w.settle()
+  w.step({ do: 'actorBackup' })
+  // Versions the restore will take back: device 0 has seen them.
+  for (const value of [2, 3, 4, 2, 3]) {
+    w.step({ do: 'set', d: 1, table: 't', key: 'k', col: 'a', value, bad: false })
+    w.settle()
+  }
+  w.step({ do: 'actorRestore' })
+  w.settle()
+  // Device 1 makes a row and deletes it, at versions lower than device 0 once saw. Device 0 hears of neither.
+  w.step({ do: 'disconnect', d: 0 })
+  w.step(make(1, 't', 'j'))
+  sync(w, 1)
+  w.step({ do: 'delete', d: 1, table: 't', key: 'j', bad: false })
+  sync(w, 1)
+  w.step(make(0, 't', 'j', { a: 9 }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  // It did not know of the delete, so its insert does not bring the row back.
+  assert.equal(w.actor.db.t.has('j'), false)
+  assert.equal(w.devices[0]!.told.at(-1)?.[1], 'gone')
+})
+
+test('an actor that does not take a device\'s contract says so, and the device keeps its outbox and sends nothing', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'deploy', breaking: true })
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  sync(w, 0)
+  assert.equal(w.devices[0]!.incompatible, true)
+  assert.equal(w.devices[0]!.outbox.length, 1)
+  assert.equal(w.actor.db.t.get('k')!.n, 0)
+  assert.deepEqual(w.check(), [])
+})
+
+test('an app updated to a contract that only adds keeps its outbox, and takes the actor whole', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  w.step({ do: 'deploy', breaking: false })
+  w.step({ do: 'update', d: 0 })
+  assert.equal(w.devices[0]!.cursor, null)
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.db.t.get('k')!.n, 2)
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied'])
+})
+
+test('an app updated to a contract that reads its outbox differently is reset: nothing of it is sent', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  w.step({ do: 'deploy', breaking: true })
+  w.step({ do: 'update', d: 0 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.db.t.get('k')!.n, 0)
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'reset'])
+})
+
+test('a server rolled back does not take a newer app, which waits with its outbox until a server does', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'deploy', breaking: false })
+  w.step({ do: 'update', d: 0 })
+  sync(w, 0)
+  w.step({ do: 'rollback' })
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  sync(w, 0)
+  assert.equal(w.devices[0]!.incompatible, true)
+  assert.equal(w.devices[0]!.outbox.length, 1)
+  // Deployed again, the server takes it, and the add is made once.
+  w.step({ do: 'deploy', breaking: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.db.t.get('k')!.n, 2)
+})
+
+test('after a reset the app\'s document is the confirmed one: what was taken out is not sent with a later edit', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'actorBackup' })
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [2], bad: false })
+  w.step({ do: 'actorRestore' })
+  // The welcome is read, and the app writes before the actor's rows arrive.
+  w.step({ do: 'connect', d: 0 })
+  w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'deviceReads', d: 0 })
+  assert.deepEqual(w.devices[0]!.told.at(-1)?.[1], 'reset')
+  // What the app is handed says what it wrote.
+  assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind === 'merge' && o.payload), [[2]])
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [3], bad: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.doc, [3])
+})
+
+test('an actor restored keeps the contract of the server\'s build', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'actorBackup' })
+  w.step({ do: 'deploy', breaking: true })
+  w.step({ do: 'update', d: 0 })
+  w.step({ do: 'actorRestore' })
+  sync(w, 0)
+  assert.equal(w.devices[0]!.incompatible, false)
+  assert.equal(w.devices[0]!.caughtUp, true)
+})
+
+test('a device that never synced keeps its outbox when it first meets an actor', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  w.step({ do: 'actorBackup' })
+  w.step({ do: 'actorRestore' })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.db.t.has('k'), true)
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied'])
 })
 
 test('an insert the check refuses, where it meets a row, changes nothing', () => {

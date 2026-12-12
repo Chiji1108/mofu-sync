@@ -40,8 +40,10 @@ export async function live(env: Env) {
    agree with it.
 
 What follows: every device connected to it is closed, connects again,
-and takes the actor whole. Changes a device had not yet sent are sent
-again and judged against the actor as it now is. Changes the actor had
+and takes the actor whole. Changes a device had not yet sent are not sent:
+they were made on the actor as it was. Each device hands them to its
+app as *reset*, with what they wrote, and the app may write them again
+([Reset](/docs/spec/connecting#reset)). Changes the actor had
 confirmed after that moment are gone, on every device.
 
 ## End one

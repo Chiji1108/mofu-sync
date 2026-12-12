@@ -220,12 +220,22 @@ through it, and says what an insert recorded meanwhile knew of.
   batch.
 - **Operation outcome**: what an app is told of an operation that has left
   the outbox: a change result, or
-  - **removed**: the actor no longer holds the batch result. The
-    operation may have been applied. It happens after a restore, and once
-    the actor has dropped what it kept.
+  - **removed**: no result will come. The operation may have been
+    applied. It happens once the actor has dropped what it kept, and at a
+    reset, of what was in flight.
+  - **reset**: the operation was taken out of the outbox at a reset
+    without ever being sent.
+- **Reset**: a device empties its outbox for one actor and hands its
+  operations to the app, because they can no longer be sent to it: the
+  actor was restored, or the app's contract changed what they mean
+  ([Reset](/docs/spec/connecting#reset)). A full resync follows. A full
+  resync alone keeps the outbox; a reset does not.
+- **Incompatible**: an actor's answer to a hello whose contract it does
+  not take. The device keeps its outbox, sends nothing and tries again
+  ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)).
 
 A change result is the actor's, and there are three. An outcome is what reaches
-the app, and there are four. *Removed* is not a failure, so the outcomes
+the app, and there are five. *Removed* and *reset* are not failures, so the outcomes
 other than *applied* have no one word: this specification names them.
 
 ## Storage and recovery
@@ -247,9 +257,11 @@ What an actor keeps beside the app's tables
   sets (`tombstoneRetention`), counted from when the row was deleted, by
   the actor's clock; or never. After the same period it may drop a batch
   result, which is when an operation can be told *removed*.
-- **Restore**: an actor's database, or a device's, is as it was at an
-  earlier time. For an actor it is the host's point-in-time restore, and
-  the actor takes a new actor id and the next epoch.
+- **Restore**: an actor's database is as it was at an earlier time, by
+  the host's point-in-time restore. The actor takes a new actor id and
+  the next epoch, and every device is reset. A device's database set
+  back or copied is not a restore: Mofu takes for granted that it does
+  not happen.
 
 An outbox and a change log are not the same thing. The outbox is a
 device's, and holds what is not yet confirmed. The change log is an

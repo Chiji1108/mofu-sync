@@ -30,8 +30,8 @@ Beside the app's tables, in the same database:
   A row deleted
   with its parent is not among them: the parent's absence answers for it.
 - **with each open socket**, kept by the host and not in the database:
-  its client id, its identity, a number that names the socket while it is
-  open, and the presences said on it
+  its client id, its identity, the contract digest of its hello, a number
+  that names the socket while it is open, and the presences said on it
   ([Presence and broadcast](/docs/spec/presence-and-broadcast)).
 - **clients**: for each client id, the number of the last batch applied
   from it, the actor's version before that batch and after it, the
@@ -48,8 +48,8 @@ actor, where it is raised before the actor is restored
 Before it welcomes a device, and before it sends anything else out of
 itself, the actor is told the epoch kept outside. If that is greater than
 its own, it keeps it and makes a new actor id. A device then finds an
-actor that is not the one it last spoke to
-([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)). How the
+actor that is not the one it last spoke to, and is reset
+([Reset](/docs/spec/connecting#reset)). How the
 actor is told is between it and its host, and is not a message of this
 protocol.
 
@@ -64,7 +64,7 @@ may take. The actor removes entries oldest first, and *change log start* moves t
 the version of the last one removed.
 
 A device whose cursor is before *change log start* is sent the whole actor
-([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)), so every
+([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)), so every
 device ends in the same state wherever *change log start* is.
 
 A transaction the actor does not log (one too large for an entry: a
@@ -96,6 +96,5 @@ What expiry changes:
   row. Forgetting does not change it.
 
 After the same period the actor may drop the batch result of a client's last
-batch. It never drops the batch's number: that number is what tells a
-database restored from a backup which of its operations were already
-applied, however late it connects.
+batch. It never drops the batch's number: that number is what keeps a
+batch that is sent again, however late, from being applied twice.

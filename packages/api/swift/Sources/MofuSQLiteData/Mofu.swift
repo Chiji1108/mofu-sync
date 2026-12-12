@@ -82,8 +82,11 @@ public struct OperationOutcome: Sendable {
     case rejected(String)
     /// The row was deleted, or made again, before the change arrived.
     case gone
-    /// The server no longer holds the result (after a restore, say); whether it was applied is not known.
+    /// No result will come (after a restore, say); whether it was applied is not known.
     case removed
+    /// Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed what
+    /// the operation means. The values are what it wrote, by column, to write again or not; nil for a delete.
+    case reset([String: any Sendable]?)
   }
   public var actor: String
   public var table: String
@@ -97,8 +100,9 @@ public enum Status: Sendable {
   case syncing
   /// Nothing to send, and everything received.
   case synced
-  /// The server no longer takes this app's sync definition: the app must be updated.
-  case updateNeeded
+  /// The server does not take this app's sync contract: the app must be updated, or the server is mid-deploy.
+  /// Changes are kept, and Mofu tries again.
+  case incompatible
   /// The person may not connect to this sync actor, or it has ended.
   case refused
 }
