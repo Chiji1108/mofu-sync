@@ -12,6 +12,7 @@ title: Packages
 | npm | `@mofu-sync/k2` | K2: the actors' changes, for anything outside them to follow |
 | npm | `@mofu-sync/d1` | D1: [the control plane](/docs/architecture/control-plane), and tables to query across sync actors |
 | npm | `@mofu-sync/basin` | Basin: every change kept |
+| npm | `@mofu-sync/sqlocal` | SQLocal in a browser, with Drizzle tables |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
 | crates.io | `mofu-seaorm` | SeaORM 2.0 and later, and its entities |
 | Swift | `MofuSQLiteData`, from this repository | SQLiteData and its `@Table` |
@@ -36,9 +37,10 @@ actor, gives a device a way to open its WebSocket as that session, and
 turns an identity away when Better Auth says the session or membership has
 ended. Packages for other sign-ins can stand beside it.
 
-The three clients (`mofu-seaorm`, `MofuSQLiteData`, `mofu-room`) have one
-API: the same calls, with the same names and the same meaning, written the
-way each language writes them. All three are called asynchronously, as
+The four clients (`@mofu-sync/sqlocal`, `MofuSQLiteData`, `mofu-room`,
+`mofu-seaorm`) have one API: the same calls, with the same names and the
+same meaning, written the way each language writes them. All four are
+called asynchronously, as
 their libraries are. Where a language cannot say something (Room has no
 typed way to point at a column, so it takes a name), that client differs
 there and nowhere else.
@@ -47,15 +49,20 @@ there and nowhere else.
 
 Code on these pages that carries a file's name is taken from
 [the example app](/docs/architecture/example) in `examples/workspace`,
-and compiles there against the API written as types in `packages/api`:
-nothing behind the types is built. Beside the types is what they must
-refuse. The names and shapes are proposals until the first
-release; what they are for is to find, before anything is built, what
-reads badly and what cannot be said.
+and is written there against the API as declarations in `packages/api`:
+nothing behind the declarations is built. The names and shapes are
+proposals until the first release; what they are for is to find, before
+anything is built, what reads badly and what cannot be said.
 
-So far the server is written this way ([Tables](/docs/architecture/tables),
-[On the server](/docs/architecture/server)). The devices' side, in each
-of the three libraries, is not yet.
+| | Written against | Compiled |
+| --- | --- | --- |
+| The server | Drizzle 0.44 and the Workers types | yes, with what the types must refuse |
+| The browser app | SQLocal 0.18 and Drizzle 0.44 | yes, with what the types must refuse |
+| The desktop app | SeaORM 2.0 | yes |
+| The iPhone app | SQLiteData 1 | yes |
+| The Android app | Room 3.0 | no: written from Room's documentation |
+
+A check fails when a block on the site is not in the example.
 
 ## What a data library must be
 

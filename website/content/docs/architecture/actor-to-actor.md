@@ -22,27 +22,53 @@ remembers how far it has taken, and asks for what came after.
    Mofu, together with the new version it has taken, in one transaction.
    The group's devices receive it like any change.
 
-```ts
-// in the person's sync actor
-changed: (changes) => tellGroups(this.ctx, changes),
+In [the example app](/docs/architecture/example) it runs from a workspace
+to a person: each person's own sync actor holds the tasks that are theirs,
+from every workspace.
 
-// called by a group's sync actor
-shiftsSince(version: number) {
-  return this.mofu.since(version, { tables: [shifts] });
+> **Proposed API.** This code shows how it is meant to read. It is taken
+> from [the example app](/docs/architecture/example), and may change before
+> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+
+```ts title="server/workspace.ts"
+// Tell each person whose tasks changed that there is something to take.
+tellAssignees(changes: Changes<typeof schema>) {
+  for (const c of changes.changes) {
+    if (c.table !== 'tasks' || !c.row.assignee) continue
+    const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(c.row.assignee))
+    this.ctx.waitUntil(person.pull(this.ctx.id.name!))
+  }
 }
 
-// in the group's sync actor
-async pull(person: string) {
-  const from = takenFrom(this.db, person);
-  const news = await personActor(person).shiftsSince(from);
-  this.ctx.storage.transactionSync(() => {
-    // two pulls may overlap; the one that finishes last may be the older
-    if (news.version <= takenFrom(this.db, person)) return;
-    // the whole, not a continuation: what it does not hold is gone
-    if (news.restart) removeRowsOf(this.mofu, person, news.changes);
-    this.mofu.write(asGroupRows(person, news.changes));
-    setTakenFrom(this.db, person, news.version);
-  });
+// Called by a person's actor: the tasks changed after a version.
+tasksSince(version: number) {
+  return this.mofu.since(version, { tables: [tasks] })
+}
+```
+
+```ts title="server/person.ts"
+// Called by a workspace when a task of this person's changed.
+async pull(workspace: string) {
+  const from = this.taken(workspace)
+  const actor = this.env.WORKSPACES.get(this.env.WORKSPACES.idFromName(workspace))
+  const news = await actor.tasksSince(from)
+  this.mofu.transaction(() => {
+    // Two pulls may overlap; the one that finishes last may be the older.
+    if (news.version <= this.taken(workspace)) return
+    // The whole, not what follows: what it does not hold is gone.
+    if (news.restart) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
+    for (const c of news.changes) {
+      if (c.table !== 'tasks') continue
+      const key = { workspace, taskId: c.row.id }
+      const mine = c.kind !== 'delete' && c.row.assignee === this.ctx.id.name
+      if (this.has(key)) {
+        if (mine) this.mofu.update(myTasks, key, { title: c.row.title, done: c.row.done })
+        else this.mofu.delete(myTasks, key)
+      } else if (mine) this.mofu.insert(myTasks, { ...key, title: c.row.title, done: c.row.done })
+    }
+    this.db.insert(takenFrom).values({ workspace, version: news.version })
+      .onConflictDoUpdate({ target: takenFrom.workspace, set: { version: news.version } }).run()
+  })
 }
 ```
 

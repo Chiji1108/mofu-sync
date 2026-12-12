@@ -10,7 +10,10 @@
     "types": ["@cloudflare/workers-types"],
     "paths": {
       "@mofu-sync/durable-objects": ["../../../packages/api/src/server.ts"],
-      "@mofu-sync/d1": ["../../../packages/api/src/server.ts"]
+      "@mofu-sync/d1": ["../../../packages/api/src/server.ts"],
+      "@mofu-sync/r2": ["../../../packages/api/src/server.ts"],
+      "@mofu-sync/k2": ["../../../packages/api/src/server.ts"],
+      "@mofu-sync/basin": ["../../../packages/api/src/server.ts"]
     }
   },
   "include": ["."]

@@ -152,24 +152,33 @@ identities that are never sent it.
 
 ## A chat, as an example
 
-```ts
-tables: {
-  channels: {},
-  lines: {
-    partitionBy: lines.channelId,
-    sync: paged({ pageSize: 50 }),
-    write: (identity, change, db) =>
-      change.insert ? keptFrom(change, whoBlocked(db, identity)) : change,
+> **Proposed API.** This code shows how it is meant to read. It is taken
+> from [the example app](/docs/architecture/example), and may change before
+> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+
+```ts title="server/workspace.ts"
+messages: {
+  partitionBy: 'channelId',
+  sync: paged({ pageSize: 50 }),
+  write: (identity, change, db) => {
+    if (change.kind !== 'insert') return
+    if (change.values.author !== identity) return reject('a message is written under your own name')
+    return {
+      values: { body: change.values.body.slice(0, 4000) },
+      keptFrom: blockedBy(db, identity),
+    }
   },
-  reactions: { goesWith: lines },
-  readMarks: {},
-}
+},
+// ...
+reactions: {
+  goesWith: { table: 'messages', by: ['messageId'] },
+},
 ```
 
-Names are not settled. A device holds `channels` and `readMarks` whole,
-the channels' lines it has open by the newest page, and the reactions to
-the lines it has. A line from someone a member had blocked never reaches
-that member, nor do the reactions to it.
+A device holds `channels` and `tasks` whole, the messages of the channels
+it has open by the newest page, and the reactions to the messages it has.
+A message from someone a member had blocked never reaches that member,
+nor do the reactions to it.
 
 ## What is not settled
 

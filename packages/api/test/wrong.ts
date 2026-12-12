@@ -31,3 +31,22 @@ mofu(ctx, { ...rest, tables: { reactions: { goesWith: { table: 'messages', by: [
 mofu(ctx, { ...rest, tables: { reactions: { goesWith: { table: 'members', by: ['userId'] } } } })
 // rows kept from someone on an update, where only an insert may say so.
 mofu(ctx, { ...rest, tables: { tasks: { write: () => ({ keptFrom: ['someone'] }) } } })
+
+// ------------------------------------------------- the browser client
+
+import type { Options as WebOptions } from '../src/web.ts'
+import { sqliteTable as table, text as txt, integer as int } from 'drizzle-orm/sqlite-core'
+
+const web = {
+  notes: table('notes', { id: txt().primaryKey(), workspace: txt().notNull(), pinned: int().notNull(), stars: int() }),
+}
+type Web = WebOptions<typeof web>['tables']
+
+export const refusedOnTheDevice: Web[] = [
+  // @ts-expect-error the column that names the sync actor holds text
+  { notes: { actor: 'pinned' } },
+  // @ts-expect-error a counter is never null
+  { notes: { actor: 'workspace', counters: ['stars'] } },
+  // @ts-expect-error a partition is a column of the table
+  { notes: { actor: 'workspace', partitionBy: 'folder' } },
+]

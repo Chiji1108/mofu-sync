@@ -1,8 +1,11 @@
 import { DurableObject } from 'cloudflare:workers'
 import { eq } from 'drizzle-orm'
-import { counter, days, mofu, paged, reject, type Db } from '@mofu-sync/durable-objects'
+import { counter, days, mofu, paged, reject, type Changes, type Db } from '@mofu-sync/durable-objects'
+import { k2, type Stream } from '@mofu-sync/k2'
+import { r2 } from '@mofu-sync/r2'
 import * as schema from './schema.ts'
 import { members, tasks } from './schema.ts'
+import type { PersonActor } from './person.ts'
 
 type Identity = string // a user id
 
@@ -11,14 +14,15 @@ const roleOf = (db: Db<typeof schema>, identity: Identity) =>
 
 declare function blockedBy(db: Db<typeof schema>, identity: Identity): Identity[]
 declare function mergeNotes(held: string | null, arriving: string | null): string | null
-declare function tellOthers(changes: { version: number }): void
+type Env = { COPIES: R2Bucket; CHANGES: Stream; PEOPLE: DurableObjectNamespace<PersonActor> }
 
-export class WorkspaceActor extends DurableObject {
+export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     schema,
     forgetDeletesAfter: days(90), // or "never"
     connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
-    changed: (changes) => tellOthers(changes), // after each commit
+    changed: (changes) => this.tellAssignees(changes), // after each commit
+    use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
     tables: {
       members: {
         write: (identity, _change, db) => {
@@ -62,6 +66,20 @@ export class WorkspaceActor extends DurableObject {
   }
   alarm() {
     return this.mofu.alarm()
+  }
+
+  // Tell each person whose tasks changed that there is something to take.
+  tellAssignees(changes: Changes<typeof schema>) {
+    for (const c of changes.changes) {
+      if (c.table !== 'tasks' || !c.row.assignee) continue
+      const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(c.row.assignee))
+      this.ctx.waitUntil(person.pull(this.ctx.id.name!))
+    }
+  }
+
+  // Called by a person's actor: the tasks changed after a version.
+  tasksSince(version: number) {
+    return this.mofu.since(version, { tables: [tasks] })
   }
 
   // The app's own write: called by a scheduled job, or by another actor.

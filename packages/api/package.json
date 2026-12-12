@@ -10,6 +10,7 @@
     "@cloudflare/workers-types": "^4.0.0",
     "@types/node": "^24.0.0",
     "drizzle-orm": "^0.44.0",
+    "sqlocal": "*",
     "typescript": "^7.0.2"
   }
 }

@@ -1,0 +1,10 @@
+[package]
+name = "mofu-seaorm"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The proposed API of the SeaORM client, as declarations. Nothing behind them is built."
+
+[dependencies]
+sea-orm = { version = "2.0", features = ["sqlx-sqlite", "runtime-tokio", "macros"] }
+tokio = { version = "1", features = ["sync"] }

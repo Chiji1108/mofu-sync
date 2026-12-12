@@ -32,6 +32,8 @@ exactly these.
 | The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | yes (the check; not a constraint) |
 | A device's database is put back from a copy | Changes the lost database had already sent are not sent twice; the app is told which were removed ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)) | yes |
 | The actor is put back from a copy | Its epoch was raised outside it first; told so, it takes a new id, and every device takes it whole ([The control plane](/docs/architecture/control-plane)) | yes |
+| A browser clears a site's database | The database comes back empty and takes its sync actors whole, as a new device. Changes it had not sent are lost, and nothing says so afterwards: the app asks the browser to keep the database, and is told whether it will ([On the device](/docs/architecture/device#in-a-browser)) | no |
+| Several tabs, or an app and its widget, have one database open | They are one device. Each writes; one sends and receives | not yet |
 | A database connects as another identity | It takes the sync actor whole | yes |
 | The device's clock is wrong, or goes back | Order does not use it. It is read for one thing only, a number that must not repeat after a restore ([Seq](/docs/spec/device-state#seq)) | yes |
 | Devices of an older and a newer schema share a sync actor | Columns a side does not have are passed over; a schema too old is refused | not yet |

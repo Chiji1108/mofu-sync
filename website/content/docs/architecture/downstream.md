@@ -56,25 +56,28 @@ Copies and the stream are things the actor does with its own log, so the
 app names them where it sets the actor up. A projection reads the stream
 from a Worker of its own, and the actor does not know of it.
 
-```ts
-// In the actor (a sketch; the names are not settled)
-mofu = mofu(this.ctx, {
-  schema,
-  tables: { /* ... */ },
-  use: [
-    r2({ bucket: env.COPIES }),
-    k2({ stream: env.CHANGES }),
-  ],
-});
+> **Proposed API.** This code shows how it is meant to read. It is taken
+> from [the example app](/docs/architecture/example), and may change before
+> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
 
-// In a Worker of its own, on a timer
-export default reader({
-  stream: env.CHANGES,
-  into: [d1({ database: env.READ })],
-});
+```ts title="server/workspace.ts"
+use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
 ```
 
-A history is given to the reader beside `d1` where it may have gaps, and
+```ts title="server/reader.ts"
+export default reader<Env>((env) => ({
+  stream: env.CHANGES,
+  control: d1(env.CONTROL),
+  into: [
+    // Tasks and messages of every workspace in one database, to search across them.
+    projection({ database: env.SEARCH, schema, tables: ['tasks', 'messages'] }),
+    // Every change, to ask about later. It may have gaps, and they are recorded.
+    basin({ pipeline: env.HISTORY }),
+  ],
+}))
+```
+
+A history is given to the reader beside the projection where it may have gaps, and
 to the actor in `use` where it must be whole ([History](#history)).
 
 What can be given in `use` is a short, closed list: where to hand

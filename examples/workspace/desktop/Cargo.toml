@@ -1,0 +1,11 @@
+[package]
+name = "workspace-desktop"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "The example app on a desktop: Charlie's. It compiles against the proposed API; nothing runs yet."
+
+[dependencies]
+mofu-seaorm = { path = "../../../packages/api/rust" }
+sea-orm = { version = "2.0", features = ["sqlx-sqlite", "runtime-tokio", "macros"] }
+tokio = { version = "1", features = ["sync", "rt", "macros"] }

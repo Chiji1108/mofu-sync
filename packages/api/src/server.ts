@@ -66,16 +66,28 @@ export type Options<S extends Schema, I> = {
   /** May this identity connect, and may it write? */
   connect(identity: I, db: Db<S>): 'write' | 'read' | null
   /** Called after each transaction that changed synced tables. */
-  changed?(changes: Changes): void
+  changed?(changes: Changes<S>): void
   use?: Layer[]
 }
 
-export type Changes = { after: number; version: number }
-export type Since = Changes & { restart: boolean }
+/** One row as it changed: the whole row for an insert, the columns set for an update. */
+export type RowChange<S extends Schema> = {
+  [K in keyof S]:
+    | { table: K; kind: 'insert'; row: Row<S[K]> }
+    | { table: K; kind: 'update'; row: Row<S[K]>; values: Partial<Row<S[K]>> }
+    | { table: K; kind: 'delete'; row: Row<S[K]> }
+}[keyof S]
+
+/** What one transaction changed, and the versions before and after it. */
+export type Changes<S extends Schema> = { after: number; version: number; changes: RowChange<S>[] }
+/** `restart` says the changes are the tables whole, not what follows `after`. */
+export type Since<S extends Schema> = Changes<S> & { restart: boolean }
 
 // --------------------------------------------------------------- actor
 
 export type Mofu<S extends Schema, I> = {
+  /** The actor's database, for reading and for tables that are not synced. */
+  db: Db<S>
   fetch(request: Request): Promise<Response>
   webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): void
   webSocketClose(ws: WebSocket): void
@@ -88,9 +100,11 @@ export type Mofu<S extends Schema, I> = {
   delete<T extends S[keyof S]>(table: T, key: Partial<Row<T>>): void
 
   /** Everything changed after a version, in the tables named. */
-  since(version: number, options: { tables: S[keyof S][] }): Since
+  since(version: number, options: { tables: S[keyof S][] }): Since<S>
   /** Close an identity's sockets. */
   turnAway(identity: I): void
+  /** Several writes of the app's as one transaction. */
+  transaction(writes: () => void): void
 }
 
 export declare function mofu<S extends Schema, I = string>(ctx: DurableObjectState, options: Options<S, I>): Mofu<S, I>
@@ -110,3 +124,32 @@ export declare function toActor<I = string>(
   request: Request,
   to: { actors: DurableObjectNamespace; name: string; control: ControlPlane; identity: I },
 ): Promise<Response>
+
+type Actor = { actors: DurableObjectNamespace; name: string; control: ControlPlane }
+
+/** Put an actor back as it was at a moment. Its epoch is raised first; every device then takes it whole. */
+export declare function restore(actor: Actor & { to: Date }): Promise<void>
+/** End an actor: marked ended, said downstream, then its storage deleted. */
+export declare function end(actor: Actor): Promise<void>
+/** The actors there are, and those that have ended. */
+export declare function actors(control: ControlPlane): Promise<{ name: string; epoch: number; state: 'live' | 'ended' }[]>
+
+// ---------------------------------------------------------- downstream
+
+/** Copies of the actor in R2, for a device that starts over. */
+export declare function r2(options: { bucket: R2Bucket }): Layer
+
+/** A stream. K2 has no type in workers-types yet. */
+export type Stream = { [brand]: 'stream' }
+/** The actor's entries handed on to a stream. `must` keeps the change log until they are handed on. */
+export declare function k2(options: { stream: Stream; skip?: 'may' | 'must not' }): Layer
+
+/** Where a reader puts what it reads. */
+export type Into = { [brand]: 'into' }
+/** The actors' rows as tables in D1, each with a column for its actor. */
+export declare function projection<S extends Schema>(options: { database: D1Database; schema: S; tables: (keyof S)[] }): Into
+/** Every change kept, in Basin. */
+export declare function basin(options: { pipeline: { send(records: object[]): Promise<void> } }): Into
+
+/** A Worker that reads the stream on a timer. */
+export declare function reader<Env>(options: (env: Env) => { stream: Stream; control: ControlPlane; into: Into[] }): ExportedHandler<Env>

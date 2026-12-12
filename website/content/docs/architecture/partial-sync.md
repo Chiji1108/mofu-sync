@@ -46,6 +46,105 @@ with each change. Mofu's answer to "these people see these rows" is a sync
 actor for them ([Access control](/docs/architecture/access)). A table that is not synced at all is simply not
 named to Mofu.
 
+## In the app
+
+> **Proposed API.** This code shows how it is meant to read. It is taken
+> from [the example app](/docs/architecture/example), and may change before
+> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+
+A device says which sync actors it holds, and of a divided table which
+partitions. Here Charlie, Alice, Bob and Dana each open a channel of a
+workspace and scroll up.
+
+```rust title="desktop/src/main.rs"
+// Hold a workspace: its tasks arrive whole, its messages by the channel.
+let workspace = sync.open("workspaces/design-team").await?;
+let channel = workspace.partition(message::Entity, "development");
+
+// The newest page now, and every new message from here on.
+channel.want().await?;
+
+// The person scrolls up.
+let held = channel.older().await?;
+if held.from_the_first {
+    // Nothing older to ask for: the app shows the start of the channel.
+}
+
+// Reading is the app's own, through SeaORM, as before.
+let _messages = message::Entity::find().all(db).await?;
+
+// A search of the app's own server gave a key: bring that message in.
+workspace.fetch(message::Entity, ["m-8d2f".to_owned()]).await?;
+
+// The person leaves the channel.
+channel.let_go().await?;
+```
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+// Hold a workspace: its tasks arrive whole, its messages by the channel.
+let workspace = try await mofu.open("workspaces/design-team")
+let channel = workspace.partition(Message.self, "development")
+// The newest page now, and every new message from here on.
+atTheStart = try await channel.want().fromTheFirst
+self.channel = channel
+// ...
+// The person scrolls up.
+guard let held = try? await channel?.older() else { return }
+atTheStart = held.fromTheFirst
+```
+
+```kotlin title="android/Sync.kt"
+// Hold a workspace: its tasks arrive whole, its messages by the channel.
+val workspace = mofu.open("workspaces/design-team")
+val channel = workspace.partition(MessageEntity::class, "development")
+
+// The newest page now, and every new message from here on.
+channel.want()
+
+// The person scrolls up.
+val held = channel.older()
+if (held.fromTheFirst) {
+    // Nothing older to ask for: the app shows the start of the channel.
+}
+
+// The person leaves the channel.
+channel.letGo()
+```
+
+```ts title="web/src/channel.ts"
+// Hold a workspace: its tasks arrive whole, its messages by the channel.
+const workspace = await sync.open('workspaces/design-team')
+const channel = workspace.partition('messages', 'development')
+
+// The newest page now, and every new message from here on.
+await channel.want()
+
+// The person scrolls up.
+const held = await channel.older()
+if (held.fromTheFirst) {
+  // Nothing older to ask for: the app shows the start of the channel.
+}
+
+// Reading is the app's own, through SQLocal: the query runs again when
+// a message arrives, or is written in this tab or another.
+client
+  .reactiveQuery(db.select().from(messages).where(eq(messages.channelId, 'development')))
+  .subscribe(show)
+
+// A search of the app's own server gave a key: bring that message in.
+await workspace.fetch('messages', [{ id: 'm-8d2f' }])
+
+// The person leaves the channel.
+await channel.letGo()
+```
+
+- **`want` and `older` say how much is held.** When every row from the
+  first is held there is nothing older to ask for, and the app can show
+  the start of the channel instead of a spinner.
+- **Reading does not change.** The rows are in the app's own table; the
+  app reads them through its library, which notices new ones as it does
+  any write.
+
 ## What a device holds of a table
 
 Data is divided in four steps. The first three say where a row belongs; the
