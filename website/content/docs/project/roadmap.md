@@ -10,9 +10,10 @@ title: Roadmap
    and `mofu-seaorm` (SeaORM 2.0 and later), with one identity per sync actor. First used by
    Deadlock字幕 (Rust only, small data, sync not yet released).
 4. `MofuSQLiteData` and `mofu-room` (Room 3.0 and later).
-5. Paged tables.
+5. Paged tables, then partitions and rows that go with a row
+   ([Where a row belongs](/docs/architecture/placement)).
 6. Several identities per sync actor, several sync actors per device, turning
-   someone away. Pochical moves over last: it has users, and its clock-based
+   someone away, and rows kept from someone. Pochical moves over last: it has users, and its clock-based
    ordering is replaced by the rule of [Conflict resolution](/docs/architecture/conflicts) when it does.
 7. A thin browser client (connects, keeps rows in memory, writes straight
    through; not local-first) when Pochical gets a web version.

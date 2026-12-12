@@ -63,23 +63,16 @@ In the first version a table is one partition: the whole of it. So the two
 kinds of table are two cases of one thing. A full table is one partition
 held whole. A paged table is one partition held in part.
 
-**A table divided into partitions is left for later.** The app would name a
-column that is never changed (an event's calendar, a message's channel;
-a column of the key is one already), and a device would hold the partitions it asks for, each whole or in pages.
+**A table can be divided into partitions** by a column that is never
+changed (an event's calendar, a line's channel), and a device then holds
+the partitions it asks for, each whole or in pages. That comes after paged
+tables, and is designed in [Where a row belongs](/docs/architecture/placement),
+with the rows that go with a row and the rows kept from someone.
 
 - **A partition is not a condition.** The column never changes, so a row
   never passes from one partition to another, and the server has nothing
   to work out when a row changes. That is what a condition cannot promise,
   and why pages are cut by arrival and by nothing else.
-- **It is not a read rule.** An identity that may connect may ask for any
-  partition. What must not be seen belongs in another sync actor, as
-  before.
-- **Which partitions there are is the app's to say**, usually from a full
-  table that lists them (the calendars, the channels).
-- **Whole or in pages are two separate choices.** A range is always a range
-  of one partition, so nothing new is needed to page a partition.
 - **When it earns its place.** Many small divisions held by one device,
   where a sync actor for each would be a socket for each; or divisions
   that one check or one order must see together.
-
-What is not settled is in [Open questions](/docs/project/open-questions).
