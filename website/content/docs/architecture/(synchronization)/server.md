@@ -68,11 +68,11 @@ actually written.
 
 > **Proposed API.** This code shows how it is meant to read. It compiles
 > against types in `packages/api`, nothing behind it is built, and it may
-> change before the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+> change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 The sync actor is the app's own Durable Object. It is given the tables,
 and the app's rules as functions. Here, a workspace of
-[the example app](/docs/architecture/example).
+[the example app](/docs/build).
 
 ```ts title="server/workspace.ts"
 export class WorkspaceActor extends DurableObject<Env> {

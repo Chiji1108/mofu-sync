@@ -1,0 +1,8 @@
+{
+  "title": "State",
+  "defaultOpen": true,
+  "pages": [
+    "actor-state",
+    "device-state"
+  ]
+}

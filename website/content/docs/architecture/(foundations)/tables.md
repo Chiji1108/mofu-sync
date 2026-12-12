@@ -6,14 +6,14 @@ title: Tables
 
 > **Proposed API.** This code shows how it is meant to read. It compiles
 > against types in `packages/api`, nothing behind it is built, and it may
-> change before the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+> change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 The server's table definitions are the source of truth. The first-class way to
 write them is Drizzle, because the server is TypeScript and Drizzle
 gives the types the app's checks are written against. Underneath, what Mofu
 relies on is the SQLite table itself.
 
-Two tables of [the example app](/docs/architecture/example)'s workspace:
+Two tables of [the example app](/docs/build)'s workspace:
 
 ```ts title="server/schema.ts"
 export const tasks = sqliteTable('tasks', {
@@ -247,4 +247,5 @@ that every version in use can live with.
 - **The key does not change.** A table that needs another key is a new
   table.
 
-How a device and a sync actor carry this out is in [When the app changes its tables](/docs/architecture/device#when-the-app-changes-its-tables) and [When the tables change](/docs/architecture/server#when-the-tables-change).
+The steps for each kind of change are in
+[Change a synced table](/docs/guides/change-tables). How a device and a sync actor carry this out is in [When the app changes its tables](/docs/architecture/device#when-the-app-changes-its-tables) and [When the tables change](/docs/architecture/server#when-the-tables-change).

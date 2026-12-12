@@ -7,7 +7,9 @@
     "check": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/react": "^19.0.0",
     "drizzle-orm": "^0.44.0",
+    "react": "^19.0.0",
     "sqlocal": "*",
     "typescript": "^7.0.2",
     "yjs": "^13.6.0"

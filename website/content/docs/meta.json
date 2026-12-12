@@ -1,15 +1,22 @@
 {
   "title": "Docs",
   "pages": [
-    "---Introduction---",
     "index",
+    "---Introduction---",
+    "what-is-mofu-sync",
     "why-mofu",
     "principles",
     "status",
+    "---Build Mofu Workspace---",
+    "...build",
+    "---Guides---",
+    "...guides",
     "---Architecture---",
     "...architecture",
     "---Specification---",
     "...spec",
+    "---Ecosystem---",
+    "...ecosystem",
     "---Project---",
     "...project"
   ]

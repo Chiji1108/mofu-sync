@@ -1,0 +1,198 @@
+---
+title: 2. The same tasks on two devices
+description: A sync actor on the server, and the app's database handed to Mofu.
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+A task added on one device appears on another. The table, the writes
+and the screen of chapter 1 stay as they are: what is added is a server,
+and one file in the app.
+
+A second device is a second tab with `?device=b` in its address, which
+gives it a database file of its own.
+
+## Build
+
+**On the server, the same table.** The workspace is not a column here:
+the whole database belongs to one workspace.
+
+```ts title="server/schema.ts"
+export const tasks = sqliteTable('tasks', {
+  id: text().primaryKey(), // made on the device
+  title: text().notNull(),
+  assignee: text(),
+  notes: blob().$type<Uint8Array>(), // a Yjs document
+  done: integer({ mode: 'boolean' }).notNull().default(false),
+```
+
+**A sync actor** is a Durable Object that holds those tables and hands
+its sockets and its alarm to Mofu:
+
+```ts title="server/workspace.ts"
+export class WorkspaceActor extends DurableObject<Env> {
+  mofu = mofu<typeof schema, Identity>(this.ctx, {
+    schema,
+    // ...
+  })
+
+  fetch(request: Request) {
+    return this.mofu.fetch(request)
+  }
+  webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
+    this.mofu.webSocketMessage(ws, message)
+  }
+  webSocketClose(ws: WebSocket) {
+    this.mofu.webSocketClose(ws)
+  }
+  alarm() {
+    return this.mofu.alarm()
+  }
+  // ...
+}
+```
+
+What is left out there is said in later chapters: who may connect
+(chapter 6), the rest of the tables, and more. For this chapter, read
+the tasks as declared with nothing to say about them, `tasks: {}`: every
+column takes the value that arrives last.
+
+**A Worker in front of it** says who is asking and which workspace they
+want:
+
+```ts title="server/worker.ts"
+export default {
+  async fetch(request: Request, env: Env) {
+    const identity = await identityOf(request)
+    if (!identity) return new Response(null, { status: 401 })
+    return toActor(request, {
+      actors: env.WORKSPACES,
+      name: workspaceOf(request),
+      control: d1(env.CONTROL),
+      identity,
+    })
+  },
+}
+```
+
+Until chapter 6, read `identityOf` as returning the same name for
+everyone.
+
+**In the app, one new file.** It gives Mofu the database that is already
+open, and says which tables are synced and which column names the sync
+actor a row belongs to:
+
+```ts title="web/src/sync.ts"
+export const sync = await mofu({
+  // The SQLite the app runs on, and the library its tables are declared in.
+  database: sqlocal(client),
+  tables: tables(schema, {
+    tasks: { actor: 'workspace', counters: ['votes'], merged: { notes: yjs() } },
+    // ...
+  }),
+  // ...
+  server: 'https://workspace.example/sync',
+  token: sessionToken,
+  schemaVersion: 1,
+})
+```
+
+`counters` and `merged` are for chapters 4 and 12.
+
+**And the workspace is opened**, once, where the app starts:
+
+```ts title="web/src/workspace.ts"
+// Hold the workspace. Its tasks arrive in the app's table, and what the
+// app writes there is sent.
+export const workspace = await sync.open('workspaces/design-team')
+```
+
+**Try it.** Open the app in two tabs, one with `?device=a` and one with
+`?device=b`. Add a task in the first: it appears in the second. Tick it
+in the second: it is ticked in the first. `Tasks.tsx` and `tasks.ts`
+were not touched.
+
+## What happens under the hood
+
+```mermaid
+sequenceDiagram
+    participant App as The app (device a)
+    participant DB as Its SQLite
+    participant M as Mofu client
+    participant S as Sync actor
+    participant B as Device b
+    App->>DB: INSERT INTO tasks …
+    Note over DB: a trigger records the change,<br/>in the same transaction
+    M->>S: a batch: the changes not yet confirmed
+    Note over S: applies it, gives it the next version
+    S->>M: the change, and "your batch is in"
+    S->>B: the change
+    Note over B: writes the row into its tasks table,<br/>and the screen's query runs again
+    Note over M: drops the change from its log
+```
+
+What each side holds, step by step. A device keeps, in Mofu's own
+tables beside the app's, what the server has confirmed and a log of what
+the app has changed since.
+
+<SyncSteps scene="first-sync" />
+
+Step through it, then do something yourself: the buttons under each
+device are the app's writes, and going offline and back.
+
+Throughout, the app's `tasks` table held the row Alice wrote. What
+changed is only what Mofu knew about it.
+
+## What if something goes wrong?
+
+- **The socket drops while the batch is on its way.** The device cannot
+  tell whether it arrived, so it sends it again. The server applies a
+  batch once however often it is sent.
+- **The server cannot be reached.** The change stays in the log and the
+  app goes on. That is the next chapter.
+- **Two tabs without `?device=`** have the same file open. They are one
+  device seen twice, and only one of them talks to the server.
+
+## Check your understanding
+
+<details>
+<summary>Alice adds a task. Before the server has answered, where is the row?</summary>
+
+In her app's table, and as an insert in the log. It is not among the rows the server has confirmed. Step 2 of the figure.
+
+</details>
+
+<details>
+<summary>Alice closes the tab the moment she has added the task, before anything is sent. Is the task lost?</summary>
+
+No. The trigger wrote the log entry in the same transaction as the row, in the app's database. It is sent the next time the app runs.
+
+</details>
+
+<details>
+<summary>The server applies Alice's insert, and the answer never reaches her. Her device sends it again. Is there one task or two?</summary>
+
+One. The sync actor keeps, for each client, the number of the last batch it applied, and answers a batch it has already applied without applying it again. The model's tests read pushes a second time at random and check that nothing is applied twice.
+
+</details>
+
+<details>
+<summary>Why does Alice's device keep the insert in its log after sending it?</summary>
+
+Sending is not being answered. Until the change comes back down, the device cannot tell an applied change from a lost one, and it must be able to send again.
+
+</details>
+
+## Architecture
+
+- [Sync actors and identities](/docs/architecture/concepts)
+- How a write is noticed and sent:
+  [Capturing the app's changes](/docs/architecture/device#capturing-the-apps-changes),
+  [Sending](/docs/architecture/device#sending)
+- What the Durable Object does: [On the server](/docs/architecture/server)
+- The messages themselves: [At a glance](/docs/spec/at-a-glance)

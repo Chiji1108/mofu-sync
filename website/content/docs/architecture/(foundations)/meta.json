@@ -1,0 +1,10 @@
+{
+  "title": "Foundations",
+  "defaultOpen": true,
+  "pages": [
+    "concepts",
+    "tables",
+    "placement",
+    "access"
+  ]
+}

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import { messages } from './schema.ts'
-import { client, db, sync } from './sync.ts'
+import { client, db } from './db.ts'
+import { sync } from './sync.ts'
 
 export async function openChannel(show: (rows: (typeof messages.$inferSelect)[]) => void) {
   // Hold a workspace: its tasks arrive whole, its messages by the channel.
@@ -39,27 +40,4 @@ export async function send(body: string) {
     author: 'alice',
     body,
   })
-}
-
-export function listen() {
-  // A change that did not hold. The row is already as the server has it;
-  // this is for telling the person.
-  return sync.told((told) => {
-    switch (told.why.kind) {
-      case 'rejected':
-        return console.warn(`${String(told.table)} was not saved: ${told.why.reason}`)
-      case 'gone':
-        return console.warn(`${String(told.table)} was deleted before your change arrived`)
-      case 'removed':
-        return console.warn(`a change to ${String(told.table)} may not have been saved`)
-    }
-  })
-}
-
-export async function warn() {
-  // A browser may clear a site's storage, and what was not yet sent with
-  // it. The app asks the browser to keep it, and says so if it will not.
-  if (!(await sync.kept()) && !(await navigator.storage.persist())) {
-    console.warn('Changes made offline may be lost if the browser clears this site')
-  }
 }

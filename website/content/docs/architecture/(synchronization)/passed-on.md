@@ -35,8 +35,8 @@ of, for each socket.
 ## In the app
 
 > **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/architecture/example), and may change before
-> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+> from [the example app](/docs/build), and may change before
+> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 In the example, Alice's browser says which channel it has open and
 whether she is typing, shows who else is, and lets everyone see a task

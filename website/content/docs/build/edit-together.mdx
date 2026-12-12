@@ -1,0 +1,189 @@
+---
+title: 4. Two people, one task
+description: A rule for each column, a counter, and telling a person when their change did not hold.
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+Alice and Bob edit the same task, each perhaps offline. Both devices end
+with the same task, the outcome is one each of them could have
+predicted, and a person whose change did not hold is told.
+
+## Build
+
+**On the server, a rule for each column that needs one.** A column with
+no rule takes the value that arrives last.
+
+```diff title="server/workspace.ts"
+-tasks: {},
++tasks: {
++  columns: {
++    assignee: { conflict: 'reject' },
++    done: { conflict: (held, arriving) => held || arriving }, // once done, done
++    notes: yjs(), // edits by two people merge
++    votes: counter(),
++  },
++},
+```
+
+- `assignee` under `reject`: if someone else assigned the task since
+  this person last saw it, theirs stays.
+- `done` under a function: once done, done.
+- `votes` is a counter: what is sent is the amount added.
+- `notes` is for chapter 12.
+
+The rules are on the server only. A device sends the same thing whatever
+the rule, so a rule can be changed without releasing the app.
+
+**In the app, the writes are still ordinary writes:**
+
+```ts title="web/src/tasks.ts"
+export async function assign(id: string, assignee: string | null) {
+  await db.update(tasks).set({ assignee }).where(eq(tasks.id, id))
+}
+
+export async function vote(id: string) {
+  await db.update(tasks).set({ votes: sql`${tasks.votes} + 1` }).where(eq(tasks.id, id))
+}
+```
+
+`votes` was named a counter in chapter 2, so Mofu's trigger records how
+much was added and not what the count became.
+
+**And the person is told** when a change of theirs did not hold. By then
+the row is already as the server has it; this is only for saying so.
+
+```ts title="web/src/told.ts"
+return sync.told((told) => {
+  switch (told.why.kind) {
+    case 'rejected':
+      return console.warn(`${String(told.table)} was not saved: ${told.why.reason}`)
+    case 'gone':
+      return console.warn(`${String(told.table)} was deleted before your change arrived`)
+    case 'removed':
+      return console.warn(`a change to ${String(told.table)} may not have been saved`)
+  }
+})
+```
+
+**The app starts listening** where it starts:
+
+```tsx title="web/src/App.tsx"
+export function App() {
+  useEffect(() => {
+    void warn()
+    return listen()
+  }, [])
+
+  return (
+    <main>
+      <SyncStatus />
+      <Tasks />
+    </main>
+  )
+}
+```
+
+**Try it.** With two tabs as two people, switch one offline, make an
+edit in each, and switch it back on.
+
+| Alice | Bob | Both end with |
+| --- | --- | --- |
+| renames the task | ticks it | the new name, ticked: different columns do not meet |
+| renames it "Draft" | renames it "Outline" | the name that reached the server last |
+| assigns it to herself | assigns it to himself | whoever reached the server first; the other is told it was not saved |
+| votes | votes | two more votes |
+| ticks it | unticks it, not having seen her tick | ticked |
+| renames it | deletes it | no task; if the delete got there first, Alice is told it was deleted |
+
+## What happens under the hood
+
+The server gives every column of every row a version: its count at the
+change that last set it. A device keeps those versions beside each row,
+and with each column it sends, says which version its edit was made on
+top of.
+
+| | Alice's device sends | The server holds | So |
+| --- | --- | --- | --- |
+| `title` | "Draft", made on version 12 | version 12 | no one changed it since: written |
+| `assignee` | "alice", made on version 12 | version 15, "bob" | changed since she saw it: the column's rule decides, and `reject` keeps "bob" |
+| `votes` | add 1 | 7 | counters never meet: 8 |
+
+The versions are the server's own numbers. No device's clock is
+involved, so a device with a wrong clock changes nothing.
+
+Both offline, Alice and Bob each assign the task to themself and vote:
+
+<SyncSteps scene="edit-together" />
+
+Bob's table shows Alice as the assignee as soon as he reconnects, before
+the server has answered him. A device applies its log by the same rule
+the server will, so what it shows is what the server will decide.
+
+And an edit to a task someone else deleted:
+
+<SyncSteps scene="edit-deleted" />
+
+## What if something goes wrong?
+
+- **The rule is wrong for the app.** Change it on the server. Devices
+  need no update.
+- **A rule about what the row may hold** ("no more than ten tasks each")
+  is not one of these. It is a check the app writes on the server, which
+  reads the tables and rejects (chapter 6).
+- **A task is deleted and an old device, long offline, still holds an
+  edit to it.** The edit does nothing, however old it is. What has a
+  limit is a task *made* on a device and never sent: the server
+  remembers a delete for ninety days in this app, and an insert older
+  than that makes the task again.
+
+## Check your understanding
+
+<details>
+<summary>Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?</summary>
+
+Bob. The order is the order in which changes reach the sync actor. No clock on a device is trusted.
+
+</details>
+
+<details>
+<summary>Bob's assignment is refused, and his vote was in the same batch. Is the vote lost?</summary>
+
+No. Each change is judged alone: the assignment is refused and the vote is added. The last step of the first figure.
+
+</details>
+
+<details>
+<summary>Bob reconnects, and his table shows Alice as the assignee before the server has answered him. How does his device know?</summary>
+
+It does not ask. It applies its log over the confirmed rows by the rule the server uses, and the confirmed row now says the assignee changed since he saw it. If someone else's change reaches the server before his does, what he shows changes again when it arrives.
+
+</details>
+
+<details>
+<summary>Alice renames a task that Bob has deleted. Does her rename bring it back?</summary>
+
+No. A change to a row that is gone does nothing, and she is told. The second figure.
+
+</details>
+
+<details>
+<summary>Two people vote at the same moment. Why can neither vote be lost, when two renames at the same moment lose one?</summary>
+
+A rename sends a value, and one value replaces another. A vote sends the amount added, and the server adds both.
+
+</details>
+
+## Architecture
+
+- [Conflict resolution](/docs/architecture/conflicts): the rules,
+  counters, and deletes
+- Why the device shows the same outcome the server will reach:
+  [Three rules](/docs/architecture/confirmed-and-pending#three-rules)
+- What the server does with each change:
+  [What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)

@@ -4,16 +4,8 @@
     "index",
     "at-a-glance",
     "terms",
-    "actor-state",
-    "device-state",
-    "connecting",
-    "sending",
-    "receiving",
-    "turned-away",
-    "keepalive",
-    "versioning",
-    "reserved",
-    "test-vectors",
-    "open"
+    "(state)",
+    "(protocol)",
+    "(compatibility)"
   ]
 }

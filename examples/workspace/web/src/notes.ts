@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm'
 import * as Y from 'yjs'
 import { tasks } from './schema.ts'
-import { client, db } from './sync.ts'
+import { client, db } from './db.ts'
 
 // A task's notes are a Yjs document, kept whole in one column. An editor
 // is bound to `doc.getText('notes')` in the way Yjs editors are.

@@ -51,7 +51,7 @@ there and nowhere else.
 ## The proposed API
 
 Code on these pages that carries a file's name is taken from
-[the example app](/docs/architecture/example) in `examples/workspace`,
+[the example app](/docs/build) in `examples/workspace`,
 and is written there against the API as declarations in `packages/api`:
 nothing behind the declarations is built. The names and shapes are
 proposals until the first release; what they are for is to find, before
@@ -128,7 +128,7 @@ columns to Mofu as text, and nothing is checked by a compiler.
 SQLocal with Drizzle, SQLiteData, Room and SeaORM are taken to give all of it. What has yet to be
 tried is in [Open questions](/docs/project/open-questions). Others, and
 where each stands, are on
-[Integrations](/docs/project/integrations).
+[Integrations](/docs/ecosystem/integrations).
 
 SwiftData and Core Data give neither part. They lay out the
 SQLite file themselves: the framework names the tables and columns, and a

@@ -1,0 +1,10 @@
+{
+  "title": "Compatibility and verification",
+  "defaultOpen": true,
+  "pages": [
+    "versioning",
+    "reserved",
+    "test-vectors",
+    "open"
+  ]
+}

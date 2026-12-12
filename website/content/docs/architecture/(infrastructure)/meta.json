@@ -1,0 +1,10 @@
+{
+  "title": "Infrastructure",
+  "defaultOpen": true,
+  "pages": [
+    "control-plane",
+    "actor-to-actor",
+    "downstream",
+    "cost"
+  ]
+}

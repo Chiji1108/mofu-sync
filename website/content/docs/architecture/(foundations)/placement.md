@@ -153,8 +153,8 @@ identities that are never sent it.
 ## A chat, as an example
 
 > **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/architecture/example), and may change before
-> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+> from [the example app](/docs/build), and may change before
+> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 ```ts title="server/workspace.ts"
 messages: {

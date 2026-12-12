@@ -1,0 +1,10 @@
+{
+  "title": "Build Mofu Workspace",
+  "pages": [
+    "index",
+    "local-tasks",
+    "sync-two-devices",
+    "work-offline",
+    "edit-together"
+  ]
+}

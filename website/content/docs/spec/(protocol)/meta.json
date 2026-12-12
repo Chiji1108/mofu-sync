@@ -1,0 +1,11 @@
+{
+  "title": "Protocol",
+  "defaultOpen": true,
+  "pages": [
+    "connecting",
+    "sending",
+    "receiving",
+    "turned-away",
+    "keepalive"
+  ]
+}
