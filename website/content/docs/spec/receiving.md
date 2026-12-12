@@ -34,8 +34,8 @@ In one transaction, with its triggers told to record nothing:
   Columns of the device's table that are not synced are left as they are.
   For a row of a paged table, the arrival the insert carries is kept.
 - an *update* for a row the device does not have and that is not waiting:
-  - in a full table, the device is out of step. It sets this actor's cursor
-    to 0 and reconnects;
+  - in a full table, the device is out of step. It gives up this actor's
+    cursor and reconnects;
   - in a paged table, the row is one the device does not hold. Nothing is
     done.
 - *delete*: delete the row and its unsent operations. If the batch in

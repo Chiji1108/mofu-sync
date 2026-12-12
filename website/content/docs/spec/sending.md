@@ -16,9 +16,10 @@ sends:
 Each value column of an update carries its base, taken from the column
 versions (0 where there is none).
 
-The message is not kept. Sent again, it is made again from the same
-operations and says the same: an operation in flight is never changed,
-and neither is the version of a waiting column.
+The message is not kept. Sent again, it is made again from the batch's
+operations: an operation in flight is never changed, and neither is the
+version of a waiting column. It says the same, less any operation that
+has left the log meanwhile.
 
 If the app changes something the batch names while it is in flight, that is
 a later operation and goes out with the next batch.
@@ -93,6 +94,7 @@ For a *delete*:
 
 Each result says:
 
+- the table and the key of its row change;
 - **applied**, **rejected** (with a short reason) or **gone**;
 - the **settled values**: what the actor holds, when the change has been
   judged, for the columns the change named, each value column with its
@@ -106,8 +108,9 @@ The actor keeps this answer for the client until its next batch.
 
 ## What the device does with an answer
 
-It reads the results against the batch in flight. Below, a **later**
-operation is an unsent one. In one transaction, with its triggers told to
+It reads each result against the batch's operations for that row, and
+passes over a result for a row whose operations have left the log. Below,
+a **later** operation is an unsent one. In one transaction, with its triggers told to
 record nothing:
 
 - *applied* or *rejected* update, *applied* insert:
@@ -148,3 +151,6 @@ was made on what was sent, not on what was kept. The version stays, and
 the next push meets the rule again: under *reject* an edit made on top of
 a refused edit is refused too, and under a function the merge is made
 again and loses nothing.
+
+Rejections, *gone* and conflicts are handed to the app with the settled
+values.

@@ -46,7 +46,8 @@ The log:
 - several edits to one column are one value in the batch;
 - an insert and later updates; an insert and a delete; updates and a
   delete; a row made again under a key just deleted;
-- unsent operations combined in the log keep the greatest seq;
+- a batch in flight loses an operation (its table is removed) before its
+  lost answer is read; before it is sent again;
 - a seq is never given twice, with the clock standing still or set back.
 
 Arriving once:
@@ -77,6 +78,11 @@ Deleting and starting over:
   and after the device first connects;
 - a new actor met with a batch in flight: the batch's operations are sent
   to it once;
+- a restart cut short, after a restore and after a new actor, is begun
+  again;
+- a column waiting when a new actor is met goes out with base 0;
+- a database restored, then edited before it connects, on a row with an
+  operation the actor has applied: the addition is not made twice;
 - a device that has never pushed reconnects and is not restarted.
 
 Paged tables:
@@ -92,6 +98,7 @@ Paged tables:
 - *around* a key in a gap, at either end of the table, and for no row;
 - rows asked for by key far from any held range are kept current
   afterwards, across a reconnect too;
+- a row made on the device and not yet sent outlives a restart;
 - a restart keeps only the newest page and the waiting rows, and the waiting
   rows outside it are asked for by key before the push;
 - the device's insert meets a row another device made long ago, outside

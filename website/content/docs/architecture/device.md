@@ -26,9 +26,9 @@ write.
 - Recording and sending are separate. Three edits to one title are three
   operations on the device, and one value sent: the log is combined when a
   batch is made ([How operations combine](/docs/spec/device-state#how-operations-combine)).
-- An operation leaves the log when the server has answered it. Unsent
-  operations on one row can be combined where they lie, so a device
-  offline for weeks need not hold one for each edit.
+- An operation leaves the log when the server has answered it. Until
+  then each is kept as it was recorded, so a device offline for weeks
+  holds one for each write.
 - Beside the log Mofu keeps the version of every column it has received
   ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)), packed by the row as the server packs them ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
   A column the app has edited and not yet had answered keeps

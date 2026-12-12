@@ -5,7 +5,9 @@ title: Device state
 In the app's database, for each actor it syncs:
 
 - **actor id**: the id of the actor it was last welcomed by. None at first.
-- **cursor**: the version up to which it has everything. 0 at first.
+- **cursor**: the version up to which it has everything. None at first,
+  and none again from the moment the device is told to restart until it
+  has caught up: a device without a cursor has nothing to continue from.
 - **column versions**: for each value column of each row, the version the
   actor gave with the value the device last wrote there. None for a row the
   device made and has not had answered.
@@ -24,6 +26,8 @@ In the app's database, for each actor it syncs:
   when there is one. The **batch in flight** is the operations of the log
   up to it, and its number is that seq. At most one batch is in flight per
   actor. The operations after it are **unsent**.
+- **last seq**: the greatest seq this database has given, for any actor.
+  It is never lowered, whatever leaves the log.
 - **arrivals**, for each row of a paged table: the row's arrival, as the
   actor gave it. None for a row the device made and has not had answered.
   It is what says which held range a row lies in.
@@ -37,18 +41,20 @@ write what it receives for it ([What the device does with it](/docs/spec/receivi
 neither the value nor the version. So the version it holds for a waiting
 column is the version of the value the app's edit was made on.
 
-An operation leaves the log when it is answered. The pages that follow
-say when else: when its row is deleted by another device, and when the
-device and the actor are found not to agree on what was sent
-([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)). A
-device may keep more with an operation than is listed here (the value
+An operation leaves the log when it is answered. It also leaves when its
+row is deleted by another device or is found gone, when the device and the
+actor are found not to agree on what was sent
+([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)), and
+when the app removes its table or its column. A batch in flight that has
+lost operations, even all of them, is still in flight until it is
+answered. A device may keep more with an operation than is listed here (the value
 before the edit, for an app that shows it); the protocol uses none of it.
 
 ## Seq
 
 A seq is a 64-bit integer. Each operation takes the greater of
 
-- one more than the last seq this database gave, and
+- one more than *last seq*, and
 - the device's clock, in microseconds since 1970.
 
 So seqs rise in the order the operations were recorded, and an operation
@@ -76,6 +82,7 @@ operations, taken in order, make its row change:
 - an insert that follows anything else stands alone: what came before it
   for the row is dropped.
 
-A device may combine unsent operations of a row into one in its log, by
-the same rules. The one that remains takes the greatest of their seqs. An
-operation in flight is never changed.
+Operations are combined when a batch is made, and only then. In the log
+each keeps its own seq: a copy of the database must hold the same
+operations under the same seqs as the database it was made from
+([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).

@@ -16,7 +16,7 @@ The device's first message.
 | schema | the app's schema number for its synced tables |
 | client | the client id |
 | actor | the actor id the device holds, if it holds one |
-| cursor | the device's cursor for this actor |
+| cursor | the device's cursor for this actor, if it has one |
 | answered | the device's *answered through* |
 | in flight | the number of the batch in flight, or 0 |
 
@@ -39,6 +39,7 @@ The actor answers with one of:
 
 `restart` is set when:
 
+- hello carries no cursor (a new device, or one that was restarting);
 - hello names an actor id that is not this actor's (the actor is not the
   one the device last spoke to, whatever its version);
 - the device's cursor is greater than the actor's version;
@@ -48,8 +49,17 @@ The actor answers with one of:
   will send;
 - hello's `in flight` is not 0, equals `last batch`, and the answer is no
   longer kept;
-- `last batch` equals neither hello's `answered` nor its `in flight`: the
-  device and the actor do not agree on what was sent.
+- `last batch` equals neither hello's `answered` nor an `in flight` that
+  is not 0: the device and the actor do not agree on what was sent.
+
+A device that is welcomed with `restart` gives up its cursor in the same
+transaction in which it acts on the welcome, and has one again when it has
+caught up. So a restart that is cut short is begun again.
+
+If the actor's id is not the one the device holds, or the device's cursor
+is greater than the actor's version, the device also gives up every column
+version it holds. They were another actor's. A waiting column then goes
+out with base 0 and meets its rule.
 
 ## The in-flight batch
 
@@ -128,7 +138,8 @@ the new heads.
 
 A row of a paged table kept this way, for its operations, may now lie outside
 every held range, where nothing would keep it current. Before it pushes,
-the device asks for those rows by their keys ([Asking for a page](/docs/spec/receiving#asking-for-a-page)).
+the device asks for those of them that have an arrival by their keys
+([Asking for a page](/docs/spec/receiving#asking-for-a-page)). A row without one is the device's own, not yet sent.
 Each comes back whole, with a range of its own, or is reported gone, and
 then the device deletes it and its operations.
 
