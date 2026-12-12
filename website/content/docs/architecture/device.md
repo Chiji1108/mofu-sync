@@ -104,12 +104,13 @@ Triggers make sure nothing is missed. They do not tell anyone.
 
 - **The screen.** Mofu writes through the app's own database, so the app's
   library notices as it would any write. With SQLiteData that database is the
-  GRDB writer `@FetchAll` already watches. With Room it must be checked that
-  writes made this way reach a `Flow`; if they do not, Mofu tells Room which
-  tables changed.
+  GRDB writer `@FetchAll` already watches. With Room (3.0 and later, which is all Mofu supports) it must be checked
+  that writes made this way reach a `Flow`; if they do not, Mofu tells Room
+  which tables changed (`InvalidationTracker.refreshAsync`).
 - **Mofu itself.** A commit on the app's connection wakes the sender. How
   that hooks into a connection the app owns differs by library and is part of
-  each client's work.
+  each client's work: GRDB and sqlx can tell of every commit; Room cannot,
+  and there Mofu watches its log through Room's `InvalidationTracker`.
 - **Other processes** (a widget, an app extension) write through their own
   connection, which Mofu does not hear. Their operations are in the log all the
   same; Mofu sends them when it next looks (on coming to the front, on a

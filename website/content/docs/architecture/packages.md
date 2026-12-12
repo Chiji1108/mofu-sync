@@ -11,7 +11,7 @@ title: Packages
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
 | crates.io | `mofu-seaorm` | SeaORM and its entities |
 | Swift | `MofuSQLiteData`, from this repository | SQLiteData and its `@Table` |
-| Maven | `dev.mofusync:mofu-room` | Room and its `@Entity` |
+| Maven | `dev.mofusync:mofu-room` | Room 3.0 and later (`androidx.room3`), and its `@Entity` |
 
 `MofuSQLiteData` writes through the GRDB database that SQLiteData hands the
 app, so its insides are GRDB. Its API is SQLiteData's all the same. A package

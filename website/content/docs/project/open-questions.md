@@ -4,7 +4,8 @@ title: Open questions
 
 - Whether every 64-bit integer survives the server, or the first version
   takes only integers a JavaScript number holds exactly ([Where the shape is written](/docs/architecture/tables#where-the-shape-is-written)).
-- Whether Room sees Mofu's writes without being told ([Noticing](/docs/architecture/device#noticing)).
+- Whether Room 3 sees Mofu's writes without being told, and whether its
+  `InvalidationTracker` will watch a table of Mofu's that is not an entity ([Noticing](/docs/architecture/device#noticing)).
 - Whether a commit can be heard on the sqlx connections SeaORM hands out
   ([Noticing](/docs/architecture/device#noticing)).
 - Whether several rows the app wrote in one transaction can be made to

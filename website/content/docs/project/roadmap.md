@@ -9,7 +9,7 @@ title: Roadmap
 3. `@mofu-sync/server`, `@mofu-sync/cloudflare`, `@mofu-sync/better-auth`
    and `mofu-seaorm`, with one identity per sync actor. First used by
    Deadlock字幕 (Rust only, small data, sync not yet released).
-4. `MofuSQLiteData` and `mofu-room`.
+4. `MofuSQLiteData` and `mofu-room` (Room 3.0 and later).
 5. Paged tables.
 6. Several identities per sync actor, several sync actors per device, turning
    someone away. Pochical moves over last: it has users, and its clock-based
