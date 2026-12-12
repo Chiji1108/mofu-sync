@@ -17,9 +17,11 @@ moments and enforces the answer.
   arrive, and the app leaves them out. A row that must not reach someone
   (a line from a person they blocked) is another matter. Hidden on the
   device, it is still there, and every screen, notification, widget and
-  older version of the app must leave it out. Mofu's one answer to that
-  today is another sync actor; a narrower one is an
-  [open question](/docs/project/open-questions).
+  older version of the app must leave it out. For readers who see
+  different rows as a rule, the answer is another sync actor. For the
+  exception, the app's check says when a row is made whom it is kept
+  from, and the sync actor never sends it to them
+  ([Rows kept from someone](/docs/architecture/placement#rows-kept-from-someone)).
 - **Writing.** For each change, Mofu calls the table's check with the
   identity, the change and the current row. The check accepts, rejects, or
   accepts with corrected values (a name cut to its limit). The rule for

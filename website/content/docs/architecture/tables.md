@@ -75,7 +75,9 @@ are not synced carry none. The check enforces the ones it can see.
 - **A counter is an integer column, not null, with a default of 0**
   ([Counters](/docs/architecture/conflicts#counters)).
 - **A row does not move between sync actors.** Moving is a delete in one sync
-  actor and an insert, under a new key, in the other.
+  actor and an insert, under a new key, in the other. The same holds
+  inside a sync actor for whatever places a row
+  ([Where a row belongs](/docs/architecture/placement)).
 
 ## One device, many sync actors
 
