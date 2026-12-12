@@ -729,7 +729,8 @@ export class Device {
    */
   private reset() {
     for (const o of this.outbox) this.told.push([o.seq, this.sent !== null && o.seq <= this.sent ? 'removed' : 'reset'])
-    this.discarded.push(...this.outbox)
+    // As they would have been sent: a merge with what the app's document holds, which is forgotten below.
+    this.discarded.push(...structuredClone(this.logged()))
     this.outbox = []
     this.sent = null
     this.wrote.clear()

@@ -371,10 +371,25 @@ test('after a reset the app\'s document is the confirmed one: what was taken out
   w.step({ do: 'actorReads', d: 0 })
   w.step({ do: 'deviceReads', d: 0 })
   assert.deepEqual(w.devices[0]!.told.at(-1)?.[1], 'reset')
+  // What the app is handed says what it wrote.
+  assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind === 'merge' && o.payload), [[2]])
   w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [3], bad: false })
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(w.actor.db.t.get('k')!.doc, [3])
+})
+
+test('an actor restored keeps the contract of the server\'s build', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'actorBackup' })
+  w.step({ do: 'deploy', breaking: true })
+  w.step({ do: 'update', d: 0 })
+  w.step({ do: 'actorRestore' })
+  sync(w, 0)
+  assert.equal(w.devices[0]!.incompatible, false)
+  assert.equal(w.devices[0]!.caughtUp, true)
 })
 
 test('a device that never synced keeps its outbox when it first meets an actor', () => {

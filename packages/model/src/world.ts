@@ -118,8 +118,8 @@ export class World {
         if (!this.actorCopy) return
         // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all.
         this.epoch++
-        // The resolutions are the server's code, not the actor's storage: a restore leaves them.
-        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules })
+        // The resolutions and the contract are the server's code, not the actor's storage: a restore leaves them.
+        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules, contract: this.actor.contract })
         this.actorRestored = true
         this.devices.forEach((_, d) => this.close(d))
         return
