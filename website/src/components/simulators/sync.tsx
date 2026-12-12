@@ -120,7 +120,7 @@ function useSim<T>(pick: (sim: Sim) => T): T {
 }
 
 const button =
-  'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-fd-accent disabled:opacity-40';
+  'rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-fd-accent disabled:opacity-40 [fieldset:disabled_&]:opacity-100 [fieldset:disabled_&]:hover:bg-transparent';
 
 const tones = {
   amber: 'rgba(245, 158, 11, 0.4)',
@@ -400,7 +400,7 @@ function Face({ who }: { who: Person }) {
 
 const icon = 'size-4 shrink-0';
 const quiet =
-  'inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm transition-colors hover:bg-fd-accent disabled:opacity-40';
+  'inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm transition-colors hover:bg-fd-accent disabled:opacity-40 [fieldset:disabled_&]:opacity-100 [fieldset:disabled_&]:hover:bg-transparent';
 
 /** The task as the app shows it. What is pressed is a write to the app's table, and nothing else. */
 function TaskCard({ device }: { device: DeviceView }) {
@@ -1080,18 +1080,21 @@ function Figure() {
         )}
 
         {scene.kind === 'downstream' && (
-          <div inert={!driving}>
+          <fieldset disabled={!driving} className="contents">
             <Downstream />
-          </div>
+          </fieldset>
         )}
 
-        {/* In the walkthrough nothing on a device can be pressed: the steps are the script's. */}
+        {/* In the walkthrough nothing on a device can be pressed: the steps are the script's.
+            A disabled fieldset turns the buttons off and leaves what is shown to be read. */}
         {showing === 'app' && (
-          <div className="grid grid-cols-2 gap-2 sm:gap-3" inert={!driving}>
-            {now.devices.map((device) => (
-              <AppScreen key={device.name} device={device} />
-            ))}
-          </div>
+          <fieldset disabled={!driving} className="contents">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              {now.devices.map((device) => (
+                <AppScreen key={device.name} device={device} />
+              ))}
+            </div>
+          </fieldset>
         )}
         {showing === 'sync' && driving && (
           <div className="grid gap-3 sm:grid-cols-2">
@@ -1106,11 +1109,13 @@ function Figure() {
           </div>
         )}
         {showing === 'internals' && (
-          <div className="grid gap-3 sm:grid-cols-2" inert={!driving}>
-            {now.devices.map((device) => (
-              <Device key={device.name} device={device} />
-            ))}
-          </div>
+          <fieldset disabled={!driving} className="contents">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {now.devices.map((device) => (
+                <Device key={device.name} device={device} />
+              ))}
+            </div>
+          </fieldset>
         )}
       </motion.div>
 
