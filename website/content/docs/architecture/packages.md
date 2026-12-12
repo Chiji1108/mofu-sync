@@ -86,8 +86,10 @@ so must the library a client sits inside. Mofu needs five things of it:
   runs inside a call of Mofu's
   ([When the app changes its tables](/docs/architecture/device#when-the-app-changes-its-tables)).
 
-SeaORM, SQLiteData and Room are taken to give all five. What has yet to be
-tried is in [Open questions](/docs/project/open-questions).
+SQLocal, SQLiteData, Room and SeaORM are taken to give all five. What has yet to be
+tried is in [Open questions](/docs/project/open-questions). Other
+libraries, and how far each has been looked into, are on
+[Integrations](/docs/project/integrations).
 
 SwiftData and Core Data do not give the first three. They lay out the
 SQLite file themselves: the framework names the tables and columns, and a
