@@ -154,15 +154,15 @@ const reading = client
 // whole document. Mofu sends only what the server does not have.
 let waiting: ReturnType<typeof setTimeout> | undefined
 let atLatest: ReturnType<typeof setTimeout> | undefined
+const save = () => {
+  clearTimeout(waiting)
+  clearTimeout(atLatest)
+  waiting = atLatest = undefined
+  return db.update(tasks).set({ notes: Y.encodeStateAsUpdate(doc) }).where(eq(tasks.id, taskId))
+}
 doc.on('update', (_update: Uint8Array, origin: unknown) => {
   if (origin === 'arrived') return
   // Two seconds after typing stops, and at least every ten.
-  const save = () => {
-    clearTimeout(waiting)
-    clearTimeout(atLatest)
-    waiting = atLatest = undefined
-    void db.update(tasks).set({ notes: Y.encodeStateAsUpdate(doc) }).where(eq(tasks.id, taskId))
-  }
   clearTimeout(waiting)
   waiting = setTimeout(save, 2_000)
   atLatest ??= setTimeout(save, 10_000)

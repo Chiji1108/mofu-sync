@@ -84,7 +84,7 @@ On the server the app may check what is said, as it checks a write
 passedOn: {
   // Where someone is and whether they are typing: small, and not shown to those they blocked.
   presence: (identity, value, db) => {
-    if (JSON.stringify(value).length > 500) return reject('a presence is small')
+    if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
     return { keptFrom: blockedBy(db, identity) }
   },
 ```
