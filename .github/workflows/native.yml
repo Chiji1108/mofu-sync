@@ -35,15 +35,16 @@ jobs:
 
   rust:
     runs-on: ubuntu-latest
+    # No lock file is kept for these, as none is for Swift: they compile against the newest versions their manifests allow.
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - name: The API
         working-directory: packages/api/rust
-        run: mise exec rust@1.100 -- cargo check --locked
+        run: mise exec rust@1.100 -- cargo check
       - name: The example on a desktop
         working-directory: examples/workspace/desktop
-        run: mise exec rust@1.100 -- cargo check --locked
+        run: mise exec rust@1.100 -- cargo check
 
   kotlin:
     runs-on: ubuntu-latest
