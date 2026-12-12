@@ -1,0 +1,117 @@
+{
+  "name": "after a reset the app's document is the confirmed one: what was taken out is not sent with a later edit",
+  "devices": 1,
+  "steps": [
+    {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorBackup"},
+    {"do":"disconnect","d":0},
+    {"do":"merge","d":0,"table":"t","key":"k","payload":[2],"bad":false},
+    {"do":"actorRestore"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"merge","d":0,"table":"t","key":"k","payload":[3],"bad":false},
+    {"do":"release"},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":0},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0}
+  ],
+  "expect": {
+    "actor": {
+      "version": 2,
+      "changeLog": 2,
+      "t": [
+        {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[3]}
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[3]}
+          ]
+        },
+        "sees": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[3]}
+          ]
+        },
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"applied"},
+          {"seq":2,"outcome":"reset"},
+          {"seq":3,"outcome":"applied"}
+        ],
+        "handedBack": 1
+      }
+    ]
+  }
+}

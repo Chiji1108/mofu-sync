@@ -1,0 +1,113 @@
+{
+  "name": "two devices write one set while apart: what each put in is in, and what each took out is out",
+  "devices": 2,
+  "steps": [
+    {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"elements","d":0,"table":"t","key":"k","value":[1,2],"bad":false},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"connect","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"disconnect","d":0},
+    {"do":"disconnect","d":1},
+    {"do":"elements","d":0,"table":"t","key":"k","value":[1,2,3],"bad":false},
+    {"do":"elements","d":1,"table":"t","key":"k","value":[2,4],"bad":false},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"connect","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0}
+  ],
+  "expect": {
+    "actor": {
+      "version": 4,
+      "changeLog": 3,
+      "t": [
+        {"key":"k","a":1,"b":1,"n":0,"s":[2,3,4],"doc":[]}
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[2,3,4],"doc":[]}
+          ]
+        },
+        "sees": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[2,3,4],"doc":[]}
+          ]
+        },
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"applied"},
+          {"seq":2,"outcome":"applied"},
+          {"seq":3,"outcome":"applied"}
+        ],
+        "handedBack": 0
+      },
+      {
+        "confirmed": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[2,3,4],"doc":[]}
+          ]
+        },
+        "sees": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[2,3,4],"doc":[]}
+          ]
+        },
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"applied"}
+        ],
+        "handedBack": 0
+      }
+    ]
+  }
+}

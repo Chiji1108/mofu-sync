@@ -1,0 +1,57 @@
+name: Native
+
+# The proposed API in Swift, Rust and Kotlin, and the example app written
+# against each, compiled. Nothing runs: there is no client behind them yet.
+on:
+  pull_request:
+    paths:
+      - packages/api/swift/**
+      - packages/api/rust/**
+      - packages/api/kotlin/**
+      - examples/workspace/ios/**
+      - examples/workspace/desktop/**
+      - examples/workspace/android/**
+      - examples/workspace/sync/**
+      - .github/workflows/native.yml
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The API
+        working-directory: packages/api/swift
+        run: swift build
+      - name: The example on an iPhone
+        working-directory: examples/workspace/ios
+        run: swift build
+
+  rust:
+    runs-on: ubuntu-latest
+    # No lock file is kept for these, as none is for Swift: they compile against the newest versions their manifests allow.
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - name: The API
+        working-directory: packages/api/rust
+        run: mise exec rust@1.100 -- cargo check
+      - name: The example on a desktop
+        working-directory: examples/workspace/desktop
+        run: mise exec rust@1.100 -- cargo check
+
+  kotlin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      # The API is one file, compiled with the example. The runner has the Android SDK.
+      - name: The API, and the example on Android
+        working-directory: examples/workspace/android
+        run: mise exec java@25 gradle@9.9.4 -- gradle compileDebugKotlin --console=plain
