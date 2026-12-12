@@ -18,7 +18,10 @@ title: Roadmap
 6. Several identities per sync actor, several sync actors per device, turning
    someone away, and rows kept from someone. Pochical moves over last: it has users, and its clock-based
    ordering is replaced by the rule of [Conflict resolution](/docs/architecture/conflicts) when it does.
-7. A thin browser client (connects, keeps rows in memory, writes straight
+7. The layers outside the actor ([Downstream](/docs/architecture/downstream)):
+   copies in R2 first, then the stream and what reads it. Designed now so
+   that the change log is shaped for them; built after sync is.
+8. A thin browser client (connects, keeps rows in memory, writes straight
    through; not local-first) when Pochical gets a web version.
 
 Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,

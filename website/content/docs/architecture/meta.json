@@ -13,6 +13,7 @@
     "failure-model",
     "server",
     "actor-to-actor",
+    "downstream",
     "cost",
     "wire",
     "packages"

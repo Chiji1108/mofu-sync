@@ -23,7 +23,9 @@ What that decides:
   the changes of a recent period only; those, deletes and kept answers
   are dropped after their periods ([Conflict resolution](/docs/architecture/conflicts)).
   What stays is one number for each device that has sent a batch, and the
-  deleted keys where the app says never to forget them.
+  deleted keys where the app says never to forget them. An app that wants
+  every change kept adds a history outside the actor, and pays for it
+  there ([Downstream](/docs/architecture/downstream)).
 - **A reconnect reads what changed.** Catching up sends the kept changes
   again and does not search the tables.
 - **Not everything sent to everyone.** A paged table sends a page, not the
