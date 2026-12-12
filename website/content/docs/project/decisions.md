@@ -9,6 +9,9 @@ is changed by a new entry above it. What is not yet decided is on [Open question
 
 | Decided | Why | Left aside |
 | --- | --- | --- |
+| **The truth is the tables; the change log is handed on, outside the actor, as an outbox** ([Downstream](/docs/architecture/downstream)) | A write outside the actor cannot join its transaction, so sync may rest on nothing but the Durable Object | Event sourcing in full, the tables rebuilt from a log |
+| **Layers outside the actor are optional: copies (R2) recommended, a stream (K2) when something reads it, projections and history the app's choice** | Copies take cost away; an unread stream only adds it | All of them on by default |
+| **A reader of the stream is a device that holds everything**: it applies entries by the one rule and starts from the actors, not from the stream | No second way to apply a change; the stream keeps records for 30 days at most | Rebuilding a reader from the stream alone |
 | **There is no answer to a batch.** What it did, and what became of each change, come down the one line; every message that names a batch says the last one applied | Three cases (a lost answer, a database put back from a copy, a server that is another) became one rule | An answer kept and sent again in welcome |
 | **A device says whose rows it holds** when it connects | The server remembering each database's last identity failed when a connection was cut mid-restart; the model found it | The server keeping the identity |
 | **Starting over sends only tables held whole; a device away for long is not skipped ahead** | One way to come to hold a partition: ask for it | Cutting the change log to the newest page of each partition while catching up |

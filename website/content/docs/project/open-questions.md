@@ -9,10 +9,9 @@ title: Open questions
 - What it costs a device to keep the confirmed row beside each row its
   log names, and to work that row out again when something arrives: the
   trigger's extra write, measured with the rest of what the triggers cost.
-- Whether Mofu should hand the app what it removes from the change log,
-  so that an app that wants a history can keep one where it likes (R2,
-  say). Mofu would keep none itself, as now
-  ([Reserved for later](/docs/spec/reserved)).
+- What is not yet known of the layers outside the actor: the stream's
+  cost, the shape of an entry on it, how a history has someone's data
+  removed ([Downstream](/docs/architecture/downstream#not-yet-known)).
 - Whether every 64-bit integer survives the server, or the first version
   takes only integers a JavaScript number holds exactly ([Where the shape is written](/docs/architecture/tables#where-the-shape-is-written)).
 - Whether Room 3 sees Mofu's writes without being told, and whether its

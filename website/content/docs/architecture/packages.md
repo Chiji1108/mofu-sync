@@ -8,6 +8,10 @@ title: Packages
 | npm | `@mofu-sync/cloudflare` | Durable Objects, with Drizzle tables |
 | npm | `@mofu-sync/check` | CI: the check of [Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check) |
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
+| npm | `@mofu-sync/r2` | R2: copies of an actor to start over from ([Downstream](/docs/architecture/downstream)) |
+| npm | `@mofu-sync/k2` | K2: the actors' changes, for anything outside them to follow |
+| npm | `@mofu-sync/d1` | D1: tables to query across sync actors |
+| npm | `@mofu-sync/basin` | Basin: every change kept |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
 | crates.io | `mofu-seaorm` | SeaORM 2.0 and later, and its entities |
 | Swift | `MofuSQLiteData`, from this repository | SQLiteData and its `@Table` |
@@ -17,6 +21,10 @@ title: Packages
 app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
 for apps that use GRDB alone can be cut out of it when someone needs one.
 `mofu-seaorm` stands the same way to sqlx, which SeaORM sits on.
+
+Sync needs `@mofu-sync/server` and `@mofu-sync/cloudflare` and nothing
+else. The last four are layers on the change log, each optional
+([Downstream](/docs/architecture/downstream)).
 
 `@mofu-sync/better-auth` is optional and uses only what any app can use.
 Mofu still takes an opaque identity from whatever sign-in the app has
