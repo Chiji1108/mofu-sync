@@ -13,6 +13,8 @@ import {
   ArrowRight,
   Check,
   CircleUser,
+  Clock,
+  Database,
   FlaskConical,
   CloudOff,
   Laptop,
@@ -291,87 +293,106 @@ function Actions({ device }: { device: DeviceView }) {
 }
 
 /** One device with everything it holds: the app's table, what is confirmed, the log. */
-function Device({ device }: { device: DeviceView }) {
-  const kind: Kind = useSim((s) => s.scene.kind);
-  const who: Person = device.name;
-  const chat = kind === 'chat' || kind === 'blocking';
+/** One side at a time, under the table: the server's rows, or one of a device's three things. */
+function Detail() {
+  const { now, scene, driving } = useSim((s) => s);
+  const chat = scene.kind === 'chat' || scene.kind === 'blocking';
+  const [who, setWho] = useState<Person | 'Server'>('Alice');
+  const [tab, setTab] = useState<'app' | 'confirmed' | 'log'>('log');
+  const device = now.devices.find((d) => d.name === who);
+  // A chat's figure does not draw the confirmed rows apart from the app's.
+  const tabs = [
+    { id: 'app' as const, name: 'App table' },
+    ...(chat ? [] : [{ id: 'confirmed' as const, name: 'Confirmed' }]),
+    { id: 'log' as const, name: `Pending log${device && device.log.length > 0 ? ` · ${device.log.length}` : ''}` },
+  ];
+  const shown = tabs.some((t) => t.id === tab) ? tab : 'app';
+  const pill = (on: boolean) =>
+    cn('rounded-full px-2.5 py-1 text-xs font-medium transition-colors', on ? 'bg-fd-accent text-fd-accent-foreground' : 'text-fd-muted-foreground hover:bg-fd-accent/50');
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-fd-card p-3">
-      <div className="flex items-baseline justify-between">
-        <p className="font-semibold">{who}'s device</p>
-        <p className="text-xs text-fd-muted-foreground">
-          {device.online ? 'connected' : 'offline'} · cursor {device.cursor ?? 'none'}
+      <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Whose">
+        {(['Server', ...now.devices.map((d) => d.name)] as const).map((name) => (
+          <button key={name} type="button" role="tab" aria-selected={who === name} className={cn(pill(who === name), 'inline-flex items-center gap-1.5')} onClick={() => setWho(name)}>
+            {name !== 'Server' && <Face who={name} />}
+            {name}
+          </button>
+        ))}
+        <p className="ml-auto text-xs text-fd-muted-foreground">
+          {device ? `${device.online ? 'connected' : 'offline'} · cursor ${device.cursor ?? 'none'}` : `version ${now.server.version}`}
         </p>
       </div>
-      {chat ? (
+      {!device && (chat ? <Messages rows={now.server.messages} of="written" /> : <Rows rows={now.server.rows} />)}
+      {device && (
         <>
-          <Part title="Channels held">
-            {device.holding.length === 0 ? (
-              <p className="text-sm text-fd-muted-foreground">none</p>
+          <div className="flex flex-wrap gap-1" role="tablist" aria-label="What of it">
+            {tabs.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={shown === t.id} className={pill(shown === t.id)} onClick={() => setTab(t.id)}>
+                {t.name}
+              </button>
+            ))}
+          </div>
+          {shown === 'app' &&
+            (chat ? (
+              <>
+                <p className="text-sm">
+                  <span className="text-fd-muted-foreground">Channels held: </span>
+                  {device.holding.map((h) => `#${h.channel}${h.fromTheFirst ? ', from the first message' : ''}`).join(' · ') || 'none'}
+                </p>
+                <Messages rows={device.messages} of="here" />
+              </>
             ) : (
-              <p className="text-sm">
-                {device.holding
-                  .map((h) => `#${h.channel}${h.fromTheFirst ? ', from the first message' : ''}`)
-                  .join(' · ')}
-              </p>
-            )}
-          </Part>
-          <Part title="The app's table">
-            <Messages rows={device.messages} of="here" />
-          </Part>
-        </>
-      ) : (
-        <>
-          <Part title="The app's table">
-            <Flash on={JSON.stringify(device.sees)} tone={same(device.sees, device.confirmed) ? 'green' : 'amber'}>
-              <Rows rows={device.sees} />
-            </Flash>
-          </Part>
-          <Part title="Confirmed by the server">
+              <Flash on={JSON.stringify(device.sees)} tone={same(device.sees, device.confirmed) ? 'green' : 'amber'}>
+                <Rows rows={device.sees} />
+              </Flash>
+            ))}
+          {shown === 'confirmed' && (
             <Flash on={JSON.stringify(device.confirmed)} tone="green">
               <Rows rows={device.confirmed} />
             </Flash>
-          </Part>
+          )}
+          {shown === 'log' &&
+            (device.log.length === 0 ? (
+              <p className="text-sm text-fd-muted-foreground">Nothing pending.</p>
+            ) : (
+              <ol className="space-y-1 font-mono text-xs">
+                <AnimatePresence initial={false}>
+                  {device.log.map((line) => (
+                    <motion.li
+                      key={line}
+                      layout
+                      initial={{ opacity: 0, x: -12, backgroundColor: tones.amber }}
+                      animate={{ opacity: 1, x: 0, backgroundColor: 'rgba(0, 0, 0, 0)' }}
+                      exit={{ opacity: 0, x: 12, backgroundColor: tones.green }}
+                      transition={{ duration: 0.5 }}
+                      className="rounded border px-2 py-1"
+                    >
+                      {line}
+                    </motion.li>
+                  ))}
+                </AnimatePresence>
+              </ol>
+            ))}
+          {device.told.length > 0 && (
+            <Part title="The app was told">
+              <ul className="space-y-1 text-sm">
+                {device.told.map((notice, i) => (
+                  <li key={i} className="flex flex-wrap items-baseline gap-x-2">
+                    {/* Refused, whatever the reason; the reason is the protocol's word for it. */}
+                    <code className="rounded bg-red-500/10 px-1 text-xs text-red-500">{notice.outcome}</code>
+                    {notice.text}
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          )}
+          {/* Off in the walkthrough, and what is shown can still be read. */}
+          {driving && <Actions device={device} />}
         </>
       )}
-      <Part title="The log: changed here, not yet confirmed">
-        {device.log.length === 0 ? (
-          <p className="text-sm text-fd-muted-foreground">empty</p>
-        ) : (
-          <ol className="space-y-1 font-mono text-xs">
-            <AnimatePresence initial={false}>
-              {device.log.map((line) => (
-                <motion.li
-                  key={line}
-                  layout
-                  initial={{ opacity: 0, x: -12, backgroundColor: tones.amber }}
-                  animate={{ opacity: 1, x: 0, backgroundColor: 'rgba(0, 0, 0, 0)' }}
-                  exit={{ opacity: 0, x: 12, backgroundColor: tones.green }}
-                  transition={{ duration: 0.5 }}
-                  className="rounded border px-2 py-1"
-                >
-                  {line}
-                </motion.li>
-              ))}
-            </AnimatePresence>
-          </ol>
-        )}
-      </Part>
-      {device.told.length > 0 && (
-        <Part title="The app was told">
-          <ul className="space-y-1 text-sm">
-            {device.told.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ul>
-        </Part>
-      )}
-      <Actions device={device} />
     </div>
   );
 }
-
-// ---------------------------------------------------------------- App
 
 const faces: Record<Person, string> = { Alice: 'bg-violet-500', Bob: 'bg-sky-500' };
 
@@ -417,6 +438,19 @@ function TaskCard({ device }: { device: DeviceView }) {
             <div className="flex items-start gap-1.5">
               <Square className={cn(icon, 'mt-0.5 text-fd-muted-foreground')} />
               <span className="flex-1 text-sm font-medium">{task.title}</span>
+              <AnimatePresence initial={false}>
+                {device.waiting.includes(task.key) && (
+                  <motion.span
+                    key="pending"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="inline-flex shrink-0 items-center gap-1 text-xs text-amber-500"
+                  >
+                    <Clock className="size-3" /> {device.online ? 'Syncing' : 'Saved locally'}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </div>
             <div className="-ml-1.5 flex flex-wrap items-center">
               <button type="button" className={quiet} onClick={() => onDo(act.assign(who, who))} title="Assign to me">
@@ -620,7 +654,7 @@ function AppScreen({ device }: { device: DeviceView }) {
               exit={{ opacity: 0 }}
               className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs"
             >
-              {told}
+              {told.text}
             </motion.p>
           )}
         </AnimatePresence>
@@ -632,11 +666,27 @@ function AppScreen({ device }: { device: DeviceView }) {
 // ---------------------------------------------------------------- Sync
 
 // The drawing's own measure: 400 wide, the server above, a device at each side below.
+// Where things are in the drawing. One line leaves the server and turns to each device.
 const at = {
-  server: { x: 200, y: 82 },
-  Alice: { x: 100, y: 146 },
-  Bob: { x: 300, y: 146 },
+  server: { x: 200, y: 86 },
+  Alice: { x: 100, y: 158 },
+  Bob: { x: 300, y: 158 },
 };
+const turn = 112;
+const round = 8;
+/** The line from the server down to a device, with its corners rounded. */
+const line = (x: number) => {
+  const out = x < at.server.x ? -1 : 1;
+  return `M${at.server.x} ${at.server.y} V${turn - round} Q${at.server.x} ${turn} ${at.server.x + out * round} ${turn} H${x - out * round} Q${x} ${turn} ${x} ${turn + round} V${at.Alice.y}`;
+};
+/** The same way as points, server first, and how far along each is, for what travels it. */
+const way = (x: number) => {
+  const points = [at.server, { x: at.server.x, y: turn }, { x, y: turn }, { x, y: at.Alice.y }];
+  const lengths = [turn - at.server.y, Math.abs(x - at.server.x), at.Alice.y - turn];
+  const whole = lengths.reduce((a, b) => a + b);
+  return { points, times: [0, lengths[0]! / whole, (lengths[0]! + lengths[1]!) / whole, 1] };
+};
+const fills: Record<Person, string> = { Alice: 'fill-violet-500', Bob: 'fill-sky-500' };
 /** How long one message is drawn moving, and how long before the next sets off. */
 const travel = 1.1;
 const apart = 0.85;
@@ -668,7 +718,7 @@ const said = (e: Event): { who: string; what: string; colour: string } => {
     case 'disconnected':
       return { who: e.device, what: 'disconnected', colour: '#94a3b8' };
     case 'told':
-      return { who: e.device, what: `the app is told: ${e.text}`, colour: '#ef4444' };
+      return { who: e.device, what: `the app is told (${e.outcome}): ${e.text}`, colour: '#ef4444' };
   }
 };
 
@@ -688,47 +738,66 @@ function Wire() {
   const still = useReducedMotion();
   return (
     <div className="flex flex-col gap-2">
-      <svg viewBox="0 0 400 226" className="mx-auto w-full max-w-[560px]" role="img" aria-label="The server and the two devices">
-        {now.devices.map((device) => {
-          const from = at[device.name];
-          return (
-            <motion.line
-              key={device.name}
-              x1={from.x}
-              y1={from.y}
-              x2={at.server.x + (from.x < 200 ? -30 : 30)}
-              y2={at.server.y}
+      <svg viewBox="0 0 400 240" className="mx-auto w-full max-w-[560px]" role="img" aria-label="The server and the two devices">
+        {now.devices.map((device) => (
+          <g key={device.name}>
+            <motion.path
+              d={line(at[device.name].x)}
+              fill="none"
               className="stroke-fd-muted-foreground"
               strokeWidth={1.5}
+              strokeLinecap="round"
               strokeDasharray={device.online ? '0' : '3 6'}
-              animate={{ opacity: device.online ? 0.7 : 0.25 }}
+              animate={{ opacity: device.online ? 0.7 : 0.3 }}
             />
-          );
-        })}
+            {/* Said on the line itself, where the line is cut. */}
+            <motion.g initial={false} animate={{ opacity: device.online ? 0 : 1 }}>
+              <rect x={(at[device.name].x + at.server.x) / 2 - 24} y={turn - 9} width={48} height={18} rx={9} className="fill-fd-card stroke-fd-border" />
+              <text x={(at[device.name].x + at.server.x) / 2} y={turn + 3.5} textAnchor="middle" className="fill-fd-muted-foreground text-[10px] font-medium">
+                Offline
+              </text>
+            </motion.g>
+          </g>
+        ))}
 
-        <rect x={108} y={6} width={184} height={76} rx={10} className="fill-fd-card stroke-amber-500/70" strokeWidth={1.5} />
-        <text x={200} y={28} textAnchor="middle" className="fill-fd-foreground text-[13px] font-semibold">
+        <rect x={104} y={4} width={192} height={82} rx={12} className="fill-fd-card stroke-amber-500/70" strokeWidth={1.5} />
+        <Database x={121} y={15} width={18} height={18} className="text-amber-500" aria-hidden />
+        <text x={146} y={29} className="fill-fd-foreground text-[13px] font-semibold">
           Durable Object
         </text>
-        <text x={200} y={48} textAnchor="middle" className="fill-fd-foreground text-[11px]">
+        <text x={200} y={52} textAnchor="middle" className="fill-fd-foreground text-[11px]">
           {held(now.server.rows, now.server.messages, chat)}
         </text>
-        <text x={200} y={66} textAnchor="middle" className="fill-fd-muted-foreground text-[11px]">
-          version {now.server.version}
+        <text x={200} y={70} textAnchor="middle" className="fill-fd-muted-foreground text-[11px]">
+          SQLite · version {now.server.version}
           {scene.kind === 'restore' ? ` · epoch ${now.server.epoch}` : ''}
         </text>
 
         {now.devices.map((device) => {
           const { x, y } = at[device.name];
+          const pending = device.log.length;
+          const level = device.cursor === now.server.version;
           return (
             <g key={device.name}>
-              <rect x={x - 92} y={y} width={184} height={74} rx={10} className="fill-fd-card stroke-fd-border" strokeWidth={1.5} />
-              <text x={x} y={y + 22} textAnchor="middle" className="fill-fd-foreground text-[13px] font-semibold">
-                {device.name}'s device{device.online ? '' : ' · offline'}
+              <rect
+                x={x - 92}
+                y={y}
+                width={184}
+                height={76}
+                rx={12}
+                className={cn('fill-fd-card', pending > 0 ? 'stroke-amber-500/70' : 'stroke-fd-border')}
+                strokeWidth={1.5}
+              />
+              <circle cx={x - 70} cy={y + 20} r={9} className={fills[device.name]} />
+              <text x={x - 70} y={y + 23.5} textAnchor="middle" className="fill-white text-[10px] font-semibold">
+                {device.name[0]}
+              </text>
+              <text x={x - 55} y={y + 24.5} className="fill-fd-foreground text-[13px] font-semibold">
+                {device.name}
               </text>
               <text
                 x={x}
-                y={y + 42}
+                y={y + 46}
                 textAnchor="middle"
                 // Amber where it is not what the server holds.
                 className={cn('text-[11px]', chat || same(device.sees, now.server.rows) ? 'fill-fd-foreground' : 'fill-amber-500')}
@@ -737,11 +806,11 @@ function Wire() {
               </text>
               <text
                 x={x}
-                y={y + 60}
+                y={y + 64}
                 textAnchor="middle"
-                className={cn('text-[11px]', device.log.length > 0 ? 'fill-amber-500' : 'fill-fd-muted-foreground')}
+                className={cn('text-[11px]', pending > 0 ? 'fill-amber-500' : level ? 'fill-green-500' : 'fill-fd-muted-foreground')}
               >
-                {device.log.length > 0 ? `${device.log.length} not yet confirmed` : `has up to version ${device.cursor ?? 0}`}
+                Cursor {device.cursor ?? 'none'} · {pending > 0 ? `Pending ${pending}` : level ? 'Up to date' : 'Nothing pending'}
               </text>
             </g>
           );
@@ -749,22 +818,23 @@ function Wire() {
 
         {!still && sent.map((signal, i) => {
           const up = signal.to === 'server';
-          const device = at[up ? (signal.from as Person) : (signal.to as Person)];
-          const top = { x: at.server.x + (device.x < 200 ? -30 : 30), y: at.server.y };
-          const [a, b] = up ? [device, top] : [top, device];
+          const { points, times } = way(at[up ? (signal.from as Person) : (signal.to as Person)].x);
+          // Up the line is the same way, from its other end.
+          const along = up ? [...points].reverse() : points;
+          const when = up ? times.map((t) => 1 - t).reverse() : times;
           const timing = { delay: i * apart, duration: travel };
           return (
             <g key={`${tick}-${i}`}>
               <motion.circle
                 r={6}
                 fill={colours[signal.what]}
-                initial={{ cx: a.x, cy: a.y, opacity: 0 }}
-                animate={{ cx: b.x, cy: b.y, opacity: [0, 1, 1, 0] }}
-                transition={{ ...timing, ease: 'easeInOut', opacity: { ...timing, times: [0, 0.1, 0.85, 1] } }}
+                initial={{ cx: along[0]!.x, cy: along[0]!.y, opacity: 0 }}
+                animate={{ cx: along.map((p) => p.x), cy: along.map((p) => p.y), opacity: [0, 1, 1, 0] }}
+                transition={{ ...timing, ease: 'linear', times: when, opacity: { ...timing, times: [0, 0.1, 0.85, 1] } }}
               />
               <motion.text
                 x={200}
-                y={116}
+                y={139}
                 textAnchor="middle"
                 fill={colours[signal.what]}
                 // Its own ground, so that it reads where it crosses a line.
@@ -950,6 +1020,21 @@ function Compare() {
               })}
             </tr>
           ))}
+          {scene.kind === 'restore' && (
+            <tr className="border-b">
+              <th className={cn(cell, 'font-sans font-normal text-fd-muted-foreground')}>Epoch</th>
+              <td className={cell}>
+                <Flash on={String(now.server.epoch)} tone="green">
+                  {now.server.epoch}
+                </Flash>
+              </td>
+              {now.devices.map((d) => (
+                <td key={d.name} className={cell}>
+                  —
+                </td>
+              ))}
+            </tr>
+          )}
           <tr className="border-b">
             <th className={cn(cell, 'font-sans font-normal text-fd-muted-foreground')}>Version</th>
             <td className={cell}>{now.server.version}</td>
@@ -960,7 +1045,7 @@ function Compare() {
             ))}
           </tr>
           <tr>
-            <th className={cn(cell, 'font-sans font-normal text-fd-muted-foreground')}>Not yet confirmed</th>
+            <th className={cn(cell, 'font-sans font-normal text-fd-muted-foreground')}>Pending</th>
             <td className={cell}>—</td>
             {now.devices.map((d) => (
               <td key={d.name} className={cn(cell, d.log.length > 0 && 'text-amber-500')}>
@@ -983,7 +1068,7 @@ const showings: { id: Showing; name: string; says: string }[] = [
 /** One meaning for each colour, in every view. */
 const legend = [
   { name: 'Confirmed', dot: 'bg-green-500' },
-  { name: 'Not yet confirmed', dot: 'bg-amber-500' },
+  { name: 'Pending', dot: 'bg-amber-500' },
   { name: 'Refused', dot: 'bg-red-500' },
   { name: 'Offline', dot: 'bg-fd-muted-foreground' },
 ];
@@ -1059,30 +1144,72 @@ function Figure() {
             {driving ? 'Your own steps' : `${at + 1} / ${scene.frames.length}`}
           </p>
         </div>
-        <p className="text-sm text-fd-muted-foreground">
+        {/* Room for two lines, so that a longer note does not move what is under it. */}
+        <p className="min-h-15 text-sm text-fd-muted-foreground sm:min-h-10">
           {driving ? 'Press anything. After each thing you do, everything that can be delivered is.' : frame.note}
         </p>
       </div>
 
-      <motion.div key={showing} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="flex flex-col gap-3">
+      {driving ? (
+        <div className="flex gap-2">
+          <button type="button" className={cn(button, 'inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-1.5 text-sm')} onClick={() => show(at)}>
+            <ArrowLeft className="size-4" /> Back to the walkthrough
+          </button>
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className={cn(button, 'px-2.5 py-1.5')}
+            disabled={at === 0}
+            onClick={() => show(at - 1)}
+            aria-label="Back"
+            title="Back"
+          >
+            <ArrowLeft className="size-4" />
+          </button>
+          {next && (
+            <button
+              type="button"
+              className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md bg-fd-primary px-3 py-1.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
+              onClick={() => show(at + 1)}
+            >
+              <span className="truncate">{next.label}</span> <ArrowRight className="size-4 shrink-0" />
+            </button>
+          )}
+          <button
+            type="button"
+            className={cn(button, 'inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm', !next && 'flex-1')}
+            onClick={takeOver}
+          >
+            <FlaskConical className="size-4" />
+            {/* Its words where there is room for them, and always its name. */}
+            <span className={cn(next && 'max-sm:sr-only')}>Try it yourself</span>
+          </button>
+        </div>
+      )}
+
+      {/* Everything that steps is above this line, and does not move when what is under it changes height. */}
+      <motion.div key={showing} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="flex flex-col gap-3 border-t pt-3">
         {showing === 'sync' && <Wire />}
         {showing === 'internals' && <Compare />}
 
-        {(showing === 'internals' || (showing !== 'sync' && scene.kind === 'restore')) && (
+        {/* Where an actor is put back, the app's view shows the server too: it is what the story is about. */}
+        {showing === 'app' && scene.kind === 'restore' && (
           <div className="rounded-lg border bg-fd-card p-3">
             <div className="mb-1 flex items-baseline justify-between">
               <p className="font-semibold">Server</p>
               <p className="text-xs text-fd-muted-foreground">
-                {scene.kind === 'restore' && `epoch ${now.server.epoch} · `}version {now.server.version}
+                epoch {now.server.epoch} · version {now.server.version}
               </p>
             </div>
-            <Flash on={JSON.stringify(chat ? now.server.messages : now.server.rows)} tone="green">
-              {chat ? <Messages rows={now.server.messages} of="written" /> : <Rows rows={now.server.rows} />}
+            <Flash on={JSON.stringify(now.server.rows)} tone="green">
+              <Rows rows={now.server.rows} />
             </Flash>
-            {scene.kind === 'restore' && driving && <PutBack />}
+            {driving && <PutBack />}
           </div>
         )}
-        {showing === 'sync' && scene.kind === 'restore' && driving && (
+        {showing !== 'app' && scene.kind === 'restore' && driving && (
           <div className="rounded-lg border bg-fd-card p-3">
             <PutBack />
           </div>
@@ -1117,59 +1244,14 @@ function Figure() {
             ))}
           </div>
         )}
-        {showing === 'internals' && (
-          <fieldset disabled={!driving} className="contents">
-            <div className="grid gap-3 sm:grid-cols-2">
-              {now.devices.map((device) => (
-                <Device key={device.name} device={device} />
-              ))}
-            </div>
-          </fieldset>
-        )}
+        {showing === 'internals' && <Detail />}
       </motion.div>
 
       {now.unseen.length > 0 && (
         <p className="text-sm text-fd-muted-foreground">Not observed, so not drawn: {now.unseen.join(', ')}.</p>
       )}
 
-      {driving ? (
-        <div className="flex gap-2">
-          <button type="button" className={cn(button, 'inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-1.5 text-sm')} onClick={() => show(at)}>
-            <ArrowLeft className="size-4" /> Back to the walkthrough
-          </button>
-        </div>
-      ) : (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            className={cn(button, 'px-2.5 py-1.5')}
-            disabled={at === 0}
-            onClick={() => show(at - 1)}
-            aria-label="Back"
-            title="Back"
-          >
-            <ArrowLeft className="size-4" />
-          </button>
-          {next && (
-            <button
-              type="button"
-              className="inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md bg-fd-primary px-3 py-1.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
-              onClick={() => show(at + 1)}
-            >
-              <span className="truncate">{next.label}</span> <ArrowRight className="size-4 shrink-0" />
-            </button>
-          )}
-          <button
-            type="button"
-            className={cn(button, 'inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm', !next && 'flex-1')}
-            onClick={takeOver}
-          >
-            <FlaskConical className="size-4" /> Try it yourself
-          </button>
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fd-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-fd-muted-foreground">
         {legend.map((l) => (
           <span key={l.name} className="inline-flex items-center gap-1">
             <span className={cn('size-2 rounded-full', l.dot)} /> {l.name}

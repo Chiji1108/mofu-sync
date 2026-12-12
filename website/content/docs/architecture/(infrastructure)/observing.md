@@ -48,6 +48,12 @@ line is one message in the protocol; observed, it is changes arriving,
 or word that the device's own change was saved, or that it was refused,
 by what the device did on reading it.
 
+A drawing has one colour for a change that did not hold. What is
+observed keeps the protocol's word for why: `rejected` by a rule, `gone`
+with its row, or `removed` when the actor was put back. And a device
+being offline is not an outcome at all: it is the state of a connection,
+kept apart from what became of any change.
+
 ## Not observed is not nothing
 
 The model can be asked anything. A deployed actor cannot be asked what
