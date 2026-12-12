@@ -6,6 +6,7 @@ import { TypeTable } from 'fumadocs-ui/components/type-table';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import { Mermaid } from '@/components/mdx/mermaid';
 import { Quiz } from '@/components/learning/quiz';
+import { WorkspacePreview } from '@/components/learning/workspace-preview';
 import { SyncSteps } from '@/components/simulators/sync';
 import type { MDXComponents } from 'mdx/types';
 
@@ -25,6 +26,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Mermaid,
     SyncSteps,
     Quiz,
+    WorkspacePreview,
     ...components,
   } satisfies MDXComponents;
 }

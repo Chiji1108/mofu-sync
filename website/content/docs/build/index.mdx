@@ -1,106 +1,116 @@
 ---
 title: Meet Mofu Workspace
+description: The app this course builds, one chapter at a time, and what each chapter teaches.
 ---
 
 One app runs through these pages: a workspace where a team talks in
-channels and keeps its tasks. This part of the documentation is to make
-it step by step: the server, the app in a browser, chat and tasks,
-working offline, sharing, the native apps.
+channels and keeps its tasks. The course builds it step by step: tasks
+in a browser, sync, working offline, a workspace with members, chat, the
+native apps, and what a deployment needs.
 
-## The chapters
+<WorkspacePreview />
 
-Each adds one thing to the app, and with it one idea.
+A list of to-dos does not need most of what Mofu does, which is why the
+app is this one. Chat needs rows by the page and by the channel; tasks
+need two people's edits to one row to come out right.
 
-**Part I: learning sync**
+## How you'll learn
 
-| | What is made | What it is about | |
-| --- | --- | --- | --- |
-| 1 | [Tasks kept on the device](/docs/build/local-tasks) | SQLite, the app's own tables | written |
-| 2 | [The same tasks on two devices](/docs/build/sync-two-devices) | a sync actor, the outbox | written |
-| 3 | [Work offline](/docs/build/work-offline) | confirmed and pending | written |
-| 4 | [Two people, one task](/docs/build/edit-together) | a rule for each column, counters, changes that were not applied | written |
-
-**Part II: a workspace**
-
-| | What is made | What it is about | |
-| --- | --- | --- | --- |
-| 5 | [A workspace is made](/docs/build/create-a-workspace) | the name of a sync actor | written |
-| 6 | [Teammates are invited](/docs/build/invite-teammates) | sign-in, who may connect and write | written |
-| 7 | [Channels and messages](/docs/build/channels-and-messages) | partitions | written |
-| 8 | [Older messages](/docs/build/older-messages) | pages | written |
-| 9 | [Reactions](/docs/build/reactions) | a composite primary key, rows that follow a row | written |
-| 10 | [Someone is blocked](/docs/build/block-someone) | rows that exclude an identity | written |
-
-**Part III: working at the same moment**
-
-| | What is made | What it is about | |
-| --- | --- | --- | --- |
-| 11 | [Who is typing](/docs/build/who-is-typing) | presence and broadcast | written |
-| 12 | [Notes written together](/docs/build/notes-together) | a column that merges, Yjs | written |
-| 13 | [My tasks, from every workspace](/docs/build/my-tasks) | from one sync actor to another | written |
-
-**Part IV: beyond the browser**
-
-| | What is made | What it is about | |
-| --- | --- | --- | --- |
-| 14 | [iPhone, Android and desktop](/docs/build/native-apps) | the native clients | written |
-| 15 | A widget | one database, more than one process | not yet, and not before it is tried on a device |
-
-**Part V: in production**
-
-| | What is made | What it is about | |
-| --- | --- | --- | --- |
-| 16 | [A workspace restored](/docs/build/put-a-workspace-back) | the control plane, the epoch | written |
-| 17 | [Every change, delivered downstream](/docs/build/hand-changes-on) | downstream, K2 | written |
-| 18 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1, read from what is delivered downstream | written |
-| 19 | [A history of changes](/docs/build/history) | Basin | written |
+<Cards>
+  <Card title="Build">
+    Each chapter adds one thing to the app. The code is the finished
+    app's, and a chapter that changes an earlier file shows the lines
+    taken out and put in.
+  </Card>
+  <Card title="Explore">
+    "What happens under the hood" is a figure to step through: what the
+    server and each device hold after each step.
+  </Card>
+  <Card title="Experiment">
+    The figure runs the
+    [model of the protocol](https://github.com/Chiji1108/mofu-sync/tree/main/packages/model)
+    in the page, so you can carry on by hand: go offline, edit, reconnect.
+  </Card>
+  <Card title="Understand">
+    Each chapter ends with questions that are meant to be hard, and each
+    answer says why as soon as it is chosen.
+  </Card>
+</Cards>
 
 Every chapter has the same parts: the goal; what is built; what happens
-under the hood; what if something goes wrong; questions to check your
-understanding; and where the design pages say more.
-
-- **Under the hood is something to step through**, where the model has
-  what the chapter is about. A figure shows what
-  the server and each device hold after each step, and lets you carry on
-  by hand. It is not a drawing: it runs the
-  [model of the protocol](https://github.com/Chiji1108/mofu-sync/tree/main/packages/model)
-  in the page, the same one the tests run with steps chosen at random.
-  It is a model, and not Mofu Sync, which is not built.
-- **The questions are meant to be hard.** Each has one right answer, and
-  says why as soon as one is chosen; the first choice stands. If the chapter and the pages it links
-  to do not answer one, the documentation or the design has a hole.
-- **Where a chapter changes a file an earlier one showed**, it shows the
-  lines taken out and put in.
-- **There is one app, not one for each chapter.** The code shown is the
-  finished app's, so an early chapter shows part of a file and says what
-  the rest is for.
-- **Until a chapter is written**, its part of the app is shown on the
-  Architecture page it belongs to
-  ([Where each part is added](#where-each-part-is-added)).
-
-It is chosen because a list of to-dos does not need most of what Mofu
-does. Chat needs rows by the page and by the channel; tasks need two
-people's edits to one row to come out right.
+under the hood; what if something goes wrong; questions; and where the
+design pages say more.
 
 <Callout title="Proposed API" type="warn">
-The code is in `examples/workspace` and is written
-against the API as declarations. Nothing behind them is built, so the
-app does not run yet ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+The code is in `examples/workspace` and is written against the API as
+declarations. Nothing behind them is built, so the app does not run yet
+([Packages](/docs/ecosystem/packages#the-proposed-api)). The figures run a
+model of the protocol, not Mofu Sync.
 </Callout>
 
-## What it holds
+## Curriculum
 
-One sync actor for each workspace, and one for each person.
+**Part I: Learning sync**
 
-| Table | In | What it shows |
+| | Chapter | What it teaches |
 | --- | --- | --- |
-| `members` | the workspace | who may connect, and who may change the members |
-| `channels` | the workspace | a small table held whole |
-| `messages` | the workspace | partitioned by channel, taken by the page |
-| `reactions` | the workspace | rows that follow a message; a key of three columns, taken off and added again |
-| `tasks` | the workspace | a rule for each column, a counter, and notes that merge (a Yjs document) |
+| 1 | [Store tasks on the device](/docs/build/local-tasks) | SQLite, the app's own tables |
+| 2 | [Sync tasks between two devices](/docs/build/sync-two-devices) | a sync actor, the sync definition and `mofu generate`, the outbox |
+| 3 | [Work offline](/docs/build/work-offline) | confirmed state and pending operations |
+| 4 | [Edit one task together](/docs/build/edit-together) | conflicts, a rule for each column, counters, operation outcomes |
 
-## What it is built with
+**Part II: A workspace**
+
+| | Chapter | What it teaches |
+| --- | --- | --- |
+| 5 | [Create a workspace](/docs/build/create-a-workspace) | the name of a sync actor |
+| 6 | [Invite teammates](/docs/build/invite-teammates) | sign-in, who may connect and write |
+| 7 | [Add channels and messages](/docs/build/channels-and-messages) | partitions |
+| 8 | [Load older messages](/docs/build/older-messages) | pages |
+| 9 | [Add reactions](/docs/build/reactions) | a composite primary key, rows that follow a parent |
+| 10 | [Block a user](/docs/build/block-someone) | excluded identities |
+
+**Part III: Real-time and cross-actor sync**
+
+| | Chapter | What it teaches |
+| --- | --- | --- |
+| 11 | [Show who is typing](/docs/build/who-is-typing) | presence and broadcast |
+| 12 | [Write notes together](/docs/build/notes-together) | a merging column, Yjs |
+| 13 | [Collect my tasks across workspaces](/docs/build/my-tasks) | from one sync actor to another |
+
+**Part IV: Beyond the browser**
+
+| | Chapter | What it teaches |
+| --- | --- | --- |
+| 14 | [Add iPhone, Android and desktop apps](/docs/build/native-apps) | the native clients |
+| 15 | Add a widget (planned) | one database, more than one process. Not written before it is tried on a device |
+
+**Part V: In production**
+
+| | Chapter | What it teaches |
+| --- | --- | --- |
+| 16 | [Restore a workspace](/docs/build/restore-a-workspace) | the control plane, the epoch, a Durable Object's point-in-time restore |
+| 17 | [Stream changes downstream](/docs/build/stream-changes-downstream) | the change log delivered to a stream in K2, and what may be skipped |
+| 18 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
+| 19 | [Keep a history of changes](/docs/build/history) | Basin, and its tables in R2 |
+
+## Architecture overview
+
+One sync actor for each workspace and one for each person, each a
+Durable Object with its own SQLite. A device holds the parts of them it
+has asked for, in its own SQLite, and the app reads and writes that
+database with its own ORM. Beside the actors, one row in D1 for each
+(the control plane), and whatever reads the change log downstream.
+
+The **sync definition** is what the server and every client agree on:
+which tables are synced, how they are partitioned, the kind and rule of
+each column. It is written once, beside the server's tables, and
+`mofu generate` writes it out for each client; the generated files are
+committed, and a client whose definition the server no longer takes is
+told to update ([chapter 2](/docs/build/sync-two-devices),
+[The sync definition](/docs/architecture/definition)).
+
+## Technology stack
 
 Mofu sits inside what an app already uses. This app uses:
 
@@ -113,30 +123,53 @@ Mofu sits inside what an app already uses. This app uses:
 | What is only on the screen | Zustand | 3 |
 | Server framework | Hono, on Cloudflare Workers | 2 |
 | Data plane: the sync actors | Durable Objects, Drizzle | 2 |
-| Control plane | D1 | 2, and told in 16 |
+| Sync definition and generated code | `@mofu-sync/drizzle`, `mofu generate` | 2 |
+| Control plane | D1 | 2, and explained in 16 |
 | Authentication | Better Auth | 6 |
 | Text written together | Yjs | 12 |
 | Native apps | SQLiteData, Room, SeaORM | 14 |
-| Downstream | R2, K2, D1, Basin | 17 to 19 |
+| A stream of changes | K2 | 17 |
+| Search across workspaces | D1 | 18 |
+| History | Basin, which keeps its tables in R2 | 19 |
 | **Synchronization** | **Mofu Sync** | 2 |
 
 Every row but the last is the app's own choice, made as it would be
 with no sync at all. Mofu needs two of them, Durable Objects and D1, and
 sits inside the rest.
 
-**Where state lives.** The app has three places for it, and only one is
-synced:
+## Where state lives
 
-| In SQLite, synced by Mofu | In Zustand, on this screen only | In the address |
+The app's main state is in one of three places, and only one is synced.
+
+<Cards>
+  <Card title="SQLite, synced by Mofu">
+    Tasks, messages, reactions, members, channels, blocks. Whatever must
+    be the same on every device.
+  </Card>
+  <Card title="Zustand, on this screen only">
+    What the person is told and has not dismissed; what is typed and not
+    sent.
+  </Card>
+  <Card title="The address, in the router">
+    Which workspace, and which channel.
+  </Card>
+</Cards>
+
+## Data model
+
+One sync actor for each workspace, and one for each person.
+
+| Table | In | What it shows |
 | --- | --- | --- |
-| tasks, messages, reactions | what the person is told and has not dismissed | which workspace |
-| members, channels, blocks | what is typed and not sent | which channel |
+| `members` | the workspace | who may connect, and who may change the members |
+| `channels` | the workspace | a small table held whole |
+| `messages` | the workspace | partitioned by channel, loaded a page at a time |
+| `reactions` | the workspace | rows that follow a message; a composite primary key of three columns |
+| `tasks` | the workspace | a rule for each column, a counter, and notes that merge (a Yjs document) |
+| `blocks` | the workspace | who has blocked whom: what the server reads to decide whom a message excludes |
+| `my_tasks` | the person | the tasks assigned to them, from every workspace, written by the server |
 
-**It does not run yet.** The browser app is a Vite project and is
-type-checked, but Mofu's packages are declarations with nothing behind
-them, so `vite` stops where the app first calls Mofu.
-
-## Who uses it
+## Meet the users
 
 | | Device | Library |
 | --- | --- | --- |
@@ -154,12 +187,24 @@ history, to show how they are read:
 - Alice's browser finds the network.
 
 Her change names a row that is gone, so it is not applied, and her app is
-told so with the reason: *gone*. Catching up, her browser is sent Bob's
+told so with the reason: *gone*. In catch-up, her browser is sent Bob's
 change and then Charlie's delete, and the task leaves her list. Nothing is
 brought back, and nothing was dropped without her app hearing of it
 ([What always holds](/docs/architecture/invariants), 9).
 
-## Where each part is added
+## Scope and limitations
+
+- **It does not run yet.** The browser app is a Vite project and is
+  type-checked, but Mofu's packages are declarations with nothing behind
+  them, so `vite` stops where the app first calls Mofu.
+- **A channel only some members may read.** Everyone who may connect to
+  a workspace is sent every channel. A private channel is a sync actor
+  of its own, as a workspace is.
+- **Chapter 15 is not written**, and will not be before a widget is
+  tried on a device.
+
+<Accordions>
+<Accordion title="Where the design pages show each part">
 
 | Page | What the app gains | Written for |
 | --- | --- | --- |
@@ -175,13 +220,8 @@ brought back, and nothing was dropped without her app hearing of it
 | [The control plane](/docs/architecture/control-plane) | a workspace restored, ended, listed | the server |
 | [Downstream](/docs/architecture/downstream) | copies, search across workspaces, a history of changes | the server |
 
-## What it does not show
-
-- **A channel only some members may read.** Everyone who may connect to
-  a workspace is sent every channel. A private channel is a sync actor
-  of its own, as a workspace is.
-
-## Later, an app that runs
+</Accordion>
+<Accordion title="Later, an app that runs">
 
 The same folder is meant to become the app itself: `server`, `web`,
 `ios`, `android` and `desktop` are there now as code that compiles
@@ -192,3 +232,15 @@ database each edit a task and go offline. It would then be what the
 clients are tried against together, and where things that only show in a
 real app are met: a widget that reads the same database, a notification
 for a row that has just arrived.
+
+</Accordion>
+</Accordions>
+
+## Start building
+
+<Cards>
+  <Card title="1. Store tasks on the device" href="/docs/build/local-tasks">
+    A list of tasks in the browser's own SQLite, with no server and
+    nothing of Mofu's.
+  </Card>
+</Cards>
