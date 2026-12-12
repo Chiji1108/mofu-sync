@@ -70,11 +70,11 @@ export type Options<S extends Schema, I> = {
   use?: Layer[]
 }
 
-/** One row as it changed: the whole row for an insert, the columns set for an update. */
+/** One row as it changed: the whole row for an insert; for an update the columns set, and what they held before. */
 export type RowChange<S extends Schema> = {
   [K in keyof S]:
     | { table: K; kind: 'insert'; row: Row<S[K]> }
-    | { table: K; kind: 'update'; row: Row<S[K]>; values: Partial<Row<S[K]>> }
+    | { table: K; kind: 'update'; row: Row<S[K]>; values: Partial<Row<S[K]>>; was: Partial<Row<S[K]>> }
     | { table: K; kind: 'delete'; row: Row<S[K]> }
 }[keyof S]
 

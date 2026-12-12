@@ -34,9 +34,13 @@ from every workspace.
 // Tell each person whose tasks changed that there is something to take.
 tellAssignees(changes: Changes<typeof schema>) {
   for (const c of changes.changes) {
-    if (c.table !== 'tasks' || !c.row.assignee) continue
-    const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(c.row.assignee))
-    this.ctx.waitUntil(person.pull(this.ctx.id.name!))
+    if (c.table !== 'tasks') continue
+    // Whoever has the task, and whoever had it until this change.
+    for (const name of new Set([c.row.assignee, c.kind === 'update' ? c.was.assignee : null])) {
+      if (!name) continue
+      const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(name))
+      this.ctx.waitUntil(person.pull(this.ctx.id.name!))
+    }
   }
 }
 
