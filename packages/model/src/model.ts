@@ -22,7 +22,9 @@
 // refusing a change; batches and what became of each operation; connecting,
 // catching up and restarting; pages; deleted keys and forgetting them;
 // trimming the change log; writes of the app's on the server; a device and
-// an actor put back from a copy; a database that connects as someone else.
+// an actor put back from a copy, the actor's epoch being kept outside it; a
+// database that connects as someone else; the actor handing its entries on,
+// and a reader that keeps its rows from them.
 //
 // Not modelled: operations of one row joined in a batch, a restart sent in
 // several messages, schemas, an older socket of the same client.
@@ -179,7 +181,7 @@ export type Down =
     }
   | { type: 'page'; which: Ask['which']; rows: { table: Table; key: string; row: Row }[]; ranges: ({ part: string } & Range)[]; version: number }
 
-export type Socket = { open: boolean; welcomed: boolean; identity: number; up: Up[]; down: Down[] }
+export type Socket = { open: boolean; welcomed: boolean; identity: number; up: Up[]; down: Down[]; lastPush?: Push }
 
 // ---------------------------------------------------------------- actor
 
@@ -193,8 +195,25 @@ export type ServerWrite = { table: Table; key: string } & (
   | { kind: 'delete' }
 )
 
+/**
+ * What the actor hands on, outside itself. Every record names the actor
+ * and its epoch, and the versions before and after it.
+ */
+export type Rec = { actor: number; epoch: number; before: number; version: number } & (
+  | { kind: 'entry'; changes: { change: Change; kept: number[] }[] }
+  | { kind: 'skipped' }
+  | { kind: 'born' }
+)
+
+let nextActorId = 2
+
 export class Actor {
   id = 1
+  /** Kept outside the actor and told to it: raised when the actor is put back from a copy. */
+  epoch = 0
+  /** The id last said to be born, and the version up to which entries have been handed on. */
+  bornAs: number | null = null
+  handed = 0
   version = 0
   db: Db = emptyDb()
   deleted: Record<Table, Map<string, Deleted>> = { t: new Map(), m: new Map(), c: new Map() }
@@ -225,6 +244,38 @@ export class Actor {
 
   private visible(identity: number) {
     return (r: { kept: number[] }) => !r.kept.includes(identity)
+  }
+
+  /**
+   * Before the actor sends anything out, it is told its epoch. One greater
+   * than it remembers means it was put back from a copy: it is another actor
+   * from here on.
+   */
+  wake(epoch: number) {
+    if (epoch <= this.epoch) return
+    this.epoch = epoch
+    this.id = nextActorId++
+    this.handed = this.version
+  }
+
+  /** The records after `handed`. The caller says how far the call got with `handedTo`. */
+  handOn(): { records: Rec[]; to: number } {
+    const at = { actor: this.id, epoch: this.epoch }
+    const records: Rec[] = []
+    if (this.bornAs !== this.id) records.push({ ...at, kind: 'born', before: this.handed, version: this.handed })
+    let from = this.handed
+    // Entries trimmed before they were handed on: the actor says so itself.
+    if (this.logStart > from) {
+      records.push({ ...at, kind: 'skipped', before: from, version: this.logStart })
+      from = this.logStart
+    }
+    for (const e of this.log) if (e.version > from) records.push({ ...at, kind: 'entry', before: e.after, version: e.version, changes: structuredClone(e.changes) })
+    return { records, to: this.version }
+  }
+
+  handedTo(version: number) {
+    this.bornAs = this.id
+    this.handed = version
   }
 
   /** Connecting, then catching up. */
@@ -600,4 +651,52 @@ function join(ranges: Range[]): Range[] {
     } else out.push({ ...r })
   }
   return out
+}
+
+// --------------------------------------------------------------- reader
+
+/**
+ * What follows the records an actor hands on and keeps the actor's rows:
+ * a projection. It is a device that holds everything and has no log.
+ */
+export class Reader {
+  epoch = -1
+  reached = 0
+  db: Db = emptyDb()
+  private held: Rec[] = []
+
+  /** `whole` asks the actor for all it holds, as `since` does. */
+  read(r: Rec, whole: () => { epoch: number; version: number; db: Db }) {
+    if (r.epoch < this.epoch) return
+    if (r.epoch > this.epoch || r.kind === 'born' || (r.kind === 'skipped' && r.version > this.reached)) {
+      // An actor not heard from, one that is another, or entries that will never come.
+      if (r.epoch === this.epoch && r.kind === 'born') return
+      const w = whole()
+      this.epoch = w.epoch
+      this.reached = w.version
+      this.db = structuredClone(w.db)
+      this.held = []
+      return
+    }
+    if (r.kind !== 'entry') return
+    this.held.push(r)
+    for (let next; (next = this.held.find((h) => h.before === this.reached)); ) {
+      for (const { change: c, kept } of (next as Extract<Rec, { kind: 'entry' }>).changes) {
+        const rows = this.db[c.table]
+        if (c.kind === 'insert') rows.set(c.key, { ...structuredClone(c.row), kept })
+        else if (c.kind === 'delete') {
+          rows.delete(c.key)
+          if (c.table === 'm') for (const [k, child] of this.db.c) if (child.parent!.key === c.key) this.db.c.delete(k)
+        } else {
+          const row = rows.get(c.key)!
+          if (c.a) row.a = c.a
+          if (c.b) row.b = c.b
+          if (c.n !== undefined) row.n = c.n
+          if (c.met !== undefined) row.gens.push(c.met)
+        }
+      }
+      this.reached = next.version
+    }
+    this.held = this.held.filter((h) => h.version > this.reached)
+  }
 }

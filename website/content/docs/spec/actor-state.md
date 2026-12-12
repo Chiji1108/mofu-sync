@@ -5,8 +5,10 @@ title: Actor state
 Beside the app's tables, in the same database:
 
 - **actor id**: 16 random bytes, made when the actor's tables are first
-  created. An actor whose database is put back from a copy is given a new
-  one: it is no longer the actor its devices last spoke to.
+  created, and made anew when the actor learns it was put back from a
+  copy: it is no longer the actor its devices last spoke to.
+- **epoch**: the number of times the actor has been put back, as it was
+  last told. 0 in a new actor.
 - **version**: a counter, 0 in a new actor. Every row change the actor
   applies takes the next number.
 - **row versions**: for each row, the version at which it was inserted,
@@ -31,6 +33,21 @@ Beside the app's tables, in the same database:
   from it, the actor's version before that batch and after it, what
   became of each of its row changes ([What became of a batch](/docs/spec/sending#what-became-of-a-batch)),
   and when.
+
+## Put back from a copy
+
+An actor's database can be put back as it was, its id and its epoch with
+it, and the actor is not told. So the epoch is also kept outside the
+actor, where it is raised before the actor is put back
+([The control plane](/docs/architecture/control-plane)).
+
+Before it welcomes a device, and before it sends anything else out of
+itself, the actor is told the epoch kept outside. If that is greater than
+its own, it keeps it and makes a new actor id. A device then finds an
+actor that is not the one it last spoke to
+([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)). How the
+actor is told is between it and its host, and is not a message of this
+protocol.
 
 The actor holds the latest state and judges every batch against it. The
 change log is only how a device that was away is told what it missed

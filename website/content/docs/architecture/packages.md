@@ -10,7 +10,7 @@ title: Packages
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | npm | `@mofu-sync/r2` | R2: copies of an actor to start over from ([Downstream](/docs/architecture/downstream)) |
 | npm | `@mofu-sync/k2` | K2: the actors' changes, for anything outside them to follow |
-| npm | `@mofu-sync/d1` | D1: tables to query across sync actors |
+| npm | `@mofu-sync/d1` | D1: [the control plane](/docs/architecture/control-plane), and tables to query across sync actors |
 | npm | `@mofu-sync/basin` | Basin: every change kept |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
 | crates.io | `mofu-seaorm` | SeaORM 2.0 and later, and its entities |
@@ -22,8 +22,9 @@ app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
 for apps that use GRDB alone can be cut out of it when someone needs one.
 `mofu-seaorm` stands the same way to sqlx, which SeaORM sits on.
 
-Sync needs `@mofu-sync/server` and `@mofu-sync/durable-objects` and nothing
-else. `@mofu-sync/r2`, `k2`, `d1` and `basin` are layers on the change
+Sync needs `@mofu-sync/server`, `@mofu-sync/durable-objects` and
+`@mofu-sync/d1`: the actors, and
+[the control plane](/docs/architecture/control-plane) beside them. `@mofu-sync/r2`, `k2`, `d1` and `basin` are layers on the change
 log, each optional
 ([Downstream](/docs/architecture/downstream)).
 

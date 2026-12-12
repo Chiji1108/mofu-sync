@@ -5,6 +5,33 @@ title: On the server
 Mofu runs inside the app's actors. It does not create actors or databases of
 its own.
 
+## Three parts, and what each answers for
+
+| Part | Runs in | Answers for | Is needed |
+| --- | --- | --- | --- |
+| **Data plane** | the sync actor: a Durable Object and its SQLite | The rows and their versions, the order of changes, conflicts, the app's checks, the change log, the sockets. Every promise of sync | always |
+| **[Control plane](/docs/architecture/control-plane)** | the app's Worker, and one small database (D1) | Which actors there are, which life of each this is (its epoch), and whether it has ended | always. It is written only when an actor is first reached, put back from a copy, or ended |
+| **[Downstream](/docs/architecture/downstream)** | outside both: R2, K2, D1, Basin | Copies to start over from, a stream of changes, tables to query across actors, a history | as the app chooses |
+
+The lines between them:
+
+- **The data plane decides everything about a change, alone, in one
+  transaction.** Who may connect and what they may write are checked
+  there too, by the app's functions, against the rows as they are
+  ([Access](/docs/architecture/access)). So are the versions of the
+  protocol and of the app's schema. None of that is the control plane's.
+- **The control plane holds only what an actor cannot know about
+  itself**: that it was put back, that it was ended, that it exists at
+  all. It is read when a device connects and written a few times in an
+  actor's life. It never sees a row.
+- **Downstream is told, after the fact.** The data plane hands its change
+  log on when it has committed, and does not wait. Nothing downstream is
+  asked before a change is applied, and nothing a device relies on
+  depends on it.
+- **Each part knows the one before it and not the one after.** The
+  control plane does not know what is downstream; the data plane does
+  not know who reads what it hands on.
+
 ## What the server must be
 
 Mofu needs four things from where it runs:
