@@ -45,8 +45,8 @@ has been restored. A restore changes both.
   of a row, from its insert to its delete. Whoever makes the row makes it:
   the device, in the write that inserts the row, or the actor for a write
   of the app's on the server. A row deleted and made again under its key
-  is another generation. Generations are kept in Mofu's own tables, not in
-  the app's.
+  is another generation. Generations are Mofu's to keep: no column the app declares
+  holds one.
 - **Coalesced insert**: an insert of a key that the actor already had a
   row for, where the rules let the two be one row
   ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
@@ -240,7 +240,7 @@ other than *applied* have no one word: this specification names them.
 
 ## Storage and recovery
 
-What an actor keeps beside the app's tables
+What an actor keeps besides the app's rows
 ([Actor state](/docs/spec/actor-state)).
 
 - **Version**: a counter in an actor. Every row change the actor applies

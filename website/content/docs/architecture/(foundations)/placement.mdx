@@ -123,9 +123,9 @@ rows still arrive one at a time
 When a row is inserted, the app's check may say whom it excludes: the
 identities that are never sent it.
 
-- **It is said once, by the server, and stored by Mofu** beside the row's
-  versions. It is not a column of the app's table: a column would travel
-  to the row's writer and tell them.
+- **It is said once, by the server, and stored by Mofu** with the row's
+  versions. It is not a column the app declares: such a column is synced,
+  and would travel to the row's writer and tell them.
 - **Nothing later changes it.** Unblocking someone does not deliver what
   was kept while they were blocked. That is what "fixed when it is made"
   means here, and it is what makes it cheap.

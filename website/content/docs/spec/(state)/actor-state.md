@@ -2,7 +2,9 @@
 title: Actor state
 ---
 
-Beside the app's tables, in the same database:
+What an actor keeps besides the app's rows, in the same database. Where
+each is stored (a table of its own, or with the row it is of) is the
+implementation's: nothing below is sent as it is stored.
 
 - **actor id**: 16 random bytes, made when the actor's tables are first
   created, and made anew when the actor learns it was restored:

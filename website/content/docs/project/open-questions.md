@@ -189,6 +189,18 @@ title: Open questions
   app should be told of the tombstone's period: it is also how long a
   batch result is kept, so it decides when an operation can come back
   *removed*.
+- **Mofu's columns on the server.**
+  - How they are added and kept through the app's own migrations on the
+    server: a migration that rebuilds a table drops them unless it runs
+    through Mofu, and a tool that compares the database with the app's
+    schema may want to remove them. Not tried with Drizzle's.
+  - A page for one identity is read and then filtered by whom each row
+    excludes, which no index helps; where many rows of a partition
+    exclude the reader, a page costs more rows read.
+  - Whether an index is billed as rows written, which changes how much
+    is saved and not whether.
+  - How the app reads a row's arrival on the server, to order a chat by
+    it, without naming Mofu's column.
 - **Reset and contracts.** What a client's API hands the app of an
   operation taken out at a reset beyond its values, and whether a client
   should offer to write them again. How often a device told

@@ -99,9 +99,10 @@ blocked, because there is nothing for it to leave out.
 
 In the figure, "excluding" stands for the check's answer.
 
-- **It is said once, when the row is made, and stored by Mofu** beside
-  the row. It is not a column: a column would travel to the writer's
-  devices and to everyone else.
+- **It is said once, when the row is made, and stored by Mofu** with
+  the row, on the server. It is not a column of the app's: such a column
+  is synced, and would travel to the writer's devices and to everyone
+  else.
 - **Everything the server sends goes through one filter**: changes as
   they happen, pages, the whole workspace on starting over, a row asked
   for by its key.
@@ -151,7 +152,7 @@ different sync actors.
 <Quiz
   questions={[
     {"question": "Alice blocks Bob. Are Bob's messages that exclude Alice?", "options": ["Yes. A block works both ways.", "Not by this. The check keeps a message from those its writer has blocked.", "Yes, once Bob's device learns of the block."], "correct": 1, "explanation": "Bob's messages reach Alice unless the app's check also says otherwise, or her app leaves them out. The third step of the figure."},
-    {"question": "Why are a row's excluded identities not a column of the messages table?", "options": ["A column is synced: it would tell every reader who blocked whom.", "SQLite cannot store a list in a column.", "It changes too often."], "correct": 0, "explanation": "It is stored by Mofu beside the row, on the server only.", "related": "/docs/architecture/placement#rows-that-exclude-someone"},
+    {"question": "Why are a row's excluded identities not a column the app declares on the messages table?", "options": ["A column is synced: it would tell every reader who blocked whom.", "SQLite cannot store a list in a column.", "It changes too often."], "correct": 0, "explanation": "It is stored by Mofu with the row, on the server only, where no device is sent it.", "related": "/docs/architecture/placement#rows-that-exclude-someone"},
     {"question": "Bob leaves the channel and opens it again. Could the page he is given contain the message?", "options": ["Yes, until the page is made again.", "Yes, but his app would leave it out.", "No. A page is made for the identity that asks, through the same filter as everything else."], "correct": 2, "explanation": "The model's tests record every row handed to a socket and fail if one excluded its identity.", "related": "/docs/architecture/invariants"},
     {"question": "Alice unblocks Bob a day later. Is he sent the day's messages?", "options": ["Yes, all at once.", "No. Whom a row excludes is fixed when it is made.", "Yes, when he next opens the channel."], "correct": 1, "explanation": "Sending them now would mean going back over every old row whenever a block changes."},
     {"question": "Bob reacts to a message that excludes him, by guessing its key. What happens?", "options": ["The reaction is added, and he still cannot see the message.", "He is told the message excludes him.", "To him the message is not there: the reaction is answered as for a row that does not exist."], "correct": 2, "explanation": "Telling him apart from a missing row would tell him the row is there."},

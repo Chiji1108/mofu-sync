@@ -39,7 +39,7 @@ const features: { icon: LucideIcon; title: string; body: string }[] = [
   {
     icon: Database,
     title: 'Your tables stay yours.',
-    body: 'Keep your SQLite tables, your ORM and your queries. Mofu brings no database and no query API, and adds no column to a table.',
+    body: 'Keep your SQLite tables, your ORM and your queries. Mofu brings no database and no query API, and adds no column to a table on the device.',
   },
   {
     icon: WifiOff,
