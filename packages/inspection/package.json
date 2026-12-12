@@ -1,0 +1,14 @@
+{
+  "name": "@mofu-sync/inspection",
+  "private": true,
+  "type": "module",
+  "description": "What can be observed of a sync actor and its devices, in one shape whatever is observed",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

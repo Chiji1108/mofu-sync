@@ -5,6 +5,7 @@
     "control-plane",
     "actor-to-actor",
     "downstream",
-    "cost"
+    "cost",
+    "observing"
   ]
 }

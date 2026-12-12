@@ -23,6 +23,9 @@ jobs:
       - name: The model
         working-directory: packages/model
         run: pnpm check && pnpm test
+      - name: What can be observed, as types
+        working-directory: packages/inspection
+        run: pnpm check
       - name: What is built of the sync definition
         run: |
           for package in definition drizzle yjs cli; do
