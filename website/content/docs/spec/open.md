@@ -17,6 +17,12 @@ title: Open questions
 - How a key of several columns is kept as one value in Mofu's own tables.
   It must come out the same on the device, where a trigger writes it in
   SQL, and on the actor, for every value a key column may hold.
+- [Sending changes](/docs/spec/sending), [Receiving changes](/docs/spec/receiving)
+  and [Device state](/docs/spec/device-state) are to be written again on
+  the three rules of [Confirmed and pending](/docs/architecture/confirmed-and-pending),
+  once a model has shown them to hold. Until then they describe a device
+  that mixes what it receives into what the app has edited, and that way
+  is known to have holes.
 - Whether the app's check may set a column the change did not carry (a
   time of last edit, set by the server). The answer would have to carry
   it.

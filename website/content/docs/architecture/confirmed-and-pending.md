@@ -1,0 +1,167 @@
+---
+title: Confirmed and pending
+---
+
+How a device puts together what the server sent and what the app has
+changed and not yet had answered. This page is a direction, decided and
+not yet written into [the protocol](/docs/spec), whose pages on sending,
+receiving and the device's state still describe the older way. It is
+written down here first because it is being
+[checked by a model](#how-it-is-checked) before the rules are.
+
+## Why the older way is being left
+
+In the protocol as it stands, a device's table is one state in which
+confirmed values and unanswered edits are mixed. Everything that arrives
+must then be judged: may this be written over what is there? The rules
+for a column that is waiting, for a change that is skipped, for the answer
+arriving before or after the changes, for a row the device made meeting
+one the server had, for the rows kept through a restart, for putting back
+a delete that was refused: each is that judgement made for one case.
+
+Read for holes twice, those rules gave up eighteen. Run as a small
+program against random histories, they gave four more in minutes. Nearly
+all were of one kind: two parties mixing in a different order. Mending
+each added a rule. A design with fewer rules is wanted, not one with more
+cases covered.
+
+## Three rules
+
+**1. What the app sees is worked out, not mixed.**
+A device keeps two things: what the server has confirmed, and the log of
+what the app has changed since. The rows the app reads are the confirmed
+state with the log applied on top, in order. Nothing received is judged
+against an edit; it goes into the confirmed state, and the rows are
+worked out again.
+
+**2. One rule for applying a change, used on both sides.**
+An insert that finds the row there is an update of it. An update or a
+delete of another generation does nothing. An insert made without knowing
+of a delete does nothing. The server applies a batch by this rule, for
+good. The device applies its own log by the same rule, as a forecast. The
+same changes in the same order by the same rule cannot come out apart.
+
+**3. Everything the server sends comes down one line.**
+A device's own changes reach it as everyone's do: in the order the server
+applied them. Each message in that line also says the last batch of this
+device's that it includes. So the values and the news that they are
+confirmed arrive together: in one transaction the device writes the
+message into the confirmed state, drops the operations up to that batch,
+and works the rows out again. The answer to a batch is left with one
+task, telling the app what became of each change (applied, rejected and
+why, gone). It carries no values, and nothing goes wrong if it is lost.
+
+## What this takes away
+
+| The older rule | Here |
+| --- | --- |
+| A waiting column is not written over | Written to the confirmed state; the row is worked out again |
+| The answer and the changes may arrive in either order | There is one line |
+| A lost answer is read from the welcome | Catching up brings the same line again |
+| A counter is the received value plus what is unanswered | Rule 1 |
+| A rejected change, a row found gone, a refused delete put back | The operation is dropped; the row is the confirmed one again |
+| A restart keeps waiting rows and asks for them by key | The confirmed state is replaced; the rows are worked out again |
+| A device guesses which of its rows met the server's | It applies its log by the server's own rule, and sees |
+
+It also gives something to check at every moment, not only once
+everything has been delivered: the rows the app sees are the confirmed
+state with the log applied.
+
+## What it does not take away
+
+- [Generations](/docs/architecture/conflicts), and whether an insert was
+  made knowing of a delete.
+- One renaming: when a device's own insert is confirmed as having met a
+  row, what is left in its log names that row's generation from then on.
+  One place, where there were several.
+- What a column's edit is judged against when the app has edited it again
+  on top of an edit not yet answered.
+- A database put back from a copy, a database that connects as someone
+  else, taking up a partition, and keeping rows from an identity
+  ([Where a row belongs](/docs/architecture/placement)).
+
+## Where the confirmed state is kept
+
+The app has one table, and Mofu adds no column to it. So the confirmed
+state is not a second copy of everything.
+
+- A row with no operation in the log is its confirmed self. Nothing more
+  is kept.
+- For a row the log names, Mofu keeps the confirmed row beside it, in a
+  table of its own: the row as it was before the app's first unanswered
+  write, taken by the trigger in that write's transaction, and brought up
+  to date by what arrives. "No such row" is kept the same way, for a row
+  the app made.
+- When the log no longer names the row, that copy is removed.
+
+The room this takes follows the rows not yet answered, which is next to
+nothing on a device that is online.
+
+## What it costs
+
+- A device receives its own changes back. The answer and that stretch of
+  the line can be one message, so no more messages are sent, only more in
+  the one.
+- A row the log names is worked out again each time something arrives
+  for it.
+- Three pages of the protocol are written again: sending, receiving and
+  the device's state. What the server keeps, how it applies a batch,
+  generations, deleted keys, the change log and a row's place stay.
+
+## How it is checked
+
+By a program, before it is written as rules.
+
+- `packages/model` holds the protocol as a small program: an actor, a
+  few devices, one table, and steps (a write, a message delivered, a
+  socket dropped, an answer lost, a restart, a deleted key forgotten)
+  taken in an order chosen at random by fast-check.
+- What must hold: once everything is delivered, every device has what
+  the server has for it; no batch is applied twice; no operation stays in
+  the log for ever; and, with the three rules, at every step the rows the
+  app sees are the confirmed state with the log applied.
+- A history that breaks one of these is cut down by fast-check to the
+  shortest that still does, and that history becomes a
+  [vector](/docs/spec/test-vectors).
+- The model is written first for the three rules, with a full table,
+  generations, counters, restarts and forgetting. Paged tables,
+  partitions, rows that go with a row and rows kept from someone are
+  added once that holds.
+
+Random histories do not prove there is no hole, and the model is one
+reading of the pages. It finds what reading does not, and it is run again
+after every change.
+
+## Where this comes from
+
+Other engines reached the same first rule.
+
+- **Replicache** keeps confirmed state and pending changes apart, and
+  runs the pending ones again on top of each new confirmed state. It
+  learns that a change is confirmed from what it pulls, not from the
+  reply to its push: the pulled state comes with the number of the last
+  change of this client's that it includes. Rule 3 is that. Its
+  pending changes are the app's own functions. Mofu's are what a trigger
+  recorded (a column set, an amount added, a row inserted or deleted),
+  so they can be applied again in SQL with none of the app's code.
+- **PowerSync** holds back what it has received while the device has
+  changes to send. That is simpler still, and not taken: a device that is
+  offline and still being edited would see nothing of anyone else's.
+- **Syncular** ([its write path](https://syncular.dev/blog/syncular-write-path/))
+  keeps the row as it was before each pending write and, when a write
+  fails, puts the confirmed row back and applies the later ones again.
+  It does this behind its own call for writing and refuses writes made
+  in plain SQL. Mofu sits under the app's data library, so the triggers
+  must do what that call does.
+
+- **cr-sqlite** lets a deleted row be made again by counting a row's
+  lives, where Mofu names each life with random bytes. A count would give
+  two devices that make the same new row the same name for it. It would
+  not spare the renaming when a device makes a row the server already
+  has under a later count, and a device would have to remember the count
+  of keys it no longer holds. Not taken.
+
+What those do not settle for Mofu: telling the app why a change was
+refused (Replicache has no word for it; the row simply does not change),
+and a row made again under a key that was deleted, with a server that
+judges whether the insert knew of the delete.

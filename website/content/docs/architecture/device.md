@@ -43,6 +43,11 @@ many operations set it. The server holds the latest state and a short log
 of its own ([What Mofu does there](/docs/architecture/server#what-mofu-does-there),
 [Cost](/docs/architecture/cost)).
 
+How the log and what the server sent are put together is being changed:
+the rows the app reads are to be worked out from the two, not mixed
+([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
+The rest of this page describes the way that is being left.
+
 When Mofu itself writes (applying what the server sent), a flag in its own
 table tells the triggers to record nothing. The flag is set and cleared
 inside Mofu's write transaction. SQLite lets one transaction write at a

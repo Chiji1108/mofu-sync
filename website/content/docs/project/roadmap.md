@@ -3,6 +3,11 @@ title: Roadmap
 ---
 
 1. The protocol and its vectors ([the protocol](/docs/spec), [Test vectors](/docs/spec/test-vectors)).
+   Before the rest: what a device does with what it receives is put on
+   three rules and checked by a model
+   ([Confirmed and pending](/docs/architecture/confirmed-and-pending)),
+   and the pages on sending, receiving and the device's state are written
+   again from what holds.
 2. The client API, written down for all three languages before the first
    client is built, so that the first does not settle what the others
    cannot follow.
