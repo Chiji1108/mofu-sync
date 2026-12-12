@@ -9,7 +9,9 @@ title: Open questions
 - The largest page a device may ask for.
 - The largest entry of the change log, and whether several entries may
   share a row so that removing them writes less.
-- Keys of more than one column.
+- How a key of several columns is kept as one value in Mofu's own tables.
+  It must come out the same on the device, where a trigger writes it in
+  SQL, and on the actor, for every value a key column may hold.
 - Whether the app's check may set a column the change did not carry (a
   time of last edit, set by the server). The answer would have to carry
   it.

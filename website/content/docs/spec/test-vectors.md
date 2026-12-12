@@ -147,5 +147,8 @@ Rules, shapes and the app:
 - an identity turned away while connected;
 - devices of an old and a new schema number in one actor;
 - the largest and smallest integers, blobs and nulls arrive unchanged;
+- a table keyed by several columns: an insert, an update and a delete; two
+  rows that share all but one column of the key; a deleted key answered
+  *gone*;
 - a change applied from the actor is not recorded as the app's;
 - a write from another connection or process is sent.

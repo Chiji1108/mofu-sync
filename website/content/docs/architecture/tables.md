@@ -53,10 +53,17 @@ each side holds as paged ([Partial sync](/docs/architecture/partial-sync)).
 Mofu takes rows the app wrote, so synced tables carry a few rules. Tables that
 are not synced carry none. The check enforces the ones it can see.
 
-- **The key is one column and is made on the device.** A random id, not a
-  counter: two devices would give the same number to different rows. A fixed
-  name (a setting's name) is fine too; two devices that make the same row
-  then merge into one.
+- **The key is made on the device.** A random id, not a counter: two
+  devices would give the same number to different rows. A fixed name (a
+  setting's name) is fine too; two devices that make the same row then
+  merge into one.
+- **The key may be several columns**, declared as the app's library
+  declares it. One row for each person and chat is keyed by the two, and
+  the columns stay ordinary ones to join on. No column of a key is null.
+- **A thing with fields that change apart is one row**, with a column for
+  each (a day's pattern, its start, its end), not a row for each field.
+  Mofu already keeps a version for every column
+  ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)).
 - **A key is never used again** for a different row. A deleted row does not
   come back for as long as the delete is remembered ([Conflict resolution](/docs/architecture/conflicts)).
 - **A column added later is nullable or has a default**, the same on both
