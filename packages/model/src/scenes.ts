@@ -11,47 +11,17 @@
 // in a partition for each channel and two to a page, and `c` for the
 // reactions that go with a message.
 //
+// What the site is given is not the model's own state but what an observer
+// of it would see (packages/inspection): tables of rows under the example
+// app's names, and events.
+//
 // The world has three devices. Alice has the first and Bob the third,
 // which makes them two identities; the second is never used.
 
-import type { Db, Op, Rec, Rows } from './model.ts'
+import type { Event, Snapshot, Table } from '../../inspection/src/index.ts'
+import type { Db, Op, Rec } from './model.ts'
 import { World, type Step } from './world.ts'
 
-export type TaskRow = { title: string; assignee: string; votes: number; notes: string[] }
-export type MessageRow = { key: string; label: string; channel: string; reactions: number; keptFrom: Person[] }
-export type Holding = { channel: string; fromTheFirst: boolean }
-export type DeviceView = {
-  name: Person
-  online: boolean
-  /** The version up to which it has everything. */
-  cursor: number | null
-  /** What the app's table holds: the confirmed rows with the log applied. */
-  sees: TaskRow[]
-  confirmed: TaskRow[]
-  /** The channels it holds, and the messages in the app's table. */
-  holding: Holding[]
-  messages: MessageRow[]
-  log: string[]
-  told: string[]
-}
-export type View = {
-  server: {
-    version: number
-    rows: TaskRow[]
-    messages: MessageRow[]
-    /** Raised, outside the actor, each time it is put back. */
-    epoch: number
-    /** The version at which a copy was taken, if one was. */
-    copy: number | null
-  }
-  /** What the actor has handed on and no one has read, and one reader of it. */
-  downstream: { waiting: string[]; reader: { reached: number; rows: TaskRow[] } }
-  devices: DeviceView[]
-  /** A number no message has yet. */
-  next: number
-  /** What the model's own checks found wrong. Empty, unless a rule is broken. */
-  problems: string[]
-}
 export type Frame = { label: string; note: string; steps: Step[] }
 export type Kind = 'tasks' | 'notes' | 'chat' | 'blocking' | 'restore' | 'downstream'
 export type Scene = { id: string; kind: Kind; frames: Frame[] }
@@ -68,19 +38,25 @@ const key = 'task'
 const d = (who: Person) => (who === 'Alice' ? 0 : 2)
 const identity = (who: Person) => (who === 'Alice' ? 1 : 2)
 
-const rows = (r: Rows): TaskRow[] => [...r.values()].map((row) => ({ title: titles[row.a.value]!, assignee: people[row.b.value]!, votes: row.n, notes: row.doc.map((x) => notes[x]!) }))
-
 const number = (k: string) => Number(k.slice(1))
-const messages = (db: Db): MessageRow[] =>
-  [...db.m]
-    .sort(([x], [y]) => number(x) - number(y))
-    .map(([k, row]) => ({
+/** The model's tables, under the names the example app gives them. */
+const tables = (db: Db): Table[] => [
+  {
+    name: 'tasks',
+    rows: [...db.t].map(([k, row]) => ({
       key: k,
-      label: `message ${number(k)}`,
-      channel: row.part!,
-      reactions: [...db.c.values()].filter((c) => c.parent!.key === k).length,
-      keptFrom: names.filter((who) => row.kept.includes(identity(who))),
-    }))
+      values: { title: titles[row.a.value]!, assignee: people[row.b.value]!, votes: row.n, notes: row.doc.map((x) => notes[x]!) },
+    })),
+  },
+  {
+    name: 'messages',
+    rows: [...db.m]
+      .sort(([x], [y]) => number(x) - number(y))
+      .map(([k, row]) => ({ key: k, values: { channel: row.part!, keptFrom: names.filter((who) => row.kept.includes(identity(who))) } })),
+  },
+  { name: 'reactions', rows: [...db.c].map(([k, row]) => ({ key: k, values: { message: row.parent!.key } })) },
+]
+const named = { t: 'tasks', m: 'messages', c: 'reactions' }
 
 const words = (op: Op): string => {
   if (op.table === 'm') return op.kind === 'insert' ? `insert message ${number(op.key)} in #${op.part}` : `${op.kind} message ${number(op.key)}`
@@ -106,94 +82,92 @@ const run = (steps: Step[]) => {
   return w
 }
 
-/** One message read at the other end of a socket: what a figure draws moving between a device and the server. */
-export type Signal = {
-  from: Person | 'server'
-  to: Person | 'server'
-  /**
-   * `hello` and `welcome` open a socket. `push` is a device's changes.
-   * `changes` is what the server sends; `confirmed` is that with word of
-   * the device's own changes, and `refused` where one of them did not
-   * hold. `ask` asks for rows and `rows` answers; `said` is what is passed
-   * on and not stored.
-   */
-  kind: 'hello' | 'welcome' | 'push' | 'changes' | 'confirmed' | 'refused' | 'ask' | 'rows' | 'said'
-  label: string
-}
-
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
+const writes = ['insert', 'set', 'add', 'merge', 'delete']
+
 /**
- * The messages read, in order, by the steps after the first `since` of
- * them. Nothing here is the protocol's: it watches the sockets while the
- * model runs.
+ * What an observer saw happen, in order, in the steps after the first
+ * `since` of them: the messages read at the other end of a socket, and
+ * what was done where no message is. Nothing here is the protocol's: it
+ * watches the model while it runs.
  */
-export function signals(steps: Step[], since: number): Signal[] {
+export function events(steps: Step[], since: number): Event[] {
   const w = run(steps.slice(0, since))
-  const out: Signal[] = []
+  const out: Event[] = []
   for (const s of steps.slice(since)) {
+    const before = names.map((name) => {
+      const dev = w.devices[d(name)]!
+      return { open: w.socks[d(name)]!.open, logged: dev.logged().length, told: dev.told.length }
+    })
+    const version = w.actor.version
     const who = 'd' in s ? names.find((name) => d(name) === s.d) : undefined
     const sock = who && w.socks[d(who)]!
-    if (who && sock && sock.open) {
-      const up = s.do === 'actorReads' ? sock.up[0] : undefined
-      const down = s.do === 'deviceReads' ? sock.down[0] : undefined
-      if (up) {
-        const to = { from: who, to: 'server' as const }
-        if (up.type === 'hello') out.push({ ...to, kind: 'hello', label: up.cursor === null ? 'hello · holds nothing' : `hello · has up to version ${up.cursor}` })
-        else if (up.type === 'push') out.push({ ...to, kind: 'push', label: up.ops.length === 1 ? words(up.ops[0]!) : count(up.ops.length, 'change') })
-        else if (up.type === 'ask') out.push({ ...to, kind: 'ask', label: up.part ? `rows of #${up.part}` : 'one row' })
-        else out.push({ ...to, kind: 'said', label: 'said, not stored' })
-      }
-      if (down) {
-        const to = { from: 'server' as const, to: who }
-        if (down.type === 'welcome') out.push({ ...to, kind: 'welcome', label: down.restart ? 'welcome · start over' : 'welcome' })
-        else if (down.type === 'line') {
-          // What a line was to the device is told by what it did there: a
-          // line repeats word of a batch the device has long since dropped.
-          const dev = w.devices[d(who)]!
-          const [logged, told] = [dev.logged().length, dev.told.length]
-          w.step(s)
-          const refused = dev.told.slice(told).some(([, t]) => t === 'rejected' || t === 'gone')
-          const kind = refused ? 'refused' : dev.logged().length < logged ? 'confirmed' : 'changes'
-          if (kind !== 'changes' || down.changes.length > 0)
-            out.push({ ...to, kind, label: `${kind === 'refused' ? 'not saved' : kind === 'confirmed' ? 'saved' : count(down.changes.length, 'change')} · version ${down.version}` })
-          continue
-        } else if (down.type === 'page') out.push({ ...to, kind: 'rows', label: count(down.rows.length, 'row') })
-        else out.push({ ...to, kind: 'said', label: 'said, not stored' })
-      }
-    }
+    const up = sock && sock.open && s.do === 'actorReads' ? sock.up[0] : undefined
+    const down = sock && sock.open && s.do === 'deviceReads' ? sock.down[0] : undefined
     w.step(s)
+
+    if (who && up) {
+      const to = { kind: 'message' as const, from: who, to: 'server' }
+      if (up.type === 'hello') out.push({ ...to, what: 'hello', text: up.cursor === null ? 'hello · holds nothing' : `hello · has up to version ${up.cursor}` })
+      else if (up.type === 'push') out.push({ ...to, what: 'push', text: up.ops.length === 1 ? words(up.ops[0]!) : count(up.ops.length, 'change') })
+      else if (up.type === 'ask') out.push({ ...to, what: 'ask', text: up.part ? `rows of #${up.part}` : 'one row' })
+      else out.push({ ...to, what: 'said', text: 'said, not stored' })
+    }
+    if (who && down) {
+      const to = { kind: 'message' as const, from: 'server', to: who }
+      if (down.type === 'welcome') out.push({ ...to, what: 'welcome', text: down.restart ? 'welcome · start over' : 'welcome' })
+      else if (down.type === 'line') {
+        // What a line was to the device is told by what it did there: a
+        // line repeats word of a batch the device has long since dropped.
+        const dev = w.devices[d(who)]!
+        const was = before[names.indexOf(who)]!
+        const refused = dev.told.slice(was.told).some(([, t]) => t === 'rejected' || t === 'gone')
+        const what = refused ? 'refused' : dev.logged().length < was.logged ? 'confirmed' : 'changes'
+        if (what !== 'changes' || down.changes.length > 0)
+          out.push({ ...to, what, text: `${what === 'refused' ? 'not saved' : what === 'confirmed' ? 'saved' : count(down.changes.length, 'change')} · version ${down.version}` })
+      } else if (down.type === 'page') out.push({ ...to, what: 'rows', text: count(down.rows.length, 'row') })
+      else out.push({ ...to, what: 'said', text: 'said, not stored' })
+    }
+
+    if (w.actor.version > version) out.push({ kind: 'applied', actor: 'server', version: w.actor.version })
+    names.forEach((name, i) => {
+      const dev = w.devices[d(name)]!
+      const was = before[i]!
+      const open = w.socks[d(name)]!.open
+      if (open !== was.open) out.push({ kind: open ? 'connected' : 'disconnected', device: name })
+      if (name === who && writes.includes(s.do) && dev.logged().length > was.logged) out.push({ kind: 'wrote', device: name, text: words(dev.logged().at(-1)!) })
+      for (const [, t] of dev.told.slice(was.told)) if (toldWords[t]) out.push({ kind: 'told', device: name, text: toldWords[t] })
+    })
   }
   return out
 }
 
-/** What everything holds after these steps. */
-export function view(steps: Step[]): View {
+/** What an observer sees held, after the steps. */
+export function inspect(steps: Step[]): Snapshot {
   const w = run(steps)
-  const devices = names.map((name) => {
-    const dev = w.devices[d(name)]!
-    const sees = dev.visible()
-    return {
-      name,
-      online: w.socks[d(name)]!.open,
-      cursor: dev.cursor,
-      sees: rows(sees.t),
-      confirmed: rows(dev.confirmed.t),
-      holding: channels
-        .filter((c) => dev.wanted.has(c))
-        .map((c) => ({ channel: c, fromTheFirst: (dev.ranges.get(c) ?? []).some((r) => r.after === 0 && r.through === null) })),
-      messages: messages(sees),
-      log: dev.logged().map(words),
-      told: dev.told.map(([, t]) => toldWords[t]).filter(Boolean),
-    }
-  })
-  const all = [...w.actor.db.m.keys(), ...devices.flatMap((dev) => dev.messages.map((m) => m.key))]
   return {
-    server: { version: w.actor.version, rows: rows(w.actor.db.t), messages: messages(w.actor.db), epoch: w.epoch, copy: w.actorCopy?.version ?? null },
-    downstream: { waiting: w.stream.map(record), reader: { reached: w.reader.reached, rows: rows(w.reader.db.t) } },
-    devices,
-    next: Math.max(0, ...all.map(number)) + 1,
-    problems: [...w.problems, ...w.check()],
+    actors: [{ id: 'server', version: w.actor.version, epoch: w.epoch, copy: w.actorCopy?.version ?? null, tables: tables(w.actor.db), handedOn: w.stream.map(record) }],
+    readers: [{ id: 'reader', reached: w.reader.reached, tables: tables(w.reader.db) }],
+    devices: names.map((name) => {
+      const dev = w.devices[d(name)]!
+      return {
+        id: name,
+        connection: w.socks[d(name)]!.open ? ('open' as const) : ('closed' as const),
+        // The model can be asked anything. A device observed from its server could not be.
+        local: {
+          cursor: dev.cursor,
+          tables: tables(dev.visible()),
+          confirmed: tables(dev.confirmed),
+          pending: dev.logged().map((op) => ({ table: named[op.table], key: op.key, text: words(op) })),
+          holding: channels
+            .filter((c) => dev.wanted.has(c))
+            .map((c) => ({ table: 'messages', partition: c, fromTheFirst: (dev.ranges.get(c) ?? []).some((r) => r.after === 0 && r.through === null) })),
+          notices: dev.told.map(([, t]) => toldWords[t]).filter(Boolean),
+        },
+      }
+    }),
+    diagnostics: [...w.problems, ...w.check()],
   }
 }
 

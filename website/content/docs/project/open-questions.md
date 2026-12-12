@@ -159,4 +159,8 @@ title: Open questions
   that went with it ([What is not settled](/docs/architecture/placement#what-is-not-settled)).
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.
+- Observing a real app ([Observing](/docs/architecture/observing)): what
+  each client must expose of its pending changes, whether watching a
+  Durable Object keeps it awake, and who may watch a deployed one. The
+  shape of what is observed was drawn from the model alone.
 - The rest of [the protocol's own list](/docs/spec/open).

@@ -32,6 +32,9 @@ title: Roadmap
 9. The layers outside the actor ([Downstream](/docs/architecture/downstream)):
    copies in R2 first, then the stream and what reads it. Designed now so
    that the change log is shaped for them; built after sync is.
+10. `mofu studio`: the figures' drawings on a real app
+    ([Observing](/docs/architecture/observing)). After the server and the
+    first client, since until then there is only the model to observe.
 
 What the browser cannot try is how Mofu sits inside each native library:
 whether triggers may be made on Room's tables, whether a write from

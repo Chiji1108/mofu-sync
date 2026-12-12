@@ -1,7 +1,13 @@
 // A history a reader can step through, and then carry on by hand. The
 // state is a list of steps and nothing else: the model of the protocol
 // (packages/model), the same one the tests run at random, is run over
-// that list in this page to say what everyone holds.
+// that list in this page.
+//
+// What is drawn is not the model's state. The model is observed
+// (packages/inspection): a snapshot of what everyone holds, and the
+// events of the last move. The drawing reads only those, as the example
+// app (./workspace.ts). What a reader presses is still a step of the
+// model's: an observer does not write for the app.
 import {
   ArrowLeft,
   ArrowRight,
@@ -24,25 +30,11 @@ import {
 import { AnimatePresence, MotionConfig, motion, useAnimate, useReducedMotion } from 'motion/react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createStore, useStore } from 'zustand';
-import {
-  act,
-  nextNote,
-  nextTitle,
-  scenes,
-  signals,
-  view,
-  channels,
-  type DeviceView,
-  type Kind,
-  type MessageRow,
-  type Person,
-  type Scene,
-  type Signal,
-  type TaskRow,
-  type View,
-} from '../../../../packages/model/src/scenes.ts';
+import type { Event, Message } from '../../../../packages/inspection/src/index.ts';
+import { act, channels, events, inspect, nextNote, nextTitle, scenes, type Kind, type Scene } from '../../../../packages/model/src/scenes.ts';
 import type { Step } from '../../../../packages/model/src/world.ts';
 import { cn } from '@/lib/cn';
+import { read, type DeviceView, type MessageRow, type Person, type TaskRow, type View } from './workspace';
 
 /** The same history, drawn three ways. */
 export type Showing = 'app' | 'sync' | 'internals';
@@ -59,9 +51,8 @@ type Sim = {
   steps: Step[];
   /** What everyone holds after those steps. */
   now: View;
-  /** What everyone held before the last move, and the messages that move read. Nothing, after a jump. */
-  was: View | null;
-  moved: Signal[];
+  /** What happened in the last move, in order. Nothing, after a jump. */
+  moved: Event[];
   /** Counts the moves, so that what is drawn moving is drawn again. */
   tick: number;
   /** Where the reader took over from, to come back to. */
@@ -76,13 +67,12 @@ type Sim = {
   do: (steps: Step[]) => void;
 };
 
-const after = (steps: Step[]) => ({ steps, now: view(steps) });
+const after = (steps: Step[]) => ({ steps, now: read(inspect(steps)) });
 
 /** A move from one list of steps to a longer one that starts with it. */
 const move = (s: Sim, steps: Step[]) => ({
   ...after(steps),
-  was: s.now,
-  moved: signals(steps, s.steps.length),
+  moved: events(steps, s.steps.length),
   tick: s.tick + 1,
 });
 
@@ -93,7 +83,6 @@ const createSim = (scene: Scene, showing: Showing) =>
     at: 0,
     driving: false,
     ...after(scene.frames[0]!.steps),
-    was: null,
     moved: [],
     tick: 0,
     base: [],
@@ -103,11 +92,11 @@ const createSim = (scene: Scene, showing: Showing) =>
         // The next frame is a move, and is drawn moving. Any other is a jump.
         !s.driving && at === s.at + 1
           ? { at, ...move(s, scene.frames[at]!.steps) }
-          : { at, driving: false, ...after(scene.frames[at]!.steps), was: null, moved: [], tick: s.tick + 1 },
+          : { at, driving: false, ...after(scene.frames[at]!.steps), moved: [], tick: s.tick + 1 },
       ),
     replay: () => set((s) => ({ tick: s.tick + 1 })),
     takeOver: () => set((s) => ({ driving: true, base: s.steps })),
-    reset: () => set((s) => ({ ...after(s.base), was: null, moved: [], tick: s.tick + 1 })),
+    reset: () => set((s) => ({ ...after(s.base), moved: [], tick: s.tick + 1 })),
     do: (done) => set((s) => (s.driving ? move(s, [...s.steps, ...done, ...act.deliver]) : s)),
   }));
 
@@ -409,8 +398,7 @@ function TaskCard({ device }: { device: DeviceView }) {
   const who: Person = device.name;
   const task = device.sees[0];
   // Told something by the last move: a change of this device's did not hold.
-  const toldBefore = useSim((s) => s.was?.devices.find((d) => d.name === who)?.told.length);
-  const refused = toldBefore !== undefined && device.told.length > toldBefore;
+  const refused = useSim((s) => s.moved.some((e) => e.kind === 'told' && e.device === who));
   return (
     <AnimatePresence mode="popLayout" initial={false}>
       {task ? (
@@ -653,7 +641,7 @@ const at = {
 const travel = 1.1;
 const apart = 0.85;
 
-const colours: Record<Signal['kind'], string> = {
+const colours: Record<Message, string> = {
   push: '#f59e0b',
   confirmed: '#22c55e',
   changes: '#22c55e',
@@ -666,6 +654,24 @@ const colours: Record<Signal['kind'], string> = {
 };
 
 /** What a device is holding, in a line. */
+/** An event as a line of the list: who, what, and its colour. What is not a message is grey, but a write and a refusal. */
+const said = (e: Event): { who: string; what: string; colour: string } => {
+  switch (e.kind) {
+    case 'message':
+      return { who: `${e.from} → ${e.to}`, what: e.text, colour: colours[e.what] };
+    case 'wrote':
+      return { who: e.device, what: `wrote: ${e.text}`, colour: '#f59e0b' };
+    case 'applied':
+      return { who: e.actor, what: `applied it: version ${e.version}`, colour: '#94a3b8' };
+    case 'connected':
+      return { who: e.device, what: 'connected', colour: '#94a3b8' };
+    case 'disconnected':
+      return { who: e.device, what: 'disconnected', colour: '#94a3b8' };
+    case 'told':
+      return { who: e.device, what: `the app is told: ${e.text}`, colour: '#ef4444' };
+  }
+};
+
 const held = (rows: TaskRow[], messages: MessageRow[], chat: boolean) => {
   if (chat) return `${messages.length} message${messages.length === 1 ? '' : 's'}`;
   const task = rows[0];
@@ -675,6 +681,8 @@ const held = (rows: TaskRow[], messages: MessageRow[], chat: boolean) => {
 /** The server and the two devices, and each message of the last move drawn moving between them. */
 function Wire() {
   const { now, moved, tick, scene, replay } = useSim((s) => s);
+  // Only a message crosses a line. The rest of what happened is in the list under the drawing.
+  const sent = moved.filter((e) => e.kind === 'message');
   const chat = scene.kind === 'chat' || scene.kind === 'blocking';
   // Asked for less motion, nothing travels: the list under the drawing says what was sent.
   const still = useReducedMotion();
@@ -739,7 +747,7 @@ function Wire() {
           );
         })}
 
-        {!still && moved.map((signal, i) => {
+        {!still && sent.map((signal, i) => {
           const up = signal.to === 'server';
           const device = at[up ? (signal.from as Person) : (signal.to as Person)];
           const top = { x: at.server.x + (device.x < 200 ? -30 : 30), y: at.server.y };
@@ -749,7 +757,7 @@ function Wire() {
             <g key={`${tick}-${i}`}>
               <motion.circle
                 r={6}
-                fill={colours[signal.kind]}
+                fill={colours[signal.what]}
                 initial={{ cx: a.x, cy: a.y, opacity: 0 }}
                 animate={{ cx: b.x, cy: b.y, opacity: [0, 1, 1, 0] }}
                 transition={{ ...timing, ease: 'easeInOut', opacity: { ...timing, times: [0, 0.1, 0.85, 1] } }}
@@ -758,7 +766,7 @@ function Wire() {
                 x={200}
                 y={116}
                 textAnchor="middle"
-                fill={colours[signal.kind]}
+                fill={colours[signal.what]}
                 // Its own ground, so that it reads where it crosses a line.
                 paintOrder="stroke"
                 strokeWidth={5}
@@ -768,7 +776,7 @@ function Wire() {
                 // Gone before the next message sets off, so that two labels are never read at once.
                 transition={{ ...timing, times: [0, 0.1, 0.66, 0.76] }}
               >
-                {up ? `${signal.from} → server` : `server → ${signal.to}`}: {signal.label}
+                {up ? `${signal.from} → server` : `server → ${signal.to}`}: {signal.text}
               </motion.text>
             </g>
           );
@@ -777,24 +785,25 @@ function Wire() {
 
       <div className="rounded-lg border bg-fd-card p-3">
         <div className="mb-1 flex items-center justify-between">
-          <p className="text-xs text-fd-muted-foreground">What was sent in this step, in order</p>
-          <button type="button" className={cn(button, 'inline-flex items-center gap-1')} disabled={moved.length === 0} onClick={replay}>
+          <p className="text-xs text-fd-muted-foreground">What happened in this step, in order</p>
+          <button type="button" className={cn(button, 'inline-flex items-center gap-1')} disabled={sent.length === 0} onClick={replay}>
             <RotateCcw className="size-3" /> Replay
           </button>
         </div>
         {moved.length === 0 ? (
-          <p className="text-sm text-fd-muted-foreground">Nothing was sent.</p>
+          <p className="text-sm text-fd-muted-foreground">Nothing happened.</p>
         ) : (
           <ol className="space-y-0.5 text-sm">
-            {moved.map((signal, i) => (
-              <li key={i} className="flex items-baseline gap-2">
-                <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: colours[signal.kind] }} />
-                <span className="text-fd-muted-foreground">
-                  {signal.to === 'server' ? `${signal.from} → server` : `server → ${signal.to}`}
-                </span>
-                <span>{signal.label}</span>
-              </li>
-            ))}
+            {moved.map((event, i) => {
+              const line = said(event);
+              return (
+                <li key={i} className="flex items-baseline gap-2">
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: line.colour }} />
+                  <span className="shrink-0 text-fd-muted-foreground">{line.who}</span>
+                  <span>{line.what}</span>
+                </li>
+              );
+            })}
           </ol>
         )}
       </div>
@@ -1118,6 +1127,10 @@ function Figure() {
           </fieldset>
         )}
       </motion.div>
+
+      {now.unseen.length > 0 && (
+        <p className="text-sm text-fd-muted-foreground">Not observed, so not drawn: {now.unseen.join(', ')}.</p>
+      )}
 
       {driving ? (
         <div className="flex gap-2">
