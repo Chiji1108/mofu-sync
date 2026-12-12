@@ -14,7 +14,8 @@ import {
   WifiOff,
   type LucideIcon,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { motion, useInView, useReducedMotion } from 'motion/react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SyncSteps } from '@/components/simulators/sync';
 import { definition, generated, writes } from '@/lib/example';
 import { baseOptions, homeLinks } from '@/lib/layout.shared';
@@ -98,20 +99,91 @@ function Heading({ title, children }: { title: ReactNode; children: ReactNode })
   );
 }
 
-function Box({ children, className = '' }: { children: ReactNode; className?: string }) {
+/** Lights a box once: `at` is the turn it belongs to, so that each turn lights it again. */
+type Lit = { at: number; delay: number; tone: string };
+
+function Box({ children, className = '', lit }: { children: ReactNode; className?: string; lit?: Lit }) {
   return (
-    <div className={`flex flex-col items-center gap-1 rounded-xl border bg-fd-card p-5 text-center ${className}`}>
+    <div className={`relative flex flex-col items-center gap-1 overflow-hidden rounded-xl border bg-fd-card p-5 text-center ${className}`}>
+      {lit && (
+        <motion.span
+          key={lit.at}
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{ backgroundColor: lit.tone }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: [0, 1, 0] }}
+          transition={{ delay: lit.delay, duration: 1.1, times: [0, 0.2, 1] }}
+        />
+      )}
       {children}
     </div>
   );
 }
 
-function Architecture() {
+const amber = 'rgba(232, 145, 58, 0.28)';
+const green = 'rgba(34, 197, 94, 0.22)';
+/** One turn, in seconds: a write, down to the object, and back up to the others. */
+const down = 0.25;
+const leg = 0.55;
+const up = down + leg * 2 + 0.35;
+const every = 4200;
+
+/** The line between two rows, and what travels on it this turn. */
+function Wire({ turn, first }: { turn: number | null; first: boolean }) {
   return (
-    <figure className="mx-auto flex w-full max-w-3xl flex-col items-center [--mofu:#e8913a]">
+    <div className="relative h-8" aria-hidden>
+      <div className="absolute inset-y-0 left-1/2 border-l-2 border-dashed border-(--mofu)" />
+      {turn !== null && (
+        <>
+          <motion.span
+            key={`${turn}-down`}
+            className="absolute left-1/2 -ml-[3px] size-2 rounded-full bg-(--mofu)"
+            initial={{ top: '0%', opacity: 0 }}
+            animate={{ top: '100%', opacity: [0, 1, 1, 0] }}
+            transition={{ delay: down + (first ? 0 : leg), duration: leg, ease: 'linear' }}
+          />
+          <motion.span
+            key={`${turn}-up`}
+            className="absolute left-1/2 -ml-[3px] size-2 rounded-full bg-green-500"
+            initial={{ top: '100%', opacity: 0 }}
+            animate={{ top: '0%', opacity: [0, 1, 1, 0] }}
+            transition={{ delay: up + (first ? leg : 0), duration: leg, ease: 'linear' }}
+          />
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The drawing at the top of the page. What moves in it is for show: one
+ * app writes, the change goes to a Durable Object, and comes to the other
+ * apps. It runs while the drawing is on screen, and not at all for a
+ * reader who asked for less motion. The figure further down runs the model.
+ */
+function Architecture() {
+  const ref = useRef<HTMLElement>(null);
+  const seen = useInView(ref, { amount: 0.4 });
+  const still = useReducedMotion();
+  const [turn, setTurn] = useState<number | null>(null);
+  useEffect(() => {
+    if (!seen || still) return;
+    setTurn((t) => (t ?? -1) + 1);
+    const timer = setInterval(() => setTurn((t) => (t ?? -1) + 1), every);
+    return () => clearInterval(timer);
+  }, [seen, still]);
+  const writer = turn === null ? -1 : turn % clients.length;
+  const object = turn === null ? -1 : turn % 2;
+
+  return (
+    <figure ref={ref} className="mx-auto flex w-full max-w-3xl flex-col items-center [--mofu:#e8913a]">
       <div className="grid w-full grid-cols-2 gap-3 md:grid-cols-4">
-        {clients.map(({ language, where, library }) => (
-          <Box key={language}>
+        {clients.map(({ language, where, library }, i) => (
+          <Box
+            key={language}
+            lit={turn === null ? undefined : i === writer ? { at: turn, delay: 0, tone: amber } : { at: turn, delay: up + leg * 2, tone: green }}
+          >
             <Database className="mb-1 size-6 text-(--mofu)" aria-hidden />
             <span className="font-semibold">{language}</span>
             <span className="text-sm text-fd-muted-foreground">{where}</span>
@@ -119,19 +191,23 @@ function Architecture() {
           </Box>
         ))}
       </div>
-      <div className="h-6 border-l-2 border-dashed border-(--mofu)" aria-hidden />
+      <Wire turn={turn} first />
       <span className="rounded-full border border-(--mofu)/40 bg-(--mofu)/10 px-5 py-1.5 text-sm font-semibold text-(--mofu)">
         Mofu Sync
       </span>
-      <div className="h-6 border-l-2 border-dashed border-(--mofu)" aria-hidden />
+      <Wire turn={turn} first={false} />
       <div className="flex w-full flex-col items-center gap-4 rounded-xl border border-(--mofu) p-5">
         <div className="text-center">
           <p className="text-sm text-(--mofu)">Cloudflare</p>
           <p className="text-2xl font-semibold">Durable Objects</p>
         </div>
         <div className="grid w-full grid-cols-3 gap-3">
-          {objects.map((name) => (
-            <Box key={name} className="p-4">
+          {objects.map((name, i) => (
+            <Box
+              key={name}
+              className="p-4"
+              lit={turn !== null && i === object ? { at: turn, delay: down + leg * 2, tone: amber } : undefined}
+            >
               <Database className="mb-1 size-5 text-(--mofu)" aria-hidden />
               <span className="text-sm font-medium">{name}</span>
               <span className="text-xs text-fd-muted-foreground">SQLite</span>
