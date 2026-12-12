@@ -46,8 +46,10 @@ for their past.
 - **What Mofu needs of SQLite is written down**: the lowest version, and
   each feature a client relies on, beside the client that relies on it.
   Not yet listed; so far the design asks for nothing beyond triggers.
-- **Both ends are tested.** CI runs each client against the lowest version
-  it names and against the newest stable one.
+- **The newest stable release is what is tested.** CI runs each client
+  against it and nothing older. The lowest version a client names is a
+  promise only as far as that; when an older release stops working, the
+  lowest version is raised, not the code bent.
 
 One repository holds all of it, so a change to the protocol changes every
 language in one pull request:
