@@ -74,14 +74,14 @@ is there so that the last two do not happen by accident.
 
 | | What holds |
 | --- | --- |
-| 15 | **The app's tables are the app's.** Mofu adds no column to them and keeps what it needs in tables of its own. |
+| 15 | **The app's tables on a device are the app's.** Mofu adds no column to them, asks for no change to the app's schema, and keeps what it needs in tables of its own. On the server Mofu keeps two columns of its own on each synced table, which no device is sent and no contract names. |
 | 16 | **A write of the app's and its record are one.** They commit in one transaction of the device's SQLite, whichever library made the write. |
 | 17 | **A batch is one transaction on the server**: the order, the app's checks, the tables, the versions and the record of the batch. |
 | 18 | **The server's cost follows the rows, not the edits.** Nothing is kept for ever in proportion to the number of edits ([Cost](/docs/architecture/cost)). What is kept for ever is listed under [What stays](#what-stays). |
 
 ### What stays
 
-Besides the app's rows and one packed record beside each:
+Besides the app's rows and Mofu's record of each:
 
 | What | Grows with | Bound |
 | --- | --- | --- |

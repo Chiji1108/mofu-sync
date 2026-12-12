@@ -16,7 +16,7 @@ The server decides, column by column, in the order it took the changes.
   them is told the row is gone.
 - **A row made again is another row.** The key says which row the app
   means; a **generation**, a few random bytes Mofu makes with each insert
-  and keeps in its own tables, says which life of it. An insert made by a
+  and keeps for the app, says which life of it. An insert made by a
   device that knew of the delete starts a new life under the same key.
   An update or a delete names the life it was made on, so an edit to the
   old one never lands on the new one. The device makes the generation,

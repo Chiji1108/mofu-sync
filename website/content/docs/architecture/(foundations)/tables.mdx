@@ -201,6 +201,9 @@ are not synced carry none. The check enforces the ones it can see.
   the two apart by a mark of its own
   ([Conflict resolution](/docs/architecture/conflicts)). The app keeps no
   column for it.
+- **No column's name begins `_mofu_`.** On the server Mofu keeps two
+  columns of its own on a synced table
+  ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
 - **A column added later is nullable or has a default**, the same on both
   sides. An older app inserts rows without it ([Changing the tables later](/docs/architecture/tables#changing-the-tables-later)).
 - **Promises between rows can break for a moment.** Columns merge one by one

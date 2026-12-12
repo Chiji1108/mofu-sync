@@ -19,7 +19,7 @@ one. So the app keeps what it has:
 - **Its database.** Mofu syncs the SQLite file the app already opens. Tables
   that are not synced sit beside the synced ones, join with them and are
   written in the same transaction.
-- **Its tables.** Mofu adds no column. What it keeps is in tables of its
+- **Its tables.** On a device Mofu adds no column. What it keeps is in tables of its
   own, prefixed `mofu_`. A synced table holds to a few rules, such as a key
   made on the device
   ([what a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).

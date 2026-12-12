@@ -208,14 +208,34 @@ what a reconnect reads grows with what changed, not with the tables, and
 nothing is kept for good that grows with the number of edits
 ([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)).
 
-**Mofu's records are packed by the row.** A Durable Object is billed by the
-row written, and holds 10 GB at most. So Mofu keeps one record for each row
-of the app's, not one for each column: the version at which the row was
-made, and the versions of only those columns changed since, packed into one
-value. A row that was inserted and never edited costs its key and one
-number. An update to five columns of a row writes one record of Mofu's
-beside the app's one, not five. This is decided now because changing it
-later would rewrite every record in every sync actor, at the same price.
+**Mofu's record of a row is in the row.** A Durable Object is billed by the
+row written, and holds 10 GB at most. So on the server Mofu keeps what it
+knows of a row in two columns of its own on the app's table, and an update
+writes the app's row and nothing beside it.
+
+| Column | Holds | Why a column of its own |
+| --- | --- | --- |
+| `_mofu_arrival` | the version at which the row was inserted. Written once | Pages are cut by it. With the partition's column it is one index, so a page is one range of that index and no join ([Partial sync](/docs/architecture/partial-sync)) |
+| `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, and the identities the row excludes, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
+
+- **Every synced table has both**, and the index is made where a table is
+  partitioned or paged. Mofu adds them when it sets the table up; the app
+  does not declare them, and a name that begins `_mofu_` is not the
+  app's to use on a synced table.
+- **They are the server's alone.** No device is sent them, no contract
+  names them, and the protocol does not say how an actor stores what it
+  keeps ([Actor state](/docs/spec/actor-state)). What is packed, and
+  how, can change with a migration on the server and no client released.
+- **The device is not the same, on purpose.** There the tables are the
+  app's, written by its library and its migrations, and Mofu adds no
+  column ([Design principles](/docs/principles)). On the server every
+  write to a synced table already goes through Mofu.
+- **What is not a row's stays in tables of Mofu's**: tombstones (the row
+  is gone), the change log, each client's last batch, and the actor's
+  own id, epoch and version.
+
+This is decided now because changing it later would rewrite every row in
+every sync actor, at the price of the rows written.
 
 **The app's own writes go through Mofu.** A scheduled job, or a call from
 another actor, changes a synced table by calling a function of Mofu's, which

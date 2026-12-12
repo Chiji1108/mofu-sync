@@ -11,8 +11,11 @@ for fewer rows written, less kept, and less time awake.
 
 What that decides:
 
-- **Few rows written for each change.** One packed record of Mofu's beside
-  the app's row ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)), not one per column.
+- **Few rows written for each change.** On the server Mofu's record of a
+  row is in the row, packed into one column of Mofu's
+  ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)): a change writes the app's row
+  and an entry of the change log, not a record beside the row and not one
+  per column.
 - **Changes sent together.** A device gathers what the app wrote over a
   short moment into one batch, so many edits wake the sync actor once and
   write one record of the batch. How long it gathers is the app's to set; a
@@ -41,7 +44,7 @@ ones a change to Mofu is judged by:
 | --- | --- |
 | rows written per change | the server's rows written for one change of the app's, for one batch, and for one connection |
 | rows read per reconnect | what the server reads to catch a device up, by how much changed and by the size of the tables |
-| room per row | Mofu's bytes kept beside the app's, on the server and on the device |
+| room per row | Mofu's bytes kept for each row of the app's, on the server and on the device |
 | bytes per change | what crosses the wire for one changed value |
 | cost of a million changes | at Cloudflare's prices, with what makes it up |
 | cost of a write on the device | the app's write with Mofu's triggers against without |
