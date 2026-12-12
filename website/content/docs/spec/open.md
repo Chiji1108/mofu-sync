@@ -10,10 +10,14 @@ title: Open questions
 - The largest entry of the change log, and whether several entries may
   share a row so that removing them writes less.
 - Keys of more than one column.
-- Whether a batch can ask to be applied all or nothing, and whether the
-  changes of one transaction of the app's can be kept together. A trigger
-  cannot see where a transaction ends; the log would need the library's
-  commit hook to say so.
+- Whether a batch can ask to be applied all or nothing. That alone would
+  keep the changes of one transaction of the app's together: a device
+  reads its log only between transactions, so a batch is always made of
+  whole ones, and the actor's entry for a batch reaches other devices as
+  one message. What it would not give is judging each transaction of a
+  batch apart. For that the log would have to say where each ends, which a
+  trigger cannot see and a commit hook cannot write; and Room has no such
+  hook.
 - A row deleted and made again under the same key before the delete is
   answered (`INSERT OR REPLACE` does this without a delete being seen at
   all). This draft sends the insert alone, which the actor takes as an
