@@ -2,6 +2,7 @@
   "title": "Architecture",
   "pages": [
     "concepts",
+    "example",
     "tables",
     "partial-sync",
     "placement",

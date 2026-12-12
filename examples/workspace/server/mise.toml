@@ -1,0 +1,3 @@
+[tasks.test]
+description = "Type-check the model and run its properties"
+run = ["pnpm check", "pnpm test"]

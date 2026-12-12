@@ -13,6 +13,19 @@ title: Open questions
   [the control plane](/docs/architecture/control-plane#not-yet-known)
   rests; and whether a client long unseen may be dropped from an actor
   ([What stays](/docs/architecture/invariants#what-stays)).
+- What writing the server's API as types turned up
+  ([The proposed API](/docs/architecture/packages#the-proposed-api)):
+  - whether the app's own writes on the server could be plain Drizzle
+    writes, recorded by triggers as on a device, in place of calls to
+    Mofu that name a row by its key's columns;
+  - how a row names its parent where the parent's key is several
+    columns, since Drizzle's types do not carry such a key and the order
+    of the columns is then checked only when the actor starts;
+  - whether one check for a table, given the kind of change, reads
+    better than a function for each kind: only an insert may say whom a
+    row is kept from, and the types do not say so;
+  - whether who is asking is always settled in the Worker, as sketched,
+    or may also be settled in the actor.
 - What is not yet known of the layers outside the actor: the stream's
   cost, the shape of an entry on it, how a history has someone's data
   removed ([Downstream](/docs/architecture/downstream#not-yet-known)).

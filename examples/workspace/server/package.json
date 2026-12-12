@@ -1,0 +1,14 @@
+{
+  "name": "@mofu-sync/example-workspace-server",
+  "private": true,
+  "type": "module",
+  "description": "The example app's server: the code on the site is taken from here. It compiles against the proposed API; nothing runs yet",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.0.0",
+    "drizzle-orm": "^0.44.0",
+    "typescript": "^7.0.2"
+  }
+}
