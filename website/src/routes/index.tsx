@@ -3,8 +3,9 @@ import { DynamicCodeBlock } from 'fumadocs-ui/components/dynamic-codeblock';
 import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import {
+  ArrowRight,
   ArrowDown,
-  ArrowDownUp,
+  CircleCheck,
   Cloud,
   Code,
   Database,
@@ -178,7 +179,12 @@ function Architecture() {
 
   return (
     <figure ref={ref} className="mx-auto flex w-full max-w-3xl flex-col items-center [--mofu:#e8913a]">
-      <div className="grid w-full grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="flex w-full flex-col items-center gap-4 rounded-xl border p-5">
+        <div className="text-center">
+          <p className="text-sm text-fd-muted-foreground">On the device</p>
+          <p className="text-2xl font-semibold">Your apps</p>
+        </div>
+        <div className="grid w-full grid-cols-2 gap-3 md:grid-cols-4">
         {clients.map(({ language, where, library }, i) => (
           <Box
             key={language}
@@ -190,6 +196,8 @@ function Architecture() {
             <span className="text-xs text-fd-muted-foreground">{library}</span>
           </Box>
         ))}
+        </div>
+        <p className="text-sm text-fd-muted-foreground">Each app keeps its own SQLite database.</p>
       </div>
       <Wire turn={turn} first />
       <span className="rounded-full border border-(--mofu)/40 bg-(--mofu)/10 px-5 py-1.5 text-sm font-semibold text-(--mofu)">
@@ -258,33 +266,42 @@ function Home() {
         </section>
 
         <section className="flex flex-col gap-8">
-          <Heading title="Write to SQLite. Let Mofu handle the sync.">
-            Your ORM, your queries, no new data layer. This is the example app’s own code: an
-            ordinary write, with nothing of Mofu’s called.
+          <Heading title="Write to SQLite, not to a sync engine.">
+            No query API of Mofu’s, and none for writes. Keep writing with Drizzle, SQLiteData,
+            Room or SeaORM the way you already do. This is the example app’s own code.
           </Heading>
-          <div className="mx-auto w-full max-w-3xl">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
             <Tabs items={writes.map((w) => w.language)}>
-              {writes.map(({ language, lang, library, state, file, code }) => (
+              {writes.map(({ language, lang, orm, file, code }) => (
                 <Tab key={language} value={language}>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{orm}</span>
+                    <span className="rounded-full bg-green-500/10 px-2.5 py-0.5 text-xs font-medium text-green-600 dark:text-green-400">
+                      The ORM’s own API
+                    </span>
+                  </div>
                   <DynamicCodeBlock lang={lang} code={code} codeblock={{ title: file }} />
-                  <p className="mt-2 text-sm text-fd-muted-foreground">
-                    {library} · {state}
+                  <p className="mt-2 flex items-center gap-2 text-sm font-medium">
+                    <CircleCheck className="size-4 text-green-500" aria-hidden /> No Mofu API calls.
                   </p>
                 </Tab>
               ))}
             </Tabs>
-            <div className="mt-4 flex flex-col items-center gap-2 text-sm">
-              <ArrowDown className="size-4 text-fd-muted-foreground" aria-hidden />
-              <Box className="w-full">
-                <span className="font-semibold">SQLite on the device</span>
-              </Box>
-              <span className="flex items-center gap-2 font-medium">
-                <ArrowDownUp className="size-4 text-[#e8913a]" aria-hidden /> Mofu Sync
+            <p className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm">
+              <span className="rounded-md border px-2.5 py-1">Your write</span>
+              <ArrowRight className="size-4 text-fd-muted-foreground" aria-hidden />
+              <span className="rounded-md border px-2.5 py-1">SQLite on the device</span>
+              <ArrowRight className="size-4 text-[#e8913a]" aria-hidden />
+              <span className="rounded-md border border-[#e8913a]/40 bg-[#e8913a]/10 px-2.5 py-1 font-medium text-[#e8913a]">
+                Mofu Sync
               </span>
-              <Box className="w-full border-[#e8913a]">
-                <span className="font-semibold">SQLite in a Durable Object</span>
-              </Box>
-            </div>
+              <ArrowRight className="size-4 text-[#e8913a]" aria-hidden />
+              <span className="rounded-md border border-[#e8913a] px-2.5 py-1">SQLite in a Durable Object</span>
+            </p>
+            <p className="text-center text-sm text-fd-muted-foreground text-balance">
+              Mofu is called to set up and to open a workspace. Reading and writing rows is your
+              ORM’s. Mofu Sync is not built yet; this code compiles against each ORM as it is today.
+            </p>
           </div>
         </section>
 
