@@ -15,6 +15,12 @@ it **paged**, on the server and where it names the table on the device:
   column. A new row is always the newest, so a page once held stays whole:
   nothing later lands inside it. The app sorts and shows the rows by any
   column it likes; only where the pages are cut is fixed.
+- **The app can read where a row stands.** The number a row arrived at is
+  kept on the device beside the row, and the app can read it: to say which
+  of two rows came first, or to keep "read up to here" as a number that
+  only grows. A row the device made has none until the server has answered.
+  So the app needs no counter of its own handed out by the server, and the
+  key stays one made on the device.
 - **Everything else is the same**: writing, the rule for each column,
   counters, deletes. A device writes to the rows it holds.
 - **Starting over is cheap.** A device that must take the sync actor again
@@ -37,3 +43,43 @@ work out, for every reader, which rows came into view and which left it
 with each change. Mofu's answer to "these people see these rows" is a sync
 actor for them ([Access control](/docs/architecture/access)). A table that is not synced at all is simply not
 named to Mofu.
+
+## What a device holds of a table
+
+Data is divided in four steps. The first three say where a row belongs; the
+last says how much of it a device holds.
+
+| Step | What it is |
+| --- | --- |
+| Sync actor | who owns the rows, who may read them, and what is kept in one order |
+| Table | the app's model |
+| Partition | rows that belong together for as long as they exist |
+| Range | how much of a partition a device holds, in the order the rows arrived |
+
+Below these, a row is what is synced and a column is what a conflict is
+judged by ([Conflict resolution](/docs/architecture/conflicts)).
+
+In the first version a table is one partition: the whole of it. So the two
+kinds of table are two cases of one thing. A full table is one partition
+held whole. A paged table is one partition held in part.
+
+**A table divided into partitions is left for later.** The app would name a
+column that is never changed (an event's calendar, a message's channel;
+a column of the key is one already), and a device would hold the partitions it asks for, each whole or in pages.
+
+- **A partition is not a condition.** The column never changes, so a row
+  never passes from one partition to another, and the server has nothing
+  to work out when a row changes. That is what a condition cannot promise,
+  and why pages are cut by arrival and by nothing else.
+- **It is not a read rule.** An identity that may connect may ask for any
+  partition. What must not be seen belongs in another sync actor, as
+  before.
+- **Which partitions there are is the app's to say**, usually from a full
+  table that lists them (the calendars, the channels).
+- **Whole or in pages are two separate choices.** A range is always a range
+  of one partition, so nothing new is needed to page a partition.
+- **When it earns its place.** Many small divisions held by one device,
+  where a sync actor for each would be a socket for each; or divisions
+  that one check or one order must see together.
+
+What is not settled is in [Open questions](/docs/project/open-questions).

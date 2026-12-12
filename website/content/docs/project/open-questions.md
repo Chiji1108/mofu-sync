@@ -19,8 +19,23 @@ title: Open questions
   device catches up; reads cost a thousandth of writes).
 - What the triggers cost the app's writes on a device, measured, before the
   first client is built.
-- Read rules finer than a whole sync actor. Not planned; see the end of
-  [Partial sync](/docs/architecture/partial-sync).
+- Read rules finer than a whole sync actor. Not planned; see what
+  [Partial sync](/docs/architecture/partial-sync) says of rows chosen by a
+  condition.
+- Tables divided into partitions by a column that is never changed
+  ([What a device holds of a table](/docs/architecture/partial-sync#what-a-device-holds-of-a-table)).
+  Not in the first version. To be settled before it is: how a device that
+  starts over says which partitions it held, since the server cannot send
+  a page of each without knowing; and what it costs the server to find a
+  partition's rows in the order they arrived.
+- Rows that go with a row of a paged table: the reactions to a line, the
+  votes on a poll. A device should hold them for the lines it holds and no
+  others, and their own arrival does not say that. The direction to try: a
+  table names the row each of its rows goes with, by a column that is
+  never changed, and its rows are held, sent and let go with that row. It
+  is the rule of a partition again: where a row belongs never changes. A
+  table keyed by the line and the person has such a column in its key.
+  Until then such rows are a column of the line, or a table held whole.
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.
 - The rest of [the protocol's own list](/docs/spec/open).

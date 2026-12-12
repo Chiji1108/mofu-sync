@@ -9,8 +9,9 @@ title: Terms
   and never changed.
 - **Value**: what SQLite stores: null, a 64-bit integer, a 64-bit float, text
   (UTF-8) or a blob.
-- **Key**: the value of a table's primary key. Version 1 takes single-column
-  keys only.
+- **Key**: the values of a table's primary key columns, in the order the
+  table declares them: one value, or several. None of them is null. A
+  column of the key is never changed, as the key is not.
 - **Column kind**: a synced column is a **value** column, which is set, or
   a **counter**, an integer which is added to. Device and actor agree on the
   kind of every column.
@@ -26,10 +27,18 @@ title: Terms
 - **Arrival**: the version at which the actor inserted a row. Rows of a
   table are paged in the order of their arrival, so a new row always comes
   after every row there is.
-- **Range**: the arrivals after one version and up to another, written
-  (*after*, *through*].
+- **Partition**: a part of a table that a row belongs to for as long as it
+  exists. In version 1 every table is one partition, the whole of it.
+  A later version may divide a table by a column that is never changed
+  ([Reserved for later](/docs/spec/reserved)).
+- **Range**: the arrivals, within one partition, after one version and up
+  to another, written (*after*, *through*].
 - **Base**: the version of a column's value that an edit was made on: the
   version the device holds for that column when it sends ([Device state](/docs/spec/device-state)).
+
+What a device holds of a table is said in two steps: which partitions, and
+which ranges of each. A full table is one partition held whole. A paged
+table is one partition held in part.
 
 Everything a device keeps is kept per actor. A row is named by its actor, its
 table and its key; logs, batches and cursors of different actors never mix.
