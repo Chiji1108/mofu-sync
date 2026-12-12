@@ -7,7 +7,14 @@ description: The few choices the rest of the design follows from.
    models and the queries stay the app's, in the library it chose. Mofu
    adds tables of its own and triggers, and nothing else
    ([Tables](/docs/architecture/tables),
-   [Packages](/docs/ecosystem/packages)).
+   [Packages](/docs/ecosystem/packages)). What a client takes on is
+   settled by four rules:
+   - **It owns synchronization**: whatever sync needs to be correct.
+   - **It fits the platform**: what makes sync safe and easy to use on
+     each one.
+   - **It reuses what exists**: no data library, query builder or auth
+     of its own.
+   - **It leaves the app's decisions to the app.**
 2. **Mofu knows two things: a sync actor and an identity.** Users, groups,
    roles and members are the app's
    ([Sync actors and identities](/docs/architecture/concepts)).
