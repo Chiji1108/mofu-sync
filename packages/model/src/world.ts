@@ -2,22 +2,28 @@
 // and steps that fast-check chooses the order of. It also holds what the
 // checks are made against, which is no part of the protocol.
 
-import { Actor, Device, Reader, emptyDb, show, type Col, type Db, type Rec, type Socket, type Table } from './model.ts'
+import { Actor, Device, Reader, emptyDb, show, type Col, type Db, type Rec, type Say, type Socket, type Table } from './model.ts'
 
-type Values = { a: number; b: number; n: number; part: string; parentKey: string; keep: number[] }
+type Values = { a: number; b: number; n: number; doc: number[]; part: string; parentKey: string; keep: number[] }
 
 export type Step =
   | ({ do: 'insert'; d: number; table: Table; key: string; bad: boolean } & Values)
   | { do: 'set'; d: number; table: Table; key: string; col: Col; value: number; bad: boolean }
   | { do: 'add'; d: number; table: Table; key: string; amount: number; bad: boolean }
+  | { do: 'merge'; d: number; table: Table; key: string; part: number[]; bad: boolean }
   | { do: 'delete'; d: number; table: Table; key: string; bad: boolean }
   | { do: 'connect' | 'disconnect' | 'push' | 'actorReads' | 'deviceReads' | 'backup' | 'restore'; d: number }
   | { do: 'want' | 'unwant' | 'letGo' | 'older'; d: number; part: string }
   | { do: 'fetch'; d: number; key: string }
   | { do: 'identity'; d: number; identity: number }
+  // What is passed on and not stored. `keep` and `bad` stand for the app's check.
+  | { do: 'present'; d: number; speaker: number; value: number | null; keep: number[]; bad: boolean }
+  | { do: 'shout'; d: number; keep: number[]; bad: boolean }
+  | { do: 'serverShout' }
   | ({ do: 'serverInsert'; table: Table; key: string } & Values)
   | { do: 'serverSet'; table: Table; key: string; col: Col; value: number }
   | { do: 'serverAdd'; table: Table; key: string; amount: number }
+  | { do: 'serverMerge'; table: Table; key: string; part: number[] }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
   // A push read a second time; the actor handing its entries on; a reader reading one record of those waiting.
@@ -25,7 +31,7 @@ export type Step =
   | { do: 'handOn'; outcome: 'stored' | 'lost' | 'unknown' }
   | { do: 'read'; i: number }
 
-const closed = (): Socket => ({ open: false, welcomed: false, identity: 0, up: [], down: [] })
+const closed = (): Socket => ({ open: false, welcomed: false, identity: 0, up: [], down: [], conn: 0, presences: {} })
 
 export class World {
   actor = new Actor()
@@ -44,11 +50,16 @@ export class World {
   /** The cursor each device had, and for which actor and identity, to see that it does not go back. */
   private last: ({ actor: number; identity: number; cursor: number } | undefined)[] = []
   problems: string[] = []
+  /** What each device's socket has said of itself and the check let through, by speaker; and every event said, by its number. */
+  private present: Record<number, { value: number; keep: number[] }>[]
+  private events = new Map<number, { from: number | null; identity: number | null; keep: number[]; bad: boolean }>()
+  private nextEvent = 1
 
   /** The first two devices are one identity's, the rest another's. */
   constructor(n: number) {
     this.devices = Array.from({ length: n }, (_, i) => new Device(i + 1, i < 2 ? 1 : 2))
     this.socks = this.devices.map(closed)
+    this.present = this.devices.map(() => ({}))
   }
 
   step(s: Step) {
@@ -57,8 +68,13 @@ export class World {
       case 'serverInsert': return this.actor.serverWrite({ ...s, kind: 'insert' })
       case 'serverSet': return this.actor.serverWrite({ ...s, kind: 'set' })
       case 'serverAdd': return this.actor.serverWrite({ ...s, kind: 'add' })
+      case 'serverMerge': return this.actor.serverWrite({ ...s, kind: 'merge' })
       case 'serverDelete': return this.actor.serverWrite({ ...s, kind: 'delete' })
       case 'trim': return this.actor.trim()
+      case 'serverShout': {
+        this.events.set(this.nextEvent, { from: null, identity: null, keep: [], bad: false })
+        return this.actor.broadcast(this.nextEvent++)
+      }
       case 'forget': return this.actor.forget()
       case 'actorBackup': {
         const { sockets: _, ...rest } = this.actor
@@ -99,12 +115,18 @@ export class World {
       case 'insert': return dev.insert(s.table, s.key, s)
       case 'set': return dev.set(s.table, s.key, s.col, s.value, s.bad)
       case 'add': return dev.add(s.table, s.key, s.amount, s.bad)
+      case 'merge': return dev.merge(s.table, s.key, s.part, s.bad)
       case 'delete': return dev.delete(s.table, s.key, s.bad)
       case 'want': return dev.want(s.part)
       case 'unwant': return dev.unwant(s.part)
       case 'letGo': return dev.letGo(s.part)
       case 'older': return sock.open ? dev.older(sock, s.part) : undefined
       case 'fetch': return sock.open ? dev.fetch(sock, s.key) : undefined
+      case 'present': return dev.present(sock.open ? sock : undefined, s.speaker, s.value, s.keep, s.bad)
+      case 'shout': {
+        this.events.set(this.nextEvent, { from: s.d, identity: null, keep: s.keep, bad: s.bad })
+        return dev.shout(sock.open ? sock : undefined, this.nextEvent++, s.keep, s.bad)
+      }
       case 'identity':
         if (dev.identity === s.identity) return
         this.close(s.d)
@@ -116,7 +138,8 @@ export class World {
       case 'restore':
         if (!this.deviceCopies[s.d]) return
         this.close(s.d)
-        Object.assign(dev, structuredClone(this.deviceCopies[s.d]), { caughtUp: false })
+        // What a device says and hears of presence is in memory, not in the database a copy is of.
+        Object.assign(dev, structuredClone(this.deviceCopies[s.d]), { caughtUp: false, welcomed: false, mine: dev.mine, others: {}, heard: dev.heard })
         this.restored = true
         this.last[s.d] = undefined
         return
@@ -136,7 +159,8 @@ export class World {
         } else if (m.type === 'push') {
           sock.lastPush = m
           this.actor.push(dev.id, m)
-        } else this.actor.ask(sock, m)
+        } else if (m.type === 'say') this.said(s.d, sock, m)
+        else this.actor.ask(sock, m)
         return
       }
       case 'replay':
@@ -147,7 +171,13 @@ export class World {
         const m = sock.open ? sock.down.shift() : undefined
         if (!m) return
         const told = dev.told.length
-        dev.receive(m)
+        const heard = dev.heard.length
+        dev.receive(m, sock)
+        for (const h of dev.heard.slice(heard)) {
+          // An event is heard from whoever the actor says, never by its sender, by one it is kept from, or if the check refused it.
+          const e = this.events.get(h.event)!
+          if (e.bad || e.from === s.d || e.keep.includes(sock.identity) || h.identity !== e.identity) this.problems.push(`device ${dev.id} heard event ${h.event} as from ${h.identity}`)
+        }
         // What the app was told is what the actor did.
         for (const [seq, verdict] of dev.told.slice(told)) {
           const did = this.actor.outcomes.get(`${dev.id}:${seq}`)
@@ -158,10 +188,24 @@ export class World {
     }
   }
 
+  /** The actor reads something said. It changes nothing that is stored. */
+  private said(d: number, sock: Socket, m: Say) {
+    const before = [this.actor.version, this.actor.log.length]
+    if ('event' in m) this.events.get(m.event)!.identity = sock.identity
+    else if (!m.bad) {
+      if (m.presence === null) delete this.present[d]![m.speaker]
+      else this.present[d]![m.speaker] = { value: m.presence, keep: m.keep }
+    }
+    this.actor.say(sock, m)
+    if (before[0] !== this.actor.version || before[1] !== this.actor.log.length) this.problems.push('something said was stored')
+  }
+
   private close(d: number) {
     const sock = this.socks[d]!
     if (!sock.open) return
     sock.open = false
+    this.present[d] = {}
+    this.actor.closed(sock)
     sock.up = []
     sock.down = []
     this.devices[d]!.disconnected()
@@ -208,7 +252,7 @@ export class World {
 
   /** What must hold at every step. Returns what does not. */
   check(): string[] {
-    const out = [...this.problems, ...this.actor.twice, ...this.actor.astray, ...this.actor.leaks]
+    const out = [...this.problems, ...this.actor.twice, ...this.actor.astray, ...this.actor.leaks, ...this.actor.lost]
     this.devices.forEach((dev, d) => {
       // A device that last spoke to another actor, or is restarting, holds what it held until the actor's rows arrive.
       if (dev.cursor === null || dev.actorId !== this.actor.id || this.actor.epoch !== this.epoch) return
@@ -221,6 +265,23 @@ export class World {
       if (was && was.actor === dev.actorId && was.identity === dev.heldAs && dev.cursor < was.cursor) out.push(`device ${dev.id}: the cursor went back from ${was.cursor} to ${dev.cursor}`)
       this.last[d] = { actor: dev.actorId, identity: dev.heldAs, cursor: dev.cursor }
     })
+    // With nothing on its way, each connected device has heard of the others exactly what each last said and it may see.
+    const live = (d: number) => this.socks[d]!.open && this.socks[d]!.welcomed && this.devices[d]!.welcomed
+    if (this.socks.every((s) => s.up.length === 0 && s.down.length === 0)) {
+      this.devices.forEach((dev, d) => {
+        const want: Record<string, { identity: number; value: number }> = {}
+        if (live(d)) {
+          this.socks.forEach((other, o) => {
+            if (o === d || !live(o)) return
+            for (const [speaker, p] of Object.entries(this.present[o]!)) {
+              if (!p.keep.includes(this.socks[d]!.identity)) want[`${other.conn}:${speaker}`] = { identity: other.identity, value: p.value }
+            }
+          })
+        }
+        const sort = (o: object) => JSON.stringify(Object.entries(o).sort(([x], [y]) => (x < y ? -1 : 1)))
+        if (sort(want) !== sort(dev.others)) out.push(`device ${dev.id} should know of ${sort(want)} as present, and knows of ${sort(dev.others)}`)
+      })
+    }
     return out
   }
 

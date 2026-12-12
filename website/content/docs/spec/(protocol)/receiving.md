@@ -11,7 +11,7 @@ batches did.
 
 | Field | Meaning |
 | --- | --- |
-| changes | row changes, each with its row's generation and the values the actor holds, each value column with its version |
+| changes | row changes, each with its row's generation and the values the actor holds, each value column with its version. A merging column of an update comes as the part the actor merged in, not as the document it holds |
 | after | the actor's version before these were applied. Not in a message of a restart |
 | version | the actor's version once these are applied |
 | caught up | set on the last message of catching up |
@@ -50,7 +50,8 @@ writes the message into its confirmed rows
   Otherwise it is passed over;
 - an *update* is written to the confirmed row that is of the generation
   it names: each column, each value column's version with it, skipping
-  any column the device's table does not have. The row adds the
+  any column the device's table does not have. A merging column's part
+  is merged into the confirmed document, never put in its place. The row adds the
   generation of an insert that met it. For a row the device does not
   have, nothing is done;
 - a *delete* removes the confirmed row that is of the generation it

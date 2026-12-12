@@ -97,8 +97,12 @@ That part is Yjs's and the editor's, and Mofu takes no part in it.
 
 ## What happens under the hood
 
-There is no figure: the model does not yet have columns that merge
-([Open questions](/docs/project/open-questions)). In words:
+Both write a line into the notes while apart. In the model a document is
+a set of lines and merging is their union, which stands for Yjs's merge:
+
+<SyncSteps scene="notes" />
+
+In words:
 
 - **The app writes the whole document.** The trigger records only that
   the column changed.

@@ -38,13 +38,16 @@ In the app's database, for each actor it syncs:
   - its **seq** ([Seq](#seq));
   - the table, the key, the row's generation, and whether the row was
     inserted, updated or deleted;
-  - for an insert, the value of every synced column; the generation it
+  - for an insert, the value of every synced column that is not a
+    merging column; the generation it
     was made *after*, which is that of the last delete of the key still in
     the log, if there is one; *seen through* as it stood; and for a row
     that goes with a parent, the parent's generation;
   - for an update, each value column it changed with the new value and
     its **base**, the version the device held for that column in the row
-    the app saw; and each counter it changed with the amount added.
+    the app saw; each counter it changed with the amount added; and each
+    merging column it changed, with nothing more
+    ([A column that merges](#a-column-that-merges)).
 - **sent through**: the seq of the last operation of the batch in flight,
   when there is one. The **batch in flight** is the operations of the log
   up to it, and its number is that seq. At most one batch is in flight per
@@ -98,6 +101,32 @@ device works out again the rows the log names, and writes them with its
 triggers told to record nothing. Columns of the app's table that are not
 synced are left as they are.
 
+## A column that merges
+
+The app writes a whole document to a merging column, as it writes any
+value. A trigger cannot say what one document holds that another does
+not, so the operation records only that the column was written.
+
+- **What the app sees.** For a merging column that an operation in the
+  log names, the app's table holds the app's own document. When the rows
+  are worked out again, the column is written as the confirmed document
+  with the app's own merged into it. A column no operation names is
+  written as confirmed. So a part that arrives is under the app's
+  unanswered writes at once, and takes nothing from them.
+- **What is sent.** When a push is made, a merging column an update names
+  carries the part of the app's document that the confirmed document
+  does not hold, and an insert carries the app's document. A format that
+  cannot say such a part sends the whole document, which merges to the
+  same.
+- **What was refused.** An operation that did nothing leaves the log, and
+  the column is then written as confirmed, unless a later operation still
+  names it. One document cannot be told apart into what each write
+  added: where a later write of the same column waits, the next push
+  carries what the refused one carried, with it.
+
+A device that does not have the format leaves the column out of its
+table. It neither writes the column nor keeps it.
+
 ## Seq
 
 A seq is a 64-bit integer. Each operation takes the greater of
@@ -126,6 +155,7 @@ result is the same, and only there:
 - a value column set more than once takes the last value, with the
   greatest base;
 - the amounts added to a counter add up;
+- writes of a merging column are one part;
 - an insert followed by updates is an insert of the row as the updates
   left it (for a counter, the inserted value plus the amounts);
 - updates followed by a delete are a delete.

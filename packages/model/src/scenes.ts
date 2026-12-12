@@ -17,7 +17,7 @@
 import type { Db, Op, Rec, Rows } from './model.ts'
 import { World, type Step } from './world.ts'
 
-export type TaskRow = { title: string; assignee: string; votes: number }
+export type TaskRow = { title: string; assignee: string; votes: number; notes: string[] }
 export type MessageRow = { key: string; label: string; channel: string; reactions: number; keptFrom: Person[] }
 export type Holding = { channel: string; fromTheFirst: boolean }
 export type DeviceView = {
@@ -53,12 +53,14 @@ export type View = {
   problems: string[]
 }
 export type Frame = { label: string; note: string; steps: Step[] }
-export type Kind = 'tasks' | 'chat' | 'blocking' | 'restore' | 'downstream'
+export type Kind = 'tasks' | 'notes' | 'chat' | 'blocking' | 'restore' | 'downstream'
 export type Scene = { id: string; kind: Kind; frames: Frame[] }
 export type Person = 'Alice' | 'Bob'
 
 const titles = ['', 'Write the brief', 'Draft the brief', 'Outline the brief']
 const people = ['no one', 'Alice', 'Bob']
+/** Lines of a task's notes. The document is the set of them. */
+const notes = ['', 'Ask legal', 'Two pages at most', 'Due Friday', 'Use the new logo', 'Send to Dana', 'Print one copy']
 const names: Person[] = ['Alice', 'Bob']
 export const channels = ['design', 'random']
 const key = 'task'
@@ -66,7 +68,7 @@ const key = 'task'
 const d = (who: Person) => (who === 'Alice' ? 0 : 2)
 const identity = (who: Person) => (who === 'Alice' ? 1 : 2)
 
-const rows = (r: Rows): TaskRow[] => [...r.values()].map((row) => ({ title: titles[row.a.value]!, assignee: people[row.b.value]!, votes: row.n }))
+const rows = (r: Rows): TaskRow[] => [...r.values()].map((row) => ({ title: titles[row.a.value]!, assignee: people[row.b.value]!, votes: row.n, notes: row.doc.map((x) => notes[x]!) }))
 
 const number = (k: string) => Number(k.slice(1))
 const messages = (db: Db): MessageRow[] =>
@@ -87,6 +89,7 @@ const words = (op: Op): string => {
     case 'insert': return `insert "${titles[op.a]}"`
     case 'set': return op.col === 'a' ? `set title to "${titles[op.value]}", made on version ${op.base}` : `assign to ${people[op.value]}, made on version ${op.base}`
     case 'add': return `add ${op.amount} to votes`
+    case 'merge': return `add to the notes: ${op.part.map((x) => notes[x]).join(', ')}`
     case 'delete': return 'delete'
   }
 }
@@ -119,7 +122,7 @@ export function view(steps: Step[]): View {
         .filter((c) => dev.wanted.has(c))
         .map((c) => ({ channel: c, fromTheFirst: (dev.ranges.get(c) ?? []).some((r) => r.after === 0 && r.through === null) })),
       messages: messages(sees),
-      log: dev.log.map(words),
+      log: dev.logged().map(words),
       told: dev.told.map(([, t]) => toldWords[t]).filter(Boolean),
     }
   })
@@ -142,13 +145,15 @@ const send = (who: Person): Step[] => [{ do: 'push', d: d(who) }, ...repeat(4, {
 const receive = (who: Person): Step[] => [...repeat(4, { do: 'actorReads', d: d(who) }), ...repeat(8, { do: 'deviceReads', d: d(who) })]
 /** Everything that can be delivered is: a step for a device that is not connected does nothing. */
 const deliver: Step[] = [...receive('Alice'), ...receive('Bob'), ...send('Alice'), ...send('Bob'), ...receive('Alice'), ...receive('Bob')]
-const message = { table: 'm' as const, a: 0, b: 0, n: 0, parentKey: '' }
+const message = { table: 'm' as const, a: 0, b: 0, n: 0, doc: [], parentKey: '' }
 
 export const act = {
-  add: (who: Person, title = 1): Step[] => [{ do: 'insert', d: d(who), table: 't', key, bad: false, a: title, b: 0, n: 0, part: 'x', parentKey: key, keep: [] }],
+  add: (who: Person, title = 1): Step[] => [{ do: 'insert', d: d(who), table: 't', key, bad: false, a: title, b: 0, n: 0, doc: [], part: 'x', parentKey: key, keep: [] }],
   rename: (who: Person, title: number): Step[] => [{ do: 'set', d: d(who), table: 't', key, col: 'a', value: title, bad: false }],
   assign: (who: Person, to: Person): Step[] => [{ do: 'set', d: d(who), table: 't', key, col: 'b', value: people.indexOf(to), bad: false }],
   vote: (who: Person): Step[] => [{ do: 'add', d: d(who), table: 't', key, amount: 1, bad: false }],
+  /** Write a line into the task's notes. */
+  note: (who: Person, line: number): Step[] => [{ do: 'merge', d: d(who), table: 't', key, part: [line], bad: false }],
   remove: (who: Person): Step[] => [{ do: 'delete', d: d(who), table: 't', key, bad: false }],
   online: (who: Person): Step[] => [{ do: 'connect', d: d(who) }],
   offline: (who: Person): Step[] => [{ do: 'disconnect', d: d(who) }],
@@ -162,7 +167,7 @@ export const act = {
     { do: 'insert', d: d(who), ...message, key: `m${n}`, bad: false, part: channel, keep: keptFrom.map(identity) },
   ],
   react: (who: Person, to: string): Step[] => [
-    { do: 'insert', d: d(who), table: 'c', key: `r${number(to)}${who}`, bad: false, a: 0, b: 0, n: 0, part: '', parentKey: to, keep: [] },
+    { do: 'insert', d: d(who), table: 'c', key: `r${number(to)}${who}`, bad: false, a: 0, b: 0, n: 0, doc: [], part: '', parentKey: to, keep: [] },
   ],
   /** Messages already in a channel, written by the server. */
   history: (channel: string, from: number, count: number): Step[] =>
@@ -180,6 +185,8 @@ export const act = {
 }
 
 /** The title after this one, for a reader's own rename. */
+/** A line of notes the task does not hold yet, by its place in the list, or 0 when it holds them all. */
+export const nextNote = (held: string[]) => Math.max(0, notes.findIndex((line, i) => i > 0 && !held.includes(line)))
 export const nextTitle = (title: string) => (titles.indexOf(title) % 3) + 1
 
 class Telling {
@@ -199,6 +206,7 @@ class Telling {
   rename(who: Person, title: number) { return this.then(act.rename(who, title)) }
   assign(who: Person, to: Person) { return this.then(act.assign(who, to)) }
   vote(who: Person) { return this.then(act.vote(who)) }
+  note(who: Person, line: number) { return this.then(act.note(who, line)) }
   remove(who: Person) { return this.then(act.remove(who)) }
   online(who: Person) { return this.then(act.online(who)) }
   offline(who: Person) { return this.then(act.offline(who)) }
@@ -228,6 +236,32 @@ class Telling {
 }
 
 export const scenes: Scene[] = [
+  new Telling()
+    .start()
+    .note('Alice', 1)
+    .send('Alice')
+    .receive('Alice')
+    .receive('Bob')
+    .frame('Before', 'Both devices have the task, and its notes hold one line.')
+    .offline('Alice')
+    .offline('Bob')
+    .note('Alice', 2)
+    .note('Bob', 3)
+    .frame('Both write, apart', 'Each has written a line into the notes. Each sees the confirmed notes with their own line on top, and the line waits in the log.')
+    .online('Bob')
+    .receive('Bob')
+    .send('Bob')
+    .receive('Bob')
+    .frame('Bob reconnects', 'What he sends is his line, not the notes whole. The server merges it in.')
+    .online('Alice')
+    .receive('Alice')
+    .frame('Alice reconnects', 'She is sent Bob\'s line and merges it into the confirmed notes. Her own line is still on top: nothing was set over anything.')
+    .send('Alice')
+    .receive('Alice')
+    .receive('Bob')
+    .frame('Sent', 'The server merges her line in and passes it on. Both hold all three. Nothing was in conflict, so no one is told anything.')
+    .end('notes', 'notes'),
+
   new Telling()
     .both()
     .frame('Before', 'Two devices, both connected, and no tasks.')

@@ -29,6 +29,10 @@ Beside the app's tables, in the same database:
   when it was made, until the actor forgets it or the row is made again.
   A row deleted
   with its parent is not among them: the parent's absence answers for it.
+- **with each open socket**, kept by the host and not in the database:
+  its client id, its identity, a number that names the socket while it is
+  open, and the presences said on it
+  ([Presence and broadcast](/docs/spec/passed-on)).
 - **clients**: for each client id, the number of the last batch applied
   from it, the actor's version before that batch and after it, what
   became of each of its row changes ([What became of a batch](/docs/spec/sending#what-became-of-a-batch)),

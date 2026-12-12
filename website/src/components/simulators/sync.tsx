@@ -6,6 +6,7 @@ import { createContext, useContext, useState } from 'react';
 import { createStore, useStore } from 'zustand';
 import {
   act,
+  nextNote,
   nextTitle,
   scenes,
   view,
@@ -69,6 +70,7 @@ function Rows({ rows }: { rows: TaskRow[] }) {
           <span className="font-medium">{row.title}</span>
           <span className="text-fd-muted-foreground">assigned to {row.assignee}</span>
           <span className="text-fd-muted-foreground">▲ {row.votes}</span>
+          {row.notes.length > 0 && <span className="basis-full text-fd-muted-foreground">notes: {row.notes.join(' · ')}</span>}
         </li>
       ))}
     </ul>
@@ -236,6 +238,16 @@ function Device({ device }: { device: DeviceView }) {
             <button type="button" className={button} onClick={() => onDo(act.vote(who))}>
               Vote
             </button>
+            {kind === 'notes' && (
+              <button
+                type="button"
+                className={button}
+                disabled={nextNote(task.notes) === 0}
+                onClick={() => onDo(act.note(who, nextNote(task.notes)))}
+              >
+                Write a note
+              </button>
+            )}
             <button type="button" className={button} onClick={() => onDo(act.remove(who))}>
               Delete
             </button>

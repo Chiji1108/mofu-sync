@@ -61,7 +61,19 @@ test('scene put-back: what came after the copy is gone, and what was never appli
   assert.deepEqual(frames[3]!.devices.map((d) => d.online), [false, false])
   // Bob takes it whole; Alice's vote, never applied, is sent to the actor as it now is.
   assert.equal(frames[4]!.devices[1]!.sees[0]!.title, 'Write the brief')
-  assert.deepEqual(frames[5]!.server.rows, [{ title: 'Write the brief', assignee: 'no one', votes: 1 }])
+  assert.deepEqual(frames[5]!.server.rows, [{ title: 'Write the brief', assignee: 'no one', votes: 1, notes: [] }])
+})
+
+test('scene notes: two lines written apart are both in the notes, and no one is told anything', () => {
+  const frames = scenes.find((s) => s.id === 'notes')!.frames.map((f) => view(f.steps))
+  assert.deepEqual(frames[1]!.devices.map((d) => d.sees[0]!.notes), [['Ask legal', 'Two pages at most'], ['Ask legal', 'Due Friday']])
+  assert.deepEqual(frames[1]!.server.rows[0]!.notes, ['Ask legal'])
+  // Alice has Bob's line confirmed, and her own on top of it.
+  assert.deepEqual(frames[3]!.devices[0]!.confirmed[0]!.notes, ['Ask legal', 'Due Friday'])
+  assert.deepEqual(frames[3]!.devices[0]!.sees[0]!.notes, ['Ask legal', 'Two pages at most', 'Due Friday'])
+  const all = ['Ask legal', 'Two pages at most', 'Due Friday']
+  assert.deepEqual([frames[4]!.server.rows[0]!.notes, ...frames[4]!.devices.map((d) => d.sees[0]!.notes)], [all, all, all])
+  assert.deepEqual(frames[4]!.devices.flatMap((d) => d.told), [])
 })
 
 test('scene handed-on: an entry handed on twice is applied once', () => {
@@ -77,7 +89,7 @@ test('what a reader does by hand: every order of a few actions leaves nothing wr
   const moves = [
     act.offline('Alice'), act.online('Alice'), act.offline('Bob'), act.online('Bob'),
     act.add('Alice'), act.rename('Alice', 2), act.assign('Bob', 'Bob'), act.assign('Alice', 'Alice'),
-    act.vote('Bob'), act.remove('Bob'), act.add('Bob', 3),
+    act.vote('Bob'), act.remove('Bob'), act.add('Bob', 3), act.note('Alice', 1), act.note('Bob', 2), act.note('Bob', 1),
     act.open('Alice', 'design'), act.open('Bob', 'design'), act.leave('Bob', 'design'), act.older('Bob', 'design'),
     act.say('Alice', 'design', 1), act.say('Bob', 'random', 2), act.say('Alice', 'design', 3, ['Bob']), act.react('Bob', 'm1'), act.react('Alice', 'm3'),
     act.copy(), act.putBack(), act.handOn(), act.handOn(false), act.read(),

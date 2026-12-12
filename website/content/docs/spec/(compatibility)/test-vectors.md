@@ -52,6 +52,27 @@ Counters:
 - a value sent for a counter, and an amount sent for a value column;
 - a sum that does not fit.
 
+Columns that merge. The vectors use a format of their own, so that no
+library is needed to run them: a document is a set of integers, merged
+by union.
+
+- two devices write one document while apart: it holds both, and no one
+  is told of a conflict;
+- a part arrives while a device has its own write unanswered: it goes
+  into the confirmed document, and the app sees both;
+- the app writes again while a write is in flight: what was sent is not
+  lost, and nothing the actor holds is sent as new;
+- a push made again after the app wrote the column once more carries
+  both, and merges to the same;
+- an insert that meets an existing row merges its document into the
+  row's;
+- a write into a row deleted meanwhile is *gone*;
+- a write the check refuses leaves the app with the confirmed document;
+  refused while a later write waits, it goes again with that write;
+- a part the format does not read is *rejected*;
+- the actor merges a part itself while a device has a write unanswered;
+- a restart and a page carry the document whole.
+
 The log:
 
 - several edits to one column may be one value in the batch, with the
@@ -261,3 +282,26 @@ Rules, shapes and the app:
   *gone*;
 - a change applied from the actor is not recorded as the app's;
 - a write from another connection or process is sent.
+
+Presence and broadcast:
+
+- a presence reaches every other socket with the identity the actor
+  holds for the speaker, and not the socket that said it;
+- a socket welcomed later is sent each presence there is, after welcome;
+- a presence said again replaces the last; said as nothing, it is taken
+  away;
+- two speakers of one socket are two presences;
+- a socket closes: every socket that was sent its presences is sent that
+  they are gone;
+- a presence kept from an identity reaches none of its sockets, a new
+  one included; kept from one who had the last, that one is told it is
+  gone;
+- a device reconnects: it has forgotten the others, is sent them again,
+  and says its own again;
+- an event reaches every other welcomed socket once, and none that
+  connects after;
+- an event said while not connected is never sent;
+- a `say` the check refuses reaches no one;
+- an event of the app's on the server reaches every socket, with no
+  identity;
+- nothing said changes the actor's version, its change log or a table.

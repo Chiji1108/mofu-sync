@@ -23,9 +23,16 @@ title: Terms
   it: two devices that made the same row each named it their own way, and
   a change that names any of them is a change to that row. Generations
   are kept in Mofu's own tables, not in the app's.
-- **Column kind**: a synced column is a **value** column, which is set, or
-  a **counter**, an integer which is added to. Device and actor agree on the
-  kind of every column.
+- **Column kind**: a synced column is a **value** column, which is set; a
+  **counter**, an integer which is added to; or a **merging** column, a
+  blob that holds a document, which is merged into. Device and actor
+  agree on the kind of every column.
+- **Format**: what device and actor share for a merging column, from a
+  library the app chose. It gives two things. To **merge** a part into a
+  document: merging parts in any order, and merging one more than once,
+  give the same document. And the **part** of one document that another
+  does not hold. A whole document is a part, and an empty column is a
+  document that holds nothing. Mofu reads no document itself.
 - **Row change**: a table's name, a row's key, the generation it is about,
   and one of
   - **insert**, with every synced column of the row and its value. Sent by
@@ -36,10 +43,12 @@ title: Terms
     parent's generation. Sent by the actor for a table that is paged or
     divided, it also carries the row's arrival;
   - **update**, with some of the row's columns. Sent by a device, a value
-    column comes with its value and a **base**, and a counter with an
-    **amount** to add. Sent by the actor, a value column comes with its
-    value and its version, a counter with its value, and an update made
-    of an insert that met the row with that insert's generation;
+    column comes with its value and a **base**, a counter with an
+    **amount** to add, and a merging column with a part. Sent by the
+    actor, a value column comes with its value and its version, a counter
+    with its value, a merging column with the part the actor merged in,
+    and an update made of an insert that met the row with that insert's
+    generation;
   - **delete**.
 
   An update and a delete touch the row that lists the generation they

@@ -181,6 +181,10 @@ What this costs, and does not cover:
   document to merge into it. An app saves a document a moment after
   typing stops, not at every key: two seconds, and at least every ten,
   in the example.
+- **A refused edit can go again.** One document cannot be told apart
+  into what each save added. If the server's check refuses a save while
+  a later save of the same notes waits, the later one carries both
+  ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 - **Cursors and who is present are not this.** They are passed on and not
   stored ([Presence and broadcast](/docs/architecture/passed-on)).
 

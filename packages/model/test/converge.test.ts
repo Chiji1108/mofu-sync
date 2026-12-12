@@ -6,16 +6,21 @@ import type { Rows } from '../src/model.ts'
 
 /** The values of rows, without their versions. */
 const values = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.a.value, r.b.value, r.n])
+/** The document of each row. */
+const docs = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.doc])
 
 const key = fc.constantFrom('k', 'j')
 const val = fc.integer({ min: 0, max: 3 })
 const amount = fc.integer({ min: 1, max: 3 })
 const col = fc.constantFrom('a' as const, 'b' as const)
+// A part of a document: a few of six things it may hold.
+const docPart = fc.subarray([1, 2, 3, 4, 5, 6], { maxLength: 2 })
 const part = fc.constantFrom('x', 'y')
 const identity = fc.constantFrom(1, 2)
 // The app's check refuses about one change in ten.
 const bad = fc.integer({ min: 0, max: 9 }).map((i) => i === 0)
-const row = { a: val, b: val, n: val, part, parentKey: key, keep: fc.subarray([1, 2]).filter((k) => k.length < 2) }
+const keep = fc.subarray([1, 2]).filter((k) => k.length < 2)
+const row = { a: val, b: val, n: val, doc: docPart, part, parentKey: key, keep: fc.subarray([1, 2]).filter((k) => k.length < 2) }
 
 const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
   const d = fc.integer({ min: 0, max: devices - 1 })
@@ -25,6 +30,7 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 6, arbitrary: one('insert', { d, table, key, bad, ...row }) },
     { weight: 5, arbitrary: one('set', { d, table, key, col, value: val, bad }) },
     { weight: 3, arbitrary: one('add', { d, table, key, amount, bad }) },
+    { weight: 4, arbitrary: one('merge', { d, table, key, part: docPart.filter((p) => p.length > 0), bad }) },
     { weight: 4, arbitrary: one('delete', { d, table, key, bad }) },
     { weight: 3, arbitrary: one('connect', { d }) },
     { weight: 1, arbitrary: one('disconnect', { d }) },
@@ -37,11 +43,15 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 2, arbitrary: one('older', { d, part }) },
     { weight: 1, arbitrary: one('fetch', { d, key }) },
     { weight: 1, arbitrary: one('identity', { d, identity }) },
+    { weight: 4, arbitrary: one('present', { d, speaker: fc.constantFrom(0, 1), value: fc.option(val, { nil: null, freq: 4 }), keep, bad }) },
+    { weight: 2, arbitrary: one('shout', { d, keep, bad }) },
+    { weight: 1, arbitrary: one('serverShout') },
     { weight: 1, arbitrary: one('backup', { d }) },
     { weight: 1, arbitrary: one('restore', { d }) },
     { weight: 2, arbitrary: one('serverInsert', { table, key, ...row }) },
     { weight: 1, arbitrary: one('serverSet', { table, key, col, value: val }) },
     { weight: 1, arbitrary: one('serverAdd', { table, key, amount }) },
+    { weight: 1, arbitrary: one('serverMerge', { table, key, part: docPart.filter((p) => p.length > 0) }) },
     { weight: 1, arbitrary: one('serverDelete', { table, key }) },
     { weight: 1, arbitrary: one('trim') },
     { weight: 1, arbitrary: one('forget') },
@@ -75,7 +85,7 @@ test('what a device holds as confirmed is what the actor held for it: a table he
 test('what a device holds as confirmed is what the actor held for it: every table, two identities', holds(3, ['t', 'm', 'c']))
 test('what a device holds as confirmed is what the actor held for it: partitions and pages', holds(2, ['m', 'c']))
 
-const quiet: Step['do'][] = ['insert', 'set', 'add', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
+const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
 
 test('a device writing alone gets exactly what its app saw', () => {
   const alone = steps(1, ['t']).filter((s) => quiet.includes(s.do) && !('bad' in s && s.bad))
@@ -84,9 +94,11 @@ test('a device writing alone gets exactly what its app saw', () => {
       const w = new World(1)
       for (const s of list) w.step(s)
       const saw = values(w.devices[0]!.visible().t)
+      const sawDocs = docs(w.devices[0]!.visible().t)
       w.settle()
       assert.deepEqual(w.differences(), [])
       assert.deepEqual(values(w.actor.db.t), saw)
+      assert.deepEqual(docs(w.actor.db.t), sawDocs)
     }),
     { numRuns: runs },
   )
@@ -101,8 +113,8 @@ const sync = (w: World, d: number) => {
     w.step({ do: 'push', d })
   }
 }
-const make = (d: number, table: 't' | 'm' | 'c', k: string, v: Partial<{ a: number; b: number; n: number; part: string; parentKey: string; keep: number[]; bad: boolean }> = {}): Step =>
-  ({ do: 'insert', d, table, key: k, bad: false, a: 1, b: 1, n: 0, part: 'x', parentKey: 'k', keep: [], ...v })
+const make = (d: number, table: 't' | 'm' | 'c', k: string, v: Partial<{ a: number; b: number; n: number; doc: number[]; part: string; parentKey: string; keep: number[]; bad: boolean }> = {}): Step =>
+  ({ do: 'insert', d, table, key: k, bad: false, a: 1, b: 1, n: 0, doc: [], part: 'x', parentKey: 'k', keep: [], ...v })
 
 test('an insert made without knowing of a delete does not bring the row back', () => {
   const w = new World(2)
@@ -252,4 +264,159 @@ test('an insert the check refuses, where it meets a row, changes nothing', () =>
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
   assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected'])
+})
+
+test('two devices write into one document while apart, and it holds both', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  sync(w, 0)
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', part: [2], bad: false })
+  w.step({ do: 'merge', d: 1, table: 't', key: 'k', part: [3], bad: false })
+  // Each sees its own, on top of what is confirmed.
+  assert.deepEqual(docs(w.devices[0]!.visible().t), [['k', [1, 2]]])
+  assert.deepEqual(docs(w.devices[1]!.visible().t), [['k', [1, 3]]])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(docs(w.actor.db.t), [['k', [1, 2, 3]]])
+  assert.deepEqual(docs(w.devices[0]!.visible().t), [['k', [1, 2, 3]]])
+  assert.deepEqual(w.devices.flatMap((dev) => dev.told.map(([, v]) => v)), ['applied', 'applied', 'applied'])
+})
+
+test('a part that arrives while the device has its own unsent is merged under it', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', part: [2], bad: false })
+  w.step({ do: 'merge', d: 1, table: 't', key: 'k', part: [3], bad: false })
+  sync(w, 1)
+  // Device 0 connects and catches up before its own batch is applied.
+  w.step({ do: 'connect', d: 0 })
+  w.step({ do: 'actorReads', d: 0 })
+  for (let i = 0; i < 5; i++) w.step({ do: 'deviceReads', d: 0 })
+  assert.deepEqual(docs(w.devices[0]!.confirmed.t), [['k', [3]]])
+  assert.deepEqual(docs(w.devices[0]!.visible().t), [['k', [2, 3]]])
+  assert.deepEqual(w.check(), [])
+})
+
+test('a merge into a row deleted meanwhile does nothing, and the app is told', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  sync(w, 0)
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', part: [2], bad: false })
+  w.step({ do: 'delete', d: 1, table: 't', key: 'k', bad: false })
+  sync(w, 1)
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(docs(w.actor.db.t), [])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'gone'])
+})
+
+test('a merge the check refuses is taken out of what the app sees', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', part: [2], bad: true })
+  assert.deepEqual(docs(w.devices[0]!.visible().t), [['k', [1, 2]]])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(docs(w.devices[0]!.visible().t), [['k', [1]]])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'rejected'])
+})
+
+test('two inserts of one row each bring a document, and the row holds both', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  w.step(make(1, 't', 'k', { doc: [2] }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(docs(w.actor.db.t), [['k', [1, 2]]])
+})
+
+const others = (w: World, d: number) => Object.values(w.devices[d]!.others).map((o) => [o.identity, o.value])
+
+test('a presence reaches the others with who said it, reaches one who connects later, and goes when its socket closes', () => {
+  const w = new World(3)
+  sync(w, 0)
+  sync(w, 2)
+  w.step({ do: 'present', d: 0, speaker: 0, value: 1, keep: [], bad: false })
+  sync(w, 0)
+  sync(w, 2)
+  assert.deepEqual(others(w, 2), [[1, 1]])
+  // Nothing was stored for it.
+  assert.equal(w.actor.version, 0)
+  sync(w, 1)
+  assert.deepEqual(others(w, 1), [[1, 1]])
+  w.step({ do: 'disconnect', d: 0 })
+  sync(w, 1)
+  sync(w, 2)
+  assert.deepEqual([others(w, 1), others(w, 2)], [[], []])
+  // It is said again when the socket opens.
+  sync(w, 0)
+  sync(w, 2)
+  assert.deepEqual(others(w, 2), [[1, 1]])
+  assert.deepEqual(w.check(), [])
+})
+
+test('a presence said again and kept from someone is taken from those who had the last', () => {
+  const w = new World(3)
+  sync(w, 0)
+  sync(w, 2)
+  w.step({ do: 'present', d: 0, speaker: 0, value: 1, keep: [], bad: false })
+  sync(w, 0)
+  sync(w, 2)
+  assert.deepEqual(others(w, 2), [[1, 1]])
+  w.step({ do: 'present', d: 0, speaker: 0, value: 2, keep: [2], bad: false })
+  sync(w, 0)
+  sync(w, 2)
+  assert.deepEqual(others(w, 2), [])
+  assert.deepEqual(w.check(), [])
+})
+
+test('an event is heard once by those connected, not by its sender, and not later', () => {
+  const w = new World(3)
+  sync(w, 0)
+  sync(w, 2)
+  w.step({ do: 'shout', d: 0, keep: [], bad: false })
+  // Said while not connected, it is dropped.
+  w.step({ do: 'shout', d: 1, keep: [], bad: false })
+  sync(w, 0)
+  sync(w, 2)
+  sync(w, 1)
+  assert.deepEqual(w.devices.map((dev) => dev.heard), [[], [], [{ identity: 1, event: 1 }]])
+  w.step({ do: 'serverShout' })
+  w.settle()
+  assert.deepEqual(w.devices.map((dev) => dev.heard.at(-1)), [{ identity: null, event: 3 }, { identity: null, event: 3 }, { identity: null, event: 3 }])
+  assert.deepEqual(w.differences(), [])
+})
+
+test('a refused document is not sent again with a later write of the same row', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', part: [2], bad: true })
+  w.settle()
+  // The app's document is the confirmed one again. What it writes now is all that is sent.
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', part: [3], bad: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(docs(w.actor.db.t), [['k', [1, 3]]])
+})
+
+test('a document refused while a later write of it waits goes again with that write', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  sync(w, 0)
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', part: [2], bad: true })
+  w.step({ do: 'push', d: 0 })
+  // Written while the first is in flight: one document holds both, and cannot be told apart.
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', part: [3], bad: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(docs(w.actor.db.t), [['k', [1, 2, 3]]])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'rejected', 'applied'])
 })
