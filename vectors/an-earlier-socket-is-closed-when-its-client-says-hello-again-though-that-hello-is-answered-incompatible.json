@@ -1,0 +1,33 @@
+{
+  "name": "an earlier socket is closed when its client says hello again, though that hello is answered incompatible",
+  "devices": 2,
+  "steps": [
+    {"do":"connect","d":1},
+    {"do":"deploy","breaking":false},
+    {"do":"actorReads","d":1},
+    {"do":"reopen","d":1},
+    {"do":"rollback"},
+    {"do":"update","d":1},
+    {"do":"connect","d":1},
+    {"do":"actorReads","d":1}
+  ],
+  "expect": {
+    "actor": {"version":0,"changeLog":0},
+    "devices": [
+      {
+        "confirmed": {},
+        "sees": {},
+        "outbox": 0,
+        "told": [],
+        "handedBack": 0
+      },
+      {
+        "confirmed": {},
+        "sees": {},
+        "outbox": 0,
+        "told": [],
+        "handedBack": 0
+      }
+    ]
+  }
+}

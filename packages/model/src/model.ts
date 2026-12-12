@@ -446,6 +446,12 @@ export class Actor {
   hello(sock: Socket, h: Hello) {
     // The contract is kept with the socket: it is looked at again whenever the actor's own may have changed.
     sock.contract = h.contract
+    // A client has one socket. An earlier one of its own is closed, whatever this hello is answered, and nothing more is read from it.
+    const earlier = this.sockets.get(h.client)
+    if (earlier && earlier !== sock && earlier.open) {
+      earlier.open = false
+      this.closed(earlier)
+    }
     if (!additive(h.contract, this.contract)) return void sock.down.push({ type: 'incompatible' })
     const c = this.clients.get(h.client) ?? { number: 0, after: 0, version: 0, results: [] }
     // What the device holds was sent to someone else: rows may have excluded one of the two.
@@ -521,7 +527,9 @@ export class Actor {
   }
 
   /** A batch: applied once, each operation by the one rule. */
-  push(clientId: number, p: Push) {
+  /** `from` is the socket the push was read from: one that is no longer the client's socket is not applied. */
+  push(clientId: number, p: Push, from?: Socket) {
+    if (from && (this.sockets.get(clientId) !== from || !from.open)) return
     const c = this.clients.get(clientId)!
     if (p.batch <= c.number) return
     const after = this.version
@@ -620,6 +628,7 @@ export class Actor {
 
   /** Rows of m a device asked for, with the rows that follow them, and the ranges they are all of. */
   ask(sock: Socket, q: Ask) {
+    if (!sock.open) return
     const see = this.visible(sock.identity)
     const all = [...this.db.m].sort(([, x], [, y]) => y.arrival - x.arrival)
     let found: [string, Row][]

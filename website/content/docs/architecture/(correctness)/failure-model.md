@@ -32,7 +32,7 @@ exactly these.
 | --- | --- | --- |
 | A socket closes at any moment, and whatever was on its way in either direction is lost | The device reconnects and says where it is; the server sends from there. A batch not applied is sent again; one applied is not applied again | yes |
 | The app is killed between any two transactions | Everything Mofu needs is in the database: the outbox, the in-flight batch, the cursor | yes (state survives a closed socket) |
-| A device says hello again while an older socket of its own is open | The older socket is closed, and nothing read from it is applied | not yet |
+| A device says hello again while an older socket of its own is open | The older socket is closed, whatever the hello is answered, and nothing read from it is applied ([Lifecycles](/docs/architecture/lifecycles)) | yes |
 | A device is away longer than the change log reaches | It takes the sync actor whole; its own unanswered changes stay | yes |
 | A device is away longer than deletes are remembered | Its old inserts may make rows again. That is the stated limit | yes |
 | The actor is put to sleep or moved | Its state is in its storage; nothing is kept only in memory | by construction |

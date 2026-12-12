@@ -49,6 +49,8 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 4, arbitrary: one('delete', { d, table, key, bad }) },
     { weight: 3, arbitrary: one('connect', { d }) },
     { weight: 1, arbitrary: one('disconnect', { d }) },
+    { weight: 1, arbitrary: one('reopen', { d }) },
+    { weight: 3, arbitrary: one('actorReadsEarlier', { d }) },
     { weight: 5, arbitrary: one('push', { d }) },
     { weight: 10, arbitrary: one('actorReads', { d }) },
     { weight: 10, arbitrary: one('deviceReads', { d }) },
@@ -272,6 +274,83 @@ vector('an edit made under an actor since restored is not sent to it: it is hand
   assert.deepEqual(w.devices[0]!.told.at(-1)?.[1], 'reset')
   assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind), ['set'])
   assert.deepEqual(w.devices[0]!.outbox, [])
+})
+
+vector('a push read from an earlier socket, after the device has said hello on another, is not applied; sent again it is applied once', 1, (w) => {
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  w.step({ do: 'push', d: 0 })
+  // The device's connection is lost with the push unread, and it connects again. The actor still has the socket.
+  w.step({ do: 'reopen', d: 0 })
+  w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'actorReadsEarlier', d: 0 })
+  assert.equal(w.actor.db.t.get('k')!.n, 0)
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.db.t.get('k')!.n, 2)
+  assert.deepEqual(w.devices[0]!.told.slice(-1).map(([, v]) => v), ['applied'])
+})
+
+vector('a push read from an earlier socket before the device says hello again is applied, and not again when it is sent on the next', 1, (w) => {
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  w.step({ do: 'push', d: 0 })
+  w.step({ do: 'reopen', d: 0 })
+  w.step({ do: 'actorReadsEarlier', d: 0 })
+  assert.equal(w.actor.db.t.get('k')!.n, 2)
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.db.t.get('k')!.n, 2)
+  assert.deepEqual(w.devices[0]!.told.slice(-1).map(([, v]) => v), ['applied'])
+})
+
+vector('the change log is trimmed while a device is part way through catching up: it takes the actor whole and ends as the actor is', 2, (w) => {
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  for (const k of ['k', 'l', 'j']) {
+    w.step(make(0, 't', k))
+    sync(w, 0)
+  }
+  // Catch-up is three messages. The device reads the welcome and the first of them, and the change log is trimmed.
+  w.step({ do: 'connect', d: 1 })
+  w.step({ do: 'actorReads', d: 1 })
+  w.step({ do: 'deviceReads', d: 1 })
+  w.step({ do: 'deviceReads', d: 1 })
+  assert.equal(w.devices[1]!.confirmed.t.size, 1)
+  w.step({ do: 'trim' })
+  w.step({ do: 'disconnect', d: 1 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.devices[1]!.confirmed.t.size, 3)
+})
+
+vector('an earlier socket is closed when its client says hello again, though that hello is answered incompatible', 2, (w) => {
+  w.step({ do: 'connect', d: 1 })
+  w.step({ do: 'deploy', breaking: false })
+  w.step({ do: 'actorReads', d: 1 })
+  w.step({ do: 'reopen', d: 1 })
+  // The server goes back to the contract before, and the app is updated to one it does not take.
+  w.step({ do: 'rollback' })
+  w.step({ do: 'update', d: 1 })
+  w.step({ do: 'connect', d: 1 })
+  w.step({ do: 'actorReads', d: 1 })
+  assert.deepEqual(w.check(), [])
+})
+
+vector('who was present on an earlier socket is gone for the others once its client says hello again', 2, (w) => {
+  w.settle()
+  w.step({ do: 'present', d: 0, speaker: 0, value: 1, exclude: [], bad: false })
+  w.settle()
+  assert.deepEqual(Object.values(w.devices[1]!.others).map((o) => o.value), [1])
+  w.step({ do: 'reopen', d: 0 })
+  // The actor reads the hello while it still has the earlier socket: it closes it, and tells the others.
+  w.step({ do: 'actorReads', d: 0 })
+  w.settle()
+  assert.deepEqual(w.check(), [])
+  // The device says who is present again on its new socket, and the other holds that alone.
+  assert.equal(Object.keys(w.devices[1]!.others).length, 1)
 })
 
 vector('at a reset what was in flight is told removed, what was never sent is told reset, and nothing is made twice', 1, (w) => {

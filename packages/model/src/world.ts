@@ -15,6 +15,8 @@ export type Step =
   | { do: 'elements'; d: number; table: Table; key: string; value: number[]; bad: boolean }
   | { do: 'delete'; d: number; table: Table; key: string; bad: boolean }
   | { do: 'connect' | 'disconnect' | 'push' | 'actorReads' | 'deviceReads'; d: number }
+  // The device's connection is lost and it connects again, while the actor still has the socket and what was sent on it; the actor reads from such a socket.
+  | { do: 'reopen' | 'actorReadsEarlier'; d: number }
   | { do: 'want' | 'unwant' | 'letGo' | 'older'; d: number; partition: string }
   | { do: 'fetch'; d: number; key: string }
   | { do: 'identity'; d: number; identity: number }
@@ -65,6 +67,9 @@ export class World {
   /** The cursor each device had, and for which actor and identity, to see that it does not go back. */
   private last: ({ actor: number; identity: number; cursor: number } | undefined)[] = []
   problems: string[] = []
+  /** Sockets a device has left that the actor has not yet found closed, oldest first; and those among them that a later hello of the device has been read after. */
+  private earlier: Socket[][] = []
+  private superseded = new Set<Socket>()
   /** Every step taken, in order: a world made anew and given these ends as this one has. */
   history: Step[] = []
   /** What each device's socket has said of itself and the check let through, by speaker; and every event said, by its number. */
@@ -90,6 +95,7 @@ export class World {
     this.actor.contract = contract
     this.socks.forEach((sock, d) => {
       if (sock.open && sock.contract && !additive(sock.contract, contract)) this.close(d)
+      if ((this.earlier[d] ?? []).some((e) => e.contract && !additive(e.contract, contract))) this.drop(d)
     })
   }
 
@@ -130,7 +136,7 @@ export class World {
         // The resolutions and the contract are the server's code, not the actor's storage: a restore leaves them.
         Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules, contract: this.actor.contract })
         this.actorRestored = true
-        this.devices.forEach((_, d) => this.close(d))
+        this.devices.forEach((_, d) => (this.drop(d), this.close(d)))
         return
       }
       case 'deliverDownstream': {
@@ -185,6 +191,34 @@ export class World {
         this.socks[s.d] = { ...closed(), open: true }
         return dev.connect(this.socks[s.d]!)
       case 'disconnect': return this.close(s.d)
+      case 'reopen': {
+        if (!sock.open) return
+        // A socket the actor never welcomed was never the client's socket: it is only closed.
+        if (!sock.welcomed) {
+          this.close(s.d)
+          this.socks[s.d] = { ...closed(), open: true }
+          return dev.connect(this.socks[s.d]!)
+        }
+        ;(this.earlier[s.d] ??= []).push(sock)
+        sock.down = []
+        this.present[s.d] = {}
+        dev.disconnected()
+        this.socks[s.d] = { ...closed(), open: true }
+        return dev.connect(this.socks[s.d]!)
+      }
+      case 'actorReadsEarlier': {
+        const old = this.earlier[s.d]?.[0]
+        if (!old) return
+        const m = old.up.shift()
+        // With nothing left to read, the actor finds the socket closed.
+        if (!m) return this.drop(s.d, 1)
+        const before = JSON.stringify([this.actor.version, [...this.actor.outcomes], old.down.length])
+        if (m.type === 'push') this.actor.push(dev.id, m, old)
+        else if (m.type === 'ask') this.actor.ask(old, m)
+        // Once the device's later hello is read, what an earlier socket carries changes nothing and is answered with nothing.
+        if (this.superseded.has(old) && before !== JSON.stringify([this.actor.version, [...this.actor.outcomes], old.down.length])) this.problems.push(`a ${m.type} read from an earlier socket of device ${dev.id} was acted on`)
+        return
+      }
       case 'push': return sock.open ? dev.push(sock) : undefined
       case 'actorReads': {
         const m = sock.open ? sock.up.shift() : undefined
@@ -193,6 +227,10 @@ export class World {
           // The app's Worker tells the actor its epoch with every connection.
           this.actor.wake(this.epoch)
           this.actor.hello(sock, m)
+          for (const e of this.earlier[s.d] ?? []) {
+            this.superseded.add(e)
+            if (e.open) this.problems.push(`an earlier socket of device ${dev.id} was left open`)
+          }
         } else if (m.type === 'push') {
           // Nothing is read from a socket whose contract the actor does not take, and no operation is applied that the actor would read differently.
           if (!sock.contract || !additive(sock.contract, this.actor.contract)) this.problems.push(`a push of device ${dev.id} was read under a contract the actor does not take`)
@@ -245,6 +283,15 @@ export class World {
     if (before[0] !== this.actor.version || before[1] !== this.actor.changeLog.length) this.problems.push('something said was stored')
   }
 
+  /** The actor finds a device's earlier sockets closed: the first `n` of them, or all. */
+  private drop(d: number, n = Infinity) {
+    for (const old of (this.earlier[d] ?? []).splice(0, n)) {
+      if (!old.open) continue
+      old.open = false
+      this.actor.closed(old)
+    }
+  }
+
   private close(d: number) {
     const sock = this.socks[d]!
     if (!sock.open) return
@@ -266,6 +313,7 @@ export class World {
     for (let round = 0; round < 60; round++) {
       let quiet = true
       this.devices.forEach((dev, d) => {
+        while (this.earlier[d]?.length) this.step({ do: 'actorReadsEarlier', d })
         if (!this.socks[d]!.open) {
           this.step({ do: 'connect', d })
           quiet = false
@@ -317,7 +365,7 @@ export class World {
     })
     // With nothing on its way, each connected device has heard of the others exactly what each last said and it may see.
     const live = (d: number) => this.socks[d]!.open && this.socks[d]!.welcomed && this.devices[d]!.welcomed
-    if (this.socks.every((s) => s.up.length === 0 && s.down.length === 0)) {
+    if (this.socks.every((s) => s.up.length === 0 && s.down.length === 0) && this.earlier.every((e) => !e || e.length === 0)) {
       this.devices.forEach((dev, d) => {
         const want: Record<string, { identity: number; value: number }> = {}
         if (live(d)) {

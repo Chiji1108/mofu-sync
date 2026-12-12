@@ -36,7 +36,8 @@ The actor answers with one of:
 | full_resync | whether what follows is the whole actor, not a continuation |
 
 When a client says hello, the actor closes every earlier socket of that
-client and applies no push read from one.
+client, whatever the hello is answered, and applies no push read from
+one. Who was present on it is gone for the others.
 
 `full_resync` is set when:
 
