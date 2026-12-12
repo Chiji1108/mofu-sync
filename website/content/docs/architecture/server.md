@@ -15,11 +15,15 @@ Mofu needs four things from where it runs:
 - writes that commit together;
 - WebSockets that stay open while the writer sleeps.
 
-Cloudflare Durable Objects give all four, and Mofu is built for them alone.
-The server is written in their terms: hibernating WebSockets, alarms for
-trimming the change log and forgetting deleted keys, their storage and its
-limits. [The protocol](/docs/spec) names none of this, so what is settled
-here is that there is one server, not what a device may talk to.
+Cloudflare Durable Objects give all four, and Mofu is designed for them.
+The server uses what they give without holding back for another host:
+hibernating WebSockets, alarms for trimming the change log and forgetting
+deleted keys, their storage and its limits.
+
+Another host is not ruled out. One that can give the same may get a
+binding of its own. Rivet Actors appear to give the four; nothing has been
+built or tried there, and no decision of Mofu's waits on whether they can.
+[The protocol](/docs/spec) names no host.
 
 The server is therefore in two parts, as the clients are:
 
