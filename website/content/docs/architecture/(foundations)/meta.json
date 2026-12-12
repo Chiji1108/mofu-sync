@@ -3,6 +3,7 @@
   "defaultOpen": true,
   "pages": [
     "concepts",
+    "consistency",
     "tables",
     "definition",
     "placement",

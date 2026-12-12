@@ -41,6 +41,14 @@ every device ends in the same state without a CRDT
 ([Conflict resolution](/docs/architecture/conflicts)). It sleeps when
 nothing is said to it.
 
+**One actor decides for its own data.** Because a server stands in the
+middle, a device needs to know very little: how a change is written
+down, not what becomes of it. A change can be refused, with a reason. A
+rule can be changed on the server alone. What that costs is as plain:
+devices do not sync with each other, nothing is atomic across two
+actors, and rows passed from one actor to another arrive after a while
+([Consistency model](/docs/architecture/consistency)).
+
 Mofu is designed to be cheap to run before it is designed to be fast to
 sync. That is a design goal, not a measured result: nothing is built yet.
 [Cost](/docs/architecture/cost) says what is given up for it and which
@@ -51,4 +59,5 @@ numbers will be published.
 Mofu is not a database, not peer to peer and not end-to-end encrypted, and
 it needs a server made of actors. It serves the libraries it has a client
 for, which leaves out an app on SwiftData or Core Data.
-[What it is not](/docs/what-is-mofu-sync#what-it-is-not) has the whole list.
+[What it is not](/docs/what-is-mofu-sync#what-it-is-not) has the whole
+list, and [Non-goals](/docs/non-goals) says what it will not try to do.
