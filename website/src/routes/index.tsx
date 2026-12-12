@@ -307,7 +307,7 @@ function Home() {
 
         <section className="flex flex-col gap-8">
           <Heading title="See sync in action.">
-            Two devices and the server. Step through an edit made offline, or use the app
+            Two devices and the server. Step through an edit made offline, then press Try it
             yourself; switch to Sync to watch what is sent, or to Internals for what each side
             holds. What runs here is the model the protocol is checked with, not the product.
           </Heading>
