@@ -1,0 +1,130 @@
+---
+title: 3. Work offline
+description: Edits made with no network are kept and sent later, and the app says so.
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+A person edits tasks with no network, closes the tab, opens it again,
+and their edits are still there. When the network returns the edits
+reach everyone. The app says which state it is in.
+
+## Build
+
+**Nothing is needed for it to work.** The app reads and writes its own
+database, which is on the device. Chapter 2 already made every write
+wait in a log until the server has it.
+
+What this chapter adds is what the person is told.
+
+**A line of status.** Mofu says where a sync actor stands, and the app
+puts it in words:
+
+```tsx title="web/src/SyncStatus.tsx"
+const words: Record<Status, string> = {
+  offline: 'Offline. Your changes are kept and sent later.',
+  syncing: 'Syncing…',
+  synced: 'Up to date',
+  'update-needed': 'Update the app to keep syncing',
+  refused: 'You no longer have access to this workspace',
+}
+
+export function SyncStatus() {
+  const [status, setStatus] = useState<Status>('offline')
+  useEffect(() => workspace.status(setStatus), [])
+  return <p role="status">{words[status]}</p>
+}
+```
+
+**A promise from the browser** not to clear the database, since changes
+made offline now wait in it:
+
+```ts title="web/src/keep.ts"
+// A browser may clear a site's storage, and what was not yet sent with
+// it. The app asks the browser to keep it, and says so if it will not.
+if (!(await sync.kept()) && !(await navigator.storage.persist())) {
+  console.warn('Changes made offline may be lost if the browser clears this site')
+}
+```
+
+**Try it.** In the browser's developer tools, switch the network off.
+Add a task and tick another: the screen changes at once, and the status
+line says the changes are kept. Reload the page: they are still there.
+Switch the network back on: the status line goes to up to date, and the
+other tab shows the edits.
+
+## What happens under the hood
+
+A device keeps two things apart: what the server has confirmed, and the
+log of what the app has changed since. What the app reads is the first
+with the second applied on top.
+
+Alice renames a task while offline. Meanwhile Bob, online, assigns it
+to himself.
+
+<SyncSteps scene="offline-edit" />
+
+Step through it, then do something yourself: the buttons under each
+device are the app's writes, and going offline and back.
+
+Nothing Alice typed was overwritten on the way, and nothing she saw was
+a mix of old and new: at every step her table is the confirmed row with
+her log applied.
+
+## What if something goes wrong?
+
+- **The tab is closed, or the device restarts, while offline.** The log
+  is in the app's database, written in the same transaction as the edit.
+  It is sent the next time the app runs.
+- **The device was away longer than the server keeps what it missed.**
+  It takes the workspace whole again. Its own unsent changes are kept
+  and sent.
+- **The browser clears the site's storage.** The unsent changes are
+  lost, and nothing can say so afterwards. That is why the app asks the
+  browser to keep it.
+- **The task was deleted by someone else meanwhile.** The edit does
+  nothing, and the app is told. That is the next chapter.
+
+## Check your understanding
+
+<details>
+<summary>Alice renames a task offline while Bob assigns it to himself. When she reconnects, and before her rename is answered, what does her app show?</summary>
+
+Her title and Bob as the assignee. What arrives goes into the confirmed row, and her table is the confirmed row with her log applied on top. Step 4 of the figure.
+
+</details>
+
+<details>
+<summary>Why does the device keep the confirmed rows apart, when the app's table already has the rows?</summary>
+
+The app's table has her edits mixed in. To take in what arrives, the device must start again from what the server said and apply her log over it; with only the app's table, it could not tell her title from the server's.
+
+</details>
+
+<details>
+<summary>Is there a moment when the app shows a row the server will never agree to?</summary>
+
+Yes, and it is the point of working offline: the app shows her edit before anyone has judged it. Chapter 4 is about the edits that do not hold, and how she is told.
+
+</details>
+
+<details>
+<summary>Alice is offline, edits, and stays away longer than the server keeps what she missed. What becomes of her edits?</summary>
+
+They are kept. Her device takes the workspace whole again, and then sends its log as it would have.
+
+</details>
+
+## Architecture
+
+- The two things a device keeps, and why:
+  [Confirmed and pending](/docs/architecture/confirmed-and-pending)
+- What is promised whatever happens:
+  [What always holds](/docs/architecture/invariants)
+- Everything that can fail, and what Mofu does:
+  [What can go wrong](/docs/architecture/failure-model)

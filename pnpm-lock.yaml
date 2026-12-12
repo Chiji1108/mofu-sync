@@ -199,9 +199,15 @@ importers:
 
   examples/workspace/web:
     devDependencies:
+      '@types/react':
+        specifier: ^19.0.0
+        version: 19.3.3
       drizzle-orm:
         specifier: ^0.44.0
         version: 0.44.7(@cloudflare/workers-types@4.20260702.1)
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
       sqlocal:
         specifier: '*'
         version: 0.18.0(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20260702.1))(react@19.3.1)(vite@8.4.2(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))

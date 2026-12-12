@@ -8,7 +8,7 @@ title: Roadmap
    what the model leaves out comes first, then the vectors.
 2. The client API, written down for every client before the first is
    built, so that the first does not settle what the others cannot
-   follow ([The proposed API](/docs/architecture/packages#the-proposed-api)).
+   follow ([The proposed API](/docs/ecosystem/packages#the-proposed-api)).
 3. The server and the browser: `@mofu-sync/server`,
    `@mofu-sync/durable-objects`, `@mofu-sync/d1`, `@mofu-sync/better-auth`
    and `@mofu-sync/client` with `@mofu-sync/sqlocal` and `@mofu-sync/drizzle`,
@@ -42,4 +42,4 @@ Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
 wa-sqlite alone) wait until someone needs one. So does a binding for another
 host (`@mofu-sync/rivet`), if that host can give what the server uses
 ([Decisions](/docs/project/decisions)). Where each stands is on
-[Integrations](/docs/project/integrations).
+[Integrations](/docs/ecosystem/integrations).

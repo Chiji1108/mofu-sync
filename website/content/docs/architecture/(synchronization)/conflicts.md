@@ -132,9 +132,9 @@ does not need to. It needs two functions, from a library that does:
 - **The format is the app's choice.** `@mofu-sync/yjs` is planned, since
   the browser is built first and Yjs is at home there. Anything that
   gives the two functions will do, Automerge among them
-  ([Integrations](/docs/project/integrations)).
+  ([Integrations](/docs/ecosystem/integrations)).
 
-In [the example app](/docs/architecture/example) a task's notes are a Yjs
+In [the example app](/docs/build) a task's notes are a Yjs
 document. On the server it is one word beside the counter, and in Alice's
 browser it is named the same way with the table:
 

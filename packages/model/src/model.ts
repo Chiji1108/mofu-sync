@@ -1,7 +1,7 @@
 // The protocol as a small program: one actor, a few devices, three tables.
 //
 // It follows the three rules of "Confirmed and pending"
-// (website/content/docs/architecture/confirmed-and-pending.md):
+// (website/content/docs/architecture/(synchronization)/confirmed-and-pending.md):
 //
 //   1. What the app sees is the confirmed state with the log applied on top.
 //   2. One rule for applying a change, used by the actor and by the device.

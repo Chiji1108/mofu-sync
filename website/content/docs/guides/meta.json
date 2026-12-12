@@ -1,0 +1,9 @@
+{
+  "title": "Guides",
+  "pages": [
+    "existing-data",
+    "change-tables",
+    "keep-browser-data",
+    "restore-a-sync-actor"
+  ]
+}

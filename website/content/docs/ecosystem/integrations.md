@@ -8,14 +8,14 @@ of what is promised: only what is marked *planned* is on the
 
 | Mark | Means |
 | --- | --- |
-| **Planned** | Its API is written down ([The proposed API](/docs/architecture/packages#the-proposed-api)) and it is on the roadmap. Nothing is built yet |
+| **Planned** | Its API is written down ([The proposed API](/docs/ecosystem/packages#the-proposed-api)) and it is on the roadmap. Nothing is built yet |
 | **Exploring** | Being read against what Mofu needs. Nothing is marked so today |
 | **Community** | Not planned here. One made by someone else is welcome, once the line it is built against stands still |
 | **Not possible** | Read against what Mofu needs, and it does not give it |
 
 A part marked *community* is built against the line between a client's
 core and its two parts
-([The three parts of a client](/docs/architecture/packages#the-three-parts-of-a-client)).
+([The three parts of a client](/docs/ecosystem/packages#the-three-parts-of-a-client)).
 That line is a proposal until the first client is built and will move
 before then, so nothing is asked for yet. What the list is for now is to
 hear what is wanted, and to hold the design against more than the
@@ -26,7 +26,7 @@ read: the last column is where to begin, not a finding.
 
 The first of a client's two parts: the connection, hearing a commit, and
 what watches the database
-([What a client's two parts must give](/docs/architecture/packages#what-a-clients-two-parts-must-give)).
+([What a client's two parts must give](/docs/ecosystem/packages#what-a-clients-two-parts-must-give)).
 
 | Where | SQLite | Mark | |
 | --- | --- | --- | --- |
@@ -50,7 +50,7 @@ own types. An app with no such library names them to Mofu as text.
 | --- | --- | --- | --- |
 | TypeScript | Drizzle | Planned | `@mofu-sync/drizzle`, for any SQLite Drizzle runs on |
 | Swift | SQLiteData | Planned | `MofuSQLiteData` |
-| Swift | SwiftData, Core Data | Not possible | They give neither declared tables, nor a connection, nor notice of a write made beneath them ([Packages](/docs/architecture/packages#what-a-clients-two-parts-must-give)) |
+| Swift | SwiftData, Core Data | Not possible | They give neither declared tables, nor a connection, nor notice of a write made beneath them ([Packages](/docs/ecosystem/packages#what-a-clients-two-parts-must-give)) |
 | Kotlin | Room | Planned | `mofu-room` |
 | Kotlin | SQLDelight | Community | The way in for Kotlin Multiplatform |
 | Rust | SeaORM | Planned | `mofu-seaorm` |

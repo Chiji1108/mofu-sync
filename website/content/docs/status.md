@@ -10,6 +10,9 @@ What exists:
 
 - **The design**: the pages under Architecture. Decided, except where a
   page says otherwise.
+- **The API as it is meant to read**, and one example app written
+  against it ([Build Mofu Workspace](/docs/build)). The app's code
+  compiles against declarations; nothing behind them is built.
 - **A draft of protocol version 1**: [the specification](/docs/spec). No
   test vectors exist yet; [Test vectors](/docs/spec/test-vectors) lists the
   cases they must cover.

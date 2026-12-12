@@ -5,6 +5,7 @@
     "moduleResolution": "bundler",
     "lib": ["es2024", "dom"],
     "strict": true,
+    "jsx": "react-jsx",
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,

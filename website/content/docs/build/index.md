@@ -1,10 +1,81 @@
 ---
-title: The example app
+title: Meet Mofu Workspace
 ---
 
 One app runs through these pages: a workspace where a team talks in
-channels and keeps its tasks. Each page adds to it what that page is
-about, so that by the last page it is whole.
+channels and keeps its tasks. This part of the documentation is to make
+it step by step: the server, the app in a browser, chat and tasks,
+working offline, sharing, the native apps.
+
+## The chapters
+
+Each adds one thing to the app, and with it one idea.
+
+**Part I: learning sync**
+
+| | What is made | What it is about | |
+| --- | --- | --- | --- |
+| 1 | [Tasks kept on the device](/docs/build/local-tasks) | SQLite, the app's own tables | written |
+| 2 | [The same tasks on two devices](/docs/build/sync-two-devices) | a sync actor, the log | written |
+| 3 | [Work offline](/docs/build/work-offline) | confirmed and pending | written |
+| 4 | [Two people, one task](/docs/build/edit-together) | a rule for each column, counters, changes that did not hold | written |
+
+**Part II: a workspace**
+
+| | What is made | What it is about | |
+| --- | --- | --- | --- |
+| 5 | A workspace is made | the name of a sync actor, who is asking | not yet |
+| 6 | Teammates are invited | sign-in, who may connect and write | not yet |
+| 7 | Channels and messages | partitions | not yet |
+| 8 | Older messages | pages | not yet |
+| 9 | Reactions | a key of several columns, rows that go with a row | not yet |
+| 10 | Someone is blocked | rows kept from an identity | not yet |
+
+**Part III: working at the same moment**
+
+| | What is made | What it is about | |
+| --- | --- | --- | --- |
+| 11 | Who is typing | presence and broadcast | not yet |
+| 12 | Notes written together | a column that merges, Yjs | not yet |
+| 13 | My tasks, from every workspace | from one sync actor to another | not yet |
+
+**Part IV: beyond the browser**
+
+| | What is made | What it is about | |
+| --- | --- | --- | --- |
+| 14 | iPhone, Android and desktop | the native clients | not yet |
+| 15 | A widget | one database, more than one process | not yet, and not before it is tried on a device |
+
+**Part V: in production**
+
+| | What is made | What it is about | |
+| --- | --- | --- | --- |
+| 16 | A workspace put back | the control plane, the epoch | not yet |
+| 17 | Every change, handed on | downstream, K2 | not yet |
+| 18 | Search across workspaces | a projection in D1, read from what is handed on | not yet |
+| 19 | A history of changes | Basin | not yet |
+
+Every chapter has the same parts: the goal; what is built; what happens
+under the hood; what if something goes wrong; questions to check your
+understanding; and where the design pages say more.
+
+- **Under the hood is something to step through.** A figure shows what
+  the server and each device hold after each step, and lets you carry on
+  by hand. It is not a drawing: it runs the
+  [model of the protocol](https://github.com/Chiji1108/mofu-sync/tree/main/packages/model)
+  in the page, the same one the tests run with steps chosen at random.
+  It is a model, and not Mofu Sync, which is not built.
+- **The questions are meant to be hard.** If the chapter and the pages it
+  links to do not answer one, the documentation or the design has a
+  hole.
+- **Where a chapter changes a file an earlier one showed**, it shows the
+  lines taken out and put in.
+- **There is one app, not one for each chapter.** The code shown is the
+  finished app's, so an early chapter shows part of a file and says what
+  the rest is for.
+- **Until a chapter is written**, its part of the app is shown on the
+  Architecture page it belongs to
+  ([Where each part is added](#where-each-part-is-added)).
 
 It is chosen because a list of to-dos does not need most of what Mofu
 does. Chat needs rows by the page and by the channel; tasks need two
@@ -12,7 +83,7 @@ people's edits to one row to come out right.
 
 > **Proposed API.** The code is in `examples/workspace` and is written
 > against the API as declarations. Nothing behind them is built, so the
-> app does not run yet ([Packages](/docs/architecture/packages#the-proposed-api)).
+> app does not run yet ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 ## What it holds
 

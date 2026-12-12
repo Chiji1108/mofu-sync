@@ -22,13 +22,13 @@ remembers how far it has taken, and asks for what came after.
    Mofu, together with the new version it has taken, in one transaction.
    The group's devices receive it like any change.
 
-In [the example app](/docs/architecture/example) it runs from a workspace
+In [the example app](/docs/build) it runs from a workspace
 to a person: each person's own sync actor holds the tasks that are theirs,
 from every workspace.
 
 > **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/architecture/example), and may change before
-> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+> from [the example app](/docs/build), and may change before
+> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 ```ts title="server/workspace.ts"
 // Tell each person whose tasks changed that there is something to take.

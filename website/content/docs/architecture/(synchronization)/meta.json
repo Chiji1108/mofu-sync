@@ -1,0 +1,12 @@
+{
+  "title": "Synchronization",
+  "defaultOpen": true,
+  "pages": [
+    "partial-sync",
+    "conflicts",
+    "passed-on",
+    "confirmed-and-pending",
+    "device",
+    "server"
+  ]
+}

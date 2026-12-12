@@ -1,24 +1,9 @@
 {
   "title": "Architecture",
   "pages": [
-    "concepts",
-    "example",
-    "tables",
-    "partial-sync",
-    "placement",
-    "access",
-    "conflicts",
-    "passed-on",
-    "device",
-    "confirmed-and-pending",
-    "invariants",
-    "failure-model",
-    "server",
-    "actor-to-actor",
-    "control-plane",
-    "downstream",
-    "cost",
-    "wire",
-    "packages"
+    "(foundations)",
+    "(synchronization)",
+    "(infrastructure)",
+    "(correctness)"
   ]
 }

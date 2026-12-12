@@ -8,8 +8,8 @@ tables, prefixed `mofu_`, in it.
 ## Setting it up
 
 > **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/architecture/example), and may change before
-> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+> from [the example app](/docs/build), and may change before
+> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 The app opens its database and runs its migrations as before, then names
 its synced tables to Mofu with the library's own types. What is said of
@@ -18,8 +18,6 @@ each table is what the server says of it
 and the column that holds the row's sync actor.
 
 ```ts title="web/src/sync.ts"
-export const client = new SQLocalDrizzle({ databasePath: 'workspace.sqlite3', reactive: true })
-// ...
 export const sync = await mofu({
   // The SQLite the app runs on, and the library its tables are declared in.
   database: sqlocal(client),
@@ -105,7 +103,7 @@ async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
   not the table's does not compile.
 - **A client is three parts**: a core, a part for the SQLite the app
   runs on, and a part for the library its tables are declared in
-  ([Packages](/docs/architecture/packages#the-three-parts-of-a-client)).
+  ([Packages](/docs/ecosystem/packages#the-three-parts-of-a-client)).
   In the browser they are three packages, since Drizzle's tables run on
   more than one SQLite. In Swift, Kotlin and Rust one package holds all
   three for now.
@@ -238,7 +236,7 @@ app's can run under the flag.
 A change that did not hold is handed to the app, for telling the person.
 There is nothing to put back: the row is already as the server has it.
 
-```ts title="web/src/channel.ts"
+```ts title="web/src/told.ts"
 return sync.told((told) => {
   switch (told.why.kind) {
     case 'rejected':
@@ -314,7 +312,8 @@ sent. So when a table is first joined to a sync actor, the app chooses:
 - **replace**: the rows already there are removed and the sync actor's are
   taken.
 
-Mofu never does either without being told.
+Mofu never does either without being told. The steps are in
+[Turn sync on where there is already data](/docs/guides/existing-data).
 
 ## In a browser
 
@@ -329,15 +328,8 @@ device like the others, with three things of its own.
   demo.
 - **The browser may clear the database**, and with it changes not yet
   sent. Mofu says whether the browser has promised to keep it, and the
-  app asks it to.
-
-```ts title="web/src/channel.ts"
-// A browser may clear a site's storage, and what was not yet sent with
-// it. The app asks the browser to keep it, and says so if it will not.
-if (!(await sync.kept()) && !(await navigator.storage.persist())) {
-  console.warn('Changes made offline may be lost if the browser clears this site')
-}
-```
+  app asks it to
+  ([Keep a browser from clearing the database](/docs/guides/keep-browser-data)).
 
 - **A database that was cleared comes back empty** and takes its sync
   actors whole, as a new device does. What it had not sent is lost, and

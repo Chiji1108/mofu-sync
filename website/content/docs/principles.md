@@ -7,7 +7,7 @@ description: The few choices the rest of the design follows from.
    models and the queries stay the app's, in the library it chose. Mofu
    adds tables of its own and triggers, and nothing else
    ([Tables](/docs/architecture/tables),
-   [Packages](/docs/architecture/packages)).
+   [Packages](/docs/ecosystem/packages)).
 2. **Mofu knows two things: a sync actor and an identity.** Users, groups,
    roles and members are the app's
    ([Sync actors and identities](/docs/architecture/concepts)).
@@ -30,4 +30,4 @@ description: The few choices the rest of the design follows from.
    rows it wants by key ([Partial sync](/docs/architecture/partial-sync)).
 7. **The protocol comes first.** A written protocol and shared test
    vectors are written before any client; each client is one implementation
-   ([On the wire](/docs/architecture/wire)).
+   ([On the wire](/docs/spec)).

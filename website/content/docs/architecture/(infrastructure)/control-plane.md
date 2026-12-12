@@ -86,29 +86,11 @@ state).
 
 ## In the app
 
-> **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/architecture/example), and may change before
-> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
-
 The Worker that routes a device to its actor names the control plane
 ([In front of it, a Worker](/docs/architecture/server#in-front-of-it-a-worker)).
-What an operator does to an actor is three calls.
-
-```ts title="server/admin.ts"
-export async function putBack(env: Env, workspace: string, to: Date) {
-  // The epoch is raised first, then the actor goes back; every device takes it whole.
-  await restore({ actors: env.WORKSPACES, name: workspace, control: d1(env.CONTROL), to })
-}
-
-export async function close(env: Env, workspace: string) {
-  // Marked ended, said downstream, and only then deleted.
-  await end({ actors: env.WORKSPACES, name: workspace, control: d1(env.CONTROL) })
-}
-
-export async function live(env: Env) {
-  return (await actors(d1(env.CONTROL))).filter((a) => a.state === 'live')
-}
-```
+What an operator does to an actor is three calls: put it back, end it,
+list them. They are shown, with what to watch for, in
+[Put a sync actor back, end it, or list them](/docs/guides/restore-a-sync-actor).
 
 ## Where it is kept
 

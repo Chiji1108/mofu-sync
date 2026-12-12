@@ -40,7 +40,7 @@ every old entry must be read by every later schema.
 | History | `@mofu-sync/basin` | a reader of the stream, or the actor | Every change kept, to be asked about later | the app's choice |
 
 A package is named for what it sits inside, as the others are
-([Packages](/docs/architecture/packages)). A projection in another
+([Packages](/docs/ecosystem/packages)). A projection in another
 database is another package beside `@mofu-sync/d1`.
 
 Each layer knows the ones above it in this table and none below. The core
@@ -57,8 +57,8 @@ app names them where it sets the actor up. A projection reads the stream
 from a Worker of its own, and the actor does not know of it.
 
 > **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/architecture/example), and may change before
-> the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+> from [the example app](/docs/build), and may change before
+> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 ```ts title="server/workspace.ts"
 use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
