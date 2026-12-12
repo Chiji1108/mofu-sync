@@ -2,6 +2,9 @@
 
 **The missing sync layer for Durable Objects.**
 
+A local-first sync engine: server-authoritative, one sync actor at a
+time.
+
 Mofu Sync keeps the SQLite on a device in step with a sync actor: a
 Cloudflare Durable Object with a SQLite of its own. The app reads and
 writes on the device, with or without a connection, and Mofu carries the

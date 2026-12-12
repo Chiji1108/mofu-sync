@@ -1,0 +1,57 @@
+---
+title: Non-goals
+description: What Mofu will not do, so that what it does can be relied on.
+---
+
+A sync engine that tries to behave as hoped in every case grows without
+end: more metadata, more states, more messages. Mofu chooses what it
+promises and what it does not, and writes both down.
+
+**Correct before complete.** Inside what it promises, Mofu does not give
+way ([What always holds](/docs/architecture/invariants)). It does not
+try to cover every case, and where it cannot go on safely it stops and
+says so.
+
+**Never silently lose a local change.** A change may be refused, may be
+found to concern a row that is gone, may be taken out of the outbox
+when the actor it was made on was restored. It is never dropped without
+the app being told,
+and nothing is reported as done that was not.
+
+## What Mofu does not aim for
+
+| Not a goal | What Mofu does |
+| --- | --- |
+| **Sync between devices, with no server** | Only a sync actor confirms a change. Devices go on alone while they cannot reach it ([Consistency model](/docs/architecture/consistency)) |
+| **Transactions across sync actors** | Each actor decides alone. Rows that must change together belong in one actor; the rest reaches another actor after the fact ([From one sync actor to another](/docs/architecture/actor-to-actor)) |
+| **A history of every change, for good** | The latest state, and the changes of a recent period. A device away for longer takes the actor whole. An app that shows history keeps it, or reads it downstream ([Downstream](/docs/architecture/downstream)) |
+| **That every offline write is accepted** | A write the app's check or a column's resolution refuses is refused, and the app is told why ([Conflict resolution](/docs/architecture/conflicts)) |
+| **Carrying pending changes across sync contracts that differ** | A device whose contract the actor does not take does not sync. Mofu never reads an operation recorded under one representation as another: where an update changes what the outbox means, the device is reset and the app is handed its changes ([Reset](/docs/spec/connecting#reset)) |
+| **Carrying pending changes over to a restored actor** | A restored actor is another actor. What was made on the old one is handed to the app, not sent ([Reset](/docs/spec/connecting#reset)) |
+| **Surviving a device's database set back or copied** | Mofu takes for granted that a device's database only moves forward. A database restored from a backup, or copied to a second device, is neither detected nor recovered from ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)) |
+| **Erasing data from a device that is not connected** | Access revoked, a device is sent nothing more and told to stop. What it already holds is the app's to remove, and a device that never returns keeps it ([Access control](/docs/architecture/access)) |
+| **Any database, any data library, any server** | SQLite on the device, through the libraries Mofu has a client for; a server made of actors ([Packages](/docs/ecosystem/packages)) |
+| **Hiding data from the server** | The actor checks and resolves what is written, so it reads it ([What it is not](/docs/what-is-mofu-sync#what-it-is-not)) |
+
+None of these is a flaw waiting to be mended. Each is a line drawn so
+that what is inside it stays small enough to be checked.
+
+## How a new case is judged
+
+Every case found is one of three kinds.
+
+| Kind | What is done | For example |
+| --- | --- | --- |
+| **Must not happen** | The design prevents it, and the model checks that it does | a change applied twice; a row sent to an identity it excludes |
+| **Must be handled** | It is detected, and dealt with safely and in the open | a contract the actor does not take; a write refused on a conflict; an actor restored |
+| **Accepted** | It is a stated limit | rows reaching another actor after a while; a tombstone expired before an old insert arrived; a device's database set back |
+
+1. Does the case break something that always holds? Then the design is
+   wrong: the abstraction, the state or the protocol is changed until it
+   cannot happen.
+2. If it does not, is it worth handling? A mechanism is added only where
+   the need is plain. Otherwise the case is written down as a limit,
+   here or on [What can go wrong](/docs/architecture/failure-model).
+
+A limit must still be honest. It may stop a sync, refuse a change or ask
+the app to act. It may not lose data without saying so.
