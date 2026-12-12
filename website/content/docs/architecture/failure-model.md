@@ -37,6 +37,25 @@ exactly these.
 | Devices of an older and a newer schema share a sync actor | Columns a side does not have are passed over; a schema too old is refused | not yet |
 | A transaction too large to log (a migration that writes every row) | The change log is emptied and every device takes the actor whole | not yet |
 
+## Outside the actor, and what is done
+
+For the layers of [Downstream](/docs/architecture/downstream), which are
+designed and not built. Taken for granted of them: a call that reports
+success has stored what it was given.
+
+| What happens | What Mofu does |
+| --- | --- |
+| The stream cannot be reached | The actor tries again at its next alarm. Sync goes on |
+| It cannot be reached for longer than the change log is kept | Where the place may be skipped, the actor trims and says what it skipped. Where it must not be, the log grows and the app is told |
+| A call to hand entries on ends without saying whether it worked | It is made again; records carry their versions, so a reader applies each once |
+| Records of one actor arrive out of order, or twice | A reader applies a record only when it follows where the reader stands |
+| A reader is away for longer than the stream keeps records | A projection takes every actor whole. A history has a gap, on record |
+| A reader is new | It is told the actors by the app, and takes each whole |
+| An actor is put back from a copy | It is born again under a new id; a reader drops what it held under the old one |
+| An actor is deleted | It says so first; a reader removes its rows |
+| A reader meets a format it does not know | It stops |
+| A copy in R2 is missing or older than the change log reaches | The actor sends its rows itself, as without copies |
+
 ## Not defended against
 
 - **Two devices running one copy of a database at once** (the same client
@@ -52,3 +71,7 @@ exactly these.
 - **Loss of the actor's storage**, beyond what its host restores.
 - **Two rows the app means to be one** under different keys. Mofu knows
   rows by their key.
+- **A stream or a store that loses what it said it stored.** A projection
+  is put right the next time it takes an actor whole; a history is not.
+- **Code that reads the stream and should not.** A record carries rows
+  kept from an identity.

@@ -44,14 +44,32 @@ or are checked by the [vectors](/docs/spec/test-vectors) of each client.
 | 17 | **A batch is one transaction on the server**: the order, the app's checks, the tables, the versions and the record of the batch. |
 | 18 | **The server's cost follows the rows, not the edits.** Nothing is kept for ever in proportion to the number of edits ([Cost](/docs/architecture/cost)). |
 
+## Outside the actor
+
+For the layers of [Downstream](/docs/architecture/downstream), which are
+designed and not built. None is checked by the model yet.
+
+| | What holds |
+| --- | --- |
+| 19 | **Sync rests on the actor alone.** Nothing above depends on a copy, a stream, a projection or a history having been written. |
+| 20 | **The actor stays bounded**, whatever happens downstream, unless the app has named a place that must not be skipped. |
+| 21 | **A projection ends as the actors are.** Once it has read everything handed on, it holds each actor's rows as the actor does, whatever was handed on twice, out of order or not at all. |
+| 22 | **No gap is silent.** Entries that were not handed on are said to be missing, by the actor, without waiting for a later change. |
+| 23 | **A whole history misses nothing from when it was turned on.** A history that may have gaps holds each gap on record. |
+| 24 | **A copy is never newer or older than it says**, and holds no row kept from anyone. |
+
 ## What is not promised
 
 - **How soon.** A change reaches other devices when the server and they
   are connected. There is no bound.
 - **A device's clock deciding anything.** Order is the server's
   ([Conflict resolution](/docs/architecture/conflicts)).
-- **A history.** Values that were written over are kept only as long as
-  syncing needs them.
+- **A history**, by the core. Values that were written over are kept
+  only as long as syncing needs them. An app that wants one adds it
+  outside the actor ([History](/docs/architecture/downstream#history)).
+- **A projection being of one moment.** It trails the actors, and rows
+  of different actors are not of the same instant.
+- **What happened before a history was turned on.**
 - **A delete older than the period.** An insert that old, never sent
   until now, may make the row again.
 - **A transaction of the app's arriving whole.** Each row change is
