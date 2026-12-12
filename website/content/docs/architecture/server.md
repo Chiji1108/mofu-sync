@@ -31,7 +31,7 @@ The server is therefore in two parts, as the clients are:
   once and calls the app's checks. It depends on two things only: "run SQL in
   a transaction" and "send to a socket". It imports nothing from a host, so
   the protocol's vectors run against it in Node.
-- **A binding** (`@mofu-sync/cloudflare`) joins the core to a host: its
+- **A binding** (`@mofu-sync/durable-objects`) joins the core to a host: its
   SQLite, its sockets, its way of sleeping.
 
 No more is abstracted than those two things until a second binding is

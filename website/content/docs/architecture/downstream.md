@@ -31,7 +31,7 @@ every old entry must be read by every later schema.
 
 | Layer | Package | Where it runs | What it is for | In the recommended deployment |
 | --- | --- | --- | --- | --- |
-| Core | `@mofu-sync/server`, `@mofu-sync/cloudflare` | the actor | Sync | always |
+| Core | `@mofu-sync/server`, `@mofu-sync/durable-objects` | the actor | Sync | always |
 | Copies | `@mofu-sync/r2` | the actor | A device starts over without the actor sending every row | yes |
 | Stream | `@mofu-sync/k2` | the actor | The actors' changes, for anything outside them to follow | when something reads it |
 | Projections | `@mofu-sync/d1` | a reader of the stream | Tables to query across sync actors | the app's choice |

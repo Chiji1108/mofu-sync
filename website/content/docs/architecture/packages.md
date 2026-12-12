@@ -5,7 +5,7 @@ title: Packages
 | Where | Name | Sits inside |
 | --- | --- | --- |
 | npm | `@mofu-sync/server` | nothing: the server's core, apart from any host |
-| npm | `@mofu-sync/cloudflare` | Durable Objects, with Drizzle tables |
+| npm | `@mofu-sync/durable-objects` | Durable Objects, with Drizzle tables |
 | npm | `@mofu-sync/check` | CI: the check of [Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check) |
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | npm | `@mofu-sync/r2` | R2: copies of an actor to start over from ([Downstream](/docs/architecture/downstream)) |
@@ -22,8 +22,9 @@ app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
 for apps that use GRDB alone can be cut out of it when someone needs one.
 `mofu-seaorm` stands the same way to sqlx, which SeaORM sits on.
 
-Sync needs `@mofu-sync/server` and `@mofu-sync/cloudflare` and nothing
-else. The last four are layers on the change log, each optional
+Sync needs `@mofu-sync/server` and `@mofu-sync/durable-objects` and nothing
+else. `@mofu-sync/r2`, `k2`, `d1` and `basin` are layers on the change
+log, each optional
 ([Downstream](/docs/architecture/downstream)).
 
 `@mofu-sync/better-auth` is optional and uses only what any app can use.
