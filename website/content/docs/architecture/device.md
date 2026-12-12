@@ -68,8 +68,9 @@ app's can run under the flag.
 ## Receiving
 
 - The device keeps, per sync actor, how far it has received (a cursor). On
-  connecting it sends the cursor and gets everything after it, read from the
-  sync actor at one moment.
+  connecting it sends the cursor and gets everything after it: the changes
+  the sync actor has kept since, or the whole of it if the device was away
+  for longer than they are kept.
 - Received changes and the new cursor are written in one transaction.
 - A received value for a column the device has itself changed and not yet had
   answered is skipped: the answer to its own change will carry the settled

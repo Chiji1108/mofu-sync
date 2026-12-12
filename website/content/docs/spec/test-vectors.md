@@ -82,7 +82,8 @@ Deleting and starting over:
 Paged tables:
 
 - a device away while less than a page arrived: its head goes on;
-- a device away while more than a page arrived: a new head and a gap;
+- a device away while more than a page arrived: a new head and a gap, and
+  the changes to the rows left out are passed over;
 - the gap filled from both ends until the ranges meet and become one;
 - a row inside a held range is edited, and deleted, while the device is
   away; the same for a row outside every held range;
@@ -99,14 +100,25 @@ Paged tables:
 - the device's own insert is inside its head once answered;
 - a range let go and asked for again.
 
-Forgetting deletes:
+The change log and forgetting:
 
-- a delete is not forgotten before the period, nor while a client seen
-  within the period has not received it;
-- a device with a cursor below the floor restarts, and keeps its waiting
+- a device catches up from the change log and ends as one that was
+  connected all along: edits, inserts, deletes, and a row made and deleted
+  while it was away;
+- a device catching up is sent the entry of its own batch whose answer was
+  lost;
+- the same, where that batch deleted a row another device had just
+  updated: the device ends in the actor's state;
+- a device with a cursor before *log start* restarts, and keeps its waiting
   rows;
-- that device's update to a row deleted and forgotten is answered *gone*;
-- an insert of a forgotten key makes the row, and reaches every device;
+- entries are removed by age, and by room; *log start* moves;
+- a transaction that is not logged: every socket is closed and every
+  device restarts;
+- a write of the app's on the server is logged like a batch;
+- a deleted key is forgotten by age alone;
+- an update to a row deleted and forgotten is answered *gone*;
+- an insert of a deleted key is answered *gone*; of a forgotten key, makes
+  the row, and reaches every device;
 - a lost answer that has been dropped: the device restarts and the batch is
   not applied twice, its additions to counters included.
 

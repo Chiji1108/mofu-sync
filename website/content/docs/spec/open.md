@@ -6,8 +6,9 @@ title: Open questions
   number cannot hold them all; either the server core is shown to carry them
   whole, or version 1 takes only integers a JavaScript number holds exactly.
   To be settled by trying it on a Durable Object.
-- The largest page a device may ask for, and how many held ranges hello may
-  carry before a device must let some go.
+- The largest page a device may ask for.
+- The largest entry of the change log, and whether several entries may
+  share a row so that removing them writes less.
 - Keys of more than one column.
 - Whether a batch can ask to be applied all or nothing, and whether the
   changes of one transaction of the app's can be kept together. A trigger

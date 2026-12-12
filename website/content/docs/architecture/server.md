@@ -71,7 +71,7 @@ export class GroupActor extends DurableObject {
 
 - **Orders.** Each applied change gets the sync actor's next version.
 - **Keeps a version per column** of each row, in its own table beside the
-  app's, and the keys that were deleted.
+  app's, the keys that were deleted, and the changes of a recent period.
 - **Applies a batch once**, by the client's batch number. Ordering, the
   app's checks, the app's tables, the versions and the record of the batch
   are one transaction.
@@ -82,10 +82,14 @@ export class GroupActor extends DurableObject {
 - **Shakes hands** on protocol and schema versions, and tells a device to
   start over when it must.
 
-**State, not a log.** To answer "everything after cursor N" the server
-selects the columns whose version is greater than N and reads their current
-values from the app's tables, all in one reading. Nothing grows with the
-number of edits; the record of deleted keys is cut back as [Conflict resolution](/docs/architecture/conflicts) says.
+**State, and a short log beside it.** The sync actor holds the latest
+state and judges every change against it. For each transaction it also
+keeps, for a period, the message it sent to the connected devices. To
+answer "everything after cursor N" it sends those messages again; a device
+that was away for longer than they are kept is sent the state whole. So
+what a reconnect reads grows with what changed, not with the tables, and
+nothing is kept for good that grows with the number of edits
+([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)).
 
 **Mofu's records are packed by the row.** A Durable Object is billed by the
 row written, and holds 10 GB at most. So Mofu keeps one record for each row
@@ -108,7 +112,7 @@ code in a sync actor, both needed for [From one sync actor to another](/docs/arc
   changed;
 - the app can ask Mofu for everything changed after a version, in tables it
   names. It is the reading a device catches up from, so it costs nothing
-  kept.
+  more to keep.
 
 ## When the tables change
 

@@ -19,8 +19,11 @@ What that decides:
   chat wants it short.
 - **Asleep whenever nothing is said.** Sockets hibernate, and keepalives
   are answered without waking the sync actor.
-- **Nothing kept that grows with edits.** State, not a log; deletes and
-  kept answers are forgotten after the period ([Conflict resolution](/docs/architecture/conflicts)).
+- **Nothing kept for good that grows with edits.** The latest state, and
+  the changes of a recent period only; those, deletes and kept answers
+  are dropped after their periods ([Conflict resolution](/docs/architecture/conflicts)).
+- **A reconnect reads what changed.** Catching up sends the kept changes
+  again and does not search the tables.
 - **Not everything sent to everyone.** A paged table sends a page, not the
   table ([Partial sync](/docs/architecture/partial-sync)).
 
@@ -32,7 +35,8 @@ ones a change to Mofu is judged by:
 
 | Measure | What is counted |
 | --- | --- |
-| rows written per change | the server's rows written for one change of the app's, and for one batch |
+| rows written per change | the server's rows written for one change of the app's, for one batch, and for one connection |
+| rows read per reconnect | what the server reads to catch a device up, by how much changed and by the size of the tables |
 | room per row | Mofu's bytes kept beside the app's, on the server and on the device |
 | bytes per change | what crosses the wire for one changed value |
 | cost of a million changes | at Cloudflare's prices, with what makes it up |

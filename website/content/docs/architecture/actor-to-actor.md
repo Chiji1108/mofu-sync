@@ -46,7 +46,7 @@ async pull(person: string) {
 
 Nothing is lost if a step fails: the group asks again from the version it
 holds, and taking the same changes twice writes the same rows. A version
-older than what the person's sync actor still remembers of its deletes
+older than the changes the person's sync actor still keeps
 ([Conflict resolution](/docs/architecture/conflicts)) is answered with everything, as a device would be.
 
 Mofu does not copy tables between sync actors by itself. A copy that is

@@ -44,7 +44,8 @@ The protocol uses its own plain words. The usual names for the same things:
 | waiting | dirty, pending |
 | batch in flight | in-flight or unacknowledged batch |
 | deleted key | tombstone |
+| change log | short log, operation log window |
+| restart | snapshot, full resync |
 | cursor | checkpoint, last seen version |
-| restart | full resync |
 | catching up | initial sync, backfill |
 | held range | window of a partially synced table |

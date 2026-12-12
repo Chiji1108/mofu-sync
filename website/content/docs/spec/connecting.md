@@ -19,7 +19,6 @@ The device's first message.
 | cursor | the device's cursor for this actor |
 | answered | the device's *answered through* |
 | in flight | the number of the batch in flight, or 0 |
-| held | for each paged table, the device's held ranges |
 
 ## welcome or refuse
 
@@ -43,8 +42,10 @@ The actor answers with one of:
 - hello names an actor id that is not this actor's (the actor is not the
   one the device last spoke to, whatever its version);
 - the device's cursor is greater than the actor's version;
-- the device's cursor is below the floor (the actor has forgotten deletes
-  the device never received);
+- the device's cursor is before *log start* (the actor no longer keeps
+  what the device missed);
+- the actor chooses to: the change log after the cursor is more than it
+  will send;
 - hello's `in flight` is not 0, equals `last batch`, and the answer is no
   longer kept;
 - `last batch` equals neither hello's `answered` nor its `in flight`: the
@@ -101,30 +102,23 @@ comes from one reading of the actor, taken before the actor reads the
 device's next message, and the last message is marked `caught up`. Changes
 the actor applies afterwards are sent afterwards.
 
-For a full table:
+**Continuing**, the actor sends the entries of its change log after the
+cursor, oldest first, each as the message it was. The device takes them as
+it takes changes that arrive live.
 
-- Continuing from cursor *c*:
-  - for every row inserted after *c*, an *insert*;
-  - for every other row with a column whose version is greater than *c*, an
-    *update* with those columns and their current values;
-  - for every deleted key whose version is greater than *c*, a *delete*.
-- Restarting: an *insert* for every row, and no deletes.
+One thing is left out. Where more rows of a paged table arrived after the
+cursor than a page holds (the actor's page size), the actor sends the
+inserts of the newest page of them only, and the last message names the
+table's new **head**: the arrival after which the device now has every
+row. Changes to the rows left out may still be sent; the device passes
+over a change to a row of a paged table it does not hold
+([What the device does with it](/docs/spec/receiving#what-the-device-does-with-it)).
 
-For a paged table:
+**Restarting**, the actor sends its state:
 
-- Continuing from cursor *c*:
-  - an *insert* for each of the newest rows that arrived after *c*, a page
-    of them at most (the actor's page size);
-  - for every row within the ranges hello named, with a column whose
-    version is greater than *c*, an *update* with those columns;
-  - for every deleted key of the table whose version is greater than *c*,
-    a *delete*.
-- Restarting: an *insert* for each of the newest rows, a page at most.
-
-Where more rows arrived than a page holds, or the device is restarting, the
-last message names the table's new **head**: the arrival after which the
-device now has every row. Where all of them fitted, no head is named and
-the device's head simply goes on.
+- for a full table, an *insert* for every row;
+- for a paged table, an *insert* for each of the newest rows, a page at
+  most, and the last message names the table's new head.
 
 A device does not push until it has caught up.
 

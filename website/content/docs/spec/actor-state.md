@@ -12,27 +12,44 @@ Beside the app's tables, in the same database:
 - **row versions**: for each row, the version at which it was inserted.
 - **column versions**: for each column of each row, the version of the
   change that last set it.
+- **the change log**: for each transaction that changed synced tables (a
+  batch applied, or a write of the app's on the server), one entry: the
+  version the transaction ended at, when it was made, and the **changes**
+  message the actor sent for it ([changes](/docs/spec/receiving#changes)).
+- **log start**: the version before the oldest entry kept. 0 while nothing
+  has been removed.
 - **deleted keys**: for each deleted row, its table, key, the version of the
-  delete and when it was made, until the actor forgets it ([Forgetting deleted keys (tombstone expiry)](/docs/spec/actor-state#forgetting-deleted-keys-tombstone-expiry)).
-- **floor**: the version of the newest delete the actor has forgotten. 0
-  while it has forgotten none.
+  delete and when it was made, until the actor forgets it.
 - **clients**: for each client id, the number of the last batch applied from
-  it, the answer that was sent, the cursor it gave in its last hello and
-  when that was.
+  it, the answer that was sent and when.
+
+The actor holds the latest state and judges every batch against it. The
+change log is only how a device that was away is told what it missed
+([Catching up](/docs/spec/connecting#catching-up)).
+
+## Trimming the change log
+
+The app sets how long an entry is kept, and may set how much room the log
+may take. The actor removes entries oldest first, and *log start* moves to
+the version of the last one removed.
+
+A device whose cursor is before *log start* is sent the whole actor
+([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)), so every
+device ends in the same state wherever *log start* is.
+
+A transaction the actor does not log (one too large for an entry: a
+migration of the app's that writes every row) empties the log. *Log start*
+becomes the version it ended at, and the actor closes every socket, so
+that each device reconnects and takes the actor whole.
 
 ## Forgetting deleted keys (tombstone expiry)
 
-The app sets a period, or says never. The actor forgets deleted keys oldest
-first, and may forget one only when both hold:
+Devices learn of a delete from the change log. The deleted keys are kept
+for one thing: to answer *gone* to a late insert of a deleted key
+([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
 
-- the delete is older than the period;
-- every client that has said hello within the period gave a cursor at or
-  above the delete's version.
-
-The first keeps a promise to the app (below). The second only spares
-devices a restart: a device whose cursor is below the floor is sent the
-whole actor again ([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)), so every device ends in the same state
-wherever the floor is.
+The app sets a period, or says never. The actor forgets a deleted key when
+the delete is older than the period.
 
 What forgetting changes:
 
@@ -40,10 +57,10 @@ What forgetting changes:
   actor cannot tell it from the first insert of a row it never had. So the
   promise is: **an insert younger than the period never brings back a
   deleted row; an older one may.** It can be older only if it was never
-  sent (a device offline for longer than the period) or if the database was
-  restored from a copy made before the period.
+  sent: a device offline for longer than the period, or a table joined
+  again with its rows kept.
 - An *update* or *delete* of a forgotten row is answered as for any missing
-  row ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)). Forgetting does not change it.
+  row. Forgetting does not change it.
 
 After the same period the actor may drop the answer it kept for a client.
 It never drops the client's last batch number: that number is what stops a
