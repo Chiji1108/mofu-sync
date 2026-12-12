@@ -94,9 +94,6 @@ title: Open questions
   - `set()` and `map()` hold JSON in a text column. Which values an
     element or a key's value may be, and how two JSON texts of one value
     are known to be equal, is not written. A map is not in the model;
-  - a column whose representation changes (a value made a counter) needs
-    a new column today. Carrying an outbox across such a change is not
-    designed;
   - `any()`, `all()`, `min()` and `server()` are in the API; the model
     runs *last*, *reject*, *max* and *min*;
   - what a device may show before the server answers. It shows what its
