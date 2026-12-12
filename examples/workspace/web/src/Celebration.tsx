@@ -8,14 +8,14 @@ export function Celebration() {
   const { actor } = useWorkspace()
   const [taskId, setTaskId] = useState<string | null>(null)
 
-  useEffect(
-    () =>
-      celebrated(actor, (id) => {
-        setTaskId(id)
-        setTimeout(() => setTaskId(null), 3_000)
-      }),
-    [actor],
-  )
+  useEffect(() => celebrated(actor, setTaskId), [actor])
+
+  // Shown for three seconds, counted from the latest cheer.
+  useEffect(() => {
+    if (!taskId) return
+    const timer = setTimeout(() => setTaskId(null), 3_000)
+    return () => clearTimeout(timer)
+  }, [taskId])
 
   return taskId && <p role="status" className="text-sm">🎉 A task is done</p>
 }
