@@ -19,9 +19,19 @@ title: Open questions
   device catches up; reads cost a thousandth of writes).
 - What the triggers cost the app's writes on a device, measured, before the
   first client is built.
-- Read rules finer than a whole sync actor. Not planned; see what
-  [Partial sync](/docs/architecture/partial-sync) says of rows chosen by a
-  condition.
+- Read rules finer than a whole sync actor. Rows chosen by a condition are
+  not planned ([Partial sync](/docs/architecture/partial-sync)). One
+  narrower case is open: a row kept from some identities, fixed when the
+  row is made and never changed (a line from someone the reader had
+  blocked when it was sent). Being fixed, it gives the server nothing to
+  work out when rows change, as a partition does not. Two ways to try:
+  - the sync actor leaves such a row out of what it sends those
+    identities. That touches everything it sends (changes, catching up,
+    pages), and needs a column the devices never see;
+  - the row lives in its writer's sync actor, and the app passes it on to
+    the reader's or does not
+    ([From one sync actor to another](/docs/architecture/actor-to-actor)).
+    Mofu stays as it is; the app keeps the chat twice.
 - Tables divided into partitions by a column that is never changed
   ([What a device holds of a table](/docs/architecture/partial-sync#what-a-device-holds-of-a-table)).
   Not in the first version. To be settled before it is: how a device that

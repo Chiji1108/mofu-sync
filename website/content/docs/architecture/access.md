@@ -12,11 +12,14 @@ moments and enforces the answer.
 - **Reading is per sync actor.** An identity that may connect receives every
   synced row of the sync actor. What must not be seen by everyone in a sync
   actor belongs in another sync actor.
-- **What a person chooses not to see is hidden on their device.** The lines
-  of someone they blocked, a chat they muted: the rows arrive, and the app
-  leaves them out, by a table the device holds. The choice is their own,
-  so nothing is given away if a device shows them. It is not a way to keep
-  a row from someone.
+- **Leaving rows out on the device is for taste, not for keeping.** A chat
+  a person muted, a kind of row they asked not to be shown: the rows
+  arrive, and the app leaves them out. A row that must not reach someone
+  (a line from a person they blocked) is another matter. Hidden on the
+  device, it is still there, and every screen, notification, widget and
+  older version of the app must leave it out. Mofu's one answer to that
+  today is another sync actor; a narrower one is an
+  [open question](/docs/project/open-questions).
 - **Writing.** For each change, Mofu calls the table's check with the
   identity, the change and the current row. The check accepts, rejects, or
   accepts with corrected values (a name cut to its limit). The rule for
