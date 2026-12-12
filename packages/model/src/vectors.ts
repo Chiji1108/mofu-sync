@@ -1,0 +1,81 @@
+// Test vectors: a history of steps and the state every party must end in,
+// written so that an implementation in any language can be given the steps
+// and compared. The fixed tests of the model write them (test/converge.test.ts).
+
+import type { Db, Rows } from './model.ts'
+import { World, type Step } from './world.ts'
+
+type RowOut = { key: string; a: number; b: number; n: number; s: number[]; doc: number[]; partition?: string; parent?: string; excluded?: number[] }
+type Tables = { t?: RowOut[]; m?: RowOut[]; c?: RowOut[] }
+
+export type Expect = {
+  actor: { version: number; changeLog: number } & Tables
+  devices: {
+    confirmed: Tables
+    sees: Tables
+    outbox: number
+    told: { seq: number; outcome: string }[]
+    handedBack: number
+    incompatible?: true
+  }[]
+}
+export type Vector = { name: string; devices: number; steps: Step[]; expect: Expect }
+
+const sorted = (xs: number[]) => [...xs].sort((x, y) => x - y)
+const rows = (held: Rows): RowOut[] =>
+  [...held]
+    .sort(([x], [y]) => (x < y ? -1 : 1))
+    .map(([key, r]) => ({
+      key,
+      a: r.a.value,
+      b: r.b.value,
+      n: r.n,
+      s: sorted(r.s),
+      doc: sorted(r.doc),
+      ...(r.partition !== undefined && { partition: r.partition }),
+      ...(r.parent && { parent: r.parent.key }),
+      ...(r.excluded.length > 0 && { excluded: sorted(r.excluded) }),
+    }))
+/** A table with no rows is left out. */
+const tables = (db: Db): Tables => {
+  const out: Tables = {}
+  for (const t of ['t', 'm', 'c'] as const) if (db[t].size > 0) out[t] = rows(db[t])
+  return out
+}
+
+/** What a world holds, as a vector says it. */
+export const expectOf = (w: World): Expect => ({
+  actor: { version: w.actor.version, changeLog: w.actor.changeLog.length, ...tables(w.actor.db) },
+  devices: w.devices.map((dev) => ({
+    confirmed: tables(dev.confirmed),
+    sees: tables(dev.visible()),
+    outbox: dev.outbox.length,
+    told: dev.told.map(([seq, outcome]) => ({ seq, outcome })),
+    handedBack: dev.discarded.length,
+    ...(dev.incompatible && { incompatible: true as const }),
+  })),
+})
+
+export const vectorOf = (name: string, w: World): Vector => ({ name, devices: w.devices.length, steps: w.history, expect: expectOf(w) })
+
+/** A vector's steps given to a world made anew. */
+export const replay = (v: Pick<Vector, 'devices' | 'steps'>): World => {
+  const w = new World(v.devices)
+  for (const s of v.steps) w.step(s)
+  return w
+}
+
+export const fileOf = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') + '.json'
+const flat = (x: unknown): boolean => typeof x !== 'object' || x === null || (Array.isArray(x) && x.every((y) => typeof y !== 'object' || y === null))
+/** A row, a step, a list of numbers: each on one line, so that a change reads as one line in a diff. */
+const show = (x: unknown, pad: string): string => {
+  if (flat(x) || (!Array.isArray(x) && Object.values(x as object).every(flat))) return JSON.stringify(x)
+  const inner = pad + '  '
+  if (Array.isArray(x)) return `[\n${x.map((y) => inner + show(y, inner)).join(',\n')}\n${pad}]`
+  return `{\n${Object.entries(x as object).map(([k, y]) => `${inner}${JSON.stringify(k)}: ${show(y, inner)}`).join(',\n')}\n${pad}}`
+}
+export const print = (v: Vector) => show(v, '') + '\n'

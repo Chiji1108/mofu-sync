@@ -13,9 +13,9 @@ What exists:
 - **The API as it is meant to read**, and one example app written
   against it ([Build Mofu Workspace](/docs/build)). The app's code
   compiles against declarations; nothing behind them is built.
-- **A draft of protocol version 1**: [the specification](/docs/spec). No
-  test vectors exist yet; [Test vectors](/docs/spec/test-vectors) lists the
-  cases they must cover.
+- **A draft of protocol version 1**: [the specification](/docs/spec). A
+  first set of test vectors is written by the model, and is not yet every
+  case [Test vectors](/docs/spec/test-vectors) lists.
 
 What is not known yet:
 

@@ -31,6 +31,8 @@ export type Step =
   | { do: 'deploy'; breaking: boolean }
   | { do: 'rollback' }
   | { do: 'update'; d: number }
+  // The newest build of the app becomes one made for the contract the server has now.
+  | { do: 'release' }
   // The server deployed with other resolutions. No device is told: a resolution is no part of what they agree on.
   | { do: 'rules'; rules: Rules }
   // A push read a second time; the actor delivering its entries downstream; a reader reading one record of those waiting.
@@ -61,6 +63,8 @@ export class World {
   /** The cursor each device had, and for which actor and identity, to see that it does not go back. */
   private last: ({ actor: number; identity: number; cursor: number } | undefined)[] = []
   problems: string[] = []
+  /** Every step taken, in order: a world made anew and given these ends as this one has. */
+  history: Step[] = []
   /** What each device's socket has said of itself and the check let through, by speaker; and every event said, by its number. */
   private present: Record<number, { value: number; exclude: number[] }>[]
   private events = new Map<number, { from: number | null; identity: number | null; exclude: number[]; bad: boolean }>()
@@ -74,6 +78,7 @@ export class World {
   }
 
   step(s: Step) {
+    this.history.push(s)
     this.run(s)
     for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeUnder.has(`${dev.id}:${o.seq}`)) this.madeUnder.set(`${dev.id}:${o.seq}`, dev.contract)
   }
@@ -95,6 +100,7 @@ export class World {
       case 'serverDelete': return this.actor.serverWrite({ ...s, kind: 'delete' })
       case 'trim': return this.actor.trim()
       case 'rules': return void (this.actor.rules = s.rules)
+      case 'release': return void (this.release = this.actor.contract)
       case 'deploy':
         this.previous = this.actor.contract
         this.release = s.breaking ? { family: ++this.families, level: 0 } : { family: this.release.family, level: this.release.level + 1 }
@@ -250,7 +256,7 @@ export class World {
   /** Let every message through, every log empty out and every wanted partition be taken up. Throws if that never happens. */
   settle() {
     // Every app is updated to a build the server takes.
-    this.release = this.actor.contract
+    this.step({ do: 'release' })
     this.devices.forEach((dev, d) => {
       if (!additive(dev.contract, this.actor.contract)) this.step({ do: 'update', d })
     })

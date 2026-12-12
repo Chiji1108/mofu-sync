@@ -1,0 +1,71 @@
+{
+  "name": "an insert that meets a row in another partition is refused",
+  "devices": 2,
+  "steps": [
+    {"do":"insert","d":0,"table":"m","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"connect","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"insert","d":1,"table":"m","key":"k","bad":false,"a":2,"b":1,"n":0,"doc":[],"partition":"y","parentKey":"k","exclude":[]},
+    {"do":"release"},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"}
+  ],
+  "expect": {
+    "actor": {
+      "version": 1,
+      "changeLog": 1,
+      "m": [
+        {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"}
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {},
+        "sees": {},
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"applied"}
+        ],
+        "handedBack": 0
+      },
+      {
+        "confirmed": {},
+        "sees": {},
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"rejected"}
+        ],
+        "handedBack": 0
+      }
+    ]
+  }
+}

@@ -7,9 +7,17 @@ order, a crash, a reconnect) and the state every party must end in: the
 actor's rows, each device's confirmed rows, each device's outbox, and what
 the app of each sees and was told.
 
-Vectors come from two places. The cases below are written by hand. And
-every history the [model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
-has failed on, cut down to its shortest, is kept as one.
+Vectors are written by the
+[model](/docs/architecture/confirmed-and-pending#how-it-is-checked), not by
+hand: each fixed history in its tests is kept as a file in `vectors/`,
+with the steps taken and the state they end in. A history the model has
+failed on, cut down to its shortest, becomes a fixed test and so a vector.
+What a step is, and what a file holds, is in `vectors/README.md`.
+
+The files there are a first set and not every case below. They are in the
+model's terms: a step says that a message was read, not what its bytes
+were, and a file holds the state at the end of a history only. Vectors of
+encoded messages come with the first implementation.
 
 When two changes meet:
 

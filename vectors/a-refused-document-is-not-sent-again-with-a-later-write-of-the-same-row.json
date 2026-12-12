@@ -1,0 +1,61 @@
+{
+  "name": "a refused document is not sent again with a later write of the same row",
+  "devices": 1,
+  "steps": [
+    {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[1],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"merge","d":0,"table":"t","key":"k","payload":[2],"bad":true},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":0},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"merge","d":0,"table":"t","key":"k","payload":[3],"bad":false},
+    {"do":"release"},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":0},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0}
+  ],
+  "expect": {
+    "actor": {
+      "version": 2,
+      "changeLog": 2,
+      "t": [
+        {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[1,3]}
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[1,3]}
+          ]
+        },
+        "sees": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[1,3]}
+          ]
+        },
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"applied"},
+          {"seq":2,"outcome":"rejected"},
+          {"seq":3,"outcome":"applied"}
+        ],
+        "handedBack": 0
+      }
+    ]
+  }
+}

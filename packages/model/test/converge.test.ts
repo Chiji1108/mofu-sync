@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { World, type Step } from '../src/world.ts'
+import { expectOf, fileOf, print, replay, vectorOf } from '../src/vectors.ts'
 import type { Rows } from '../src/model.ts'
 
 /** The values of rows, without their versions. */
@@ -115,6 +117,25 @@ test('a device writing alone gets exactly what its app saw', () => {
   )
 })
 
+const folder = new URL('../../../vectors/', import.meta.url)
+const written = new Set<string>()
+/**
+ * A fixed history, and a test vector of it: its steps and the state it ends
+ * in are kept in /vectors. `VECTORS=write` writes them; without it the file
+ * must be what this run makes. The steps given to a new world end the same.
+ */
+const vector = (name: string, devices: number, body: (w: World) => void) =>
+  test(name, () => {
+    const w = new World(devices)
+    body(w)
+    const v = vectorOf(name, w)
+    assert.deepEqual(expectOf(replay(v)), v.expect)
+    const file = new URL(fileOf(name), folder)
+    written.add(fileOf(name))
+    if (process.env.VECTORS === 'write') return writeFileSync(file, print(v))
+    assert.equal(existsSync(file) ? readFileSync(file, 'utf8') : '', print(v), 'the vector on disk is not what the model makes: run `pnpm vectors`')
+  })
+
 /** Deliver everything to and from one device. */
 const sync = (w: World, d: number) => {
   w.step({ do: 'connect', d })
@@ -127,8 +148,7 @@ const sync = (w: World, d: number) => {
 const make = (d: number, table: 't' | 'm' | 'c', k: string, v: Partial<{ a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; bad: boolean }> = {}): Step =>
   ({ do: 'insert', d, table, key: k, bad: false, a: 1, b: 1, n: 0, doc: [], partition: 'x', parentKey: 'k', exclude: [], ...v })
 
-test('an insert made without knowing of a delete does not bring the row back', () => {
-  const w = new World(2)
+vector('an insert made without knowing of a delete does not bring the row back', 2, (w) => {
   sync(w, 1)
   w.step({ do: 'disconnect', d: 1 })
   w.step(make(0, 't', 'k'))
@@ -142,8 +162,7 @@ test('an insert made without knowing of a delete does not bring the row back', (
   assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['gone'])
 })
 
-test('an insert made knowing of a delete makes the row again', () => {
-  const w = new World(2)
+vector('an insert made knowing of a delete makes the row again', 2, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   w.step({ do: 'delete', d: 0, table: 't', key: 'k', bad: false })
@@ -155,8 +174,7 @@ test('an insert made knowing of a delete makes the row again', () => {
   assert.deepEqual(values(w.actor.db.t), [['k', 2, 2, 0]])
 })
 
-test('edits of a row a device made go to the row its insert met', () => {
-  const w = new World(2)
+vector('edits of a row a device made go to the row its insert met', 2, (w) => {
   w.step(make(0, 't', 'k', { n: 1 }))
   sync(w, 0)
   w.step(make(1, 't', 'k', { a: 2, b: 2, n: 1 }))
@@ -168,8 +186,7 @@ test('edits of a row a device made go to the row its insert met', () => {
   assert.deepEqual(values(w.actor.db.t), [['k', 3, 1, 4]])
 })
 
-test('a row that excludes an identity reaches none of its devices, and its key is free to them', () => {
-  const w = new World(3)
+vector('a row that excludes an identity reaches none of its devices, and its key is free to them', 3, (w) => {
   w.step(make(0, 't', 'k', { exclude: [2] }))
   w.settle()
   assert.equal(w.devices[1]!.visible().t.has('k'), true)
@@ -180,8 +197,7 @@ test('a row that excludes an identity reaches none of its devices, and its key i
   assert.deepEqual(w.devices[2]!.told.map(([, v]) => v), ['gone'])
 })
 
-test('a device holds a partition it wants, its newest page first, and the rows that follow those', () => {
-  const w = new World(2)
+vector('a device holds a partition it wants, its newest page first, and the rows that follow those', 2, (w) => {
   for (const k of ['k', 'j', 'l']) w.step(make(0, 'm', k))
   w.step(make(0, 'c', 'k', { parentKey: 'l' }))
   w.step(make(0, 'c', 'j', { parentKey: 'k' }))
@@ -199,8 +215,7 @@ test('a device holds a partition it wants, its newest page first, and the rows t
   assert.deepEqual(w.differences(), [])
 })
 
-test('a change the app\'s check refuses does nothing, and the app is told', () => {
-  const w = new World(2)
+vector('a change the app\'s check refuses does nothing, and the app is told', 2, (w) => {
   w.step(make(0, 't', 'k'))
   w.settle()
   w.step({ do: 'set', d: 1, table: 't', key: 'k', col: 'a', value: 3, bad: true })
@@ -211,8 +226,7 @@ test('a change the app\'s check refuses does nothing, and the app is told', () =
   assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected'])
 })
 
-test('an insert that meets a row in another partition is refused', () => {
-  const w = new World(2)
+vector('an insert that meets a row in another partition is refused', 2, (w) => {
   w.step(make(0, 'm', 'k', { partition: 'x' }))
   w.settle()
   w.step(make(1, 'm', 'k', { partition: 'y', a: 2 }))
@@ -222,8 +236,7 @@ test('an insert that meets a row in another partition is refused', () => {
   assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected'])
 })
 
-test('an insert the app\'s check refuses makes no row, and the app is told', () => {
-  const w = new World(2)
+vector('an insert the app\'s check refuses makes no row, and the app is told', 2, (w) => {
   w.step(make(0, 't', 'k', { bad: true }))
   w.settle()
   assert.deepEqual(w.differences(), [])
@@ -232,8 +245,7 @@ test('an insert the app\'s check refuses makes no row, and the app is told', () 
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['rejected'])
 })
 
-test('an edit made under an actor since restored is not sent to it: it is handed back to the app', () => {
-  const w = new World(2)
+vector('an edit made under an actor since restored is not sent to it: it is handed back to the app', 2, (w) => {
   w.step(make(1, 't', 'k'))
   w.settle()
   w.step({ do: 'actorBackup' })
@@ -251,8 +263,7 @@ test('an edit made under an actor since restored is not sent to it: it is handed
   assert.deepEqual(w.devices[0]!.outbox, [])
 })
 
-test('at a reset what was in flight is told removed, what was never sent is told reset, and nothing is made twice', () => {
-  const w = new World(1)
+vector('at a reset what was in flight is told removed, what was never sent is told reset, and nothing is made twice', 1, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   // An add is applied, and the answer never reaches the device.
@@ -271,8 +282,7 @@ test('at a reset what was in flight is told removed, what was never sent is told
   assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind === 'add' && o.amount), [2, 5])
 })
 
-test('after a reset a device knows only what the actor as it now is has told it', () => {
-  const w = new World(2)
+vector('after a reset a device knows only what the actor as it now is has told it', 2, (w) => {
   w.step(make(0, 't', 'k'))
   w.settle()
   w.step({ do: 'actorBackup' })
@@ -297,8 +307,7 @@ test('after a reset a device knows only what the actor as it now is has told it'
   assert.equal(w.devices[0]!.told.at(-1)?.[1], 'gone')
 })
 
-test('an actor that does not take a device\'s contract says so, and the device keeps its outbox and sends nothing', () => {
-  const w = new World(1)
+vector('an actor that does not take a device\'s contract says so, and the device keeps its outbox and sends nothing', 1, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   w.step({ do: 'deploy', breaking: true })
@@ -310,8 +319,7 @@ test('an actor that does not take a device\'s contract says so, and the device k
   assert.deepEqual(w.check(), [])
 })
 
-test('an app updated to a contract that only adds keeps its outbox, and takes the actor whole', () => {
-  const w = new World(1)
+vector('an app updated to a contract that only adds keeps its outbox, and takes the actor whole', 1, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   w.step({ do: 'disconnect', d: 0 })
@@ -325,8 +333,7 @@ test('an app updated to a contract that only adds keeps its outbox, and takes th
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied'])
 })
 
-test('an app updated to a contract that reads its outbox differently is reset: nothing of it is sent', () => {
-  const w = new World(1)
+vector('an app updated to a contract that reads its outbox differently is reset: nothing of it is sent', 1, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   w.step({ do: 'disconnect', d: 0 })
@@ -339,8 +346,7 @@ test('an app updated to a contract that reads its outbox differently is reset: n
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'reset'])
 })
 
-test('a server rolled back does not take a newer app, which waits with its outbox until a server does', () => {
-  const w = new World(1)
+vector('a server rolled back does not take a newer app, which waits with its outbox until a server does', 1, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   w.step({ do: 'deploy', breaking: false })
@@ -358,8 +364,7 @@ test('a server rolled back does not take a newer app, which waits with its outbo
   assert.equal(w.actor.db.t.get('k')!.n, 2)
 })
 
-test('after a reset the app\'s document is the confirmed one: what was taken out is not sent with a later edit', () => {
-  const w = new World(1)
+vector('after a reset the app\'s document is the confirmed one: what was taken out is not sent with a later edit', 1, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   w.step({ do: 'actorBackup' })
@@ -379,8 +384,7 @@ test('after a reset the app\'s document is the confirmed one: what was taken out
   assert.deepEqual(w.actor.db.t.get('k')!.doc, [3])
 })
 
-test('an actor restored keeps the contract of the server\'s build', () => {
-  const w = new World(1)
+vector('an actor restored keeps the contract of the server\'s build', 1, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   w.step({ do: 'actorBackup' })
@@ -392,8 +396,7 @@ test('an actor restored keeps the contract of the server\'s build', () => {
   assert.equal(w.devices[0]!.caughtUp, true)
 })
 
-test('a device that never synced keeps its outbox when it first meets an actor', () => {
-  const w = new World(1)
+vector('a device that never synced keeps its outbox when it first meets an actor', 1, (w) => {
   w.step(make(0, 't', 'k'))
   w.step({ do: 'actorBackup' })
   w.step({ do: 'actorRestore' })
@@ -403,8 +406,7 @@ test('a device that never synced keeps its outbox when it first meets an actor',
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied'])
 })
 
-test('an insert the check refuses, where it meets a row, changes nothing', () => {
-  const w = new World(2)
+vector('an insert the check refuses, where it meets a row, changes nothing', 2, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   // Device 1 has never heard of the row.
@@ -415,8 +417,7 @@ test('an insert the check refuses, where it meets a row, changes nothing', () =>
   assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected'])
 })
 
-test('two devices write into one document while apart, and it holds both', () => {
-  const w = new World(2)
+vector('two devices write into one document while apart, and it holds both', 2, (w) => {
   w.step(make(0, 't', 'k', { doc: [1] }))
   sync(w, 0)
   sync(w, 1)
@@ -434,8 +435,7 @@ test('two devices write into one document while apart, and it holds both', () =>
   assert.deepEqual(w.devices.flatMap((dev) => dev.told.map(([, v]) => v)), ['applied', 'applied', 'applied'])
 })
 
-test('a partition that arrives while the device has its own unsent is merged under it', () => {
-  const w = new World(2)
+vector('a partition that arrives while the device has its own unsent is merged under it', 2, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   sync(w, 1)
@@ -452,8 +452,7 @@ test('a partition that arrives while the device has its own unsent is merged und
   assert.deepEqual(w.check(), [])
 })
 
-test('a merge into a row deleted meanwhile does nothing, and the app is told', () => {
-  const w = new World(2)
+vector('a merge into a row deleted meanwhile does nothing, and the app is told', 2, (w) => {
   w.step(make(0, 't', 'k', { doc: [1] }))
   sync(w, 0)
   sync(w, 1)
@@ -467,8 +466,7 @@ test('a merge into a row deleted meanwhile does nothing, and the app is told', (
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'gone'])
 })
 
-test('a merge the check refuses is taken out of what the app sees', () => {
-  const w = new World(1)
+vector('a merge the check refuses is taken out of what the app sees', 1, (w) => {
   w.step(make(0, 't', 'k', { doc: [1] }))
   w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [2], bad: true })
   assert.deepEqual(docs(w.devices[0]!.visible().t), [['k', [1, 2]]])
@@ -478,8 +476,7 @@ test('a merge the check refuses is taken out of what the app sees', () => {
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'rejected'])
 })
 
-test('two inserts of one row each bring a document, and the row holds both', () => {
-  const w = new World(2)
+vector('two inserts of one row each bring a document, and the row holds both', 2, (w) => {
   w.step(make(0, 't', 'k', { doc: [1] }))
   w.step(make(1, 't', 'k', { doc: [2] }))
   w.settle()
@@ -489,8 +486,7 @@ test('two inserts of one row each bring a document, and the row holds both', () 
 
 const others = (w: World, d: number) => Object.values(w.devices[d]!.others).map((o) => [o.identity, o.value])
 
-test('a presence reaches the others with who said it, reaches one who connects later, and goes when its socket closes', () => {
-  const w = new World(3)
+vector('a presence reaches the others with who said it, reaches one who connects later, and goes when its socket closes', 3, (w) => {
   sync(w, 0)
   sync(w, 2)
   w.step({ do: 'present', d: 0, speaker: 0, value: 1, exclude: [], bad: false })
@@ -512,8 +508,7 @@ test('a presence reaches the others with who said it, reaches one who connects l
   assert.deepEqual(w.check(), [])
 })
 
-test('a presence said again that excludes someone is taken from those who had the last', () => {
-  const w = new World(3)
+vector('a presence said again that excludes someone is taken from those who had the last', 3, (w) => {
   sync(w, 0)
   sync(w, 2)
   w.step({ do: 'present', d: 0, speaker: 0, value: 1, exclude: [], bad: false })
@@ -527,8 +522,7 @@ test('a presence said again that excludes someone is taken from those who had th
   assert.deepEqual(w.check(), [])
 })
 
-test('an event is heard once by those connected, not by its sender, and not later', () => {
-  const w = new World(3)
+vector('an event is heard once by those connected, not by its sender, and not later', 3, (w) => {
   sync(w, 0)
   sync(w, 2)
   w.step({ do: 'shout', d: 0, exclude: [], bad: false })
@@ -544,8 +538,7 @@ test('an event is heard once by those connected, not by its sender, and not late
   assert.deepEqual(w.differences(), [])
 })
 
-test('a refused document is not sent again with a later write of the same row', () => {
-  const w = new World(1)
+vector('a refused document is not sent again with a later write of the same row', 1, (w) => {
   w.step(make(0, 't', 'k', { doc: [1] }))
   w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [2], bad: true })
   w.settle()
@@ -556,8 +549,7 @@ test('a refused document is not sent again with a later write of the same row', 
   assert.deepEqual(docs(w.actor.db.t), [['k', [1, 3]]])
 })
 
-test('a document refused while a later write of it waits goes again with that write', () => {
-  const w = new World(1)
+vector('a document refused while a later write of it waits goes again with that write', 1, (w) => {
   w.step(make(0, 't', 'k', { doc: [1] }))
   sync(w, 0)
   w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [2], bad: true })
@@ -574,9 +566,8 @@ test('a document refused while a later write of it waits goes again with that wr
 
 const set = (d: number, value: number, col: 'a' | 'b' = 'a'): Step => ({ do: 'set', d, table: 't', key: 'k', col, value, bad: false })
 
-test('under max, a lower value is applied and changes nothing: no version, no entry, nothing sent to the others', () => {
-  const w = new World(2)
-  w.actor.rules = { a: 'max', b: 'last' }
+vector('under max, a lower value is applied and changes nothing: no version, no entry, nothing sent to the others', 2, (w) => {
+  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
   w.step(make(0, 't', 'k', { a: 2 }))
   w.settle()
   const { version } = w.actor
@@ -596,9 +587,8 @@ test('under max, a lower value is applied and changes nothing: no version, no en
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied'])
 })
 
-test('under max, every write made offline counts, not only the last', () => {
-  const w = new World(1)
-  w.actor.rules = { a: 'max', b: 'last' }
+vector('under max, every write made offline counts, not only the last', 1, (w) => {
+  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
   w.step(make(0, 't', 'k', { a: 1 }))
   w.settle()
   w.step({ do: 'disconnect', d: 0 })
@@ -609,9 +599,8 @@ test('under max, every write made offline counts, not only the last', () => {
   assert.deepEqual(values(w.actor.db.t), [['k', 3, 1, 0]])
 })
 
-test('a write of the app\'s on the server is not resolved: it sets the value, and a write made before it is resolved against it', () => {
-  const w = new World(1)
-  w.actor.rules = { a: 'max', b: 'last' }
+vector('a write of the app\'s on the server is not resolved: it sets the value, and a write made before it is resolved against it', 1, (w) => {
+  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
   w.step(make(0, 't', 'k', { a: 3 }))
   w.settle()
   w.step({ do: 'disconnect', d: 0 })
@@ -624,8 +613,7 @@ test('a write of the app\'s on the server is not resolved: it sets the value, an
   assert.deepEqual(values(w.actor.db.t), [['k', 2, 1, 0]])
 })
 
-test('the same value written again takes no version', () => {
-  const w = new World(1)
+vector('the same value written again takes no version', 1, (w) => {
   w.step(make(0, 't', 'k', { a: 1 }))
   w.settle()
   const { version } = w.actor
@@ -636,8 +624,7 @@ test('the same value written again takes no version', () => {
   assert.equal(w.devices[0]!.outbox.length, 0)
 })
 
-test('a resolution changed on the server needs nothing of a device with writes still to send', () => {
-  const w = new World(2)
+vector('a resolution changed on the server needs nothing of a device with writes still to send', 2, (w) => {
   w.step(make(0, 't', 'k', { a: 2 }))
   w.settle()
   w.step({ do: 'disconnect', d: 1 })
@@ -650,9 +637,8 @@ test('a resolution changed on the server needs nothing of a device with writes s
   assert.deepEqual(values(w.actor.db.t), [['k', 3, 1, 0]])
 })
 
-test('under min, the lower value stands whichever arrives last', () => {
-  const w = new World(1)
-  w.actor.rules = { a: 'min', b: 'last' }
+vector('under min, the lower value stands whichever arrives last', 1, (w) => {
+  w.step({ do: 'rules', rules: { a: 'min', b: 'last' } })
   w.step(make(0, 't', 'k', { a: 2 }))
   w.settle()
   w.step({ do: 'disconnect', d: 0 })
@@ -663,8 +649,7 @@ test('under min, the lower value stands whichever arrives last', () => {
   assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
 })
 
-test('a document written with nothing new, and nothing added to a counter, take no version', () => {
-  const w = new World(1)
+vector('a document written with nothing new, and nothing added to a counter, take no version', 1, (w) => {
   w.step(make(0, 't', 'k', { doc: [1] }))
   w.settle()
   const { version } = w.actor
@@ -680,8 +665,7 @@ test('a document written with nothing new, and nothing added to a counter, take 
 
 const put = (d: number, value: number[]): Step => ({ do: 'elements', d, table: 't', key: 'k', value, bad: false })
 
-test('two devices write one set while apart: what each put in is in, and what each took out is out', () => {
-  const w = new World(2)
+vector('two devices write one set while apart: what each put in is in, and what each took out is out', 2, (w) => {
   w.step(make(0, 't', 'k'))
   w.step(put(0, [1, 2]))
   w.settle()
@@ -695,8 +679,7 @@ test('two devices write one set while apart: what each put in is in, and what ea
   assert.deepEqual(sets(w.actor.db.t), [['k', [2, 3, 4]]])
 })
 
-test('an element taken out and put in again by another is in: the writes are applied in the order they arrive', () => {
-  const w = new World(2)
+vector('an element taken out and put in again by another is in: the writes are applied in the order they arrive', 2, (w) => {
   w.step(make(0, 't', 'k'))
   w.step(put(0, [1]))
   w.settle()
@@ -711,4 +694,10 @@ test('an element taken out and put in again by another is in: the writes are app
   w.step(put(0, [2]))
   w.settle()
   assert.equal(w.actor.version, version)
+})
+
+test('every file in /vectors is a vector the model makes', () => {
+  const stray = readdirSync(folder).filter((f) => f.endsWith('.json') && !written.has(f))
+  if (process.env.VECTORS === 'write') return stray.forEach((f) => rmSync(new URL(f, folder)))
+  assert.deepEqual(stray, [])
 })

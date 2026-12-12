@@ -1,0 +1,60 @@
+{
+  "name": "a document written with nothing new, and nothing added to a counter, take no version",
+  "devices": 1,
+  "steps": [
+    {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[1],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":0},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"merge","d":0,"table":"t","key":"k","payload":[1],"bad":false},
+    {"do":"add","d":0,"table":"t","key":"k","amount":0,"bad":false},
+    {"do":"release"},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":0},
+    {"do":"deliverDownstream","outcome":"stored"}
+  ],
+  "expect": {
+    "actor": {
+      "version": 1,
+      "changeLog": 1,
+      "t": [
+        {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[1]}
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[1]}
+          ]
+        },
+        "sees": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[1]}
+          ]
+        },
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"applied"},
+          {"seq":2,"outcome":"applied"},
+          {"seq":3,"outcome":"applied"}
+        ],
+        "handedBack": 0
+      }
+    ]
+  }
+}

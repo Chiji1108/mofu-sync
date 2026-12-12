@@ -3,9 +3,9 @@ title: Protocol specification
 description: What a device and a sync actor say to each other, and what each must do on hearing it.
 ---
 
-Status: draft of protocol version 1. Nothing is implemented, and no vectors
-exist yet. [Test vectors](/docs/spec/test-vectors) lists the cases they must
-cover.
+Status: draft of protocol version 1. Nothing is implemented. A first set
+of vectors is written by the model; [Test vectors](/docs/spec/test-vectors)
+lists the cases they must cover, and says which are still missing.
 
 These pages say what a device and an actor say to each other and what each
 must do on hearing it. How a device finds an actor, and how the actor learns
