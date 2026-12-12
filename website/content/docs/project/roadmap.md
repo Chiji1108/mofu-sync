@@ -40,4 +40,5 @@ at steps 4 to 6, each anew.
 Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
 wa-sqlite alone) wait until someone needs one. So does a binding for another
 host (`@mofu-sync/rivet`), if that host can give what the server uses
-([Decisions](/docs/project/decisions)).
+([Decisions](/docs/project/decisions)). What has been named, and what has
+been looked into, is on [Integrations](/docs/project/integrations).
