@@ -33,6 +33,38 @@ their libraries are. Where a language cannot say something (Room has no
 typed way to point at a column, so it takes a name), that client differs
 there and nowhere else.
 
+## What a data library must be
+
+As the server must be of a certain shape
+([What the server must be](/docs/architecture/server#what-the-server-must-be)),
+so must the library a client sits inside. Mofu needs five things of it:
+
+- **Tables the app declares.** Ordinary SQLite tables whose names, columns
+  and key the app chooses, so that the server can hold the same table and
+  the rules of [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)
+  can be kept.
+- **The app's own connection.** A way to run SQL and a transaction on the
+  database the app writes through, so that what Mofu writes and what it
+  records commit together.
+- **Writes it did not make are seen.** A row Mofu writes shows on the
+  screen, because the library notices or can be told
+  ([Noticing](/docs/architecture/device#noticing)).
+- **A commit can be heard**, or Mofu's log watched, so that the sender
+  wakes ([Noticing](/docs/architecture/device#noticing)).
+- **Migrations the app runs.** One that removes or rebuilds a synced table
+  runs inside a call of Mofu's
+  ([When the app changes its tables](/docs/architecture/device#when-the-app-changes-its-tables)).
+
+SeaORM, SQLiteData and Room are taken to give all five. What has yet to be
+tried is in [Open questions](/docs/project/open-questions).
+
+SwiftData and Core Data do not give the first three. They lay out the
+SQLite file themselves: the framework names the tables and columns, and a
+row's key is a number the store gives out, which two devices would give to
+different rows. They hand the app no connection. And a row written beneath
+them is not seen by the objects the app holds. So no client is planned for
+either.
+
 ## Versions supported
 
 Mofu is made for the current releases of the libraries it sits inside, not

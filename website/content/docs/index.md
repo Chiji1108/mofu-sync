@@ -1,13 +1,15 @@
 ---
 title: "What is Mofu Sync?"
-description: Sync for the SQLite database your app already has.
+description: Sync that sits inside the data library your app already uses.
 ---
 
-Mofu Sync adds sync to an app that already keeps its data in SQLite.
+Mofu Sync adds sync to an app that keeps its data in SQLite through a data
+library: SeaORM, SQLiteData or Room. It does not make a data library of its
+own. It sits inside the one the app chose.
 
-- On the device, the app keeps using its own SQLite database through its own
-  library (SeaORM, SQLiteData, Room). Mofu adds a few tables and triggers to
-  that database and moves changes in and out of it.
+- On the device, the app keeps using its own SQLite database through that
+  library. Mofu adds a few tables and triggers to that database and moves
+  changes in and out of it.
 - On the server, the app's sync actors keep the same tables in their own
   SQLite. A sync actor is a Cloudflare Durable Object, or anything shaped
   like one ([What the server must be](/docs/architecture/server#what-the-server-must-be)). Mofu runs inside them, puts changes in order and
@@ -47,9 +49,17 @@ declarations, its transactions, its way of telling the screen.
 
 ## What it is not
 
-- **Not a database.** It does not replace the app's store or its query API.
+- **Not a database, and not a data library.** It does not replace the app's
+  store, its models or its query API.
   Tables that are not synced, and columns the server never sees, live beside
   the synced ones, join with them and are written in the same transaction.
+- **Not for every SQLite library.** Each client is made for one library, and
+  three are planned: SeaORM, SQLiteData and Room
+  ([Packages](/docs/architecture/packages)). A library must give Mofu a
+  few things, and SwiftData and Core Data do not
+  ([What a data library must be](/docs/architecture/packages#what-a-data-library-must-be)).
+  A client for a library that does can be written from
+  [the specification](/docs/spec); none is promised.
 - **Not a CRDT.** Each sync actor decides the order of its own changes, so
   every device ends at the same state without one ([Conflict resolution](/docs/architecture/conflicts)).
 - **Not peer to peer.** Devices talk to the server only.
@@ -59,7 +69,8 @@ declarations, its transactions, its way of telling the screen.
 - **Not for any server.** The server must be made of actors, each with its own
   SQLite ([What the server must be](/docs/architecture/server#what-the-server-must-be)). Mofu does not run on a shared database behind
   stateless handlers, and does not try to.
-- **Not a history.** Mofu brings every device to the same latest state.
-  What the values were on the way there is kept only for as long as a
-  device that was away may need it ([Capturing the app's changes](/docs/architecture/device#capturing-the-apps-changes) and
+- **Not a way to keep history.** Mofu brings every device to the same
+  latest state. What the values were on the way there is kept only while
+  sync needs it: on a device until the server has answered, on the server
+  for as long as a device that was away may need it ([Capturing the app's changes](/docs/architecture/device#capturing-the-apps-changes) and
   [What Mofu does there](/docs/architecture/server#what-mofu-does-there)). An app that shows history keeps it in a table of its own.
