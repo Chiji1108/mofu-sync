@@ -15,6 +15,7 @@ export function Tasks() {
       <form
         onSubmit={(event) => {
           event.preventDefault()
+          if (!title.trim()) return
           void addTask(title)
           setTitle('')
         }}
