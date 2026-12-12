@@ -11,12 +11,12 @@ export const Route = createFileRoute('/')({
 
 const points: { title: string; body: ReactNode }[] = [
   {
-    title: 'Bring your own SQLite',
-    body: 'No new database, and no column added to your tables. What Mofu keeps lives in a few tables of its own.',
+    title: 'No new data layer',
+    body: 'Mofu is not a database and not an ORM. It sits inside SeaORM, SQLiteData or Room, and your models and your queries stay as they are.',
   },
   {
-    title: 'Keep your ORM',
-    body: 'SeaORM, SQLiteData or Room. Your models and your queries stay as they are.',
+    title: 'Your tables stay yours',
+    body: 'No column is added to them. What Mofu keeps lives in a few tables of its own. A synced table follows a few rules, such as a key made on the device.',
   },
   {
     title: 'Local-first',
@@ -35,11 +35,12 @@ function Home() {
         <section className="flex flex-col items-center gap-6 text-center">
           <p className="text-sm text-fd-muted-foreground">Open source · In development</p>
           <h1 className="text-5xl font-semibold tracking-tight text-balance md:text-7xl">
-            Your SQLite. Now in sync.
+            Keep your data library. Add sync.
           </h1>
           <p className="max-w-2xl text-lg text-fd-muted-foreground text-balance">
-            Sync for the SQLite database your app already has, with sync actors on Cloudflare
-            Durable Objects. Keep your tables, your ORM and your queries.
+            Sync for apps built on SeaORM, SQLiteData or Room, with sync actors on Cloudflare
+            Durable Objects. Mofu brings no database and no query API of its own: it sits inside
+            the library you chose.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link

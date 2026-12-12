@@ -17,7 +17,7 @@ export const Route = createRootRoute({
       {
         name: 'description',
         content:
-          'Mofu Sync adds sync to the SQLite database your app already has. Keep your tables, your ORM and your queries.',
+          'Mofu Sync adds sync to apps built on SeaORM, SQLiteData or Room. Keep your data library, your models and your queries.',
       },
     ],
     links: [

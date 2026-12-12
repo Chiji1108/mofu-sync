@@ -3,9 +3,11 @@ title: Design principles
 description: The few choices the rest of the design follows from.
 ---
 
-1. **The app's SQLite stays the app's.** Mofu adds tables of its own and
-   triggers, and nothing else. It does not own the store, the models or the
-   queries ([Tables](/docs/architecture/tables)).
+1. **Mofu is not a data library; it sits inside one.** The store, the
+   models and the queries stay the app's, in the library it chose. Mofu
+   adds tables of its own and triggers, and nothing else
+   ([Tables](/docs/architecture/tables),
+   [Packages](/docs/architecture/packages)).
 2. **Mofu knows two things: a sync actor and an identity.** Users, groups,
    roles and members are the app's
    ([Sync actors and identities](/docs/architecture/concepts)).
@@ -16,7 +18,9 @@ description: The few choices the rest of the design follows from.
    device to the same latest state. A sync actor keeps the changes of a
    recent period, for devices that were away; a device keeps a log of
    what it has yet to send. Neither keeps anything for good that grows
-   with the number of edits
+   with the number of edits. What a sync actor does keep for good is one
+   number for each device that has sent to it, and the deleted keys where
+   the app says never to forget them
    ([On the server](/docs/architecture/server#what-mofu-does-there)).
 5. **Cheap to run before fast to sync.** The person at the screen is served
    by the device's own SQLite, so the server may take a moment

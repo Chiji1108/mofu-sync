@@ -37,9 +37,11 @@ write.
 
 The device writes more this way than it would by only noting which columns
 changed, and holds unsent values twice. That is its own SQLite, on the
-person's own machine. What is paid for is the server, and the server
-writes and keeps exactly what it did: the latest state
-([Cost](/docs/architecture/cost)).
+person's own machine. What is paid for is the server, and the device's
+log adds nothing there: a batch carries one value for each column, however
+many operations set it. The server holds the latest state and a short log
+of its own ([What Mofu does there](/docs/architecture/server#what-mofu-does-there),
+[Cost](/docs/architecture/cost)).
 
 When Mofu itself writes (applying what the server sent), a flag in its own
 table tells the triggers to record nothing. The flag is set and cleared
