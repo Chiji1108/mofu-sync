@@ -153,7 +153,6 @@ Other engines reached the same first rule.
   It does this behind its own call for writing and refuses writes made
   in plain SQL. Mofu sits under the app's data library, so the triggers
   must do what that call does.
-
 - **cr-sqlite** lets a deleted row be made again by counting a row's
   lives, where Mofu names each life with random bytes. A count would give
   two devices that make the same new row the same name for it. It would
