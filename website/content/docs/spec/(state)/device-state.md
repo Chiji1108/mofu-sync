@@ -162,7 +162,10 @@ result is the same whatever the actor makes of them, and only there:
 - of a set or a map, the last write of each element or key stands;
 - writes of a merging column are one merge payload;
 - an insert followed by updates is an insert of the row as the updates
-  left it (for a counter, the inserted value plus the amounts);
+  left it (for a counter, the inserted value plus the amounts), but for
+  its value columns: an update of a value column stays an update after
+  the insert, for the same reason. Where the insert is coalesced into
+  a row another device made, its values are resolved too;
 - updates followed by a delete are a delete.
 
 An insert followed by a delete is not joined into nothing. If the insert
