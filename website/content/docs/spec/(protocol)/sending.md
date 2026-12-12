@@ -14,7 +14,8 @@ sends:
 | changes | the batch's operations as row changes, in their order ([How operations combine](/docs/spec/device-state#how-operations-combine)), each with the seq of its last operation |
 
 Each value column of an update carries its base version, as its operation holds
-it. Each merging column carries a merge payload, worked out as the message is
+it. Each column of an update, of whatever representation, carries the
+column generation its operation was made on, where there is one. Each merging column carries a merge payload, worked out as the message is
 made ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 
 The message is not kept. Sent again, it is made again from the batch's
@@ -73,7 +74,9 @@ For an *insert*:
      columns: each value column with base version 0, each counter's value as an
      amount, each set's elements and each map's keys as put in, each merging column's document as a merge payload. The row keeps its generation and its placement, and adds the
      insert's generation to those it lists. That is a change even where no
-     column's value changes.
+     column's value changes. A column of the row that has a column
+     generation is left as it is: the insert was made knowing of no row,
+     so of no generation of the column.
 4. If there is no such row and the key is among the tombstones, the
    insert must have been made knowing of the delete: it names a
    generation the deleted row listed as the one it was made *after*, or
@@ -108,7 +111,12 @@ For an *update*:
    that names the row's parent) is taken out of the change if it carries
    the value the actor holds. If it carries another, the result is
    *rejected*.
-4. Each value column whose version on the actor is greater than its base version is
+4. Each column whose column generation on the actor is not the one the
+   change names for it (none, where the change names none) is taken out
+   of the change: it was written before the column was restarted. This
+   comes before any resolution, and is the same for every
+   representation.
+5. Each value column whose version on the actor is greater than its base version is
    in **conflict**: it was changed after what the device had seen. A
    column this batch has itself written is not in conflict, whatever its
    base version. Each value column is then **resolved**, in conflict or
@@ -126,17 +134,18 @@ For an *update*:
    out of the change: there is nothing to write. Counters, sets, maps and
    merging columns are never in conflict: nothing is weighed against a
    base version.
-5. If no column is left, nothing changes. The result is *rejected* if a
-   resolution refused a column, and *applied* otherwise: **applied says
+6. If no column is left, nothing changes. The result is *rejected* if a
+   resolution refused a column; *reset* if none did and a column was
+   taken out for its generation; and *applied* otherwise: **applied says
    the change was resolved, not that a value changed.**
-6. The app's check is called with the identity, the change as it now
+7. The app's check is called with the identity, the change as it now
    stands, and the row as it is now.
-7. The value columns are written, the amounts are added, elements and
+8. The value columns are written, the amounts are added, elements and
    keys are put in and taken out, and each merge payload
    is merged into the document the column holds. If the table's
    constraints refuse it, a sum does not fit a 64-bit integer, or a merge payload
    is not one the column's format reads, the result is *rejected*.
-8. If a column now holds another value than it did, the actor's version
+9. If a column now holds another value than it did, the actor's version
    goes up by one and the columns that changed take it. If none does
    (zero added, an element put in that was there, a payload that holds
    nothing new), nothing changes and the result is *applied*.
@@ -173,7 +182,10 @@ differences: there is no check; no column is in conflict and none is
 resolved, so the value written stands whatever the column's resolution (a
 merging column is given a merge payload, which is merged in); an insert of a key among the tombstones makes the row
 and takes the key from among them. The actor makes the generation of a
-row it inserts, and an update or a delete is of the row there is. An insert may give the row's
+row it inserts, and an update or a delete is of the row there is. It may **restart** a column: the column holds the
+value given (a set, a map or a document holds what is given and nothing
+else), the column's generation is the actor's new version, and the change
+is one even where the value is the one held. An insert may give the row's
 visibility, as a check may, and has no writer that it must be visible to. It takes versions, is entered in the
 change log and is sent to every socket like any other.
 

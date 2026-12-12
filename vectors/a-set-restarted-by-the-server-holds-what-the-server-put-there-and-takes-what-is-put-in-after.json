@@ -1,0 +1,156 @@
+{
+  "name": "a set restarted by the server holds what the server put there, and takes what is put in after",
+  "devices": 2,
+  "steps": [
+    {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"connect","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"disconnect","d":1},
+    {"do":"elements","d":1,"table":"t","key":"k","value":[1,2],"bad":false},
+    {"do":"serverRestart","table":"t","key":"k","col":"s","value":5},
+    {"do":"release"},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"connect","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"elements","d":1,"table":"t","key":"k","value":[5,6],"bad":false},
+    {"do":"release"},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0}
+  ],
+  "expect": {
+    "actor": {
+      "version": 3,
+      "changeLog": 3,
+      "t": [
+        {
+          "key": "k",
+          "a": 1,
+          "b": 1,
+          "n": 0,
+          "s": [5,6],
+          "doc": [],
+          "restarted": {"s":2}
+        }
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {
+          "t": [
+            {
+              "key": "k",
+              "a": 1,
+              "b": 1,
+              "n": 0,
+              "s": [5,6],
+              "doc": [],
+              "restarted": {"s":2}
+            }
+          ]
+        },
+        "sees": {
+          "t": [
+            {
+              "key": "k",
+              "a": 1,
+              "b": 1,
+              "n": 0,
+              "s": [5,6],
+              "doc": [],
+              "restarted": {"s":2}
+            }
+          ]
+        },
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"applied"}
+        ],
+        "handedBack": 0
+      },
+      {
+        "confirmed": {
+          "t": [
+            {
+              "key": "k",
+              "a": 1,
+              "b": 1,
+              "n": 0,
+              "s": [5,6],
+              "doc": [],
+              "restarted": {"s":2}
+            }
+          ]
+        },
+        "sees": {
+          "t": [
+            {
+              "key": "k",
+              "a": 1,
+              "b": 1,
+              "n": 0,
+              "s": [5,6],
+              "doc": [],
+              "restarted": {"s":2}
+            }
+          ]
+        },
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"reset"},
+          {"seq":2,"outcome":"applied"}
+        ],
+        "handedBack": 0
+      }
+    ]
+  }
+}

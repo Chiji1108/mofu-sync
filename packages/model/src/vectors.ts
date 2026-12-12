@@ -2,10 +2,10 @@
 // written so that an implementation in any language can be given the steps
 // and compared. The fixed tests of the model write them (test/converge.test.ts).
 
-import type { Db, Rows, Visibility } from './model.ts'
+import type { ColumnGenerations, Db, Rows, Visibility } from './model.ts'
 import { World, type Step } from './world.ts'
 
-type RowOut = { key: string; a: number; b: number; n: number; s: number[]; doc: number[]; partition?: string; parent?: string; visibility?: Visibility }
+type RowOut = { key: string; a: number; b: number; n: number; s: number[]; doc: number[]; partition?: string; parent?: string; visibility?: Visibility; restarted?: ColumnGenerations }
 type Tables = { t?: RowOut[]; m?: RowOut[]; c?: RowOut[] }
 
 export type Expect = {
@@ -38,6 +38,7 @@ const rows = (held: Rows): RowOut[] =>
       ...(r.partition !== undefined && { partition: r.partition }),
       ...(r.parent && { parent: r.parent.key }),
       ...(r.visibility.type !== 'all' && { visibility: r.visibility }),
+      ...(Object.keys(r.restarted).length > 0 && { restarted: r.restarted }),
     }))
 /** A table with no rows is left out. */
 const tables = (db: Db): Tables => {

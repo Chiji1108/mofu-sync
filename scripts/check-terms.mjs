@@ -23,7 +23,7 @@ const before = [
   [/\bpass(es|ed|ing)? on\b(?! to Mofu)|\bpassed-on\b/i, 'relay'],
   [/\bturn(s|ed|ing)? away\b|\bturnAway\b|\bturned-away\b/i, 'access revoked; refused'],
   [/\bforgetDeletesAfter\b/, 'tombstoneRetention'],
-  [/\b(a|the) restart\b(?! of a Durable)|\b`restart`/i, 'full resync'],
+  [/\b(a|the) restart\b(?! of a Durable)|\b`restart`/i, 'full resync; or, of a column, "a column restart" and "restarted"'],
   [/\bVerdict\b|\bTold<|name="Told"/, 'ChangeResult; OperationOutcome'],
   [/\*log start\*/i, 'change log start'],
 ]

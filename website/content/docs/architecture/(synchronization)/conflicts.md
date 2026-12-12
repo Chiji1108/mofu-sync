@@ -111,11 +111,10 @@ a **conflict**.
   does not know the resolution, and does not guess. For a moment it
   shows 30.
 - **The server's own writes are not resolved.** Code in the sync actor
-  that sets a `max()` column to 0 sets it to 0: that is how a value is
-  reset. A reset is a write like any other, and does not undo writes
-  still on their way: a device that wrote 40 while offline will raise it
-  again. Where a reset must begin a new count, make it a new row: delete
-  the row and make it again, or put the season in the key.
+  that sets a `max()` column to 0 sets it to 0. That is an update like
+  any other, and does not undo writes still on their way: a device that
+  wrote 40 while offline will raise it again. To begin again, restart the
+  column ([Restarting a column](#restarting-a-column)).
 - **A function is in the policy, not the definition.** It is code, and
   the server's alone:
 
@@ -159,6 +158,54 @@ JSON object. The app writes the column whole, as it writes anything.
   its own, or is asked for by a query, it is a row
   ([Counters](#counters) says the same of counts).
 
+## Restarting a column
+
+An update changes a column within its generation. Restarting a column
+begins a new generation of it.
+
+```ts title="server/workspace.ts"
+  // Votes begin again at 0: a vote cast before this, on a device still offline, is not counted.
+  restartVoting(taskId: string) {
+    this.mofu.restartColumns(tasks, { id: taskId }, { votes: 0 })
+  }
+```
+
+A high score set back for a new season, votes begun again, a document
+replaced by a template: in each, what was written before must not come
+back. An update cannot say that. Written to 0, a counter still takes the
++1 a phone made on the train, and a `max()` column still takes the 40.
+
+- **Only code in the sync actor restarts a column.** A device updates.
+- **It is the same for every strategy.** Before any strategy is asked,
+  the server looks at which generation of the column a write was made
+  on. A write made on one that has ended is left out, whether it is a
+  value, an amount, an element or a merge payload. No strategy has a
+  rule of its own for it.
+- **Such a write is answered `reset`**, not `rejected`: nothing was wrong
+  with it, and the app decides whether to make it again. Other columns
+  of the same write are applied as ever.
+- **A device stops showing the write when it hears the column was
+  restarted**, and
+  takes nothing out of its outbox: the server answers each write, sent
+  or not, and only then does it leave.
+- **A restarted document is a new document.** The app's `Y.Doc` is begun
+  again from what the server put there. What a device typed into the old
+  one is not merged into the new.
+- **A column restarted with the value it held is still restarted.** Every
+  device is told, since writes made before must stop counting.
+- **A column never restarted costs nothing.** No generation is kept for
+  it or sent with it.
+
+It is the third of three, one inside the next:
+
+| | Named by | Ended by | A write made before is |
+| --- | --- | --- | --- |
+| The sync actor's history | actor id | a restore, a contract the device no longer meets | handed back to the app at a reset |
+| A row's life | row generation | delete | `gone` |
+| A column's value | column generation | restart | `reset` |
+
+What was made on one generation does not reach another.
+
 ## Counters
 
 A counter is a column that is added to. Two devices that each add one have
@@ -174,7 +221,8 @@ added two.
 - **Every change a device makes to a counter is an addition.** Setting it
   to 0 sends "minus what it was"; if someone added one meanwhile, one is
   left. Only the server, writing through Mofu ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)), can set a
-  counter to a value.
+  counter to a value, and only restarting it keeps out what was added before
+  ([Restarting a column](#restarting-a-column)).
 - **What the screen shows** is the server's value plus what this device has
   added and not yet had confirmed. Mofu keeps the column at that.
 

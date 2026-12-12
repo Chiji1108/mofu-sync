@@ -47,6 +47,22 @@ has been restored. A restore changes both.
   of the app's on the server. A row deleted and made again under its key
   is another generation. Generations are Mofu's to keep: no column the app declares
   holds one.
+- **Column generation**: the version at which an actor last **restarted**
+  a column of a row. A column never restarted has none. An actor sends a
+  row's column generations with the row, a device keeps them with its
+  confirmed rows, and each column of an update a device sends names the
+  one it was made on.
+- **Update** and **column restart**: an update changes a column within
+  its generation, and is resolved by the column's strategy. Restarting a
+  column puts a value in it and begins a new generation of it, whatever
+  its strategy. Only the app's code on the server restarts a column.
+
+A change is of three generations, one inside the next: the actor's, which
+its actor id names; the row's; and the column's. It is applied only where
+all three are the ones it was made on. What ends each is different (an
+actor restored, a row deleted, a column restarted) and so is what the app
+is told, but the rule is one: **what was made on one generation does not
+reach another.**
 - **Coalesced insert**: an insert of a key that the actor already had a
   row for, where the rules let the two be one row
   ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
@@ -180,7 +196,11 @@ through it, and says what an insert recorded meanwhile knew of.
     **amount** to add, and a merging column with a merge payload. Sent by the
     actor, a value column comes with its value and its version, a counter
     with its value, a merging column with the merge payload the actor merged in,
-    and an update made of a coalesced insert with that insert's generation;
+    and an update made of a coalesced insert with that insert's generation.
+    Sent by a device, each column also names the column generation it was
+    made on, where the device holds one. Sent by the actor, a column that
+    was restarted comes with its new generation and with what it now
+    holds whole, a merging column's document included;
   - **delete**.
 
   An update and a delete touch the row that lists the generation they
@@ -218,6 +238,9 @@ through it, and says what an insert recorded meanwhile knew of.
   - **gone**: the row, or the generation the change names, is not there
     for this sender. A row the sender is excluded from answers the same
     way, so that nothing is learned of it.
+  - **reset**: every column of the change was made on a column generation
+    the actor has since ended. Nothing was wrong with the write, and
+    writing it again is the app's to decide.
 - **Batch result**: the change results of a batch's row changes, with the
   conflicts found, which the actor keeps for the client until its next
   batch.
@@ -226,8 +249,9 @@ through it, and says what an insert recorded meanwhile knew of.
   - **removed**: no result will come. The operation may have been
     applied. It happens once the actor has dropped what it kept, and at a
     reset, of what was in flight.
-  - **reset**: the operation was taken out of the outbox at a reset
-    without ever being sent.
+  - **reset**, where it is not a change result: the operation was taken
+    out of the outbox at a reset without ever being sent. Either way it
+    was made on something that has since begun again.
 - **Reset**: a device empties its outbox for one actor and hands its
   operations to the app, because they can no longer be sent to it: the
   actor was restored, or the app's contract changed what they mean

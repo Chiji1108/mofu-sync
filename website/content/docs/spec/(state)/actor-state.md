@@ -19,6 +19,8 @@ implementation's: nothing below is sent as it is stored.
   identities it excludes or the only ones it is visible to, and the list.
 - **column versions**: for each column of each row, the version of the
   change that last set it.
+- **column generations**: for each column of a row that was restarted,
+  the version at which it last was.
 - **the change log**: for each transaction that changed synced tables (a
   batch applied, or a write of the app's on the server), one entry: the
   version the transaction ended at, when it was made, the **changes**

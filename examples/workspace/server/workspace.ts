@@ -124,4 +124,9 @@ export class WorkspaceActor extends DurableObject<Env> {
     this.mofu.update(tasks, { id: taskId }, { title: 'Closed' })
     this.mofu.add(tasks, { id: taskId }, { votes: 1 })
   }
+
+  // Votes begin again at 0: a vote cast before this, on a device still offline, is not counted.
+  restartVoting(taskId: string) {
+    this.mofu.restartColumns(tasks, { id: taskId }, { votes: 0 })
+  }
 }

@@ -72,6 +72,22 @@ Then, in the same transaction:
 Nothing received is weighed against what the app has edited. It goes into
 the confirmed rows, and the app's rows follow from those and the outbox.
 
+An update that names a new generation of a column was made by a column
+restart. The device writes what the column now holds in place of what it
+held (it does not merge a document into the old one) and keeps the
+generation with the row. From then on:
+
+- an operation in its outbox made on another generation of that column is
+  left out of what the app sees. It stays in the outbox, sent or not, and
+  leaves it when the actor answers, with *reset*
+  ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
+  A device takes nothing out on its own: the in-flight batch is settled
+  only by its result;
+- for a merging column, the document the app edits is of one generation
+  of the column. The client gives the app the new document to begin
+  again from, and nothing the app wrote into the old one is in a merge
+  payload made on the new.
+
 In a table that is neither paged nor partitioned and whose rows follow no
 parent, an update or a delete for a row the device does not have means
 the device is out of step. It gives up this actor's cursor and
