@@ -1,0 +1,173 @@
+// A sync definition as data: what a sync actor and every device of an app
+// must agree on. It is written once, in TypeScript, beside the server's
+// tables (`@mofu-sync/drizzle`); `mofu generate` writes it out as a
+// manifest and as a file of code for each platform, and those are
+// committed.
+//
+// The manifest is the protobuf message of proto/mofu/v1/manifest.proto. Its digest is
+// taken of that message's bytes, written here by hand: the message is
+// small, and the bytes must be the same wherever they are written. Nothing
+// here is the runtime's: a Worker and Node work out the same digest.
+
+const types = ['integer', 'real', 'text', 'blob'] as const
+const rules = ['last', 'reject', 'server', 'counter', 'merge'] as const
+
+/** One column of a synced table, and how changes to it meet. */
+export type ColumnDefinition = {
+  name: string
+  /** What SQLite stores in it. */
+  type: (typeof types)[number]
+  nullable: boolean
+  /**
+   * `last`: the value that arrives last stands. `reject`: a value made on
+   * an older one is refused. `server`: a function on the server decides.
+   * `counter`: what is sent is how much was added. `merge`: what is sent
+   * is a part of a document.
+   */
+  rule: (typeof rules)[number]
+  /** For `merge`: the name of the document's format, which each side has a library for. */
+  format?: string
+}
+
+/** One synced table. */
+export type TableDefinition = {
+  /** The table's name in SQLite, on the actor and on every device. */
+  name: string
+  /** The key's columns, in the key's order. */
+  key: string[]
+  columns: ColumnDefinition[]
+  /** The column that says which partition a row is in. It never changes. */
+  partitionBy?: string
+  /** Held by the page: the newest rows, and older ones as a device asks. */
+  paged: boolean
+  /**
+   * The row each row of this table follows, and the columns that hold its
+   * key. A row is held where its parent is held, by partition and by page;
+   * it is kept from whoever its parent is kept from; and it is deleted
+   * with its parent.
+   */
+  follows?: { table: string; by: string[] }
+}
+
+/** A sync definition as data: what can be written to a file and read in any language. */
+export type Manifest = {
+  /** The name of this kind of sync actor: `workspace`, `person`. */
+  actor: string
+  tables: TableDefinition[]
+}
+
+/**
+ * A definition as a client is given it: what `mofu generate` writes for
+ * each platform. It is data only, and depends on no library for tables.
+ */
+export type Definition = {
+  /** The form of this value. A client refuses one it was not built for. */
+  format: 1
+  /** What a device says in hello, and an actor compares. Worked out once, when the file is generated. */
+  digest: string
+  manifest: Manifest
+}
+
+// The protobuf wire format, as far as a manifest needs it: fields in the
+// order of their numbers, and a field left out where it holds its default.
+
+const utf8 = new TextEncoder()
+
+function varint(n: number): number[] {
+  const out: number[] = []
+  while (n > 0x7f) {
+    out.push((n & 0x7f) | 0x80)
+    n = Math.floor(n / 128)
+  }
+  out.push(n)
+  return out
+}
+
+const bytes = (field: number, value: number[]) => [...varint((field << 3) | 2), ...varint(value.length), ...value]
+const string = (field: number, value: string) => bytes(field, [...utf8.encode(value)])
+/** A bool or an enum. Zero, the default, is left out. */
+const number = (field: number, value: number) => (value === 0 ? [] : [...varint(field << 3), ...varint(value)])
+
+const byName = <T extends { name: string }>(a: T, b: T) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
+
+const column = (c: ColumnDefinition) => [
+  ...string(1, c.name),
+  ...number(2, types.indexOf(c.type) + 1),
+  ...number(3, c.nullable ? 1 : 0),
+  ...number(4, rules.indexOf(c.rule) + 1),
+  ...(c.format === undefined ? [] : string(5, c.format)),
+]
+
+const table = (t: TableDefinition) => [
+  ...string(1, t.name),
+  ...t.key.flatMap((k) => string(2, k)),
+  ...t.columns.toSorted(byName).flatMap((c) => bytes(3, column(c))),
+  ...(t.partitionBy === undefined ? [] : string(4, t.partitionBy)),
+  ...number(5, t.paged ? 1 : 0),
+  ...(t.follows === undefined ? [] : bytes(6, [...string(1, t.follows.table), ...t.follows.by.flatMap((b) => string(2, b))])),
+]
+
+/**
+ * A manifest as its protobuf message, with its tables in the order of
+ * their names and each table's columns in the order of theirs, so that
+ * the order they were declared in changes nothing.
+ */
+export function encode(manifest: Manifest): Uint8Array {
+  return Uint8Array.from([...string(1, manifest.actor), ...manifest.tables.toSorted(byName).flatMap((t) => bytes(2, table(t)))])
+}
+
+/** The digest of a manifest: the first 8 bytes of the SHA-256 of its message, in hex. */
+export function digest(manifest: Manifest): string {
+  return sha256(encode(manifest))
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+// SHA-256 (FIPS 180-4), written out because a digest is worked out where a
+// definition is made, at once, and the runtimes' own are not all at once.
+const K = Uint32Array.from(
+  [...primes(64)].map((p) => Math.floor((Math.cbrt(p) % 1) * 2 ** 32)),
+)
+
+function* primes(count: number) {
+  for (let n = 2, found = 0; found < count; n++) {
+    let prime = true
+    for (let d = 2; d * d <= n; d++) if (n % d === 0) prime = false
+    if (prime) {
+      found++
+      yield n
+    }
+  }
+}
+
+/** The SHA-256 of some bytes, as 32 numbers. */
+export function sha256(message: Uint8Array): number[] {
+  const h = Uint32Array.from([...primes(8)].map((p) => Math.floor((Math.sqrt(p) % 1) * 2 ** 32)))
+  // The message, a 1 bit, zeros, and its length in bits, to a multiple of 64 bytes.
+  const padded = new Uint8Array(Math.ceil((message.length + 9) / 64) * 64)
+  padded.set(message)
+  padded[message.length] = 0x80
+  const view = new DataView(padded.buffer)
+  view.setUint32(padded.length - 8, Math.floor(message.length / 2 ** 29))
+  view.setUint32(padded.length - 4, (message.length * 8) >>> 0)
+
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n))
+  const w = new Uint32Array(64)
+  for (let block = 0; block < padded.length; block += 64) {
+    for (let i = 0; i < 16; i++) w[i] = view.getUint32(block + i * 4)
+    for (let i = 16; i < 64; i++) {
+      const a = w[i - 15]!
+      const b = w[i - 2]!
+      w[i] = w[i - 16]! + (rotr(a, 7) ^ rotr(a, 18) ^ (a >>> 3)) + w[i - 7]! + (rotr(b, 17) ^ rotr(b, 19) ^ (b >>> 10))
+    }
+    let [a, b, c, d, e, f, g, hh] = h as unknown as number[]
+    for (let i = 0; i < 64; i++) {
+      const t1 = (hh! + (rotr(e!, 6) ^ rotr(e!, 11) ^ rotr(e!, 25)) + ((e! & f!) ^ (~e! & g!)) + K[i]! + w[i]!) >>> 0
+      const t2 = ((rotr(a!, 2) ^ rotr(a!, 13) ^ rotr(a!, 22)) + ((a! & b!) ^ (a! & c!) ^ (b! & c!))) >>> 0
+      ;[hh, g, f, e, d, c, b, a] = [g, f, e, (d! + t1) >>> 0, c, b, a, (t1 + t2) >>> 0]
+    }
+    ;[a, b, c, d, e, f, g, hh].forEach((v, i) => (h[i] = h[i]! + v!))
+  }
+  return [...h].flatMap((v) => [v >>> 24, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff])
+}

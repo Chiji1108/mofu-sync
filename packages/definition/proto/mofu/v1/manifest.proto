@@ -1,0 +1,57 @@
+// A sync definition as data: what a sync actor and every device of an app
+// agree on. Its digest is taken of this message (src/index.ts).
+syntax = "proto3";
+
+package mofu.v1;
+
+message Manifest {
+  // The name of this kind of sync actor.
+  string actor = 1;
+  repeated Table tables = 2;
+}
+
+message Table {
+  // The table's name, as row changes carry it.
+  string name = 1;
+  // The key's columns, in the key's order.
+  repeated string key = 2;
+  repeated Column columns = 3;
+  // The partition column, if the table is divided.
+  optional string partition_by = 4;
+  bool paged = 5;
+  Follows follows = 6;
+}
+
+message Follows {
+  // The parent's table.
+  string table = 1;
+  // The columns that hold the parent's key, in that key's order.
+  repeated string by = 2;
+}
+
+message Column {
+  string name = 1;
+  ColumnType type = 2;
+  bool nullable = 3;
+  Rule rule = 4;
+  // For RULE_MERGE: the name of the document's format.
+  optional string format = 5;
+}
+
+// What SQLite stores.
+enum ColumnType {
+  COLUMN_TYPE_UNSPECIFIED = 0;
+  COLUMN_TYPE_INTEGER = 1;
+  COLUMN_TYPE_REAL = 2;
+  COLUMN_TYPE_TEXT = 3;
+  COLUMN_TYPE_BLOB = 4;
+}
+
+enum Rule {
+  RULE_UNSPECIFIED = 0;
+  RULE_LAST = 1;
+  RULE_REJECT = 2;
+  RULE_SERVER = 3;
+  RULE_COUNTER = 4;
+  RULE_MERGE = 5;
+}

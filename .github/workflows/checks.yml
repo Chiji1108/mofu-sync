@@ -23,10 +23,15 @@ jobs:
       - name: The model
         working-directory: packages/model
         run: pnpm check && pnpm test
+      - name: What is built of the sync definition
+        run: |
+          for package in definition drizzle yjs cli; do
+            (cd packages/$package && pnpm check && pnpm test)
+          done
       - name: The proposed API, and the site's code blocks
         working-directory: packages/api
         run: pnpm check
-      - name: The example's server
+      - name: The example's server, and that its generated files are what mofu generate writes
         working-directory: examples/workspace/server
         run: pnpm check
       - name: The example's browser app

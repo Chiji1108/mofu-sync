@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createHash, randomBytes } from 'node:crypto'
+import { digest, encode, sha256, type Manifest } from '../src/index.ts'
+
+const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
+
+const small: Manifest = {
+  actor: 'a',
+  tables: [{ name: 't', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, rule: 'last' }], paged: false }],
+}
+
+test('a small manifest is these bytes', () => {
+  // actor "a"; one table: name "t", key "id", one column (name "id", type 3, rule 1).
+  assert.equal(hex(encode(small)), '0a0161' + '1211' + '0a0174' + '12026964' + '1a08' + '0a026964' + '1003' + '2001')
+})
+
+test('every field is written, and a default is left out', () => {
+  const m: Manifest = {
+    actor: 'a',
+    tables: [
+      {
+        name: 't',
+        key: ['p', 'q'],
+        columns: [{ name: 'n', type: 'blob', nullable: true, rule: 'merge', format: 'yjs' }],
+        partitionBy: 'p',
+        paged: true,
+        follows: { table: 'u', by: ['p'] },
+      },
+    ],
+  }
+  assert.equal(
+    hex(encode(m)),
+    '0a0161' + '1226' + '0a0174' + '120170' + '120171' + '1a0e' + '0a016e' + '1004' + '1801' + '2005' + '2a03796a73' + '220170' + '2801' + '3206' + '0a0175' + '120170',
+  )
+})
+
+test('the order tables and columns are declared in changes nothing; the order of a key does', () => {
+  const two: Manifest = {
+    actor: 'a',
+    tables: [
+      { name: 'b', key: ['x', 'y'], columns: [{ name: 'x', type: 'text', nullable: false, rule: 'last' }, { name: 'y', type: 'text', nullable: false, rule: 'last' }], paged: false },
+      small.tables[0]!,
+    ],
+  }
+  const turned: Manifest = { actor: 'a', tables: [two.tables[1]!, { ...two.tables[0]!, columns: two.tables[0]!.columns.toReversed() }] }
+  assert.equal(digest(two), digest(turned))
+  const otherKey: Manifest = { actor: 'a', tables: [{ ...two.tables[0]!, key: ['y', 'x'] }, two.tables[1]!] }
+  assert.notEqual(digest(two), digest(otherKey))
+})
+
+test('a digest is 8 bytes in hex, and any change to what is agreed changes it', () => {
+  const d = digest(small)
+  assert.match(d, /^[0-9a-f]{16}$/)
+  const t = small.tables[0]!
+  const c = t.columns[0]!
+  for (const other of [
+    { ...small, actor: 'b' },
+    { ...small, tables: [{ ...t, paged: true }] },
+    { ...small, tables: [{ ...t, partitionBy: 'id' }] },
+    { ...small, tables: [{ ...t, columns: [{ ...c, rule: 'reject' as const }] }] },
+    { ...small, tables: [{ ...t, columns: [{ ...c, nullable: true }] }] },
+    { ...small, tables: [{ ...t, columns: [{ ...c, type: 'blob' as const }] }] },
+    { ...small, tables: [] },
+  ])
+    assert.notEqual(digest(other), d)
+})
+
+test('the SHA-256 written out here is Node\'s, at every length around a block', () => {
+  for (const length of [0, 1, 3, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 1000, 70000]) {
+    const bytes = randomBytes(length)
+    assert.equal(Buffer.from(sha256(bytes)).toString('hex'), createHash('sha256').update(bytes).digest('hex'), `length ${length}`)
+  }
+  assert.equal(Buffer.from(sha256(new TextEncoder().encode('abc'))).toString('hex'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+})
+
+test('a digest is the first 8 bytes of the SHA-256 of the message', () => {
+  assert.equal(digest(small), createHash('sha256').update(encode(small)).digest('hex').slice(0, 16))
+})

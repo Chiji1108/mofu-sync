@@ -19,7 +19,7 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | --- | --- | --- |
 | `mofu(ctx, options)` | a Durable Object | makes it a sync actor |
 | `define(definition)` | a file beside the server's tables (`@mofu-sync/drizzle`) | makes the sync definition from the actor's Drizzle tables |
-| `when(column, rule)`, `counter(column)`, `merge(column, format)` | a table of the definition | a rule for a column |
+| `onConflict(column, rule)`, `counter(column)`, `merge(column, format)` | a table of the definition | a rule for a column |
 | `yjs()`, `merged()` | `merge` | the format a column merges by |
 | `config(config)` | `mofu.config.ts` (`@mofu-sync/cli`) | what `mofu generate` writes, and where |
 | `reject(reason)` | a check | refuses a change, with the reason the person is told |
@@ -67,17 +67,17 @@ with `values` to set and `keptFrom`, those the row is not sent to.
 
 What `define` is given of each synced table.
 
-<auto-type-table path="../../../../packages/api/src/drizzle.ts" name="TableOptions" />
+<auto-type-table path="../../../../packages/drizzle/src/index.ts" name="TableOptions" />
 
 What `mofu generate` writes, and where:
 
-<auto-type-table path="../../../../packages/api/src/cli.ts" name="Config" />
+<auto-type-table path="../../../../packages/cli/src/index.ts" name="Config" />
 
 And the manifest, which each client is given as generated code:
 
-<auto-type-table path="../../../../packages/api/src/definition.ts" name="TableDefinition" />
+<auto-type-table path="../../../../packages/definition/src/index.ts" name="TableDefinition" />
 
-<auto-type-table path="../../../../packages/api/src/definition.ts" name="ColumnDefinition" />
+<auto-type-table path="../../../../packages/definition/src/index.ts" name="ColumnDefinition" />
 
 ## What changed
 

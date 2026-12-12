@@ -19,9 +19,7 @@ export default defineConfig({
       // declarations, so the app is type-checked against them and does
       // not run yet.
       '@mofu-sync/client': at('../../../packages/api/src/client.ts'),
-      '@mofu-sync/drizzle': at('../../../packages/api/src/drizzle.ts'),
       '@mofu-sync/sqlocal': at('../../../packages/api/src/sqlocal.ts'),
-      '@mofu-sync/yjs': at('../../../packages/api/src/yjs.ts'),
       '@mofu-sync/better-auth': at('../../../packages/api/src/better-auth.ts'),
     },
   },

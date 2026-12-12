@@ -8,7 +8,7 @@ export default config({
   generate: {
     typescript: '../web/src/sync.gen.ts',
     swift: '../ios/Sources/Workspace/Sync.gen.swift',
-    kotlin: '../android/src/main/kotlin/SyncGen.kt',
+    kotlin: { file: '../android/src/main/kotlin/SyncGen.kt', package: 'dev.mofusync.example.workspace' },
     rust: '../desktop/src/sync_gen.rs',
   },
 })

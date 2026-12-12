@@ -1,8 +1,8 @@
 // What the types refuse. Each line below must fail to compile.
 
-import { counter, define, merge, when } from '../src/drizzle.ts'
+import { counter, define, merge, onConflict } from '@mofu-sync/drizzle'
 import { mofu } from '../src/server.ts'
-import { yjs } from '../src/yjs.ts'
+import { yjs } from '@mofu-sync/yjs'
 import * as schema from '../../../examples/workspace/server/schema.ts'
 
 const { members, messages, reactions, tasks } = schema
@@ -28,7 +28,7 @@ define({ actor, schema, tables: { notes: {} } })
 merge(tasks.title, yjs())
 
 declare const ctx: DurableObjectState
-const definition = define({ actor, schema, tables: { tasks: { columns: [when(tasks.done, 'server'), counter(tasks.votes)] } } })
+const definition = define({ actor, schema, tables: { tasks: { columns: [onConflict(tasks.done, 'server'), counter(tasks.votes)] } } })
 const rest = { definition, forgetDeletesAfter: 'never' } as const
 
 // A column's function is given the column's own type.
@@ -42,7 +42,7 @@ mofu(ctx, { ...rest, policy: { connect: () => null, write: { notes: () => {} } }
 // a counter with no default of 0, or on a real column;
 define({ actor, schema, tables: { tasks: { columns: [counter(tasks.votes)] } } })
 // two rules for one column;
-define({ actor, schema, tables: { tasks: { columns: [counter(tasks.votes), when(tasks.votes, 'reject')] } } })
+define({ actor, schema, tables: { tasks: { columns: [counter(tasks.votes), onConflict(tasks.votes, 'reject')] } } })
 // `by` columns that are not the parent's key, or are in another order;
 define({ actor, schema, tables: { reactions: { follows: { table: messages, by: [reactions.emoji] } } } })
 // a row that follows a table not named as synced;

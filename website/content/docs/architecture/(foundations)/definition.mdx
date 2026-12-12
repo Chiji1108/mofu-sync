@@ -65,8 +65,8 @@ export const workspace = define({
     channels: {},
     tasks: {
       columns: [
-        when(tasks.assignee, 'reject'),
-        when(tasks.done, 'server'), // the server's function decides
+        onConflict(tasks.assignee, 'reject'),
+        onConflict(tasks.done, 'server'), // the server's function decides
         merge(tasks.notes, yjs()), // edits by two people merge
         counter(tasks.votes),
       ],
@@ -99,7 +99,7 @@ export default config({
   generate: {
     typescript: '../web/src/sync.gen.ts',
     swift: '../ios/Sources/Workspace/Sync.gen.swift',
-    kotlin: '../android/src/main/kotlin/SyncGen.kt',
+    kotlin: { file: '../android/src/main/kotlin/SyncGen.kt', package: 'dev.mofusync.example.workspace' },
     rust: '../desktop/src/sync_gen.rs',
   },
 })
@@ -119,7 +119,7 @@ export default config({
 ```ts title="web/src/sync.gen.ts"
 export const person: Definition = {
   format: 1,
-  digest: 'd12f2d519cb8a707',
+  digest: '4b8512bf7ec83205',
   manifest: {
     actor: 'person',
     tables: [
@@ -224,10 +224,14 @@ What is generated, and what is not:
 - **The generated value says its form** (`format: 1`). A client refuses
   one written for another form, and says to run the command again.
 
-The generator is not built. The four files in the example were written
-by a stand-in script, by the rules above, from manifests copied by hand
-out of the definition; their digests are stand-ins too. They compile
-with the proposed clients in TypeScript, Swift, Kotlin and Rust.
+`define` and `mofu generate` are built (`packages/drizzle`,
+`packages/cli`), and the example's manifests and four files are what the
+command writes: the example's check runs `mofu generate --check`. They
+compile with the proposed clients in TypeScript, Swift, Kotlin and Rust.
+`define` refuses, when the file is loaded, what cannot be synced: a table
+with no key, a counter that is not an integer, a rule on a key's column,
+a parent that is not synced. `mofu check` and `mofu breaking` are not
+built.
 
 ## How agreement is known
 

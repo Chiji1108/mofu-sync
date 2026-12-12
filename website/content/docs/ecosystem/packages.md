@@ -6,6 +6,7 @@ title: Packages
 | --- | --- | --- |
 | npm | `@mofu-sync/server` | nothing: the server's core, apart from any host |
 | npm | `@mofu-sync/durable-objects` | Durable Objects, with Drizzle tables |
+| npm | `@mofu-sync/definition` | nothing: a sync definition as data, its encoding and its digest |
 | npm | `@mofu-sync/cli` | the `mofu` command: `generate` writes the sync definition for every client, `check` and `breaking` compare ([Generating it](/docs/architecture/definition#generating-it)) |
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | npm | `@mofu-sync/yjs` | Yjs: a column that holds a document and merges, on the server and in a JavaScript client |
@@ -53,7 +54,10 @@ there and nowhere else.
 Code on these pages that carries a file's name is taken from
 [the example app](/docs/build) in `examples/workspace`,
 and is written there against the API as declarations in `packages/api`:
-nothing behind the declarations is built. The names and shapes are
+nothing behind the declarations is built. Four small things are built,
+with tests, in `packages/`: a definition's encoding and digest
+(`definition`), `define` and the column rules (`drizzle`), the Yjs
+format (`yjs`), and `mofu generate` (`cli`). The names and shapes are
 proposals until the first release; what they are for is to find, before
 anything is built, what reads badly and what cannot be said.
 

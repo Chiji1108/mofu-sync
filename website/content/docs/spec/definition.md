@@ -41,10 +41,12 @@ A column:
 *server* is the rule the other pages call a function: the actor has the
 function, and the manifest says only that there is one.
 
-A manifest is a protobuf message. Its **digest** is the first 8 bytes of
+A manifest is a protobuf message, `mofu.v1.Manifest`
+(`packages/definition/proto`). Its **digest** is the first 8 bytes of
 the SHA-256 of that message, written with its fields in the order of
-their numbers, its tables in the order of their names, and each table's
-columns in the order of their names. Only what generates a device's definition and the actor work a digest
+their numbers, a field that holds its default left out, its tables in
+the order of their names, and each table's columns in the order of
+their names. Only what generates a device's definition and the actor work a digest
 out; a device says the one it was given.
 
 ## What each side does with it
