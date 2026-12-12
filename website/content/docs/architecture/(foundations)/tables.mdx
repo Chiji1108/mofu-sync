@@ -143,8 +143,8 @@ how the two sides are known to agree.
   ```ts title="server/sync.ts"
   tasks: {
     columns: [
-      when(tasks.assignee, 'reject'),
-      when(tasks.done, 'server'), // the server's function decides
+      onConflict(tasks.assignee, 'reject'),
+      onConflict(tasks.done, 'server'), // the server's function decides
       merge(tasks.notes, yjs()), // edits by two people merge
       counter(tasks.votes),
     ],

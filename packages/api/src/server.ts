@@ -6,7 +6,7 @@ import type { InferInsertModel, InferSelectModel } from 'drizzle-orm'
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Manifest } from './definition.ts'
-import type { Defined } from './drizzle.ts'
+import type { Defined } from '@mofu-sync/drizzle'
 
 export { merged, type Merged } from './merge.ts'
 export type { Definition, Manifest } from './definition.ts'

@@ -1,0 +1,15 @@
+{
+  "name": "@mofu-sync/definition",
+  "private": true,
+  "type": "module",
+  "description": "A sync definition as data: the manifest, its encoding and its digest",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

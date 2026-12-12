@@ -1,0 +1,22 @@
+{
+  "name": "@mofu-sync/drizzle",
+  "private": true,
+  "type": "module",
+  "description": "A sync definition from Drizzle tables, and on a device the tables that hold it",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/definition": "workspace:*"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "^0.44.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "drizzle-orm": "^0.44.0",
+    "typescript": "^7.0.2"
+  }
+}

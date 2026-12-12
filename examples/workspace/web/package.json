@@ -8,6 +8,8 @@
     "check": "tsr generate && tsc --noEmit"
   },
   "devDependencies": {
+    "@mofu-sync/drizzle": "workspace:*",
+    "@mofu-sync/yjs": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-router": "^1.170.46",
     "@tanstack/router-cli": "^1.168.2",

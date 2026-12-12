@@ -1,0 +1,21 @@
+{
+  "name": "@mofu-sync/cli",
+  "private": true,
+  "type": "module",
+  "description": "mofu generate: a sync definition written out as a manifest and as a file of code for each platform",
+  "exports": "./src/index.ts",
+  "bin": {
+    "mofu": "./src/bin.ts"
+  },
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/definition": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

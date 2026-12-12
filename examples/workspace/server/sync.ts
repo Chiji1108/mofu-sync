@@ -1,4 +1,4 @@
-import { counter, define, merge, when } from '@mofu-sync/drizzle'
+import { counter, define, merge, onConflict } from '@mofu-sync/drizzle'
 import { yjs } from '@mofu-sync/yjs'
 import * as personSchema from './person-schema.ts'
 import * as schema from './schema.ts'
@@ -16,8 +16,8 @@ export const workspace = define({
     channels: {},
     tasks: {
       columns: [
-        when(tasks.assignee, 'reject'),
-        when(tasks.done, 'server'), // the server's function decides
+        onConflict(tasks.assignee, 'reject'),
+        onConflict(tasks.done, 'server'), // the server's function decides
         merge(tasks.notes, yjs()), // edits by two people merge
         counter(tasks.votes),
       ],

@@ -69,7 +69,7 @@ pnpm mofu generate
 ```ts title="web/src/sync.gen.ts"
 export const workspace: Definition = {
   format: 1,
-  digest: '91779364fb71521a',
+  digest: '71cadb3fa9737863',
   manifest: {
     actor: 'workspace',
     tables: [
@@ -77,8 +77,7 @@ export const workspace: Definition = {
 
 The file is data: nothing of the server's is in the browser's bundle.
 Run the command again whenever `sync.ts` changes; CI fails with
-`mofu generate --check` if it was forgotten. The command is not built
-yet, and the example's file was written as it would write it.
+`mofu generate --check` if it was forgotten.
 
 </Step>
 <Step>

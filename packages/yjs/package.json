@@ -1,0 +1,19 @@
+{
+  "name": "@mofu-sync/yjs",
+  "private": true,
+  "type": "module",
+  "description": "A column that holds a Yjs document's state, merged with Yjs",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "check": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "yjs": "^13.6.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2",
+    "yjs": "^13.6.0"
+  }
+}

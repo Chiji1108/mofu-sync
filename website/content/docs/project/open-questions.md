@@ -62,10 +62,12 @@ title: Open questions
 - The sync definition ([The sync definition](/docs/architecture/definition))
   is in the proposed APIs of all four clients, the example, and the
   protocol's hello. Still open:
-  - the generator is not built. The example's four generated files and
-    two manifests were written by a stand-in script from manifests
-    copied by hand, and their digests are stand-ins. Nothing checks that
-    they are what `server/sync.ts` says;
+  - `mofu generate` is built, and the example's files are what it
+    writes. `mofu check` (each platform's tables against the manifests)
+    and `mofu breaking` (the manifests against another commit's) are not;
+  - a manifest does not say whether a column has a default, so what
+    compares two manifests cannot tell a new column that is safe (one
+    with a default) from one that is not, unless it is nullable;
   - the native clients are not given a library for a merging column's
     format, as a JavaScript client is (`formats`). The example's native
     apps leave the `notes` column out of their tables;

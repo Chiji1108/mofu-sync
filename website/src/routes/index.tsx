@@ -246,8 +246,8 @@ function Home() {
               ))}
             </div>
             <p className="text-center text-sm text-fd-muted-foreground">
-              The command is not built yet: the example’s four files were written as it would
-              write them.{' '}
+              This command is built, and the example’s four files are what it writes. The clients
+              that read them are not.{' '}
               <Link
                 to="/docs/$"
                 params={{ _splat: 'architecture/definition' }}

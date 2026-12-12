@@ -28,8 +28,8 @@ no rule takes the value that arrives last.
 -tasks: {},
 +tasks: {
 +  columns: [
-+    when(tasks.assignee, 'reject'),
-+    when(tasks.done, 'server'), // the server's function decides
++    onConflict(tasks.assignee, 'reject'),
++    onConflict(tasks.done, 'server'), // the server's function decides
 +    merge(tasks.notes, yjs()), // edits by two people merge
 +    counter(tasks.votes),
 +  ],

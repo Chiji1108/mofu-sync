@@ -190,6 +190,15 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^4.0.0
         version: 4.20260702.1
+      '@mofu-sync/cli':
+        specifier: workspace:*
+        version: link:../../../packages/cli
+      '@mofu-sync/drizzle':
+        specifier: workspace:*
+        version: link:../../../packages/drizzle
+      '@mofu-sync/yjs':
+        specifier: workspace:*
+        version: link:../../../packages/yjs
       better-auth:
         specifier: ^1.7.0
         version: 1.7.30(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.170.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.4.0)(supports-color@10.2.2)(vite@8.4.2(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20260702.1)(@opentelemetry/api@1.9.1)(kysely@0.29.9))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -202,6 +211,9 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+      yjs:
+        specifier: ^13.6.0
+        version: 13.6.33
 
   examples/workspace/web:
     dependencies:
@@ -227,6 +239,12 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
     devDependencies:
+      '@mofu-sync/drizzle':
+        specifier: workspace:*
+        version: link:../../../packages/drizzle
+      '@mofu-sync/yjs':
+        specifier: workspace:*
+        version: link:../../../packages/yjs
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
@@ -287,6 +305,15 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^4.0.0
         version: 4.20260702.1
+      '@mofu-sync/definition':
+        specifier: workspace:*
+        version: link:../definition
+      '@mofu-sync/drizzle':
+        specifier: workspace:*
+        version: link:../drizzle
+      '@mofu-sync/yjs':
+        specifier: workspace:*
+        version: link:../yjs
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
@@ -296,6 +323,44 @@ importers:
       sqlocal:
         specifier: '*'
         version: 0.18.0(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20260702.1)(@opentelemetry/api@1.9.1)(kysely@0.29.9))(kysely@0.29.9)(react@19.3.1)(vite@8.4.2(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/cli:
+    dependencies:
+      '@mofu-sync/definition':
+        specifier: workspace:*
+        version: link:../definition
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/definition:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
+  packages/drizzle:
+    dependencies:
+      '@mofu-sync/definition':
+        specifier: workspace:*
+        version: link:../definition
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      drizzle-orm:
+        specifier: ^0.44.0
+        version: 0.44.7(@cloudflare/workers-types@4.20260702.1)(@opentelemetry/api@1.9.1)(kysely@0.29.9)
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
@@ -311,6 +376,18 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+
+  packages/yjs:
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      yjs:
+        specifier: ^13.6.0
+        version: 13.6.33
 
   website:
     dependencies:
