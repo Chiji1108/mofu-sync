@@ -33,6 +33,15 @@ export type ActorSnapshot = {
   handedOn: Seen<string[]>
 }
 
+/**
+ * Why a change did not hold, in the protocol's words. `rejected`: a rule
+ * refused it. `gone`: the row it was for had been deleted. `removed`: the
+ * actor was put back, and the change may not have been saved.
+ */
+export type Outcome = 'rejected' | 'gone' | 'removed'
+/** What an app was told of a change that did not hold: why, and in what words. */
+export type Notice = { outcome: Outcome; text: string }
+
 /** A change written on a device that the server has not answered. */
 export type Pending = { table: string; key: string; text: string }
 
@@ -48,7 +57,7 @@ export type Local = {
   /** The partitions it holds, and whether from their first row. */
   holding: { table: string; partition: string; fromTheFirst: boolean }[]
   /** What the app has been told of changes that did not hold. */
-  notices: string[]
+  notices: Notice[]
 }
 
 export type DeviceSnapshot = {
@@ -86,4 +95,4 @@ export type Event =
   | { kind: 'connected'; device: string }
   | { kind: 'disconnected'; device: string }
   /** The app was told that a change of its own did not hold. */
-  | { kind: 'told'; device: string; text: string }
+  | { kind: 'told'; device: string; outcome: Outcome; text: string }

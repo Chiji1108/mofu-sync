@@ -173,5 +173,5 @@ test('events: an app is told of a change that did not hold, after the message th
   const last = events(frames.at(-1)!.steps, frames.at(-2)!.steps.length)
   const refused = last.findIndex((e) => e.kind === 'message' && e.what === 'refused')
   assert.ok(refused >= 0)
-  assert.deepEqual(last[refused + 1], { kind: 'told', device: 'Bob', text: 'not saved: someone else assigned it first' })
+  assert.deepEqual(last[refused + 1], { kind: 'told', device: 'Bob', outcome: 'rejected', text: 'not saved: someone else assigned it first' })
 })

@@ -18,8 +18,8 @@
 // The world has three devices. Alice has the first and Bob the third,
 // which makes them two identities; the second is never used.
 
-import type { Event, Snapshot, Table } from '../../inspection/src/index.ts'
-import type { Db, Op, Rec } from './model.ts'
+import type { Event, Notice, Snapshot, Table } from '../../inspection/src/index.ts'
+import type { Db, Op, Rec, Told } from './model.ts'
 import { World, type Step } from './world.ts'
 
 export type Frame = { label: string; note: string; steps: Step[] }
@@ -73,7 +73,9 @@ const words = (op: Op): string => {
 const record = (r: Rec): string =>
   r.kind === 'entry' ? `the changes from version ${r.before} to ${r.version}` : r.kind === 'born' ? 'an actor not heard from before' : `nothing kept from version ${r.before} to ${r.version}`
 
-const toldWords = { applied: '', rejected: 'not saved: someone else assigned it first', gone: 'the task was deleted before the change arrived', removed: 'may not have been saved' }
+const toldWords = { rejected: 'not saved: someone else assigned it first', gone: 'the task was deleted before the change arrived', removed: 'may not have been saved' }
+/** What an app is told of an operation, where it is told anything: one that was applied is not spoken of. */
+const notice = (t: Told): Notice[] => (t === 'applied' ? [] : [{ outcome: t, text: toldWords[t] }])
 
 /** Run steps through the model, from nothing. */
 const run = (steps: Step[]) => {
@@ -137,7 +139,7 @@ export function events(steps: Step[], since: number): Event[] {
       const open = w.socks[d(name)]!.open
       if (open !== was.open) out.push({ kind: open ? 'connected' : 'disconnected', device: name })
       if (name === who && writes.includes(s.do) && dev.logged().length > was.logged) out.push({ kind: 'wrote', device: name, text: words(dev.logged().at(-1)!) })
-      for (const [, t] of dev.told.slice(was.told)) if (toldWords[t]) out.push({ kind: 'told', device: name, text: toldWords[t] })
+      for (const [, t] of dev.told.slice(was.told)) for (const n of notice(t)) out.push({ kind: 'told', device: name, ...n })
     })
   }
   return out
@@ -163,7 +165,7 @@ export function inspect(steps: Step[]): Snapshot {
           holding: channels
             .filter((c) => dev.wanted.has(c))
             .map((c) => ({ table: 'messages', partition: c, fromTheFirst: (dev.ranges.get(c) ?? []).some((r) => r.after === 0 && r.through === null) })),
-          notices: dev.told.map(([, t]) => toldWords[t]).filter(Boolean),
+          notices: dev.told.flatMap(([, t]) => notice(t)),
         },
       }
     }),
@@ -277,7 +279,7 @@ export const scenes: Scene[] = [
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('Before', 'Both devices have the task, and its notes hold one line.')
+    .frame('All in sync', 'Both devices have the task, and its notes hold one line.')
     .offline('Alice')
     .offline('Bob')
     .note('Alice', 2)
@@ -311,7 +313,7 @@ export const scenes: Scene[] = [
 
   new Telling()
     .start()
-    .frame('Before', 'Both devices have the task, confirmed.')
+    .frame('All in sync', 'Both devices have the task, confirmed.')
     .offline('Alice')
     .rename('Alice', 2)
     .frame('Alice edits offline', 'Her table shows the new title. The confirmed row still has the old one, and the edit waits in the log.')
@@ -431,7 +433,7 @@ export const scenes: Scene[] = [
 
   new Telling()
     .start()
-    .frame('Before', 'Both devices have the task.')
+    .frame('All in sync', 'Both devices have the task.')
     .copy()
     .frame('A copy is taken', 'The workspace as it stands at version 1. Nothing else changes.')
     .rename('Bob', 2)

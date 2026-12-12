@@ -2,10 +2,10 @@
 // example app: its tasks, its channels and its two people. Nothing here
 // knows what was observed, the model or anything else. A device that was
 // not observed is named and not drawn.
-import { seen, type Snapshot, type Table } from '../../../../packages/inspection/src/index.ts';
+import { seen, type Notice, type Snapshot, type Table } from '../../../../packages/inspection/src/index.ts';
 
 export type Person = 'Alice' | 'Bob';
-export type TaskRow = { title: string; assignee: string; votes: number; notes: string[] };
+export type TaskRow = { key: string; title: string; assignee: string; votes: number; notes: string[] };
 export type MessageRow = { key: string; label: string; channel: string; reactions: number; keptFrom: Person[] };
 export type DeviceView = {
   name: Person;
@@ -19,7 +19,10 @@ export type DeviceView = {
   holding: { channel: string; fromTheFirst: boolean }[];
   messages: MessageRow[];
   log: string[];
-  told: string[];
+  /** The keys of the tasks a change in the log is for. */
+  waiting: string[];
+  /** What the app was told of changes that did not hold, each with the protocol's word for why. */
+  told: Notice[];
 };
 export type View = {
   server: { version: number; rows: TaskRow[]; messages: MessageRow[]; epoch: number; copy: number | null };
@@ -36,7 +39,7 @@ export type View = {
 const rows = (tables: Table[], name: string) => tables.find((t) => t.name === name)?.rows ?? [];
 const number = (key: string) => Number(key.slice(1));
 
-const tasks = (tables: Table[]): TaskRow[] => rows(tables, 'tasks').map((r) => r.values as TaskRow);
+const tasks = (tables: Table[]): TaskRow[] => rows(tables, 'tasks').map((r) => ({ key: r.key, ...(r.values as Omit<TaskRow, 'key'>) }));
 
 const messages = (tables: Table[]): MessageRow[] =>
   rows(tables, 'messages').map((r) => ({
@@ -62,6 +65,7 @@ export function read(snapshot: Snapshot): View {
             holding: d.local.holding.map((h) => ({ channel: h.partition, fromTheFirst: h.fromTheFirst })),
             messages: messages(d.local.tables),
             log: d.local.pending.map((p) => p.text),
+            waiting: d.local.pending.filter((p) => p.table === 'tasks').map((p) => p.key),
             told: d.local.notices,
           },
         ]

@@ -311,7 +311,7 @@ function Home() {
             yourself; switch to Sync to watch what is sent, or to Internals for what each side
             holds. What runs here is the model the protocol is checked with, not the product.
           </Heading>
-          <SyncSteps scene="offline-edit" />
+          <SyncSteps scene="offline-edit" view="sync" />
         </section>
 
         <section className="flex flex-col gap-8">
