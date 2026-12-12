@@ -2,13 +2,14 @@
   "name": "@mofu-sync/example-workspace-web",
   "private": true,
   "type": "module",
-  "description": "The example app in a browser: Dana's. It compiles against the proposed API; nothing runs yet",
+  "description": "The example app in a browser: Alice's. It compiles against the proposed API; nothing runs yet",
   "scripts": {
     "check": "tsc --noEmit"
   },
   "devDependencies": {
     "drizzle-orm": "^0.44.0",
     "sqlocal": "*",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "yjs": "^13.6.0"
   }
 }

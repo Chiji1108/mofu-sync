@@ -17,32 +17,17 @@ each table is what the server says of it
 ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)),
 and the column that holds the row's sync actor.
 
-```rust title="desktop/src/main.rs"
-async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
-    // The app has opened its database and run its migrations.
-    Mofu::builder(db)
-        .server("https://workspace.example/sync")
-        .token(session_token)
-        .schema(1)
-        .table(
-            Table::of(task::Entity)
-                .actor(task::Column::Workspace)
-                .counter(task::Column::Votes),
-        )
-        .table(
-            Table::of(message::Entity)
-                .actor(message::Column::Workspace)
-                .partition(message::Column::ChannelId)
-                .paged(),
-        )
-        .table(
-            Table::of(reaction::Entity)
-                .actor(reaction::Column::Workspace)
-                .goes_with(message::Entity, [reaction::Column::MessageId]),
-        )
-        .start()
-        .await
-}
+```ts title="web/src/sync.ts"
+export const client = new SQLocalDrizzle({ databasePath: 'workspace.sqlite3', reactive: true })
+// ...
+export const sync = await mofu({
+  // The SQLite the app runs on, and the library its tables are declared in.
+  database: sqlocal(client),
+  tables: tables(schema, {
+    tasks: { actor: 'workspace', counters: ['votes'], merged: { notes: yjs() } },
+    messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
+    reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
+  }),
 ```
 
 ```swift title="ios/Sources/Workspace/App.swift"
@@ -86,41 +71,57 @@ val mofu = Mofu.start(db) {
 }
 ```
 
-```ts title="web/src/sync.ts"
-export const client = new SQLocalDrizzle({ databasePath: 'workspace.sqlite3', reactive: true })
-// ...
-export const sync = await mofu(client, {
-  server: 'https://workspace.example/sync',
-  token: sessionToken,
-  schema,
-  schemaVersion: 1,
-  tables: {
-    tasks: { actor: 'workspace', counters: ['votes'] },
-    messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
-    reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
-  },
-})
+```rust title="desktop/src/main.rs"
+async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
+    // The app has opened its database and run its migrations.
+    Mofu::builder(db)
+        .server("https://workspace.example/sync")
+        .token(session_token)
+        .schema(1)
+        .table(
+            Table::of(task::Entity)
+                .actor(task::Column::Workspace)
+                .counter(task::Column::Votes),
+        )
+        .table(
+            Table::of(message::Entity)
+                .actor(message::Column::Workspace)
+                .partition(message::Column::ChannelId)
+                .paged(),
+        )
+        .table(
+            Table::of(reaction::Entity)
+                .actor(reaction::Column::Workspace)
+                .goes_with(message::Entity, [reaction::Column::MessageId]),
+        )
+        .start()
+        .await
+}
 ```
 
 - **The columns are the library's own**: a SeaORM `Column`, a key path
   of a SQLiteData table, a property of a Room entity, a column of a
   Drizzle table. A column that is
   not the table's does not compile.
+- **A client is three parts**: a core, a part for the SQLite the app
+  runs on, and a part for the library its tables are declared in
+  ([Packages](/docs/architecture/packages#the-three-parts-of-a-client)).
+  In the browser they are three packages, since Drizzle's tables run on
+  more than one SQLite. In Swift, Kotlin and Rust one package holds all
+  three for now.
 - **Nothing is called to write.** The app writes through its library, and
   the trigger records it.
 
-```rust title="desktop/src/main.rs"
+```ts title="web/src/channel.ts"
 // An ordinary write. A trigger records it in the same transaction, and
 // Mofu sends it when it can. Nothing of Mofu's is called.
-message::ActiveModel {
-    id: Set("m-41c7".to_owned()), // made here, at random
-    workspace: Set("workspaces/design-team".to_owned()),
-    channel_id: Set("development".to_owned()),
-    author: Set("charlie".to_owned()),
-    body: Set("Sounds good!".to_owned()),
-}
-.insert(db)
-.await?;
+await db.insert(messages).values({
+  id: crypto.randomUUID(),
+  workspace: 'workspaces/design-team',
+  channelId: 'development',
+  author: 'alice',
+  body,
+})
 ```
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
@@ -132,7 +133,7 @@ try? database.write { db in
       id: UUID().uuidString,
       workspace: "workspaces/design-team",
       channelID: "development",
-      author: "alice",
+      author: "bob",
       body: body
     )
   }
@@ -148,10 +149,24 @@ db.messages().insert(
         id = UUID.randomUUID().toString(),
         workspace = "workspaces/design-team",
         channelId = "development",
-        author = "bob",
+        author = "charlie",
         body = body,
     )
 )
+```
+
+```rust title="desktop/src/main.rs"
+// An ordinary write. A trigger records it in the same transaction, and
+// Mofu sends it when it can. Nothing of Mofu's is called.
+message::ActiveModel {
+    id: Set("m-41c7".to_owned()), // made here, at random
+    workspace: Set("workspaces/design-team".to_owned()),
+    channel_id: Set("development".to_owned()),
+    author: Set("dana".to_owned()),
+    body: Set("Sounds good!".to_owned()),
+}
+.insert(db)
+.await?;
 ```
 
 ## Capturing the app's changes
@@ -220,30 +235,20 @@ app's can run under the flag.
   long applied. The number the server names shows which, and those are
   dropped, not sent again.
 
-```ts title="web/src/channel.ts"
-// An ordinary write. A trigger records it in the same transaction, and
-// Mofu sends it when it can. Nothing of Mofu's is called.
-await db.insert(messages).values({
-  id: crypto.randomUUID(),
-  workspace: 'workspaces/design-team',
-  channelId: 'development',
-  author: 'dana',
-  body,
-})
-```
-
 A change that did not hold is handed to the app, for telling the person.
 There is nothing to put back: the row is already as the server has it.
 
-```rust title="desktop/src/main.rs"
-let mut told = sync.told();
-while let Ok(t) = told.recv().await {
-    match t.why {
-        Why::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
-        Why::Gone => eprintln!("{} was deleted before your change arrived", t.table),
-        Why::Removed => eprintln!("a change to {} may not have been saved", t.table),
-    }
-}
+```ts title="web/src/channel.ts"
+return sync.told((told) => {
+  switch (told.why.kind) {
+    case 'rejected':
+      return console.warn(`${String(told.table)} was not saved: ${told.why.reason}`)
+    case 'gone':
+      return console.warn(`${String(told.table)} was deleted before your change arrived`)
+    case 'removed':
+      return console.warn(`a change to ${String(told.table)} may not have been saved`)
+  }
+})
 ```
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
@@ -262,6 +267,17 @@ mofu.told.collect { told ->
         is Why.Rejected -> println("${told.table} was not saved: ${why.reason}")
         Why.Gone -> println("${told.table} was deleted before your change arrived")
         Why.Removed -> println("a change to ${told.table} may not have been saved")
+    }
+}
+```
+
+```rust title="desktop/src/main.rs"
+let mut told = sync.told();
+while let Ok(t) = told.recv().await {
+    match t.why {
+        Why::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
+        Why::Gone => eprintln!("{} was deleted before your change arrived", t.table),
+        Why::Removed => eprintln!("a change to {} may not have been saved", t.table),
     }
 }
 ```

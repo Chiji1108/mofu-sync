@@ -14,7 +14,6 @@ pub mod task {
         pub workspace: String,
         pub title: String,
         pub assignee: Option<String>,
-        pub notes: Option<String>,
         #[sea_orm(default_value = false)]
         pub done: bool,
         #[sea_orm(default_value = 0)]

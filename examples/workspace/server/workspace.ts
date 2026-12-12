@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import { counter, days, mofu, paged, reject, type Changes, type Db } from '@mofu-sync/durable-objects'
 import { k2, type Stream } from '@mofu-sync/k2'
 import { r2 } from '@mofu-sync/r2'
+import { yjs } from '@mofu-sync/yjs'
 import * as schema from './schema.ts'
 import { members, tasks } from './schema.ts'
 import type { PersonActor } from './person.ts'
@@ -13,7 +14,6 @@ const roleOf = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(members).where(eq(members.userId, identity)).get()?.role
 
 declare function blockedBy(db: Db<typeof schema>, identity: Identity): Identity[]
-declare function mergeNotes(held: string | null, arriving: string | null): string | null
 type Env = { COPIES: R2Bucket; CHANGES: Stream; PEOPLE: DurableObjectNamespace<PersonActor> }
 
 export class WorkspaceActor extends DurableObject<Env> {
@@ -23,6 +23,13 @@ export class WorkspaceActor extends DurableObject<Env> {
     connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
     changed: (changes) => this.tellAssignees(changes), // after each commit
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+    passedOn: {
+      // Where someone is and whether they are typing: small, and not shown to those they blocked.
+      presence: (identity, value, db) => {
+        if (JSON.stringify(value).length > 500) return reject('a presence is small')
+        return { keptFrom: blockedBy(db, identity) }
+      },
+    },
     tables: {
       members: {
         write: (identity, _change, db) => {
@@ -33,7 +40,8 @@ export class WorkspaceActor extends DurableObject<Env> {
       tasks: {
         columns: {
           assignee: { conflict: 'reject' },
-          notes: { conflict: mergeNotes },
+          done: { conflict: (held, arriving) => held || arriving }, // once done, done
+          notes: yjs(), // edits by two people merge
           votes: counter(),
         },
       },

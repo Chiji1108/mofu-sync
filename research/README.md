@@ -22,7 +22,8 @@ relied on.
 | [watermelondb.md](watermelondb.md) | Pending changes marked on the row itself |
 | [triplit.md](triplit.md) | An outbox and queries by sync status |
 | [turso.md](turso.md) | Rolling back and replaying at the level of the database file |
+| [partykit.md](partykit.md) | Presence, broadcast and Yjs on Durable Objects (its own headings) |
 
-Every note has the same headings: the write path; confirmed and pending;
+Every note but the last has the same headings: the write path; confirmed and pending;
 deletes and making again; partial sync; what its documents say is hard;
 what Mofu leaves out because of Durable Objects; taken and not taken.

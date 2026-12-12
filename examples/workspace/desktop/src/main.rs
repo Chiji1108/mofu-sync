@@ -66,7 +66,7 @@ async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
         id: Set("m-41c7".to_owned()), // made here, at random
         workspace: Set("workspaces/design-team".to_owned()),
         channel_id: Set("development".to_owned()),
-        author: Set("charlie".to_owned()),
+        author: Set("dana".to_owned()),
         body: Set("Sounds good!".to_owned()),
     }
     .insert(db)

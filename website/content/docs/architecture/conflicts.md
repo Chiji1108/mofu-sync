@@ -66,9 +66,8 @@ a conflict, and the app says, column by column, what happens then:
   value received. They are the server's numbers, so no device clock is
   involved, and they make the test exact whenever the edit was made, even
   halfway through catching up.
-- **Mofu does not implement a text CRDT.** A column under a function holds
-  the document as the library stores it; the server merges; the device is
-  handed the merged value to fold into the document it has open.
+- **Mofu does not implement a text CRDT.** A column can hold one that a
+  library implements ([Columns that merge](#columns-that-merge)).
 - **A rule about what the row holds is a check**, not one of these: "no more
   than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/architecture/access)) reads the tables and rejects. These rules are only about who had seen
   what.
@@ -98,16 +97,102 @@ person and post for a like, one row per device and day for usage. Each row
 has one writer, nothing conflicts, and the count is a `SUM`. A counter
 column is for a number with no such rows behind it.
 
+## Columns that merge
+
+A counter is the simplest case of something wider: a column whose changes
+merge instead of conflicting. A document that two people type into is the
+other case that matters. Mofu does not know how to merge a document, and
+does not need to. It needs two functions, from a library that does:
+
+| | A counter | A Yjs document |
+| --- | --- | --- |
+| The column holds | a number | the document's state, as bytes |
+| **merge**: what is held, with what arrives | add | Yjs's merge |
+| **diff**: what a device sends | how much it added | what it has that the confirmed state has not |
+
+- **Merging must not care about order, nor about the same thing arriving
+  twice.** Then nothing conflicts, and no rule is needed: the server
+  merges what arrives into what it holds, and gives the column a version
+  as for any change.
+- **The app writes the whole document to the column**, an ordinary write.
+  The trigger records that the column changed, not by how much: a
+  trigger cannot work out a document's difference. When Mofu sends, it
+  works out what the document has that the confirmed state has not, and
+  sends that. Without a `diff` the whole is sent, which is right and
+  larger.
+- **A device merges too.** What the screen shows is the confirmed
+  document with the device's own unanswered edits merged in, by the same
+  function ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
+  So every client of an app must have the library in its language. A
+  client that does not leaves the column out of its table: it neither
+  writes it nor keeps it.
+- **Mofu is still not a CRDT.** The sync actor orders every change as
+  before. One column's contents are merged by a library; nothing else
+  changes.
+- **The format is the app's choice.** `@mofu-sync/yjs` is planned, since
+  the browser is built first and Yjs is at home there. Anything that
+  gives the two functions will do, Automerge among them
+  ([Integrations](/docs/project/integrations)).
+
+In [the example app](/docs/architecture/example) a task's notes are a Yjs
+document. On the server it is one word beside the counter, and in Alice's
+browser it is named the same way with the table:
+
+```ts title="web/src/notes.ts"
+const doc = new Y.Doc()
+
+// What is in the column goes into the document: when it is opened, and
+// whenever someone else's edit arrives. Applying the same state twice
+// changes nothing.
+const reading = client
+  .reactiveQuery(db.select({ notes: tasks.notes }).from(tasks).where(eq(tasks.id, taskId)))
+  .subscribe(([task]) => {
+    if (task?.notes) Y.applyUpdate(doc, task.notes, 'arrived')
+  })
+
+// The person's own edits go into the column: an ordinary write of the
+// whole document. Mofu sends only what the server does not have.
+let waiting: ReturnType<typeof setTimeout> | undefined
+let atLatest: ReturnType<typeof setTimeout> | undefined
+doc.on('update', (_update: Uint8Array, origin: unknown) => {
+  if (origin === 'arrived') return
+  // Two seconds after typing stops, and at least every ten.
+  const save = () => {
+    clearTimeout(waiting)
+    clearTimeout(atLatest)
+    waiting = atLatest = undefined
+    void db.update(tasks).set({ notes: Y.encodeStateAsUpdate(doc) }).where(eq(tasks.id, taskId))
+  }
+  clearTimeout(waiting)
+  waiting = setTimeout(save, 2_000)
+  atLatest ??= setTimeout(save, 10_000)
+})
+```
+
+What this costs, and does not cover:
+
+- **The column grows with the edits made to it.** Yjs keeps a trace of
+  what was deleted. This is the one place where something of the app's
+  grows with edits and not with rows, and it is the app's choice
+  ([What stays](/docs/architecture/invariants#what-stays)). A row has a
+  largest size on the server, and a document must stay under it.
+- **Each save is a row written**, and the server reads the whole
+  document to merge into it. An app saves a document a moment after
+  typing stops, not at every key: two seconds, and at least every ten,
+  in the example.
+- **Cursors and who is present are not this.** They are passed on and not
+  stored ([Presence and broadcast](/docs/architecture/passed-on)).
+
 ## What is left room for
 
 The protocol keeps room for two things that are hard to add once old apps
 are in use:
 
 - **More kinds of change.** A counter's addition is one kind beside "set
-  this value". Others can follow, such as an update to a document sent as
-  the part that changed, not the whole.
+  this value", and what a merging column sends is another
+  ([Columns that merge](#columns-that-merge)).
 - **Messages that are passed on and not stored.** Cursors, "typing",
-  presence.
+  presence ([Presence and broadcast](/docs/architecture/passed-on)).
 
 Lists are ordered by an ordinary column holding a sortable position; sets and
 nested data are rows. Neither needs anything from Mofu.

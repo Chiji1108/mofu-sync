@@ -36,7 +36,7 @@ export async function send(body: string) {
     id: crypto.randomUUID(),
     workspace: 'workspaces/design-team',
     channelId: 'development',
-    author: 'dana',
+    author: 'alice',
     body,
   })
 }

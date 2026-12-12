@@ -3,63 +3,90 @@ title: Integrations
 ---
 
 What Mofu sits inside, or could. This is a list of where things stand, not
-of what is promised: only what is marked *designed* is on the
+of what is promised: only what is marked *planned* is on the
 [roadmap](/docs/project/roadmap).
 
 | Mark | Means |
 | --- | --- |
-| **Designed** | Its API is written down ([The proposed API](/docs/architecture/packages#the-proposed-api)) and it is on the roadmap. Nothing is built yet |
-| **Looked into** | Read against what Mofu needs, with the answer written here. Not planned |
-| **Named** | Someone may want it. Nothing has been read |
+| **Planned** | Its API is written down ([The proposed API](/docs/architecture/packages#the-proposed-api)) and it is on the roadmap. Nothing is built yet |
+| **Exploring** | Being read against what Mofu needs. Nothing is marked so today |
+| **Community** | Not planned here. One made by someone else is welcome, once the line it is built against stands still |
+| **Not possible** | Read against what Mofu needs, and it does not give it |
 
-Looking into more than will be built has a use of its own: a client's API
-that only fits one library is found out before it is fixed. So the scope
-of what is built stays narrow, and what the design is held against is
-wide.
+A part marked *community* is built against the line between a client's
+core and its two parts
+([The three parts of a client](/docs/architecture/packages#the-three-parts-of-a-client)).
+That line is a proposal until the first client is built and will move
+before then, so nothing is asked for yet. What the list is for now is to
+hear what is wanted, and to hold the design against more than the
+libraries it is built for first. Nothing marked *community* has been
+read: the last column is where to begin, not a finding.
 
-## Data libraries, on the device
+## SQLite, where the app runs
 
-A client sits inside a library the app already uses, and needs five
-things of it ([What a data library must be](/docs/architecture/packages#what-a-data-library-must-be)):
-tables the app declares, the app's own connection, writes it did not make
-are seen, a commit can be heard, and migrations the app runs. Looking
-into a library is answering those five.
+The first of a client's two parts: the connection, hearing a commit, and
+what watches the database
+([What a client's two parts must give](/docs/architecture/packages#what-a-clients-two-parts-must-give)).
+
+| Where | SQLite | Mark | |
+| --- | --- | --- | --- |
+| A browser | SQLocal | Planned | `@mofu-sync/sqlocal`, built first. What is not yet known of it is in [Open questions](/docs/project/open-questions) |
+| React Native | expo-sqlite | Community | Drizzle runs on it, so `@mofu-sync/drizzle` would serve |
+| Node, Bun | better-sqlite3 | Community | First to ask: is it a device that writes offline, or a server |
+| Apple | GRDB | Planned, inside `MofuSQLiteData` | Cut out as a part of its own when someone uses GRDB without SQLiteData |
+| Android | Room's driver (`androidx.sqlite`) | Planned, inside `mofu-room` | Whether triggers may be made on Room's tables is to be tried |
+| Rust | sqlx | Planned, inside `mofu-seaorm` | Cut out as for GRDB |
+| Rust | rusqlite | Community | |
+| .NET | Microsoft.Data.Sqlite | Community | |
+| Python | sqlite3 | Community | As for better-sqlite3 |
+| Go | database/sql | Community | As for better-sqlite3 |
+
+## The library the tables are declared in
+
+The second part: the tables' names, columns and keys, in the library's
+own types. An app with no such library names them to Mofu as text.
 
 | Language | Library | Mark | |
 | --- | --- | --- | --- |
-| TypeScript | SQLocal, with Drizzle | Designed | `@mofu-sync/sqlocal`, built first. What is not yet known of it is in [Open questions](/docs/project/open-questions) |
-| TypeScript | expo-sqlite | Named | The way in for React Native |
-| TypeScript | better-sqlite3 | Named | First to ask: is it a device that writes offline, or a server |
-| Swift | SQLiteData | Designed | `MofuSQLiteData` |
-| Swift | GRDB alone | Named | `MofuSQLiteData` writes through GRDB, so most of a client is there already |
-| Swift | SwiftData, Core Data | Looked into | No: they give neither declared tables, nor a connection, nor notice of a write made beneath them ([Packages](/docs/architecture/packages#what-a-data-library-must-be)) |
-| Kotlin | Room | Designed | `mofu-room`. Whether triggers may be made on Room's tables is to be tried |
-| Kotlin | SQLDelight | Named | The way in for Kotlin Multiplatform |
-| Rust | SeaORM | Designed | `mofu-seaorm` |
-| Rust | sqlx alone, rusqlite | Named | SeaORM sits on sqlx, as SQLiteData does on GRDB |
-| Dart | Drift | Named | The way in for Flutter |
-| C# | EF Core, Microsoft.Data.Sqlite | Named | |
-| Python | SQLAlchemy, sqlite3 | Named | As for better-sqlite3 |
-| Go | sqlc, database/sql | Named | As for better-sqlite3 |
+| TypeScript | Drizzle | Planned | `@mofu-sync/drizzle`, for any SQLite Drizzle runs on |
+| Swift | SQLiteData | Planned | `MofuSQLiteData` |
+| Swift | SwiftData, Core Data | Not possible | They give neither declared tables, nor a connection, nor notice of a write made beneath them ([Packages](/docs/architecture/packages#what-a-clients-two-parts-must-give)) |
+| Kotlin | Room | Planned | `mofu-room` |
+| Kotlin | SQLDelight | Community | The way in for Kotlin Multiplatform |
+| Rust | SeaORM | Planned | `mofu-seaorm` |
+| Dart | Drift | Community | The way in for Flutter. It needs a core in Dart first |
+| C# | EF Core | Community | It needs a core in C# first |
+| Python | SQLAlchemy | Community | As for better-sqlite3 |
+| Go | sqlc | Community | As for better-sqlite3 |
 
-A driver with no library on top (rusqlite, Microsoft.Data.Sqlite,
-sqlite3, database/sql) has no tables the app declares in code and nothing
-that notices a write. A client for one would take the tables as names and
-leave the screen to the app. Whether that is still Mofu is not decided.
+A language with no core (Dart, C#, Python, Go) needs one before either
+part: the protocol and the rule for applying a change, checked against
+the [test vectors](/docs/spec/test-vectors). That is most of a client.
+
+## Columns that merge
+
+A column whose changes merge instead of conflicting needs two functions
+of a library, and needs them in every language the app has a client in
+([Columns that merge](/docs/architecture/conflicts#columns-that-merge)).
+
+| Format | Mark | |
+| --- | --- | --- |
+| Yjs | Planned, for the server and JavaScript | `@mofu-sync/yjs`. Its awareness (cursors) can ride on a presence. In Swift, Kotlin and Rust it would rest on yrs and its bindings, which have not been read |
+| Automerge | Community | One core in Rust with bindings for JavaScript, Swift and Java, as remembered and not read. It keeps a document's whole history, so the column grows more |
 
 ## On the server
 
 | For | Sits inside | Mark | |
 | --- | --- | --- | --- |
-| The sync actor | Durable Objects, with Drizzle | Designed | `@mofu-sync/durable-objects` |
-| The sync actor | Another host of actors (Rivet Actors) | Named | If it can give what the server uses ([On the server](/docs/architecture/server)) |
-| Who is asking | Better Auth | Designed | `@mofu-sync/better-auth` |
-| Who is asking | Clerk, Auth0 | Named | Mofu takes an opaque identity from any sign-in; a package is only the wiring |
-| The control plane | D1 | Designed | `@mofu-sync/d1` ([The control plane](/docs/architecture/control-plane)) |
-| Copies to start over from | R2 | Designed | `@mofu-sync/r2` ([Downstream](/docs/architecture/downstream)) |
-| The actors' changes, as a stream | K2 | Designed | `@mofu-sync/k2` |
-| Tables to query across actors | D1 | Designed | `@mofu-sync/d1` |
-| Every change kept | Basin | Designed | `@mofu-sync/basin` |
+| The sync actor | Durable Objects, with Drizzle | Planned | `@mofu-sync/durable-objects` |
+| The sync actor | Another host of actors (Rivet Actors) | Community | If it can give what the server uses ([On the server](/docs/architecture/server)) |
+| Who is asking | Better Auth | Planned | `@mofu-sync/better-auth` |
+| Who is asking | Clerk, Auth0 | Community | Mofu takes an opaque identity from any sign-in; a package is only the wiring |
+| The control plane | D1 | Planned | `@mofu-sync/d1` ([The control plane](/docs/architecture/control-plane)) |
+| Copies to start over from | R2 | Planned | `@mofu-sync/r2` ([Downstream](/docs/architecture/downstream)). Not an archive: a copy is replaced by the next |
+| The actors' changes, as a stream | K2 | Planned | `@mofu-sync/k2` |
+| Tables to query across actors | D1 | Planned | `@mofu-sync/d1` |
+| Every change kept, to ask about later | Basin | Planned | `@mofu-sync/basin` |
 
 Workflows and Queues are not here: they are things the app or Mofu might
 use, not things Mofu sits inside.
@@ -71,9 +98,11 @@ Reading is the library's. SwiftUI has `@FetchAll`, Compose has Room's
 reaches them as any write does. So there is no Mofu for a UI framework to
 read rows through.
 
-What only Mofu knows is small, and each client gives it in the way its
+What only Mofu knows is small, and each core gives it in the way its
 language observes things:
 
+- who else is connected and what each says of itself, and what is
+  broadcast ([Presence and broadcast](/docs/architecture/passed-on));
 - whether a sync actor is offline, syncing or synced, refused, or needs
   the app updated;
 - a change that did not hold, and why;
@@ -82,15 +111,14 @@ language observes things:
 
 | Where | How it is given | Mark |
 | --- | --- | --- |
-| Any JavaScript | A function to subscribe with | Designed, in `@mofu-sync/sqlocal` |
-| Swift | `AsyncStream` | Designed, in `MofuSQLiteData` |
-| Kotlin | `Flow` and `StateFlow` | Designed, in `mofu-room` |
-| Rust | Channels (`watch`, `broadcast`) | Designed, in `mofu-seaorm` |
-| React, Solid, Vue, Svelte | A hook, a signal, a composable, a store over the function above | Named |
-| SwiftUI | An `@Observable` over the stream | Named |
-| Jetpack Compose | Nothing more: a `StateFlow` is collected as state | Named |
-| Flutter, WinUI 3 | With a client for Drift or EF Core, if there is one | Named |
+| Any JavaScript | A function to subscribe with | Planned, in `@mofu-sync/client` |
+| Swift | `AsyncStream` | Planned, in `MofuSQLiteData` |
+| Kotlin | `Flow` and `StateFlow` | Planned, in `mofu-room` |
+| Rust | Channels (`watch`, `broadcast`) | Planned, in `mofu-seaorm` |
+| React, Solid, Vue, Svelte | A hook, a signal, a composable, a store over the function above | Community |
+| SwiftUI | An `@Observable` over the stream | Community |
+| Jetpack Compose | Nothing more: a `StateFlow` is collected as state | |
 
-These are a few lines each over what the client already gives. Whether
+These are a few lines each over what the core already gives. Whether
 they are packages, or a page of examples, is decided when the first is
 wanted.

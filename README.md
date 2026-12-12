@@ -8,8 +8,8 @@ writes on the device, with or without a connection, and Mofu carries the
 changes between the two.
 
 On the device Mofu is not a database and brings no query API of its own.
-It sits inside the data library the app already uses (SeaORM, SQLiteData or
-Room), so the models and the queries stay as they are.
+It sits inside the data library the app already uses (Drizzle, SQLiteData,
+Room or SeaORM), so the models and the queries stay as they are.
 
 Nothing is implemented yet. [The design](website/content/docs/index.md) and
 [the protocol](website/content/docs/spec/index.md), which says what a

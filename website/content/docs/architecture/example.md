@@ -24,16 +24,16 @@ One sync actor for each workspace, and one for each person.
 | `channels` | the workspace | a small table held whole |
 | `messages` | the workspace | divided by channel, taken by the page |
 | `reactions` | the workspace | rows that go with a message; a key of three columns, taken off and put back |
-| `tasks` | the workspace | a rule for each column, and a counter |
+| `tasks` | the workspace | a rule for each column, a counter, and notes that merge (a Yjs document) |
 
 ## Who uses it
 
 | | Device | Library |
 | --- | --- | --- |
-| Alice | an iPhone | SQLiteData |
-| Bob | an Android phone | Room |
-| Charlie | a desktop app | SeaORM |
-| Dana | a browser | SQLocal, with Drizzle |
+| Alice | a browser | SQLocal, with Drizzle |
+| Bob | an iPhone | SQLiteData |
+| Charlie | an Android phone | Room |
+| Dana | a desktop app | SeaORM |
 
 They are used wherever a page needs someone to do something. One
 history, to show how they are read:
@@ -41,10 +41,10 @@ history, to show how they are read:
 - Alice, with no network, ticks a task as done.
 - Bob changes the same task's title. His change reaches the workspace.
 - Charlie deletes the task. His delete reaches the workspace after Bob's.
-- Alice's phone finds the network.
+- Alice's browser finds the network.
 
 Her change names a row that is gone, so it is not applied, and her app is
-told so with the reason: *gone*. Catching up, her phone is sent Bob's
+told so with the reason: *gone*. Catching up, her browser is sent Bob's
 change and then Charlie's delete, and the task leaves her list. Nothing is
 brought back, and nothing was dropped without her app hearing of it
 ([What always holds](/docs/architecture/invariants), 9).
@@ -57,7 +57,8 @@ brought back, and nothing was dropped without her app hearing of it
 | [Partial sync](/docs/architecture/partial-sync) | a channel opened, older messages asked for | the four devices |
 | [Where a row belongs](/docs/architecture/placement) | messages by channel, reactions with their message, a message kept from someone who was blocked | the server |
 | [Access control](/docs/architecture/access) | members only; owners change the members | the server |
-| [Conflict resolution](/docs/architecture/conflicts) | two people edit one task; votes are counted | the server |
+| [Presence and broadcast](/docs/architecture/passed-on) | who is typing in a channel; a finished task celebrated on every screen | the server and the browser |
+| [Conflict resolution](/docs/architecture/conflicts) | two people edit one task; votes are counted; notes typed by two people merge | the server and the browser |
 | [On the device](/docs/architecture/device) | the four apps set up, a message written, a change that did not hold | the four devices |
 | [On the server](/docs/architecture/server) | the workspace's actor, and the Worker in front of it | the server |
 | [From one sync actor to another](/docs/architecture/actor-to-actor) | a person's own actor holds the tasks that are theirs | the server |

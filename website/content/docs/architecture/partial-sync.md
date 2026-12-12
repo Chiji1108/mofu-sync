@@ -53,31 +53,34 @@ named to Mofu.
 > the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
 
 A device says which sync actors it holds, and of a divided table which
-partitions. Here Charlie, Alice, Bob and Dana each open a channel of a
+partitions. Here Alice, Bob, Charlie and Dana each open a channel of a
 workspace and scroll up.
 
-```rust title="desktop/src/main.rs"
+```ts title="web/src/channel.ts"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
-let workspace = sync.open("workspaces/design-team").await?;
-let channel = workspace.partition(message::Entity, "development");
+const workspace = await sync.open('workspaces/design-team')
+const channel = workspace.partition('messages', 'development')
 
 // The newest page now, and every new message from here on.
-channel.want().await?;
+await channel.want()
 
 // The person scrolls up.
-let held = channel.older().await?;
-if held.from_the_first {
-    // Nothing older to ask for: the app shows the start of the channel.
+const held = await channel.older()
+if (held.fromTheFirst) {
+  // Nothing older to ask for: the app shows the start of the channel.
 }
 
-// Reading is the app's own, through SeaORM, as before.
-let _messages = message::Entity::find().all(db).await?;
+// Reading is the app's own, through SQLocal: the query runs again when
+// a message arrives, or is written in this tab or another.
+client
+  .reactiveQuery(db.select().from(messages).where(eq(messages.channelId, 'development')))
+  .subscribe(show)
 
 // A search of the app's own server gave a key: bring that message in.
-workspace.fetch(message::Entity, ["m-8d2f".to_owned()]).await?;
+await workspace.fetch('messages', [{ id: 'm-8d2f' }])
 
 // The person leaves the channel.
-channel.let_go().await?;
+await channel.letGo()
 ```
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
@@ -111,31 +114,28 @@ if (held.fromTheFirst) {
 channel.letGo()
 ```
 
-```ts title="web/src/channel.ts"
+```rust title="desktop/src/main.rs"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
-const workspace = await sync.open('workspaces/design-team')
-const channel = workspace.partition('messages', 'development')
+let workspace = sync.open("workspaces/design-team").await?;
+let channel = workspace.partition(message::Entity, "development");
 
 // The newest page now, and every new message from here on.
-await channel.want()
+channel.want().await?;
 
 // The person scrolls up.
-const held = await channel.older()
-if (held.fromTheFirst) {
-  // Nothing older to ask for: the app shows the start of the channel.
+let held = channel.older().await?;
+if held.from_the_first {
+    // Nothing older to ask for: the app shows the start of the channel.
 }
 
-// Reading is the app's own, through SQLocal: the query runs again when
-// a message arrives, or is written in this tab or another.
-client
-  .reactiveQuery(db.select().from(messages).where(eq(messages.channelId, 'development')))
-  .subscribe(show)
+// Reading is the app's own, through SeaORM, as before.
+let _messages = message::Entity::find().all(db).await?;
 
 // A search of the app's own server gave a key: bring that message in.
-await workspace.fetch('messages', [{ id: 'm-8d2f' }])
+workspace.fetch(message::Entity, ["m-8d2f".to_owned()]).await?;
 
 // The person leaves the channel.
-await channel.letGo()
+channel.let_go().await?;
 ```
 
 - **`want` and `older` say how much is held.** When every row from the

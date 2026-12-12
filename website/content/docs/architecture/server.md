@@ -82,6 +82,7 @@ export class WorkspaceActor extends DurableObject<Env> {
     connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
     changed: (changes) => this.tellAssignees(changes), // after each commit
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+    // ...
     tables: {
       members: {
         write: (identity, _change, db) => {
@@ -121,6 +122,8 @@ export class WorkspaceActor extends DurableObject<Env> {
 
 - **`changed` and `use`** are for [other sync actors](/docs/architecture/actor-to-actor)
   and for what is [downstream](/docs/architecture/downstream).
+- **What is left out there** is the check on what is passed on and not
+  stored ([Presence and broadcast](/docs/architecture/passed-on)).
 - **A check returns nothing to accept**, `reject(reason)` to refuse, or
   the values to write instead and whom the row is kept from
   ([Access control](/docs/architecture/access)).

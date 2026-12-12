@@ -20,7 +20,6 @@ data class TaskEntity(
     val workspace: String,
     val title: String,
     val assignee: String?,
-    val notes: String?,
     @ColumnInfo(defaultValue = "0") val done: Boolean = false,
     @ColumnInfo(defaultValue = "0") val votes: Long = 0,
 )

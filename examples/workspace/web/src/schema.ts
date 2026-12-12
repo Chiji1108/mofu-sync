@@ -1,4 +1,4 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { blob, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 // The same tables as the server's, in the same library. Each has one
 // column the server's does not: the workspace a row belongs to, since this
@@ -9,7 +9,7 @@ export const tasks = sqliteTable('tasks', {
   workspace: text().notNull(),
   title: text().notNull(),
   assignee: text(),
-  notes: text(),
+  notes: blob().$type<Uint8Array>(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
   votes: integer().notNull().default(0),
 })

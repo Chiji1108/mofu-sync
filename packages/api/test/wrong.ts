@@ -32,15 +32,16 @@ mofu(ctx, { ...rest, tables: { reactions: { goesWith: { table: 'members', by: ['
 // rows kept from someone on an update, where only an insert may say so.
 mofu(ctx, { ...rest, tables: { tasks: { write: () => ({ keptFrom: ['someone'] }) } } })
 
-// ------------------------------------------------- the browser client
+// ---------------------------------------- Drizzle tables on a device
 
-import type { Options as WebOptions } from '../src/web.ts'
+import type { Synced } from '../src/drizzle.ts'
+import { yjs } from '../src/yjs.ts'
 import { sqliteTable as table, text as txt, integer as int } from 'drizzle-orm/sqlite-core'
 
 const web = {
   notes: table('notes', { id: txt().primaryKey(), workspace: txt().notNull(), pinned: int().notNull(), stars: int() }),
 }
-type Web = WebOptions<typeof web>['tables']
+type Web = Synced<typeof web>
 
 export const refusedOnTheDevice: Web[] = [
   // @ts-expect-error the column that names the sync actor holds text
@@ -49,4 +50,6 @@ export const refusedOnTheDevice: Web[] = [
   { notes: { actor: 'workspace', counters: ['stars'] } },
   // @ts-expect-error a partition is a column of the table
   { notes: { actor: 'workspace', partitionBy: 'folder' } },
+  // @ts-expect-error a Yjs document is bytes, not a number
+  { notes: { actor: 'workspace', merged: { pinned: yjs() } } },
 ]
