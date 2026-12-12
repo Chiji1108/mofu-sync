@@ -257,6 +257,8 @@ app's can run under the flag.
 - The database must only move forward: set back from a backup, or copied
   to a second device, it is outside what Mofu promises
   ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
+  The native clients notice the commonest way it happens
+  ([A database that came from elsewhere](#a-database-that-came-from-elsewhere)).
 
 A change that was not applied is handed to the app, for telling the person.
 There is nothing to undo: the row is already as the server has it.
@@ -379,6 +381,69 @@ device like the others, with three things of its own.
 - **A database that was cleared comes back empty** and takes its sync
   actors whole, as a new device does. What it had not sent is lost, and
   nothing can say so afterwards.
+
+## A database that came from elsewhere
+
+Mofu takes for granted that a device's database only moves forward
+([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
+A phone set up from a backup, or from another phone, breaks that
+without anyone meaning to: the database arrives as it was some time
+ago, with a client id another database has gone on using. So the native
+clients keep a **client marker**: the database's client id, written a
+second time in a place the platform does not copy with the database.
+
+| Platform | Where the marker is kept |
+| --- | --- |
+| iOS | the keychain, as an item for this device only |
+| Android | the directory of files left out of backup (`getNoBackupFilesDir()`) |
+| Desktop | a file beside the database. It catches little: a folder copied or restored takes the file with it |
+| Browser | none. A browser has nowhere that outlives the database |
+
+When Mofu starts, before anything is sent or received:
+
+| Client id in the database | Marker | What Mofu does |
+| --- | --- | --- |
+| none | none, or any | a new client: a client id is made, written to the marker, then to the database |
+| there | the same | starts |
+| there | another, or none | sends and receives nothing. Every sync actor's status is *client unconfirmed* |
+| there | cannot be read | sends and receives nothing, and reads it again later |
+
+The marker is written first, always. Stopped between the two writes,
+Mofu finds a marker and no client id, and begins again as new.
+
+A marker that cannot be read is not a marker that is missing. On iOS
+the keychain is closed from the time the phone is switched on until
+it is first unlocked, and an app woken in that time must wait, not conclude.
+
+Mofu does not ask why the two differ. A restore, a copy and a marker
+lost look the same, and need the same thing: the client id cannot be
+trusted to be this database's alone.
+
+**Going on.** The app decides, and calls `startAsNewClient()`:
+
+1. A new client id is written to the marker.
+2. In one transaction, the database takes that client id and every sync
+   actor it holds is reset ([Reset](/docs/spec/connecting#reset)). What
+   was not confirmed leaves the outbox and is handed to the app as
+   *removed*, since the database it came from may have sent it: sent
+   again under a new client id, a counter would be added to twice.
+3. Each actor is taken whole.
+
+Rows are kept, and so is every table and column that is not synced.
+Stopped after the first step, Mofu finds a marker that differs and
+waits for the call again.
+
+This is a safeguard, not a promise. It is not in the protocol, and the
+server knows nothing of it. What it does not catch:
+
+- a database set back on the same device, where the marker still
+  agrees. On iOS that includes a phone erased and restored from its own
+  backup, since the keychain item can return with it;
+- a database copied together with its marker, as on a desktop;
+- anything in a browser.
+
+On iOS a keychain item also outlives the app being deleted. Installed
+again, the app finds a marker and no database, and begins as new.
 
 ## Noticing
 

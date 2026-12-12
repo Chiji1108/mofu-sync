@@ -21,9 +21,10 @@ exactly these.
   its client id. A device restored from a backup that holds the database
   breaks this, and so does a file copied from one machine to another.
   Mofu does not detect it and does not recover from it: the server can
-  take operations of the copy for ones it has applied, and drop them. An
-  app keeps the database out of device backups, or starts a restored
-  device with an empty one; the server has the data.
+  take operations of the copy for ones it has applied, and drop them.
+  The native clients stop before syncing where they can tell, as a
+  safeguard and not a promise
+  ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)).
 
 ## Expected, and what is done
 

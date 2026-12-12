@@ -104,7 +104,15 @@ sealed interface Outcome {
     data class Reset(val values: Map<String, Any?>?) : Outcome
 }
 
-enum class Status { OFFLINE, SYNCING, SYNCED, INCOMPATIBLE, REFUSED }
+enum class Status {
+    OFFLINE, SYNCING, SYNCED, INCOMPATIBLE, REFUSED,
+    /**
+     * This database's client id is not the one this installation is known by:
+     * the database may have come from a backup or from another device. Nothing
+     * is sent or received until the app calls `startAsNewClient()`.
+     */
+    CLIENT_UNCONFIRMED,
+}
 
 /** How much of a partition this device holds. */
 data class Held(
@@ -129,6 +137,14 @@ class Mofu private constructor() {
     suspend fun close(actor: String): Unit = TODO()
     /** The outcomes of operations that were not applied. The rows are already as the server has them. */
     val outcomes: Flow<OperationOutcome> get() = TODO()
+    /**
+     * Go on as a new client, where the status is CLIENT_UNCONFIRMED. The
+     * database takes a new client id, and every sync actor it holds is reset:
+     * what was not confirmed leaves the outbox and comes through `outcomes`
+     * as Removed, since the database it came from may have sent it. Rows are
+     * kept, and each actor is then taken whole.
+     */
+    suspend fun startAsNewClient(): Unit = TODO()
 
     /** One sync actor this device holds. */
     class Actor {

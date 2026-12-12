@@ -105,6 +105,10 @@ public enum Status: Sendable {
   case incompatible
   /// The person may not connect to this sync actor, or it has ended.
   case refused
+  /// This database's client id is not the one this installation is known by: the database may have
+  /// come from a backup or from another device. Nothing is sent or received until the app calls
+  /// `startAsNewClient()`.
+  case clientUnconfirmed
 }
 
 /// How much of a partition this device holds.
@@ -131,6 +135,11 @@ public final class Mofu: Sendable {
   public func close(_ actor: String) async throws { fatalError() }
   /// The outcomes of operations that were not applied. The rows are already as the server has them.
   public var outcomes: AsyncStream<OperationOutcome> { fatalError() }
+  /// Go on as a new client, where the status is `clientUnconfirmed`. The database takes a new client
+  /// id, and every sync actor it holds is reset: what was not confirmed leaves the outbox and comes
+  /// through `outcomes` as removed, since the database it came from may have sent it. Rows are kept,
+  /// and each actor is then taken whole.
+  public func startAsNewClient() async throws { fatalError() }
   /// A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent.
   public func migrate(_ migration: (Database) throws -> Void) throws { fatalError() }
   /// Another process wrote to the database (a widget, an extension): send what it recorded.
