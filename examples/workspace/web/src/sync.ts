@@ -20,6 +20,8 @@ export const sync = await mofu({
     members: { actor: 'workspace' },
     channels: { actor: 'workspace' },
     blocks: { actor: 'workspace' },
+    // Rows of the person's own sync actor, not of a workspace.
+    myTasks: { actor: 'person' },
   }),
   // What is passed on and not stored: where each person is, and a moment to share.
   passedOn: passedOn<Here, Moment>(),

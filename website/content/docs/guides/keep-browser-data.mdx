@@ -7,23 +7,39 @@ short of space, and with the database go the changes not yet sent.
 Nothing can say so afterwards: the database comes back empty and takes
 its sync actors whole, as a new device does.
 
-> **Proposed API.** Nothing is implemented, so these steps cannot be run
-> yet. The code is taken from [the example app](/docs/build) and may change
-> before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so these steps cannot be run
+yet. The code is taken from [the example app](/docs/build) and may change
+before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
-1. **Ask whether the browser has promised to keep it.** `sync.kept()`
-   says.
-2. **If not, ask it to**, with the browser's own
-   `navigator.storage.persist()`. A browser may grant it silently, ask
-   the person, or refuse.
-3. **If it will not, tell the person**, where they would otherwise trust
-   that work done offline is safe.
+<Steps>
+<Step>
+
+**Ask whether the browser has promised to keep it.** `sync.kept()`
+says.
+
+</Step>
+<Step>
+
+**If not, ask it to**, with the browser's own
+`navigator.storage.persist()`. A browser may grant it silently, ask
+the person, or refuse.
+
+</Step>
+<Step>
+
+**If it will not, tell the person**, where they would otherwise trust
+that work done offline is safe.
+
+</Step>
+</Steps>
 
 ```ts title="web/src/keep.ts"
 // A browser may clear a site's storage, and what was not yet sent with
 // it. The app asks the browser to keep it, and says so if it will not.
 if (!(await sync.kept()) && !(await navigator.storage.persist())) {
-  console.warn('Changes made offline may be lost if the browser clears this site')
+  say('Changes made offline may be lost if the browser clears this site')
 }
 ```
 

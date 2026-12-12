@@ -1,0 +1,21 @@
+import { useEffect, useState } from 'react'
+import { celebrated } from './presence.ts'
+import { useWorkspace } from './workspace.ts'
+
+// A finished task, cheered on every screen that is looking. Someone who
+// was offline sees the task done, and no cheer.
+export function Celebration() {
+  const { actor } = useWorkspace()
+  const [taskId, setTaskId] = useState<string | null>(null)
+
+  useEffect(
+    () =>
+      celebrated(actor, (id) => {
+        setTaskId(id)
+        setTimeout(() => setTaskId(null), 3_000)
+      }),
+    [actor],
+  )
+
+  return taskId && <p role="status" className="text-sm">🎉 A task is done</p>
+}

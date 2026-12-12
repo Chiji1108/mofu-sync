@@ -53,6 +53,26 @@ test('scene blocked: a message kept from someone reaches none of their devices',
   assert.deepEqual(frames[3]!.server.messages[0]!.keptFrom, ['Bob'])
 })
 
+test('scene put-back: what came after the copy is gone, and what was never applied is sent', () => {
+  const frames = scenes.find((s) => s.id === 'put-back')!.frames.map((f) => view(f.steps))
+  assert.equal(frames[2]!.server.rows[0]!.title, 'Draft the brief')
+  // Put back: the epoch is another, and the title is the copy's.
+  assert.deepEqual([frames[3]!.server.epoch, frames[3]!.server.rows[0]!.title], [1, 'Write the brief'])
+  assert.deepEqual(frames[3]!.devices.map((d) => d.online), [false, false])
+  // Bob takes it whole; Alice's vote, never applied, is sent to the actor as it now is.
+  assert.equal(frames[4]!.devices[1]!.sees[0]!.title, 'Write the brief')
+  assert.deepEqual(frames[5]!.server.rows, [{ title: 'Write the brief', assignee: 'no one', votes: 1 }])
+})
+
+test('scene handed-on: an entry handed on twice is applied once', () => {
+  const frames = scenes.find((s) => s.id === 'handed-on')!.frames.map((f) => view(f.steps))
+  assert.deepEqual(frames[1]!.downstream, { waiting: [], reader: { reached: 0, rows: [] } })
+  assert.equal(frames[2]!.downstream.waiting.length, 2)
+  assert.deepEqual(frames[3]!.downstream.reader, { reached: 1, rows: frames[3]!.server.rows })
+  assert.equal(frames[5]!.downstream.waiting.length, 2)
+  assert.deepEqual(frames[6]!.downstream, { waiting: [], reader: { reached: 2, rows: frames[6]!.server.rows } })
+})
+
 test('what a reader does by hand: every order of a few actions leaves nothing wrong', () => {
   const moves = [
     act.offline('Alice'), act.online('Alice'), act.offline('Bob'), act.online('Bob'),
@@ -60,6 +80,7 @@ test('what a reader does by hand: every order of a few actions leaves nothing wr
     act.vote('Bob'), act.remove('Bob'), act.add('Bob', 3),
     act.open('Alice', 'design'), act.open('Bob', 'design'), act.leave('Bob', 'design'), act.older('Bob', 'design'),
     act.say('Alice', 'design', 1), act.say('Bob', 'random', 2), act.say('Alice', 'design', 3, ['Bob']), act.react('Bob', 'm1'), act.react('Alice', 'm3'),
+    act.copy(), act.putBack(), act.handOn(), act.handOn(false), act.read(),
   ]
   let seed = 7
   const pick = () => moves[(seed = (seed * 48271) % 2147483647) % moves.length]!

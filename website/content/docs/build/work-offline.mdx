@@ -3,10 +3,12 @@ title: 3. Work offline
 description: Edits made with no network are kept and sent later, and the app says so.
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -22,6 +24,9 @@ wait in a log until the server has it.
 
 What this chapter adds is what the person is told.
 
+<Steps>
+<Step>
+
 **A line of status.** Mofu says where a sync actor stands, and the app
 puts it in words:
 
@@ -35,11 +40,19 @@ const words: Record<Status, string> = {
 }
 
 export function SyncStatus() {
+  const { actor } = useWorkspace()
   const [status, setStatus] = useState<Status>('offline')
-  useEffect(() => workspace.status(setStatus), [])
-  return <p role="status">{words[status]}</p>
+  useEffect(() => actor.status(setStatus), [actor])
+  return (
+    <Badge role="status" variant={status === 'synced' ? 'secondary' : 'outline'} className="self-start">
+      {words[status]}
+    </Badge>
+  )
 }
 ```
+
+</Step>
+<Step>
 
 **A promise from the browser** not to clear the database, since changes
 made offline now wait in it:
@@ -48,15 +61,54 @@ made offline now wait in it:
 // A browser may clear a site's storage, and what was not yet sent with
 // it. The app asks the browser to keep it, and says so if it will not.
 if (!(await sync.kept()) && !(await navigator.storage.persist())) {
-  console.warn('Changes made offline may be lost if the browser clears this site')
+  say('Changes made offline may be lost if the browser clears this site')
 }
 ```
+
+</Step>
+<Step>
+
+**What the person is told is the app's own state**, and is not a row.
+Rows are in SQLite, where Mofu syncs them. What is only on this screen,
+for now, is in a Zustand store:
+
+```ts title="web/src/notices.ts"
+type Notices = {
+  notices: { id: number; text: string }[]
+  say(text: string): void
+  dismiss(id: number): void
+}
+
+export const useNotices = create<Notices>((set) => ({
+  notices: [],
+  say: (text) => set((s) => ({ notices: [...s.notices, { id: Date.now() + Math.random(), text }] })),
+  dismiss: (id) => set((s) => ({ notices: s.notices.filter((n) => n.id !== id) })),
+}))
+
+/** Tell the person something, from anywhere: a listener of Mofu's is not a component. */
+export const say = (text: string) => useNotices.getState().say(text)
+```
+
+| In Zustand | In SQLite |
+| --- | --- |
+| what the person is told and has not dismissed | tasks |
+| what is typed and not sent (chapter 11) | messages, reactions |
+| anything else that is only this screen's | members, channels |
+
+Nothing in the left column is synced, and nothing in the right column
+is kept anywhere else.
+
+</Step>
+<Step>
 
 **Try it.** In the browser's developer tools, switch the network off.
 Add a task and tick another: the screen changes at once, and the status
 line says the changes are kept. Reload the page: they are still there.
 Switch the network back on: the status line goes to up to date, and the
 other tab shows the edits.
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -103,9 +155,14 @@ her log applied.
 
 ## Architecture
 
-- The two things a device keeps, and why:
-  [Confirmed and pending](/docs/architecture/confirmed-and-pending)
-- What is promised whatever happens:
-  [What always holds](/docs/architecture/invariants)
-- Everything that can fail, and what Mofu does:
-  [What can go wrong](/docs/architecture/failure-model)
+<Cards>
+  <Card title="Confirmed and pending" href="/docs/architecture/confirmed-and-pending">
+    The two things a device keeps, and why
+  </Card>
+  <Card title="What always holds" href="/docs/architecture/invariants">
+    What is promised whatever happens
+  </Card>
+  <Card title="What can go wrong" href="/docs/architecture/failure-model">
+    Everything that can fail, and what Mofu does
+  </Card>
+</Cards>

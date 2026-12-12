@@ -30,7 +30,8 @@ export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
     schema,
     forgetDeletesAfter: days(90),
-    connect: (identity) => (identity === this.ctx.id.name ? 'read' : null),
+    // Named people/<user id>: only that person connects, and only to read.
+    connect: (identity) => (`people/${identity}` === this.ctx.id.name ? 'read' : null),
     tables: { myTasks: {} },
   })
 
@@ -47,7 +48,7 @@ export class PersonActor extends DurableObject<Env> {
       for (const c of news.changes) {
         if (c.table !== 'tasks') continue
         const key = { workspace, taskId: c.row.id }
-        const mine = c.kind !== 'delete' && c.row.assignee === this.ctx.id.name
+        const mine = c.kind !== 'delete' && `people/${c.row.assignee}` === this.ctx.id.name
         if (this.has(key)) {
           if (mine) this.mofu.update(myTasks, key, { title: c.row.title, done: c.row.done })
           else this.mofu.delete(myTasks, key)

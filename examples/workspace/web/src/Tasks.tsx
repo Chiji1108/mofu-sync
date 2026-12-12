@@ -1,38 +1,44 @@
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
+import { eq } from 'drizzle-orm'
 import { useState } from 'react'
 import { useReactiveQuery } from 'sqlocal/react'
 import { client, db } from './db.ts'
 import { tasks } from './schema.ts'
 import { addTask, remove, setDone, vote } from './tasks.ts'
+import { useWorkspace } from './workspace.ts'
 
 export function Tasks() {
+  const { name } = useWorkspace()
   // Reading is the app's own. The query runs again whenever the table
   // changes, whoever changed it.
-  const { data } = useReactiveQuery(client, db.select().from(tasks))
+  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, name)))
   const [title, setTitle] = useState('')
 
   return (
-    <section>
+    <section className="flex flex-col gap-3">
       <form
         onSubmit={(event) => {
           event.preventDefault()
           if (!title.trim()) return
-          void addTask(title)
+          void addTask(name, title)
           setTitle('')
         }}
       >
-        <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="A task" />
+        <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="A task" />
       </form>
-      <ul>
+      <ul className="flex flex-col gap-2">
         {data.map((task) => (
-          <li key={task.id}>
-            <input
-              type="checkbox"
-              checked={Boolean(task.done)}
-              onChange={(event) => void setDone(task.id, event.target.checked)}
-            />
-            {task.title}
-            <button onClick={() => void vote(task.id)}>▲ {task.votes}</button>
-            <button onClick={() => void remove(task.id)}>Delete</button>
+          <li key={task.id} className="flex items-center gap-2 text-sm">
+            <Checkbox checked={Boolean(task.done)} onCheckedChange={(done) => void setDone(task.id, done)} />
+            <span className="flex-1">{task.title}</span>
+            <Button variant="outline" size="sm" onClick={() => void vote(task.id)}>
+              ▲ {task.votes}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => void remove(task.id)}>
+              Delete
+            </Button>
           </li>
         ))}
       </ul>

@@ -3,10 +3,12 @@ title: 2. The same tasks on two devices
 description: A sync actor on the server, and the app's database handed to Mofu.
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -19,6 +21,9 @@ gives it a database file of its own.
 
 ## Build
 
+<Steps>
+<Step>
+
 **On the server, the same table.** The workspace is not a column here:
 the whole database belongs to one workspace.
 
@@ -30,6 +35,9 @@ export const tasks = sqliteTable('tasks', {
   notes: blob().$type<Uint8Array>(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
 ```
+
+</Step>
+<Step>
 
 **A sync actor** is a Durable Object that holds those tables and hands
 its sockets and its alarm to Mofu:
@@ -62,28 +70,41 @@ What is left out there is said in later chapters: who may connect
 the tasks as declared with nothing to say about them, `tasks: {}`: every
 column takes the value that arrives last.
 
+</Step>
+<Step>
+
 **A Worker in front of it** says who is asking and which workspace they
-want:
+want. It is a [Hono](https://hono.dev) app, as the rest of the app's
+server is:
 
 ```ts title="server/worker.ts"
-export default {
-  async fetch(request: Request, env: Env) {
-    // ...
-    const identity = await identityOf(auth(env), request)
-    if (!identity) return new Response(null, { status: 401 })
-    // ...
-    return toActor(request, {
-      actors: env.WORKSPACES,
-      name: workspaceOf(request),
-      control: d1(env.CONTROL),
-      identity,
-    })
-  },
-}
+// Everything else is for someone signed in. Who they are is their user id,
+// and to Mofu it is only a string.
+app.use(async (c, next) => {
+  const identity = await identityOf(auth(c.env), c.req.raw)
+  if (!identity) return c.body(null, 401)
+  c.set('identity', identity)
+  await next()
+})
+// ...
+// A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
+// actor named workspaces/3f9c…. The request goes on to it, with who is asking.
+app.all('/sync/workspaces/:id', (c) =>
+  toActor(c.req.raw, {
+    actors: c.env.WORKSPACES,
+    name: `workspaces/${c.req.param('id')}`,
+    control: d1(c.env.CONTROL),
+    identity: c.get('identity'),
+  }),
+)
 ```
 
-Until chapter 6, read `identityOf` as returning the same name for
+`toActor` is Mofu's: it sends the request on to the Durable Object of
+that name. Until chapter 6, read `identityOf` as returning the same name for
 everyone, and `token` in the app as giving nothing.
+
+</Step>
+<Step>
 
 **In the app, one new file.** It gives Mofu the database that is already
 open, and says which tables are synced and which column names the sync
@@ -106,19 +127,34 @@ export const sync = await mofu({
 
 `counters` and `merged` are for chapters 4 and 12.
 
-**And the workspace is opened**, once, where the app starts. `name` is
-`workspaces/design-team` until chapter 5:
+</Step>
+<Step>
 
-```ts title="web/src/workspace.ts"
-// Hold the workspace. Its tasks arrive in the app's table, and what the
-// app writes there is sent.
-export const workspace = await sync.open(name)
+**And the workspace is opened** when the person goes to it. The route
+of chapter 1 gave a screen the workspace's name; it now holds the
+workspace too:
+
+```diff title="web/src/routes/workspaces.$id.tsx"
+-  loader: ({ params }) => ({ name: `workspaces/${params.id}` }),
++  loader: async ({ params }) => {
++    const name = `workspaces/${params.id}`
++    return { name, actor: await sync.open(name) }
++  },
 ```
+
+</Step>
+<Step>
 
 **Try it.** Open the app in two tabs, one with `?device=a` and one with
 `?device=b`. Add a task in the first: it appears in the second. Tick it
 in the second: it is ticked in the first. `Tasks.tsx` and `tasks.ts`
 were not touched.
+
+`useWorkspace()` now gives a screen `actor` beside `name`: the sync
+actor this device holds. The next chapters ask it for things.
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -174,9 +210,16 @@ changed is only what Mofu knew about it.
 
 ## Architecture
 
-- [Sync actors and identities](/docs/architecture/concepts)
-- How a write is noticed and sent:
-  [Capturing the app's changes](/docs/architecture/device#capturing-the-apps-changes),
-  [Sending](/docs/architecture/device#sending)
-- What the Durable Object does: [On the server](/docs/architecture/server)
-- The messages themselves: [At a glance](/docs/spec/at-a-glance)
+<Cards>
+  <Card title="Sync actors and identities" href="/docs/architecture/concepts">
+  </Card>
+  <Card title="Capturing the app's changes" href="/docs/architecture/device#capturing-the-apps-changes">
+    How a write is noticed and sent [Sending](/docs/architecture/device#sending)
+  </Card>
+  <Card title="On the server" href="/docs/architecture/server">
+    What the Durable Object does
+  </Card>
+  <Card title="At a glance" href="/docs/spec/at-a-glance">
+    The messages themselves
+  </Card>
+</Cards>

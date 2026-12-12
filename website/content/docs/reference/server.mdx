@@ -1,0 +1,67 @@
+---
+title: The server
+description: The proposed API on Cloudflare, read from its declarations.
+---
+
+<Callout title="Proposed API" type="warn">
+Nothing is implemented. These tables are made from the declarations in
+`packages/api`, which the example app compiles against, so they change
+when the declarations do ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+Everything here is from `@mofu-sync/durable-objects`, but `d1` from
+`@mofu-sync/d1`. How it is used is in
+[On the server](/docs/architecture/server); this page lists what there is.
+
+## Functions
+
+| Function | Where it is called | Does |
+| --- | --- | --- |
+| `mofu(ctx, options)` | a Durable Object | makes it a sync actor |
+| `counter()`, `paged()`, `yjs()`, `merged()` | a table's options | name a rule for a column, or how a table is taken |
+| `reject(reason)` | a check | refuses a change, with the reason the person is told |
+| `days(n)` | the options | a length of time |
+| `toActor(request, to)` | a Worker | sends a device's request on to its sync actor |
+| `actor(to)` | a Worker | a sync actor to call, for the app's own purposes |
+| `d1(database)` | a Worker | the control plane, in a D1 database |
+| `restore(actor)`, `end(actor)`, `actors(control)` | an operator's Worker | put an actor back, end one, list them |
+| `r2(options)`, `k2(options)` | the options' `use` | copies in R2, and entries handed on to a stream |
+| `reader(options)` | a Worker of its own | reads the stream on a timer |
+| `projection(options)`, `basin(options)` | a reader's `into` | the latest rows in D1, and every change in Basin |
+
+## `mofu(ctx, options)`
+
+<auto-type-table path="../../../../packages/api/src/server.ts" name="Options" />
+
+It gives back:
+
+<auto-type-table path="../../../../packages/api/src/server.ts" name="Mofu" />
+
+## What is said of a table
+
+<auto-type-table path="../../../../packages/api/src/server.ts" name="TableOptions" />
+
+## A check
+
+A table's `write` is given one change, as it would be written:
+
+| Kind | Holds |
+| --- | --- |
+| `insert` | `values`: the row to be made |
+| `update` | `row`: the row as it is; `values`: the columns to be set; `amounts`: what is added to counters |
+| `delete` | `row`: the row as it is |
+
+It answers with nothing to accept the change, with `reject(reason)`, or
+with `values` to set and `keptFrom`, those the row is not sent to.
+
+## What changed
+
+What `changed` is given after each transaction, and what `since` answers
+with.
+
+<auto-type-table path="../../../../packages/api/src/server.ts" name="Changes" />
+
+Each change is one row: for an insert the whole row; for an update the
+row, the columns set (`values`) and what they held before (`was`); for
+a delete the row as it was. `since` adds `restart`, which says the
+changes are the tables whole and not what follows `after`.

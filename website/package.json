@@ -18,6 +18,7 @@
     "cn": "^0.5.2",
     "fumadocs-core": "16.20.3",
     "fumadocs-mdx": "16.1.1",
+    "fumadocs-typescript": "^5.6.5",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.3",
     "lucide-react": "^1.90.0",
     "mermaid": "^12.4.1",

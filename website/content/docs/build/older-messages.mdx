@@ -3,10 +3,12 @@ title: "8. Older messages"
 description: "A partition arrives newest first, a page at a time."
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -14,6 +16,9 @@ A channel with a year of messages opens at once. The newest arrive
 first, and the rest when the person scrolls up.
 
 ## Build
+
+<Steps>
+<Step>
 
 **On the server, one line:** messages are sent by the page.
 
@@ -23,25 +28,39 @@ first, and the rest when the person scrolls up.
 +  sync: paged({ pageSize: 50 }),
 ```
 
+</Step>
+<Step>
+
 **On the device, one word**, `paged`:
 
 ```ts title="web/src/sync.ts"
 messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
 ```
 
+</Step>
+<Step>
+
 **And a button.** `want` and `older` each say how much is now held, and
 whether that is the whole channel:
 
 ```tsx title="web/src/Channel.tsx"
 {!fromTheFirst && (
-  <button onClick={() => void channel.older().then((held) => setFromTheFirst(held.fromTheFirst))}>
+  <Button
+    variant="outline"
+    size="sm"
+    className="self-start"
+    onClick={() => void channel.older().then((held) => setFromTheFirst(held.fromTheFirst))}
+  >
     Older messages
-  </button>
+  </Button>
 )}
 ```
 
 That is all. The list on screen is still a query of the app's table,
 and it grows because the table does.
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -87,6 +106,12 @@ In the model a page is two messages, so that it can be seen.
 
 ## Architecture
 
-- [Partial sync](/docs/architecture/partial-sync)
-- Asking for a page: [Receiving](/docs/spec/receiving)
-- [Cost](/docs/architecture/cost)
+<Cards>
+  <Card title="Partial sync" href="/docs/architecture/partial-sync">
+  </Card>
+  <Card title="Receiving" href="/docs/spec/receiving">
+    Asking for a page
+  </Card>
+  <Card title="Cost" href="/docs/architecture/cost">
+  </Card>
+</Cards>

@@ -45,8 +45,11 @@ export type Database = {
 export type PassedOn<P, E> = { readonly presence?: P; readonly event?: E }
 export declare function passedOn<P, E = never>(): PassedOn<P, E>
 
+/** What `mofu()` is given, once, where the app starts. */
 export type Options<S, P = never, E = never> = {
+  /** The database the app already has open, from the package for the SQLite it runs on. */
   database: Database
+  /** The app's synced tables, from the package for the library they are declared in. */
   tables: Tables<S>
   /** What is passed on and not stored. Left out, the app passes nothing on. */
   passedOn?: PassedOn<P, E>
@@ -62,9 +65,13 @@ type Row<S, K extends keyof S> = S[K] extends { $inferSelect: infer R } ? R : Re
 
 /** A change of the app's that did not hold, and why. */
 export type Told<S> = {
+  /** The sync actor the row belongs to. */
   actor: string
+  /** The table the change was to. */
   table: keyof S
+  /** The row's key, by column. */
   key: Record<string, unknown>
+  /** Why it did not hold. The row is already as the server has it. */
   why:
     | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's rule
     | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
@@ -84,6 +91,7 @@ export type Held = {
   fromTheFirst: boolean
 }
 
+/** One partition of a table, in one sync actor: a channel's messages. */
 export type Partition = {
   /** Take the newest page, and every new row from now on. */
   want(): Promise<Held>
@@ -106,6 +114,7 @@ export type Presence<P> = {
 
 /** Something said once to whoever is connected now. Not stored, and not promised to arrive. */
 export type Broadcast<E> = {
+  /** Say it. A device that is offline does not say it later. */
   send(event: E): void
   /** `from` is the server's word for who sent it, or null where the app's server did. */
   on(listener: (event: E, from: string | null) => void): () => void
@@ -113,8 +122,11 @@ export type Broadcast<E> = {
 
 /** One sync actor this device holds. */
 export type Actor<S, P = never, E = never> = {
+  /** Where each connection is, as last said. */
   presence: Presence<P>
+  /** Things said once to whoever is connected. */
   broadcast: Broadcast<E>
+  /** Where this device stands with the actor. The listener is called now and on each change; the function returned stops it. */
   status(listener: (status: Status) => void): () => void
   /** One partition of a table. */
   partition<K extends keyof S>(table: K, value: string): Partition
@@ -124,6 +136,7 @@ export type Actor<S, P = never, E = never> = {
   arrival<K extends keyof S>(table: K, key: Partial<Row<S, K>>): Promise<number | null>
 }
 
+/** What `mofu()` gives back. */
 export type Mofu<S, P = never, E = never> = {
   /** Begin holding a sync actor. Its rows arrive in the app's tables. */
   open(actor: string): Promise<Actor<S, P, E>>

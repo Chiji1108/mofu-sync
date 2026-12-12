@@ -7,15 +7,20 @@ tables, prefixed `mofu_`, in it.
 
 ## Setting it up
 
-> **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/build), and may change before
-> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+This code shows how it is meant to read. It is taken
+from [the example app](/docs/build), and may change before
+the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 The app opens its database and runs its migrations as before, then names
 its synced tables to Mofu with the library's own types. What is said of
 each table is what the server says of it
 ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)),
 and the column that holds the row's sync actor.
+
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
 
 ```ts title="web/src/sync.ts"
 export const sync = await mofu({
@@ -28,6 +33,9 @@ export const sync = await mofu({
     // ...
   }),
 ```
+
+</Tab>
+<Tab value="iPhone">
 
 ```swift title="ios/Sources/Workspace/App.swift"
 prepareDependencies {
@@ -45,6 +53,9 @@ prepareDependencies {
   )
 }
 ```
+
+</Tab>
+<Tab value="Android">
 
 ```kotlin title="android/Sync.kt"
 val db = Room.databaseBuilder<AppDatabase>(context, "workspace.db")
@@ -69,6 +80,9 @@ val mofu = Mofu.start(db) {
     }
 }
 ```
+
+</Tab>
+<Tab value="Desktop">
 
 ```rust title="desktop/src/main.rs"
 async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
@@ -98,6 +112,9 @@ async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
 }
 ```
 
+</Tab>
+</Tabs>
+
 - **The columns are the library's own**: a SeaORM `Column`, a key path
   of a SQLiteData table, a property of a Room entity, a column of a
   Drizzle table. A column that is
@@ -111,6 +128,9 @@ async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
 - **Nothing is called to write.** The app writes through its library, and
   the trigger records it.
 
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
 ```ts title="web/src/channel.ts"
 // An ordinary write. A trigger records it in the same transaction, and
 // Mofu sends it when it can. Nothing of Mofu's is called.
@@ -122,6 +142,9 @@ await db.insert(messages).values({
   body,
 })
 ```
+
+</Tab>
+<Tab value="iPhone">
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
 // An ordinary write. A trigger records it in the same transaction, and
@@ -140,6 +163,9 @@ try? database.write { db in
 }
 ```
 
+</Tab>
+<Tab value="Android">
+
 ```kotlin title="android/Sync.kt"
 // An ordinary write. A trigger records it in the same transaction, and
 // Mofu sends it when it can. Nothing of Mofu's is called.
@@ -154,6 +180,9 @@ db.messages().insert(
 )
 ```
 
+</Tab>
+<Tab value="Desktop">
+
 ```rust title="desktop/src/main.rs"
 // An ordinary write. A trigger records it in the same transaction, and
 // Mofu sends it when it can. Nothing of Mofu's is called.
@@ -167,6 +196,9 @@ message::ActiveModel {
 .insert(db)
 .await?;
 ```
+
+</Tab>
+</Tabs>
 
 ## Capturing the app's changes
 
@@ -237,18 +269,24 @@ app's can run under the flag.
 A change that did not hold is handed to the app, for telling the person.
 There is nothing to put back: the row is already as the server has it.
 
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
 ```ts title="web/src/told.ts"
 return sync.told((told) => {
   switch (told.why.kind) {
     case 'rejected':
-      return console.warn(`${String(told.table)} was not saved: ${told.why.reason}`)
+      return say(`${String(told.table)} was not saved: ${told.why.reason}`)
     case 'gone':
-      return console.warn(`${String(told.table)} was deleted before your change arrived`)
+      return say(`${String(told.table)} was deleted before your change arrived`)
     case 'removed':
-      return console.warn(`a change to ${String(told.table)} may not have been saved`)
+      return say(`a change to ${String(told.table)} may not have been saved`)
   }
 })
 ```
+
+</Tab>
+<Tab value="iPhone">
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
 for await told in mofu.told {
@@ -260,6 +298,9 @@ for await told in mofu.told {
 }
 ```
 
+</Tab>
+<Tab value="Android">
+
 ```kotlin title="android/Sync.kt"
 mofu.told.collect { told ->
     when (val why = told.why) {
@@ -269,6 +310,9 @@ mofu.told.collect { told ->
     }
 }
 ```
+
+</Tab>
+<Tab value="Desktop">
 
 ```rust title="desktop/src/main.rs"
 let mut told = sync.told();
@@ -280,6 +324,9 @@ while let Ok(t) = told.recv().await {
     }
 }
 ```
+
+</Tab>
+</Tabs>
 
 ## Receiving
 

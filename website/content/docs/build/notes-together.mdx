@@ -1,0 +1,159 @@
+---
+title: "12. Notes written together"
+description: "A column that merges: two people type in one task's notes, and both keep what they typed."
+---
+
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+## Goal
+
+A task has notes, and two people write in them at once. With the rule
+of chapter 4, whoever arrives second would replace what the first
+wrote. Here both stay.
+
+## Build
+
+<Steps>
+<Step>
+
+**The notes are a Yjs document, kept whole in one column.** The column
+has been in the table since chapter 1. On the server it is told how to
+merge:
+
+```ts title="server/workspace.ts"
+notes: yjs(), // edits by two people merge
+```
+
+</Step>
+<Step>
+
+**The device is told the same**, since it applies changes by the same
+rule:
+
+```ts title="web/src/sync.ts"
+tasks: { actor: 'workspace', counters: ['votes'], merged: { notes: yjs() } },
+```
+
+</Step>
+<Step>
+
+**The app reads and writes the column as it does any other.** What is
+in the column goes into the document; what the person types goes back
+into the column, two seconds after they stop:
+
+```ts title="web/src/notes.ts"
+export function openNotes(taskId: string) {
+  const doc = new Y.Doc()
+
+  // What is in the column goes into the document: when it is opened, and
+  // whenever someone else's edit arrives. Applying the same state twice
+  // changes nothing.
+  const reading = client
+    .reactiveQuery(db.select({ notes: tasks.notes }).from(tasks).where(eq(tasks.id, taskId)))
+    .subscribe(([task]) => {
+      if (task?.notes) Y.applyUpdate(doc, task.notes, 'arrived')
+    })
+
+  // The person's own edits go into the column: an ordinary write of the
+  // whole document. Mofu sends only what the server does not have.
+  let waiting: ReturnType<typeof setTimeout> | undefined
+  let atLatest: ReturnType<typeof setTimeout> | undefined
+  const save = async () => {
+    clearTimeout(waiting)
+    clearTimeout(atLatest)
+    waiting = atLatest = undefined
+    // Awaited: a Drizzle query runs only once it is.
+    await db.update(tasks).set({ notes: Y.encodeStateAsUpdate(doc) }).where(eq(tasks.id, taskId))
+  }
+  doc.on('update', (_update: Uint8Array, origin: unknown) => {
+    if (origin === 'arrived') return
+    // Two seconds after typing stops, and at least every ten.
+    clearTimeout(waiting)
+    waiting = setTimeout(save, 2_000)
+    atLatest ??= setTimeout(save, 10_000)
+  })
+
+  return {
+    doc,
+    // What is waiting to be saved is saved before the notes are closed.
+    close: async () => {
+      reading.unsubscribe()
+      if (waiting) await save()
+    },
+  }
+}
+```
+
+An editor is bound to `doc.getText('notes')` in the way Yjs editors are.
+That part is Yjs's and the editor's, and Mofu takes no part in it.
+
+</Step>
+</Steps>
+
+## What happens under the hood
+
+There is no figure: the model does not yet have columns that merge
+([Open questions](/docs/project/open-questions)). In words:
+
+- **The app writes the whole document.** The trigger records only that
+  the column changed.
+- **What is sent is what the server lacks**: the difference between the
+  column and the confirmed row, worked out when the change is sent.
+- **The server merges** it into what it holds, and sends on what was
+  added.
+- **The device merges too.** When someone else's edit arrives, it goes
+  into the confirmed row, and the person's own unsent typing is merged
+  over it. That is the one rule of chapter 3, with merging in place of
+  replacing.
+
+It is a counter, generalized. A counter sends how much was added and the
+server adds; this sends what was added to a document and the server
+merges. The order is still the sync actor's. Mofu is not a CRDT; one
+column's value is.
+
+## What if something goes wrong?
+
+- **Both type in the same place.** Both pieces are kept, in an order
+  Yjs chooses and every device agrees on. Whether the sentence reads
+  well is for the two people.
+- **Someone types for an hour offline.** It is all sent when they
+  reconnect, and merged. Nothing is refused: a merge has no loser.
+- **The tab is closed in the two seconds before a save.** `close` saves
+  what is waiting. A tab that is killed loses up to those two seconds.
+- **The notes grow.** A Yjs document remembers that text was deleted,
+  so the column grows with the edits and does not shrink. It is the one
+  place in Mofu where something grows with the number of edits, and it
+  is the app's choice to use it.
+- **A client with no Yjs** (there may be none for its language) cannot
+  hold this column. In this app the iPhone, Android and desktop
+  examples leave `notes` out: a device does not write, or keep, a column
+  it does not have.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Alice and Bob both add a sentence to a task's notes while offline. Bob reconnects second. What do the notes hold?", "options": ["Bob's sentence: the last to arrive wins.", "Alice's sentence: Bob's is refused.", "Both sentences."], "correct": 2, "explanation": "The column merges. Neither change replaces the other.", "related": "/docs/architecture/conflicts#columns-that-merge"},
+    {"question": "The app writes the whole document into the column. What is sent to the server?", "options": ["The whole document, each time.", "What the document has that the confirmed row does not.", "Each keystroke, as it happens."], "correct": 1, "explanation": "The difference is worked out when the change is sent, not by the trigger."},
+    {"question": "Does this make Mofu a CRDT?", "options": ["Yes: every column now merges.", "No. The sync actor still orders every change; one column's value is a document that merges.", "Yes, but only while devices are offline."], "correct": 1, "explanation": "A counter is the same idea with a number.", "related": "/docs/architecture/conflicts#columns-that-merge"},
+    {"question": "Why do the iPhone, Android and desktop examples leave the notes column out?", "options": ["The column is too large for a phone.", "A device merges as the server does, so it needs Yjs in its own language, which has not been looked into.", "Notes are private to the browser."], "correct": 1, "explanation": "A device does not write or keep a column it does not have, so the rest of the task still syncs."},
+  ]}
+/>
+
+## Architecture
+
+<Cards>
+  <Card title="Columns that merge" href="/docs/architecture/conflicts#columns-that-merge">
+  </Card>
+  <Card title="With a document" href="/docs/architecture/passed-on#with-a-document">
+    A document's cursors
+  </Card>
+  <Card title="What always holds" href="/docs/architecture/invariants">
+    What stays for good
+  </Card>
+</Cards>

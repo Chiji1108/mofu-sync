@@ -66,9 +66,11 @@ actually written.
 
 ## Inside a Durable Object
 
-> **Proposed API.** This code shows how it is meant to read. It compiles
-> against types in `packages/api`, nothing behind it is built, and it may
-> change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+This code shows how it is meant to read. It compiles
+against types in `packages/api`, nothing behind it is built, and it may
+change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 The sync actor is the app's own Durable Object. It is given the tables,
 and the app's rules as functions. Here, a workspace of
@@ -80,7 +82,11 @@ export class WorkspaceActor extends DurableObject<Env> {
     schema,
     forgetDeletesAfter: days(90), // or "never"
     connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
-    changed: (changes) => this.tellAssignees(changes), // after each commit
+    // After each commit.
+    changed: (changes) => {
+      this.tellAssignees(changes)
+      this.celebrate(changes)
+    },
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
     // ...
     tables: {
@@ -135,22 +141,29 @@ export class WorkspaceActor extends DurableObject<Env> {
 A device does not reach a sync actor directly. The app's Worker says who
 is asking and which actor they want, and Mofu sends the request on, with
 the actor's epoch from [the control plane](/docs/architecture/control-plane).
+In the example the Worker is a Hono app; `toActor` takes a `Request` and
+needs no framework.
 
 ```ts title="server/worker.ts"
-export default {
-  async fetch(request: Request, env: Env) {
-    // ...
-    const identity = await identityOf(auth(env), request)
-    if (!identity) return new Response(null, { status: 401 })
-    // ...
-    return toActor(request, {
-      actors: env.WORKSPACES,
-      name: workspaceOf(request),
-      control: d1(env.CONTROL),
-      identity,
-    })
-  },
-}
+// Everything else is for someone signed in. Who they are is their user id,
+// and to Mofu it is only a string.
+app.use(async (c, next) => {
+  const identity = await identityOf(auth(c.env), c.req.raw)
+  if (!identity) return c.body(null, 401)
+  c.set('identity', identity)
+  await next()
+})
+// ...
+// A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
+// actor named workspaces/3f9c…. The request goes on to it, with who is asking.
+app.all('/sync/workspaces/:id', (c) =>
+  toActor(c.req.raw, {
+    actors: c.env.WORKSPACES,
+    name: `workspaces/${c.req.param('id')}`,
+    control: d1(c.env.CONTROL),
+    identity: c.get('identity'),
+  }),
+)
 ```
 
 So who is asking is settled in the Worker, where the network may be

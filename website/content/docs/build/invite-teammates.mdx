@@ -3,10 +3,12 @@ title: "6. Teammates are invited"
 description: "Sign-in is the app's own; the members table says who may connect and write."
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -15,6 +17,9 @@ in. Mofu takes no part in signing in: it is handed an identity, and asks
 the app what that identity may do.
 
 ## Build
+
+<Steps>
+<Step>
 
 **Sign-in, with Better Auth.** Any sign-in will do. This one keeps its
 tables in D1:
@@ -36,16 +41,28 @@ export const auth = (env: { AUTH: D1Database; AUTH_SECRET: string }) =>
   })
 ```
 
+</Step>
+<Step>
+
 **The Worker says who is asking** before a request reaches a sync actor.
 The identity is the user's id, and to Mofu it is only a string:
 
 ```ts title="server/worker.ts"
 // Signing up, in and out: Better Auth's own routes.
-if (url.pathname.startsWith('/api/auth/')) return auth(env).handler(request)
+app.on(['GET', 'POST'], '/api/auth/*', (c) => auth(c.env).handler(c.req.raw))
 
-const identity = await identityOf(auth(env), request)
-if (!identity) return new Response(null, { status: 401 })
+// Everything else is for someone signed in. Who they are is their user id,
+// and to Mofu it is only a string.
+app.use(async (c, next) => {
+  const identity = await identityOf(auth(c.env), c.req.raw)
+  if (!identity) return c.body(null, 401)
+  c.set('identity', identity)
+  await next()
+})
 ```
+
+</Step>
+<Step>
 
 **The members are a table of the workspace**, synced like any other:
 
@@ -55,6 +72,9 @@ export const members = sqliteTable('members', {
   role: text({ enum: ['owner', 'member'] }).notNull(),
 })
 ```
+
+</Step>
+<Step>
 
 **Who may connect** is answered from it. A member may read and write;
 anyone else is not let in:
@@ -68,6 +88,9 @@ const roleOf = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(members).where(eq(members.userId, identity)).get()?.role
 ```
 
+</Step>
+<Step>
+
 **Who may change the members** is a check on the table. It runs on the
 server for every change, in the transaction that would apply it:
 
@@ -78,6 +101,9 @@ members: {
   },
 },
 ```
+
+</Step>
+<Step>
 
 **In the app, who is signed in:**
 
@@ -96,6 +122,9 @@ if (!session.error) localStorage.setItem('me', session.data?.user.id ?? '')
 export const me = localStorage.getItem('me') || null
 ```
 
+</Step>
+<Step>
+
 **Mofu is told how to say so** when it connects:
 
 ```diff title="web/src/sync.ts"
@@ -104,18 +133,24 @@ export const me = localStorage.getItem('me') || null
 +  token: token(authClient),
 ```
 
+</Step>
+<Step>
+
 **And inviting someone is a write** to the members table. The app does
 not ask whether it may: the server says.
 
 ```ts title="web/src/members.ts"
-export async function invite(userId: string) {
+export async function invite(workspace: string, userId: string) {
   await db.insert(members).values({ workspace, userId, role: 'member' })
 }
 
-export async function removeMember(userId: string) {
+export async function removeMember(workspace: string, userId: string) {
   await db.delete(members).where(and(eq(members.workspace, workspace), eq(members.userId, userId)))
 }
 ```
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -169,7 +204,15 @@ when a device opens a workspace:
 
 ## Architecture
 
-- [Access control](/docs/architecture/access)
-- [Sync actors and identities](/docs/architecture/concepts)
-- What a refused device does: [Turned away](/docs/spec/turned-away)
-- The package for Better Auth: [Packages](/docs/ecosystem/packages)
+<Cards>
+  <Card title="Access control" href="/docs/architecture/access">
+  </Card>
+  <Card title="Sync actors and identities" href="/docs/architecture/concepts">
+  </Card>
+  <Card title="Turned away" href="/docs/spec/turned-away">
+    What a refused device does
+  </Card>
+  <Card title="Packages" href="/docs/ecosystem/packages">
+    The package for Better Auth
+  </Card>
+</Cards>

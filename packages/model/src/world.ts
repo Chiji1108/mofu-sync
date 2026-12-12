@@ -37,7 +37,8 @@ export class World {
   /** What the actor has handed on and no reader has read, and one reader. */
   stream: Rec[] = []
   reader = new Reader()
-  private actorCopy?: object
+  /** A copy of the actor, to put it back from. */
+  actorCopy?: { version: number }
   private deviceCopies: (object | undefined)[] = []
   private restored = false
   /** The cursor each device had, and for which actor and identity, to see that it does not go back. */

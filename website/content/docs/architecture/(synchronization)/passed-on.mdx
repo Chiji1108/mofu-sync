@@ -34,9 +34,11 @@ of, for each socket.
 
 ## In the app
 
-> **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/build), and may change before
-> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+This code shows how it is meant to read. It is taken
+from [the example app](/docs/build), and may change before
+the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 In the example, Alice's browser says which channel it has open and
 whether she is typing, shows who else is, and lets everyone see a task
@@ -48,23 +50,23 @@ export type Here = { channel: string | null; typing: boolean }
 /** Something that happens once, for whoever is looking. */
 export type Moment = { kind: 'celebrate'; taskId: string }
 // ...
-const workspace = await sync.open('workspaces/design-team')
-
 // Say where this tab is. It replaces what was said before, and is gone
 // when the tab closes or loses the network.
-workspace.presence.set({ channel: 'development', typing: false })
+export const here = (workspace: Workspace, channel: string | null, typing = false) =>
+  workspace.presence.set({ channel, typing })
 
-// Everyone else who is connected, as last heard. Who each one is comes
-// from the server, not from what they sent.
-workspace.presence.others((others) => {
-  const typing = others.filter((o) => o.value.channel === 'development' && o.value.typing)
-  show(typing.length ? `${typing.map((o) => o.identity).join(', ')} typing…` : '')
-})
+// Who is typing in a channel, of everyone else who is connected, as last
+// heard. Who each one is comes from the server, not from what they sent.
+export const typingIn = (workspace: Workspace, channel: string, show: (who: string[]) => void) =>
+  workspace.presence.others((others) =>
+    show(others.filter((o) => o.value.channel === channel && o.value.typing).map((o) => o.identity)),
+  )
 
 // Said once, to whoever is connected now.
-workspace.broadcast.on((moment) => {
-  if (moment.kind === 'celebrate') celebrate(moment.taskId)
-})
+export const celebrated = (workspace: Workspace, show: (taskId: string) => void) =>
+  workspace.broadcast.on((moment) => {
+    if (moment.kind === 'celebrate') show(moment.taskId)
+  })
 ```
 
 - **Who said it is the server's word.** The actor adds the identity it
@@ -90,8 +92,19 @@ passedOn: {
 ```
 
 Left out, any identity that may connect may say anything to all the
-others. The app's own server can broadcast too (`mofu.broadcast`), with
-no sender.
+others. The app's own server can broadcast too, with no sender. In the
+example it is the server that cheers a finished task, so that no device
+can cheer one that is not:
+
+```ts title="server/workspace.ts"
+celebrate(changes: Changes<typeof schema>) {
+  for (const c of changes.changes) {
+    if (c.table === 'tasks' && c.kind === 'update' && c.row.done && c.was.done === false) {
+      this.mofu.broadcast({ kind: 'celebrate', taskId: c.row.id })
+    }
+  }
+}
+```
 
 ## What the actor does
 

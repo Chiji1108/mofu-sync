@@ -3,10 +3,12 @@ title: "9. Reactions"
 description: "A key of several columns, and rows that go where another row goes."
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -14,6 +16,9 @@ People react to messages. A reaction is a row of its own, and it should
 be wherever its message is: sent with it, held with it, gone with it.
 
 ## Build
+
+<Steps>
+<Step>
 
 **The table has no id.** A reaction is the message, the person and the
 emoji, and those three columns are its key:
@@ -33,6 +38,9 @@ export const reactions = sqliteTable(
 So the same reaction made on a phone and on a laptop, both offline, is
 one row and not two.
 
+</Step>
+<Step>
+
 **It goes with its message.** The table names the row each of its rows
 goes with, by the columns that hold that row's key:
 
@@ -50,28 +58,37 @@ A reaction has no partition of its own. Its place is its message's. The
 check is the one from chapter 7 again: a reaction is under the name of
 whoever sent it.
 
+</Step>
+<Step>
+
 **The device is told the same:**
 
 ```ts title="web/src/sync.ts"
 reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
 ```
 
+</Step>
+<Step>
+
 **Reacting is a write**, and taking it back is a delete:
 
 ```ts title="web/src/messages.ts"
-export async function react(messageId: string, emoji: string) {
+export async function react(workspace: string, messageId: string, emoji: string) {
   if (!me) return
   // The key is the message, the person and the emoji: the same reaction made on two devices is one row.
   await db.insert(reactions).values({ workspace, messageId, userId: me, emoji }).onConflictDoNothing()
 }
 
-export async function unreact(messageId: string, emoji: string) {
+export async function unreact(workspace: string, messageId: string, emoji: string) {
   if (!me) return
   await db
     .delete(reactions)
     .where(and(eq(reactions.messageId, messageId), eq(reactions.userId, me), eq(reactions.emoji, emoji)))
 }
 ```
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -109,6 +126,12 @@ export async function unreact(messageId: string, emoji: string) {
 
 ## Architecture
 
-- [Rows that go with a row](/docs/architecture/placement#rows-that-go-with-a-row)
-- [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)
-- Rows made twice: [Conflict resolution](/docs/architecture/conflicts)
+<Cards>
+  <Card title="Rows that go with a row" href="/docs/architecture/placement#rows-that-go-with-a-row">
+  </Card>
+  <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
+  </Card>
+  <Card title="Conflict resolution" href="/docs/architecture/conflicts">
+    Rows made twice
+  </Card>
+</Cards>
