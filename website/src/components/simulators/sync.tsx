@@ -1079,7 +1079,11 @@ function Figure() {
           </div>
         )}
 
-        {scene.kind === 'downstream' && <Downstream />}
+        {scene.kind === 'downstream' && (
+          <div inert={!driving}>
+            <Downstream />
+          </div>
+        )}
 
         {/* In the walkthrough nothing on a device can be pressed: the steps are the script's. */}
         {showing === 'app' && (
