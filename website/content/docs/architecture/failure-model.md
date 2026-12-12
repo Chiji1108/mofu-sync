@@ -1,0 +1,54 @@
+---
+title: What can go wrong
+---
+
+What Mofu takes for granted, what it expects to fail and what it does
+then, and what it does not defend against.
+[What always holds](/docs/architecture/invariants) is promised under
+exactly these.
+
+## Taken for granted
+
+- **SQLite on the device** commits a transaction whole or not at all, and
+  what it committed is there after the app is killed.
+- **The actor's storage** does the same, and one actor runs in one place
+  at a time: no two copies of it apply changes at once.
+- **A socket** delivers what it delivers in the order it was sent, whole
+  and unchanged. It may stop at any point.
+- **Random bytes do not repeat**: client ids, actor ids, generations.
+
+## Expected, and what is done
+
+| What happens | What Mofu does | In the model |
+| --- | --- | --- |
+| A socket closes at any moment, and whatever was on its way in either direction is lost | The device reconnects and says where it is; the server sends from there. A batch not applied is sent again; one applied is not applied again | yes |
+| The app is killed between any two transactions | Everything Mofu needs is in the database: the log, the batch in flight, the cursor | yes (state survives a closed socket) |
+| A device says hello again while an older socket of its own is open | The older socket is closed, and nothing read from it is applied | not yet |
+| A device is away longer than the change log reaches | It takes the sync actor whole; its own unanswered changes stay | yes |
+| A device is away longer than deletes are remembered | Its old inserts may make rows again. That is the stated limit | yes |
+| The actor is put to sleep or moved | Its state is in its storage; nothing is kept only in memory | by construction |
+| The server forgets a deleted key, trims its change log | See the two rows above | yes |
+| A write of the app's on the server lands between a device's changes | It takes its place in the server's order like any batch | yes |
+| The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | not yet |
+| A device's database is put back from a copy | Changes the lost database had already sent are not sent twice; the app is told which were removed ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)) | not yet |
+| The actor is put back from a copy | It has a new id; every device takes it whole | not yet |
+| A database connects as another identity | It takes the sync actor whole | not yet |
+| The device's clock is wrong, or goes back | Order does not use it. It is read for one thing only, a number that must not repeat after a restore ([Seq](/docs/spec/device-state#seq)) | not yet |
+| Devices of an older and a newer schema share a sync actor | Columns a side does not have are passed over; a schema too old is refused | not yet |
+| A transaction too large to log (a migration that writes every row) | The change log is emptied and every device takes the actor whole | not yet |
+
+## Not defended against
+
+- **Two devices running one copy of a database at once** (the same client
+  id on both). The server sees one client whose batch numbers do not
+  agree, and makes it take the actor whole each time. Changes of one of
+  the two can be removed as already sent.
+- **A device that lies** about what it knew: the version a change was
+  made on, or that it knew of a delete. It can win a conflict it should
+  have lost, or make a deleted row again. It cannot do what the app's
+  check for that identity would refuse.
+- **A server that lies**, or code of the app's in the actor that writes
+  around Mofu.
+- **Loss of the actor's storage**, beyond what its host restores.
+- **Two rows the app means to be one** under different keys. Mofu knows
+  rows by their key.

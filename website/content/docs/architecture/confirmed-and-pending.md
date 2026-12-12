@@ -5,9 +5,9 @@ title: Confirmed and pending
 How a device puts together what the server sent and what the app has
 changed and not yet had answered. This page is a direction, decided and
 not yet written into [the protocol](/docs/spec), whose pages on sending,
-receiving and the device's state still describe the older way. It is
-written down here first because it is being
-[checked by a model](#how-it-is-checked) before the rules are.
+receiving and the device's state still describe the older way. A
+[model](#how-it-is-checked) of the three rules holds for a table held
+whole; the pages are written again from it.
 
 ## Why the older way is being left
 
@@ -71,14 +71,36 @@ state with the log applied.
 
 - [Generations](/docs/architecture/conflicts), and whether an insert was
   made knowing of a delete.
-- One renaming: when a device's own insert is confirmed as having met a
-  row, what is left in its log names that row's generation from then on.
-  One place, where there were several.
-- What a column's edit is judged against when the app has edited it again
-  on top of an edit not yet answered.
 - A database put back from a copy, a database that connects as someone
   else, taking up a partition, and keeping rows from an identity
   ([Where a row belongs](/docs/architecture/placement)).
+
+## What the model settled
+
+Three things the rules left open, decided by what held when run.
+
+- **A row lists the generations of the inserts that met it.** When a
+  device's insert finds the row there, the row keeps its generation and
+  adds the insert's to a list. A change that names any of them is a
+  change to that row. So nothing in a device's log is renamed, and
+  nothing depends on an answer arriving: the edits the device made to
+  "its" row land on the row its insert met. The list costs 8 bytes for
+  each insert that met the row, which is rare, and goes with the row when
+  it is deleted.
+- **A batch is not in conflict with itself.** A column the batch has
+  already written is not counted as changed since the edit's base.
+- **An edit made on top of an unanswered edit is judged against that
+  edit.** The server keeps, with each device's last batch number, the
+  versions that batch took. Every message that names a batch carries
+  them. For an operation left in its log, a device raises the base to the
+  column's version when that version is one the batch took. A device
+  writing alone therefore gets exactly what its app saw, which the model
+  checks.
+
+And one thing found: with the three rules, a device never sends a batch
+the server has applied. It sends only once caught up, and catching up
+tells it its last batch. The server still refuses a batch number it has
+seen, for a message read from a socket that should have been closed.
 
 ## Where the confirmed state is kept
 
@@ -116,17 +138,21 @@ By a program, before it is written as rules.
   few devices, one table, and steps (a write, a message delivered, a
   socket dropped, an answer lost, a restart, a deleted key forgotten)
   taken in an order chosen at random by fast-check.
-- What must hold: once everything is delivered, every device has what
-  the server has for it; no batch is applied twice; no operation stays in
-  the log for ever; and, with the three rules, at every step the rows the
-  app sees are the confirmed state with the log applied.
+- What must hold is on [What always holds](/docs/architecture/invariants),
+  and what the steps stand for on
+  [What can go wrong](/docs/architecture/failure-model). Both say which
+  the model covers so far.
+- The rules are also broken on purpose, one at a time (a generation not
+  looked at, a base not raised, a deleted key ignored), to see that the
+  checks notice. Of thirteen such breaks twelve are noticed. The one that
+  is not is the refusal of a repeated batch, which no step can yet send.
 - A history that breaks one of these is cut down by fast-check to the
   shortest that still does, and that history becomes a
   [vector](/docs/spec/test-vectors).
-- The model is written first for the three rules, with a full table,
-  generations, counters, restarts and forgetting. Paged tables,
-  partitions, rows that go with a row and rows kept from someone are
-  added once that holds.
+- The model covers a table held whole, generations, counters, restarts,
+  trimming and forgetting, and holds over 200,000 random histories. Paged
+  tables, partitions, rows that go with a row, rows kept from someone,
+  the app's check and a database put back from a copy are to be added.
 
 Random histories do not prove there is no hole, and the model is one
 reading of the pages. It finds what reading does not, and it is run again

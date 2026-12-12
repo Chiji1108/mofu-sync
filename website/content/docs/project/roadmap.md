@@ -24,5 +24,5 @@ title: Roadmap
    through; not local-first) when Pochical gets a web version.
 
 Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
-wa-sqlite) and bindings for other hosts (`@mofu-sync/rivet`) wait until
-someone needs one.
+wa-sqlite) wait until someone needs one. The server is for Cloudflare
+Durable Objects only ([Decisions](/docs/project/decisions)).

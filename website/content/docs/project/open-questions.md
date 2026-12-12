@@ -3,8 +3,9 @@ title: Open questions
 ---
 
 - Whether the three rules of [Confirmed and pending](/docs/architecture/confirmed-and-pending)
-  hold when run as a model, and what an edit is judged against when it
-  was made on top of an edit not yet answered.
+  still hold once the model has paged tables, partitions, rows that go
+  with a row, rows kept from an identity, the app's check and a database
+  put back from a copy. They hold for a table held whole.
 - What it costs a device to keep the confirmed row beside each row its
   log names, and to work that row out again when something arrives: the
   trigger's extra write, measured with the rest of what the triggers cost.

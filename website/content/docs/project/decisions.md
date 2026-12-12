@@ -1,0 +1,25 @@
+---
+title: Decisions
+---
+
+What has been decided, why, and what was weighed and left. Newest first.
+A decision is changed by a new entry above it, not by editing the old
+one. What is not yet decided is on [Open questions](/docs/project/open-questions).
+
+| Decided | Why | Left aside |
+| --- | --- | --- |
+| **The server is for Cloudflare Durable Objects only.** The protocol stays free of their terms | One host lets the server use what that host gives (hibernating sockets, alarms, its storage) without a layer over it, and the headline already says so | A binding for Rivet Actors, which was never built or tried |
+| **A row lists the generations of inserts that met it**; nothing in a device's log is renamed ([Confirmed and pending](/docs/architecture/confirmed-and-pending#what-the-model-settled)) | Renaming needed the device to learn that its insert met a row, by a message that can be lost | Renaming on the answer; a count of a row's lives (cr-sqlite), which still needs renaming |
+| **An edit on top of an unanswered edit is judged against that edit** | A device writing alone must get what its app saw | Judging it against what the server last sent, which makes a device conflict with itself |
+| **What a device shows is worked out**: confirmed state, the log on top, one rule for applying on both sides, one line down | Mixing received values into edited rows took a rule for each case, and reading and a model kept finding holes | Mending each case; holding back what is received while there is something to send (PowerSync) |
+| **The rules are checked by a model** in TypeScript with fast-check, before they are written as protocol | Reading found 18 holes in two passes and could not say when to stop | TLA+ (a second language to keep in step); XState (draws machines, checks nothing here) |
+| **What always holds and what can go wrong are written first**, and a feature is weighed by them ([What always holds](/docs/architecture/invariants), [What can go wrong](/docs/architecture/failure-model)) | They are what the model checks and what its steps stand for | |
+| **Mofu keeps no history.** Entries removed from the change log may be handed to the app; a restart may one day start from a stored copy ([Reserved](/docs/spec/reserved)) | A device far behind takes the actor whole, which is bounded by its size. The change log must be written in the batch's transaction, which R2 cannot join | The change log in R2; the log as the source of truth |
+| **A generation is 8 random bytes made by whoever inserts the row** | A device must name a row's life before the server has answered | The row's arrival as its generation, known only after the answer |
+| **A key can be used again; a generation cannot.** Updates and deletes name a generation | A key of the app's own (a reaction: message, person, emoji) is deleted and made again | "A key is never used twice", which pushed a flag column onto the app |
+| **Hiding a row on the device is for taste, not for keeping it from someone.** Rows kept from an identity are not sent ([Access](/docs/architecture/access)) | A row that arrived can show in a widget, a search, an older build | Filtering on the device for blocks |
+| **A row's place is fixed when it is made**: its partition, the row it goes with, whom it is kept from ([Where a row belongs](/docs/architecture/placement)) | A place that cannot change needs no working out when a row changes | Syncing by a condition on columns that change |
+| **A key may be several columns** | The app's tables stay the app's | Joining the columns into one on the app's side |
+| **What a device holds of a table is a partition and a range of it**; "full" and "paged" are two cases | One mechanism where two were growing | A separate mechanism for filtered tables |
+| **The headline names Durable Objects**, and the data libraries by name | The hardest requirement is the server; "your SQLite" promised more libraries than three | "Your SQLite. Now in sync." |
+| **Mofu is not a data library.** It sits inside SeaORM, SQLiteData or Room, and says what a library must be ([Packages](/docs/architecture/packages)) | The promise is "no new data layer", not "any database" | SwiftData and Core Data, which keep their own tables |
