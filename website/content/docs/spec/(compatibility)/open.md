@@ -49,7 +49,22 @@ title: Open questions
   does not cover, and so has only been read: operations joined in a
   batch; a restart sent in several messages; pages asked *after* an
   arrival and *around* a key; a rule that is a function; a value the
-  app's check corrects; schemas; a socket of the same client still open.
+  app's check corrects; a format's own merge (the model's document is a
+  set, merged by union); schemas; a socket of the same client still open.
+- A write of a merging column that the app's check refuses, while a
+  later write of the same column waits in the log, is sent again with
+  that write ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
+  The check then meets it a second time. Whether that is enough, or the
+  device must keep each write's document apart.
+- The largest document a merging column may hold, and the largest part.
+  A row has a largest size in a Durable Object's SQLite, and a message
+  has one too.
+- Whether a merging column takes a version when a part is merged. No
+  device reads one: nothing is judged against it.
+- The largest presence. All the presences of a socket must fit in what
+  the host keeps with it, which is read as 2KB and not tried. And how
+  often a device may say one before the actor passes over the rest.
+- Whether a rejected `say` should be told to its sender.
 - A device cannot work out what a function rule or the app's check will
   do. Until the confirmed row arrives the app sees its own value.
 - An insert that meets a row made long ago, in a paged table, outside

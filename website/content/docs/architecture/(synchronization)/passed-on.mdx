@@ -139,6 +139,14 @@ celebrate(changes: Changes<typeof schema>) {
 - **A client need not have it.** One that does not ignores what arrives
   and says nothing. Sync is not touched.
 
+## In the protocol
+
+Two messages, `say` and `said`, beside the line that carries rows
+([Presence and broadcast](/docs/spec/passed-on)). The
+[model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
+has them: what is said changes nothing stored, reaches no one it is kept
+from, and is gone with its socket.
+
 ## With a document
 
 A column that merges ([Columns that merge](/docs/architecture/conflicts#columns-that-merge))

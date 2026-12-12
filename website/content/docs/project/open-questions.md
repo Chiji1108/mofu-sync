@@ -45,8 +45,8 @@ title: Open questions
   - Room's documentation does not say whether an app may make triggers
     on Room's tables. The client rests on it, and it is to be tried.
 - Presence and broadcast ([Presence and broadcast](/docs/architecture/passed-on))
-  are in the design and in the browser's proposed API, and nowhere else
-  yet:
+  are in the design, the protocol ([its page](/docs/spec/passed-on)),
+  the model and the browser's proposed API. Still open:
   - what a Durable Object keeps with a socket is read as 2KB, from
     PartyKit's pages and not Cloudflare's, and whether it is still there
     after the object sleeps was not said; nor is it known what waking
@@ -60,12 +60,14 @@ title: Open questions
     all, or asks for them;
   - the calls in Swift, Kotlin and Rust are not written.
 - Columns that merge ([Conflict resolution](/docs/architecture/conflicts#columns-that-merge))
-  are in the design and in the proposed API, and nowhere else yet:
-  - the protocol's pages speak only of counters, and the model has no
-    merging column. What an operation carries for one, what comes down
-    the line (the merged whole, or what was added), and what a device
-    does with unanswered edits when a confirmed document arrives are to
-    be written and checked;
+  are in the design, the protocol
+  ([A column that merges](/docs/spec/device-state#a-column-that-merges)),
+  the model and the proposed API. Still open:
+  - the model's document is a set merged by union. That a library's own
+    merge keeps what the rules need of it (any order, twice the same)
+    is taken on trust;
+  - a save the check refuses, while a later save of the same document
+    waits, is sent again with it ([Open questions](/docs/spec/open));
   - whether Yjs in JavaScript and yrs give the same bytes for the same
     merge, which the one rule on both sides needs once a client is not
     JavaScript;

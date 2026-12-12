@@ -163,7 +163,7 @@ By a program, before it is written as rules.
   the model covers so far.
 - The rules are also broken on purpose, one at a time (a generation not
   looked at, a base not raised, a deleted key ignored), to see that the
-  checks notice. Of forty-five such breaks, forty-three are noticed, by
+  checks notice. Of sixty-six such breaks, sixty-four are noticed, by
   random histories or by fixed ones. The two that are not change nothing
   in the end: a reader that is not told the actor's epoch when it takes
   the actor whole, and a reader that waits for *born* where it could go by

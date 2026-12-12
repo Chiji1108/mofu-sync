@@ -5,6 +5,7 @@
     "connecting",
     "sending",
     "receiving",
+    "passed-on",
     "turned-away",
     "keepalive"
   ]

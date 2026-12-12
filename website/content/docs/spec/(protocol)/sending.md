@@ -14,12 +14,15 @@ sends:
 | changes | the batch's operations as row changes, in their order ([How operations combine](/docs/spec/device-state#how-operations-combine)), each with the seq of its last operation |
 
 Each value column of an update carries its base, as its operation holds
-it.
+it. Each merging column carries a part, worked out as the message is
+made ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 
 The message is not kept. Sent again, it is made again from the batch's
 operations, which do not change while in flight but for their bases
 ([When a batch is confirmed](#when-a-batch-is-confirmed)); it says the
-same, less any operation that has left the log meanwhile.
+same, less any operation that has left the log meanwhile. The part of a
+merging column may hold more than it did, where the app has written the
+column since: merged, that comes to the same as sending the two apart.
 
 If the app changes something the batch names while it is in flight, that is
 a later operation and goes out with the next batch.
@@ -63,7 +66,7 @@ For an *insert*:
      table's partition column, another parent), the result is *rejected*.
    - Otherwise the change is treated as an *update* of that row's
      columns: each value column with base 0, each counter's value as an
-     amount. The row keeps its generation and its place, and adds the
+     amount, each merging column's document as a part. The row keeps its generation and its place, and adds the
      insert's generation to those it lists.
 4. If there is no such row and the key is among the deleted keys, the
    insert must have been made knowing of the delete: it names a
@@ -104,15 +107,16 @@ For an *update*:
    - a function: the arriving value is replaced by what the app's function
      returns, given the value held and the value arriving.
 
-   A value column not in conflict stands as sent. Counters are never in
-   conflict.
+   A value column not in conflict stands as sent. Counters and merging
+   columns are never in conflict: nothing is weighed against a base.
 5. If no column is left, nothing changes. The result is *rejected* if a
    rule took the columns out, and *applied* otherwise.
 6. The app's check is called with the identity, the change as it now
    stands, and the row as it is now.
-7. The value columns are written and the amounts are added. If the table's
-   constraints refuse it, or a sum does not fit a 64-bit integer, the result
-   is *rejected*.
+7. The value columns are written, the amounts are added, and each part
+   is merged into the document the column holds. If the table's
+   constraints refuse it, a sum does not fit a 64-bit integer, or a part
+   is not one the column's format reads, the result is *rejected*.
 8. The actor's version goes up by one and the written columns take it.
 
 For a *delete*:
@@ -133,7 +137,7 @@ The app's code in an actor changes a synced table through Mofu
 ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
 Such a write is applied as a row change of a batch is, with three
 differences: there is no check; no column is in conflict, and the value
-written stands; an insert of a key among the deleted keys makes the row
+written stands (a merging column is given a part, which is merged in); an insert of a key among the deleted keys makes the row
 and takes the key from among them. The actor makes the generation of a
 row it inserts, and an update or a delete is of the row there is. An insert may name identities the row
 is kept from, as a check may. It takes versions, is entered in the

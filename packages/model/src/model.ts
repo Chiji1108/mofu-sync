@@ -16,7 +16,9 @@
 //   c  each row goes with a row of m, and is held with it.
 //
 // Every table has two value columns (`a` under the rule *last*, `b` under
-// *reject*) and one counter (`n`).
+// *reject*), one counter (`n`) and one column that merges (`doc`). The
+// document is a set of numbers and merging is their union: it stands for
+// any document where merging in any order, or twice, gives the same.
 //
 // Also modelled: generations; rows kept from an identity; the app's check
 // refusing a change; batches and what became of each operation; connecting,
@@ -24,7 +26,8 @@
 // trimming the change log; writes of the app's on the server; a device and
 // an actor put back from a copy, the actor's epoch being kept outside it; a
 // database that connects as someone else; the actor handing its entries on,
-// and a reader that keeps its rows from them.
+// and a reader that keeps its rows from them; what is passed on and not
+// stored, a presence and a broadcast.
 //
 // Not modelled: operations of one row joined in a batch, a restart sent in
 // several messages, schemas, an older socket of the same client.
@@ -44,22 +47,28 @@ type Parent = { key: string; gen: number }
  * `arrival`, `part`, `parent` and `kept` are its place, and never change.
  * `kept` is the actor's alone; a device never sees it.
  */
-export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; arrival: number; part?: string; parent?: Parent; kept: number[] }
+export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; doc: number[]; arrival: number; part?: string; parent?: Parent; kept: number[] }
 export type Rows = Map<string, Row>
 export type Db = Record<Table, Rows>
 
 /** One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse. */
 export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean } & (
-  | { kind: 'insert'; a: number; b: number; n: number; after?: number; seen: number; part?: string; parent?: Parent; keep: number[] }
+  | { kind: 'insert'; a: number; b: number; n: number; doc: number[]; after?: number; seen: number; part?: string; parent?: Parent; keep: number[] }
   | { kind: 'set'; col: Col; value: number; base: number }
   | { kind: 'add'; amount: number }
+  /** What the app's document holds that the confirmed one does not. In a device's log it is empty: it is worked out when it is sent. */
+  | { kind: 'merge'; part: number[] }
   | { kind: 'delete' }
 )
+
+/** Merging two documents. */
+export const merge = (held: number[], arriving: number[]) => [...new Set([...held, ...arriving])].sort((x, y) => x - y)
 
 /** What the actor sends of a change it applied. */
 export type Change = { table: Table; key: string; gen: number } & (
   | { kind: 'insert'; row: Row }
-  | { kind: 'update'; a?: Versioned; b?: Versioned; n?: number; met?: number }
+  /** `doc` is a part to merge in: what the actor was sent, passed on as it came. */
+  | { kind: 'update'; a?: Versioned; b?: Versioned; n?: number; doc?: number[]; met?: number }
   | { kind: 'delete' }
 )
 
@@ -78,7 +87,7 @@ export const newGeneration = () => nextGen++
 export const emptyDb = (): Db => ({ t: new Map(), m: new Map(), c: new Map() })
 const wire = (r: Row): Row => ({ ...structuredClone(r), kept: [] })
 export const show = (rows: Rows) =>
-  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.arrival, r.part ?? null, r.parent ?? null]))
+  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.doc, r.arrival, r.part ?? null, r.parent ?? null]))
 
 /**
  * Rule 2: how one change is applied.
@@ -117,6 +126,8 @@ export function apply(db: Db, op: Op, actor?: Authority): Outcome {
       if (write(row, 'b', op.b, 0)) change.b = { ...row.b }
       row.n += op.n
       change.n = row.n
+      row.doc = merge(row.doc, op.doc)
+      change.doc = [...op.doc]
       return { verdict: 'applied', change }
     }
     if (actor) {
@@ -128,7 +139,7 @@ export function apply(db: Db, op: Op, actor?: Authority): Outcome {
     }
     const ver = actor ? actor.ver : 0
     const kept = actor ? [...new Set([...op.keep, ...(parent?.kept ?? [])])] : []
-    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, arrival: ver, part: op.part, parent: op.parent && { ...op.parent }, kept }
+    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, doc: merge([], op.doc), arrival: ver, part: op.part, parent: op.parent && { ...op.parent }, kept }
     rows.set(op.key, made)
     return { verdict: 'applied', change: { ...at, gen: op.gen, kind: 'insert', row: wire(made) } }
   }
@@ -144,6 +155,11 @@ export function apply(db: Db, op: Op, actor?: Authority): Outcome {
     row.n += op.amount
     return { verdict: 'applied', change: { ...at, gen, kind: 'update', n: row.n } }
   }
+  if (op.kind === 'merge') {
+    // Nothing is in conflict with a merge: it is never judged against a base.
+    row.doc = merge(row.doc, op.part)
+    return { verdict: 'applied', change: { ...at, gen, kind: 'update', doc: [...op.part] } }
+  }
   rows.delete(op.key)
   // The rows that go with it go with it.
   if (op.table === 'm') for (const [k, c] of db.c) if (c.parent!.key === op.key) db.c.delete(k)
@@ -158,7 +174,14 @@ export type Hello = { type: 'hello'; client: number; identity: number; heldAs: n
 export type Push = { type: 'push'; batch: number; ops: Op[] }
 /** Rows of m the device does not hold: the newest of a partition, those before an arrival, or one by its key. */
 export type Ask = { type: 'ask'; part?: string; which: 'newest' | { before: number } | { key: string } }
-export type Up = Hello | Push | Ask
+/**
+ * Something passed on and not stored: a presence, which replaces the last
+ * this speaker said (null takes it away), or an event, said once. A socket
+ * may speak for several speakers: the tabs that share it. `bad` and `keep`
+ * stand for the answer of the app's check: refused, or not sent to these.
+ */
+export type Say = { type: 'say'; bad?: boolean; keep: number[] } & ({ speaker: number; presence: number | null } | { event: number })
+export type Up = Hello | Push | Ask | Say
 
 /** A batch of a device's, and the versions it took. */
 export type Batch = { number: number; after: number; version: number }
@@ -179,9 +202,13 @@ export type Down =
       verdicts?: [number, Verdict][]
       caughtUp: boolean
     }
+  /** What a socket said, with who it speaks for: that is the actor's word. `conn` names the socket; a server's broadcast has neither. */
+  | { type: 'said'; conn: number; identity: number; speaker: number; presence: number | null }
+  | { type: 'said'; identity: number | null; event: number }
   | { type: 'page'; which: Ask['which']; rows: { table: Table; key: string; row: Row }[]; ranges: ({ part: string } & Range)[]; version: number }
 
-export type Socket = { open: boolean; welcomed: boolean; identity: number; up: Up[]; down: Down[]; lastPush?: Push }
+/** `conn` and `presences` are what the actor keeps with a socket: a number for it, and the last presence of each speaker with whom it is kept from. */
+export type Socket = { open: boolean; welcomed: boolean; identity: number; up: Up[]; down: Down[]; lastPush?: Push; conn: number; presences: Record<number, { value: number; kept: number[] }> }
 
 // ---------------------------------------------------------------- actor
 
@@ -189,9 +216,10 @@ type Entry = { after: number; version: number; changes: { change: Change; kept: 
 type Client = Batch & { verdicts: [number, Verdict][] }
 
 export type ServerWrite = { table: Table; key: string } & (
-  | { kind: 'insert'; a: number; b: number; n: number; part: string; parentKey: string; keep: number[] }
+  | { kind: 'insert'; a: number; b: number; n: number; doc: number[]; part: string; parentKey: string; keep: number[] }
   | { kind: 'set'; col: Col; value: number }
   | { kind: 'add'; amount: number }
+  | { kind: 'merge'; part: number[] }
   | { kind: 'delete' }
 )
 
@@ -221,6 +249,7 @@ export class Actor {
   log: Entry[] = []
   logStart = 0
   sockets = new Map<number, Socket>()
+  nextConn = 1
 
   // Not protocol state: what the checks are made against.
   /** What the actor held at each version. */
@@ -235,8 +264,12 @@ export class Actor {
   /** Whom each row is kept from, by its generation, and what was sent to one of them. */
   keptOf = new Map<number, number[]>()
   leaks: string[] = []
+  /** What has been merged into each life of a row, and what of it the row no longer holds. */
+  mergedInto = new Map<string, number[]>()
+  lost: string[] = []
 
   private send(sock: Socket, m: Down) {
+    if (m.type === 'said') return void sock.down.push(m)
     const gens = m.type === 'line' ? m.changes.map((c) => c.gen) : m.type === 'page' ? m.rows.map((r) => r.row.gens[0]!) : []
     for (const g of gens) if (this.keptOf.get(g)?.includes(sock.identity)) this.leaks.push(`a row kept from identity ${sock.identity} was sent to it`)
     sock.down.push(m)
@@ -287,7 +320,15 @@ export class Actor {
     this.sockets.set(h.client, sock)
     sock.identity = h.identity
     sock.welcomed = true
+    sock.conn = this.nextConn++
+    sock.presences = {}
     this.send(sock, { type: 'welcome', actor: this.id, restart })
+    // Who is here already, as each last said.
+    for (const other of this.others(sock)) {
+      for (const [speaker, p] of Object.entries(other.presences)) {
+        if (!p.kept.includes(sock.identity)) this.send(sock, { type: 'said', conn: other.conn, identity: other.identity, speaker: Number(speaker), presence: p.value })
+      }
+    }
     const batch = { number: c.number, after: c.after, version: c.version }
     if (restart) {
       // Tables held whole are sent; of the others a device asks for what it wants.
@@ -305,6 +346,44 @@ export class Actor {
     const batch = own ? { number: e.batch!, after: e.after, version: e.version } : undefined
     const verdicts = own && this.clients.get(to)!.number === e.batch ? this.clients.get(to)!.verdicts : undefined
     return { type: 'line', changes, after: e.after, version: e.version, batch, verdicts, caughtUp: false }
+  }
+
+  private others(sock: Socket) {
+    return [...this.sockets.values()].filter((s) => s !== sock && s.open && s.welcomed)
+  }
+
+  /** What a socket says is passed on to the others and not stored: no version, no entry in the change log. */
+  say(sock: Socket, m: Say) {
+    if (m.bad) return
+    if ('event' in m) {
+      for (const other of this.others(sock)) if (!m.keep.includes(other.identity)) this.send(other, { type: 'said', identity: sock.identity, event: m.event })
+      return
+    }
+    const was = sock.presences[m.speaker]
+    if (m.presence === null) delete sock.presences[m.speaker]
+    else sock.presences[m.speaker] = { value: m.presence, kept: m.keep }
+    const at = { type: 'said' as const, conn: sock.conn, identity: sock.identity, speaker: m.speaker }
+    for (const other of this.others(sock)) {
+      const sees = m.presence !== null && !m.keep.includes(other.identity)
+      if (sees) this.send(other, { ...at, presence: m.presence })
+      // One who was sent the last and is not sent this one is told it is gone.
+      else if (was && !was.kept.includes(other.identity)) this.send(other, { ...at, presence: null })
+    }
+  }
+
+  /** The app's server says something once, to whoever is connected. */
+  broadcast(event: number) {
+    for (const sock of this.sockets.values()) if (sock.open && sock.welcomed) this.send(sock, { type: 'said', identity: null, event })
+  }
+
+  /** A socket closed: its presences go with it, and those who were sent them are told. */
+  closed(sock: Socket) {
+    for (const [speaker, p] of Object.entries(sock.presences)) {
+      for (const other of this.others(sock)) {
+        if (!p.kept.includes(other.identity)) this.send(other, { type: 'said', conn: sock.conn, identity: sock.identity, speaker: Number(speaker), presence: null })
+      }
+    }
+    sock.presences = {}
   }
 
   /** A batch: applied once, each operation by the one rule. */
@@ -335,9 +414,10 @@ export class Actor {
     if (w.kind === 'insert') {
       const p = w.table === 'c' ? this.db.m.get(w.parentKey) : undefined
       if (w.table === 'c' && !p) return
-      op = { ...at, kind: 'insert', a: w.a, b: w.b, n: w.n, seen: this.version, part: w.table === 'm' ? w.part : undefined, parent: p && { key: w.parentKey, gen: p.gens[0]! }, keep: w.keep }
+      op = { ...at, kind: 'insert', a: w.a, b: w.b, n: w.n, doc: w.doc, seen: this.version, part: w.table === 'm' ? w.part : undefined, parent: p && { key: w.parentKey, gen: p.gens[0]! }, keep: w.keep }
     } else if (w.kind === 'set') op = { ...at, kind: 'set', col: w.col, value: w.value, base: this.version }
     else if (w.kind === 'add') op = { ...at, kind: 'add', amount: w.amount }
+    else if (w.kind === 'merge') op = { ...at, kind: 'merge', part: w.part }
     else op = { ...at, kind: 'delete' }
     const after = this.version
     const { changes } = this.change(op, after, null)
@@ -361,6 +441,13 @@ export class Actor {
       this.born.set(id, this.version)
       this.keptOf.set(op.gen, this.db[op.table].get(op.key)!.kept)
     }
+    // Nothing merged into a row is lost while the row lives.
+    const life = `${id}@${this.born.get(id)}`
+    const part = op.kind === 'insert' ? op.doc : op.kind === 'merge' ? op.part : []
+    const all = merge(this.mergedInto.get(life) ?? [], part)
+    this.mergedInto.set(life, all)
+    const now = this.db[op.table].get(op.key)
+    if (now && all.some((x) => !now.doc.includes(x))) this.lost.push(`${id} no longer holds something merged into it`)
     if (op.kind === 'insert') this.lives.set(op.gen, this.born.get(id)!)
     else if (!mine) this.astray.push(`${op.kind} of ${id} changed a life it was not made on`)
     return { verdict, changes: [{ change, kept: kept ?? this.db[op.table].get(op.key)!.kept }] }
@@ -440,6 +527,13 @@ export class Device {
   askedHere = new Set<string>()
   /** What the app has been told became of its operations. */
   told: [number, Told][] = []
+  /** The app's own document of each row the log merges into, by table, key and generation: all it has written there. */
+  wrote = new Map<string, number[]>()
+  /** Not kept in the database: what this device says of itself, by speaker; what it last heard of the others; and events heard. */
+  mine: Record<number, { value: number; keep: number[]; bad?: boolean }> = {}
+  others: Record<string, { identity: number; value: number }> = {}
+  heard: { identity: number | null; event: number }[] = []
+  welcomed = false
 
   constructor(id: number, identity: number) {
     this.id = id
@@ -449,8 +543,23 @@ export class Device {
   /** What the app sees: the confirmed rows with the log applied on top. */
   visible(): Db {
     const db = structuredClone(this.confirmed)
-    for (const op of this.log) apply(db, op)
+    for (const op of this.logged()) apply(db, op)
     return db
+  }
+
+  /**
+   * The log as it would be sent now. A merge says what the app's document
+   * holds and the confirmed one does not: the trigger recorded only that
+   * the document was written, and one document cannot be told apart into
+   * what each write added.
+   */
+  logged(): Op[] {
+    return this.log.map((op) => {
+      if (op.kind !== 'merge') return op
+      const row = this.confirmed[op.table].get(op.key)
+      const held = row?.gens.includes(op.gen) ? row.doc : []
+      return { ...op, part: (this.wrote.get(`${op.table}/${op.key}/${op.gen}`) ?? []).filter((x) => !held.includes(x)) }
+    })
   }
 
   holds(part: string, arrival: number) {
@@ -467,14 +576,14 @@ export class Device {
     return (this.lastSeq = Math.max(this.lastSeq + 1, this.clock))
   }
 
-  insert(table: Table, key: string, v: { a: number; b: number; n: number; part: string; parentKey: string; keep: number[]; bad?: boolean }) {
+  insert(table: Table, key: string, v: { a: number; b: number; n: number; doc: number[]; part: string; parentKey: string; keep: number[]; bad?: boolean }) {
     const db = this.visible()
     if (db[table].has(key)) return
     const p = table === 'c' ? db.m.get(v.parentKey) : undefined
     if (table === 'c' && !p) return
     const lastDelete = this.log.findLast((o) => o.table === table && o.key === key && o.kind === 'delete')
     this.log.push({
-      seq: this.next(), table, key, gen: newGeneration(), bad: v.bad, kind: 'insert', a: v.a, b: v.b, n: v.n,
+      seq: this.next(), table, key, gen: newGeneration(), bad: v.bad, kind: 'insert', a: v.a, b: v.b, n: v.n, doc: v.doc,
       after: lastDelete?.gen, seen: this.seen, part: table === 'm' ? v.part : undefined, parent: p && { key: v.parentKey, gen: p.gens[0]! },
       keep: v.keep.filter((i) => i !== this.identity),
     })
@@ -490,6 +599,19 @@ export class Device {
   add(table: Table, key: string, amount: number, bad?: boolean) {
     const row = this.visible()[table].get(key)
     if (row) this.log.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'add', amount })
+  }
+
+  /**
+   * The app wrote its document. The trigger records only that it did; what
+   * is sent is worked out when it is sent. Here that is the same thing: the
+   * part the app's document holds and the confirmed one does not.
+   */
+  merge(table: Table, key: string, part: number[], bad?: boolean) {
+    const row = this.visible()[table].get(key)
+    if (!row) return
+    const id = `${table}/${key}/${row.gens[0]}`
+    this.wrote.set(id, merge(this.wrote.get(id) ?? [], part))
+    this.log.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'merge', part: [] })
   }
 
   delete(table: Table, key: string, bad?: boolean) {
@@ -536,6 +658,21 @@ export class Device {
 
   disconnected() {
     this.caughtUp = false
+    this.welcomed = false
+    // Whoever was here is not known to be here now.
+    this.others = {}
+  }
+
+  /** Say where this speaker is, or with null that it is nowhere. It is said now if connected, and again on each connection. */
+  present(sock: Socket | undefined, speaker: number, value: number | null, keep: number[], bad?: boolean) {
+    if (value === null) delete this.mine[speaker]
+    else this.mine[speaker] = { value, keep, bad }
+    if (sock && this.welcomed) sock.up.push({ type: 'say', speaker, presence: value, keep, bad })
+  }
+
+  /** Say something once. Not connected, it is dropped. */
+  shout(sock: Socket | undefined, event: number, keep: number[], bad?: boolean) {
+    if (sock && this.welcomed) sock.up.push({ type: 'say', event, keep, bad })
   }
 
   /** Sending: the log up to its newest operation, as recorded. And asking for the partitions wanted and not held. */
@@ -551,7 +688,7 @@ export class Device {
       this.sent = this.log[this.log.length - 1]!.seq
     } else if (this.pushedHere) return
     this.pushedHere = true
-    sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.log.filter((o) => o.seq <= this.sent!)) })
+    sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.logged().filter((o) => o.seq <= this.sent!)) })
   }
 
   /** Ask for the rows before the oldest held of a partition. */
@@ -565,8 +702,17 @@ export class Device {
     if (this.caughtUp) sock.up.push({ type: 'ask', which: { key } })
   }
 
-  receive(m: Down) {
+  receive(m: Down, sock?: Socket) {
+    if (m.type === 'said') {
+      if ('event' in m) this.heard.push({ identity: m.identity, event: m.event })
+      else if (m.presence === null) delete this.others[`${m.conn}:${m.speaker}`]
+      else this.others[`${m.conn}:${m.speaker}`] = { identity: m.identity, value: m.presence }
+      return
+    }
     if (m.type === 'welcome') {
+      this.welcomed = true
+      // A presence is said again on each connection: the actor kept it only with the socket that closed.
+      for (const [speaker, p] of Object.entries(this.mine)) sock?.up.push({ type: 'say', speaker: Number(speaker), presence: p.value, keep: p.keep, bad: p.bad })
       if (m.actor !== this.actorId) {
         // What the device knew of versions was another actor's.
         this.seen = 0
@@ -603,6 +749,8 @@ export class Device {
       for (const o of this.log) if (o.seq <= b.number) this.told.push([o.seq, verdicts.get(o.seq) ?? 'removed'])
       this.log = this.log.filter((o) => o.seq > b.number)
       if (this.sent !== null && this.sent <= b.number) this.sent = null
+      // A document no operation in the log merges into is the confirmed one: what the app wrote there is in it, or was refused.
+      for (const id of this.wrote.keys()) if (!this.log.some((o) => o.kind === 'merge' && `${o.table}/${o.key}/${o.gen}` === id)) this.wrote.delete(id)
       // What is left in the log was made on top of what that batch wrote.
       for (const o of this.log) {
         const row = this.confirmed[o.table].get(o.key)
@@ -637,6 +785,8 @@ export class Device {
     if (c.a) row.a = c.a
     if (c.b) row.b = c.b
     if (c.n !== undefined) row.n = c.n
+    // A part is merged into what is held, never put in its place.
+    if (c.doc) row.doc = merge(row.doc, c.doc)
   }
 }
 
@@ -692,6 +842,7 @@ export class Reader {
           if (c.a) row.a = c.a
           if (c.b) row.b = c.b
           if (c.n !== undefined) row.n = c.n
+          if (c.doc) row.doc = merge(row.doc, c.doc)
           if (c.met !== undefined) row.gens.push(c.met)
         }
       }
