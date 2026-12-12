@@ -95,7 +95,8 @@ export class WorkspaceActor extends DurableObject<Env> {
     if (this.mofu.db.select().from(members).get()) return
     this.mofu.transaction(() => {
       this.mofu.insert(members, { userId: owner, role: 'owner' })
-      this.mofu.insert(channels, { id: 'general', name: 'general' })
+      // An id of its own: a device holds many workspaces in one table.
+      this.mofu.insert(channels, { id: crypto.randomUUID(), name: 'general' })
     })
   }
 
