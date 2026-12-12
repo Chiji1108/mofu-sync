@@ -4,9 +4,11 @@ title: Tables
 
 ## Where the shape is written
 
-> **Proposed API.** This code shows how it is meant to read. It compiles
-> against types in `packages/api`, nothing behind it is built, and it may
-> change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+This code shows how it is meant to read. It compiles
+against types in `packages/api`, nothing behind it is built, and it may
+change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 The server's table definitions are the source of truth. The first-class way to
 write them is Drizzle, because the server is TypeScript and Drizzle
@@ -60,6 +62,9 @@ three leave out `notes`, a Yjs document
 a device neither writes nor keeps a column it does not have, and whether
 Yjs can be had in each of their languages has not been looked into.
 
+<Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
+<Tab value="iPhone">
+
 ```swift title="ios/Sources/Workspace/Tables.swift"
 @Table("tasks")
 struct Task: Identifiable {
@@ -72,6 +77,9 @@ struct Task: Identifiable {
 }
 ```
 
+</Tab>
+<Tab value="Android">
+
 ```kotlin title="android/Entities.kt"
 @Entity(tableName = "tasks")
 data class TaskEntity(
@@ -83,6 +91,9 @@ data class TaskEntity(
     @ColumnInfo(defaultValue = "0") val votes: Long = 0,
 )
 ```
+
+</Tab>
+<Tab value="Desktop">
 
 ```rust title="desktop/src/entities.rs"
 #[sea_orm::model]
@@ -102,6 +113,9 @@ pub struct Model {
 
 impl ActiveModelBehavior for ActiveModel {}
 ```
+
+</Tab>
+</Tabs>
 
 Each has a column the server's table does not, `workspace`
 ([One device, many sync actors](#one-device-many-sync-actors)).

@@ -56,9 +56,11 @@ Copies and the stream are things the actor does with its own log, so the
 app names them where it sets the actor up. A projection reads the stream
 from a Worker of its own, and the actor does not know of it.
 
-> **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/build), and may change before
-> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+This code shows how it is meant to read. It is taken
+from [the example app](/docs/build), and may change before
+the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ```ts title="server/workspace.ts"
 use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
@@ -69,8 +71,9 @@ export default reader<Env>((env) => ({
   stream: env.CHANGES,
   control: d1(env.CONTROL),
   into: [
-    // Tasks and messages of every workspace in one database, to search across them.
-    projection({ database: env.SEARCH, schema, tables: ['tasks', 'messages'] }),
+    // Messages of every workspace in one database, to search across them,
+    // and the members, to say whose they are to read.
+    projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
     // Every change, to ask about later. It may have gaps, and they are recorded.
     basin({ pipeline: env.HISTORY }),
   ],
@@ -176,7 +179,9 @@ A projection and a history look alike and promise different things.
 ### A projection
 
 - **It is the app's tables again, in one database**, each row with the
-  actor it came from. It is read, never written: a write goes to the
+  actor it came from and whom it is kept from. It holds every row, so
+  whatever answers from it leaves out what the asker may not read: Mofu
+  does not stand in front of it. It is read, never written: a write goes to the
   actor. It trails the actors by a little, and rows of different actors
   are not of one moment.
 - **Whatever it misses, it takes the actor whole**: on a *skipped*

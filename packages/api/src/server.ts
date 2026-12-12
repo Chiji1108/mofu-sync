@@ -51,20 +51,27 @@ export declare function reject(reason: string): Rejected
 
 // -------------------------------------------------------------- tables
 
-type TableOptions<S extends Schema, K extends keyof S, I> = {
+/** What is said of one synced table. Nothing said, every column takes the value that arrives last. */
+export type TableOptions<S extends Schema, K extends keyof S, I> = {
   /** The column that says which partition a row is in. It never changes. */
   partitionBy?: Col<S[K]>
   /** The row each row of this table goes with, and the columns that hold its key. */
   goesWith?: { [P in Exclude<keyof S, K>]: { table: P; by: Col<S[K]>[] } }[Exclude<keyof S, K>]
+  /** `paged({ pageSize })`: a partition is taken a page at a time, newest first. */
   sync?: Paged
+  /** The app's check on each change, in the transaction that would apply it. It may reject, set values, or name who the row is kept from. */
   write?(identity: I, change: Change<S[K]>, db: Db<S>): Answer<S[K], I>
+  /** A rule for a column: `counter()`, a column that merges, or what to do when two values meet. */
   columns?: Columns<S[K]>
 }
 
+/** What `mofu()` is given in a Durable Object. */
 export type Options<S extends Schema, I> = {
+  /** The actor's tables, as Drizzle declares them. */
   schema: S
   /** The tables that are synced. One not named here is the app's alone. */
   tables: { [K in keyof S]?: TableOptions<S, K, I> }
+  /** How long a deleted row's key is remembered, so that a late change to it is told *gone*. */
   forgetDeletesAfter: Duration | 'never'
   /** May this identity connect, and may it write? */
   connect(identity: I, db: Db<S>): 'write' | 'read' | null
@@ -79,6 +86,7 @@ export type Options<S extends Schema, I> = {
     presence?(identity: I, value: unknown, db: Db<S>): void | Rejected | { keptFrom: I[] }
     broadcast?(identity: I, event: unknown, db: Db<S>): void | Rejected | { keptFrom: I[] }
   }
+  /** What is done with the change log outside the actor: copies in R2, entries handed on to a stream. */
   use?: Layer[]
 }
 
@@ -97,18 +105,26 @@ export type Since<S extends Schema> = Changes<S> & { restart: boolean }
 
 // --------------------------------------------------------------- actor
 
+/** What `mofu()` gives back in a Durable Object. */
 export type Mofu<S extends Schema, I> = {
   /** The actor's database, for reading and for tables that are not synced. */
   db: Db<S>
+  /** The Durable Object's own handlers, which the app's class passes on. */
   fetch(request: Request): Promise<Response>
+  /** Passed on from the Durable Object's handler of the same name. */
   webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): void
+  /** Passed on from the Durable Object's handler of the same name. */
   webSocketClose(ws: WebSocket): void
+  /** Passed on from the Durable Object's handler of the same name. */
   alarm(): Promise<void>
 
   /** The app's own writes. Each is given a version and passed on like a device's. */
   insert<T extends S[keyof S]>(table: T, row: InferInsertModel<T>): void
+  /** Set columns of a row, named by its key's columns. */
   update<T extends S[keyof S]>(table: T, key: Partial<Row<T>>, values: Partial<Row<T>>): void
+  /** Add to a row's counters. A counter is added to, never set. */
   add<T extends S[keyof S]>(table: T, key: Partial<Row<T>>, amounts: Partial<Record<CounterCol<T>, number>>): void
+  /** Delete a row, named by its key's columns. */
   delete<T extends S[keyof S]>(table: T, key: Partial<Row<T>>): void
 
   /** Everything changed after a version, in the tables named. */
@@ -169,7 +185,11 @@ export declare function k2(options: { stream: Stream; skip?: 'may' | 'must not' 
 
 /** Where a reader puts what it reads. */
 export type Into = { [brand]: 'into' }
-/** The actors' rows as tables in D1, each with a column for its actor. */
+/**
+ * The actors' rows as tables in D1. Each has two columns more: `actor`,
+ * the name of the actor a row came from, and `kept_from`, a JSON list of
+ * the identities the row is kept from.
+ */
 export declare function projection<S extends Schema>(options: { database: D1Database; schema: S; tables: (keyof S)[] }): Into
 /** Every change kept, in Basin. */
 export declare function basin(options: { pipeline: { send(records: object[]): Promise<void> } }): Into

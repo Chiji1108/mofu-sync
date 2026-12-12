@@ -1,6 +1,7 @@
 import type { Status } from '@mofu-sync/client'
 import { useEffect, useState } from 'react'
-import { workspace } from './workspace.ts'
+import { Badge } from '@/components/ui/badge'
+import { useWorkspace } from './workspace.ts'
 
 const words: Record<Status, string> = {
   offline: 'Offline. Your changes are kept and sent later.',
@@ -11,7 +12,12 @@ const words: Record<Status, string> = {
 }
 
 export function SyncStatus() {
+  const { actor } = useWorkspace()
   const [status, setStatus] = useState<Status>('offline')
-  useEffect(() => workspace.status(setStatus), [])
-  return <p role="status">{words[status]}</p>
+  useEffect(() => actor.status(setStatus), [actor])
+  return (
+    <Badge role="status" variant={status === 'synced' ? 'secondary' : 'outline'} className="self-start">
+      {words[status]}
+    </Badge>
+  )
 }

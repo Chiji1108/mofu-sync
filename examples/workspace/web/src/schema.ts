@@ -14,6 +14,20 @@ export const tasks = sqliteTable('tasks', {
   votes: integer().notNull().default(0),
 })
 
+// What is this person's, from every workspace: the rows of their own
+// sync actor, which the server fills. `person` is that actor's name.
+export const myTasks = sqliteTable(
+  'my_tasks',
+  {
+    person: text().notNull(),
+    workspace: text().notNull(),
+    taskId: text().notNull(),
+    title: text().notNull(),
+    done: integer({ mode: 'boolean' }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspace, t.taskId] })],
+)
+
 export const members = sqliteTable(
   'members',
   {

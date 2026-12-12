@@ -1,11 +1,10 @@
 import { eq, sql } from 'drizzle-orm'
-import { workspace } from './current.ts'
 import { db } from './db.ts'
 import { tasks } from './schema.ts'
 
 // Every write is an ordinary write of the app's, through Drizzle.
 
-export async function addTask(title: string) {
+export async function addTask(workspace: string, title: string) {
   // The key is made here, at random, so that it can be made offline.
   await db.insert(tasks).values({ id: crypto.randomUUID(), workspace, title })
 }

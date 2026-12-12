@@ -1,0 +1,96 @@
+---
+title: "19. A history of changes"
+description: "Every change kept, in Basin: something Mofu itself refuses to do."
+---
+
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+## Goal
+
+Someone asks who changed a task's title last month, and what it said
+before. The workspace cannot say: it holds the task as it is, and
+forgets how it came to be so. An app that wants to answer keeps every
+change, somewhere else.
+
+## Build
+
+**One line in the reader.** Beside the projection, every record is sent
+to a Basin pipeline, which writes it to tables that are only added to:
+
+```ts title="server/reader.ts"
+// Every change, to ask about later. It may have gaps, and they are recorded.
+basin({ pipeline: env.HISTORY }),
+```
+
+Asking is Basin's own SQL, over those tables. The shape of the tables
+is not settled, so no query is shown here.
+
+**Which of two histories it is, the app says.** Fed from the reader, as
+here, it may have gaps, and each gap is in it. For a history with none,
+the actor hands its entries to Basin itself:
+
+```ts
+use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES }), basin({ pipeline: this.env.HISTORY, skip: 'must not' })],
+```
+
+That line is not in the app: it is here to show where the choice is
+made. It keeps the actor's log until Basin has it.
+
+## What happens under the hood
+
+A history is a reader, like the projection, and promises the opposite:
+
+| | The projection | The history |
+| --- | --- | --- |
+| Holds | the latest state | every change |
+| A record missed | is made good: the workspace is taken whole | cannot be: the gap stays, and is recorded |
+| A record handed on twice | applied once | stored twice, told apart by its versions when read |
+
+- **What was never handed on cannot be had again.** The actor holds the
+  latest state, not the changes that led to it.
+- **It starts when it is turned on.** What a workspace did before is
+  not in it.
+
+## What if something goes wrong?
+
+- **Entries were trimmed before they reached it.** The history has a
+  record that says which versions are missing. It is not an audit log,
+  and must not be called one, unless the actor feeds it and must not
+  skip.
+- **It grows for good**, with every edit. That is why it is not in the
+  core: nothing in a sync actor grows with the number of edits.
+- **Someone asks for their data to be removed.** Plan for it before
+  turning a history on. Whether rows can be removed from the tables
+  Basin keeps, we do not yet know.
+- **A device is far behind.** It does not catch up from the history. It
+  takes the workspace whole.
+- **A row was kept from someone.** The history has it, and whom it was
+  kept from. Whoever may read the history may read everything.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Why can a workspace's sync actor not say what a task's title was last month?", "options": ["It could, if asked for the right version.", "It keeps the latest state, and a log only long enough for devices to catch up.", "Titles are not logged."], "correct": 1, "explanation": "Keeping every change for good is the one thing the core refuses to do.", "related": "/docs/architecture/downstream#history"},
+    {"question": "A history fed from the stream missed a day of changes. Can it be made whole again?", "options": ["Yes, by taking each workspace whole.", "No. The state can be had again, but not the changes that led to it. The gap is recorded.", "Yes, from the R2 copies."], "correct": 1, "explanation": "This is how a history differs from a projection.", "related": "/docs/architecture/downstream#two-kinds-of-reader"},
+    {"question": "The app needs a history with no gaps. What does it do?", "options": ["Read the stream more often.", "Have the actor hand its entries to the history itself, as a place that must not be skipped.", "Keep the stream's records for longer."], "correct": 1, "explanation": "The actor's log then grows for as long as that place cannot be reached, which is a choice to make knowingly."},
+    {"question": "A history is turned on today. What does it hold of last year?", "options": ["Everything, read back from the actors.", "Nothing, beyond the state each workspace had when it was turned on.", "The last ninety days."], "correct": 1, "explanation": "Even a whole history starts when it is turned on."},
+  ]}
+/>
+
+## Architecture
+
+<Cards>
+  <Card title="History" href="/docs/architecture/downstream#history">
+  </Card>
+  <Card title="Two kinds of reader" href="/docs/architecture/downstream#two-kinds-of-reader">
+  </Card>
+  <Card title="Cost" href="/docs/architecture/cost">
+    Why the core keeps none
+  </Card>
+</Cards>

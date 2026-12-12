@@ -3,10 +3,12 @@ title: 4. Two people, one task
 description: A rule for each column, a counter, and telling a person when their change did not hold.
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -15,6 +17,9 @@ with the same task, the outcome is one each of them could have
 predicted, and a person whose change did not hold is told.
 
 ## Build
+
+<Steps>
+<Step>
 
 **On the server, a rule for each column that needs one.** A column with
 no rule takes the value that arrives last.
@@ -40,6 +45,9 @@ no rule takes the value that arrives last.
 The rules are on the server only. A device sends the same thing whatever
 the rule, so a rule can be changed without releasing the app.
 
+</Step>
+<Step>
+
 **In the app, the writes are still ordinary writes:**
 
 ```ts title="web/src/tasks.ts"
@@ -55,6 +63,9 @@ export async function vote(id: string) {
 `votes` was named a counter in chapter 2, so Mofu's trigger records how
 much was added and not what the count became.
 
+</Step>
+<Step>
+
 **And the person is told** when a change of theirs did not hold. By then
 the row is already as the server has it; this is only for saying so.
 
@@ -62,32 +73,42 @@ the row is already as the server has it; this is only for saying so.
 return sync.told((told) => {
   switch (told.why.kind) {
     case 'rejected':
-      return console.warn(`${String(told.table)} was not saved: ${told.why.reason}`)
+      return say(`${String(told.table)} was not saved: ${told.why.reason}`)
     case 'gone':
-      return console.warn(`${String(told.table)} was deleted before your change arrived`)
+      return say(`${String(told.table)} was deleted before your change arrived`)
     case 'removed':
-      return console.warn(`a change to ${String(told.table)} may not have been saved`)
+      return say(`a change to ${String(told.table)} may not have been saved`)
   }
 })
 ```
 
-**The app starts listening** where it starts:
+</Step>
+<Step>
 
-```tsx title="web/src/App.tsx"
-export function App() {
+**The app starts listening** in the frame every screen is in, and
+`Notices` shows what is said:
+
+```tsx title="web/src/routes/__root.tsx"
+function App() {
   useEffect(() => {
     void warn()
     return listen()
   }, [])
 
   return (
-    <main>
-      <SyncStatus />
-      <Tasks />
+    <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
+      <Link to="/" className="font-heading text-lg font-semibold">
+        Mofu Workspace
+      </Link>
+      <Outlet />
+      <Notices />
     </main>
   )
 }
 ```
+
+</Step>
+<Step>
 
 **Try it.** With two tabs as two people, switch one offline, make an
 edit in each, and switch it back on.
@@ -100,6 +121,9 @@ edit in each, and switch it back on.
 | votes | votes | two more votes |
 | ticks it | unticks it, not having seen her tick | ticked |
 | renames it | deletes it | no task; if the delete got there first, Alice is told it was deleted |
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -156,9 +180,14 @@ And an edit to a task someone else deleted:
 
 ## Architecture
 
-- [Conflict resolution](/docs/architecture/conflicts): the rules,
-  counters, and deletes
-- Why the device shows the same outcome the server will reach:
-  [Three rules](/docs/architecture/confirmed-and-pending#three-rules)
-- What the server does with each change:
-  [What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)
+<Cards>
+  <Card title="Conflict resolution" href="/docs/architecture/conflicts">
+    : the rules, counters, and deletes
+  </Card>
+  <Card title="Three rules" href="/docs/architecture/confirmed-and-pending#three-rules">
+    Why the device shows the same outcome the server will reach
+  </Card>
+  <Card title="What the actor does with a batch" href="/docs/spec/sending#what-the-actor-does-with-a-batch">
+    What the server does with each change
+  </Card>
+</Cards>

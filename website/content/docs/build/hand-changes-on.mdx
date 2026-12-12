@@ -1,0 +1,119 @@
+---
+title: "17. Every change, handed on"
+description: "Downstream: the change log as an outbox, a stream in K2, and a reader."
+---
+
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+## Goal
+
+Other things want to know what changed in every workspace: a search, a
+history, a count for an admin page. They are told, without a device
+ever waiting for them and without the sync actor depending on them.
+
+## Build
+
+<Steps>
+<Step>
+
+**The actor is told where to hand its entries**, where it is set up.
+The line has been there since chapter 2:
+
+```ts title="server/workspace.ts"
+use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+```
+
+`r2` writes copies of the workspace for a device that starts over. `k2`
+hands every entry of the change log to a stream.
+
+</Step>
+<Step>
+
+**A reader is a Worker of its own**, on a timer. It follows every
+workspace's changes and puts them somewhere:
+
+```ts title="server/reader.ts"
+export default reader<Env>((env) => ({
+  stream: env.CHANGES,
+  control: d1(env.CONTROL),
+  into: [
+    // Messages of every workspace in one database, to search across them,
+    // and the members, to say whose they are to read.
+    projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
+    // Every change, to ask about later. It may have gaps, and they are recorded.
+    basin({ pipeline: env.HISTORY }),
+  ],
+}))
+```
+
+Where it puts them is the next two chapters. The actor does not know
+the reader exists.
+
+</Step>
+</Steps>
+
+## What happens under the hood
+
+<SyncSteps scene="handed-on" />
+
+Hand entries on yourself, lose an answer, and let the reader read.
+
+- **Told after the fact.** A write to a stream cannot be part of the
+  actor's transaction. So the actor commits first, answers the devices,
+  and hands on after, from an alarm. A device never waits for anything
+  downstream.
+- **The change log is the outbox.** The actor keeps one number for each
+  place it hands to: the version that place has reached. It hands on
+  what is after it, and moves the number when the call succeeds.
+- **A record may arrive twice, or out of order.** Each says which
+  version it follows. The reader applies one when it follows the version
+  the reader has reached, drops one it is already past, and holds one
+  that is ahead.
+- **The reader is the simple half of a device.** It applies entries by
+  the same rule, and has no log of its own.
+
+## What if something goes wrong?
+
+- **The stream cannot be reached.** The actor tries again from its
+  alarm. Sync goes on untouched.
+- **It cannot be reached for so long that the log is trimmed.** The
+  actor says so itself, in a record that names the versions skipped. A
+  reader that meets one takes the workspace whole. An app that cannot
+  have a gap says `skip: 'must not'`, and the log then grows for as
+  long as the stream is away.
+- **The reader is away for longer than the stream keeps records.** It
+  knows from its own clock, and takes every workspace whole.
+- **A workspace is put back.** It hands on, first, that it is an actor
+  not heard from before, under a greater epoch. The reader drops what it
+  held of it and takes it whole.
+- **A reader that is new** reads the registry of the control plane for
+  the workspaces there are. The stream cannot tell it of one that has
+  been quiet.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Why is a change handed on after the commit, and not as part of it?", "options": ["It could be, but it would be slower.", "A write to something outside the actor cannot be in the actor's transaction. The actor commits, and tells after.", "The stream must be read before it is written."], "correct": 1, "explanation": "This is a constraint and not a choice. It is also why a device never waits for anything downstream.", "related": "/docs/architecture/downstream"},
+    {"question": "The actor hands an entry on, the stream stores it, and the answer is lost. What does the reader end up with?", "options": ["The change twice.", "The change once: the second copy follows a version the reader is already past, and is dropped.", "Nothing, until the actor is asked."], "correct": 1, "explanation": "The last three steps of the figure.", "related": "/docs/architecture/downstream#handing-entries-on"},
+    {"question": "One stream carries every workspace. How is the order of one workspace's changes kept?", "options": ["The stream keeps records in order.", "By the versions each record carries, for its own actor. The stream's order is not relied on.", "Each workspace waits for the one before."], "correct": 1, "explanation": "Records of one actor may arrive out of order, and the reader puts them right."},
+    {"question": "The stream was away so long that entries were trimmed before they were handed on. How does a reader learn of it?", "options": ["It notices a gap when the next entry arrives.", "The actor says so itself, in a record naming the versions skipped.", "It does not; the gap is silent."], "correct": 1, "explanation": "A quiet actor might never send a next entry, so the gap is said and not left to be inferred.", "related": "/docs/architecture/downstream#when-the-place-cannot-be-reached"},
+  ]}
+/>
+
+## Architecture
+
+<Cards>
+  <Card title="Downstream" href="/docs/architecture/downstream">
+  </Card>
+  <Card title="Handing entries on" href="/docs/architecture/downstream#handing-entries-on">
+  </Card>
+  <Card title="Downstream" href="/docs/architecture/downstream#what-cloudflare-gives-as-read-in-december-2026">
+    What K2 is read to give
+  </Card>
+</Cards>

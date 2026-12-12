@@ -14,7 +14,7 @@
 // The world has three devices. Alice has the first and Bob the third,
 // which makes them two identities; the second is never used.
 
-import type { Db, Op, Rows } from './model.ts'
+import type { Db, Op, Rec, Rows } from './model.ts'
 import { World, type Step } from './world.ts'
 
 export type TaskRow = { title: string; assignee: string; votes: number }
@@ -35,7 +35,17 @@ export type DeviceView = {
   told: string[]
 }
 export type View = {
-  server: { version: number; rows: TaskRow[]; messages: MessageRow[] }
+  server: {
+    version: number
+    rows: TaskRow[]
+    messages: MessageRow[]
+    /** Raised, outside the actor, each time it is put back. */
+    epoch: number
+    /** The version at which a copy was taken, if one was. */
+    copy: number | null
+  }
+  /** What the actor has handed on and no one has read, and one reader of it. */
+  downstream: { waiting: string[]; reader: { reached: number; rows: TaskRow[] } }
   devices: DeviceView[]
   /** A number no message has yet. */
   next: number
@@ -43,7 +53,7 @@ export type View = {
   problems: string[]
 }
 export type Frame = { label: string; note: string; steps: Step[] }
-export type Kind = 'tasks' | 'chat' | 'blocking'
+export type Kind = 'tasks' | 'chat' | 'blocking' | 'restore' | 'downstream'
 export type Scene = { id: string; kind: Kind; frames: Frame[] }
 export type Person = 'Alice' | 'Bob'
 
@@ -81,6 +91,9 @@ const words = (op: Op): string => {
   }
 }
 
+const record = (r: Rec): string =>
+  r.kind === 'entry' ? `the changes from version ${r.before} to ${r.version}` : r.kind === 'born' ? 'an actor not heard from before' : `nothing kept from version ${r.before} to ${r.version}`
+
 const toldWords = { applied: '', rejected: 'not saved: someone else assigned it first', gone: 'the task was deleted before the change arrived', removed: 'may not have been saved' }
 
 /** Run steps through the model, from nothing. */
@@ -112,7 +125,8 @@ export function view(steps: Step[]): View {
   })
   const all = [...w.actor.db.m.keys(), ...devices.flatMap((dev) => dev.messages.map((m) => m.key))]
   return {
-    server: { version: w.actor.version, rows: rows(w.actor.db.t), messages: messages(w.actor.db) },
+    server: { version: w.actor.version, rows: rows(w.actor.db.t), messages: messages(w.actor.db), epoch: w.epoch, copy: w.actorCopy?.version ?? null },
+    downstream: { waiting: w.stream.map(record), reader: { reached: w.reader.reached, rows: rows(w.reader.db.t) } },
     devices,
     next: Math.max(0, ...all.map(number)) + 1,
     problems: [...w.problems, ...w.check()],
@@ -153,6 +167,13 @@ export const act = {
   /** Messages already in a channel, written by the server. */
   history: (channel: string, from: number, count: number): Step[] =>
     Array.from({ length: count }, (_, i): Step => ({ do: 'serverInsert', ...message, key: `m${from + i}`, part: channel, keep: [] })),
+  /** A copy of the actor is taken; later, the actor is put back to it. */
+  copy: (): Step[] => [{ do: 'actorBackup' }],
+  putBack: (): Step[] => [{ do: 'actorRestore' }],
+  /** The actor hands on what it has not yet. The call may store everything and the answer be lost. */
+  handOn: (heard = true): Step[] => [{ do: 'handOn', outcome: heard ? 'stored' : 'unknown' }],
+  /** The reader reads everything that is waiting. */
+  read: (): Step[] => repeat(8, { do: 'read', i: 0 }),
   send,
   receive,
   deliver,
@@ -189,6 +210,10 @@ class Telling {
   say(who: Person, channel: string, n: number, keptFrom: Person[] = []) { return this.then([...act.say(who, channel, n, keptFrom), ...deliver]) }
   react(who: Person, to: string) { return this.then([...act.react(who, to), ...deliver]) }
   history(channel: string, from: number, count: number) { return this.then(act.history(channel, from, count)) }
+  copy() { return this.then(act.copy()) }
+  putBack() { return this.then(act.putBack()) }
+  handOn(heard = true) { return this.then(act.handOn(heard)) }
+  read() { return this.then(act.read()) }
   /** Both devices connected, with nothing in flight. */
   both() {
     return this.online('Alice').receive('Alice').online('Bob').receive('Bob')
@@ -334,4 +359,53 @@ export const scenes: Scene[] = [
     .open('Bob', 'design')
     .frame('Bob opens the channel again', 'A page is made for whoever asks. Message 1 is not in his.')
     .end('blocked', 'blocking'),
+
+  new Telling()
+    .start()
+    .frame('Before', 'Both devices have the task.')
+    .copy()
+    .frame('A copy is taken', 'The workspace as it stands at version 1. Nothing else changes.')
+    .rename('Bob', 2)
+    .send('Bob')
+    .receive('Bob')
+    .receive('Alice')
+    .offline('Alice')
+    .vote('Alice')
+    .frame('Work goes on', 'Bob renames the task, and everyone has the new title. Then Alice, offline, votes: the vote waits in her log.')
+    .putBack()
+    .frame('Put back', 'The epoch is raised first, then the actor goes back to the copy. Every socket is closed. The devices still hold what they had.')
+    .online('Bob')
+    .receive('Bob')
+    .frame('Bob reconnects', 'It is another epoch, so what he holds is not from this actor: he takes the workspace whole. His rename came after the copy and is gone.')
+    .online('Alice')
+    .receive('Alice')
+    .send('Alice')
+    .receive('Alice')
+    .receive('Bob')
+    .frame('Alice reconnects', 'She takes it whole too. Her vote was never applied, so it is still in her log, and it is sent to the actor as it now is.')
+    .end('put-back', 'restore'),
+
+  new Telling()
+    .both()
+    .frame('Before', 'A workspace with no tasks. Nothing has been handed on, and the reader holds nothing.')
+    .add('Alice', 1)
+    .send('Alice')
+    .receive('Alice')
+    .receive('Bob')
+    .frame('A task is added', 'The actor committed it and told the devices. Nothing downstream has heard: handing on comes after, and nothing waits for it.')
+    .handOn()
+    .frame('Handed on', 'The actor hands on its entries, and first says that it is an actor not heard from before.')
+    .read()
+    .frame('The reader reads', 'For an actor it has not heard from, the reader asks for all it holds. From then on it applies entries in order.')
+    .rename('Bob', 2)
+    .send('Bob')
+    .receive('Bob')
+    .receive('Alice')
+    .handOn(false)
+    .frame('The answer is lost', 'The rename is handed on and stored, but the actor never hears so.')
+    .handOn()
+    .frame('Handed on again', 'Not knowing, the actor hands the same entry on again. Two copies wait.')
+    .read()
+    .frame('Read once', 'Each entry says which version it follows. The second copy follows a version the reader is already past, and is passed over.')
+    .end('handed-on', 'downstream'),
 ]

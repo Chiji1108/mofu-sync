@@ -10,8 +10,9 @@
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "types": [],
+    "types": ["vite/client", "node"],
     "paths": {
+      "@/*": ["./src/*"],
       "@mofu-sync/client": ["../../../packages/api/src/client.ts"],
       "@mofu-sync/drizzle": ["../../../packages/api/src/drizzle.ts"],
       "@mofu-sync/sqlocal": ["../../../packages/api/src/sqlocal.ts"],
@@ -19,5 +20,5 @@
       "@mofu-sync/better-auth": ["../../../packages/api/src/better-auth.ts"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "vite.config.ts"]
 }

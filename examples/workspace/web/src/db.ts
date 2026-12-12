@@ -57,3 +57,12 @@ await db.run(sql`
     blocked TEXT NOT NULL,
     PRIMARY KEY (workspace, blocker, blocked)
   )`)
+await db.run(sql`
+  CREATE TABLE IF NOT EXISTS my_tasks (
+    person TEXT NOT NULL,
+    workspace TEXT NOT NULL,
+    taskId TEXT NOT NULL,
+    title TEXT NOT NULL,
+    done INTEGER NOT NULL,
+    PRIMARY KEY (workspace, taskId)
+  )`)

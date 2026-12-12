@@ -26,9 +26,11 @@ In [the example app](/docs/build) it runs from a workspace
 to a person: each person's own sync actor holds the tasks that are theirs,
 from every workspace.
 
-> **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/build), and may change before
-> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+This code shows how it is meant to read. It is taken
+from [the example app](/docs/build), and may change before
+the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ```ts title="server/workspace.ts"
 // Tell each person whose tasks changed that there is something to take.
@@ -38,7 +40,7 @@ tellAssignees(changes: Changes<typeof schema>) {
     // Whoever has the task, and whoever had it until this change.
     for (const name of new Set([c.row.assignee, c.kind === 'update' ? c.was.assignee : null])) {
       if (!name) continue
-      const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(name))
+      const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(`people/${name}`))
       this.ctx.waitUntil(person.pull(this.ctx.id.name!))
     }
   }
@@ -64,7 +66,7 @@ async pull(workspace: string) {
     for (const c of news.changes) {
       if (c.table !== 'tasks') continue
       const key = { workspace, taskId: c.row.id }
-      const mine = c.kind !== 'delete' && c.row.assignee === this.ctx.id.name
+      const mine = c.kind !== 'delete' && `people/${c.row.assignee}` === this.ctx.id.name
       if (this.has(key)) {
         if (mine) this.mofu.update(myTasks, key, { title: c.row.title, done: c.row.done })
         else this.mofu.delete(myTasks, key)

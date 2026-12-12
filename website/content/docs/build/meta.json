@@ -11,6 +11,14 @@
     "channels-and-messages",
     "older-messages",
     "reactions",
-    "block-someone"
+    "block-someone",
+    "who-is-typing",
+    "notes-together",
+    "my-tasks",
+    "native-apps",
+    "put-a-workspace-back",
+    "hand-changes-on",
+    "search-across-workspaces",
+    "history"
   ]
 }

@@ -1,0 +1,240 @@
+---
+title: "14. iPhone, Android and desktop"
+description: "The same workspace in SQLiteData, Room and SeaORM."
+---
+
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+## Goal
+
+Bob opens the workspace on an iPhone, Charlie on an Android phone, Dana
+in a desktop app. Each app keeps the data library it already has. The
+server does not change, and does not know which is which.
+
+<Callout type="warn">
+None of the three clients is built, and they come after the browser's
+([Roadmap](/docs/project/roadmap)). The Swift and Rust here compile
+against declarations; the Kotlin has not been compiled.
+</Callout>
+
+## Build
+
+**What is the same everywhere** is what was said in chapter 2: the app
+opens its database, Mofu is given it, and is told which tables are
+synced. Each is told in its library's own terms.
+
+<Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
+<Tab value="iPhone">
+
+With SQLiteData. Columns are key paths:
+
+```swift title="ios/Sources/Workspace/App.swift"
+$0.defaultMofu = try! Mofu(
+  for: $0.defaultDatabase,
+  server: URL(string: "https://workspace.example/sync")!,
+  schema: 1,
+  token: sessionToken,
+  tables: [
+    .table(Task.self, actor: \.workspace, counters: [\.votes]),
+    .table(Message.self, actor: \.workspace, partition: \.channelID, paged: true),
+    .table(Reaction.self, actor: \.workspace, goesWith: Message.self, by: [\.messageID]),
+  ]
+)
+```
+
+</Tab>
+<Tab value="Android">
+
+With Room. Columns are property references:
+
+```kotlin title="android/Sync.kt"
+val mofu = Mofu.start(db) {
+    server("https://workspace.example/sync")
+    token(::sessionToken)
+    schema(1)
+    table(TaskEntity::class) {
+        actor(TaskEntity::workspace)
+        counter(TaskEntity::votes)
+    }
+    table(MessageEntity::class) {
+        actor(MessageEntity::workspace)
+        partition(MessageEntity::channelId)
+        paged()
+    }
+    table(ReactionEntity::class) {
+        actor(ReactionEntity::workspace)
+        goesWith(MessageEntity::class, ReactionEntity::messageId)
+    }
+}
+```
+
+</Tab>
+<Tab value="Desktop">
+
+With SeaORM. Columns are the entity's own:
+
+```rust title="desktop/src/main.rs"
+async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
+    // The app has opened its database and run its migrations.
+    Mofu::builder(db)
+        .server("https://workspace.example/sync")
+        .token(session_token)
+        .schema(1)
+        .table(
+            Table::of(task::Entity)
+                .actor(task::Column::Workspace)
+                .counter(task::Column::Votes),
+        )
+        .table(
+            Table::of(message::Entity)
+                .actor(message::Column::Workspace)
+                .partition(message::Column::ChannelId)
+                .paged(),
+        )
+        .table(
+            Table::of(reaction::Entity)
+                .actor(reaction::Column::Workspace)
+                .goes_with(message::Entity, [reaction::Column::MessageId]),
+        )
+        .start()
+        .await
+}
+```
+
+</Tab>
+</Tabs>
+
+**A write is the library's own write**, as in the browser. Nothing of
+Mofu's is called:
+
+<Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
+<Tab value="iPhone">
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+func send(_ body: String) {
+  // An ordinary write. A trigger records it in the same transaction, and
+  // Mofu sends it when it can. Nothing of Mofu's is called.
+  try? database.write { db in
+    try Message.insert {
+      Message(
+        id: UUID().uuidString,
+        workspace: "workspaces/design-team",
+        channelID: "development",
+        author: "bob",
+        body: body
+      )
+    }
+    .execute(db)
+  }
+}
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="android/Sync.kt"
+suspend fun send(db: AppDatabase, body: String) {
+    // An ordinary write. A trigger records it in the same transaction, and
+    // Mofu sends it when it can. Nothing of Mofu's is called.
+    db.messages().insert(
+        MessageEntity(
+            id = UUID.randomUUID().toString(),
+            workspace = "workspaces/design-team",
+            channelId = "development",
+            author = "charlie",
+            body = body,
+        )
+    )
+}
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust title="desktop/src/main.rs"
+async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
+    // An ordinary write. A trigger records it in the same transaction, and
+    // Mofu sends it when it can. Nothing of Mofu's is called.
+    message::ActiveModel {
+        id: Set("m-41c7".to_owned()), // made here, at random
+        workspace: Set("workspaces/design-team".to_owned()),
+        channel_id: Set("development".to_owned()),
+        author: Set("dana".to_owned()),
+        body: Set("Sounds good!".to_owned()),
+    }
+    .insert(db)
+    .await?;
+    Ok(())
+}
+```
+
+</Tab>
+</Tabs>
+
+**And reading is the library's own.** `@FetchAll` in SwiftUI, a `Flow`
+from a Room DAO, a SeaORM query: whatever Mofu writes into the tables,
+they see as they see any write.
+
+## What happens under the hood
+
+There is no figure, since nothing differs from chapters 2 to 4: the
+protocol is one, and the server cannot tell a phone from a browser.
+What differs is how each client gets inside its library:
+
+| | The browser | iPhone | Android | Desktop |
+| --- | --- | --- | --- | --- |
+| The app's writes are recorded by | triggers | triggers | triggers | triggers |
+| Mofu learns of a commit from | SQLocal | GRDB | Room | SeaORM's connection |
+| The screen learns of Mofu's writes from | SQLocal's reactive queries | GRDB's observation | Room's invalidation | the app's own query |
+| One sender at a time | one tab | one process | one process | one process |
+
+The rule for applying a change is written once for each language, and
+checked against the same test vectors
+([Test vectors](/docs/spec/test-vectors)).
+
+## What if something goes wrong?
+
+- **The app is put in the background.** A phone closes the socket.
+  Writes go on being recorded, and are sent when the app is next in
+  front, or when the system gives it time.
+- **A push notification arrives for a message the device does not have
+  yet.** The app asks for the row by its key before showing it.
+- **Two processes open one database**: the app and its widget. That is
+  the next chapter, and it is not written until it has been tried on a
+  device.
+- **An app of an older version is still installed.** It says the
+  number of its schema when it connects, and the server says whether it
+  still takes it. A device does not write, or keep, a column it does not
+  have.
+- **Room.** Two things are not known until tried: whether an app may
+  add triggers to Room's tables, and whether Room's `Flow` sees a write
+  made outside its DAOs ([Open questions](/docs/project/open-questions)).
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Does the server know that Bob is on an iPhone and Alice in a browser?", "options": ["Yes: each client has its own protocol.", "No. Every client speaks the one protocol, and the server is told only who is asking.", "Only for tables that are paged."], "correct": 1, "explanation": "A client is the protocol and the one rule for applying a change, inside a data library.", "related": "/docs/ecosystem/packages"},
+    {"question": "Bob's app writes a message with SQLiteData. What does it call of Mofu's?", "options": ["mofu.send, with the row.", "Nothing. A trigger records the write in the same transaction.", "mofu.commit, after the write."], "correct": 1, "explanation": "It is the same on all four."},
+    {"question": "What makes sure that four clients in four languages apply a change the same way?", "options": ["They share one library, compiled for each platform.", "Each is checked against the same test vectors, which say what must come of each case.", "The server corrects a device that gets it wrong."], "correct": 1, "explanation": "The vectors are the reference; a client is right when it agrees with them.", "related": "/docs/spec/test-vectors"},
+    {"question": "An Android app of last year's version connects, and the tasks table has gained a column since. What happens to that column on this device?", "options": ["The device is refused.", "It is not kept on this device and not written by it; the rest of the row syncs.", "The device adds the column to its table."], "correct": 1, "explanation": "Unless the server no longer takes that schema at all, in which case the app is told an update is needed.", "related": "/docs/architecture/device#old-and-new-versions-of-the-app"},
+  ]}
+/>
+
+## Architecture
+
+<Cards>
+  <Card title="On the device" href="/docs/architecture/device">
+  </Card>
+  <Card title="Packages" href="/docs/ecosystem/packages">
+    And what a data library must be
+  </Card>
+  <Card title="Integrations" href="/docs/ecosystem/integrations">
+    What else could be sat inside
+  </Card>
+</Cards>

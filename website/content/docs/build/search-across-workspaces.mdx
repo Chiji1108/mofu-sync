@@ -1,0 +1,131 @@
+---
+title: "18. Search across workspaces"
+description: "A projection in D1: the app's tables again, in one database, to ask across sync actors."
+---
+
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+## Goal
+
+A person searches for a word and finds messages in every workspace they
+are in, in channels their device has never opened. No device holds
+that, and no sync actor does: each is one workspace.
+
+## Build
+
+<Steps>
+<Step>
+
+**The reader of chapter 17 keeps a projection**: the messages and the
+members of every workspace, as tables in one D1 database.
+
+```ts title="server/reader.ts"
+// Messages of every workspace in one database, to search across them,
+// and the members, to say whose they are to read.
+projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
+```
+
+Each table there has two columns more than the workspace's own: `actor`,
+the workspace a row came from, and `kept_from`, those it is kept from.
+
+</Step>
+<Step>
+
+**The search is a query of it.** Mofu does not stand in front of the
+projection, so the query itself says what the person may read:
+
+```ts title="server/search.ts"
+export async function search(database: D1Database, identity: string, words: string) {
+  const { results } = await database
+    .prepare(
+      `SELECT m.actor AS workspace, m.channelId, m.id
+       FROM messages m
+       -- Only workspaces this person is a member of.
+       JOIN members who ON who.actor = m.actor AND who.userId = ?1
+       WHERE m.body LIKE ?2
+       -- The projection holds every row, those kept from someone too.
+       AND NOT EXISTS (SELECT 1 FROM json_each(m.kept_from) WHERE value = ?1)
+       LIMIT 50`,
+    )
+    .bind(identity, `%${words}%`)
+    .all<Found>()
+  return results
+}
+```
+
+</Step>
+<Step>
+
+**The Worker answers with it:**
+
+```ts title="server/worker.ts"
+// Messages of every workspace the person is in, from the projection.
+app.get('/search', async (c) => c.json(await search(c.env.SEARCH, c.get('identity'), c.req.query('q') ?? '')))
+```
+
+**What comes back is keys.** A device that wants to show one of the
+messages asks its workspace for the row, as chapter 8 said, with
+`fetch`. From then on the device holds it like any other.
+
+</Step>
+</Steps>
+
+## What happens under the hood
+
+The reader in [chapter 17's figure](/docs/build/hand-changes-on) is a
+projection: its own copy of the tasks, kept up by reading what is
+handed on.
+
+- **It is read, never written.** A write goes to the sync actor.
+- **It trails the actors by a little**: by the alarm that hands on and
+  the timer the reader runs on. Rows of two workspaces are not of one
+  moment.
+- **Whatever it misses, it takes the workspace whole.** So it can
+  always be made right again, and a new projection starts from the
+  actors and not from the stream.
+
+## What if something goes wrong?
+
+- **A message written a second ago is not found.** The projection is
+  behind by a little. The device has the message already, in the
+  channel.
+- **A message that was deleted is still found.** For as long as the
+  projection is behind. Asking the workspace for the row finds nothing,
+  and the app leaves it out.
+- **The person was removed from a workspace a moment ago.** The members
+  table in the projection is behind by the same little, so for that
+  long the search still finds that workspace's messages. Asking for the
+  row is refused: the workspace's own check is not behind.
+- **The query forgets `kept_from`.** Then a search shows someone a
+  message that was kept from them. Nothing in Mofu catches that: here
+  the app's code is the only check.
+- **The projection is lost.** It is made again from the workspaces.
+  Nothing was only there.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Why can a sync actor not answer this search?", "options": ["A Durable Object cannot run LIKE.", "Each holds one workspace. A question across workspaces needs their rows in one place.", "Search is too slow for an actor."], "correct": 1, "explanation": "This is where questions across actors are answered.", "related": "/docs/architecture/downstream#a-projection"},
+    {"question": "Who makes sure a search does not return a message kept from the person searching?", "options": ["Mofu, as for everything it sends.", "The app's query. The projection holds every row, and Mofu does not stand in front of it.", "D1."], "correct": 1, "explanation": "The reader is the app's own server code, trusted as the actor is. What it answers is the app's to check."},
+    {"question": "The search finds a message the device does not hold. How does the device come to show it?", "options": ["The search returns the row, and the app inserts it.", "The device asks its workspace for the row by key, and from then on holds it.", "It cannot be shown until the channel is opened."], "correct": 1, "explanation": "An app that inserted it would make a row the server does not know.", "related": "/docs/architecture/partial-sync"},
+    {"question": "The D1 database is deleted by mistake. What is lost?", "options": ["Every message.", "Nothing that was only there: the projection is made again from the workspaces.", "The messages written since the last copy."], "correct": 1, "explanation": "A projection holds the latest state, and that is what the actors hold too."},
+  ]}
+/>
+
+## Architecture
+
+<Cards>
+  <Card title="A projection" href="/docs/architecture/downstream#a-projection">
+  </Card>
+  <Card title="Partial sync" href="/docs/architecture/partial-sync">
+    A row asked for by its key
+  </Card>
+  <Card title="Access control" href="/docs/architecture/access">
+  </Card>
+</Cards>

@@ -116,7 +116,7 @@ function Device({ device }: { device: DeviceView }) {
   const who: Person = device.name;
   const other: Person = who === 'Alice' ? 'Bob' : 'Alice';
   const task = device.sees[0];
-  const chat = kind !== 'tasks';
+  const chat = kind === 'chat' || kind === 'blocking';
   const newest = device.messages.at(-1);
   return (
     <div className="flex flex-col gap-2 rounded-lg border bg-fd-card p-3">
@@ -261,6 +261,71 @@ export function SyncSteps({ scene: id }: { scene: string }) {
   );
 }
 
+/** The operator's two moves: a copy of the workspace, and the workspace put back to it. */
+function PutBack() {
+  const copy = useSim((s) => s.now.server.copy);
+  const onDo = useSim((s) => s.do);
+  return (
+    <Part title="A copy to put it back from">
+      <p className="text-sm">{copy === null ? 'none taken' : `taken at version ${copy}`}</p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" className={button} onClick={() => onDo(act.copy())}>
+          Take a copy
+        </button>
+        <button type="button" className={button} disabled={copy === null} onClick={() => onDo(act.putBack())}>
+          Put it back
+        </button>
+      </div>
+    </Part>
+  );
+}
+
+/** What the actor has handed on, and one reader of it. */
+function Downstream() {
+  const { waiting, reader } = useSim((s) => s.now.downstream);
+  const onDo = useSim((s) => s.do);
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <div className="flex flex-col gap-2 rounded-lg border bg-fd-card p-3">
+        <p className="font-semibold">Handed on</p>
+        <Part title="Waiting to be read">
+          {waiting.length === 0 ? (
+            <p className="text-sm text-fd-muted-foreground">nothing</p>
+          ) : (
+            <ul className="text-sm">
+              {waiting.map((record, i) => (
+                <li key={i}>{record}</li>
+              ))}
+            </ul>
+          )}
+        </Part>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className={button} onClick={() => onDo(act.handOn())}>
+            Hand on
+          </button>
+          <button type="button" className={button} onClick={() => onDo(act.handOn(false))}>
+            Hand on, and lose the answer
+          </button>
+        </div>
+      </div>
+      <div className="flex flex-col gap-2 rounded-lg border bg-fd-card p-3">
+        <div className="flex items-baseline justify-between">
+          <p className="font-semibold">A reader</p>
+          <p className="text-xs text-fd-muted-foreground">up to version {reader.reached}</p>
+        </div>
+        <Part title="Its own copy of the tasks">
+          <Rows rows={reader.rows} />
+        </Part>
+        <div className="flex flex-wrap gap-1.5">
+          <button type="button" className={button} disabled={waiting.length === 0} onClick={() => onDo(act.read())}>
+            Read what is waiting
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Figure() {
   const { scene, at, driving, now, show } = useSim((s) => s);
 
@@ -298,14 +363,19 @@ function Figure() {
       <div className="rounded-lg border bg-fd-card p-3">
         <div className="mb-1 flex items-baseline justify-between">
           <p className="font-semibold">Server</p>
-          <p className="text-xs text-fd-muted-foreground">version {now.server.version}</p>
+          <p className="text-xs text-fd-muted-foreground">
+            {scene.kind === 'restore' && `epoch ${now.server.epoch} · `}version {now.server.version}
+          </p>
         </div>
-        {scene.kind === 'tasks' ? (
-          <Rows rows={now.server.rows} />
-        ) : (
+        {scene.kind === 'chat' || scene.kind === 'blocking' ? (
           <Messages rows={now.server.messages} of="written" />
+        ) : (
+          <Rows rows={now.server.rows} />
         )}
+        {scene.kind === 'restore' && <PutBack />}
       </div>
+
+      {scene.kind === 'downstream' && <Downstream />}
 
       <div className="grid gap-3 sm:grid-cols-2">
         {now.devices.map((device) => (

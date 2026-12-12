@@ -48,13 +48,18 @@ named to Mofu.
 
 ## In the app
 
-> **Proposed API.** This code shows how it is meant to read. It is taken
-> from [the example app](/docs/build), and may change before
-> the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+This code shows how it is meant to read. It is taken
+from [the example app](/docs/build), and may change before
+the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 A device says which sync actors it holds, and of a divided table which
 partitions. Here Alice, Bob, Charlie and Dana each open a channel of a
 workspace and scroll up.
+
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
 
 ```ts title="web/src/channel.ts"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
@@ -83,6 +88,9 @@ await workspace.fetch('messages', [{ id: 'm-8d2f' }])
 await channel.letGo()
 ```
 
+</Tab>
+<Tab value="iPhone">
+
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
 let workspace = try await mofu.open("workspaces/design-team")
@@ -95,6 +103,9 @@ self.channel = channel
 guard let held = try? await channel?.older() else { return }
 atTheStart = held.fromTheFirst
 ```
+
+</Tab>
+<Tab value="Android">
 
 ```kotlin title="android/Sync.kt"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
@@ -113,6 +124,9 @@ if (held.fromTheFirst) {
 // The person leaves the channel.
 channel.letGo()
 ```
+
+</Tab>
+<Tab value="Desktop">
 
 ```rust title="desktop/src/main.rs"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
@@ -137,6 +151,9 @@ workspace.fetch(message::Entity, ["m-8d2f".to_owned()]).await?;
 // The person leaves the channel.
 channel.let_go().await?;
 ```
+
+</Tab>
+</Tabs>
 
 - **`want` and `older` say how much is held.** When every row from the
   first is held there is nothing older to ask for, and the app can show

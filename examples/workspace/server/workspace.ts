@@ -23,7 +23,11 @@ export class WorkspaceActor extends DurableObject<Env> {
     schema,
     forgetDeletesAfter: days(90), // or "never"
     connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
-    changed: (changes) => this.tellAssignees(changes), // after each commit
+    // After each commit.
+    changed: (changes) => {
+      this.tellAssignees(changes)
+      this.celebrate(changes)
+    },
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
     passedOn: {
       // Where someone is and whether they are typing: small, and not shown to those they blocked.
@@ -100,6 +104,15 @@ export class WorkspaceActor extends DurableObject<Env> {
     })
   }
 
+  // A task that has just been finished is cheered by whoever is connected.
+  celebrate(changes: Changes<typeof schema>) {
+    for (const c of changes.changes) {
+      if (c.table === 'tasks' && c.kind === 'update' && c.row.done && c.was.done === false) {
+        this.mofu.broadcast({ kind: 'celebrate', taskId: c.row.id })
+      }
+    }
+  }
+
   // Tell each person whose tasks changed that there is something to take.
   tellAssignees(changes: Changes<typeof schema>) {
     for (const c of changes.changes) {
@@ -107,7 +120,7 @@ export class WorkspaceActor extends DurableObject<Env> {
       // Whoever has the task, and whoever had it until this change.
       for (const name of new Set([c.row.assignee, c.kind === 'update' ? c.was.assignee : null])) {
         if (!name) continue
-        const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(name))
+        const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(`people/${name}`))
         this.ctx.waitUntil(person.pull(this.ctx.id.name!))
       }
     }

@@ -15,7 +15,7 @@ type TextCol<T extends SQLiteTable> = { [C in Col<T>]: Row<T>[C] extends string 
 type CounterCol<T extends SQLiteTable> = { [C in Col<T>]: Row<T>[C] extends number ? C : never }[Col<T>]
 
 /** What Mofu is told of one synced table. The columns are the Drizzle table's own. */
-type TableOptions<S extends Schema, K extends keyof S> = {
+export type TableOptions<S extends Schema, K extends keyof S> = {
   /** The column that holds the name of the sync actor a row belongs to. */
   actor: TextCol<S[K]>
   /** Columns held as counters: what is sent is how much was added. */

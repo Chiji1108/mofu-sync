@@ -3,10 +3,12 @@ title: "5. A workspace is made"
 description: "A sync actor has a name, and the app chooses it."
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -20,6 +22,9 @@ names.
 not know what a workspace is. It is handed a name, here
 `workspaces/3f9c…`, and that name is one Durable Object with one
 database. The app chooses the names.
+
+<Steps>
+<Step>
 
 **On the server, the workspace's first rows.** A workspace with no
 members would let no one in, so its first member is written where it is
@@ -40,53 +45,62 @@ create(owner: Identity) {
 `this.mofu.insert` is the app's own write on the server. It is given a
 version and sent to devices like anyone's.
 
+</Step>
+<Step>
+
 **The Worker makes it** when someone asks, under a name no one can guess:
 
 ```ts title="server/worker.ts"
-export default {
-  async fetch(request: Request, env: Env) {
-    const url = new URL(request.url)
-    // ...
-    // A workspace is made: a name no one can guess, and whoever asked as its owner.
-    if (request.method === 'POST' && url.pathname === '/workspaces') {
-      const name = `workspaces/${crypto.randomUUID()}`
-      const workspace = await actor({ actors: env.WORKSPACES, name, control: d1(env.CONTROL) })
-      await workspace.create(identity)
-      return Response.json({ name })
-    }
-    // ...
-  },
-}
+// A workspace is made: a name no one can guess, and whoever asked as its owner.
+app.post('/workspaces', async (c) => {
+  const name = `workspaces/${crypto.randomUUID()}`
+  const workspace = await actor({ actors: c.env.WORKSPACES, name, control: d1(c.env.CONTROL) })
+  await workspace.create(c.get('identity'))
+  return c.json({ name })
+})
 ```
 
 `actor` is how a Worker calls a sync actor for the app's own purposes.
 Like a device's request, the call goes by way of the control plane
 (chapter 16), where the workspace's name is written down the first time.
 
+</Step>
+<Step>
+
 **The same Worker sends a device to the workspace it asks for.** The
-name is in the address:
+name is in the address, and the route puts it together again:
 
 ```ts title="server/worker.ts"
-// The name of the sync actor a request is for: /sync/workspaces/3f9c… is for workspaces/3f9c…
-const workspaceOf = (request: Request) => new URL(request.url).pathname.slice('/sync/'.length)
+// A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
+// actor named workspaces/3f9c…. The request goes on to it, with who is asking.
+app.all('/sync/workspaces/:id', (c) =>
+  toActor(c.req.raw, {
+    actors: c.env.WORKSPACES,
+    name: `workspaces/${c.req.param('id')}`,
+    control: d1(c.env.CONTROL),
+    identity: c.get('identity'),
+  }),
+)
 ```
 
-**In the app, the name comes from the address**, not from the code:
+</Step>
+<Step>
 
-```ts title="web/src/current.ts"
-// The workspace this tab is looking at: the name of its sync actor.
-export const workspace = new URLSearchParams(location.search).get('workspace') ?? 'workspaces/design-team'
+**In the app, the name has come from the address since chapter 1.**
+Nothing changes there: any workspace's address now works, and not only
+`/workspaces/design-team`.
+
+```tsx title="web/src/routes/workspaces.$id.tsx"
+// Going there holds it: its rows arrive in the app's tables, and what
+// the app writes there is sent.
+loader: async ({ params }) => {
+  const name = `workspaces/${params.id}`
+  return { name, actor: await sync.open(name) }
+},
 ```
 
-```diff title="web/src/workspace.ts"
--export const workspace = await sync.open('workspaces/design-team')
-+export const workspace = await sync.open(name)
-```
-
-```diff title="web/src/tasks.ts"
--const workspace = 'workspaces/design-team'
-+import { workspace } from './current.ts'
-```
+</Step>
+<Step>
 
 **And a button makes one:**
 
@@ -100,13 +114,29 @@ export async function createWorkspace() {
   })
   if (!response.ok) throw new Error(`the workspace was not made: ${response.status}`)
   const { name } = (await response.json()) as { name: string }
-  // The app goes there: workspace.ts opens whatever the address names.
-  location.search = `?workspace=${name}`
+  return idOf(name)
 }
+```
+
+```tsx title="web/src/routes/index.tsx"
+<Button
+  className="self-start"
+  onClick={async () => {
+    // It needs the network and a session: say so when it fails.
+    const id = await createWorkspace().catch((error: Error) => say(error.message))
+    // The app goes there, and the route holds whatever the address names.
+    if (id) await navigate({ to: '/workspaces/$id', params: { id } })
+  }}
+>
+  New workspace
+</Button>
 ```
 
 The `authorization` header is for chapter 6: until then, read the
 server as letting anyone in.
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -155,7 +185,14 @@ for since chapter 1: it says which sync actor each row is sent to.
 
 ## Architecture
 
-- [Sync actors and identities](/docs/architecture/concepts)
-- [One device, many sync actors](/docs/architecture/tables#one-device-many-sync-actors)
-- The app's own writes: [On the server](/docs/architecture/server)
-- [The registry](/docs/architecture/control-plane#the-registry)
+<Cards>
+  <Card title="Sync actors and identities" href="/docs/architecture/concepts">
+  </Card>
+  <Card title="One device, many sync actors" href="/docs/architecture/tables#one-device-many-sync-actors">
+  </Card>
+  <Card title="On the server" href="/docs/architecture/server">
+    The app's own writes
+  </Card>
+  <Card title="The registry" href="/docs/architecture/control-plane#the-registry">
+  </Card>
+</Cards>

@@ -16,8 +16,9 @@ export default reader<Env>((env) => ({
   stream: env.CHANGES,
   control: d1(env.CONTROL),
   into: [
-    // Tasks and messages of every workspace in one database, to search across them.
-    projection({ database: env.SEARCH, schema, tables: ['tasks', 'messages'] }),
+    // Messages of every workspace in one database, to search across them,
+    // and the members, to say whose they are to read.
+    projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
     // Every change, to ask about later. It may have gaps, and they are recorded.
     basin({ pipeline: env.HISTORY }),
   ],

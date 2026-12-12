@@ -3,10 +3,12 @@ title: "10. Someone is blocked"
 description: "A row the server never sends to someone."
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -20,6 +22,9 @@ still there. Every screen, widget, notification and older version of the
 app must then leave it out, and a person who opens the database finds
 it. Leaving rows out on the device is for taste (a muted channel). For a
 row that must not reach someone, the server does not send it.
+
+<Steps>
+<Step>
 
 **Whom each person has blocked is a table:**
 
@@ -35,6 +40,9 @@ export const blocks = sqliteTable(
 )
 ```
 
+</Step>
+<Step>
+
 **A block is your own, and the person blocked is not told.** The check
 says whom the row is kept from:
 
@@ -48,6 +56,9 @@ blocks: {
   },
 },
 ```
+
+</Step>
+<Step>
 
 **A message is kept from those its writer has blocked.** This is the
 part of the check left out in chapter 7:
@@ -65,10 +76,13 @@ const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
 ```
 
+</Step>
+<Step>
+
 **In the app, blocking is a write:**
 
 ```ts title="web/src/messages.ts"
-export async function block(userId: string) {
+export async function block(workspace: string, userId: string) {
   if (!me) return
   await db.insert(blocks).values({ workspace, blocker: me, blocked: userId }).onConflictDoNothing()
 }
@@ -76,6 +90,9 @@ export async function block(userId: string) {
 
 Nothing else changes on the device. Bob's app has no code for being
 blocked, because there is nothing for it to leave out.
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -122,7 +139,12 @@ In the figure, "kept from" stands for the check's answer.
 
 ## Architecture
 
-- [Rows kept from someone](/docs/architecture/placement#rows-kept-from-someone)
-- [Access control](/docs/architecture/access): leaving out on the device
-  is for taste
-- [What always holds](/docs/architecture/invariants)
+<Cards>
+  <Card title="Rows kept from someone" href="/docs/architecture/placement#rows-kept-from-someone">
+  </Card>
+  <Card title="Access control" href="/docs/architecture/access">
+    : leaving out on the device is for taste
+  </Card>
+  <Card title="What always holds" href="/docs/architecture/invariants">
+  </Card>
+</Cards>

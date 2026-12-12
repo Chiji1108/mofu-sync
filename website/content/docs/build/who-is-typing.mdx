@@ -1,0 +1,228 @@
+---
+title: "11. Who is typing"
+description: "Presence and broadcast: passed on to whoever is connected, and not stored."
+---
+
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+## Goal
+
+A channel shows who is typing in it, and a finished task is cheered on
+every screen. Neither is worth a row: it is of use for a few seconds, to
+whoever is looking, and to no one after.
+
+## Build
+
+<Steps>
+<Step>
+
+**The shapes are the app's.** A presence is where one tab is; a moment is
+something said once.
+
+```ts title="web/src/presence.ts"
+/** Where a person is in the workspace, and whether they are typing there. */
+export type Here = { channel: string | null; typing: boolean }
+/** Something that happens once, for whoever is looking. */
+export type Moment = { kind: 'celebrate'; taskId: string }
+```
+
+</Step>
+<Step>
+
+**Mofu is told the two types**, and nothing else about them:
+
+```ts title="web/src/sync.ts"
+// What is passed on and not stored: where each person is, and a moment to share.
+passedOn: passedOn<Here, Moment>(),
+```
+
+</Step>
+<Step>
+
+**A tab says where it is, and hears where the others are:**
+
+```ts title="web/src/presence.ts"
+// Say where this tab is. It replaces what was said before, and is gone
+// when the tab closes or loses the network.
+export const here = (workspace: Workspace, channel: string | null, typing = false) =>
+  workspace.presence.set({ channel, typing })
+
+// Who is typing in a channel, of everyone else who is connected, as last
+// heard. Who each one is comes from the server, not from what they sent.
+export const typingIn = (workspace: Workspace, channel: string, show: (who: string[]) => void) =>
+  workspace.presence.others((others) =>
+    show(others.filter((o) => o.value.channel === channel && o.value.typing).map((o) => o.identity)),
+  )
+```
+
+</Step>
+<Step>
+
+**The channel uses both.** It says it is here when it opens and nowhere
+when it closes, and that it is typing while there is something in the
+box:
+
+```tsx title="web/src/Channel.tsx"
+// Where this tab is, and who is typing here. Neither is stored.
+useEffect(() => {
+  here(actor, id)
+  const stop = typingIn(actor, id, setTyping)
+  return () => {
+    stop()
+    here(actor, null)
+  }
+}, [actor, id])
+```
+
+```tsx title="web/src/Channel.tsx"
+<Input
+  value={body}
+  onChange={(event) => {
+    write(id, event.target.value)
+    here(actor, id, event.target.value !== '')
+  }}
+  placeholder="A message"
+/>
+{typing.length > 0 && <p className="text-muted-foreground">{typing.join(', ')} typing…</p>}
+```
+
+What is typed and not sent is in a Zustand store, by channel, so that
+it is still there when the person comes back to the channel. It is not
+a row until it is sent:
+
+```ts title="web/src/drafts.ts"
+type Drafts = {
+  drafts: Record<string, string>
+  write(channel: string, body: string): void
+}
+
+export const useDrafts = create<Drafts>((set) => ({
+  drafts: {},
+  write: (channel, body) => set((s) => ({ drafts: { ...s.drafts, [channel]: body } })),
+}))
+```
+
+</Step>
+<Step>
+
+**On the server the app may check what is said**, as it checks a write.
+Here a presence is small, and is not shown to those its sender has
+blocked:
+
+```ts title="server/workspace.ts"
+passedOn: {
+  // Where someone is and whether they are typing: small, and not shown to those they blocked.
+  presence: (identity, value, db) => {
+    if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
+    return { keptFrom: blockedBy(db, identity) }
+  },
+},
+```
+
+</Step>
+<Step>
+
+**The cheer is the server's own.** A device could say a task is done
+when it is not, so no device says it. The actor says it after the commit
+that finished the task:
+
+```ts title="server/workspace.ts"
+celebrate(changes: Changes<typeof schema>) {
+  for (const c of changes.changes) {
+    if (c.table === 'tasks' && c.kind === 'update' && c.row.done && c.was.done === false) {
+      this.mofu.broadcast({ kind: 'celebrate', taskId: c.row.id })
+    }
+  }
+}
+```
+
+</Step>
+<Step>
+
+**And a screen shows it:**
+
+```tsx title="web/src/Celebration.tsx"
+export function Celebration() {
+  const { actor } = useWorkspace()
+  const [taskId, setTaskId] = useState<string | null>(null)
+
+  useEffect(() => celebrated(actor, setTaskId), [actor])
+
+  // Shown for three seconds, counted from the latest cheer.
+  useEffect(() => {
+    if (!taskId) return
+    const timer = setTimeout(() => setTaskId(null), 3_000)
+    return () => clearTimeout(timer)
+  }, [taskId])
+
+  return taskId && <p role="status" className="text-sm">🎉 A task is done</p>
+}
+```
+
+</Step>
+</Steps>
+
+## What happens under the hood
+
+There is no figure: the model of the protocol has only what is stored.
+What is passed on goes beside it, on the same socket.
+
+| | A row | What is passed on |
+| --- | --- | --- |
+| Stored | yes | no |
+| Sent to someone offline, later | yes | no |
+| Order and arrival | promised | not promised |
+| Moves the version | yes | no |
+
+- **A presence is the last thing one connection said.** The actor keeps
+  it with the socket, not in a table: it survives the actor going to
+  sleep, and is gone when the socket closes. Someone who connects is
+  told everyone's.
+- **A broadcast is sent to the sockets open at that moment**, and kept
+  nowhere.
+- **Who said it is the actor's word**: the identity settled when the
+  socket connected.
+
+## What if something goes wrong?
+
+- **The tab loses the network while typing.** Its socket closes, and
+  everyone else stops seeing it typing. Nothing has to be undone.
+- **A cheer is sent while someone is offline.** They never see it. They
+  see the task done, since that is a row.
+- **Someone must not miss it.** Then it is a row, however small. What is
+  passed on is for what can be missed.
+- **A presence is sent on every keystroke.** Each one wakes the actor
+  and is sent to everyone connected. This app says "typing" once, when
+  the box stops being empty; a cursor's position sent sixty times a
+  second is not what this is for.
+- **A client that does not know of presence** (an older app, another
+  language) passes over what it is sent. Sync is not affected.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Alice is typing, and her laptop loses the network. What do the others see?", "options": ["Alice typing, until she reconnects and says otherwise.", "Her socket closes, and with it her presence: she is no longer shown typing.", "Nothing changes until the actor next wakes."], "correct": 1, "explanation": "A presence belongs to a connection, and is gone when it closes.", "related": "/docs/architecture/passed-on"},
+    {"question": "Why is the cheer sent by the server and not by the device that ticked the task?", "options": ["A device cannot broadcast.", "The server knows the task was finished: it says so after the commit. A device could cheer a task that is not done.", "So that it is stored for those who are offline."], "correct": 1, "explanation": "What comes from the app's server has no sender, and the app decides what it says."},
+    {"question": "Bob was offline when the task was finished. What does he get when he reconnects?", "options": ["The cheer, late.", "The task as done, and no cheer.", "Neither, until he opens the task."], "correct": 1, "explanation": "The task is a row, and rows are caught up on. A broadcast is kept nowhere."},
+    {"question": "Does someone typing move the workspace's version?", "options": ["No. Nothing is written, so there is nothing to order.", "Yes, by one for each presence.", "Only when the presence is checked by the app."], "correct": 0, "explanation": "The version counts changes to rows.", "related": "/docs/architecture/passed-on"},
+  ]}
+/>
+
+## Architecture
+
+<Cards>
+  <Card title="Presence and broadcast" href="/docs/architecture/passed-on">
+  </Card>
+  <Card title="Access control" href="/docs/architecture/access">
+    The check on the server
+  </Card>
+  <Card title="Cost" href="/docs/architecture/cost">
+    What it costs
+  </Card>
+</Cards>

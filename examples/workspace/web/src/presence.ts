@@ -1,4 +1,4 @@
-import { sync } from './sync.ts'
+import type { Workspace } from './workspace.ts'
 
 // What is passed on and not stored. None of it is in a table, none of it
 // is kept for someone who is offline, and none of it is promised to arrive.
@@ -8,27 +8,20 @@ export type Here = { channel: string | null; typing: boolean }
 /** Something that happens once, for whoever is looking. */
 export type Moment = { kind: 'celebrate'; taskId: string }
 
-export async function join(show: (line: string) => void, celebrate: (taskId: string) => void) {
-  const workspace = await sync.open('workspaces/design-team')
+// Say where this tab is. It replaces what was said before, and is gone
+// when the tab closes or loses the network.
+export const here = (workspace: Workspace, channel: string | null, typing = false) =>
+  workspace.presence.set({ channel, typing })
 
-  // Say where this tab is. It replaces what was said before, and is gone
-  // when the tab closes or loses the network.
-  workspace.presence.set({ channel: 'development', typing: false })
+// Who is typing in a channel, of everyone else who is connected, as last
+// heard. Who each one is comes from the server, not from what they sent.
+export const typingIn = (workspace: Workspace, channel: string, show: (who: string[]) => void) =>
+  workspace.presence.others((others) =>
+    show(others.filter((o) => o.value.channel === channel && o.value.typing).map((o) => o.identity)),
+  )
 
-  // Everyone else who is connected, as last heard. Who each one is comes
-  // from the server, not from what they sent.
-  workspace.presence.others((others) => {
-    const typing = others.filter((o) => o.value.channel === 'development' && o.value.typing)
-    show(typing.length ? `${typing.map((o) => o.identity).join(', ')} typing…` : '')
-  })
-
-  // Said once, to whoever is connected now.
+// Said once, to whoever is connected now.
+export const celebrated = (workspace: Workspace, show: (taskId: string) => void) =>
   workspace.broadcast.on((moment) => {
-    if (moment.kind === 'celebrate') celebrate(moment.taskId)
+    if (moment.kind === 'celebrate') show(moment.taskId)
   })
-
-  return {
-    typing: (typing: boolean) => workspace.presence.set({ channel: 'development', typing }),
-    done: (taskId: string) => workspace.broadcast.send({ kind: 'celebrate', taskId }),
-  }
-}

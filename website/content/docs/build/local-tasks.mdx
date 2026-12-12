@@ -3,10 +3,12 @@ title: 1. Tasks kept on the device
 description: A list of tasks in the browser's own SQLite, with no server and nothing of Mofu's.
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -17,10 +19,56 @@ and the chapters after it do not change the code written here.
 
 ## Build
 
-**The project** is a React app made with Vite, with `drizzle-orm` and
-`sqlocal` added. SQLocal needs the page to be cross-origin isolated, and
-its Vite plugin sets the two headers while developing. The example
-holds the source files only; its build setup is not written yet.
+**The project** is a React app made with Vite: TanStack Router for its
+screens, Tailwind CSS and shadcn/ui for how they look, and `drizzle-orm`
+and `sqlocal` for its data ([what it is built with](/docs/build#what-it-is-built-with)).
+SQLocal needs the page to be cross-origin isolated, and its Vite plugin
+sets the two headers while developing.
+
+<Files>
+  <Folder name="web" defaultOpen>
+    <File name="index.html" />
+    <File name="vite.config.ts" />
+    <Folder name="src" defaultOpen>
+      <Folder name="routes" defaultOpen>
+        <File name="__root.tsx" />
+        <File name="index.tsx" />
+        <File name="workspaces.$id.tsx" />
+        <File name="workspaces.$id.channels.$channelId.tsx" />
+      </Folder>
+      <Folder name="components/ui">
+        <File name="button.tsx" />
+        <File name="input.tsx" />
+        <File name="checkbox.tsx" />
+      </Folder>
+      <File name="main.tsx" />
+      <File name="schema.ts" />
+      <File name="db.ts" />
+      <File name="tasks.ts" />
+      <File name="Tasks.tsx" />
+    </Folder>
+  </Folder>
+</Files>
+
+<Steps>
+<Step>
+
+**The routes are the files of `src/routes`.** One of them is the tasks
+of a workspace. Until chapter 5 there is one workspace, at
+`/workspaces/design-team`:
+
+```tsx title="web/src/routes/workspaces.$id.tsx"
+export const Route = createFileRoute('/workspaces/$id')({
+  // ...
+  component: Workspace,
+})
+```
+
+A screen in it asks which workspace it is in with `useWorkspace()`, and
+is given its name, `workspaces/design-team`.
+
+</Step>
+<Step>
 
 **The table**, declared in Drizzle:
 
@@ -38,6 +86,9 @@ The key is text made on the device, at random, so that a task can be
 made with no network. Each task names the workspace it belongs to; that
 is used from the next chapter on. `assignee`, `notes` and `votes` are
 for later chapters.
+
+</Step>
+<Step>
 
 **The database**, opened and migrated as any app does it:
 
@@ -59,10 +110,13 @@ await db.run(sql`
   )`)
 ```
 
+</Step>
+<Step>
+
 **The writes**, each an ordinary write through Drizzle:
 
 ```ts title="web/src/tasks.ts"
-export async function addTask(title: string) {
+export async function addTask(workspace: string, title: string) {
   // The key is made here, at random, so that it can be made offline.
   await db.insert(tasks).values({ id: crypto.randomUUID(), workspace, title })
 }
@@ -76,42 +130,46 @@ export async function remove(id: string) {
 }
 ```
 
-`workspace` is the name of the one workspace there is,
-`workspaces/design-team`, until chapter 5.
+Each task is written with the name of the workspace it is in.
+
+</Step>
+<Step>
 
 **The screen** reads with SQLocal's reactive query, which runs again
-whenever the table changes:
+whenever the table changes. `Input`, `Checkbox` and `Button` are
+shadcn/ui's:
 
 ```tsx title="web/src/Tasks.tsx"
 export function Tasks() {
+  const { name } = useWorkspace()
   // Reading is the app's own. The query runs again whenever the table
   // changes, whoever changed it.
-  const { data } = useReactiveQuery(client, db.select().from(tasks))
+  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, name)))
   const [title, setTitle] = useState('')
 
   return (
-    <section>
+    <section className="flex flex-col gap-3">
       <form
         onSubmit={(event) => {
           event.preventDefault()
           if (!title.trim()) return
-          void addTask(title)
+          void addTask(name, title)
           setTitle('')
         }}
       >
-        <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="A task" />
+        <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="A task" />
       </form>
-      <ul>
+      <ul className="flex flex-col gap-2">
         {data.map((task) => (
-          <li key={task.id}>
-            <input
-              type="checkbox"
-              checked={Boolean(task.done)}
-              onChange={(event) => void setDone(task.id, event.target.checked)}
-            />
-            {task.title}
-            <button onClick={() => void vote(task.id)}>▲ {task.votes}</button>
-            <button onClick={() => void remove(task.id)}>Delete</button>
+          <li key={task.id} className="flex items-center gap-2 text-sm">
+            <Checkbox checked={Boolean(task.done)} onCheckedChange={(done) => void setDone(task.id, done)} />
+            <span className="flex-1">{task.title}</span>
+            <Button variant="outline" size="sm" onClick={() => void vote(task.id)}>
+              ▲ {task.votes}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => void remove(task.id)}>
+              Delete
+            </Button>
           </li>
         ))}
       </ul>
@@ -120,9 +178,15 @@ export function Tasks() {
 }
 ```
 
+</Step>
+<Step>
+
 **Try it.** Add a few tasks and reload: they are still there. Open the
 same address in a second tab: it shows the same tasks, and a task added
 in one appears in the other, because both tabs have the same file open.
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -153,8 +217,11 @@ with the rows the app wrote. Nothing else:
 
 ## Architecture
 
-- What a table must hold to if it is to be synced later: a key made on
-  the device, and the rest of
-  [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to).
-- Why Mofu has no way of reading rows of its own:
-  [What it is not](/docs/what-is-mofu-sync#what-it-is-not).
+<Cards>
+  <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
+    What a table must hold to if it is to be synced later: a key made on the device, and the rest of .
+  </Card>
+  <Card title="What it is not" href="/docs/what-is-mofu-sync#what-it-is-not">
+    Why Mofu has no way of reading rows of its own .
+  </Card>
+</Cards>

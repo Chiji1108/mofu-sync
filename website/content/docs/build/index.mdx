@@ -35,25 +35,25 @@ Each adds one thing to the app, and with it one idea.
 
 | | What is made | What it is about | |
 | --- | --- | --- | --- |
-| 11 | Who is typing | presence and broadcast | not yet |
-| 12 | Notes written together | a column that merges, Yjs | not yet |
-| 13 | My tasks, from every workspace | from one sync actor to another | not yet |
+| 11 | [Who is typing](/docs/build/who-is-typing) | presence and broadcast | written |
+| 12 | [Notes written together](/docs/build/notes-together) | a column that merges, Yjs | written |
+| 13 | [My tasks, from every workspace](/docs/build/my-tasks) | from one sync actor to another | written |
 
 **Part IV: beyond the browser**
 
 | | What is made | What it is about | |
 | --- | --- | --- | --- |
-| 14 | iPhone, Android and desktop | the native clients | not yet |
+| 14 | [iPhone, Android and desktop](/docs/build/native-apps) | the native clients | written |
 | 15 | A widget | one database, more than one process | not yet, and not before it is tried on a device |
 
 **Part V: in production**
 
 | | What is made | What it is about | |
 | --- | --- | --- | --- |
-| 16 | A workspace put back | the control plane, the epoch | not yet |
-| 17 | Every change, handed on | downstream, K2 | not yet |
-| 18 | Search across workspaces | a projection in D1, read from what is handed on | not yet |
-| 19 | A history of changes | Basin | not yet |
+| 16 | [A workspace put back](/docs/build/put-a-workspace-back) | the control plane, the epoch | written |
+| 17 | [Every change, handed on](/docs/build/hand-changes-on) | downstream, K2 | written |
+| 18 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1, read from what is handed on | written |
+| 19 | [A history of changes](/docs/build/history) | Basin | written |
 
 Every chapter has the same parts: the goal; what is built; what happens
 under the hood; what if something goes wrong; questions to check your
@@ -82,9 +82,11 @@ It is chosen because a list of to-dos does not need most of what Mofu
 does. Chat needs rows by the page and by the channel; tasks need two
 people's edits to one row to come out right.
 
-> **Proposed API.** The code is in `examples/workspace` and is written
-> against the API as declarations. Nothing behind them is built, so the
-> app does not run yet ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+The code is in `examples/workspace` and is written
+against the API as declarations. Nothing behind them is built, so the
+app does not run yet ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## What it holds
 
@@ -97,6 +99,42 @@ One sync actor for each workspace, and one for each person.
 | `messages` | the workspace | divided by channel, taken by the page |
 | `reactions` | the workspace | rows that go with a message; a key of three columns, taken off and put back |
 | `tasks` | the workspace | a rule for each column, a counter, and notes that merge (a Yjs document) |
+
+## What it is built with
+
+Mofu sits inside what an app already uses. This app uses:
+
+| Layer | Technology | First used in |
+| --- | --- | --- |
+| Web UI | React, Vite | chapter 1 |
+| Routing, in the browser | TanStack Router | 1 |
+| Styling | Tailwind CSS, shadcn/ui on Base UI | 1 |
+| Local database | SQLocal, Drizzle | 1 |
+| What is only on the screen | Zustand | 3 |
+| Server framework | Hono, on Cloudflare Workers | 2 |
+| Data plane: the sync actors | Durable Objects, Drizzle | 2 |
+| Control plane | D1 | 2, and told in 16 |
+| Authentication | Better Auth | 6 |
+| Text written together | Yjs | 12 |
+| Native apps | SQLiteData, Room, SeaORM | 14 |
+| Downstream | R2, K2, D1, Basin | 17 to 19 |
+| **Synchronization** | **Mofu Sync** | 2 |
+
+Every row but the last is the app's own choice, made as it would be
+with no sync at all. Mofu needs two of them, Durable Objects and D1, and
+sits inside the rest.
+
+**Where state lives.** The app has three places for it, and only one is
+synced:
+
+| In SQLite, synced by Mofu | In Zustand, on this screen only | In the address |
+| --- | --- | --- |
+| tasks, messages, reactions | what the person is told and has not dismissed | which workspace |
+| members, channels, blocks | what is typed and not sent | which channel |
+
+**It does not run yet.** The browser app is a Vite project and is
+type-checked, but Mofu's packages are declarations with nothing behind
+them, so `vite` stops where the app first calls Mofu.
 
 ## Who uses it
 

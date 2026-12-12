@@ -3,10 +3,12 @@ title: "7. Channels and messages"
 description: "A table divided into partitions: a device holds the channels it has open."
 ---
 
-> **Proposed API.** Nothing is implemented, so this chapter cannot be run
-> yet. The code is taken from [the app](/docs/build), which compiles
-> against the API as declarations
-> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so this chapter cannot be run
+yet. The code is taken from [the app](/docs/build), which compiles
+against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
 
 ## Goal
 
@@ -14,6 +16,9 @@ The workspace gets chat. Tasks arrive whole, since there are few. Messages
 are many, so a device holds only the channels it has open.
 
 ## Build
+
+<Steps>
+<Step>
 
 **Two tables on the server.** Channels are few and arrive whole. A
 message says which channel it is in:
@@ -31,6 +36,9 @@ export const messages = sqliteTable('messages', {
   body: text().notNull(),
 })
 ```
+
+</Step>
+<Step>
 
 **The messages are divided by channel.** `partitionBy` names a column
 that is never changed: a message does not move to another channel.
@@ -53,26 +61,36 @@ messages: {
 The check does two things a device cannot be trusted with: a message is
 under the name of whoever sent it, and it is cut to a length.
 
+</Step>
+<Step>
+
 **The device is told the same division:**
 
 ```ts title="web/src/sync.ts"
 messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
 ```
 
+</Step>
+<Step>
+
 **Writing a message is an ordinary write:**
 
 ```ts title="web/src/messages.ts"
-export async function send(channelId: string, body: string) {
+export async function send(workspace: string, channelId: string, body: string) {
   if (!me) return
   await db.insert(messages).values({ id: crypto.randomUUID(), workspace, channelId, author: me, body })
 }
 ```
 
+</Step>
+<Step>
+
 **Opening a channel is the one new thing.** While a channel is on
 screen the device holds it; leaving lets it go.
 
 ```tsx title="web/src/Channel.tsx"
-const channel = useMemo(() => workspace.partition('messages', id), [id])
+const { name, actor } = useWorkspace()
+const channel = useMemo(() => actor.partition('messages', id), [actor, id])
 // ...
 // While the channel is on screen the device holds it: its newest page
 // now, and every new message from here on. Leaving lets it go.
@@ -83,12 +101,18 @@ useEffect(() => {
 }, [channel])
 ```
 
+</Step>
+<Step>
+
 **Reading is still the app's own:** whatever of the channel is in the
 table.
 
 ```tsx title="web/src/Channel.tsx"
 const { data: rows } = useReactiveQuery(client, db.select().from(messages).where(eq(messages.channelId, id)))
 ```
+
+</Step>
+</Steps>
 
 ## What happens under the hood
 
@@ -129,7 +153,13 @@ partition.
 
 ## Architecture
 
-- [Partitions](/docs/architecture/placement#partitions)
-- [Partial sync](/docs/architecture/partial-sync), and
-  [what a device holds of a table](/docs/architecture/partial-sync#what-a-device-holds-of-a-table)
-- The messages: [Receiving](/docs/spec/receiving)
+<Cards>
+  <Card title="Partitions" href="/docs/architecture/placement#partitions">
+  </Card>
+  <Card title="Partial sync" href="/docs/architecture/partial-sync">
+    And [what a device holds of a table](/docs/architecture/partial-sync#what-a-device-holds-of-a-table)
+  </Card>
+  <Card title="Receiving" href="/docs/spec/receiving">
+    The messages
+  </Card>
+</Cards>

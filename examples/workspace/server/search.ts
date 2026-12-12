@@ -1,0 +1,25 @@
+// Search across every workspace a person is in. No sync actor can answer
+// this: each holds one workspace. It is asked of the projection in D1,
+// which the reader fills (reader.ts).
+
+// What is found is a key, not a message: the projection runs behind, so
+// someone just removed may still be a member in it. The device brings
+// the message in from its workspace, which checks who asks as of now.
+export type Found = { workspace: string; channelId: string; id: string }
+
+export async function search(database: D1Database, identity: string, words: string) {
+  const { results } = await database
+    .prepare(
+      `SELECT m.actor AS workspace, m.channelId, m.id
+       FROM messages m
+       -- Only workspaces this person is a member of.
+       JOIN members who ON who.actor = m.actor AND who.userId = ?1
+       WHERE m.body LIKE ?2
+       -- The projection holds every row, those kept from someone too.
+       AND NOT EXISTS (SELECT 1 FROM json_each(m.kept_from) WHERE value = ?1)
+       LIMIT 50`,
+    )
+    .bind(identity, `%${words}%`)
+    .all<Found>()
+  return results
+}
