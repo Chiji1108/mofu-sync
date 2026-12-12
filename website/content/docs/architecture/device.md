@@ -24,29 +24,26 @@ write.
   or its database is put back from a backup
   ([Seq](/docs/spec/device-state#seq)).
 - Recording and sending are separate. Three edits to one title are three
-  operations on the device, and one value sent: the log is combined when a
-  batch is made ([How operations combine](/docs/spec/device-state#how-operations-combine)).
-- An operation leaves the log when the server has answered it. Until
-  then each is kept as it was recorded, so a device offline for weeks
-  holds one for each write.
-- Beside the log Mofu keeps the version of every column it has received
-  ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)), packed by the row as the server packs them ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
-  A column the app has edited and not yet had answered keeps
-  the version it was edited on, because nothing received is written over
-  it.
+  operations on the device, and may be one value sent
+  ([How operations combine](/docs/spec/device-state#how-operations-combine)).
+- An operation leaves the log when the server says its batch was applied.
+  Until then each is kept as it was recorded, so a device offline for
+  weeks holds one for each write.
+- Beside the log Mofu keeps what the server has confirmed. For a row the
+  app has not touched, that is the row in the app's table. For a row the
+  log names, Mofu keeps the confirmed row apart, with the version of
+  every column
+  ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)).
+- What the app reads is the confirmed rows with the log applied on top,
+  by the rule the server applies changes by
+  ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
 
 The device writes more this way than it would by only noting which columns
-changed, and holds unsent values twice. That is its own SQLite, on the
+changed, and holds an edited row twice. That is its own SQLite, on the
 person's own machine. What is paid for is the server, and the device's
-log adds nothing there: a batch carries one value for each column, however
-many operations set it. The server holds the latest state and a short log
+log adds nothing there. The server holds the latest state and a short log
 of its own ([What Mofu does there](/docs/architecture/server#what-mofu-does-there),
 [Cost](/docs/architecture/cost)).
-
-How the log and what the server sent are put together is being changed:
-the rows the app reads are to be worked out from the two, not mixed
-([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
-The rest of this page describes the way that is being left.
 
 When Mofu itself writes (applying what the server sent), a flag in its own
 table tells the triggers to record nothing. The flag is set and cleared
@@ -58,19 +55,21 @@ app's can run under the flag.
 
 - A batch is the log up to some operation, and that operation's number is
   the batch's. The server remembers the last number it applied for each
-  client and applies a batch once, however often it is sent.
-- One batch is in flight per sync actor at a time. The server's answer says,
-  per change, whether it was applied, and carries the values the server holds
-  for those columns. Mofu writes those back unless the app has changed the
-  column again. That is how a corrected or rejected change returns to the
-  device.
-- If the answer is lost, the device learns on reconnecting that the batch was
-  applied and is given the answer again, before it takes any newer changes.
+  client.
+- One batch is in flight per sync actor at a time. Nothing is sent back
+  for it alone. What the batch did comes down with everyone else's
+  changes, in the server's order, marked as the device's own and saying,
+  for each change, whether it was applied, rejected or found gone.
+- On reading that, the device drops the batch from its log and works its
+  rows out again. A change the server corrected or refused shows as the
+  confirmed row, with nothing to put back.
+- If that message is lost, the device hears the same on reconnecting,
+  from the change log or from the last message of catching up.
 - The log survives the app being closed. A change is lost only if the
   database is.
 - A database put back from a backup may hold operations the server has
-  long applied. The numbers show which, and those are dropped, not sent
-  again; the device then takes the sync actor whole.
+  long applied. The number the server names shows which, and those are
+  dropped, not sent again.
 
 ## Receiving
 
@@ -78,11 +77,12 @@ app's can run under the flag.
   connecting it sends the cursor and gets everything after it: the changes
   the sync actor has kept since, or the whole of it if the device was away
   for longer than they are kept.
-- Received changes and the new cursor are written in one transaction.
-- A received value for a column the device has itself changed and not yet had
-  answered is skipped: the answer to its own change will carry the settled
-  value. A counter is not skipped: the received value is written with this
-  device's unanswered additions on top.
+- Received changes, the new cursor and the rows worked out again are
+  written in one transaction.
+- Nothing received is weighed against what the app has edited. It is
+  written to the confirmed rows; a row the app has edited then shows the
+  new confirmed row with the app's edits on top, a counter the confirmed
+  value plus what this device has added.
 - Columns of the device's table that are not synced are never touched, except
   that a row deleted elsewhere is deleted whole.
 - If the server is not the one the device last spoke to, the device takes the

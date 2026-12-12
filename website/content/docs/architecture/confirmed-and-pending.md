@@ -3,15 +3,13 @@ title: Confirmed and pending
 ---
 
 How a device puts together what the server sent and what the app has
-changed and not yet had answered. This page is a direction, decided and
-not yet written into [the protocol](/docs/spec), whose pages on sending,
-receiving and the device's state still describe the older way. A
-[model](#how-it-is-checked) of the three rules holds for a table held
-whole; the pages are written again from it.
+changed and not yet had confirmed. [The protocol](/docs/spec) is written
+on the three rules below, from a [model](#how-it-is-checked) in which
+they hold.
 
-## Why the older way is being left
+## Why the older way was left
 
-In the protocol as it stands, a device's table is one state in which
+In the protocol as it first stood, a device's table was one state in which
 confirmed values and unanswered edits are mixed. Everything that arrives
 must then be judged: may this be written over what is there? The rules
 for a column that is waiting, for a change that is skipped, for the answer
@@ -47,9 +45,10 @@ applied them. Each message in that line also says the last batch of this
 device's that it includes. So the values and the news that they are
 confirmed arrive together: in one transaction the device writes the
 message into the confirmed state, drops the operations up to that batch,
-and works the rows out again. The answer to a batch is left with one
-task, telling the app what became of each change (applied, rejected and
-why, gone). It carries no values, and nothing goes wrong if it is lost.
+and works the rows out again. There is no answer to a batch. What became
+of each change (applied, rejected and why, gone) rides on that same
+message, carries no values, and is told again on reconnecting if the
+message was lost.
 
 ## What this takes away
 
@@ -97,6 +96,29 @@ Three things the rules left open, decided by what held when run.
   writing alone therefore gets exactly what its app saw, which the model
   checks.
 
+- **A device says whose rows it holds.** The server was to remember the
+  identity each database last connected under, and send the whole again
+  when it changed. The model found the hole: the server remembers the
+  new identity as soon as it is told, and if that connection is cut
+  before the device has taken the whole, the next one looks unchanged.
+  The device knows what it holds, so it says.
+- **One message for a batch, and one rule for its number.** Every message
+  that names a batch says the last batch applied. The device drops the
+  operations up to it. A lost message, a database put back from a copy
+  and a server that is another are that one rule, where they were three
+  cases.
+- **Starting over sends only the tables held whole.** Of the others a
+  device asks for what it wants, as it does the first time. And a device
+  away for long is not skipped ahead to the newest page: it is sent what
+  the change log holds, or it starts over.
+- **An operation needs no row on the device.** A row let go, or not
+  taken again after starting over, is not kept for the operations that
+  name it. They are sent as they are.
+- **Two rules were dropped as not needed**: a deleted key remembering
+  which life of its parent it went with (whoever knows the new parent has
+  seen past the delete), and a deleted key not counting against someone
+  it was kept from.
+
 And one thing found: with the three rules, a device never sends a batch
 the server has applied. It sends only once caught up, and catching up
 tells it its last batch. The server still refuses a batch number it has
@@ -126,9 +148,6 @@ nothing on a device that is online.
   the one.
 - A row the log names is worked out again each time something arrives
   for it.
-- Three pages of the protocol are written again: sending, receiving and
-  the device's state. What the server keeps, how it applies a batch,
-  generations, deleted keys, the change log and a row's place stay.
 
 ## How it is checked
 
@@ -144,15 +163,19 @@ By a program, before it is written as rules.
   the model covers so far.
 - The rules are also broken on purpose, one at a time (a generation not
   looked at, a base not raised, a deleted key ignored), to see that the
-  checks notice. Of thirteen such breaks twelve are noticed. The one that
-  is not is the refusal of a repeated batch, which no step can yet send.
+  checks notice. Of thirty-two such breaks, twenty-eight are noticed by
+  random histories and three by fixed ones. The one that is not is the refusal
+  of a repeated batch, which no step can send.
 - A history that breaks one of these is cut down by fast-check to the
   shortest that still does, and that history becomes a
   [vector](/docs/spec/test-vectors).
-- The model covers a table held whole, generations, counters, restarts,
-  trimming and forgetting, and holds over 200,000 random histories. Paged
-  tables, partitions, rows that go with a row, rows kept from someone,
-  the app's check and a database put back from a copy are to be added.
+- The model has a table held whole, a table divided and paged, and a
+  table whose rows go with rows of that one; two identities and rows
+  kept from one; the app's check refusing a change; restarts, trimming
+  and forgetting; a device and a server put back from a copy; a database
+  that connects as someone else. It holds over 300,000 random histories
+  of each of three mixes. What it leaves out is listed with
+  [the protocol's open questions](/docs/spec/open).
 
 Random histories do not prove there is no hole, and the model is one
 reading of the pages. It finds what reading does not, and it is run again

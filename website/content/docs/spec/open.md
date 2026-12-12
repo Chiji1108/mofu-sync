@@ -17,15 +17,8 @@ title: Open questions
 - How a key of several columns is kept as one value in Mofu's own tables.
   It must come out the same on the device, where a trigger writes it in
   SQL, and on the actor, for every value a key column may hold.
-- [Sending changes](/docs/spec/sending), [Receiving changes](/docs/spec/receiving)
-  and [Device state](/docs/spec/device-state) are to be written again on
-  the three rules of [Confirmed and pending](/docs/architecture/confirmed-and-pending),
-  once a model has shown them to hold. Until then they describe a device
-  that mixes what it receives into what the app has edited, and that way
-  is known to have holes.
 - Whether the app's check may set a column the change did not carry (a
-  time of last edit, set by the server). The answer would have to carry
-  it.
+  time of last edit, set by the server).
 - Whether a batch can ask to be applied all or nothing. That alone would
   keep the changes of one transaction of the app's together: a device
   reads its log only between transactions, so a batch is always made of
@@ -42,9 +35,6 @@ title: Open questions
 - How a generation is made in a trigger (`randomblob(8)`), and whether 8
   bytes for each row on both sides, and with each update and delete on
   the wire, is worth weighing.
-- An insert recorded between an answer read in welcome and catching up
-  counts as made knowing of every delete up to that answer's version,
-  those of other devices included, which it has not yet received.
 - An operation recorded after a database was restored, before the device
   first connects, while its clock stands behind the seqs the lost database
   gave ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
@@ -55,3 +45,16 @@ title: Open questions
 - Two databases with one client id, both in use (a copy restored on a
   second machine). Each finds the other's batches at the actor and takes
   itself for restored.
+- What the [model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
+  does not cover, and so has only been read: operations joined in a
+  batch; a restart sent in several messages; pages asked *after* an
+  arrival and *around* a key; a rule that is a function; a value the
+  app's check corrects; schemas; a socket of the same client still open.
+- A device cannot work out what a function rule or the app's check will
+  do. Until the confirmed row arrives the app sees its own value.
+- An insert that meets a row made long ago, in a paged table, outside
+  every range the device holds. Once confirmed the device does not hold
+  the row, and the app no longer sees it, though it is told the insert
+  met a row. Whether the device should then ask for the row by its key.
+- Whether a restart, which sends every row of every table held whole,
+  should be lighter ([Reserved for later](/docs/spec/reserved)).

@@ -19,7 +19,10 @@ title: Terms
   insert to its delete. Whoever makes the row makes it: the device, in the
   write that inserts the row, or the actor for a write of the app's on
   the server. A row deleted and made again under its key is another
-  generation. It is kept in Mofu's own tables, not in the app's.
+  generation. A row also lists the generations of inserts that **met**
+  it: two devices that made the same row each named it their own way, and
+  a change that names any of them is a change to that row. Generations
+  are kept in Mofu's own tables, not in the app's.
 - **Column kind**: a synced column is a **value** column, which is set, or
   a **counter**, an integer which is added to. Device and actor agree on the
   kind of every column.
@@ -32,11 +35,15 @@ title: Terms
     had **seen through**; and for a row that goes with a parent, the
     parent's generation. Sent by the actor for a table that is paged or
     divided, it also carries the row's arrival;
-  - **update**, with some of the row's columns. A value column comes with
-    its value and a **base**; a counter comes with an **amount** to add;
+  - **update**, with some of the row's columns. Sent by a device, a value
+    column comes with its value and a **base**, and a counter with an
+    **amount** to add. Sent by the actor, a value column comes with its
+    value and its version, a counter with its value, and an update made
+    of an insert that met the row with that insert's generation;
   - **delete**.
 
-  An update and a delete touch the generation they name and no other.
+  An update and a delete touch the row that lists the generation they
+  name, and no other.
 - **Partition**: the rows of a table that hold one value in the table's
   **partition column**, a column that is never changed. A table that
   has such a column is **divided**, and a device holds the partitions it
@@ -61,7 +68,10 @@ title: Terms
 - **Range**: the arrivals, within one partition, after one version and up
   to another, written (*after*, *through*].
 - **Base**: the version of a column's value that an edit was made on: the
-  version the device holds for that column when it sends ([Device state](/docs/spec/device-state)).
+  version the device held for that column, in the row the app saw, when
+  the edit was recorded ([Device state](/docs/spec/device-state)).
+- **Confirmed**: what the actor has sent a device, as against what the
+  app has changed since.
 
 What a device holds of a table is said in two steps: which partitions, and
 which ranges of each. Of a row that goes with a parent it is said in one:
@@ -80,7 +90,8 @@ The protocol uses its own plain words. The usual names for the same things:
 | Here | Elsewhere |
 | --- | --- |
 | the log | outbox, pending changes, change log |
-| waiting | dirty, pending |
+| confirmed row | base row, before-image, server snapshot |
+| what became of a batch | acknowledgement, mutation result |
 | batch in flight | in-flight or unacknowledged batch |
 | deleted key | tombstone |
 | generation | incarnation, row epoch |

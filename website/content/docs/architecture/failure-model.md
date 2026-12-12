@@ -29,11 +29,11 @@ exactly these.
 | The actor is put to sleep or moved | Its state is in its storage; nothing is kept only in memory | by construction |
 | The server forgets a deleted key, trims its change log | See the two rows above | yes |
 | A write of the app's on the server lands between a device's changes | It takes its place in the server's order like any batch | yes |
-| The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | not yet |
-| A device's database is put back from a copy | Changes the lost database had already sent are not sent twice; the app is told which were removed ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)) | not yet |
-| The actor is put back from a copy | It has a new id; every device takes it whole | not yet |
-| A database connects as another identity | It takes the sync actor whole | not yet |
-| The device's clock is wrong, or goes back | Order does not use it. It is read for one thing only, a number that must not repeat after a restore ([Seq](/docs/spec/device-state#seq)) | not yet |
+| The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | yes (the check; not a constraint) |
+| A device's database is put back from a copy | Changes the lost database had already sent are not sent twice; the app is told which were removed ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)) | yes |
+| The actor is put back from a copy | It has a new id; every device takes it whole | yes |
+| A database connects as another identity | It takes the sync actor whole | yes |
+| The device's clock is wrong, or goes back | Order does not use it. It is read for one thing only, a number that must not repeat after a restore ([Seq](/docs/spec/device-state#seq)) | yes |
 | Devices of an older and a newer schema share a sync actor | Columns a side does not have are passed over; a schema too old is refused | not yet |
 | A transaction too large to log (a migration that writes every row) | The change log is emptied and every device takes the actor whole | not yet |
 

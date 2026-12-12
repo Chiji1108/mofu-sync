@@ -2,10 +2,12 @@
 title: Receiving changes
 ---
 
-## changes
+Everything the actor sends a device about its rows comes down one line of
+**changes** messages, in the order the actor applied it: what other
+devices did, what the app did on the server, and what the device's own
+batches did.
 
-Sent while catching up, and afterwards whenever the actor applies a change
-that did not come from this socket.
+## changes
 
 | Field | Meaning |
 | --- | --- |
@@ -13,89 +15,77 @@ that did not come from this socket.
 | after | the actor's version before these were applied. Not in a message of a restart |
 | version | the actor's version once these are applied |
 | caught up | set on the last message of catching up |
-| heads | with `caught up`: the new head of each partition that has one ([Catching up](/docs/spec/connecting#catching-up)) |
+| batch | where the message names a batch of this client's: its number, and the actor's version before it and after it |
+| results | with `batch`, where the actor still keeps it: what became of each row change of that batch ([What became of a batch](/docs/spec/sending#what-became-of-a-batch)) |
 
-The sender of a batch does not receive its own changes this way; its answer
-carries them. A message may carry no row change at all
-([Rows kept from an identity](#rows-kept-from-an-identity)).
+`batch` is set on the message that carries a batch's changes, when it goes
+to the client that sent the batch, live or while continuing; and on the
+last message of catching up, where it names the last batch applied from
+the client, or 0.
+
+A message may carry no row change at all: a batch that changed nothing is
+still told to its sender, and a message all of whose changes are kept
+from a socket is still sent ([Rows kept from an identity](#rows-kept-from-an-identity)).
 
 ## What the device does with it
 
-In one transaction, with its triggers told to record nothing:
+A message whose `after` is not the device's cursor does not follow the
+last. A socket keeps its order, so this does not happen; a device that
+meets it writes nothing and reconnects.
 
-- an *update* or a *delete* that names another generation than the one
-  the device holds for the row: nothing is done. It is about a row the
-  device no longer has.
-- an *insert* of a key the device holds under another generation, when no
-  operation in the log inserts the generation it holds: the device's row
-  is an old one. It is deleted first, as a received *delete* of it would
-  delete it, and the app is told which operations that removed.
-- *insert* or *update*: write each
-  column, and each value column's version with it, skipping
-  - any column the device's table does not have,
-  - any value column that is waiting,
-  - the whole change, if an operation in the log inserts the generation
-    the device holds for the key, or deletes the generation the change
-    names.
+In one transaction, with its triggers told to record nothing, the device
+writes the message into its confirmed rows
+([Device state](/docs/spec/device-state)):
 
-  An insert is written with its generation.
+- an *insert* is written, with its generation, its versions and its
+  arrival, when the device holds the row:
+  - in a table that is neither paged nor divided: always;
+  - in a table that is paged or divided: when the device has a head for
+    the row's partition, which it reads from the partition column the
+    insert carries. A new row arrives after the cursor, and so in the
+    head;
+  - a row that goes with a parent: when the device has the parent as
+    confirmed, under the generation the insert names.
 
-  A counter is written as the received value plus the amounts of every
-  operation in the log for it under the generation received, in flight
-  and unsent.
+  Otherwise it is passed over;
+- an *update* is written to the confirmed row that is of the generation
+  it names: each column, each value column's version with it, skipping
+  any column the device's table does not have. The row adds the
+  generation of an insert that met it. For a row the device does not
+  have, nothing is done;
+- a *delete* removes the confirmed row that is of the generation it
+  names, and every row that goes with it. For a row the device does not
+  have, nothing is done.
 
-  Columns of the device's table that are not synced are left as they are.
-  The arrival an insert carries is kept.
-- an *insert* of a row the device does not have is passed over whole when
-  - its table is divided and the device does not hold the row's
-    partition, which it reads from the partition column the insert
-    carries; or
-  - the row goes with a parent the device does not have.
-- an *update* for a row the device does not have, where no operation in
-  the log names the generation the update names:
-  - in a full table that is not divided and whose rows go with no parent,
-    while catching up: nothing is done. A later entry deletes the row;
-  - in such a table, once caught up: the device is out of step. It gives
-    up this actor's cursor and reconnects;
-  - in any other table, the row is one the device does not hold. Nothing
-    is done.
-- *delete*: delete the row and its unsent operations for that generation,
-  and every row that goes with it and theirs. If the batch in flight names one of them, its
-  answer will say *gone*. A delete of a row the device does not have does
-  nothing.
-- when the message is marked `caught up`, or when the device was already
-  caught up: set the cursor to the message's version, and raise *seen
-  through* to it. No other message raises it.
+Then, in the same transaction:
 
-A device that is caught up and receives a message whose `after` is not its
-cursor has missed one. It writes nothing of the message and reconnects;
-the change log holds what it missed.
+- it sets its cursor to the message's version, and raises *seen through*
+  to it;
+- if the message names a batch, it settles its log
+  ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch));
+- it works out again the rows the log names, and writes them to the app's
+  tables ([What the app sees](/docs/spec/device-state#what-the-app-sees)).
+  A row the log does not name is written to the app's table as it is
+  confirmed.
 
-The app sees the actor's state with its own unanswered changes on top:
-its own value in a column it has changed, its own additions on a counter.
+Nothing received is weighed against what the app has edited. It goes into
+the confirmed rows, and the app's rows follow from those and the log.
 
-Skipping a waiting column loses nothing: every operation ends in an
-answer, and an answer carries what the actor holds for that column once
-the device's own change has been judged.
-
-Adding the amounts in flight counts nothing twice. The actor sends on a
-socket in the order it applied, so a value received before the batch's
-answer was read before the batch was applied. After the answer nothing is
-in flight. On reconnecting, the batch is settled before anything is
-received ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
+In a table that is neither paged nor divided and whose rows go with no
+parent, an update or a delete for a row the device does not have means
+the device is out of step. It gives up this actor's cursor and
+reconnects.
 
 ## Rows kept from an identity
 
 The actor sends a socket nothing of a row kept from its identity: no row
 change in a changes message, live or while catching up, nothing in a
-restart, no row in a page, no row in an answer. Asked for by key, such a row is reported among
-*gone*. A device cannot tell a row kept from it from a row that is not
-there.
+restart, no row in a page. Asked for by key, such a row is reported among
+*gone*.
 
 A changes message whose row changes are all left out is still sent, with
 none. Its `after` and `version` follow the last message's, so the
-device's cursor moves and the device does not take it for a message it
-missed.
+device's cursor moves.
 
 ## Asking for a page
 
@@ -127,35 +117,29 @@ asked for: its rows come with their parents.
 | request | the request's number |
 | rows | *inserts*, with the values the actor holds and their versions, each followed by an *insert* for every row that goes with it |
 | ranges | the ranges these rows are all of, each with its partition: one, or for *keys* one for each row, holding that row alone |
+| version | the actor's version when the page was read |
 | gone | the keys asked for that the actor has no row for |
 
 The range reaches as far as the actor looked: down to 0 when no older row
 is left, up to the actor's version when no newer one is.
 
-The device writes the rows as [What the device does with it](/docs/spec/receiving#what-the-device-does-with-it) says, passing over none for
-its partition, in one transaction with
-adding the ranges to its held ranges; ranges of one partition that touch
-or overlap become one. A page is sent in its place among the actor's other messages, so it
-holds what the actor held when it was sent, and every later change comes
-after it.
+The device writes the rows into its confirmed rows, whether or not it has
+a head for their partition, in one transaction with adding the ranges to
+its held ranges; ranges of one partition that touch or overlap become
+one. A page is sent in its place among the actor's other messages, so its
+`version` is the device's cursor, it holds what the actor held then, and
+every later change comes after it.
 
 A request not answered when the socket closes is asked again by the device
 if it still wants the rows.
-
-A device may let go of a held range that is not the head at any time: with
-its triggers told to record nothing, it deletes the rows whose arrival lies
-in it and that are not waiting, the rows that go with them and are not
-waiting, and the range. Nothing is said to the actor. A
-row left behind for its operations is one the device no longer holds: once
-they are answered the device deletes it too, with the rows that go with
-it, unless a held range covers it again by then.
 
 ## Taking up a partition
 
 A device that has caught up takes up a wanted partition by asking for a
 page of it *before* the greatest version there can be. The page's range
 reaches up to the actor's version. That range is the partition's head,
-and the device holds the partition from then on.
+and the device holds the partition from then on. A page for a partition
+the device no longer wants is passed over.
 
 Until the page arrives the device passes over inserts into the partition,
 as for any it does not hold. The page is sent in its place among the
@@ -166,9 +150,21 @@ actor's other messages, so no insert falls between the two.
   partition.
 - In a paged table it asks further only as the app wants older rows.
 
-A wanted partition that is not held when the socket closes, or after a
-restart, is taken up again once the device has caught up.
+A wanted partition that is not held when the device has caught up, on a
+new socket or after a restart, is taken up then.
 
-A device may let go of a whole partition at any time, its head with it,
-as it lets go of a range. It no longer wants the partition, and passes
-over what arrives for it.
+## Letting go
+
+A device may let go of a held range that is not a head at any time, and
+of a whole partition, its head with it, which it then no longer wants. It
+removes the range, the confirmed rows whose arrival lies in it and in no
+other held range, and the rows that go with them. Nothing is said to the
+actor.
+
+Operations in the log for those rows stay, and are sent: an operation
+needs no row on the device. The app no longer sees the rows, as it does
+not see their neighbours.
+
+A device's own insert into a partition it does not hold, or of a row that
+goes with a parent it does not have, is seen by the app while it is in
+the log. Once confirmed it is not a row the device holds.

@@ -12,18 +12,17 @@ sequenceDiagram
     participant D as Device
     participant A as Actor
     participant O as Another device
-    D->>A: hello (cursor, answered, batch in flight)
-    A->>D: welcome (version, last batch, kept answer)
-    Note over D: settle the batch in flight
-    A->>D: changes, the last marked caught up
-    Note over D: cursor = welcome's version
+    D->>A: hello (cursor, held as)
+    A->>D: welcome (identity, version, restart or not)
+    A->>D: changes, the last marked caught up and naming the last batch
+    Note over D: drop what that batch covers, cursor = its version
     D->>A: push (batch n, the log up to n)
     Note over A: apply once, in one transaction
-    A->>D: answer (batch n, results, settled values)
-    Note over D: cursor = the answer's version
-    A->>O: changes
+    A->>D: changes (what batch n did, and what became of it)
+    Note over D: drop the log up to n, work the rows out again
+    A->>O: changes (what batch n did)
     O->>A: push
-    A->>O: answer
+    A->>O: changes (its own batch)
     A->>D: changes
 ```
 
@@ -38,13 +37,12 @@ stateDiagram-v2
     Connecting --> Disconnected: refuse
     Connecting --> Connected: welcome
     state Connected {
-        [*] --> Settling
-        Settling --> CatchingUp: the batch in flight is settled
+        [*] --> CatchingUp
         CatchingUp --> Idle: caught up, nothing to send
         CatchingUp --> InFlight: caught up, operations to send
         Idle --> InFlight: the app writes, push
-        InFlight --> Idle: answer, the log is empty
-        InFlight --> InFlight: answer, push the next batch
+        InFlight --> Idle: the batch is confirmed, the log is empty
+        InFlight --> InFlight: the batch is confirmed, push the next
     }
     Connected --> Disconnected: the socket is lost
     Connected --> TurnedAway: closed, the identity may not connect

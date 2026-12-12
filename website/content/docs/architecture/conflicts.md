@@ -90,7 +90,7 @@ added two.
   left. Only the server, writing through Mofu ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)), can set a
   counter to a value.
 - **What the screen shows** is the server's value plus what this device has
-  added and not yet had answered. Mofu keeps the column at that.
+  added and not yet had confirmed. Mofu keeps the column at that.
 
 **Rows are often the better counter.** Where each thing counted means
 something on its own, a row for each is simpler and says more: one row per

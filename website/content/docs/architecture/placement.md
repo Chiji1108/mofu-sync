@@ -83,8 +83,8 @@ a line's channel. Its rows with one value there are one partition.
   not hold.** An insert carries the row, so the device reads its partition
   from it. That keeps the sync actor from having to remember what each
   socket holds, which a sleeping actor would have to write down.
-- **Starting over, the sync actor sends nothing of a divided table.** It
-  does not know which partitions a device held. The device does: it keeps
+- **Starting over, the sync actor sends nothing of a table that is
+  divided or paged.** It does not know which partitions a device held. The device does: it keeps
   the list through a restart and asks for each again once it has caught
   up.
 - **It is not a read rule.** An identity that may connect may ask for any
@@ -107,9 +107,9 @@ line, by the columns that hold the line's key.
   answered *gone*, so no deleted key need be remembered for it.
 - **A row may go with a row that goes with another.** Its place is found
   by following them.
-- **A row whose parent a device has lost is not fetched for its own
-  sake.** It stays while the device has changes of its own to it, and
-  goes when they are answered.
+- **A row whose parent a device does not have is not held**, and is not
+  fetched for its own sake. A change the device made to it is still sent:
+  a change needs no row on the device.
 - **It is kept from whomever its row is kept from**, and from whomever its
   own check adds.
 
@@ -137,16 +137,16 @@ identities that are never sent it.
   those paths has a vector.
 - **A message may arrive empty.** A device still hears that the version
   moved, so it never takes a kept row for a message it missed.
-- **The writer is told nothing.** Their row was applied, and their answer
-  says so. Their other devices receive it.
+- **The writer is told nothing.** Their row was applied, and they are
+  told so. Their other devices receive it.
 - **To the identity it is kept from, the row is not there.** A change to
   its key from that identity is answered as a change to a missing row.
 - **It costs only where it is used.** An entry of the change log is sent
   as it was stored unless one of its rows is kept from someone; only then
   is it made again for that identity.
-- **A database is one identity's at a time.** One that connects as
-  someone else takes the sync actor whole again: what it held was sent to
-  another reader.
+- **A database is one identity's at a time.** It says on connecting whose
+  rows it holds, and one that connects as someone else takes the sync
+  actor whole again: what it held was sent to another reader.
 - **It is for the exception.** Readers who should see different rows as a
   rule belong in different sync actors. Kept rows are a few among many.
 
@@ -177,10 +177,10 @@ that member, nor do the reactions to it.
   they arrived. An index of Mofu's own would be one more row written for
   each insert into a table that is divided and paged
   ([Cost](/docs/architecture/cost)).
-- What it costs to catch up a device that was away for long in a table of
-  many partitions. The sync actor cuts the change log to the newest page
-  for every partition, as it does for a paged table, without knowing which
-  the device holds.
+- What it costs to catch up a device that was away for long. It is sent
+  every change the log holds since, for partitions it does not hold too,
+  or it starts over. The sync actor does not skip ahead to the newest
+  page of a busy partition: that took a rule of its own, and was left out.
 - The largest page, now that a page carries the rows that go with its
   rows ([the protocol's list](/docs/spec/open)).
 - Whether deleting a row should be able to leave the rows that go with it

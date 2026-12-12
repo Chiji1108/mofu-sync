@@ -6,10 +6,12 @@ By default a device holds every row of a synced table. For a table that
 only grows (the lines of a chat, a feed, a log people read) the app marks
 it **paged**, on the server and where it names the table on the device:
 
-- **A device holds the newest rows, and older ones as it asks.** After time
-  away it is sent the newest page and the changes to the rows it already
-  holds, not everything that came meanwhile. The rest comes a page at a
-  time when the app asks: before these, after these, around this row.
+- **A device holds the newest rows, and older ones as it asks.** It asks
+  for the newest page first, and from then on receives every new row.
+  Older rows come a page at a time when the app asks: before these, after
+  these, around this row. After time away it is sent what came meanwhile.
+  Where that is more than the server keeps or will send, it starts over,
+  and takes the newest page again.
 - **Pages are cut in the order rows reached the server.** The server
   already numbers every row by when it was made there, so the app adds no
   column. A new row is always the newest, so a page once held stays whole:
@@ -18,13 +20,13 @@ it **paged**, on the server and where it names the table on the device:
 - **The app can read where a row stands.** The number a row arrived at is
   kept on the device beside the row, and the app can read it: to say which
   of two rows came first, or to keep "read up to here" as a number that
-  only grows. A row the device made has none until the server has answered.
+  only grows. A row the device made has none until the server has confirmed it.
   So the app needs no counter of its own handed out by the server, and the
   key stays one made on the device.
 - **Everything else is the same**: writing, the rule for each column,
   counters, deletes. A device writes to the rows it holds.
 - **Starting over is cheap.** A device that must take the sync actor again
-  takes one page of a paged table.
+  is sent nothing of a paged table, and asks for one page of it.
 - **Searching is the app's; bringing the rows in is Mofu's.** A device
   cannot search rows it does not hold. The app asks its own server, gets
   back keys, and hands them to Mofu, which fetches those rows (and their

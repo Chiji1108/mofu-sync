@@ -10,7 +10,7 @@ Beside the app's tables, in the same database:
 - **version**: a counter, 0 in a new actor. Every row change the actor
   applies takes the next number.
 - **row versions**: for each row, the version at which it was inserted,
-  and its generation.
+  its generation, and the generations of inserts that met it.
 - **kept from**: for each row that is kept from anyone, the identities.
 - **column versions**: for each column of each row, the version of the
   change that last set it.
@@ -18,17 +18,19 @@ Beside the app's tables, in the same database:
   batch applied, or a write of the app's on the server), one entry: the
   version the transaction ended at, when it was made, the **changes**
   message the actor sent for it ([changes](/docs/spec/receiving#changes)),
-  and which of its row changes are kept from whom.
+  which of its row changes are kept from whom, and for a batch, the
+  client and the batch's number.
 - **log start**: the version before the oldest entry kept. 0 while nothing
   has been removed.
 - **deleted keys**: for each deleted row, its table, key, the generation
-  that was deleted, the version of the delete and when it was made, until
-  the actor forgets it or the row is made again. For a row that went with
-  a parent, its parent's generation too. A row deleted
+  that was deleted with those it listed, the version of the delete and
+  when it was made, until the actor forgets it or the row is made again.
+  A row deleted
   with its parent is not among them: the parent's absence answers for it.
-- **clients**: for each client id, the number of the last batch applied from
-  it, the answer that was sent and when, and the identity it last said
-  hello under.
+- **clients**: for each client id, the number of the last batch applied
+  from it, the actor's version before that batch and after it, what
+  became of each of its row changes ([What became of a batch](/docs/spec/sending#what-became-of-a-batch)),
+  and when.
 
 The actor holds the latest state and judges every batch against it. The
 change log is only how a device that was away is told what it missed
@@ -72,6 +74,7 @@ What forgetting changes:
 - An *update* or *delete* of a forgotten row is answered as for any missing
   row. Forgetting does not change it.
 
-After the same period the actor may drop the answer it kept for a client.
-It never drops the client's last batch number: that number is what stops a
-batch from being applied twice, however late it is sent again.
+After the same period the actor may drop what became of a client's last
+batch. It never drops the batch's number: that number is what tells a
+database put back from a copy which of its operations were already
+applied, however late it connects.
