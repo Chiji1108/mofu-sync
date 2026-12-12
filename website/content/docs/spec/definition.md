@@ -102,13 +102,15 @@ is sent as it was made, whatever will be made of it.
 
 ## What each side does with it
 
-- A device keeps, with each actor it holds, the digest it last caught up
-  under. When its manifest's digest is another (the app was updated), it
-  gives up that actor's cursor and takes the actor whole, so that
-  columns it used to drop arrive.
+- A device keeps, with each actor it holds, the manifest it last caught
+  up under. When the app's manifest is another (the app was updated), it
+  takes the actor whole, with its outbox kept where the new manifest only
+  adds to the old, and reset where it does not
+  ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)).
 - A device sends its digest in hello ([hello](/docs/spec/connecting#hello)).
 - An actor holds its own manifest and those of earlier builds that the
-  app has told it to take. A hello with any other digest is refused.
+  app has told it to take. A hello with any other digest is answered
+  *incompatible*, and a socket whose digest it no longer takes is closed.
 - A device never sends a column its manifest does not have, and drops a
   column it receives and does not know. An actor rejects a row change
   that names a table or a column its own manifest does not have.

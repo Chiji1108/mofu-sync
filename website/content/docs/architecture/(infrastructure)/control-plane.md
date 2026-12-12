@@ -54,7 +54,7 @@ state).
 - **An epoch greater than the one the actor remembers means it was put
   back.** It keeps the new epoch and takes a new id. Nothing else is
   needed: an actor with another id is one its devices take whole
-  ([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)), and one
+  ([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)), and one
   a reader downstream takes whole.
 - **A connection that cannot learn the epoch is not made.** The Worker
   turns it away and the device tries again. Sockets already open go on:
@@ -118,11 +118,8 @@ list them. They are shown, with what to watch for, in
 
 ## What this does not settle
 
-- **A device's database restored from a backup.** That is settled by the
-  numbers of its batches, inside the protocol
-  ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
-- **Two devices running one copy of a database.** Not defended against
-  ([What can go wrong](/docs/architecture/failure-model)).
+- **A device's database set back or copied.** Mofu takes for granted
+  that it is not ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 
 ## What Cloudflare gives, as read in December 2026
 

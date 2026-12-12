@@ -23,7 +23,7 @@ or are checked by the [vectors](/docs/spec/test-vectors) of each client.
 | 6 | **Devices agree.** When everything has been delivered and no outbox holds anything, two devices that hold the same parts of a sync actor for the same identity hold the same rows. | at the end |
 | 7 | **Alone, the forecast is exact.** A device that is the only writer gets, once confirmed, exactly the rows its app saw, where the server only takes what it is sent ([When the forecast is exact](#when-the-forecast-is-exact)). | at the end |
 | 8 | **The cursor does not go back**, for one actor and one identity. An actor restored is another actor ([The control plane](/docs/architecture/control-plane)). | at every step |
-| 9 | **No change is dropped unsaid.** A change that did not take effect is handed to the app with the reason: rejected by the app's check, refused by the column's resolution, the row gone, or removed with a database restored from a backup. | fixed histories |
+| 9 | **No change is dropped unsaid.** A change that did not take effect is handed to the app with the reason: rejected by the app's check, refused by the column's resolution, the row gone, or taken out of the outbox when the actor was restored or the app's contract changed. | fixed histories |
 
 ## Rows, and their lives
 

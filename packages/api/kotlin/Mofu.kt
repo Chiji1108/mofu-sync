@@ -95,11 +95,16 @@ sealed interface Outcome {
     data class Rejected(val reason: String): Outcome
     /** The row was deleted, or made again, before the change arrived. */
     data object Gone : Outcome
-    /** The server no longer holds the result (after a restore, say); whether it was applied is not known. */
+    /** No result will come (after a restore, say); whether it was applied is not known. */
     data object Removed : Outcome
+    /**
+     * Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed what the
+     * operation means. [values] is what it wrote, by column, to write again or not; null for a delete.
+     */
+    data class Reset(val values: Map<String, Any?>?) : Outcome
 }
 
-enum class Status { OFFLINE, SYNCING, SYNCED, UPDATE_NEEDED, REFUSED }
+enum class Status { OFFLINE, SYNCING, SYNCED, INCOMPATIBLE, REFUSED }
 
 /** How much of a partition this device holds. */
 data class Held(

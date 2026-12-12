@@ -74,7 +74,7 @@ const words = (op: Op): string => {
 const record = (r: Rec): string =>
   r.kind === 'entry' ? `the changes from version ${r.before} to ${r.version}` : r.kind === 'born' ? 'an actor not heard from before' : `nothing kept of versions ${r.before} to ${r.version}`
 
-const toldWords = { rejected: 'not saved: someone else assigned it first', gone: 'the task was deleted before the change arrived', removed: 'may not have been saved' }
+const toldWords = { rejected: 'not saved: someone else assigned it first', gone: 'the task was deleted before the change arrived', removed: 'may not have been saved', reset: 'not synced: the workspace was restored' }
 /** What an app is told of an operation, where it is told anything: one that was applied is not spoken of. */
 const notice = (t: OperationOutcome): Notice[] => (t === 'applied' ? [] : [{ outcome: t, text: toldWords[t] }])
 
@@ -454,7 +454,7 @@ export const scenes: Scene[] = [
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('Alice reconnects', 'She takes it whole too. Her vote was never applied, so it is still in her outbox, and it is sent to the actor as it now is.')
+    .frame('Alice reconnects', 'She takes it whole too. Her vote was made on the actor as it was, and this is another: it leaves her outbox and is handed to her app, which may make it again.')
     .end('restored', 'restore'),
 
   new Telling()

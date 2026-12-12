@@ -19,13 +19,13 @@ The device's first message.
 | cursor | the device's cursor for this actor, if it has one |
 | synced_identity | the device's *synced identity*, if it has a cursor |
 
-## welcome or refuse
+## welcome, incompatible or refuse
 
 The actor answers with one of:
 
-- **refuse**, and closes. The reason is one of: the protocol version is not
-  one it speaks; the definition is not the actor's own nor one it takes (the
-  app must be updated).
+- **refuse**, and closes: the protocol version is not one it speaks.
+- **incompatible**, and closes: the device's contract is not the actor's
+  own nor one it takes ([Contracts that differ](#contracts-that-differ)).
 - **welcome**:
 
 | Field | Meaning |
@@ -43,7 +43,6 @@ client and applies no push read from one.
 - hello carries no cursor (a new device, or one that was being resynced);
 - hello names an actor id that is not this actor's (the actor is not the
   one the device last spoke to, whatever its version);
-- the device's cursor is greater than the actor's version;
 - hello's `synced_identity` is not the socket's identity: what the device holds
   was sent to someone else, and rows may have excluded one of the
   two;
@@ -57,13 +56,8 @@ transaction in which it acts on the welcome, and has one again when it has
 caught up. So a full resync that is cut short is begun again. The device keeps
 its rows meanwhile.
 
-If the actor's id is not the one the device holds, or the device's cursor
-is greater than the actor's version, the device also gives up what it
-knew of this actor's versions: *seen-through version*, and in its outbox the base version of
-every update and the *seen-through version* of every insert, become 0. They were
-another actor's. An edit is then resolved as one made on
-nothing, unless the column was last written on this actor by the device's
-own last batch ([When a batch is confirmed](/docs/spec/sending#when-a-batch-is-confirmed)).
+If the actor's id is not the one the device holds, the device is reset
+before it does anything else with the welcome ([Reset](#reset)).
 
 ## Catch-up
 
@@ -128,27 +122,78 @@ This one rule covers every case:
   batch). Catch-up brings the entry again, or the last message names
   the batch, or a full resync does. The values the batch wrote come by the
   same road.
-- **The database was restored from a backup**, and the database it replaces
-  went on sending. The number is greater than anything the copy sent. An
-  operation of the copy at or below it was in a batch the actor has
-  applied, and is removed; one above it was in none, and is sent for the
-  first time. An operation has the same seq in the copy as in the
-  database the copy was made from, and that database sent its operations
-  in batches numbered by their last seq: so nothing is counted twice.
-  What the removed operations did is in the actor, and reaches the device
-  with the rest of it.
-- **The actor is not the one the device last spoke to**. The number is
-  smaller than the device's operations, or 0. Nothing is removed, and the
-  in-flight batch is sent to it once.
+- **The actor is not the one the device last spoke to**. The device was
+  reset on reading the welcome: its outbox is empty and it has no
+  in-flight batch.
 
-The app is told **removed** of an operation only where the actor no
-longer holds its change result: after a restore, for operations of
-batches before the lost database's last; or once the actor has dropped
-what it kept.
+The app is told **removed** of an operation only where no result will
+come for it: once the actor has dropped what it kept
+([Tombstone expiry](/docs/spec/actor-state#tombstone-expiry)), or at a
+reset, of what was in flight.
 
-It rests on one thing: an operation recorded after the copy was restored
-has a seq the lost database never gave ([Seq](/docs/spec/device-state#seq)). If the device's
-clock stood behind the lost database's seqs when such an operation was
-recorded, and the device had not yet connected, that operation can lie at
-or below the number and is removed as if it had been applied. The app is
-told of every operation removed this way.
+## Reset
+
+A device is **reset** for one actor when what it recorded for that actor
+can no longer be sent to it:
+
+- a welcome names an actor id that is not the one the device holds: the
+  actor was restored ([Restore](/docs/spec/actor-state#restore)), and the
+  outbox was made on rows and versions that actor does not have;
+- the app opens the database with a manifest under which the outbox would
+  not say what it said ([Contracts that differ](#contracts-that-differ)).
+
+In one transaction the device:
+
+- tells the app the outcome of every operation in that actor's outbox,
+  with what the operation wrote: **removed** for one of the in-flight
+  batch, which may have been applied; **reset** for every other, which
+  was never sent;
+- empties that actor's outbox, and has no in-flight batch for it;
+- gives up its cursor, and where the actor is another, its
+  *seen-through version*.
+
+It keeps its rows until a full resync has replaced them, and its wanted
+partitions. The app then sees the confirmed rows alone. Nothing of
+another actor's is touched, nor any table that is not synced.
+
+A reset does not try to carry anything over. What the app does with the
+operations it is handed (writes them again, shows them, drops them) is
+the app's; written again, they are new operations like any other.
+
+A device that has never been welcomed by an actor is not reset on first
+meeting one: it holds no actor id, and its outbox is sent.
+
+## Contracts that differ
+
+**At hello.** An actor welcomes a device whose contract digest is its
+own, or that of a manifest it takes
+([A manifest an actor may take](/docs/spec/definition#a-manifest-an-actor-may-take)).
+Any other is answered **incompatible**. The answer says no more than
+that: an actor cannot tell a build newer than itself from one too old.
+
+A device told *incompatible* keeps its outbox, sends nothing, and tells
+the app. It tries again, less and less often: the server may be between
+two deploys, or the app may need updating.
+
+**With an open socket.** The actor keeps, with each socket, the digest
+of its hello. Whenever the actor starts (woken from sleep, or running
+new code), before it reads from a socket or sends to one, it closes
+every socket whose digest it would not welcome now. So no push is ever
+read, and no change sent, across contracts that differ, and a push
+needs to carry no digest.
+
+**Before the actor.** The app's Worker may answer *incompatible* itself,
+without waking the actor. That saves a wake and decides nothing: Workers
+of two builds can run at once, and the actor's answer is the one that
+counts.
+
+**When the app's manifest changes.** A device keeps, for each actor, the
+manifest it last caught up under
+([Device state](/docs/spec/device-state)). When the app opens the
+database with another:
+
+- if an actor with the new manifest could take the kept one, the outbox
+  says under the new what it said under the old. The device gives up its
+  cursor and takes the actor whole, so that columns it used to drop
+  arrive. The outbox is kept and sent;
+- otherwise the device is reset for that actor.

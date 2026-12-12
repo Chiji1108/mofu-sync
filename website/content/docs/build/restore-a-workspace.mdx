@@ -90,6 +90,13 @@ The device cannot know whether it is in the copy. It is told
 *removed*: it may not have been saved.
 
 </Accordion>
+<Accordion title="A change was made offline, and never sent, before it was restored.">
+
+It is not sent. It was made on the workspace as it was, and this is
+another. The device hands it to the app as *reset*, with what it wrote,
+and the app decides: write it again, show it, or drop it.
+
+</Accordion>
 <Accordion title="The control plane cannot be read.">
 
 New connections are refused.
@@ -119,7 +126,7 @@ is what stops it.
     {"question": "Why can the actor not notice by itself that it was restored?", "options": ["It is asleep while it happens.", "Everything it could compare with went back with it, its id and version included.", "It can, but it is not allowed to say so."], "correct": 1, "explanation": "So one number is kept where restoring the actor does not reach.", "related": "/docs/architecture/control-plane#why-anything-is-kept-outside"},
     {"question": "Why is the epoch raised before the actor is restored, and not after?", "options": ["It is faster.", "If the second step fails, devices take the workspace whole once for nothing. In the other order an actor could be restored and no one told.", "D1 must be written before a Durable Object."], "correct": 1, "explanation": "Of the two ways to fail halfway, this one is harmless.", "related": "/docs/architecture/control-plane#the-epoch"},
     {"question": "Bob renamed a task after the moment the workspace was restored to. He reconnects. What does he see?", "options": ["His title, which is sent again.", "The old title. His rename was applied and confirmed before, so it is not in his outbox, and it is not in the workspace any more.", "A message for each change that was lost."], "correct": 1, "explanation": "The fifth step of the figure."},
-    {"question": "Alice voted offline before the workspace was restored, and reconnects after. What becomes of her vote?", "options": ["It is dropped with everything else she held.", "It is still in her outbox, and is sent to the actor as it now is.", "It is applied twice."], "correct": 1, "explanation": "Taking the workspace whole replaces what is confirmed. The outbox is the device's own. The last step of the figure."},
+    {"question": "Alice voted offline before the workspace was restored, and reconnects after. What becomes of her vote?", "options": ["It is dropped, and nothing says so.", "It leaves her outbox and is handed to her app as reset. It is not sent: it was made on the workspace as it was.", "It is sent to the workspace as it now is."], "correct": 1, "explanation": "A restored workspace is another actor. What was made on the old one is not carried over; the app is told, and may write it again. The last step of the figure."},
   ]}
 />
 

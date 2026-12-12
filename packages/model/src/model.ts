@@ -208,7 +208,16 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
 // -------------------------------------------------------------- messages
 
 /** `identity` stands for what the app's request says; `syncedIdentity` is the identity the device took its rows under. */
-export type Hello = { type: 'hello'; client: number; identity: number; syncedIdentity: number; actor: number | null; cursor: number | null }
+/**
+ * A sync contract, as far as the model needs one: two of one family differ
+ * only by what the higher level adds, and two of different families read
+ * the same operation differently.
+ */
+export type Contract = { family: number; level: number }
+/** Whether what was recorded under `older` says the same under `newer`. */
+export const additive = (older: Contract, newer: Contract) => older.family === newer.family && older.level <= newer.level
+
+export type Hello = { type: 'hello'; contract: Contract; client: number; identity: number; syncedIdentity: number; actor: number | null; cursor: number | null }
 export type Push = { type: 'push'; batch: number; ops: Op[] }
 /** Rows of m the device does not hold: the newest of a partition, those before an arrival, or one by its key. */
 export type Ask = { type: 'ask'; partition?: string; which: 'newest' | { before: number } | { key: string } }
@@ -228,6 +237,8 @@ export type Range = { after: number; through: number | null }
 
 export type Down =
   | { type: 'welcome'; actor: number; fullResync: boolean }
+  /** The actor does not take the device's contract. Nothing else is said on this socket. */
+  | { type: 'incompatible' }
   | {
       type: 'line'
       changes: Change[]
@@ -246,7 +257,7 @@ export type Down =
   | { type: 'page'; which: Ask['which']; rows: { table: Table; key: string; row: Row }[]; ranges: ({ partition: string } & Range)[]; version: number }
 
 /** `conn` and `presences` are what the actor keeps with a socket: a number for it, and the last presence of each speaker with whom it excludes. */
-export type Socket = { open: boolean; welcomed: boolean; identity: number; up: Up[]; down: Down[]; lastPush?: Push; conn: number; presences: Record<number, { value: number; excluded: number[] }> }
+export type Socket = { open: boolean; welcomed: boolean; contract?: Contract; identity: number; up: Up[]; down: Down[]; lastPush?: Push; conn: number; presences: Record<number, { value: number; excluded: number[] }> }
 
 // ---------------------------------------------------------------- actor
 
@@ -324,6 +335,9 @@ export class Actor {
    * than it remembers means it was restored: it is another actor
    * from here on.
    */
+  /** The actor's own contract: the server's build. It takes its own and those its own only adds to. */
+  contract: Contract = { family: 0, level: 0 }
+
   wake(epoch: number) {
     if (epoch <= this.epoch) return
     this.epoch = epoch
@@ -353,9 +367,12 @@ export class Actor {
 
   /** Connecting, then catching up. */
   hello(sock: Socket, h: Hello) {
+    // The contract is kept with the socket: it is looked at again whenever the actor's own may have changed.
+    sock.contract = h.contract
+    if (!additive(h.contract, this.contract)) return void sock.down.push({ type: 'incompatible' })
     const c = this.clients.get(h.client) ?? { number: 0, after: 0, version: 0, results: [] }
     // What the device holds was sent to someone else: rows may have excluded one of the two.
-    const fullResync = h.cursor === null || h.actor !== this.id || h.cursor > this.version || h.cursor < this.changeLogStart || h.syncedIdentity !== h.identity
+    const fullResync = h.cursor === null || h.actor !== this.id || h.cursor < this.changeLogStart || h.syncedIdentity !== h.identity
     this.clients.set(h.client, c)
     this.sockets.set(h.client, sock)
     sock.identity = h.identity
@@ -540,7 +557,12 @@ export class Actor {
 
 // --------------------------------------------------------------- device
 
-export type OperationOutcome = ChangeResult | 'removed'
+/**
+ * What an app is told of an operation: the actor's result; `removed`, where
+ * no result will come and it may have been applied; or `reset`, where it was
+ * taken out of the outbox without ever being sent.
+ */
+export type OperationOutcome = ChangeResult | 'removed' | 'reset'
 
 export class Device {
   id: number
@@ -557,8 +579,6 @@ export class Device {
   outbox: Op[] = []
   sent: number | null = null
   lastSeq = 0
-  /** The device's clock, set by the world. */
-  clock = 0
   /** Partitions of m the app wants, and the ranges held of each. */
   wanted = new Set<string>()
   ranges = new Map<string, Range[]>()
@@ -567,6 +587,11 @@ export class Device {
   askedHere = new Set<string>()
   /** What the app has been told became of its operations. */
   told: [number, OperationOutcome][] = []
+  /** Operations a reset took out of the outbox, handed to the app to make again or not. */
+  discarded: Op[] = []
+  /** The contract of the app's build, and whether the actor said on this socket that it does not take it. */
+  contract: Contract = { family: 0, level: 0 }
+  incompatible = false
   /** The app's own document of each row the outbox merges into, by table, key and generation: all it has written there. */
   wrote = new Map<string, number[]>()
   /** Not excluded in the database: what this device says of itself, by speaker; what it last heard of the others; and events heard. */
@@ -613,7 +638,7 @@ export class Device {
   // ---- the app's writes, as the triggers record them ----
 
   private next() {
-    return (this.lastSeq = Math.max(this.lastSeq + 1, this.clock))
+    return ++this.lastSeq
   }
 
   insert(table: Table, key: string, v: { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; bad?: boolean }) {
@@ -698,11 +723,33 @@ export class Device {
 
   // ---- the socket ----
 
+  /**
+   * Continuity with the actor is lost: the outbox is emptied and handed to
+   * the app. What was in flight may have been applied; the rest was never sent.
+   */
+  private reset() {
+    for (const o of this.outbox) this.told.push([o.seq, this.sent !== null && o.seq <= this.sent ? 'removed' : 'reset'])
+    this.discarded.push(...this.outbox)
+    this.outbox = []
+    this.sent = null
+    this.wrote.clear()
+  }
+
+  /** The app is another build. Where its contract only adds to the old one the outbox says the same; otherwise it cannot be read. */
+  update(contract: Contract) {
+    if (contract.family === this.contract.family && contract.level === this.contract.level) return
+    if (!additive(this.contract, contract)) this.reset()
+    // Columns the old build dropped must arrive: the actor is taken whole.
+    this.cursor = null
+    this.contract = contract
+  }
+
   connect(sock: Socket) {
+    this.incompatible = false
     this.caughtUp = false
     this.pushedHere = false
     this.askedHere = new Set()
-    sock.up.push({ type: 'hello', client: this.id, identity: this.identity, syncedIdentity: this.syncedIdentity, actor: this.actorId, cursor: this.cursor })
+    sock.up.push({ type: 'hello', contract: this.contract, client: this.id, identity: this.identity, syncedIdentity: this.syncedIdentity, actor: this.actorId, cursor: this.cursor })
   }
 
   disconnected() {
@@ -758,17 +805,15 @@ export class Device {
       else this.others[`${m.conn}:${m.speaker}`] = { identity: m.identity, value: m.presence }
       return
     }
+    if (m.type === 'incompatible') return void (this.incompatible = true)
     if (m.type === 'welcome') {
       this.welcomed = true
       // A presence is said again on each connection: the actor excluded it only with the socket that closed.
       for (const [speaker, p] of Object.entries(this.mine)) sock?.up.push({ type: 'say', speaker: Number(speaker), presence: p.value, exclude: p.exclude, bad: p.bad })
-      if (m.actor !== this.actorId) {
-        // What the device knew of versions was another actor's.
+      // Another actor than the one synced with: what was made on the old one is not sent to the new.
+      if (this.actorId !== null && m.actor !== this.actorId) {
+        this.reset()
         this.seen = 0
-        for (const o of this.outbox) {
-          if (o.kind === 'set') o.base = 0
-          if (o.kind === 'insert') o.seen = 0
-        }
       }
       this.actorId = m.actor
       // A device told to fullResync has nothing to continue from. It keeps its rows until the actor's arrive.

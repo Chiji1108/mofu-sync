@@ -14,11 +14,13 @@ In the app's database, for each actor it syncs:
   until it has caught up: a device without a cursor has nothing to
   continue from.
 - **synced identity**: the identity the device took its rows under, as welcome
-  named it ([welcome or refuse](/docs/spec/connecting#welcome-or-refuse)).
+  named it ([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)).
   Set when a full resync is caught up.
 - **seen-through version**: the greatest version the device has received from
   this actor. It is kept through a full resync, where the cursor is not, and
   given up when the actor is found to be another.
+- **manifest**: the manifest the device last caught up under
+  ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)).
 - **confirmed rows**: every row the device holds, as the actor last sent
   it. With each row Mofu keeps, in its own tables:
   - its generation, and the generations of inserts coalesced into it;
@@ -71,6 +73,7 @@ parent: the device holds it while it has the parent.
 
 An operation leaves the outbox when a message from the actor says its batch,
 or a later one, was applied ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)),
+at a reset ([Reset](/docs/spec/connecting#reset)),
 and when the app removes its table or its column. Nothing else removes
 one: not a delete that arrives, not a range let go. An operation needs no
 row on the device to be sent.
@@ -131,20 +134,14 @@ table. It neither writes the column nor keeps it.
 
 ## Seq
 
-A seq is a 64-bit integer. Each operation takes the greater of
+A seq is a 64-bit integer: one more than *last seq*. So seqs rise in the
+order the operations were recorded, and none is given twice.
 
-- one more than *last seq*, and
-- the device's clock, in microseconds since 1970.
-
-So seqs rise in the order the operations were recorded, and an operation
-keeps its seq for as long as it is in the outbox, in this database and in any
-copy made of it.
-
-The clock is there for one case. When a database is restored from a backup,
-the operations recorded from then on must not take a seq the lost database
-had already used, or the actor could not tell the two apart
-([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)). A clock that has moved on does that
-without the device knowing what the lost database did.
+That holds for a database that only moves forward. A database set back
+to an earlier state, or copied and opened in two places, gives seqs it
+has given before, and the actor cannot tell the operations apart. Mofu
+does not detect it and does not recover from it
+([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 
 ## How operations combine
 

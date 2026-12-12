@@ -205,7 +205,7 @@ batch's, the base version stays, and the next push meets the rule again.
 So a device that is the only one writing gets, once confirmed, exactly
 the rows its app saw.
 
-Rejections, *gone*, conflicts and what was removed are handed to the app.
+Rejections, *gone*, conflicts, and what was removed or reset, are handed to the app.
 The rows are already right: an operation that did nothing has left the
 outbox, and the app's table shows the confirmed row
 ([What the app sees](/docs/spec/device-state#what-the-app-sees)).

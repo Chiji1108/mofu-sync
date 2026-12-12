@@ -203,7 +203,6 @@ write.
 - Every operation has a number of its own, which it keeps for good. The
   server remembers the last number it has applied from each device. That
   is how a change is applied once, even after the app is closed mid-send
-  or its database is restored from a backup
   ([Seq](/docs/spec/device-state#seq)).
 - Recording and sending are separate. Three edits to one title are three
   operations on the device, and may be one value sent
@@ -250,9 +249,14 @@ app's can run under the flag.
   from the change log or from the last message of catch-up.
 - The outbox survives the app being closed. A change is lost only if the
   database is.
-- A database restored from a backup may hold operations the server has
-  long applied. The number the server names shows which, and those are
-  dropped, not sent again.
+- Where the sync actor was restored, or the app was updated to a
+  contract under which its unsent changes would mean something else, the
+  device is **reset** for that actor: the changes leave the outbox and
+  are handed to the app, which may write them again
+  ([Reset](/docs/spec/connecting#reset)).
+- The database must only move forward: set back from a backup, or copied
+  to a second device, it is outside what Mofu promises
+  ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 
 A change that was not applied is handed to the app, for telling the person.
 There is nothing to undo: the row is already as the server has it.
@@ -269,6 +273,8 @@ return sync.outcomes((op) => {
       return say(`${String(op.table)} was deleted before your change arrived`)
     case 'removed':
       return say(`a change to ${String(op.table)} may not have been saved`)
+    case 'reset':
+      return say(`a change to ${String(op.table)} was not sent, and will not be`)
   }
 })
 ```
@@ -282,6 +288,7 @@ for await op in mofu.outcomes {
   case .rejected(let reason): print("\(op.table) was not saved: \(reason)")
   case .gone: print("\(op.table) was deleted before your change arrived")
   case .removed: print("a change to \(op.table) may not have been saved")
+  case .reset: print("a change to \(op.table) was not sent, and will not be")
   }
 }
 ```
@@ -295,6 +302,7 @@ mofu.outcomes.collect { op ->
         is Outcome.Rejected -> println("${op.table} was not saved: ${outcome.reason}")
         Outcome.Gone -> println("${op.table} was deleted before your change arrived")
         Outcome.Removed -> println("a change to ${op.table} may not have been saved")
+        is Outcome.Reset -> println("a change to ${op.table} was not sent, and will not be")
     }
 }
 ```
@@ -309,6 +317,7 @@ while let Ok(t) = outcomes.recv().await {
         Outcome::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
         Outcome::Gone => eprintln!("{} was deleted before your change arrived", t.table),
         Outcome::Removed => eprintln!("a change to {} may not have been saved", t.table),
+        Outcome::Reset(_) => eprintln!("a change to {} was not sent, and will not be", t.table),
     }
 }
 ```

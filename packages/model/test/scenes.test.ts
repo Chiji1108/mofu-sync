@@ -66,15 +66,17 @@ test('scene blocked: a message that excludes someone reaches none of their devic
   assert.deepEqual(rows(server(at[3]!).tables, 'messages')[0]!.values.excluded, ['Bob'])
 })
 
-test('scene restored: what came after the copy is gone, and what was never applied is sent', () => {
+test('scene restored: what came after the copy is gone, and what was never sent is handed back', () => {
   const at = frames('restored')
   assert.equal(tasks(server(at[2]!).tables)[0]!.title, 'Draft the brief')
   // Restored: the epoch is another, and the title is the copy's.
   assert.deepEqual([server(at[3]!).epoch, tasks(server(at[3]!).tables)[0]!.title], [1, 'Write the brief'])
   assert.deepEqual(at[3]!.devices.map((d) => d.connection), ['closed', 'closed'])
-  // Bob takes it whole; Alice's vote, never applied, is sent to the actor as it now is.
+  // Bob takes it whole; Alice's vote, made on the actor as it was, leaves her outbox and she is told.
   assert.equal(tasks(local(at[4]!.devices[1]!).tables)[0]!.title, 'Write the brief')
-  assert.deepEqual(tasks(server(at[5]!).tables), [{ title: 'Write the brief', assignee: 'no one', votes: 1, notes: [] }])
+  assert.deepEqual(tasks(server(at[5]!).tables), [{ title: 'Write the brief', assignee: 'no one', votes: 0, notes: [] }])
+  assert.deepEqual(local(at[5]!.devices[0]!).notices.map((n) => n.outcome), ['reset'])
+  assert.deepEqual(local(at[5]!.devices[0]!).outbox, [])
 })
 
 test('scene notes: two lines written apart are both in the notes, and no one is told anything', () => {

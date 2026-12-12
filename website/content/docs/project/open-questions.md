@@ -192,4 +192,15 @@ title: Open questions
   app should be told of the tombstone's period: it is also how long a
   batch result is kept, so it decides when an operation can come back
   *removed*.
+- **Reset and contracts.** What a client's API hands the app of an
+  operation taken out at a reset beyond its values, and whether a client
+  should offer to write them again. How often a device told
+  *incompatible* tries again, and when it stops. What an app should do
+  about device backups, platform by platform, now that a database set
+  back is outside what is promised; whether a client should keep a mark
+  outside the database to notice a copy, as a help and not a promise.
+  Whether `mofu breaking` should warn of a change of resolution, which
+  keeps the contract and changes what the server does. A reset by a
+  change of contract, or by sync state found broken, is in the
+  specification; only the first is in the model.
 - The rest of [the protocol's own list](/docs/spec/open).

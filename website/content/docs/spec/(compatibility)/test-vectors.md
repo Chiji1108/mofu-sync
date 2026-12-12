@@ -94,7 +94,7 @@ The outbox:
   the delete is of that row;
 - an in-flight batch loses an operation (its table is removed) before it
   is sent again;
-- a seq is never given twice, with the clock standing still or set back.
+- a seq is never given twice.
 
 Arriving once:
 
@@ -122,20 +122,37 @@ Deleting and starting over:
 - an actor made anew, with a version above the device's cursor;
 - an actor restored that has since passed the device's
   cursor: it has learnt its epoch and has another id, and the device
-  is resynced;
-- a cursor ahead of the actor; a client id the actor has not seen;
-- a database restored from a backup, the lost database having sent since:
-  what the actor applied is removed from the outbox and not applied again,
-  additions to counters included; what was never sent is sent once;
-- the same, where the lost database had a change rejected: the app is
-  told the outcomes of the last batch, and *removed* of older ones;
-- the same, with an in-flight batch in the copy;
-- an operation recorded after a restore, with the clock set back, before
-  and after the device first connects;
-- a new actor met with an in-flight batch: the batch's operations are sent
-  to it once, with base version 0 and having seen nothing;
-- a full resync cut short, after a restore and after a new actor, is begun
-  again;
+  is reset and resynced;
+- a client id the actor has not seen;
+- a full resync cut short, after a reset, is begun again;
+
+Reset:
+
+- an actor restored, met with an outbox: every operation is handed to
+  the app as *reset*, none is sent, and the app sees the actor's rows;
+- the same with an in-flight batch that the actor had applied before the
+  moment it was restored to: its operations are told *removed*, and
+  nothing is applied twice;
+- an insert made after a reset, of a key deleted on the new actor at a
+  version lower than the device once saw: *gone*;
+- a payload column written between the welcome and the actor's rows: what
+  the reset took out is not sent with it;
+- a device that has never been welcomed keeps its outbox on first meeting
+  an actor;
+- a reset for one actor leaves the outbox of another as it was.
+
+Contracts:
+
+- a hello whose contract the actor does not take: *incompatible*; the
+  outbox is kept, nothing is pushed, and the device tries again;
+- an actor that starts with another contract closes a socket it would not
+  welcome now, before reading a push from it or sending it a change;
+- an app updated to a manifest that only adds: the actor is taken whole,
+  and the outbox is sent;
+- an app updated to a manifest under which a column has another
+  representation: the device is reset for that actor;
+- a server gone back to an older contract answers a newer app
+  *incompatible*; deployed again, it takes the outbox once;
 - a device that has never pushed reconnects and is not resynced.
 
 Paged tables:
