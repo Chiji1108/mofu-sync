@@ -85,8 +85,9 @@ async fn listen(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
 async fn badge(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
     let workspace = sync.open("workspaces/design-team").await?;
     let mut status = workspace.status();
-    while status.changed().await.is_ok() {
-        let now = status.borrow().clone();
+    // The status as it is now, then each change: a receiver does not wait for a value it already holds.
+    loop {
+        let now = status.borrow_and_update().clone();
         match now {
             Status::Synced => println!("Synced"),
             Status::Syncing => println!("Syncing"),
@@ -99,8 +100,10 @@ async fn badge(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
                 sync.start_as_new_client().await?;
             }
         }
+        if status.changed().await.is_err() {
+            return Ok(());
+        }
     }
-    Ok(())
 }
 
 #[tokio::main(flavor = "current_thread")]
