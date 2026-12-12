@@ -28,7 +28,7 @@ export const messages = sqliteTable('messages', {
   body: text().notNull(),
 })
 
-// Whom each person has blocked. A row excludes the person it names.
+// Whom each person has blocked. A row is sent to the one who made it only.
 export const blocks = sqliteTable(
   'blocks',
   {

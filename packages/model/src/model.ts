@@ -23,7 +23,7 @@
 // document is a set of numbers and merging is their union: it stands for
 // any document where merging in any order, or twice, gives the same.
 //
-// Also modelled: generations; rows that exclude an identity; the app's check
+// Also modelled: generations; rows with a visibility (all, all but some, or only some identities); the app's check
 // refusing a change; batches and the outcome of each operation; connecting,
 // catch-up and full resync; pages; tombstones and their expiry;
 // trimming the change log; writes of the app's on the server; a device and
@@ -44,6 +44,28 @@ export type Rules = Record<Col, Resolution>
 export const PAGE = 2
 
 type Versioned = { value: number; ver: number }
+
+/**
+ * Who is sent a row: everyone, everyone but some identities, or some
+ * identities only. The app's check says it when the row is inserted, and
+ * nothing changes it while the row lives.
+ */
+export type Visibility = { type: 'all' } | { type: 'exclude' | 'include'; identities: number[] }
+export const everyone: Visibility = { type: 'all' }
+export const sees = (v: Visibility, identity: number) => v.type === 'all' || (v.type === 'include') === v.identities.includes(identity)
+const tidy = (xs: number[]) => [...new Set(xs)].sort((x, y) => x - y)
+/** What a check said, as a visibility. Excluding no one is everyone. */
+export const visibilityOf = (said: { exclude: number[]; include?: number[] }): Visibility =>
+  said.include ? { type: 'include', identities: tidy(said.include) } : said.exclude.length > 0 ? { type: 'exclude', identities: tidy(said.exclude) } : everyone
+/** Who sees a row that follows a parent: those who see both. */
+const both = (x: Visibility, y: Visibility): Visibility => {
+  if (x.type === 'all') return y
+  if (y.type === 'all') return x
+  if (x.type === 'include') return { type: 'include', identities: x.identities.filter((i) => sees(y, i)) }
+  if (y.type === 'include') return { type: 'include', identities: y.identities.filter((i) => sees(x, i)) }
+  return { type: 'exclude', identities: tidy([...x.identities, ...y.identities]) }
+}
+const same = (x: Visibility, y: Visibility) => JSON.stringify(x) === JSON.stringify(y)
 type Parent = { key: string; gen: number }
 
 /**
@@ -52,13 +74,13 @@ type Parent = { key: string; gen: number }
  * `arrival`, `part`, `parent` and `kept` are its place, and never change.
  * `kept` is the actor's alone; a device never sees it.
  */
-export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; s: number[]; doc: number[]; arrival: number; partition?: string; parent?: Parent; excluded: number[] }
+export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; s: number[]; doc: number[]; arrival: number; partition?: string; parent?: Parent; visibility: Visibility }
 export type Rows = Map<string, Row>
 export type Db = Record<Table, Rows>
 
 /** One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse. */
 export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean } & (
-  | { kind: 'insert'; a: number; b: number; n: number; s?: number[]; doc: number[]; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[] }
+  | { kind: 'insert'; a: number; b: number; n: number; s?: number[]; doc: number[]; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[]; include?: number[] }
   | { kind: 'set'; col: Col; value: number; base: number }
   | { kind: 'add'; amount: number }
   /** What a write of a set did to it: the elements it put in, and those it took out. */
@@ -95,7 +117,8 @@ let nextGen = 1
 export const newGeneration = () => nextGen++
 
 export const emptyDb = (): Db => ({ t: new Map(), m: new Map(), c: new Map() })
-const wire = (r: Row): Row => ({ ...structuredClone(r), excluded: [] })
+/** A row as it is sent: its visibility is the actor's alone. */
+const wire = (r: Row): Row => ({ ...structuredClone(r), visibility: everyone })
 export const show = (rows: Rows) =>
   JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition ?? null, r.parent ?? null]))
 
@@ -110,8 +133,8 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
   const rows = db[op.table]
   const row = rows.get(op.key)
   const at = { table: op.table, key: op.key }
-  // A row that excludes the sender is, for the sender, a row that is not there.
-  const hidden = (r: { excluded: number[] }) => !!actor && actor.identity !== null && r.excluded.includes(actor.identity)
+  // A row the sender is not sent is, for the sender, a row that is not there.
+  const hidden = (r: { visibility: Visibility }) => !!actor && actor.identity !== null && !sees(r.visibility, actor.identity)
   /** A value written to a column: refused, taken, or resolved to what the column holds already. */
   const write = (r: Row, col: Col, value: number, base: number): 'rejected' | 'changed' | 'same' => {
     // A device shows what its app wrote: the resolution is the actor's alone.
@@ -135,11 +158,17 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
       parent = db.m.get(op.parent.key)
       if (!parent || hidden(parent) || !parent.gens.includes(op.parent.gen)) return { result: 'gone' }
     }
+    // What the check said, and with the parent's what the row would have. A writer is always sent its own row: a check that says otherwise is refused, not mended.
+    const said = visibilityOf(op)
+    const wanted = parent ? both(said, parent.visibility) : said
+    const unseen = !!actor && actor.identity !== null && !sees(said, actor.identity)
     if (row) {
       if (hidden(row)) return { result: 'gone' }
       // Two devices made the same row: this insert is coalesced into it. A row's placement does not change.
       if (row.partition !== op.partition || row.parent?.key !== op.parent?.key) return { result: 'rejected' }
       if (actor && op.bad) return { result: 'rejected' }
+      // Two inserts are one row only where they are sent to the same identities. The sender sees the row, so the refusal tells it nothing, and a check that left the sender out differs from a row the sender sees.
+      if (actor && !same(wanted, row.visibility)) return { result: 'rejected' }
       const coalesced = row.gens.includes(op.gen) ? undefined : op.gen
       if (coalesced !== undefined) row.gens.push(coalesced)
       const change: Extract<Change, { kind: 'update' }> = { ...at, gen: row.gens[0]!, kind: 'update', coalesced }
@@ -159,12 +188,12 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
       const d = actor.tombstones[op.table].get(op.key)
       // Made without knowing of the delete.
       if (d && !(op.after !== undefined && d.gens.includes(op.after)) && op.seen < d.version) return { result: 'gone' }
-      if (op.bad) return { result: 'rejected' }
+      if (op.bad || unseen) return { result: 'rejected' }
       actor.tombstones[op.table].delete(op.key)
     }
     const ver = actor ? actor.ver : 0
-    const excluded = actor ? [...new Set([...op.exclude, ...(parent?.excluded ?? [])])] : []
-    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, s: merge([], op.s ?? []), doc: merge([], op.doc), arrival: ver, partition: op.partition, parent: op.parent && { ...op.parent }, excluded }
+    const visibility = actor ? wanted : everyone
+    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, s: merge([], op.s ?? []), doc: merge([], op.doc), arrival: ver, partition: op.partition, parent: op.parent && { ...op.parent }, visibility }
     rows.set(op.key, made)
     return { result: 'applied', change: { ...at, gen: op.gen, kind: 'insert', row: wire(made) } }
   }
@@ -261,11 +290,11 @@ export type Socket = { open: boolean; welcomed: boolean; contract?: Contract; id
 
 // ---------------------------------------------------------------- actor
 
-type Entry = { after: number; version: number; changes: { change: Change; excluded: number[] }[]; client?: number; batch?: number }
+type Entry = { after: number; version: number; changes: { change: Change; visibility: Visibility }[]; client?: number; batch?: number }
 type Client = Batch & { results: [number, ChangeResult][] }
 
 export type ServerWrite = { table: Table; key: string } & (
-  | { kind: 'insert'; a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[] }
+  | { kind: 'insert'; a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
   | { kind: 'set'; col: Col; value: number }
   | { kind: 'add'; amount: number }
   | { kind: 'merge'; payload: number[] }
@@ -277,7 +306,7 @@ export type ServerWrite = { table: Table; key: string } & (
  * and its epoch, and the versions before and after it.
  */
 export type Rec = { actor: number; epoch: number; before: number; version: number } & (
-  | { kind: 'entry'; changes: { change: Change; excluded: number[] }[] }
+  | { kind: 'entry'; changes: { change: Change; visibility: Visibility }[] }
   | { kind: 'skipped' }
   | { kind: 'born' }
 )
@@ -312,8 +341,14 @@ export class Actor {
   lives = new Map<number, number>()
   born = new Map<string, number>()
   astray: string[] = []
-  /** Whom each row excludes, by its generation, and what was sent to one of them. */
-  excludedOf = new Map<number, number[]>()
+  /**
+   * Each row's visibility, by its generation, and what was sent to an identity it is not for.
+   * Kept apart from it: what the check said of the row, and the generation of the row it follows,
+   * so that a row is seen to leak whatever the rule that joins the two made of them.
+   */
+  visibilityOf = new Map<number, Visibility>()
+  saidOf = new Map<number, Visibility>()
+  follows = new Map<number, number>()
   leaks: string[] = []
   /** What has been merged into each life of a row, and what of it the row no longer holds. */
   mergedInto = new Map<string, number[]>()
@@ -322,12 +357,16 @@ export class Actor {
   private send(sock: Socket, m: Down) {
     if (m.type === 'said') return void sock.down.push(m)
     const gens = m.type === 'line' ? m.changes.map((c) => c.gen) : m.type === 'page' ? m.rows.map((r) => r.row.gens[0]!) : []
-    for (const g of gens) if (this.excludedOf.get(g)?.includes(sock.identity)) this.leaks.push(`a row that excludes identity ${sock.identity} was sent to it`)
+    for (const g of gens) {
+      const p = this.follows.get(g)
+      const all = [this.visibilityOf.get(g), this.saidOf.get(g), p === undefined ? undefined : this.visibilityOf.get(p)]
+      if (all.some((v) => v && !sees(v, sock.identity))) this.leaks.push(`a row not for identity ${sock.identity} was sent to it`)
+    }
     sock.down.push(m)
   }
 
   private visible(identity: number) {
-    return (r: { excluded: number[] }) => !r.excluded.includes(identity)
+    return (r: { visibility: Visibility }) => sees(r.visibility, identity)
   }
 
   /**
@@ -471,7 +510,7 @@ export class Actor {
     if (w.kind === 'insert') {
       const p = w.table === 'c' ? this.db.m.get(w.parentKey) : undefined
       if (w.table === 'c' && !p) return
-      op = { ...at, kind: 'insert', a: w.a, b: w.b, n: w.n, doc: w.doc, seen: this.version, partition: w.table === 'm' ? w.partition : undefined, parent: p && { key: w.parentKey, gen: p.gens[0]! }, exclude: w.exclude }
+      op = { ...at, kind: 'insert', a: w.a, b: w.b, n: w.n, doc: w.doc, seen: this.version, partition: w.table === 'm' ? w.partition : undefined, parent: p && { key: w.parentKey, gen: p.gens[0]! }, exclude: w.exclude, include: w.include }
     } else if (w.kind === 'set') op = { ...at, kind: 'set', col: w.col, value: w.value, base: this.version }
     else if (w.kind === 'add') op = { ...at, kind: 'add', amount: w.amount }
     else if (w.kind === 'merge') op = { ...at, kind: 'merge', payload: w.payload }
@@ -484,9 +523,9 @@ export class Actor {
   private change(op: Op, start: number, identity: number | null) {
     const id = `${op.table}/${op.key}`
     const before = this.db[op.table].get(op.key)
-    const there = !!before && !(identity !== null && before.excluded.includes(identity))
+    const there = !!before && !(identity !== null && !sees(before.visibility, identity))
     const mine = there && this.lives.get(op.gen) === this.born.get(id)
-    const excluded = before?.excluded
+    const visibility = before?.visibility
     const { result, change } = apply(this.db, op, { ver: this.version + 1, start, identity, tombstones: this.tombstones, rules: this.rules })
     if (!change) {
       if (result === 'gone' && mine && op.kind !== 'insert') this.astray.push(`${op.kind} of ${id} was refused on its own life`)
@@ -496,7 +535,11 @@ export class Actor {
     this.history.set(this.version, structuredClone(this.db))
     if (change.kind === 'insert') {
       this.born.set(id, this.version)
-      this.excludedOf.set(op.gen, this.db[op.table].get(op.key)!.excluded)
+      this.visibilityOf.set(op.gen, this.db[op.table].get(op.key)!.visibility)
+      if (op.kind === 'insert') {
+        this.saidOf.set(op.gen, visibilityOf(op))
+        if (op.parent) this.follows.set(op.gen, op.parent.gen)
+      }
     }
     // Nothing merged into a row is lost while the row lives.
     const life = `${id}@${this.born.get(id)}`
@@ -507,7 +550,7 @@ export class Actor {
     if (now && all.some((x) => !now.doc.includes(x))) this.lost.push(`${id} no longer holds something merged into it`)
     if (op.kind === 'insert') this.lives.set(op.gen, this.born.get(id)!)
     else if (!mine) this.astray.push(`${op.kind} of ${id} changed a life it was not made on`)
-    return { result, changes: [{ change, excluded: excluded ?? this.db[op.table].get(op.key)!.excluded }] }
+    return { result, changes: [{ change, visibility: visibility ?? this.db[op.table].get(op.key)!.visibility }] }
   }
 
   /** One transaction: an entry in the change log, and a message down every line. */
@@ -523,17 +566,18 @@ export class Actor {
   /** Rows of m a device asked for, with the rows that follow them, and the ranges they are all of. */
   ask(sock: Socket, q: Ask) {
     const see = this.visible(sock.identity)
-    const all = [...this.db.m].filter(([, r]) => see(r)).sort(([, x], [, y]) => y.arrival - x.arrival)
+    const all = [...this.db.m].sort(([, x], [, y]) => y.arrival - x.arrival)
     let found: [string, Row][]
     const ranges: ({ partition: string } & Range)[] = []
     if (typeof q.which === 'object' && 'key' in q.which) {
       const key = q.which.key
-      found = all.filter(([k]) => k === key)
+      found = all.filter(([k, r]) => k === key && see(r))
       for (const [, r] of found) ranges.push({ partition: r.partition!, after: r.arrival - 1, through: r.arrival })
     } else {
       const upTo = q.which === 'newest' ? this.version : q.which.before
       const older = all.filter(([, r]) => r.partition === q.partition && r.arrival <= upTo)
-      found = older.slice(0, PAGE)
+      // A page is the next rows of the partition, and of those the ones this identity is sent: what the actor reads is bounded, and a page may be empty.
+      found = older.slice(0, PAGE).filter(([, r]) => see(r))
       ranges.push({ partition: q.partition!, after: older[PAGE]?.[1].arrival ?? 0, through: q.which === 'newest' ? null : upTo })
     }
     const rows = found.flatMap(([key, r]) => [
@@ -641,7 +685,7 @@ export class Device {
     return ++this.lastSeq
   }
 
-  insert(table: Table, key: string, v: { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; bad?: boolean }) {
+  insert(table: Table, key: string, v: { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[]; bad?: boolean }) {
     const db = this.visible()
     if (db[table].has(key)) return
     const p = table === 'c' ? db.m.get(v.parentKey) : undefined
@@ -650,7 +694,7 @@ export class Device {
     this.outbox.push({
       seq: this.next(), table, key, gen: newGeneration(), bad: v.bad, kind: 'insert', a: v.a, b: v.b, n: v.n, doc: v.doc,
       after: lastDelete?.gen, seen: this.seen, partition: table === 'm' ? v.partition : undefined, parent: p && { key: v.parentKey, gen: p.gens[0]! },
-      exclude: v.exclude.filter((i) => i !== this.identity),
+      exclude: v.exclude, include: v.include,
     })
   }
 
@@ -927,9 +971,9 @@ export class Reader {
     if (r.kind !== 'entry') return
     this.held.push(r)
     for (let next; (next = this.held.find((h) => h.before === this.reached)); ) {
-      for (const { change: c, excluded } of (next as Extract<Rec, { kind: 'entry' }>).changes) {
+      for (const { change: c, visibility } of (next as Extract<Rec, { kind: 'entry' }>).changes) {
         const rows = this.db[c.table]
-        if (c.kind === 'insert') rows.set(c.key, { ...structuredClone(c.row), excluded })
+        if (c.kind === 'insert') rows.set(c.key, { ...structuredClone(c.row), visibility })
         else if (c.kind === 'delete') {
           rows.delete(c.key)
           if (c.table === 'm') for (const [k, child] of this.db.c) if (child.parent!.key === c.key) this.db.c.delete(k)

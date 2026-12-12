@@ -32,7 +32,7 @@ or are checked by the [vectors](/docs/spec/test-vectors) of each client.
 | 10 | **A delete stays.** An insert made without knowing of a delete, and younger than the period deletes are remembered for, does not bring the row back. An insert made knowing of it makes the row again. | two fixed histories |
 | 11 | **An edit lands on the life it was made on.** An update or a delete made on one generation of a row never changes another, and is not refused on its own. | at every step |
 | 12 | **A row's placement never changes**: its partition, its arrival version, whom it excludes, the row it follows. | one fixed history |
-| 13 | **A row that excludes an identity reaches none of its devices**, by any message. | at every step |
+| 13 | **A row reaches no device of an identity it is not visible to**, by any message, whether it names those it excludes or the only ones it is for. Its writer is never one of them. | at every step |
 | 14 | **What a device holds of a table is whole.** Of a partition it holds and a range it holds, it has every row the server has for it. | at every step |
 
 ### When it ends

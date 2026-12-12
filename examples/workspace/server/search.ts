@@ -15,8 +15,9 @@ export async function search(database: D1Database, identity: string, words: stri
        -- Only workspaces this person is a member of.
        JOIN members who ON who.actor = m.actor AND who.userId = ?1
        WHERE m.body LIKE ?2
-       -- The projection holds every row, those that exclude someone too.
+       -- The projection holds every row, those not for this person too.
        AND NOT EXISTS (SELECT 1 FROM json_each(m.excluded) WHERE value = ?1)
+       AND (m.included IS NULL OR EXISTS (SELECT 1 FROM json_each(m.included) WHERE value = ?1))
        LIMIT 50`,
     )
     .bind(identity, `%${words}%`)

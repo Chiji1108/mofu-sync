@@ -1,0 +1,104 @@
+{
+  "name": "a check that leaves the writer out of its own row is refused: the row is not made, and the list is not mended",
+  "devices": 3,
+  "steps": [
+    {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[],"include":[2]},
+    {"do":"insert","d":0,"table":"t","key":"j","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[1]},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"connect","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"connect","d":2},
+    {"do":"actorReads","d":2},
+    {"do":"deviceReads","d":2},
+    {"do":"actorReads","d":2},
+    {"do":"deviceReads","d":2},
+    {"do":"push","d":2},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"push","d":2},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"push","d":2},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"serverInsert","table":"t","key":"k","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[],"include":[2]},
+    {"do":"release"},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":2},
+    {"do":"deviceReads","d":2},
+    {"do":"push","d":2},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"push","d":2},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0}
+  ],
+  "expect": {
+    "actor": {
+      "version": 1,
+      "changeLog": 1,
+      "t": [
+        {
+          "key": "k",
+          "a": 1,
+          "b": 1,
+          "n": 0,
+          "s": [],
+          "doc": [],
+          "visibility": {"type":"include","identities":[2]}
+        }
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {},
+        "sees": {},
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"rejected"},
+          {"seq":2,"outcome":"rejected"}
+        ],
+        "handedBack": 0
+      },
+      {
+        "confirmed": {},
+        "sees": {},
+        "outbox": 0,
+        "told": [],
+        "handedBack": 0
+      },
+      {
+        "confirmed": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[]}
+          ]
+        },
+        "sees": {
+          "t": [
+            {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[]}
+          ]
+        },
+        "outbox": 0,
+        "told": [],
+        "handedBack": 0
+      }
+    ]
+  }
+}

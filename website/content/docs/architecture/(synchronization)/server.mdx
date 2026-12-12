@@ -216,7 +216,7 @@ writes the app's row and nothing beside it.
 | Column | Holds | Why a column of its own |
 | --- | --- | --- |
 | `_mofu_arrival` | the version at which the row was inserted. Written once | Pages are cut by it. With the partition's column it is one index, so a page is one range of that index and no join ([Partial sync](/docs/architecture/partial-sync)) |
-| `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, and the identities the row excludes, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
+| `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, and the row's visibility, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
 
 - **Every synced table has both**, and the index is made where a table is
   partitioned or paged. Mofu adds them when it sets the table up; the app

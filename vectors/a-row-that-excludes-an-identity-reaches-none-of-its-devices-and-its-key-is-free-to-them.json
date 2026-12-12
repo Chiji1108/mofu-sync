@@ -57,7 +57,15 @@
       "version": 1,
       "changeLog": 1,
       "t": [
-        {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[],"excluded":[2]}
+        {
+          "key": "k",
+          "a": 1,
+          "b": 1,
+          "n": 0,
+          "s": [],
+          "doc": [],
+          "visibility": {"type":"exclude","identities":[2]}
+        }
       ]
     },
     "devices": [

@@ -238,7 +238,15 @@ Rows that exclude an identity:
   cursor moves;
 - a message of which some changes are kept;
 - the writer's other devices receive the row;
-- a check that names the writer's own identity excludes no one;
+- a check that excludes the writer's own identity is *rejected*, by a list
+  that names it and by a list of others that leaves it out; the row is
+  not made;
+- a row visible to some identities only reaches no other, one that signs
+  in later included;
+- an insert that meets a row with another visibility is *rejected*, and
+  with the same is coalesced;
+- a page whose rows all exclude the reader is empty, its range is held,
+  and the reader reaches the oldest row by asking on;
 - an insert, an update and a delete of a row's key by an identity the
   row excludes are all *gone*;
 - a row that excludes an identity still excludes it when the app's rule changes;

@@ -22,18 +22,26 @@ const rules = fc.record({ a: resolution, b: resolution })
 // A partition of a document: a few of six things it may hold.
 const docPart = fc.subarray([1, 2, 3, 4, 5, 6], { maxLength: 2 })
 const partition = fc.constantFrom('x', 'y')
-const identity = fc.constantFrom(1, 2)
+// A third identity has no device of its own: someone who signs in later.
+const identity = fc.constantFrom(1, 2, 3)
 // The app's check refuses about one change in ten.
 const bad = fc.integer({ min: 0, max: 9 }).map((i) => i === 0)
 const exclude = fc.subarray([1, 2]).filter((k) => k.length < 2)
-const row = { a: val, b: val, n: val, doc: docPart, partition, parentKey: key, exclude: fc.subarray([1, 2]).filter((k) => k.length < 2) }
+const row = { a: val, b: val, n: val, doc: docPart, partition, parentKey: key }
+// What the check says of who is sent a row: most often everyone. Some of these leave the writer out, which is refused.
+const who = fc.oneof(
+  { weight: 6, arbitrary: fc.constant({ exclude: [] as number[] }) },
+  { weight: 2, arbitrary: fc.constantFrom({ exclude: [1] }, { exclude: [2] }) },
+  { weight: 3, arbitrary: fc.constantFrom({ exclude: [], include: [1] }, { exclude: [], include: [2] }, { exclude: [], include: [1, 2] }) },
+)
+const sentTo = <T,>(arb: fc.Arbitrary<T>) => fc.tuple(arb, who).map(([x, v]) => ({ ...x, ...v }))
 
 const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
   const d = fc.integer({ min: 0, max: devices - 1 })
   const table = fc.constantFrom(...tables)
   const one = <T extends Step['do']>(name: T, rest: object = {}) => fc.record({ do: fc.constant(name), ...rest })
   return fc.oneof(
-    { weight: 6, arbitrary: one('insert', { d, table, key, bad, ...row }) },
+    { weight: 6, arbitrary: sentTo(one('insert', { d, table, key, bad, ...row })) },
     { weight: 5, arbitrary: one('set', { d, table, key, col, value: val, bad }) },
     { weight: 3, arbitrary: one('add', { d, table, key, amount, bad }) },
     { weight: 4, arbitrary: one('merge', { d, table, key, payload: docPart.filter((p) => p.length > 0), bad }) },
@@ -53,7 +61,7 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 4, arbitrary: one('present', { d, speaker: fc.constantFrom(0, 1), value: fc.option(val, { nil: null, freq: 4 }), exclude, bad }) },
     { weight: 2, arbitrary: one('shout', { d, exclude, bad }) },
     { weight: 1, arbitrary: one('serverShout') },
-    { weight: 2, arbitrary: one('serverInsert', { table, key, ...row }) },
+    { weight: 2, arbitrary: sentTo(one('serverInsert', { table, key, ...row })) },
     { weight: 1, arbitrary: one('serverSet', { table, key, col, value: val }) },
     { weight: 1, arbitrary: one('serverAdd', { table, key, amount }) },
     { weight: 1, arbitrary: one('serverMerge', { table, key, payload: docPart.filter((p) => p.length > 0) }) },
@@ -99,7 +107,9 @@ test('what a device holds as confirmed is what the actor held for it: partitions
 const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
 
 test('a device writing alone gets exactly what its app saw', () => {
-  const alone = steps(1, ['t']).filter((s) => quiet.includes(s.do) && !('bad' in s && s.bad))
+  // Writes the server would refuse are left out: the app's check refusing, and a check that leaves the writer out of its own row.
+  const hides = (s: Step) => s.do === 'insert' && (s.exclude.includes(1) || (s.include !== undefined && !s.include.includes(1)))
+  const alone = steps(1, ['t']).filter((s) => quiet.includes(s.do) && !('bad' in s && s.bad) && !hides(s))
   fc.assert(
     fc.property(history(alone), (list) => {
       const w = new World(1)
@@ -145,7 +155,7 @@ const sync = (w: World, d: number) => {
     w.step({ do: 'push', d })
   }
 }
-const make = (d: number, table: 't' | 'm' | 'c', k: string, v: Partial<{ a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; bad: boolean }> = {}): Step =>
+const make = (d: number, table: 't' | 'm' | 'c', k: string, v: Partial<{ a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include: number[]; bad: boolean }> = {}): Step =>
   ({ do: 'insert', d, table, key: k, bad: false, a: 1, b: 1, n: 0, doc: [], partition: 'x', parentKey: 'k', exclude: [], ...v })
 
 vector('an insert made without knowing of a delete does not bring the row back', 2, (w) => {
@@ -694,6 +704,78 @@ vector('an element taken out and put in again by another is in: the writes are a
   w.step(put(0, [2]))
   w.settle()
   assert.equal(w.actor.version, version)
+})
+
+vector('a row for some identities only is sent to no other, not even one who signs in later', 3, (w) => {
+  w.step(make(0, 't', 'k', { include: [1] }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.devices[1]!.confirmed.t), [['k', 1, 1, 0]])
+  assert.deepEqual(values(w.devices[2]!.confirmed.t), [])
+  // Someone signs in on the third device who was no one when the row was made.
+  w.step({ do: 'identity', d: 2, identity: 3 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.devices[2]!.confirmed.t), [])
+  assert.deepEqual(w.actor.leaks, [])
+})
+
+vector('a check that leaves the writer out of its own row is refused: the row is not made, and the list is not mended', 3, (w) => {
+  w.step(make(0, 't', 'k', { include: [2] }))
+  w.step(make(0, 't', 'j', { exclude: [1] }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['rejected', 'rejected'])
+  // The server's own insert has no writer to leave out.
+  w.step({ do: 'serverInsert', table: 't', key: 'k', a: 1, b: 1, n: 0, doc: [], partition: 'x', parentKey: 'k', exclude: [], include: [2] })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.devices[2]!.confirmed.t), [['k', 1, 1, 0]])
+  assert.deepEqual(values(w.devices[0]!.confirmed.t), [])
+})
+
+vector('two inserts of one key sent to different identities are not one row: the second is refused, and nothing of it is sent', 3, (w) => {
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 1 })
+  // Alice's first device makes the row for herself and no one else.
+  w.step(make(0, 't', 'k', { a: 1, include: [1] }))
+  sync(w, 0)
+  // Her second, not knowing, makes it for everyone, with another value.
+  w.step(make(1, 't', 'k', { a: 3 }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected'])
+  assert.deepEqual(values(w.devices[2]!.confirmed.t), [])
+  // The same visibility, and the two are one row as before.
+  w.step(make(1, 't', 'j', { include: [1] }))
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 0 })
+  w.step(make(0, 't', 'j', { a: 2, include: [1] }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied'])
+})
+
+vector('a page whose rows are not for the reader is empty, and the reader still reaches the oldest', 3, (w) => {
+  // Five messages; the three newest are for the first identity alone.
+  for (const [k, include] of [['m1', undefined], ['m2', undefined], ['m3', [1]], ['m4', [1]], ['m5', [1]]] as const) {
+    w.step(make(0, 'm', k, { ...(include && { include: [...include] }) }))
+    sync(w, 0)
+  }
+  w.step({ do: 'want', d: 2, partition: 'x' })
+  w.settle()
+  // The newest page is two rows read and none sent: the range is held all the same.
+  assert.deepEqual(values(w.devices[2]!.confirmed.m), [])
+  assert.equal(w.devices[2]!.ranges.get('x')!.length > 0, true)
+  for (let i = 0; i < 3; i++) {
+    w.step({ do: 'older', d: 2, partition: 'x' })
+    w.settle()
+  }
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.devices[2]!.confirmed.m).map(([k]) => k), ['m1', 'm2'])
+  assert.deepEqual(w.actor.leaks, [])
 })
 
 test('every file in /vectors is a vector the model makes', () => {

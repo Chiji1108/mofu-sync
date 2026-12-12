@@ -57,10 +57,16 @@ export type Resolving<V> = {
 
 /**
  * What a check answers. Nothing accepts the change as it is. `values` sets
- * columns the change carries. `exclude` names the identities the row is never sent
- * to, and is taken only where the row is made.
+ * columns the change carries. A row's visibility is said only where the
+ * row is made, and is one of two: `exclude` names the identities the row is
+ * never sent to, `include` the only identities it is sent to. Neither is
+ * everyone. The writer must be among those the row is sent to: a check that
+ * leaves the writer out is refused, and Mofu does not add them.
  */
-export type Answer<T extends SQLiteTable, I> = void | Rejected | { values?: Partial<Row<T>>; exclude?: I[] }
+export type Answer<T extends SQLiteTable, I> =
+  | void
+  | Rejected
+  | ({ values?: Partial<Row<T>> } & ({ exclude?: I[]; include?: undefined } | { include: I[]; exclude?: undefined }))
 export declare function reject(reason: string): Rejected
 
 /**
@@ -221,8 +227,9 @@ export declare function k2(options: { stream: Stream; skip?: 'may' | 'must not' 
 export type Into = { [brand]: 'into' }
 /**
  * The actors' rows as tables in D1. Each has two columns more: `actor`,
- * the name of the actor a row came from, and `excluded`, a JSON list of
- * the row's excluded identities.
+ * the name of the actor a row came from, and the row's visibility:
+ * `excluded`, a JSON list of the identities it is never sent to, and
+ * `included`, a JSON list of the only ones it is sent to, or null.
  */
 export declare function projection<S extends Schema>(options: { database: D1Database; schema: S; tables: (keyof S)[] }): Into
 /** Every change kept, in Basin. */

@@ -31,7 +31,8 @@ projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
 ```
 
 Each table there has two columns more than the workspace's own: `actor`,
-the workspace a row came from, and `excluded`, those it excludes.
+the workspace a row came from, and the row's visibility: `excluded`, those it
+is never sent to, and `included`, the only ones it is sent to, or null.
 
 </Step>
 <Step>
@@ -48,8 +49,9 @@ export async function search(database: D1Database, identity: string, words: stri
        -- Only workspaces this person is a member of.
        JOIN members who ON who.actor = m.actor AND who.userId = ?1
        WHERE m.body LIKE ?2
-       -- The projection holds every row, those that exclude someone too.
+       -- The projection holds every row, those not for this person too.
        AND NOT EXISTS (SELECT 1 FROM json_each(m.excluded) WHERE value = ?1)
+       AND (m.included IS NULL OR EXISTS (SELECT 1 FROM json_each(m.included) WHERE value = ?1))
        LIMIT 50`,
     )
     .bind(identity, `%${words}%`)
@@ -114,7 +116,7 @@ long the search still finds that workspace's messages. Asking for the
 row is refused: the workspace's own check is not behind.
 
 </Accordion>
-<Accordion title={<>The query forgets <code>excluded</code>.</>}>
+<Accordion title={<>The query forgets <code>excluded</code> or <code>included</code>.</>}>
 
 Then a search shows someone a
 message that excluded them. Nothing in Mofu catches that: here

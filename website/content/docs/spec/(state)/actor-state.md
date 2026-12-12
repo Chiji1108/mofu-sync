@@ -15,7 +15,8 @@ implementation's: nothing below is sent as it is stored.
   applies takes the next number.
 - **row versions**: for each row, the version at which it was inserted,
   its generation, and the generations of inserts coalesced into it.
-- **excluded identities**: for each row that excludes anyone, the identities.
+- **visibility**: for each row not visible to all, whether it lists the
+  identities it excludes or the only ones it is visible to, and the list.
 - **column versions**: for each column of each row, the version of the
   change that last set it.
 - **the change log**: for each transaction that changed synced tables (a

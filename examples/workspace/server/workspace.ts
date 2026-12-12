@@ -55,8 +55,8 @@ export class WorkspaceActor extends DurableObject<Env> {
         blocks: ({ identity, before, after }) => {
           if (before && before.blocker !== identity) return reject('a block is your own')
           if (after && after.blocker !== identity) return reject('a block is your own')
-          // The person blocked is not told.
-          if (!before && after) return { exclude: [after.blocked] }
+          // A block is sent to the one who made it, and to no one else.
+          if (!before && after) return { include: [identity] }
         },
       },
       passedOn: {
