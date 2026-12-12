@@ -4,7 +4,7 @@ title: Test vectors
 
 A vector gives a starting state, what happens (edits, messages in a given
 order, a crash, a reconnect) and the state every party must end in: the
-actor's rows, each device's confirmed rows, each device's log, and what
+actor's rows, each device's confirmed rows, each device's outbox, and what
 the app of each sees and was told.
 
 Vectors come from two places. The cases below are written by hand. And
@@ -20,7 +20,7 @@ When two changes meet:
 - a column is edited while the device is catching up, both after its new
   value has arrived and before;
 - a batch whose message was lost, and a newer change by another device;
-- what the app sees at each step is the confirmed rows with the log on
+- what the app sees at each step is the confirmed rows with the outbox on
   top.
 
 Rules for columns:
@@ -43,7 +43,7 @@ Counters:
 
 - two devices add to one counter;
 - a value arrives before, and after, the batch that adds is confirmed:
-  the app sees the confirmed value plus what is in the log, never an
+  the app sees the confirmed value plus what is in the outbox, never an
   addition twice;
 - an addition whose message is lost; an addition that is rejected;
 - the app adds again while an addition is in flight;
@@ -58,7 +58,7 @@ by union.
 
 - two devices write one document while apart: it holds both, and no one
   is told of a conflict;
-- a part arrives while a device has its own write unanswered: it goes
+- a merge payload arrives while a device has its own write unanswered: it goes
   into the confirmed document, and the app sees both;
 - the app writes again while a write is in flight: what was sent is not
   lost, and nothing the actor holds is sent as new;
@@ -69,11 +69,11 @@ by union.
 - a write into a row deleted meanwhile is *gone*;
 - a write the check refuses leaves the app with the confirmed document;
   refused while a later write waits, it goes again with that write;
-- a part the format does not read is *rejected*;
-- the actor merges a part itself while a device has a write unanswered;
-- a restart and a page carry the document whole.
+- a merge payload the format does not read is *rejected*;
+- the actor merges a merge payload itself while a device has a write unanswered;
+- a full resync and a page carry the document whole.
 
-The log:
+The outbox:
 
 - several edits to one column may be one value in the batch, with the
   same result as sent apart;
@@ -81,7 +81,7 @@ The log:
   made again is a delete and an insert, of two generations;
 - an insert and a delete are sent as both: where the insert meets a row,
   the delete is of that row;
-- a batch in flight loses an operation (its table is removed) before it
+- an in-flight batch loses an operation (its table is removed) before it
   is sent again;
 - a seq is never given twice, with the clock standing still or set back.
 
@@ -91,45 +91,45 @@ Arriving once:
 - a push read twice from one socket is applied once;
 - the app stops just after sending a batch;
 - the actor applies a batch and the socket closes before the device reads
-  what it did: catching up brings it, with what became of it;
-- the same, where the change log no longer reaches back: a restart names
-  the batch, with what became of it;
+  what it did: catch-up brings it, with its batch result;
+- the same, where the change log no longer reaches back: a full resync names
+  the batch, with its batch result;
 - the same, where the batch changed nothing;
 - the device stops between two messages;
-- a batch sent again after the app was closed is made from the log and says
+- a batch sent again after the app was closed is made from the outbox and says
   the same;
 - a device that has caught up never sends a batch the actor has applied;
-- logs, batches and cursors of two actors do not mix.
+- outboxs, batches and cursors of two actors do not mix.
 
 Deleting and starting over:
 
 - a device offline updates a row that was deleted meanwhile;
 - an update and a delete of one row, in both orders;
-- a change is applied while a device restarts;
-- a restart keeps the device's unsynced columns and its log, and the app
+- a change is applied while a device is resynced;
+- a full resync keeps the device's unsynced columns and its outbox, and the app
   sees its rows until the actor's arrive;
 - an actor made anew, with a version above the device's cursor;
-- an actor put back from a copy that has since passed the device's
+- an actor restored that has since passed the device's
   cursor: it has learnt its epoch and has another id, and the device
-  restarts;
+  is resynced;
 - a cursor ahead of the actor; a client id the actor has not seen;
-- a database restored from a copy, the lost database having sent since:
-  what the actor applied is removed from the log and not applied again,
+- a database restored from a backup, the lost database having sent since:
+  what the actor applied is removed from the outbox and not applied again,
   additions to counters included; what was never sent is sent once;
 - the same, where the lost database had a change rejected: the app is
-  told what became of the last batch, and *removed* of older ones;
-- the same, with a batch in flight in the copy;
+  told the outcomes of the last batch, and *removed* of older ones;
+- the same, with an in-flight batch in the copy;
 - an operation recorded after a restore, with the clock set back, before
   and after the device first connects;
-- a new actor met with a batch in flight: the batch's operations are sent
-  to it once, with base 0 and having seen nothing;
-- a restart cut short, after a restore and after a new actor, is begun
+- a new actor met with an in-flight batch: the batch's operations are sent
+  to it once, with base version 0 and having seen nothing;
+- a full resync cut short, after a restore and after a new actor, is begun
   again;
-- a device that has never pushed reconnects and is not restarted.
+- a device that has never pushed reconnects and is not resynced.
 
 Paged tables:
 
-- a device takes up a table that is not divided as its one partition;
+- a device takes up a table that is not partitioned as its one partition;
 - a device away while rows arrived: its head goes on, and it has them all;
 - a row inside a held range is edited, and deleted, while the device is
   away; the same for a row outside every held range;
@@ -139,11 +139,11 @@ Paged tables:
   no row; the gap filled from both ends until the ranges become one;
 - rows asked for by key far from any held range are kept current
   afterwards, across a reconnect too;
-- a restart sends nothing of a paged table; the device takes it up again
+- a full resync sends nothing of a paged table; the device takes it up again
   and holds its newest page only;
 - the device's insert meets a row another device made long ago, outside
   every held range: once confirmed the device does not hold it;
-- a range is let go while the log names one of its rows: the operation is
+- a range is let go while the outbox names one of its rows: the operation is
   sent and applied, and the app does not see the row;
 - the device's own insert is inside its head once confirmed;
 - a range let go and asked for again.
@@ -157,64 +157,64 @@ Partitions:
   update and a delete of such a row do nothing;
 - two partitions of one table, one held and one not, changed in one
   transaction;
-- a restart sends nothing of a divided table, and the device takes up its
+- a full resync sends nothing of a partitioned table, and the device takes up its
   wanted partitions again;
 - an update that changes the partition column is rejected; one that
   carries the value held is applied;
 - an insert that meets a row of another partition is rejected;
 - the device's own insert into a partition it does not hold is seen by
-  the app until confirmed, and not after, with the rows that go with it;
+  the app until confirmed, and not after, with the rows that follow it;
 - a partition let go, taken up again before the first page has arrived,
   and after.
 
-Rows that go with a row:
+Rows that follow a row:
 
 - an insert whose parent the device has is kept; one whose parent it does
   not have is passed over;
-- a page carries the rows that go with its rows, and those that go with
+- a page carries the rows that follow its rows, and those that follow
   them;
-- a delete of a parent deletes the rows that go with it on the actor and
-  on every device, and no deleted key is recorded for them;
+- a delete of a parent deletes the rows that follow it on the actor and
+  on every device, and no tombstone is recorded for them;
 - an insert that names a missing parent is *gone*: a parent never made,
-  one deleted, and one deleted and forgotten;
+  one deleted, and one whose tombstone has expired;
 - a parent and its row inserted in one batch; the parent rejected;
-- a parent deleted on the device while an insert of a row that goes with
+- a parent deleted on the device while an insert of a row that follows
   it is unsent, and while it is in flight;
-- a range let go takes the rows that go with its rows;
+- a range let go takes the rows that follow its rows;
 - an update that changes a column naming the parent is rejected;
 - a parent deleted and made again under its key before the delete is
-  sent: the rows that went with it are gone on the actor and on every
+  sent: the rows that followed it are gone on the actor and on every
   device;
-- an insert of a row that goes with a parent since deleted and made
+- an insert of a row that follows a parent since deleted and made
   again names the old generation and is *gone*;
-- a parent's insert meets a row, and an insert of a row that goes with
-  it, in the same batch and in the next, lands under the row it met;
-- a row that went with a parent is deleted alone; the parent is then
+- a parent's insert meets a row, and an insert of a row that follows
+  it, in the same batch and in the next, lands under the row it was coalesced into;
+- a row that followed a parent is deleted alone; the parent is then
   deleted and made again, with the row under it: the row is applied.
 
-Rows kept from an identity:
+Rows that exclude an identity:
 
-- a row kept from an identity reaches none of its sockets: live, while
-  continuing, in a restart, in a page, and asked for by key (*gone*);
-- the same for its updates and its delete, and for the rows that go with
+- a row that excludes an identity reaches none of its sockets: live, while
+  continuing, in a full resync, in a page, and asked for by key (*gone*);
+- the same for its updates and its delete, and for the rows that follow
   it;
 - a message all of whose changes are kept is sent empty, and the device's
   cursor moves;
 - a message of which some changes are kept;
 - the writer's other devices receive the row;
-- a check that names the writer's own identity keeps nothing from it;
-- an insert, an update and a delete of a kept row's key by the identity it
-  is kept from are all *gone*;
-- a row kept from an identity stays kept when the app's rule changes;
-- a row that goes with a kept row, and one that adds an identity of its
-  own;
-- a delete of a parent removes the rows that go with it and are kept from
+- a check that names the writer's own identity excludes no one;
+- an insert, an update and a delete of a row's key by an identity the
+  row excludes are all *gone*;
+- a row that excludes an identity still excludes it when the app's rule changes;
+- a row that follows a row that excludes an identity, and one that adds
+  an identity of its own;
+- a delete of a parent removes the rows that follow it and exclude
   the sender;
-- a database that says hello under another identity restarts: it loses
-  what was kept from the new identity, and gains what was kept from the
-  old;
-- the same, where the socket closes before the restart is read: the next
-  hello restarts again.
+- a database that says hello under another identity is resynced: it loses
+  the rows that exclude the new identity, and gains those that excluded
+  the old;
+- the same, where the socket closes before the full resync is read: the next
+  hello is resynced again.
 
 Generations:
 
@@ -233,12 +233,12 @@ Generations:
 - the same, where the message that confirmed the insert was lost;
 - an insert in flight meets a row, and the app deletes the row and makes
   it again before the batch is confirmed: the delete lands on the row it
-  met, and the new insert is made after it;
+  was coalesced into, and the new insert is made after it;
 - a write of the app's on the server makes a row again, and an update in
   flight for the old generation is *gone*;
-- a row made again has a new arrival, a new place and none of the rows
-  that went with the old one;
-- an insert of a deleted and forgotten key makes the row whatever the
+- a row made again has a new arrival version, a new placement and none of the rows
+  that followed the old one;
+- an insert of a key whose tombstone has expired makes the row whatever the
   device knew;
 - a synced row deleted, made, deleted and made again before anything is
   sent: every operation is applied;
@@ -246,42 +246,42 @@ Generations:
   same key: the first device's delete is of the other's row;
 - an addition in flight for a generation deleted and made again elsewhere
   is not added to the new row's counter;
-- an insert recorded under an actor since put back from a copy does not
+- an insert recorded under an actor since restored does not
   count as knowing of a delete made after the copy.
 
-The change log and forgetting:
+The change log and tombstone expiry:
 
 - a device catches up from the change log and ends as one that was
   connected all along: edits, inserts, deletes, and a row made and deleted
   while it was away;
-- a device with a cursor before *log start* restarts, and keeps its log;
-- entries are removed by age, and by room; *log start* moves;
+- a device with a cursor before *change log start* is resynced, and keeps its outbox;
+- entries are removed by age, and by room; *change log start* moves;
 - a transaction that is not logged: every socket is closed and every
-  device restarts;
+  device is resynced;
 - a write of the app's on the server is logged like a batch; one that
-  inserts a deleted key makes the row;
+  inserts a tombstone makes the row;
 - a push read from a socket after the same client has said hello on
   another is not applied;
 - `since` answered with the whole: the receiver removes what it no longer
   holds;
-- a deleted key is forgotten by age alone;
-- an update to a row deleted and forgotten is *gone*;
-- an insert of a deleted key made without knowing of the delete is
-  *gone*; of a forgotten key, makes the row, and reaches every device;
-- what became of a batch has been dropped: the app is told *removed*, and
+- a tombstone expires by age alone;
+- an update to a row whose tombstone has expired is *gone*;
+- an insert of a tombstone made without knowing of the delete is
+  *gone*; of a key whose tombstone has expired, makes the row, and reaches every device;
+- a batch result has been dropped: the app is told *removed*, and
   the batch is not applied twice, its additions to counters included.
 
 Rules, shapes and the app:
 
 - a change rejected, and a change corrected, by the app's check;
-- an identity turned away while connected;
+- an identity whose access is revoked while connected;
 - devices of an older and a newer manifest in one actor; a device whose
   manifest the actor does not take is refused; a device whose manifest
   changed takes the actor whole;
 - the digest of a manifest, given its bytes;
 - the largest and smallest integers, blobs and nulls arrive unchanged;
 - a table keyed by several columns: an insert, an update and a delete; two
-  rows that share all but one column of the key; a deleted key answered
+  rows that share all but one column of the key; a tombstone answered
   *gone*;
 - a change applied from the actor is not recorded as the app's;
 - a write from another connection or process is sent.
@@ -296,8 +296,8 @@ Presence and broadcast:
 - two speakers of one socket are two presences;
 - a socket closes: every socket that was sent its presences is sent that
   they are gone;
-- a presence kept from an identity reaches none of its sockets, a new
-  one included; kept from one who had the last, that one is told it is
+- a presence that excludes an identity reaches none of its sockets, a new
+  one included; when it excludes one who had the last, that one is told it is
   gone;
 - a device reconnects: it has forgotten the others, is sent them again,
   and says its own again;

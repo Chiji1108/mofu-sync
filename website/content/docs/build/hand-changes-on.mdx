@@ -1,6 +1,6 @@
 ---
-title: "17. Every change, handed on"
-description: "Downstream: the change log as an outbox, a stream in K2, and a reader."
+title: "17. Every change, delivered downstream"
+description: "Downstream: the change log as a transactional outbox, a stream in K2, and a reader."
 ---
 
 <Callout title="Proposed API" type="warn">
@@ -21,7 +21,7 @@ ever waiting for them and without the sync actor depending on them.
 <Steps>
 <Step>
 
-**The actor is told where to hand its entries**, where it is set up.
+**The actor is told where to deliver its entries**, where it is set up.
 The line has been there since chapter 2:
 
 ```ts title="server/workspace.ts"
@@ -59,23 +59,23 @@ the reader exists.
 
 ## What happens under the hood
 
-<SyncSteps scene="handed-on" />
+<SyncSteps scene="delivered-downstream" />
 
-Hand entries on yourself, lose an answer, and let the reader read.
+Deliver entries downstream yourself, lose an answer, and let the reader read.
 
 - **Told after the fact.** A write to a stream cannot be part of the
   actor's transaction. So the actor commits first, answers the devices,
-  and hands on after, from an alarm. A device never waits for anything
+  and delivers downstream after, from an alarm. A device never waits for anything
   downstream.
-- **The change log is the outbox.** The actor keeps one number for each
-  place it hands to: the version that place has reached. It hands on
-  what is after it, and moves the number when the call succeeds.
+- **The change log is a transactional outbox.** The actor keeps one number for each
+  destination it delivers to: the version that destination has reached. It delivers
+  what is after it downstream, and moves the number when the call succeeds.
 - **A record may arrive twice, or out of order.** Each says which
   version it follows. The reader applies one when it follows the version
   the reader has reached, drops one it is already past, and holds one
   that is ahead.
 - **The reader is the simple half of a device.** It applies entries by
-  the same rule, and has no log of its own.
+  the same rule, and has no outbox of its own.
 
 ## What if something goes wrong?
 
@@ -86,12 +86,12 @@ The actor tries again from its
 alarm. Sync goes on untouched.
 
 </Accordion>
-<Accordion title="It cannot be reached for so long that the log is trimmed.">
+<Accordion title="It cannot be reached for so long that the change log is trimmed.">
 
 The
 actor says so itself, in a record that names the versions skipped. A
 reader that meets one takes the workspace whole. An app that cannot
-have a gap says `skip: 'must not'`, and the log then grows for as
+have a gap says `skip: 'must not'`, and the change log then grows for as
 long as the stream is away.
 
 </Accordion>
@@ -101,9 +101,9 @@ It
 knows from its own clock, and takes every workspace whole.
 
 </Accordion>
-<Accordion title="A workspace is put back.">
+<Accordion title="A workspace is restored.">
 
-It hands on, first, that it is an actor
+It says downstream, first, that it is an actor
 not heard from before, under a greater epoch. The reader drops what it
 held of it and takes it whole.
 
@@ -121,10 +121,10 @@ been quiet.
 
 <Quiz
   questions={[
-    {"question": "Why is a change handed on after the commit, and not as part of it?", "options": ["It could be, but it would be slower.", "A write to something outside the actor cannot be in the actor's transaction. The actor commits, and tells after.", "The stream must be read before it is written."], "correct": 1, "explanation": "This is a constraint and not a choice. It is also why a device never waits for anything downstream.", "related": "/docs/architecture/downstream"},
-    {"question": "The actor hands an entry on, the stream stores it, and the answer is lost. What does the reader end up with?", "options": ["The change twice.", "The change once: the second copy follows a version the reader is already past, and is dropped.", "Nothing, until the actor is asked."], "correct": 1, "explanation": "The last three steps of the figure.", "related": "/docs/architecture/downstream#handing-entries-on"},
+    {"question": "Why is a change delivered downstream after the commit, and not as part of it?", "options": ["It could be, but it would be slower.", "A write to something outside the actor cannot be in the actor's transaction. The actor commits, and tells after.", "The stream must be read before it is written."], "correct": 1, "explanation": "This is a constraint and not a choice. It is also why a device never waits for anything downstream.", "related": "/docs/architecture/downstream"},
+    {"question": "The actor delivers an entry downstream, the stream stores it, and the answer is lost. What does the reader end up with?", "options": ["The change twice.", "The change once: the second copy follows a version the reader is already past, and is dropped.", "Nothing, until the actor is asked."], "correct": 1, "explanation": "The last three steps of the figure.", "related": "/docs/architecture/downstream#delivering-entries-downstream"},
     {"question": "One stream carries every workspace. How is the order of one workspace's changes kept?", "options": ["The stream keeps records in order.", "By the versions each record carries, for its own actor. The stream's order is not relied on.", "Each workspace waits for the one before."], "correct": 1, "explanation": "Records of one actor may arrive out of order, and the reader puts them right."},
-    {"question": "The stream was away so long that entries were trimmed before they were handed on. How does a reader learn of it?", "options": ["It notices a gap when the next entry arrives.", "The actor says so itself, in a record naming the versions skipped.", "It does not; the gap is silent."], "correct": 1, "explanation": "A quiet actor might never send a next entry, so the gap is said and not left to be inferred.", "related": "/docs/architecture/downstream#when-the-place-cannot-be-reached"},
+    {"question": "The stream was away so long that entries were trimmed before they were delivered downstream. How does a reader learn of it?", "options": ["It notices a gap when the next entry arrives.", "The actor says so itself, in a record naming the versions skipped.", "It does not; the gap is silent."], "correct": 1, "explanation": "A quiet actor might never send a next entry, so the gap is said and not left to be inferred.", "related": "/docs/architecture/downstream#when-the-place-cannot-be-reached"},
   ]}
 />
 
@@ -133,7 +133,7 @@ been quiet.
 <Cards>
   <Card title="Downstream" href="/docs/architecture/downstream">
   </Card>
-  <Card title="Handing entries on" href="/docs/architecture/downstream#handing-entries-on">
+  <Card title="Delivering entries downstream" href="/docs/architecture/downstream#delivering-entries-downstream">
   </Card>
   <Card title="Downstream" href="/docs/architecture/downstream#what-cloudflare-gives-as-read-in-december-2026">
     What K2 is read to give

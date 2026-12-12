@@ -19,7 +19,7 @@ the app runs on, and one for the library its tables are declared in
 | Function | From | Gives |
 | --- | --- | --- |
 | `mofu(options)` | `@mofu-sync/client` | the client, once the app's database is open |
-| `passedOn<Presence, Event>()` | `@mofu-sync/client` | the shapes of what the app passes on and does not store |
+| `passedOn<Presence, Event>()` | `@mofu-sync/client` | the shapes of what the app relays and does not store |
 | `sqlocal(client)` | `@mofu-sync/sqlocal` | the `database` option, from a SQLocal client |
 | `tables(schema, holds)` | `@mofu-sync/drizzle` | the `tables` option: the device's Drizzle tables, and the generated definitions they hold |
 | `yjs()` | `@mofu-sync/yjs` | for the `formats` option: the library for columns that merge as Yjs documents |
@@ -53,11 +53,11 @@ What `open` gives: one sync actor this device holds.
 
 <auto-type-table path="../../../../packages/api/src/client.ts" name="Broadcast" />
 
-## A change that did not hold
+## A change that was not applied
 
 What a listener given to `told` receives.
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Told" />
+<auto-type-table path="../../../../packages/api/src/client.ts" name="OperationOutcome" />
 
 ## The status of a sync actor
 

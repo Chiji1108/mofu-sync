@@ -24,10 +24,10 @@ The server decides, column by column, in the order it took the changes.
   again before the server has heard of it.
 - **An update never makes a row.** Inserting and updating are different
   changes. An update to a row the server does not have is answered "gone",
-  so nothing half-made appears whatever the server has forgotten.
+  so nothing half-made appears whatever tombstones have expired.
 
 **Deletes are remembered for a period the app sets**, 90 days unless it
-says otherwise, or for good. The server forgets a delete when it is older
+says otherwise, or for good. A tombstone expires when it is older
 than the period.
 
 - The promise to the app: nothing younger than the period brings a deleted
@@ -40,7 +40,7 @@ than the period.
 sets. A device that was away for longer takes the whole sync actor again.
 Its own unsent changes are kept.
 
-The rules are in [the protocol](/docs/spec), [Trimming the change log](/docs/spec/actor-state#trimming-the-change-log) and [Forgetting deleted keys (tombstone expiry)](/docs/spec/actor-state#forgetting-deleted-keys-tombstone-expiry).
+The rules are in [the protocol](/docs/spec), [Trimming the change log](/docs/spec/actor-state#trimming-the-change-log) and [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry).
 
 ## A rule for each column
 
@@ -185,8 +185,8 @@ What this costs, and does not cover:
   into what each save added. If the server's check refuses a save while
   a later save of the same notes waits, the later one carries both
   ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
-- **Cursors and who is present are not this.** They are passed on and not
-  stored ([Presence and broadcast](/docs/architecture/passed-on)).
+- **Cursors and who is present are not this.** They are relayed and not
+  stored ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 
 ## What is left room for
 
@@ -196,8 +196,8 @@ are in use:
 - **More kinds of change.** A counter's addition is one kind beside "set
   this value", and what a merging column sends is another
   ([Columns that merge](#columns-that-merge)).
-- **Messages that are passed on and not stored.** Cursors, "typing",
-  presence ([Presence and broadcast](/docs/architecture/passed-on)).
+- **Messages that are relayed and not stored.** Cursors, "typing",
+  presence ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 
 Lists are ordered by an ordinary column holding a sortable position; sets and
 nested data are rows. Neither needs anything from Mofu.

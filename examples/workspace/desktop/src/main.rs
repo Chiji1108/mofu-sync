@@ -2,7 +2,7 @@ mod entities;
 mod sync_gen;
 
 use entities::{message, reaction, task};
-use mofu_seaorm::{Holds, Mofu, Status, Why};
+use mofu_seaorm::{Holds, Mofu, Outcome, Status};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, Database, DatabaseConnection, EntityTrait};
 
 async fn session_token() -> Option<String> {
@@ -68,14 +68,14 @@ async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
 }
 
 async fn listen(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
-    // A change that did not hold. The row is already as the server has it;
+    // An operation that was not applied. The row is already as the server has it;
     // this is for telling the person.
-    let mut told = sync.told();
-    while let Ok(t) = told.recv().await {
-        match t.why {
-            Why::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
-            Why::Gone => eprintln!("{} was deleted before your change arrived", t.table),
-            Why::Removed => eprintln!("a change to {} may not have been saved", t.table),
+    let mut outcomes = sync.outcomes();
+    while let Ok(t) = outcomes.recv().await {
+        match t.outcome {
+            Outcome::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
+            Outcome::Gone => eprintln!("{} was deleted before your change arrived", t.table),
+            Outcome::Removed => eprintln!("a change to {} may not have been saved", t.table),
         }
     }
     Ok(())

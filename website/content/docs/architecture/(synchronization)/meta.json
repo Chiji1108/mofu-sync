@@ -4,7 +4,7 @@
   "pages": [
     "partial-sync",
     "conflicts",
-    "passed-on",
+    "presence-and-broadcast",
     "confirmed-and-pending",
     "device",
     "server"

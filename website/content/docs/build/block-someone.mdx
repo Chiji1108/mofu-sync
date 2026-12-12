@@ -29,7 +29,7 @@ row that must not reach someone, the server does not send it.
 **Whom each person has blocked is a table:**
 
 ```ts title="server/schema.ts"
-// Whom each person has blocked. A row is kept from the person it names.
+// Whom each person has blocked. A row excludes the person it names.
 export const blocks = sqliteTable(
   'blocks',
   {
@@ -44,33 +44,33 @@ export const blocks = sqliteTable(
 <Step>
 
 **A block is your own, and the person blocked is not told.** The check
-says whom the row is kept from:
+says whom the row excludes:
 
 ```ts title="server/workspace.ts"
 blocks: ({ identity, before, after }) => {
   if (before && before.blocker !== identity) return reject('a block is your own')
   if (after && after.blocker !== identity) return reject('a block is your own')
   // The person blocked is not told.
-  if (!before && after) return { keptFrom: [after.blocked] }
+  if (!before && after) return { exclude: [after.blocked] }
 },
 ```
 
 </Step>
 <Step>
 
-**A message is kept from those its writer has blocked.** This is the
+**A message excludes those its writer has blocked.** This is the
 part of the check left out in chapter 7:
 
 ```diff title="server/workspace.ts"
    return {
      values: { body: after.body.slice(0, 4000) },
 +    // Said where the row is made: those the author blocked never get it.
-+    keptFrom: before ? undefined : blockedBy(db, identity),
++    exclude: before ? undefined : blockedBy(db, identity),
    }
 ```
 
 ```ts title="server/workspace.ts"
-// Those this person has blocked. What they write, and where they are, is kept from them.
+// Those this person has blocked. What they write, and where they are, excludes them.
 const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
 ```
@@ -97,7 +97,7 @@ blocked, because there is nothing for it to leave out.
 
 <SyncSteps scene="blocked" />
 
-In the figure, "kept from" stands for the check's answer.
+In the figure, "excluding" stands for the check's answer.
 
 - **It is said once, when the row is made, and stored by Mofu** beside
   the row. It is not a column: a column would travel to the writer's
@@ -114,12 +114,12 @@ In the figure, "kept from" stands for the check's answer.
 <Accordion title="Alice blocks Bob after writing.">
 
 What she wrote before reached him
-and stays. A row's place is fixed when it is made.
+and stays. A row's placement is fixed when it is made.
 
 </Accordion>
 <Accordion title="Alice unblocks Bob.">
 
-What was kept from him while he was blocked
+What excluded him while he was blocked
 is not sent now. That is the same rule, and it is what makes this
 cheap: the server never goes back over old rows.
 
@@ -127,7 +127,7 @@ cheap: the server never goes back over old rows.
 <Accordion title="Alice blocks Bob while offline.">
 
 The block is applied when it
-arrives. Messages of hers that arrived before it were not kept from
+arrives. Messages of hers that arrived before it did not exclude
 him.
 
 </Accordion>
@@ -150,18 +150,18 @@ different sync actors.
 
 <Quiz
   questions={[
-    {"question": "Alice blocks Bob. Are Bob's messages kept from Alice?", "options": ["Yes. A block works both ways.", "Not by this. The check keeps a message from those its writer has blocked.", "Yes, once Bob's device learns of the block."], "correct": 1, "explanation": "Bob's messages reach Alice unless the app's check also says otherwise, or her app leaves them out. The third step of the figure."},
-    {"question": "Why is 'kept from' not a column of the messages table?", "options": ["A column is synced: it would tell every reader who blocked whom.", "SQLite cannot store a list in a column.", "It changes too often."], "correct": 0, "explanation": "It is stored by Mofu beside the row, on the server only.", "related": "/docs/architecture/placement#rows-kept-from-someone"},
-    {"question": "Bob leaves the channel and opens it again. Could the page he is given contain the message?", "options": ["Yes, until the page is made again.", "Yes, but his app would leave it out.", "No. A page is made for the identity that asks, through the same filter as everything else."], "correct": 2, "explanation": "The model's tests record every row handed to a socket and fail if one was kept from its identity.", "related": "/docs/architecture/invariants"},
-    {"question": "Alice unblocks Bob a day later. Is he sent the day's messages?", "options": ["Yes, all at once.", "No. Whom a row is kept from is fixed when it is made.", "Yes, when he next opens the channel."], "correct": 1, "explanation": "Sending them now would mean going back over every old row whenever a block changes."},
-    {"question": "Bob reacts to a message that is kept from him, by guessing its key. What happens?", "options": ["The reaction is added, and he still cannot see the message.", "He is told the message is kept from him.", "To him the message is not there: the reaction is answered as for a row that does not exist."], "correct": 2, "explanation": "Telling him apart from a missing row would tell him the row is there."},
+    {"question": "Alice blocks Bob. Are Bob's messages that exclude Alice?", "options": ["Yes. A block works both ways.", "Not by this. The check keeps a message from those its writer has blocked.", "Yes, once Bob's device learns of the block."], "correct": 1, "explanation": "Bob's messages reach Alice unless the app's check also says otherwise, or her app leaves them out. The third step of the figure."},
+    {"question": "Why are a row's excluded identities not a column of the messages table?", "options": ["A column is synced: it would tell every reader who blocked whom.", "SQLite cannot store a list in a column.", "It changes too often."], "correct": 0, "explanation": "It is stored by Mofu beside the row, on the server only.", "related": "/docs/architecture/placement#rows-that-exclude-someone"},
+    {"question": "Bob leaves the channel and opens it again. Could the page he is given contain the message?", "options": ["Yes, until the page is made again.", "Yes, but his app would leave it out.", "No. A page is made for the identity that asks, through the same filter as everything else."], "correct": 2, "explanation": "The model's tests record every row handed to a socket and fail if one excluded its identity.", "related": "/docs/architecture/invariants"},
+    {"question": "Alice unblocks Bob a day later. Is he sent the day's messages?", "options": ["Yes, all at once.", "No. Whom a row excludes is fixed when it is made.", "Yes, when he next opens the channel."], "correct": 1, "explanation": "Sending them now would mean going back over every old row whenever a block changes."},
+    {"question": "Bob reacts to a message that excludes him, by guessing its key. What happens?", "options": ["The reaction is added, and he still cannot see the message.", "He is told the message excludes him.", "To him the message is not there: the reaction is answered as for a row that does not exist."], "correct": 2, "explanation": "Telling him apart from a missing row would tell him the row is there."},
   ]}
 />
 
 ## Architecture
 
 <Cards>
-  <Card title="Rows kept from someone" href="/docs/architecture/placement#rows-kept-from-someone">
+  <Card title="Rows that exclude someone" href="/docs/architecture/placement#rows-that-exclude-someone">
   </Card>
   <Card title="Access control" href="/docs/architecture/access">
     Leaving a row out on the device is for taste

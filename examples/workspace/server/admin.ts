@@ -5,7 +5,7 @@ type Env = { WORKSPACES: DurableObjectNamespace; CONTROL: D1Database }
 
 // What an operator does to a workspace. Nothing here is reached by a device.
 
-export async function putBack(env: Env, workspace: string, to: Date) {
+export async function restoreWorkspace(env: Env, workspace: string, to: Date) {
   // The epoch is raised first, then the actor goes back; every device takes it whole.
   await restore({ actors: env.WORKSPACES, name: workspace, control: d1(env.CONTROL), to })
 }

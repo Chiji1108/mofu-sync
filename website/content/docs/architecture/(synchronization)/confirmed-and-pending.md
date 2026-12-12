@@ -14,7 +14,7 @@ confirmed values and unanswered edits are mixed. Everything that arrives
 must then be judged: may this be written over what is there? The rules
 for a column that is waiting, for a change that is skipped, for the answer
 arriving before or after the changes, for a row the device made meeting
-one the server had, for the rows kept through a restart, for putting back
+one the server had, for the rows kept through a full resync, for undoing
 a delete that was refused: each is that judgement made for one case.
 
 Read for holes twice, those rules gave up eighteen. Run as a small
@@ -26,9 +26,9 @@ cases covered.
 ## Three rules
 
 **1. What the app sees is worked out, not mixed.**
-A device keeps two things: what the server has confirmed, and the log of
+A device keeps two things: what the server has confirmed, and the outbox of
 what the app has changed since. The rows the app reads are the confirmed
-state with the log applied on top, in order. Nothing received is judged
+state with the outbox applied on top, in order. Nothing received is judged
 against an edit; it goes into the confirmed state, and the rows are
 worked out again.
 
@@ -36,7 +36,7 @@ worked out again.
 An insert that finds the row there is an update of it. An update or a
 delete of another generation does nothing. An insert made without knowing
 of a delete does nothing. The server applies a batch by this rule, for
-good. The device applies its own log by the same rule, as a forecast. The
+good. The device applies its own outbox by the same rule, as a forecast. The
 same changes in the same order by the same rule cannot come out apart.
 
 **3. Everything the server sends comes down one line.**
@@ -45,7 +45,7 @@ applied them. Each message in that line also says the last batch of this
 device's that it includes. So the values and the news that they are
 confirmed arrive together: in one transaction the device writes the
 message into the confirmed state, drops the operations up to that batch,
-and works the rows out again. There is no answer to a batch. What became
+and works the rows out again. There is no answer to a batch. The result
 of each change (applied, rejected and why, gone) rides on that same
 message, carries no values, and is told again on reconnecting if the
 message was lost.
@@ -56,42 +56,42 @@ message was lost.
 | --- | --- |
 | A waiting column is not written over | Written to the confirmed state; the row is worked out again |
 | The answer and the changes may arrive in either order | There is one line |
-| A lost answer is read from the welcome | Catching up brings the same line again |
+| A lost answer is read from the welcome | Catch-up brings the same line again |
 | A counter is the received value plus what is unanswered | Rule 1 |
-| A rejected change, a row found gone, a refused delete put back | The operation is dropped; the row is the confirmed one again |
-| A restart keeps waiting rows and asks for them by key | The confirmed state is replaced; the rows are worked out again |
-| A device guesses which of its rows met the server's | It applies its log by the server's own rule, and sees |
+| A rejected change, a row found gone, a refused delete undone | The operation is dropped; the row is the confirmed one again |
+| A full resync keeps waiting rows and asks for them by key | The confirmed state is replaced; the rows are worked out again |
+| A device guesses which of its rows met the server's | It applies its outbox by the server's own rule, and sees |
 
 It also gives something to check at every moment, not only once
 everything has been delivered: the rows the app sees are the confirmed
-state with the log applied.
+state with the outbox applied.
 
 ## What it does not take away
 
 - [Generations](/docs/architecture/conflicts), and whether an insert was
   made knowing of a delete.
-- A database put back from a copy, a database that connects as someone
-  else, taking up a partition, and keeping rows from an identity
+- A database restored from a backup, a database that connects as someone
+  else, taking up a partition, and excluding an identity from rows
   ([Where a row belongs](/docs/architecture/placement)).
 
 ## What the model settled
 
 Three things the rules left open, decided by what held when run.
 
-- **A row lists the generations of the inserts that met it.** When a
+- **A row lists the generations of the inserts coalesced into it.** When a
   device's insert finds the row there, the row keeps its generation and
   adds the insert's to a list. A change that names any of them is a
-  change to that row. So nothing in a device's log is renamed, and
+  change to that row. So nothing in a device's outbox is renamed, and
   nothing depends on an answer arriving: the edits the device made to
   "its" row land on the row its insert met. The list costs 8 bytes for
-  each insert that met the row, which is rare, and goes with the row when
+  each insert coalesced into the row, which is rare, and follows the row when
   it is deleted.
 - **A batch is not in conflict with itself.** A column the batch has
-  already written is not counted as changed since the edit's base.
+  already written is not counted as changed since the edit's base version.
 - **An edit made on top of an unanswered edit is judged against that
   edit.** The server keeps, with each device's last batch number, the
   versions that batch took. Every message that names a batch carries
-  them. For an operation left in its log, a device raises the base to the
+  them. For an operation left in its outbox, a device raises the base version to the
   column's version when that version is one the batch took. A device
   writing alone therefore gets exactly what its app saw, which the model
   checks.
@@ -104,7 +104,7 @@ Three things the rules left open, decided by what held when run.
   The device knows what it holds, so it says.
 - **One message for a batch, and one rule for its number.** Every message
   that names a batch says the last batch applied. The device drops the
-  operations up to it. A lost message, a database put back from a copy
+  operations up to it. A lost message, a database restored from a backup
   and a server that is another are that one rule, where they were three
   cases.
 - **Starting over sends only the tables held whole.** Of the others a
@@ -114,10 +114,10 @@ Three things the rules left open, decided by what held when run.
 - **An operation needs no row on the device.** A row let go, or not
   taken again after starting over, is not kept for the operations that
   name it. They are sent as they are.
-- **Two rules were dropped as not needed**: a deleted key remembering
-  which life of its parent it went with (whoever knows the new parent has
-  seen past the delete), and a deleted key not counting against someone
-  it was kept from.
+- **Two rules were dropped as not needed**: a tombstone remembering
+  which life of its parent it followed (whoever knows the new parent has
+  seen past the delete), and a tombstone not counting against someone
+  it excluded.
 
 And one thing found: with the three rules, a device never sends a batch
 the server has applied. It sends only once caught up, and catching up
@@ -129,14 +129,14 @@ seen, for a message read from a socket that should have been closed.
 The app has one table, and Mofu adds no column to it. So the confirmed
 state is not a second copy of everything.
 
-- A row with no operation in the log is its confirmed self. Nothing more
+- A row with no operation in the outbox is its confirmed self. Nothing more
   is kept.
-- For a row the log names, Mofu keeps the confirmed row beside it, in a
+- For a row the outbox names, Mofu keeps the confirmed row beside it, in a
   table of its own: the row as it was before the app's first unanswered
   write, taken by the trigger in that write's transaction, and brought up
   to date by what arrives. "No such row" is kept the same way, for a row
   the app made.
-- When the log no longer names the row, that copy is removed.
+- When the outbox no longer names the row, that copy is removed.
 
 The room this takes follows the rows not yet answered, which is next to
 nothing on a device that is online.
@@ -146,7 +146,7 @@ nothing on a device that is online.
 - A device receives its own changes back. The answer and that stretch of
   the line can be one message, so no more messages are sent, only more in
   the one.
-- A row the log names is worked out again each time something arrives
+- A row the outbox names is worked out again each time something arrives
   for it.
 
 ## How it is checked
@@ -155,14 +155,14 @@ By a program, before it is written as rules.
 
 - `packages/model` holds the protocol as a small program: an actor, a
   few devices, three tables, a reader downstream, and steps (a write, a message delivered, a
-  socket dropped, an answer lost, a restart, a deleted key forgotten)
+  socket dropped, an answer lost, a full resync, a tombstone expired)
   taken in an order chosen at random by fast-check.
 - What must hold is on [What always holds](/docs/architecture/invariants),
   and what the steps stand for on
   [What can go wrong](/docs/architecture/failure-model). Both say which
   the model covers so far.
 - The rules are also broken on purpose, one at a time (a generation not
-  looked at, a base not raised, a deleted key ignored), to see that the
+  looked at, a base version not raised, a tombstone ignored), to see that the
   checks notice. Of sixty-six such breaks, sixty-four are noticed, by
   random histories or by fixed ones. The two that are not change nothing
   in the end: a reader that is not told the actor's epoch when it takes
@@ -171,12 +171,12 @@ By a program, before it is written as rules.
 - A history that breaks one of these is cut down by fast-check to the
   shortest that still does, and that history becomes a
   [vector](/docs/spec/test-vectors).
-- The model has a table held whole, a table divided and paged, and a
-  table whose rows go with rows of that one; two identities and rows
-  kept from one; the app's check refusing a change; restarts, trimming
-  and forgetting; a device and a server put back from a copy, with the
+- The model has a table held whole, a table partitioned and paged, and a
+  table whose rows follow rows of that one; two identities and rows
+  that exclude one; the app's check refusing a change; full resyncs, trimming
+  and tombstone expiry; a device and a server restored, with the
   server's epoch kept outside it; a database that connects as someone
-  else; a push read twice; and the actor handing its entries on to one
+  else; a push read twice; and the actor delivering its entries downstream to one
   reader, through calls that fail or succeed unsaid, read in any order.
   It holds over 150,000 random histories of each of three mixes. What it leaves out is listed with
   [the protocol's open questions](/docs/spec/open).

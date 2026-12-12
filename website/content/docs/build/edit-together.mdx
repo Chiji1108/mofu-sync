@@ -1,6 +1,6 @@
 ---
 title: 4. Two people, one task
-description: A rule for each column, a counter, and telling a person when their change did not hold.
+description: A rule for each column, a counter, and telling a person when their change was not applied.
 ---
 
 <Callout title="Proposed API" type="warn">
@@ -14,7 +14,7 @@ against the API as declarations
 
 Alice and Bob edit the same task, each perhaps offline. Both devices end
 with the same task, the outcome is one each of them could have
-predicted, and a person whose change did not hold is told.
+predicted, and a person whose change was not applied is told.
 
 ## Build
 
@@ -77,18 +77,18 @@ much was added and not what the count became.
 </Step>
 <Step>
 
-**And the person is told** when a change of theirs did not hold. By then
+**And the person is told** when a change of theirs was not applied. By then
 the row is already as the server has it; this is only for saying so.
 
-```ts title="web/src/told.ts"
-return sync.told((told) => {
-  switch (told.why.kind) {
+```ts title="web/src/outcomes.ts"
+return sync.outcomes((op) => {
+  switch (op.outcome.kind) {
     case 'rejected':
-      return say(`${String(told.table)} was not saved: ${told.why.reason}`)
+      return say(`${String(op.table)} was not saved: ${op.outcome.reason}`)
     case 'gone':
-      return say(`${String(told.table)} was deleted before your change arrived`)
+      return say(`${String(op.table)} was deleted before your change arrived`)
     case 'removed':
-      return say(`a change to ${String(told.table)} may not have been saved`)
+      return say(`a change to ${String(op.table)} may not have been saved`)
   }
 })
 ```
@@ -157,7 +157,7 @@ Both offline, Alice and Bob each assign the task to themself and vote:
 <SyncSteps scene="edit-together" />
 
 Bob's table shows Alice as the assignee as soon as he reconnects, before
-the server has answered him. A device applies its log by the same rule
+the server has answered him. A device applies its outbox by the same rule
 the server will, so what it shows is what the server will decide.
 
 And an edit to a task someone else deleted:
@@ -195,7 +195,7 @@ than that makes the task again.
   questions={[
     {"question": "Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?", "options": ["Alice: she clicked first.", "Bob: his change reached the sync actor first.", "No one: both are refused."], "correct": 1, "explanation": "The order is the order in which changes reach the sync actor. No clock on a device is trusted.", "related": "/docs/architecture/conflicts#a-rule-for-each-column"},
     {"question": "Bob's assignment is refused, and his vote was in the same batch. What happens to the vote?", "options": ["It is refused too: a batch is all or nothing.", "It is added. Each change is judged alone.", "It is held back until he assigns again."], "correct": 1, "explanation": "The assignment is refused and the vote is added. The last step of the first figure."},
-    {"question": "Bob reconnects, and his table shows Alice as the assignee before the server has answered him. How does his device know?", "options": ["It asks the server what it will decide.", "Alice's device told his.", "It applies its log over the confirmed rows by the rule the server uses."], "correct": 2, "explanation": "The confirmed row now says the assignee changed since he saw it. If someone else's change reaches the server before his, what he shows changes again when it arrives.", "related": "/docs/architecture/confirmed-and-pending"},
+    {"question": "Bob reconnects, and his table shows Alice as the assignee before the server has answered him. How does his device know?", "options": ["It asks the server what it will decide.", "Alice's device told his.", "It applies its outbox over the confirmed rows by the rule the server uses."], "correct": 2, "explanation": "The confirmed row now says the assignee changed since he saw it. If someone else's change reaches the server before his, what he shows changes again when it arrives.", "related": "/docs/architecture/confirmed-and-pending"},
     {"question": "Alice renames a task that Bob has deleted. Does her rename bring it back?", "options": ["No. A change to a row that is gone does nothing, and she is told.", "Yes. The newer change wins.", "Yes, as a new task with her title."], "correct": 0, "explanation": "The second figure."},
     {"question": "Two people vote at the same moment. Why can neither vote be lost, when two renames at the same moment lose one?", "options": ["Votes are sent before other changes.", "A vote sends the amount added, and the server adds both. A rename sends a value, and one value replaces another.", "The server locks the task while a vote is applied."], "correct": 1, "explanation": "A counter is the one kind of column where what is sent is a difference.", "related": "/docs/architecture/conflicts"},
   ]}

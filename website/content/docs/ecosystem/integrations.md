@@ -102,10 +102,10 @@ What only Mofu knows is small, and each core gives it in the way its
 language observes things:
 
 - who else is connected and what each says of itself, and what is
-  broadcast ([Presence and broadcast](/docs/architecture/passed-on));
+  broadcast ([Presence and broadcast](/docs/architecture/presence-and-broadcast));
 - whether a sync actor is offline, syncing or synced, refused, or needs
   the app updated;
-- a change that did not hold, and why;
+- a change that was not applied, and why;
 - how much of a partition is held, so that a list knows whether there is
   more to ask for.
 

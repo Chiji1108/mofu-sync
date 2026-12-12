@@ -4,7 +4,7 @@ title: Definition
 
 Device and actor agree on more than the messages: which tables are
 synced, and of each its key, its partition column, the parent its rows
-go with, its mode, and the kind and rule of every column
+follow, its mode, and the kind and rule of every column
 ([Terms](/docs/spec/terms)). That agreement is a **manifest**
 ([the design](/docs/architecture/definition)).
 
@@ -24,7 +24,7 @@ A table:
 | name | the table's name, as row changes carry it |
 | key | the key's columns, in the key's order |
 | columns | the synced columns |
-| partition by | the partition column, if the table is divided |
+| partition by | the partition column, if the table is partitioned |
 | paged | whether the table's mode is paged |
 | follows | the parent's table, and the columns that hold the parent's key, in that key's order |
 

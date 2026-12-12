@@ -13,7 +13,7 @@ type Identity = string // a user id
 const roleOf = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(members).where(eq(members.userId, identity)).get()?.role
 
-// Those this person has blocked. What they write, and where they are, is kept from them.
+// Those this person has blocked. What they write, and where they are, excludes them.
 const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
 type Env = { COPIES: R2Bucket; CHANGES: Stream; PEOPLE: DurableObjectNamespace<PersonActor> }
@@ -22,7 +22,8 @@ export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     // What this actor and its devices agree on (sync.ts).
     definition: workspace,
-    forgetDeletesAfter: days(90), // or "never"
+    changeLogRetention: days(30),
+    tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },
     // After each commit.
     changed: (changes) => {
@@ -47,7 +48,7 @@ export class WorkspaceActor extends DurableObject<Env> {
           return {
             values: { body: after.body.slice(0, 4000) },
             // Said where the row is made: those the author blocked never get it.
-            keptFrom: before ? undefined : blockedBy(db, identity),
+            exclude: before ? undefined : blockedBy(db, identity),
           }
         },
         reactions: ({ identity, before, after }) => {
@@ -58,14 +59,14 @@ export class WorkspaceActor extends DurableObject<Env> {
           if (before && before.blocker !== identity) return reject('a block is your own')
           if (after && after.blocker !== identity) return reject('a block is your own')
           // The person blocked is not told.
-          if (!before && after) return { keptFrom: [after.blocked] }
+          if (!before && after) return { exclude: [after.blocked] }
         },
       },
       passedOn: {
         // Where someone is and whether they are typing: small, and not shown to those they blocked.
         presence: (identity, value, db) => {
           if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
-          return { keptFrom: blockedBy(db, identity) }
+          return { exclude: blockedBy(db, identity) }
         },
       },
     },

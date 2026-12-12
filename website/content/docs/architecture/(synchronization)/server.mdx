@@ -10,7 +10,7 @@ its own.
 | Part | Runs in | Answers for | Is needed |
 | --- | --- | --- | --- |
 | **Data plane** | the sync actor: a Durable Object and its SQLite | The rows and their versions, the order of changes, conflicts, the app's checks, the change log, the sockets. Every promise of sync | always |
-| **[Control plane](/docs/architecture/control-plane)** | the app's Worker, and one small database (D1) | Which actors there are, which life of each this is (its epoch), and whether it has ended | always. It is written only when an actor is first reached, put back from a copy, or ended |
+| **[Control plane](/docs/architecture/control-plane)** | the app's Worker, and one small database (D1) | Which actors there are, which life of each this is (its epoch), and whether it has ended | always. It is written only when an actor is first reached, restored, or ended |
 | **[Downstream](/docs/architecture/downstream)** | outside both: R2, K2, D1, Basin | Copies to start over from, a stream of changes, tables to query across actors, a history | as the app chooses |
 
 The lines between them:
@@ -21,16 +21,16 @@ The lines between them:
   ([Access](/docs/architecture/access)). So are the versions of the
   protocol and of the app's schema. None of that is the control plane's.
 - **The control plane holds only what an actor cannot know about
-  itself**: that it was put back, that it was ended, that it exists at
+  itself**: that it was restored, that it was ended, that it exists at
   all. It is read when a device connects and written a few times in an
   actor's life. It never sees a row.
-- **Downstream is told, after the fact.** The data plane hands its change
-  log on when it has committed, and does not wait. Nothing downstream is
+- **Downstream is told, after the fact.** The data plane delivers its change
+  log downstream when it has committed, and does not wait. Nothing downstream is
   asked before a change is applied, and nothing a device relies on
   depends on it.
 - **Each part knows the one before it and not the one after.** The
   control plane does not know what is downstream; the data plane does
-  not know who reads what it hands on.
+  not know who reads what it delivers downstream.
 
 ## What the server must be
 
@@ -44,8 +44,8 @@ Mofu needs four things from where it runs:
 
 Cloudflare Durable Objects give all four, and Mofu is designed for them.
 The server uses what they give without holding back for another host:
-hibernating WebSockets, alarms for trimming the change log and forgetting
-deleted keys, their storage and its limits.
+hibernating WebSockets, alarms for trimming the change log and expiring
+tombstones, their storage and its limits.
 
 Another host is not ruled out. One that can give the same may get a
 binding of its own. Rivet Actors appear to give the four; nothing has been
@@ -83,7 +83,8 @@ export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     // What this actor and its devices agree on (sync.ts).
     definition: workspace,
-    forgetDeletesAfter: days(90), // or "never"
+    changeLogRetention: days(30),
+    tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },
     // After each commit.
     changed: (changes) => {
@@ -108,7 +109,7 @@ export class WorkspaceActor extends DurableObject<Env> {
           return {
             values: { body: after.body.slice(0, 4000) },
             // Said where the row is made: those the author blocked never get it.
-            keptFrom: before ? undefined : blockedBy(db, identity),
+            exclude: before ? undefined : blockedBy(db, identity),
           }
         },
         // ...
@@ -133,10 +134,10 @@ export class WorkspaceActor extends DurableObject<Env> {
 
 - **`changed` and `use`** are for [other sync actors](/docs/architecture/actor-to-actor)
   and for what is [downstream](/docs/architecture/downstream).
-- **What is left out there** is the check on what is passed on and not
-  stored ([Presence and broadcast](/docs/architecture/passed-on)).
+- **What is left out there** is the check on what is relayed and not
+  stored ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 - **A check returns nothing to accept**, `reject(reason)` to refuse, or
-  the values to write instead and whom the row is kept from
+  the values to write instead and whom the row excludes
   ([Access control](/docs/architecture/access)).
 - **`db` is the actor's own database through Drizzle**, inside the
   transaction that applies the change. The functions are synchronous.
@@ -194,14 +195,14 @@ A row is named by its key's columns. A counter is added to, never set.
 - **Applies a batch once**, by the client's batch number. Ordering, the
   app's checks, the app's tables, the versions and the record of the batch
   are one transaction.
-- **Answers** the sender and **passes the change on** to every other socket,
+- **Answers** the sender and **sends the change** to every other socket,
   after the transaction has committed.
 - **Sleeps.** Sockets are hibernating ones; keepalives are answered without
   waking the actor.
 - **Shakes hands** on the protocol's version and the sync definition, and tells a device to
   start over when it must.
 
-**State, and a short log beside it.** The sync actor holds the latest
+**State, and a short change log beside it.** The sync actor holds the latest
 state and judges every change against it. For each transaction it also
 keeps, for a period, the message it sent to the connected devices. To
 answer "everything after cursor N" it sends those messages again; a device
@@ -221,7 +222,7 @@ later would rewrite every record in every sync actor, at the same price.
 
 **The app's own writes go through Mofu.** A scheduled job, or a call from
 another actor, changes a synced table by calling a function of Mofu's, which
-gives the change a version and passes it on like any other. A plain SQL write
+gives the change a version and sends it like any other. A plain SQL write
 to a synced table on the server would reach no device.
 
 **The app is told, and can ask.** Two more things are open to the app's

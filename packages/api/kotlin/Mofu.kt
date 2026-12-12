@@ -87,16 +87,16 @@ class Config {
     fun holds(definition: Definition, told: Holds.() -> Unit): Unit = TODO()
 }
 
-/** A change of the app's that did not hold, and why. */
-data class Told(val actor: String, val table: String, val why: Why)
+/** The outcome of an operation of the app's, where it was not applied. */
+data class OperationOutcome(val actor: String, val table: String, val outcome: Outcome)
 
-sealed interface Why {
+sealed interface Outcome {
     /** The app's check on the server refused it, with its reason; or a column's rule did. */
-    data class Rejected(val reason: String) : Why
+    data class Rejected(val reason: String): Outcome
     /** The row was deleted, or made again, before the change arrived. */
-    data object Gone : Why
-    /** The database was put back from a copy; whether the change was applied is not known. */
-    data object Removed : Why
+    data object Gone : Outcome
+    /** The server no longer holds the result (after a restore, say); whether it was applied is not known. */
+    data object Removed : Outcome
 }
 
 enum class Status { OFFLINE, SYNCING, SYNCED, UPDATE_NEEDED, REFUSED }
@@ -122,8 +122,8 @@ class Mofu private constructor() {
     suspend fun open(actor: String): Actor = TODO()
     /** Stop holding it. Its rows are removed from this device; nothing is deleted on the server. */
     suspend fun close(actor: String): Unit = TODO()
-    /** Changes that did not hold. The rows are already as the server has them. */
-    val told: Flow<Told> get() = TODO()
+    /** The outcomes of operations that were not applied. The rows are already as the server has them. */
+    val outcomes: Flow<OperationOutcome> get() = TODO()
 
     /** One sync actor this device holds. */
     class Actor {

@@ -5,8 +5,8 @@
     "connecting",
     "sending",
     "receiving",
-    "passed-on",
-    "turned-away",
+    "presence-and-broadcast",
+    "access-revoked",
     "keepalive"
   ]
 }

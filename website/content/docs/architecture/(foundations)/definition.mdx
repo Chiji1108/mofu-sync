@@ -31,8 +31,8 @@ synced, and of each:
 - the **partition** column, and whether the table is **paged**
   ([Where a row belongs](/docs/architecture/placement));
 - the row its rows **follow**. A row that follows another is held where
-  that one is held, by partition and by page; is kept from whoever that
-  one is kept from; and is deleted with it;
+  that one is held, by partition and by page; excludes whoever that
+  one excludes; and is deleted with it;
 - for each column, how changes to it meet: the last to arrive stands,
   an edit made on an older value is refused, the server decides, it is a
   **counter**, or it **merges** as a document of a named format

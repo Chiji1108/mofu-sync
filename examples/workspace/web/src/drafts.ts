@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 
 // What has been typed in each channel and not sent. It is the app's own
-// state, in memory: it is kept from one channel to the next, and is not
+// state, in memory: it stays from one channel to the next, and is not
 // a row until it is sent.
 type Drafts = {
   drafts: Record<string, string>

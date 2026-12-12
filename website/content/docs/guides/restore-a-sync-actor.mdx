@@ -1,5 +1,5 @@
 ---
-title: Put a sync actor back, end it, or list them
+title: Restore a sync actor, end it, or list them
 ---
 
 For whoever operates the app: a workspace was damaged and must go back
@@ -15,7 +15,7 @@ All three go through the control plane, the one thing kept outside each
 actor ([The control plane](/docs/architecture/control-plane)).
 
 ```ts title="server/admin.ts"
-export async function putBack(env: Env, workspace: string, to: Date) {
+export async function restoreWorkspace(env: Env, workspace: string, to: Date) {
   // The epoch is raised first, then the actor goes back; every device takes it whole.
   await restore({ actors: env.WORKSPACES, name: workspace, control: d1(env.CONTROL), to })
 }
@@ -30,7 +30,7 @@ export async function live(env: Env) {
 }
 ```
 
-## Put one back
+## Restore one
 
 1. Choose the moment to go back to. Cloudflare keeps a Durable Object's
    storage for thirty days.

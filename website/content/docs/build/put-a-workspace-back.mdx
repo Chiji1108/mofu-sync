@@ -1,5 +1,5 @@
 ---
-title: "16. A workspace put back"
+title: "16. A workspace restored"
 description: "The control plane: an epoch kept outside each actor."
 ---
 
@@ -12,15 +12,15 @@ against the API as declarations
 
 ## Goal
 
-Someone deletes half a workspace by mistake, and an operator puts it
-back as it was an hour ago. Every device must then stop trusting what
+Someone deletes half a workspace by mistake, and an operator restores
+it to how it was an hour ago. Every device must then stop trusting what
 it holds, and none may be left believing rows that no longer exist.
 
 ## Build
 
-**Why anything is needed.** A Durable Object can be put back to an
+**Why anything is needed.** A Durable Object can be restored to an
 earlier moment. Everything in it goes back, its own id and version
-included. So the actor cannot know it was put back, and a device that
+included. So the actor cannot know it was restored, and a device that
 was at version 90 would be talking to an actor at version 70 that has
 no idea anything happened.
 
@@ -28,11 +28,11 @@ no idea anything happened.
 for each sync actor. This has been there since chapter 2: it is what
 `control: d1(env.CONTROL)` is, in every call the Worker makes.
 
-**Putting a workspace back is one call**, made by an operator and never
+**Restoring a workspace is one call**, made by an operator and never
 by a device:
 
 ```ts title="server/admin.ts"
-export async function putBack(env: Env, workspace: string, to: Date) {
+export async function restoreWorkspace(env: Env, workspace: string, to: Date) {
   // The epoch is raised first, then the actor goes back; every device takes it whole.
   await restore({ actors: env.WORKSPACES, name: workspace, control: d1(env.CONTROL), to })
 }
@@ -58,13 +58,13 @@ when it meets an actor it does not know.
 
 ## What happens under the hood
 
-<SyncSteps scene="put-back" />
+<SyncSteps scene="restored" />
 
-Take a copy and put it back yourself, with edits before and after.
+Take a copy and restore it yourself, with edits before and after.
 
 - **The epoch is raised first, then the actor goes back.** If the
   second step fails, devices take the workspace whole once for nothing.
-  The other order could leave an actor put back with no one told.
+  The other order could leave an actor restored with no one told.
 - **The actor is told its epoch before it says anything to anyone.**
   The Worker reads it with every connection. Given one greater than it
   remembers, the actor takes a new id.
@@ -77,14 +77,14 @@ Take a copy and put it back yourself, with edits before and after.
 ## What if something goes wrong?
 
 <Accordions multiple>
-<Accordion title="Changes made after the moment it was put back to are gone.">
+<Accordion title="Changes made after the moment it was restored to are gone.">
 
 That
-is what putting back means. The person who made them is not told one
+is what restoring means. The person who made them is not told one
 by one: their device takes the workspace whole and shows it as it is.
 
 </Accordion>
-<Accordion title="A change was sent, and the answer never came, before it was put back.">
+<Accordion title="A change was sent, and the answer never came, before it was restored.">
 
 The device cannot know whether it is in the copy. It is told
 *removed*: it may not have been saved.
@@ -94,10 +94,10 @@ The device cannot know whether it is in the copy. It is told
 
 New connections are refused.
 Sockets already open go on. Going on with the last epoch known could
-miss a workspace that has just been put back.
+miss a workspace that has just been restored.
 
 </Accordion>
-<Accordion title="D1 is itself put back.">
+<Accordion title="D1 is itself restored.">
 
 An epoch could go down, and nothing in
 Mofu can see that. It is an operator's rule: the epoch only goes up.
@@ -116,10 +116,10 @@ is what stops it.
 
 <Quiz
   questions={[
-    {"question": "Why can the actor not notice by itself that it was put back?", "options": ["It is asleep while it happens.", "Everything it could compare with went back with it, its id and version included.", "It can, but it is not allowed to say so."], "correct": 1, "explanation": "So one number is kept where putting the actor back does not reach.", "related": "/docs/architecture/control-plane#why-anything-is-kept-outside"},
-    {"question": "Why is the epoch raised before the actor is put back, and not after?", "options": ["It is faster.", "If the second step fails, devices take the workspace whole once for nothing. In the other order an actor could be put back and no one told.", "D1 must be written before a Durable Object."], "correct": 1, "explanation": "Of the two ways to fail halfway, this one is harmless.", "related": "/docs/architecture/control-plane#the-epoch"},
-    {"question": "Bob renamed a task after the moment the workspace was put back to. He reconnects. What does he see?", "options": ["His title, which is sent again.", "The old title. His rename was applied and confirmed before, so it is not in his log, and it is not in the workspace any more.", "A message for each change that was lost."], "correct": 1, "explanation": "The fifth step of the figure."},
-    {"question": "Alice voted offline before the workspace was put back, and reconnects after. What becomes of her vote?", "options": ["It is dropped with everything else she held.", "It is still in her log, and is sent to the actor as it now is.", "It is applied twice."], "correct": 1, "explanation": "Taking the workspace whole replaces what is confirmed. The log is the device's own. The last step of the figure."},
+    {"question": "Why can the actor not notice by itself that it was restored?", "options": ["It is asleep while it happens.", "Everything it could compare with went back with it, its id and version included.", "It can, but it is not allowed to say so."], "correct": 1, "explanation": "So one number is kept where restoring the actor does not reach.", "related": "/docs/architecture/control-plane#why-anything-is-kept-outside"},
+    {"question": "Why is the epoch raised before the actor is restored, and not after?", "options": ["It is faster.", "If the second step fails, devices take the workspace whole once for nothing. In the other order an actor could be restored and no one told.", "D1 must be written before a Durable Object."], "correct": 1, "explanation": "Of the two ways to fail halfway, this one is harmless.", "related": "/docs/architecture/control-plane#the-epoch"},
+    {"question": "Bob renamed a task after the moment the workspace was restored to. He reconnects. What does he see?", "options": ["His title, which is sent again.", "The old title. His rename was applied and confirmed before, so it is not in his outbox, and it is not in the workspace any more.", "A message for each change that was lost."], "correct": 1, "explanation": "The fifth step of the figure."},
+    {"question": "Alice voted offline before the workspace was restored, and reconnects after. What becomes of her vote?", "options": ["It is dropped with everything else she held.", "It is still in her outbox, and is sent to the actor as it now is.", "It is applied twice."], "correct": 1, "explanation": "Taking the workspace whole replaces what is confirmed. The outbox is the device's own. The last step of the figure."},
   ]}
 />
 
@@ -128,7 +128,7 @@ is what stops it.
 <Cards>
   <Card title="The control plane" href="/docs/architecture/control-plane">
   </Card>
-  <Card title="Put a sync actor back, end it, or list them" href="/docs/guides/restore-a-sync-actor">
+  <Card title="Restore a sync actor, end it, or list them" href="/docs/guides/restore-a-sync-actor">
     The steps, as a guide
   </Card>
   <Card title="What can go wrong" href="/docs/architecture/failure-model">

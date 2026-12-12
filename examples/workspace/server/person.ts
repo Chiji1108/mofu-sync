@@ -12,7 +12,8 @@ type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor> }
 export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
     definition: person,
-    forgetDeletesAfter: days(90),
+    changeLogRetention: days(30),
+    tombstoneRetention: days(90),
     policy: {
       // Named people/<user id>: only that person connects, and only to read.
       connect: (identity) => (`people/${identity}` === this.ctx.id.name ? 'read' : null),
@@ -42,7 +43,7 @@ export class PersonActor extends DurableObject<Env> {
       // Two pulls may overlap; the one that finishes last may be the older.
       if (news.version <= this.taken(workspace)) return
       // The whole, not what follows: what it does not hold is gone.
-      if (news.restart) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
+      if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
       for (const c of news.changes) {
         if (c.table !== 'tasks') continue
         const key = { workspace, taskId: c.row.id }

@@ -22,7 +22,7 @@ for (const scene of scenes) {
     for (const frame of scene.frames) assert.deepEqual(inspect(frame.steps).diagnostics, [], frame.label)
     const end = inspect(scene.frames.at(-1)!.steps)
     for (const device of end.devices) {
-      assert.deepEqual(local(device).pending, [], device.id)
+      assert.deepEqual(local(device).outbox, [], device.id)
       assert.deepEqual(tasks(local(device).confirmed), tasks(server(end).tables), device.id)
       assert.deepEqual(tasks(local(device).tables), tasks(server(end).tables), device.id)
     }
@@ -59,17 +59,17 @@ test('scene reactions: a reaction goes where its message is held', () => {
   assert.deepEqual(bob(3), [['m1', 1], ['m2', 0], ['m3', 1]])
 })
 
-test('scene blocked: a message kept from someone reaches none of their devices', () => {
+test('scene blocked: a message that excludes someone reaches none of their devices', () => {
   const at = frames('blocked')
   for (const i of [1, 2, 3]) assert.equal(messages(local(at[i]!.devices[1]!).tables).includes('m1'), false)
   assert.deepEqual(messages(local(at[3]!.devices[0]!).tables), ['m1', 'm2'])
-  assert.deepEqual(rows(server(at[3]!).tables, 'messages')[0]!.values.keptFrom, ['Bob'])
+  assert.deepEqual(rows(server(at[3]!).tables, 'messages')[0]!.values.excluded, ['Bob'])
 })
 
-test('scene put-back: what came after the copy is gone, and what was never applied is sent', () => {
-  const at = frames('put-back')
+test('scene restored: what came after the copy is gone, and what was never applied is sent', () => {
+  const at = frames('restored')
   assert.equal(tasks(server(at[2]!).tables)[0]!.title, 'Draft the brief')
-  // Put back: the epoch is another, and the title is the copy's.
+  // Restored: the epoch is another, and the title is the copy's.
   assert.deepEqual([server(at[3]!).epoch, tasks(server(at[3]!).tables)[0]!.title], [1, 'Write the brief'])
   assert.deepEqual(at[3]!.devices.map((d) => d.connection), ['closed', 'closed'])
   // Bob takes it whole; Alice's vote, never applied, is sent to the actor as it now is.
@@ -90,9 +90,9 @@ test('scene notes: two lines written apart are both in the notes, and no one is 
   assert.deepEqual(at[4]!.devices.flatMap((d) => local(d).notices), [])
 })
 
-test('scene handed-on: an entry handed on twice is applied once', () => {
-  const at = frames('handed-on')
-  const waiting = (i: number) => server(at[i]!).handedOn as string[]
+test('scene delivered-downstream: an entry delivered downstream twice is applied once', () => {
+  const at = frames('delivered-downstream')
+  const waiting = (i: number) => server(at[i]!).delivered as string[]
   const reader = (i: number) => ({ reached: at[i]!.readers[0]!.reached, rows: tasks(at[i]!.readers[0]!.tables) })
   assert.deepEqual([waiting(1), reader(1)], [[], { reached: 0, rows: [] }])
   assert.equal(waiting(2).length, 2)
@@ -108,7 +108,7 @@ test('what a reader does by hand: every order of a few actions leaves nothing wr
     act.vote('Bob'), act.remove('Bob'), act.add('Bob', 3), act.note('Alice', 1), act.note('Bob', 2), act.note('Bob', 1),
     act.open('Alice', 'design'), act.open('Bob', 'design'), act.leave('Bob', 'design'), act.older('Bob', 'design'),
     act.say('Alice', 'design', 1), act.say('Bob', 'random', 2), act.say('Alice', 'design', 3, ['Bob']), act.react('Bob', 'm1'), act.react('Alice', 'm3'),
-    act.copy(), act.putBack(), act.handOn(), act.handOn(false), act.read(),
+    act.copy(), act.restore(), act.deliverDownstream(), act.deliverDownstream(false), act.read(),
   ]
   let seed = 7
   const pick = () => moves[(seed = (seed * 48271) % 2147483647) % moves.length]!
@@ -144,7 +144,7 @@ test('messages of pages: rows asked for come back as rows', () => {
   assert.ok(!moved.some((m) => m.endsWith(': said')))
 })
 
-test('messages: a change that did not hold comes back as refused, and each message is counted once', () => {
+test('messages: a change that was not applied comes back as refused, and each message is counted once', () => {
   const { frames } = scenes.find((s) => s.id === 'offline-edit')!
   const base = frames[0]!.steps
   // Both assign the task to themselves while apart; Bob's reaches the server first.
@@ -168,7 +168,7 @@ test('events: what is done where no message is, in the order it was done', () =>
   assert.deepEqual(told(3), ['connected', 'hello', 'welcome', 'changes'])
 })
 
-test('events: an app is told of a change that did not hold, after the message that says so', () => {
+test('events: an app is told of a change that was not applied, after the message that says so', () => {
   const { frames } = scenes.find((s) => s.id === 'edit-together')!
   const last = events(frames.at(-1)!.steps, frames.at(-2)!.steps.length)
   const refused = last.findIndex((e) => e.kind === 'message' && e.what === 'refused')

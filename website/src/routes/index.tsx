@@ -54,7 +54,7 @@ const features: { icon: LucideIcon; title: string; body: string }[] = [
   {
     icon: Layers,
     title: 'Sync only what you need.',
-    body: 'A table is divided into partitions and held by the page. A device takes the channels it has open, not the whole database.',
+    body: 'A table is partitioned into partitions and held by the page. A device takes the channels it has open, not the whole database.',
   },
   {
     icon: Cloud,

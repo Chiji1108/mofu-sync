@@ -2,112 +2,259 @@
 title: Terms
 ---
 
-- **Actor**: a sync actor ([the design](/docs), [Sync actors and identities](/docs/architecture/concepts)): one stateful actor on the
-  server, the tables in it and the order of the changes made to them.
-- **Device**: one SQLite database of the app, on one machine. It has a
-  **client id**, 16 random bytes made when Mofu's tables are first created
-  and never changed.
+The words this specification uses, grouped by what they are about. Each is
+written in lower case in a sentence, and is the name of a type or a field
+where an SDK has one.
+
+This page is where a name is decided. The specification, the design, the
+course, the figures and every SDK use the names as they are written here;
+a language spells one in its own way (`full_resync` on the wire,
+`fullResync` in TypeScript) and means the same thing.
+
+## Actors and identity
+
+- **Sync actor**, or **actor**: one stateful actor on the server, the
+  tables in it and the order of the changes made to them
+  ([Sync actors and identities](/docs/architecture/concepts)).
+- **Actor id**: 16 random bytes that name an actor's database, made when
+  its tables are first created, and made anew when the actor learns it was
+  restored.
+- **Epoch**: the number of times an actor has been restored. It is kept
+  outside the actor as well, which is how an actor learns of a restore
+  ([Actor state](/docs/spec/actor-state)).
+- **Device**: one SQLite database of the app, on one machine.
+- **Client id**: 16 random bytes that name a device, made when Mofu's
+  tables are first created in it and never changed.
 - **Identity**: who a socket speaks for, as the app told the actor when the
   socket was opened ([Connecting](/docs/spec/connecting)). Several devices
   may have one identity.
+
+An actor id and an epoch are not the same thing. The id says *which*
+database a device last spoke to; the epoch says *how many times* that actor
+has been restored. A restore changes both.
+
+## Data model
+
 - **Value**: what SQLite stores: null, a 64-bit integer, a 64-bit float, text
   (UTF-8) or a blob.
-- **Key**: the values of a table's primary key columns, in the order the
-  table declares them: one value, or several. None of them is null. A
-  column of the key is never changed, as the key is not.
-- **Generation**: 8 random bytes that name one life of a row, from its
-  insert to its delete. Whoever makes the row makes it: the device, in the
-  write that inserts the row, or the actor for a write of the app's on
-  the server. A row deleted and made again under its key is another
-  generation. A row also lists the generations of inserts that **met**
-  it: two devices that made the same row each named it their own way, and
-  a change that names any of them is a change to that row. Generations
-  are kept in Mofu's own tables, not in the app's.
+- **Primary key**, or **key**: the values of a table's primary key columns,
+  in the order the table declares them: one value, or several (a
+  **composite primary key**). None of them is null. A column of the key is
+  never changed, as the key is not.
+- **Row generation**, or **generation**: 8 random bytes that name one life
+  of a row, from its insert to its delete. Whoever makes the row makes it:
+  the device, in the write that inserts the row, or the actor for a write
+  of the app's on the server. A row deleted and made again under its key
+  is another generation. Generations are kept in Mofu's own tables, not in
+  the app's.
+- **Coalesced insert**: an insert of a key that the actor already had a
+  row for, where the rules let the two be one row
+  ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
+  The row then lists both generations, and a change that names either is
+  a change to that row. Nothing is thrown away as a duplicate, and no
+  document is merged: that is a merging column's word.
 - **Column kind**: a synced column is a **value** column, which is set; a
   **counter**, an integer which is added to; or a **merging** column, a
   blob that holds a document, which is merged into. Device and actor
   agree on the kind of every column.
-- **Format**: what device and actor share for a merging column, from a
-  library the app chose. It gives two things. To **merge** a part into a
-  document: merging parts in any order, and merging one more than once,
-  give the same document. And the **part** of one document that another
-  does not hold. A whole document is a part, and an empty column is a
-  document that holds nothing. Mofu reads no document itself.
-- **Row change**: a table's name, a row's key, the generation it is about,
-  and one of
-  - **insert**, with every synced column of the row and its value. Sent by
-    a device, it also says what the device knew of the key
-    ([Device state](/docs/spec/device-state)): the generation it was made
-    **after**, if the device had deleted one, and the version the device
-    had **seen through**; and for a row that goes with a parent, the
-    parent's generation. Sent by the actor for a table that is paged or
-    divided, it also carries the row's arrival;
-  - **update**, with some of the row's columns. Sent by a device, a value
-    column comes with its value and a **base**, a counter with an
-    **amount** to add, and a merging column with a part. Sent by the
-    actor, a value column comes with its value and its version, a counter
-    with its value, a merging column with the part the actor merged in,
-    and an update made of an insert that met the row with that insert's
-    generation;
-  - **delete**.
+- **Merge format**, or **format**: what device and actor share for a
+  merging column, from a library the app chose. It gives two things. To
+  **merge** a merge payload into a document: merging payloads in any order,
+  and merging one more than once, give the same document. And the **merge
+  payload**: what one document holds that another does not. A whole
+  document is a merge payload, and
+  an empty column is a document that holds nothing. Mofu reads no document
+  itself.
 
-  An update and a delete touch the row that lists the generation they
-  name, and no other.
+A row generation is not an epoch. A generation is one row's; an epoch is a
+whole actor's.
+
+## Partial synchronization
+
 - **Partition**: the rows of a table that hold one value in the table's
-  **partition column**, a column that is never changed. A table that
-  has such a column is **divided**, and a device holds the partitions it
+  **partition column**, a column that is never changed. A table that has
+  such a column is **partitioned**, and a device holds the partitions it
   has asked for. A table that has none is one partition, which every
   device holds.
 - **Table mode**: a synced table is **full**, of which a device holds
   every row of a partition it holds, or **paged**, of which it holds the
   newest rows of the partition and whatever older ones it has asked for.
-- **Parent**: a table may say that each of its rows **goes with** one row
+- **Parent**: a table may say that each of its rows **follows** one row
   of another table, its parent, named by columns that hold the parent's
   key and are never changed. Such a table has no mode and no partition
-  column of its own. A parent may itself go with a parent.
-- **Arrival**: the version at which the actor inserted a row. Rows of a
-  partition are paged in the order of their arrival, so a new row always
-  comes after every row there is.
-- **Kept from**: the identities an actor never sends a row to. They are
-  fixed when the row is inserted ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
+  column of its own. A parent may itself follow a parent. A row that
+  follows a parent is synced where its parent is, excluded from whom its
+  parent is, and deleted when its parent is: more than a foreign key that
+  cascades.
+- **Arrival version**: the version at which the actor inserted a row. Rows
+  of a partition are paged in the order of their arrival versions, so a
+  new row always comes after every row there is.
+- **Excluded identities**: the identities an actor never sends a row to.
+  They are fixed when the row is inserted
+  ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
   Usually there are none.
-- **Place**: a row's partition, its arrival and whom it is kept from. A row
-  that goes with a parent has its parent's place, and is kept besides from
-  whomever its own insert added. A row's place never changes.
-- **Range**: the arrivals, within one partition, after one version and up
-  to another, written (*after*, *through*].
-- **Base**: the version of a column's value that an edit was made on: the
-  version the device held for that column, in the row the app saw, when
-  the edit was recorded ([Device state](/docs/spec/device-state)).
-- **Confirmed**: what the actor has sent a device, as against what the
-  app has changed since.
+- **Row placement**: a row's partition, its arrival version and its
+  excluded identities. A row that follows a parent has its parent's
+  placement, and excludes besides whomever its own insert added. A row's
+  placement never changes.
+- **Range**: the arrival versions, within one partition, after one version
+  and up to another, written (*after*, *through*].
+- **Held range**: a range within which a device has every row the actor
+  has for its identity. The one that reaches the device's cursor and grows
+  with it is the partition's **head**, and a device **holds** a partition
+  that has a head.
 
 What a device holds of a table is said in two steps: which partitions, and
-which ranges of each. Of a row that goes with a parent it is said in one:
+which ranges of each. Of a row that follows a parent it is said in one:
 the device holds it if it has the parent.
 
 Device and actor agree, for every table, on its mode, its partition column
-and the parent its rows go with.
+and the parent its rows follow ([The sync definition](/docs/spec/definition)).
+
+## Local state
+
+What a device keeps, for each actor it syncs
+([Device state](/docs/spec/device-state)).
+
+- **Confirmed state**: what the actor has sent the device, as against what
+  the app has changed since. A **confirmed row** is one row of it. It is
+  not a before-image: what arrives from the actor keeps it up to date.
+- **Write**: a change the app makes to its own database, through its own
+  ORM. Mofu has no API for it.
+- **Operation**: what a write did to one row, as the device recorded it:
+  an insert, an update or a delete, with what is needed to send it.
+- **Outbox**: the operations the actor has not yet confirmed, in the order
+  the writes were made. What the app reads is the confirmed state with the
+  outbox applied on top.
+- **Sequence number**, or **seq**: the number of an operation. A database
+  never gives one twice, whatever leaves the outbox
+  ([Seq](/docs/spec/device-state#seq)).
+- **Base version**: the version of a column's value that an update was
+  made on: the version the device held for that column, in the row the
+  app saw, when the operation was recorded.
+- **Cursor**: the version up to which the device has everything it holds.
+  A device with no cursor has nothing to continue from.
+- **Seen-through version**: the greatest version the device has received
+  from an actor.
+- **Synced identity**: the identity the device took its rows under, as
+  welcome named it. A device says it in hello, and an actor that welcomes
+  it as someone else resyncs it in full.
+
+A cursor and a seen-through version are not the same thing. The cursor is
+given up when a resync begins and set again when it ends; the seen-through
+version is kept
+through it, and says what an insert recorded meanwhile knew of.
+
+## Synchronization protocol
+
+- **Row change**: a table's name, a row's key, the generation it is about,
+  and one of
+  - **insert**, with every synced column of the row and its value. Sent by
+    a device, it also says what the device knew of the key: the generation
+    it was made **after**, if the device had deleted one, and the version
+    the device had seen through (its seen-through version); and for a row that follows a parent,
+    the parent's generation. Sent by the actor for a table that is paged
+    or partitioned, it also carries the row's arrival version;
+  - **update**, with some of the row's columns. Sent by a device, a value
+    column comes with its value and a base version, a counter with an
+    **amount** to add, and a merging column with a merge payload. Sent by the
+    actor, a value column comes with its value and its version, a counter
+    with its value, a merging column with the merge payload the actor merged in,
+    and an update made of a coalesced insert with that insert's generation;
+  - **delete**.
+
+  An update and a delete touch the row that lists the generation they
+  name, and no other. An operation is what a device keeps; a row change is
+  what is sent.
+- **Batch**: the row changes of one push, applied by the actor in one
+  transaction. Its number is the sequence number of its last operation.
+- **In-flight batch**: the batch a device has sent and has not been told
+  of. There is at most one for each actor
+  ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
+- **Catch-up**: what an actor sends a device that connects, up to the
+  actor's version at that moment: the entries of the change log after the
+  device's cursor, or a full resync.
+- **Full resync**, or **resync**: catch-up in which the actor sends its
+  state whole, as inserts, and the device writes it over its confirmed
+  state. It is a procedure, not a snapshot: the outbox is kept and sent
+  after it.
+- **Access revoked**: an actor closes a socket because its identity may no
+  longer connect. The device stops syncing that actor and tells the app
+  ([Access revoked](/docs/spec/access-revoked)). An identity that may not
+  connect in the first place is **refused** instead, in answer to hello.
+
+## Conflicts and outcomes
+
+- **Conflict**: an update of a value column whose base version is not the
+  version the actor holds for it. The column's rule then decides.
+- **Change result**, or **result**: what an actor did with one row change
+  of a batch.
+  - **applied**: the actor made the change, or found it already made.
+  - **rejected**, with a short reason: a rule or a check of the app's
+    refused it.
+  - **gone**: the row, or the generation the change names, is not there
+    for this sender. A row the sender is excluded from answers the same
+    way, so that nothing is learned of it.
+- **Batch result**: the change results of a batch's row changes, with the
+  conflicts found, which the actor keeps for the client until its next
+  batch.
+- **Operation outcome**: what an app is told of an operation that has left
+  the outbox: a change result, or
+  - **removed**: the actor no longer holds the batch result. The
+    operation may have been applied. It happens after a restore, and once
+    the actor has dropped what it kept.
+
+A change result is the actor's, and there are three. An outcome is what reaches
+the app, and there are four. *Removed* is not a failure, so the outcomes
+other than *applied* have no one word: this specification names them.
+
+## Storage and recovery
+
+What an actor keeps beside the app's tables
+([Actor state](/docs/spec/actor-state)).
+
+- **Version**: a counter in an actor. Every row change the actor applies
+  takes the next number.
+- **Change log**: one entry for each transaction that changed synced
+  tables, which is what catch-up reads. It is kept for a period, not for
+  ever: the **change log start version**, or **change log start**, is the
+  version before the oldest entry. The app sets the period
+  (`changeLogRetention`), counted from when an entry's transaction was
+  made, and may set the most room the change log takes.
+- **Tombstone**: what an actor keeps of a deleted row: its table, key and
+  generations, and the version of the delete.
+- **Tombstone expiry**: an actor drops a tombstone after a period the app
+  sets (`tombstoneRetention`), counted from when the row was deleted, by
+  the actor's clock; or never. After the same period it may drop a batch
+  result, which is when an operation can be told *removed*.
+- **Restore**: an actor's database, or a device's, is as it was at an
+  earlier time. For an actor it is the host's point-in-time restore, and
+  the actor takes a new actor id and the next epoch.
+
+An outbox and a change log are not the same thing. The outbox is a
+device's, and holds what is not yet confirmed. The change log is an
+actor's, and holds what is.
 
 Everything a device keeps is kept per actor. A row is named by its actor, its
-table and its key; logs, batches and cursors of different actors never mix.
+table and its key; outboxes, batches and cursors of different actors never
+mix.
 
-## Other names for these
+## Near names
 
-The protocol uses its own plain words. The usual names for the same things:
+Words used elsewhere for something close, and how what is meant here
+differs.
 
-| Here | Elsewhere |
-| --- | --- |
-| the log | outbox, pending changes, change log |
-| confirmed row | base row, before-image, server snapshot |
-| what became of a batch | acknowledgement, mutation result |
-| batch in flight | in-flight or unacknowledged batch |
-| deleted key | tombstone |
-| generation | incarnation, row epoch |
-| change log | short log, operation log window |
-| restart | snapshot, full resync |
-| cursor | checkpoint, last seen version |
-| catching up | initial sync, backfill |
-| held range | window of a partially synced table |
-| goes with, parent | child row, a foreign key that cascades |
-| kept from | per-row visibility, an exclusion list |
+| Here | Elsewhere | The difference |
+| --- | --- | --- |
+| outbox | pending changes, mutation queue | It holds operations on rows, as recorded from the app's own writes. There is no mutation the app names. |
+| confirmed row | base row, before-image, server snapshot | It is not fixed at the first write: what arrives keeps changing it. |
+| batch result | acknowledgement | It says the result of each row change, not only that the batch arrived. |
+| tombstone | tombstone | The same. |
+| row generation | incarnation, row epoch | The same as an incarnation. Here an epoch is an actor's, never a row's. |
+| change log | operation log, write-ahead log | It is a window, trimmed by age. A device behind it is resynced. |
+| full resync | snapshot, initial sync | A procedure. A device's first catch-up is one; so is a later one behind the change log start. |
+| catch-up | initial sync, backfill | It also covers what a device missed while it was away. |
+| cursor | checkpoint, last seen version | Not the last version seen: that is the seen-through version. |
+| held range | window, subscription | Of a paged table, by arrival version. |
+| follows | foreign key that cascades | It also decides where the row is synced and whom it is excluded from. |
+| excluded identities | per-row visibility, a deny list | Fixed at insert, and never changed. |

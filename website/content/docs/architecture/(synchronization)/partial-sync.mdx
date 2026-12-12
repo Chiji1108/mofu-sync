@@ -36,7 +36,7 @@ it **paged**, on the server and where it names the table on the device:
   only what comes in order on the socket is known to be no older than what
   the device has.
 - **What it does not do.** Pages cannot be cut any other way than by
-  arrival: not "next month's events", not "the rows that are mine". And
+  arrival version: not "next month's events", not "the rows that are mine". And
   Mofu runs no query on the server for the app.
 
 **Rows chosen by a condition are not synced as such**, and that is meant. A
@@ -54,7 +54,7 @@ from [the example app](/docs/build), and may change before
 the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
-A device says which sync actors it holds, and of a divided table which
+A device says which sync actors it holds, and of a partitioned table which
 partitions. Here Alice, Bob, Charlie and Dana each open a channel of a
 workspace and scroll up.
 
@@ -164,7 +164,7 @@ channel.let_go().await?;
 
 ## What a device holds of a table
 
-Data is divided in four steps. The first three say where a row belongs; the
+Data is partitioned in four steps. The first three say where a row belongs; the
 last says how much of it a device holds.
 
 | Step | What it is |
@@ -181,17 +181,17 @@ A table that names no partition is one partition: the whole of it. So the
 two kinds of table are two cases of one thing. A full table is one
 partition held whole. A paged table is one partition held in part.
 
-**A table can be divided into partitions** by a column that is never
+**A table can be partitioned into partitions** by a column that is never
 changed (an event's calendar, a line's channel), and a device then holds
 the partitions it asks for, each whole or in pages. That is built after
 paged tables ([Roadmap](/docs/project/roadmap)). The reasons are in
 [Where a row belongs](/docs/architecture/placement), with the rows that go
-with a row and the rows kept from someone.
+with a row and the rows that exclude someone.
 
 - **A partition is not a condition.** The column never changes, so a row
   never passes from one partition to another, and the server has nothing
   to work out when a row changes. That is what a condition cannot promise,
-  and why pages are cut by arrival and by nothing else.
+  and why pages are cut by arrival version and by nothing else.
 - **When it earns its place.** Many small divisions held by one device,
   where a sync actor for each would be a socket for each; or divisions
   that one check or one order must see together.

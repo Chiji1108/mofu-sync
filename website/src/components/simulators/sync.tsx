@@ -176,8 +176,8 @@ function Messages({ rows, of }: { rows: MessageRow[]; of: string }) {
               <span key={row.key} className="rounded bg-fd-muted px-1.5 py-0.5">
                 {row.label}
                 {row.reactions > 0 && ` 👍${row.reactions > 1 ? row.reactions : ''}`}
-                {row.keptFrom.length > 0 && (
-                  <span className="text-fd-muted-foreground"> · kept from {row.keptFrom.join(', ')}</span>
+                {row.excluded.length > 0 && (
+                  <span className="text-fd-muted-foreground"> · excludes {row.excluded.join(', ')}</span>
                 )}
               </span>
             ))}
@@ -247,7 +247,7 @@ function Actions({ device }: { device: DeviceView }) {
                   className={button}
                   onClick={() => onDo(act.say(who, channel, next, [other]))}
                 >
-                  Write in #{channel}, kept from {other}
+                  Write in #{channel}, excluding {other}
                 </button>
               )}
             </span>
@@ -292,7 +292,7 @@ function Actions({ device }: { device: DeviceView }) {
   );
 }
 
-/** One device with everything it holds: the app's table, what is confirmed, the log. */
+/** One device with everything it holds: the app's table, what is confirmed, the outbox. */
 /** One side at a time, under the table: the server's rows, or one of a device's three things. */
 function Detail() {
   const { now, scene, driving } = useSim((s) => s);
@@ -304,7 +304,7 @@ function Detail() {
   const tabs = [
     { id: 'app' as const, name: 'App table' },
     ...(chat ? [] : [{ id: 'confirmed' as const, name: 'Confirmed' }]),
-    { id: 'log' as const, name: `Pending log${device && device.log.length > 0 ? ` · ${device.log.length}` : ''}` },
+    { id: 'log' as const, name: `Outbox${device && device.outbox.length > 0 ? ` · ${device.outbox.length}` : ''}` },
   ];
   const shown = tabs.some((t) => t.id === tab) ? tab : 'app';
   const pill = (on: boolean) =>
@@ -352,12 +352,12 @@ function Detail() {
             </Flash>
           )}
           {shown === 'log' &&
-            (device.log.length === 0 ? (
-              <p className="text-sm text-fd-muted-foreground">Nothing pending.</p>
+            (device.outbox.length === 0 ? (
+              <p className="text-sm text-fd-muted-foreground">The outbox is empty.</p>
             ) : (
               <ol className="space-y-1 font-mono text-xs">
                 <AnimatePresence initial={false}>
-                  {device.log.map((line) => (
+                  {device.outbox.map((line) => (
                     <motion.li
                       key={line}
                       layout
@@ -378,8 +378,10 @@ function Detail() {
               <ul className="space-y-1 text-sm">
                 {device.told.map((notice, i) => (
                   <li key={i} className="flex flex-wrap items-baseline gap-x-2">
-                    {/* Refused, whatever the reason; the reason is the protocol's word for it. */}
-                    <code className="rounded bg-red-500/10 px-1 text-xs text-red-500">{notice.outcome}</code>
+                    {/* The protocol's word for the outcome. Removed is not known to have failed, so it is not red. */}
+                    <code className={cn('rounded px-1 text-xs', notice.outcome === 'removed' ? 'bg-fd-muted text-fd-muted-foreground' : 'bg-red-500/10 text-red-500')}>
+                      {notice.outcome}
+                    </code>
                     {notice.text}
                   </li>
                 ))}
@@ -418,7 +420,7 @@ function TaskCard({ device }: { device: DeviceView }) {
   const onDo = useSim((s) => s.do);
   const who: Person = device.name;
   const task = device.sees[0];
-  // Told something by the last move: a change of this device's did not hold.
+  // Something was told by the last move: an operation of this device's was not applied, or its outcome is not known.
   const refused = useSim((s) => s.moved.some((e) => e.kind === 'told' && e.device === who));
   return (
     <AnimatePresence mode="popLayout" initial={false}>
@@ -608,7 +610,7 @@ function AppScreen({ device }: { device: DeviceView }) {
   const kind: Kind = useSim((s) => s.scene.kind);
   const onDo = useSim((s) => s.do);
   const who: Person = device.name;
-  const waiting = device.log.length > 0;
+  const waiting = device.outbox.length > 0;
   const told = device.told.at(-1);
   return (
     <div className="flex min-w-0 flex-col overflow-hidden rounded-xl border bg-fd-card">
@@ -652,7 +654,7 @@ function AppScreen({ device }: { device: DeviceView }) {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className="rounded-md border border-red-500/40 bg-red-500/10 px-2 py-1 text-xs"
+              className={cn('rounded-md border px-2 py-1 text-xs', told.outcome === 'removed' ? 'border-fd-border bg-fd-muted' : 'border-red-500/40 bg-red-500/10')}
             >
               {told.text}
             </motion.p>
@@ -718,7 +720,7 @@ const said = (e: Event): { who: string; what: string; colour: string } => {
     case 'disconnected':
       return { who: e.device, what: 'disconnected', colour: '#94a3b8' };
     case 'told':
-      return { who: e.device, what: `the app is told (${e.outcome}): ${e.text}`, colour: '#ef4444' };
+      return { who: e.device, what: `the app is told (${e.outcome}): ${e.text}`, colour: e.outcome === 'removed' ? '#9ca3af' : '#ef4444' };
   }
 };
 
@@ -775,7 +777,7 @@ function Wire() {
 
         {now.devices.map((device) => {
           const { x, y } = at[device.name];
-          const pending = device.log.length;
+          const pending = device.outbox.length;
           const level = device.cursor === now.server.version;
           return (
             <g key={device.name}>
@@ -895,33 +897,33 @@ export function SyncSteps({ scene: id, view: showing = 'app' }: { scene: string;
   );
 }
 
-/** The operator's two moves: a copy of the workspace, and the workspace put back to it. */
-function PutBack() {
+/** The operator's two moves: a point to restore to, and the workspace restored to it. */
+function Restore() {
   const copy = useSim((s) => s.now.server.copy);
   const onDo = useSim((s) => s.do);
   return (
-    <Part title="A copy to put it back from">
-      <p className="text-sm">{copy === null ? 'none taken' : `taken at version ${copy}`}</p>
+    <Part title="A point to restore to">
+      <p className="text-sm">{copy === null ? 'none marked' : `marked at version ${copy}`}</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         <button type="button" className={button} onClick={() => onDo(act.copy())}>
-          Take a copy
+          Mark this point
         </button>
-        <button type="button" className={button} disabled={copy === null} onClick={() => onDo(act.putBack())}>
-          Put it back
+        <button type="button" className={button} disabled={copy === null} onClick={() => onDo(act.restore())}>
+          Restore to it
         </button>
       </div>
     </Part>
   );
 }
 
-/** What the actor has handed on, and one reader of it. */
+/** What the actor has delivered downstream, and one reader of it. */
 function Downstream() {
   const { waiting, reader } = useSim((s) => s.now.downstream);
   const onDo = useSim((s) => s.do);
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="flex flex-col gap-2 rounded-lg border bg-fd-card p-3">
-        <p className="font-semibold">Handed on</p>
+        <p className="font-semibold">Delivered downstream</p>
         <Part title="Waiting to be read">
           {waiting.length === 0 ? (
             <p className="text-sm text-fd-muted-foreground">nothing</p>
@@ -934,11 +936,11 @@ function Downstream() {
           )}
         </Part>
         <div className="flex flex-wrap gap-1.5">
-          <button type="button" className={button} onClick={() => onDo(act.handOn())}>
-            Hand on
+          <button type="button" className={button} onClick={() => onDo(act.deliverDownstream())}>
+            Deliver downstream
           </button>
-          <button type="button" className={button} onClick={() => onDo(act.handOn(false))}>
-            Hand on, and lose the answer
+          <button type="button" className={button} onClick={() => onDo(act.deliverDownstream(false))}>
+            Deliver, and lose the answer
           </button>
         </div>
       </div>
@@ -1048,8 +1050,8 @@ function Compare() {
             <th className={cn(cell, 'font-sans font-normal text-fd-muted-foreground')}>Pending</th>
             <td className={cell}>—</td>
             {now.devices.map((d) => (
-              <td key={d.name} className={cn(cell, d.log.length > 0 && 'text-amber-500')}>
-                {d.log.length}
+              <td key={d.name} className={cn(cell, d.outbox.length > 0 && 'text-amber-500')}>
+                {d.outbox.length}
               </td>
             ))}
           </tr>
@@ -1069,7 +1071,8 @@ const showings: { id: Showing; name: string; says: string }[] = [
 const legend = [
   { name: 'Confirmed', dot: 'bg-green-500' },
   { name: 'Pending', dot: 'bg-amber-500' },
-  { name: 'Refused', dot: 'bg-red-500' },
+  { name: 'Not applied', dot: 'bg-red-500' },
+  { name: 'Outcome unknown', dot: 'border border-fd-muted-foreground' },
   { name: 'Offline', dot: 'bg-fd-muted-foreground' },
 ];
 
@@ -1194,7 +1197,7 @@ function Figure() {
         {showing === 'sync' && <Wire />}
         {showing === 'internals' && <Compare />}
 
-        {/* Where an actor is put back, the app's view shows the server too: it is what the story is about. */}
+        {/* Where an actor is restored, the app's view shows the server too: it is what the story is about. */}
         {showing === 'app' && scene.kind === 'restore' && (
           <div className="rounded-lg border bg-fd-card p-3">
             <div className="mb-1 flex items-baseline justify-between">
@@ -1206,12 +1209,12 @@ function Figure() {
             <Flash on={JSON.stringify(now.server.rows)} tone="green">
               <Rows rows={now.server.rows} />
             </Flash>
-            {driving && <PutBack />}
+            {driving && <Restore />}
           </div>
         )}
         {showing !== 'app' && scene.kind === 'restore' && driving && (
           <div className="rounded-lg border bg-fd-card p-3">
-            <PutBack />
+            <Restore />
           </div>
         )}
 

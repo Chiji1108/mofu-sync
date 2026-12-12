@@ -43,7 +43,7 @@ export type TableDefinition = {
   /**
    * The row each row of this table follows, and the columns that hold its
    * key. A row is held where its parent is held, by partition and by page;
-   * it is kept from whoever its parent is kept from; and it is deleted
+   * it excludes whoever its parent excludes; and it is deleted
    * with its parent.
    */
   follows?: { table: string; by: string[] }

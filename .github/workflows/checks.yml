@@ -20,6 +20,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: pnpm install --frozen-lockfile
+      - name: No name from before the terms were settled
+        run: node scripts/check-terms.mjs
       - name: The model
         working-directory: packages/model
         run: pnpm check && pnpm test

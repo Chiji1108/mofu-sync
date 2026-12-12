@@ -52,7 +52,8 @@ export const person = define({
 ```ts title="server/person.ts"
 mofu = mofu(this.ctx, {
   definition: person,
-  forgetDeletesAfter: days(90),
+  changeLogRetention: days(30),
+  tombstoneRetention: days(90),
   policy: {
     // Named people/<user id>: only that person connects, and only to read.
     connect: (identity) => (`people/${identity}` === this.ctx.id.name ? 'read' : null),
@@ -102,7 +103,7 @@ async pull(workspace: string) {
     // Two pulls may overlap; the one that finishes last may be the older.
     if (news.version <= this.taken(workspace)) return
     // The whole, not what follows: what it does not hold is gone.
-    if (news.restart) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
+    if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
     for (const c of news.changes) {
       if (c.table !== 'tasks') continue
       const key = { workspace, taskId: c.row.id }
@@ -227,7 +228,7 @@ answer. It sees that the version it holds is not behind what it was
 given, and writes nothing.
 
 </Accordion>
-<Accordion title="The person's actor was away for longer than the workspace keeps its log.">
+<Accordion title="The person's actor was away for longer than the workspace keeps its change log.">
 
 It is given the tasks whole, and removes what it held of that
 workspace that is no longer there.

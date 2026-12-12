@@ -13,9 +13,9 @@ own. It sits inside the one the app chose.
 - On the server, the app's sync actors keep the same tables in their own
   SQLite. A sync actor is a Cloudflare Durable Object, or anything shaped
   like one ([What the server must be](/docs/architecture/server#what-the-server-must-be)). Mofu runs inside them, puts changes in order and
-  passes them on to every connected device.
+  relays them to every connected device.
 - On both sides, Mofu adds no column to the app's tables. Everything it
-  keeps (versions, a log of unsent changes, cursors) is in tables of its own, prefixed
+  keeps (versions, an outbox of unsent changes, cursors) is in tables of its own, prefixed
   `mofu_`, and they are the same few however many tables the app syncs. The
   app's models need no field for sync. What Mofu does put on a synced table
   is its triggers, and the rules of [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to).

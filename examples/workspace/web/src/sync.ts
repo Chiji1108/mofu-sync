@@ -23,7 +23,7 @@ export const sync = await mofu({
   ]),
   // The library for the format the notes are merged by.
   formats: [yjs()],
-  // What is passed on and not stored: where each person is, and a moment to share.
+  // What is relayed and not stored: where each person is, and a moment to share.
   passedOn: passedOn<Here, Moment>(),
   server: 'https://workspace.example/sync',
   token: token(authClient),

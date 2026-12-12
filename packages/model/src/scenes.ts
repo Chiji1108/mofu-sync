@@ -9,7 +9,7 @@
 // (rule: last) for the title, `b` (rule: reject) for who it is assigned
 // to, and the counter `n` for votes. Its table `m` stands for messages,
 // in a partition for each channel and two to a page, and `c` for the
-// reactions that go with a message.
+// reactions that follow a message.
 //
 // What the site is given is not the model's own state but what an observer
 // of it would see (packages/inspection): tables of rows under the example
@@ -19,7 +19,7 @@
 // which makes them two identities; the second is never used.
 
 import type { Event, Notice, Snapshot, Table } from '../../inspection/src/index.ts'
-import type { Db, Op, Rec, Told } from './model.ts'
+import type { Db, Op, Rec, OperationOutcome } from './model.ts'
 import { World, type Step } from './world.ts'
 
 export type Frame = { label: string; note: string; steps: Step[] }
@@ -52,30 +52,30 @@ const tables = (db: Db): Table[] => [
     name: 'messages',
     rows: [...db.m]
       .sort(([x], [y]) => number(x) - number(y))
-      .map(([k, row]) => ({ key: k, values: { channel: row.part!, keptFrom: names.filter((who) => row.kept.includes(identity(who))) } })),
+      .map(([k, row]) => ({ key: k, values: { channel: row.partition!, excluded: names.filter((who) => row.excluded.includes(identity(who))) } })),
   },
   { name: 'reactions', rows: [...db.c].map(([k, row]) => ({ key: k, values: { message: row.parent!.key } })) },
 ]
 const named = { t: 'tasks', m: 'messages', c: 'reactions' }
 
 const words = (op: Op): string => {
-  if (op.table === 'm') return op.kind === 'insert' ? `insert message ${number(op.key)} in #${op.part}` : `${op.kind} message ${number(op.key)}`
+  if (op.table === 'm') return op.kind === 'insert' ? `insert message ${number(op.key)} in #${op.partition}` : `${op.kind} message ${number(op.key)}`
   if (op.table === 'c') return op.kind === 'insert' ? `insert a reaction to message ${number(op.parent!.key)}` : `${op.kind} a reaction`
   switch (op.kind) {
     case 'insert': return `insert "${titles[op.a]}"`
     case 'set': return op.col === 'a' ? `set title to "${titles[op.value]}", made on version ${op.base}` : `assign to ${people[op.value]}, made on version ${op.base}`
     case 'add': return `add ${op.amount} to votes`
-    case 'merge': return `add to the notes: ${op.part.map((x) => notes[x]).join(', ')}`
+    case 'merge': return `add to the notes: ${op.payload.map((x) => notes[x]).join(', ')}`
     case 'delete': return 'delete'
   }
 }
 
 const record = (r: Rec): string =>
-  r.kind === 'entry' ? `the changes from version ${r.before} to ${r.version}` : r.kind === 'born' ? 'an actor not heard from before' : `nothing kept from version ${r.before} to ${r.version}`
+  r.kind === 'entry' ? `the changes from version ${r.before} to ${r.version}` : r.kind === 'born' ? 'an actor not heard from before' : `nothing kept of versions ${r.before} to ${r.version}`
 
 const toldWords = { rejected: 'not saved: someone else assigned it first', gone: 'the task was deleted before the change arrived', removed: 'may not have been saved' }
 /** What an app is told of an operation, where it is told anything: one that was applied is not spoken of. */
-const notice = (t: Told): Notice[] => (t === 'applied' ? [] : [{ outcome: t, text: toldWords[t] }])
+const notice = (t: OperationOutcome): Notice[] => (t === 'applied' ? [] : [{ outcome: t, text: toldWords[t] }])
 
 /** Run steps through the model, from nothing. */
 const run = (steps: Step[]) => {
@@ -113,12 +113,12 @@ export function events(steps: Step[], since: number): Event[] {
       const to = { kind: 'message' as const, from: who, to: 'server' }
       if (up.type === 'hello') out.push({ ...to, what: 'hello', text: up.cursor === null ? 'hello · holds nothing' : `hello · has up to version ${up.cursor}` })
       else if (up.type === 'push') out.push({ ...to, what: 'push', text: up.ops.length === 1 ? words(up.ops[0]!) : count(up.ops.length, 'change') })
-      else if (up.type === 'ask') out.push({ ...to, what: 'ask', text: up.part ? `rows of #${up.part}` : 'one row' })
+      else if (up.type === 'ask') out.push({ ...to, what: 'ask', text: up.partition ? `rows of #${up.partition}` : 'one row' })
       else out.push({ ...to, what: 'said', text: 'said, not stored' })
     }
     if (who && down) {
       const to = { kind: 'message' as const, from: 'server', to: who }
-      if (down.type === 'welcome') out.push({ ...to, what: 'welcome', text: down.restart ? 'welcome · start over' : 'welcome' })
+      if (down.type === 'welcome') out.push({ ...to, what: 'welcome', text: down.fullResync ? 'welcome · start over' : 'welcome' })
       else if (down.type === 'line') {
         // What a line was to the device is told by what it did there: a
         // line repeats word of a batch the device has long since dropped.
@@ -149,7 +149,7 @@ export function events(steps: Step[], since: number): Event[] {
 export function inspect(steps: Step[]): Snapshot {
   const w = run(steps)
   return {
-    actors: [{ id: 'server', version: w.actor.version, epoch: w.epoch, copy: w.actorCopy?.version ?? null, tables: tables(w.actor.db), handedOn: w.stream.map(record) }],
+    actors: [{ id: 'server', version: w.actor.version, epoch: w.epoch, copy: w.actorCopy?.version ?? null, tables: tables(w.actor.db), delivered: w.stream.map(record) }],
     readers: [{ id: 'reader', reached: w.reader.reached, tables: tables(w.reader.db) }],
     devices: names.map((name) => {
       const dev = w.devices[d(name)]!
@@ -161,7 +161,7 @@ export function inspect(steps: Step[]): Snapshot {
           cursor: dev.cursor,
           tables: tables(dev.visible()),
           confirmed: tables(dev.confirmed),
-          pending: dev.logged().map((op) => ({ table: named[op.table], key: op.key, text: words(op) })),
+          outbox: dev.logged().map((op) => ({ table: named[op.table], key: op.key, text: words(op) })),
           holding: channels
             .filter((c) => dev.wanted.has(c))
             .map((c) => ({ table: 'messages', partition: c, fromTheFirst: (dev.ranges.get(c) ?? []).some((r) => r.after === 0 && r.through === null) })),
@@ -176,7 +176,7 @@ export function inspect(steps: Step[]): Snapshot {
 // ---- what a person can do, as steps ----
 
 const repeat = (n: number, step: Step): Step[] => Array.from({ length: n }, () => step)
-/** The device sends its log and asks for what it wants, and the actor reads everything it has been sent. */
+/** The device sends its outbox and asks for what it wants, and the actor reads everything it has been sent. */
 const send = (who: Person): Step[] => [{ do: 'push', d: d(who) }, ...repeat(4, { do: 'actorReads', d: d(who) })]
 /** The actor reads what the device said; the device reads everything that has come down. */
 const receive = (who: Person): Step[] => [...repeat(4, { do: 'actorReads', d: d(who) }), ...repeat(8, { do: 'deviceReads', d: d(who) })]
@@ -185,35 +185,35 @@ const deliver: Step[] = [...receive('Alice'), ...receive('Bob'), ...send('Alice'
 const message = { table: 'm' as const, a: 0, b: 0, n: 0, doc: [], parentKey: '' }
 
 export const act = {
-  add: (who: Person, title = 1): Step[] => [{ do: 'insert', d: d(who), table: 't', key, bad: false, a: title, b: 0, n: 0, doc: [], part: 'x', parentKey: key, keep: [] }],
+  add: (who: Person, title = 1): Step[] => [{ do: 'insert', d: d(who), table: 't', key, bad: false, a: title, b: 0, n: 0, doc: [], partition: 'x', parentKey: key, exclude: [] }],
   rename: (who: Person, title: number): Step[] => [{ do: 'set', d: d(who), table: 't', key, col: 'a', value: title, bad: false }],
   assign: (who: Person, to: Person): Step[] => [{ do: 'set', d: d(who), table: 't', key, col: 'b', value: people.indexOf(to), bad: false }],
   vote: (who: Person): Step[] => [{ do: 'add', d: d(who), table: 't', key, amount: 1, bad: false }],
   /** Write a line into the task's notes. */
-  note: (who: Person, line: number): Step[] => [{ do: 'merge', d: d(who), table: 't', key, part: [line], bad: false }],
+  note: (who: Person, line: number): Step[] => [{ do: 'merge', d: d(who), table: 't', key, payload: [line], bad: false }],
   remove: (who: Person): Step[] => [{ do: 'delete', d: d(who), table: 't', key, bad: false }],
   online: (who: Person): Step[] => [{ do: 'connect', d: d(who) }],
   offline: (who: Person): Step[] => [{ do: 'disconnect', d: d(who) }],
   /** Hold a channel: its newest page now, and what is written from here on. */
-  open: (who: Person, channel: string): Step[] => [{ do: 'want', d: d(who), part: channel }],
-  leave: (who: Person, channel: string): Step[] => [{ do: 'unwant', d: d(who), part: channel }],
+  open: (who: Person, channel: string): Step[] => [{ do: 'want', d: d(who), partition: channel }],
+  leave: (who: Person, channel: string): Step[] => [{ do: 'unwant', d: d(who), partition: channel }],
   /** Ask for the page before the oldest held. */
-  older: (who: Person, channel: string): Step[] => [{ do: 'older', d: d(who), part: channel }, ...receive(who)],
-  /** Write message `n` in a channel, kept from whoever is named. */
-  say: (who: Person, channel: string, n: number, keptFrom: Person[] = []): Step[] => [
-    { do: 'insert', d: d(who), ...message, key: `m${n}`, bad: false, part: channel, keep: keptFrom.map(identity) },
+  older: (who: Person, channel: string): Step[] => [{ do: 'older', d: d(who), partition: channel }, ...receive(who)],
+  /** Write message `n` in a channel, excluding whoever is named. */
+  say: (who: Person, channel: string, n: number, excluded: Person[] = []): Step[] => [
+    { do: 'insert', d: d(who), ...message, key: `m${n}`, bad: false, partition: channel, exclude: excluded.map(identity) },
   ],
   react: (who: Person, to: string): Step[] => [
-    { do: 'insert', d: d(who), table: 'c', key: `r${number(to)}${who}`, bad: false, a: 0, b: 0, n: 0, doc: [], part: '', parentKey: to, keep: [] },
+    { do: 'insert', d: d(who), table: 'c', key: `r${number(to)}${who}`, bad: false, a: 0, b: 0, n: 0, doc: [], partition: '', parentKey: to, exclude: [] },
   ],
   /** Messages already in a channel, written by the server. */
   history: (channel: string, from: number, count: number): Step[] =>
-    Array.from({ length: count }, (_, i): Step => ({ do: 'serverInsert', ...message, key: `m${from + i}`, part: channel, keep: [] })),
-  /** A copy of the actor is taken; later, the actor is put back to it. */
+    Array.from({ length: count }, (_, i): Step => ({ do: 'serverInsert', ...message, key: `m${from + i}`, partition: channel, exclude: [] })),
+  /** A copy of the actor is taken; later, the actor is restored to it. */
   copy: (): Step[] => [{ do: 'actorBackup' }],
-  putBack: (): Step[] => [{ do: 'actorRestore' }],
-  /** The actor hands on what it has not yet. The call may store everything and the answer be lost. */
-  handOn: (heard = true): Step[] => [{ do: 'handOn', outcome: heard ? 'stored' : 'unknown' }],
+  restore: (): Step[] => [{ do: 'actorRestore' }],
+  /** The actor delivers downstream what it has not yet. The call may store everything and the answer be lost. */
+  deliverDownstream: (heard = true): Step[] => [{ do: 'deliverDownstream', outcome: heard ? 'stored' : 'unknown' }],
   /** The reader reads everything that is waiting. */
   read: (): Step[] => repeat(8, { do: 'read', i: 0 }),
   send,
@@ -252,12 +252,12 @@ class Telling {
   open(who: Person, channel: string) { return this.then([...act.open(who, channel), ...deliver]) }
   leave(who: Person, channel: string) { return this.then(act.leave(who, channel)) }
   older(who: Person, channel: string) { return this.then(act.older(who, channel)) }
-  say(who: Person, channel: string, n: number, keptFrom: Person[] = []) { return this.then([...act.say(who, channel, n, keptFrom), ...deliver]) }
+  say(who: Person, channel: string, n: number, excluded: Person[] = []) { return this.then([...act.say(who, channel, n, excluded), ...deliver]) }
   react(who: Person, to: string) { return this.then([...act.react(who, to), ...deliver]) }
   history(channel: string, from: number, count: number) { return this.then(act.history(channel, from, count)) }
   copy() { return this.then(act.copy()) }
-  putBack() { return this.then(act.putBack()) }
-  handOn(heard = true) { return this.then(act.handOn(heard)) }
+  restore() { return this.then(act.restore()) }
+  deliverDownstream(heard = true) { return this.then(act.deliverDownstream(heard)) }
   read() { return this.then(act.read()) }
   /** Both devices connected, with nothing in flight. */
   both() {
@@ -284,7 +284,7 @@ export const scenes: Scene[] = [
     .offline('Bob')
     .note('Alice', 2)
     .note('Bob', 3)
-    .frame('Both write, apart', 'Each has written a line into the notes. Each sees the confirmed notes with their own line on top, and the line waits in the log.')
+    .frame('Both write, apart', 'Each has written a line into the notes. Each sees the confirmed notes with their own line on top, and the line waits in the outbox.')
     .online('Bob')
     .receive('Bob')
     .send('Bob')
@@ -296,19 +296,19 @@ export const scenes: Scene[] = [
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('Sent', 'The server merges her line in and passes it on. Both hold all three. Nothing was in conflict, so no one is told anything.')
+    .frame('Sent', 'The server merges her line in and sends it to Bob. Both hold all three. Nothing was in conflict, so no one is told anything.')
     .end('notes', 'notes'),
 
   new Telling()
     .both()
     .frame('Before', 'Two devices, both connected, and no tasks.')
     .add('Alice', 1)
-    .frame('Alice adds a task', 'Her table has the row at once. The log holds the insert: the server has not seen it.')
+    .frame('Alice adds a task', 'Her table has the row at once. The outbox holds the insert: the server has not seen it.')
     .send('Alice')
-    .frame('Sent', 'The server has applied it and given it a version. Alice has not heard yet, so the insert is still in her log.')
+    .frame('Sent', 'The server has applied it and given it a version. Alice has not heard yet, so the insert is still in her outbox.')
     .receive('Alice')
     .receive('Bob')
-    .frame('Down the line', 'The change comes down to both. Alice drops the insert from her log; Bob writes the row into his table.')
+    .frame('Down the line', 'The change comes down to both. Alice drops the insert from her outbox; Bob writes the row into his table.')
     .end('first-sync'),
 
   new Telling()
@@ -316,7 +316,7 @@ export const scenes: Scene[] = [
     .frame('All in sync', 'Both devices have the task, confirmed.')
     .offline('Alice')
     .rename('Alice', 2)
-    .frame('Alice edits offline', 'Her table shows the new title. The confirmed row still has the old one, and the edit waits in the log.')
+    .frame('Alice edits offline', 'Her table shows the new title. The confirmed row still has the old one, and the edit waits in the outbox.')
     .assign('Bob', 'Bob')
     .send('Bob')
     .receive('Bob')
@@ -327,7 +327,7 @@ export const scenes: Scene[] = [
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('Confirmed', 'Her edit is sent, applied, and comes back down. The log is empty, and everyone holds the same task.')
+    .frame('Confirmed', 'Her edit is sent, applied, and comes back down. The outbox is empty, and everyone holds the same task.')
     .end('offline-edit'),
 
   new Telling()
@@ -358,17 +358,17 @@ export const scenes: Scene[] = [
     .start()
     .offline('Alice')
     .rename('Alice', 3)
-    .frame('Alice edits offline', 'She renames the task. The edit waits in her log.')
+    .frame('Alice edits offline', 'She renames the task. The edit waits in her outbox.')
     .remove('Bob')
     .send('Bob')
     .receive('Bob')
     .frame('Bob deletes it', 'Bob, online, deletes the task. The server has no such row now.')
     .online('Alice')
     .receive('Alice')
-    .frame('Alice reconnects', 'The delete arrives in her confirmed rows. Her edit names a row that is gone, so it does nothing: the task leaves her table. The edit is still in the log, to be answered.')
+    .frame('Alice reconnects', 'The delete arrives in her confirmed rows. Her edit names a row that is gone, so it does nothing: the task leaves her table. The edit is still in the outbox, to be answered.')
     .send('Alice')
     .receive('Alice')
-    .frame('Alice is told', 'The server says the row was gone. The edit leaves the log, and the app is told.')
+    .frame('Alice is told', 'The server says the row was gone. The edit leaves the outbox, and the app is told.')
     .end('edit-deleted'),
 
   new Telling()
@@ -410,7 +410,7 @@ export const scenes: Scene[] = [
     .older('Alice', 'design')
     .frame('Before', 'Alice holds all three messages. Bob holds the newest two.')
     .react('Alice', 'm3')
-    .frame('A reaction to message 3', 'Bob holds message 3, so the reaction that goes with it is sent to him.')
+    .frame('A reaction to message 3', 'Bob holds message 3, so the reaction that follows it is sent to him.')
     .react('Alice', 'm1')
     .frame('A reaction to message 1', 'Bob does not hold message 1. The reaction is not sent to him.')
     .older('Bob', 'design')
@@ -423,7 +423,7 @@ export const scenes: Scene[] = [
     .open('Bob', 'design')
     .frame('Before', 'Both have #design open. Alice has blocked Bob.')
     .say('Alice', 'design', 1, ['Bob'])
-    .frame('Alice writes', 'The server holds the message and whom it is kept from. It is not sent down Bob\'s line.')
+    .frame('Alice writes', 'The server holds the message and whom it excludes. It is not sent down Bob\'s line.')
     .say('Bob', 'design', 2)
     .frame('Bob writes', 'Alice blocked Bob, and not the other way: his message reaches her.')
     .leave('Bob', 'design')
@@ -442,9 +442,9 @@ export const scenes: Scene[] = [
     .receive('Alice')
     .offline('Alice')
     .vote('Alice')
-    .frame('Work goes on', 'Bob renames the task, and everyone has the new title. Then Alice, offline, votes: the vote waits in her log.')
-    .putBack()
-    .frame('Put back', 'The epoch is raised first, then the actor goes back to the copy. Every socket is closed. The devices still hold what they had.')
+    .frame('Work goes on', 'Bob renames the task, and everyone has the new title. Then Alice, offline, votes: the vote waits in her outbox.')
+    .restore()
+    .frame('Restored', 'The epoch is raised first, then the actor goes back to the copy. Every socket is closed. The devices still hold what they had.')
     .online('Bob')
     .receive('Bob')
     .frame('Bob reconnects', 'It is another epoch, so what he holds is not from this actor: he takes the workspace whole. His rename came after the copy and is gone.')
@@ -453,30 +453,30 @@ export const scenes: Scene[] = [
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('Alice reconnects', 'She takes it whole too. Her vote was never applied, so it is still in her log, and it is sent to the actor as it now is.')
-    .end('put-back', 'restore'),
+    .frame('Alice reconnects', 'She takes it whole too. Her vote was never applied, so it is still in her outbox, and it is sent to the actor as it now is.')
+    .end('restored', 'restore'),
 
   new Telling()
     .both()
-    .frame('Before', 'A workspace with no tasks. Nothing has been handed on, and the reader holds nothing.')
+    .frame('Before', 'A workspace with no tasks. Nothing has been delivered downstream, and the reader holds nothing.')
     .add('Alice', 1)
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('A task is added', 'The actor committed it and told the devices. Nothing downstream has heard: handing on comes after, and nothing waits for it.')
-    .handOn()
-    .frame('Handed on', 'The actor hands on its entries, and first says that it is an actor not heard from before.')
+    .frame('A task is added', 'The actor committed it and told the devices. Nothing downstream has heard: delivery downstream comes after, and nothing waits for it.')
+    .deliverDownstream()
+    .frame('Delivered downstream', 'The actor delivers its entries downstream, and first says that it is an actor not heard from before.')
     .read()
     .frame('The reader reads', 'For an actor it has not heard from, the reader asks for all it holds. From then on it applies entries in order.')
     .rename('Bob', 2)
     .send('Bob')
     .receive('Bob')
     .receive('Alice')
-    .handOn(false)
-    .frame('The answer is lost', 'The rename is handed on and stored, but the actor never hears so.')
-    .handOn()
-    .frame('Handed on again', 'Not knowing, the actor hands the same entry on again. Two copies wait.')
+    .deliverDownstream(false)
+    .frame('The answer is lost', 'The rename is delivered downstream and stored, but the actor never hears so.')
+    .deliverDownstream()
+    .frame('Delivered downstream again', 'Not knowing, the actor delivers the same entry again. Two copies wait.')
     .read()
     .frame('Read once', 'Each entry says which version it follows. The second copy follows a version the reader is already past, and is passed over.')
-    .end('handed-on', 'downstream'),
+    .end('delivered-downstream', 'downstream'),
 ]
