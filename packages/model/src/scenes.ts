@@ -106,6 +106,65 @@ const run = (steps: Step[]) => {
   return w
 }
 
+/** One message read at the other end of a socket: what a figure draws moving between a device and the server. */
+export type Signal = {
+  from: Person | 'server'
+  to: Person | 'server'
+  /**
+   * `hello` and `welcome` open a socket. `push` is a device's changes.
+   * `changes` is what the server sends; `confirmed` is that with word of
+   * the device's own changes, and `refused` where one of them did not
+   * hold. `ask` asks for rows; `said` is what is passed on and not stored.
+   */
+  kind: 'hello' | 'welcome' | 'push' | 'changes' | 'confirmed' | 'refused' | 'ask' | 'said'
+  label: string
+}
+
+const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
+
+/**
+ * The messages read, in order, by the steps after the first `since` of
+ * them. Nothing here is the protocol's: it watches the sockets while the
+ * model runs.
+ */
+export function signals(steps: Step[], since: number): Signal[] {
+  const w = run(steps.slice(0, since))
+  const out: Signal[] = []
+  for (const s of steps.slice(since)) {
+    const who = 'd' in s ? names.find((name) => d(name) === s.d) : undefined
+    const sock = who && w.socks[d(who)]!
+    if (who && sock && sock.open) {
+      const up = s.do === 'actorReads' ? sock.up[0] : undefined
+      const down = s.do === 'deviceReads' ? sock.down[0] : undefined
+      if (up) {
+        const to = { from: who, to: 'server' as const }
+        if (up.type === 'hello') out.push({ ...to, kind: 'hello', label: up.cursor === null ? 'hello · holds nothing' : `hello · has up to version ${up.cursor}` })
+        else if (up.type === 'push') out.push({ ...to, kind: 'push', label: up.ops.length === 1 ? words(up.ops[0]!) : count(up.ops.length, 'change') })
+        else if (up.type === 'ask') out.push({ ...to, kind: 'ask', label: up.part ? `rows of #${up.part}` : 'one row' })
+        else out.push({ ...to, kind: 'said', label: 'said, not stored' })
+      }
+      if (down) {
+        const to = { from: 'server' as const, to: who }
+        if (down.type === 'welcome') out.push({ ...to, kind: 'welcome', label: down.restart ? 'welcome · start over' : 'welcome' })
+        else if (down.type === 'line') {
+          // What a line was to the device is told by what it did there: a
+          // line repeats word of a batch the device has long since dropped.
+          const dev = w.devices[d(who)]!
+          const [logged, told] = [dev.logged().length, dev.told.length]
+          w.step(s)
+          const refused = dev.told.slice(told).some(([, t]) => t === 'rejected' || t === 'gone')
+          const kind = refused ? 'refused' : dev.logged().length < logged ? 'confirmed' : 'changes'
+          if (kind !== 'changes' || down.changes.length > 0)
+            out.push({ ...to, kind, label: `${kind === 'refused' ? 'not saved' : kind === 'confirmed' ? 'saved' : count(down.changes.length, 'change')} · version ${down.version}` })
+          continue
+        } else out.push({ ...to, kind: 'said', label: 'said, not stored' })
+      }
+    }
+    w.step(s)
+  }
+  return out
+}
+
 /** What everything holds after these steps. */
 export function view(steps: Step[]): View {
   const w = run(steps)

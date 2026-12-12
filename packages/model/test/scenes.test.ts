@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { act, scenes, view } from '../src/scenes.ts'
+import { act, scenes, signals, view } from '../src/scenes.ts'
 
 // The site draws these. Each must be a history the model finds nothing wrong
 // with, and must end with every device holding what the actor holds.
@@ -103,4 +103,32 @@ test('what a reader does by hand: every order of a few actions leaves nothing wr
     const end = view([...steps, ...act.online('Alice'), ...act.online('Bob'), ...act.deliver, ...act.deliver])
     for (const device of end.devices) assert.deepEqual(device.sees, end.server.rows)
   }
+})
+
+// What a figure draws moving between a device and the server.
+const said = (id: string) => {
+  const { frames } = scenes.find((s) => s.id === id)!
+  return frames.map((f, i) => signals(f.steps, i === 0 ? 0 : frames[i - 1]!.steps.length).map((s) => `${s.from} > ${s.to}: ${s.kind}`))
+}
+
+test('signals of offline-edit: nothing moves while Alice is offline, and her change goes up when she is back', () => {
+  const [, offline, bob, back, confirmed] = said('offline-edit')
+  assert.deepEqual(offline, [])
+  assert.deepEqual(bob, ['Bob > server: push', 'server > Bob: confirmed'])
+  assert.deepEqual(back, ['Alice > server: hello', 'server > Alice: welcome', 'server > Alice: changes'])
+  assert.deepEqual(confirmed, ['Alice > server: push', 'server > Alice: confirmed', 'server > Bob: changes'])
+})
+
+test('signals: a change that did not hold comes back as refused, and each message is counted once', () => {
+  const { frames } = scenes.find((s) => s.id === 'offline-edit')!
+  const base = frames[0]!.steps
+  // Both assign the task to themselves while apart; Bob's reaches the server first.
+  const apart = [...base, ...act.offline('Alice'), ...act.assign('Alice', 'Alice'), ...act.assign('Bob', 'Bob'), ...act.deliver]
+  const back = [...apart, ...act.online('Alice'), ...act.deliver]
+  const moved = signals(back, apart.length).map((s) => `${s.from} > ${s.to}: ${s.kind}`)
+  assert.ok(moved.includes('server > Alice: refused'), moved.join(', '))
+  assert.ok(!moved.includes('server > Alice: confirmed'))
+  // Taken a step at a time, the same messages, each once.
+  const parts = Array.from({ length: back.length - apart.length }, (_, i) => signals(back.slice(0, apart.length + i + 1), apart.length + i)).flat()
+  assert.deepEqual(parts, signals(back, apart.length))
 })

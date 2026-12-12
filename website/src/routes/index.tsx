@@ -214,9 +214,9 @@ function Home() {
 
         <section className="flex flex-col gap-8">
           <Heading title="See sync in action.">
-            Two devices and the server. Step through an edit made offline, or press the buttons
-            and try your own. What runs here is the model the protocol is checked with, not the
-            product.
+            Two devices and the server. Step through an edit made offline, or use the app
+            yourself; switch to Sync to watch what is sent, or to Internals for what each side
+            holds. What runs here is the model the protocol is checked with, not the product.
           </Heading>
           <SyncSteps scene="offline-edit" />
         </section>
