@@ -12,25 +12,25 @@
           "name": "workspace",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "taskId",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "title",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "done",
           "type": "integer",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         }
       ],
       "paged": false

@@ -6,44 +6,44 @@ enum Sync {
   static let workspace = Definition(
     format: 1,
     actor: "workspace",
-    digest: "71cadb3fa9737863",
+    digest: "31ed60c36b59e322",
     tables: [
       TableDefinition(
         name: "members",
         key: ["userId"],
         columns: [
-          ColumnDefinition("userId", .text, nullable: false, rule: .last),
-          ColumnDefinition("role", .text, nullable: false, rule: .last),
+          ColumnDefinition("userId", .text, nullable: false, representation: .value),
+          ColumnDefinition("role", .text, nullable: false, representation: .value),
         ]
       ),
       TableDefinition(
         name: "channels",
         key: ["id"],
         columns: [
-          ColumnDefinition("id", .text, nullable: false, rule: .last),
-          ColumnDefinition("name", .text, nullable: false, rule: .last),
+          ColumnDefinition("id", .text, nullable: false, representation: .value),
+          ColumnDefinition("name", .text, nullable: false, representation: .value),
         ]
       ),
       TableDefinition(
         name: "tasks",
         key: ["id"],
         columns: [
-          ColumnDefinition("id", .text, nullable: false, rule: .last),
-          ColumnDefinition("title", .text, nullable: false, rule: .last),
-          ColumnDefinition("assignee", .text, nullable: true, rule: .reject),
-          ColumnDefinition("notes", .blob, nullable: true, rule: .merge(format: "yjs")),
-          ColumnDefinition("done", .integer, nullable: false, rule: .server),
-          ColumnDefinition("votes", .integer, nullable: false, rule: .counter),
+          ColumnDefinition("id", .text, nullable: false, representation: .value),
+          ColumnDefinition("title", .text, nullable: false, representation: .value),
+          ColumnDefinition("assignee", .text, nullable: true, representation: .value),
+          ColumnDefinition("notes", .blob, nullable: true, representation: .payload(format: "yjs")),
+          ColumnDefinition("done", .integer, nullable: false, representation: .value),
+          ColumnDefinition("votes", .integer, nullable: false, representation: .counter),
         ]
       ),
       TableDefinition(
         name: "messages",
         key: ["id"],
         columns: [
-          ColumnDefinition("id", .text, nullable: false, rule: .last),
-          ColumnDefinition("channelId", .text, nullable: false, rule: .last),
-          ColumnDefinition("author", .text, nullable: false, rule: .last),
-          ColumnDefinition("body", .text, nullable: false, rule: .last),
+          ColumnDefinition("id", .text, nullable: false, representation: .value),
+          ColumnDefinition("channelId", .text, nullable: false, representation: .value),
+          ColumnDefinition("author", .text, nullable: false, representation: .value),
+          ColumnDefinition("body", .text, nullable: false, representation: .value),
         ],
         partitionBy: "channelId",
         paged: true
@@ -52,9 +52,9 @@ enum Sync {
         name: "reactions",
         key: ["messageId", "userId", "emoji"],
         columns: [
-          ColumnDefinition("messageId", .text, nullable: false, rule: .last),
-          ColumnDefinition("userId", .text, nullable: false, rule: .last),
-          ColumnDefinition("emoji", .text, nullable: false, rule: .last),
+          ColumnDefinition("messageId", .text, nullable: false, representation: .value),
+          ColumnDefinition("userId", .text, nullable: false, representation: .value),
+          ColumnDefinition("emoji", .text, nullable: false, representation: .value),
         ],
         follows: Follows(table: "messages", by: ["messageId"])
       ),
@@ -62,8 +62,8 @@ enum Sync {
         name: "blocks",
         key: ["blocker", "blocked"],
         columns: [
-          ColumnDefinition("blocker", .text, nullable: false, rule: .last),
-          ColumnDefinition("blocked", .text, nullable: false, rule: .last),
+          ColumnDefinition("blocker", .text, nullable: false, representation: .value),
+          ColumnDefinition("blocked", .text, nullable: false, representation: .value),
         ]
       ),
     ]
@@ -77,10 +77,10 @@ enum Sync {
         name: "my_tasks",
         key: ["workspace", "taskId"],
         columns: [
-          ColumnDefinition("workspace", .text, nullable: false, rule: .last),
-          ColumnDefinition("taskId", .text, nullable: false, rule: .last),
-          ColumnDefinition("title", .text, nullable: false, rule: .last),
-          ColumnDefinition("done", .integer, nullable: false, rule: .last),
+          ColumnDefinition("workspace", .text, nullable: false, representation: .value),
+          ColumnDefinition("taskId", .text, nullable: false, representation: .value),
+          ColumnDefinition("title", .text, nullable: false, representation: .value),
+          ColumnDefinition("done", .integer, nullable: false, representation: .value),
         ]
       ),
     ]

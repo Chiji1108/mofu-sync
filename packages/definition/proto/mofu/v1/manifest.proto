@@ -1,5 +1,6 @@
-// A sync definition as data: what a sync actor and every device of an app
-// agree on. Its digest is taken of this message (src/index.ts).
+// A sync contract as data: what a sync actor and every device of an app
+// agree on. Its digest is taken of this message (src/index.ts). How the
+// actor resolves a write is not here: no device needs it.
 syntax = "proto3";
 
 package mofu.v1;
@@ -33,8 +34,8 @@ message Column {
   string name = 1;
   ColumnType type = 2;
   bool nullable = 3;
-  Rule rule = 4;
-  // For RULE_MERGE: the name of the document's format.
+  Representation representation = 4;
+  // For REPRESENTATION_PAYLOAD: the name of the format.
   optional string format = 5;
 }
 
@@ -47,11 +48,17 @@ enum ColumnType {
   COLUMN_TYPE_BLOB = 4;
 }
 
-enum Rule {
-  RULE_UNSPECIFIED = 0;
-  RULE_LAST = 1;
-  RULE_REJECT = 2;
-  RULE_SERVER = 3;
-  RULE_COUNTER = 4;
-  RULE_MERGE = 5;
+// What a device sends of a write to the column.
+enum Representation {
+  REPRESENTATION_UNSPECIFIED = 0;
+  // The value written, and the version it was written on.
+  REPRESENTATION_VALUE = 1;
+  // How much was added.
+  REPRESENTATION_COUNTER = 2;
+  // The elements added and removed.
+  REPRESENTATION_SET = 3;
+  // The keys set and removed.
+  REPRESENTATION_MAP = 4;
+  // A merge payload of the column's format.
+  REPRESENTATION_PAYLOAD = 5;
 }

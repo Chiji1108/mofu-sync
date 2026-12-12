@@ -61,7 +61,7 @@ If the actor's id is not the one the device holds, or the device's cursor
 is greater than the actor's version, the device also gives up what it
 knew of this actor's versions: *seen-through version*, and in its outbox the base version of
 every update and the *seen-through version* of every insert, become 0. They were
-another actor's. An edit then meets its column's rule as one made on
+another actor's. An edit is then resolved as one made on
 nothing, unless the column was last written on this actor by the device's
 own last batch ([When a batch is confirmed](/docs/spec/sending#when-a-batch-is-confirmed)).
 

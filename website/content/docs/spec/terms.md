@@ -53,10 +53,27 @@ has been restored. A restore changes both.
   The row then lists both generations, and a change that names either is
   a change to that row. Nothing is thrown away as a duplicate, and no
   document is merged: that is a merging column's word.
-- **Column kind**: a synced column is a **value** column, which is set; a
-  **counter**, an integer which is added to; or a **merging** column, a
-  blob that holds a document, which is merged into. Device and actor
-  agree on the kind of every column.
+- **Column strategy**, or **strategy**: how one column is synced
+  ([Column strategies](/docs/spec/definition#column-strategies)). Its
+  parts:
+  - **Representation**: what a device records of a write and sends. A
+    synced column is a **value** column, which is set; a **counter**, an
+    integer which is added to; a **set** or a **map**, whose elements or
+    keys are put in and taken out; or a **merging** column, a blob that
+    holds a document, into which a merge payload is merged (its
+    representation is *payload*). Device and actor agree on the
+    representation of every column.
+  - **Compaction**: how a device joins operations on one column before
+    it sends them. It follows from the representation, and loses
+    nothing: a value column's writes are not joined.
+  - **Resolution**: what the actor makes of a write to a value column:
+    *last*, *reject*, *max*, *min*, *any*, *all*, or *server*, a function
+    of the app's. The actor's alone.
+- **Sync definition**: what the app writes: the synced tables, and a
+  strategy for each column. **Sync contract**: the part of it a device
+  and an actor agree on, which is all of it but the resolutions, written
+  as a manifest. **Contract digest**, or **digest**: a fingerprint of
+  the contract ([Definition](/docs/spec/definition)).
 - **Merge format**, or **format**: what device and actor share for a
   merging column, from a library the app chose. It gives two things. To
   **merge** a merge payload into a document: merging payloads in any order,
@@ -186,11 +203,14 @@ through it, and says what an insert recorded meanwhile knew of.
 ## Conflicts and outcomes
 
 - **Conflict**: an update of a value column whose base version is not the
-  version the actor holds for it. The column's rule then decides.
+  version the actor holds for it. Under *reject* the write is refused; a
+  *server* function is told of it.
 - **Change result**, or **result**: what an actor did with one row change
   of a batch.
-  - **applied**: the actor made the change, or found it already made.
-  - **rejected**, with a short reason: a rule or a check of the app's
+  - **applied**: the actor resolved the change. It says nothing of
+    whether a value changed: the lesser of two under *max* is applied,
+    and changes nothing.
+  - **rejected**, with a short reason: a resolution or a check of the app's
     refused it.
   - **gone**: the row, or the generation the change names, is not there
     for this sender. A row the sender is excluded from answers the same

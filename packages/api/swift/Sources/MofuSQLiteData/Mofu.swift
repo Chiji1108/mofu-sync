@@ -5,22 +5,23 @@
 import Foundation
 import SQLiteData
 
-/// One column of a synced table, and how changes to it meet.
+/// One column of a synced table, and what is sent of a write to it.
 public struct ColumnDefinition: Sendable {
   public enum ColumnType: Sendable { case integer, real, text, blob }
-  public enum Rule: Sendable {
-    /// The value that arrives last stands.
-    case last
-    /// A value made on an older one is refused.
-    case reject
-    /// A function on the server decides.
-    case server
-    /// What is sent is how much was added.
+  /// How the sync actor resolves what is sent is the server's alone.
+  public enum Representation: Sendable {
+    /// The value written, and the version it was written on. Every write is sent.
+    case value
+    /// How much was added.
     case counter
-    /// What is sent is a part of a document of this format.
-    case merge(format: String)
+    /// The elements added and removed.
+    case set
+    /// The keys set and removed.
+    case map
+    /// A merge payload of this format.
+    case payload(format: String)
   }
-  public init(_ name: String, _ type: ColumnType, nullable: Bool, rule: Rule) { fatalError() }
+  public init(_ name: String, _ type: ColumnType, nullable: Bool, representation: Representation) { fatalError() }
 }
 
 /// The row each row of a table follows, and the columns that hold its key.
@@ -77,7 +78,7 @@ public struct Holds: Sendable {
 /// The outcome of an operation of the app's, where it was not applied.
 public struct OperationOutcome: Sendable {
   public enum Outcome: Sendable {
-    /// The app's check on the server refused it, with its reason; or a column's rule did.
+    /// The app's check on the server refused it, with its reason; or a column's resolution did.
     case rejected(String)
     /// The row was deleted, or made again, before the change arrived.
     case gone

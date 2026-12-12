@@ -39,6 +39,11 @@ of a delete does nothing. The server applies a batch by this rule, for
 good. The device applies its own outbox by the same rule, as a forecast. The
 same changes in the same order by the same rule cannot come out apart.
 
+One part of the rule is the server's alone: what it makes of a value
+that arrives ([Column strategies](/docs/architecture/conflicts#column-strategies)).
+A device takes each of its own values as written. Where the server keeps
+another, the confirmed row says so, and the forecast gives way to it.
+
 **3. Everything the server sends comes down one line.**
 A device's own changes reach it as everyone's do: in the order the server
 applied them. Each message in that line also says the last batch of this

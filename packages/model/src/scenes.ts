@@ -65,6 +65,7 @@ const words = (op: Op): string => {
     case 'insert': return `insert "${titles[op.a]}"`
     case 'set': return op.col === 'a' ? `set title to "${titles[op.value]}", made on version ${op.base}` : `assign to ${people[op.value]}, made on version ${op.base}`
     case 'add': return `add ${op.amount} to votes`
+    case 'elements': return `put in ${op.added.length}, take out ${op.removed.length}`
     case 'merge': return `add to the notes: ${op.payload.map((x) => notes[x]).join(', ')}`
     case 'delete': return 'delete'
   }
@@ -347,11 +348,11 @@ export const scenes: Scene[] = [
     .frame('Alice arrives first', 'No one had changed the assignee since she saw it, so hers is written. Her vote is added.')
     .online('Bob')
     .receive('Bob')
-    .frame('Bob reconnects', 'He takes what he missed. His table already shows what the server will decide: the assignee changed since he saw it, and the rule is reject, so Alice stays. His vote is still his to send.')
+    .frame('Bob reconnects', 'He takes what he missed into his confirmed row. His table still shows himself: his device does not know how the server resolves the column, so it shows what he wrote. His vote is still his to send.')
     .send('Bob')
     .receive('Bob')
     .receive('Alice')
-    .frame('Bob is told', 'The server refuses his assignment and adds his vote. He is told the assignment was not saved; the votes are two.')
+    .frame('Bob is told', 'The column rejects on a conflict, and the assignee changed since he saw it: the server refuses his assignment and adds his vote. He is told the assignment was not saved, and his table shows Alice; the votes are two.')
     .end('edit-together'),
 
   new Telling()

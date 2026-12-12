@@ -6,8 +6,8 @@ import { generate, type Config } from '../src/index.ts'
 const manifest: Manifest = {
   actor: 'teamSpace',
   tables: [
-    { name: 'notes', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, rule: 'last' }, { name: 'body', type: 'blob', nullable: true, rule: 'merge', format: 'yjs' }], partitionBy: 'id', paged: true },
-    { name: 'stars', key: ['noteId', 'by'], columns: [{ name: 'noteId', type: 'text', nullable: false, rule: 'last' }, { name: 'by', type: 'text', nullable: false, rule: 'last' }], paged: false, follows: { table: 'notes', by: ['noteId'] } },
+    { name: 'notes', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, representation: 'value' }, { name: 'body', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }], partitionBy: 'id', paged: true },
+    { name: 'stars', key: ['noteId', 'by'], columns: [{ name: 'noteId', type: 'text', nullable: false, representation: 'value' }, { name: 'by', type: 'text', nullable: false, representation: 'value' }], paged: false, follows: { table: 'notes', by: ['noteId'] } },
   ],
 }
 const definition: Definition = { format: 1, digest: digest(manifest), manifest }

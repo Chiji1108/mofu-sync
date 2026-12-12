@@ -215,9 +215,10 @@ write.
   app has not touched, that is the row in the app's table. For a row the
   outbox names, Mofu keeps the confirmed row apart, with the version of
   every column
-  ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)).
+  ([Column strategies](/docs/architecture/conflicts#column-strategies)).
 - What the app reads is the confirmed rows with the outbox applied on top,
-  by the rule the server applies changes by
+  by the rule the server applies changes by, but for how it resolves a
+  value, which a device does not know
   ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
 
 The device writes more this way than it would by only noting which columns

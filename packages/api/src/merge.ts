@@ -1,4 +1,4 @@
-// The proposed shape of a column that merges, as types. It is the line a
+// The proposed shape of a merge format, as types. It is the line a
 // package for a document format (`@mofu-sync/yjs`) is built against, on
 // the server and on a device alike.
 
@@ -19,4 +19,12 @@ export type Merged<V> = {
   diff?(current: V, confirmed: V): V
 }
 
-export declare function merged<V>(column: Merged<V>): Merged<V>
+/**
+ * A merge format as a column strategy: what `yjs()` gives. A sync
+ * definition takes it for a column (`column(tasks.notes, yjs())`), and a
+ * client is given it as the library for the format.
+ */
+export type Payload<V> = Merged<V> & { readonly representation: 'payload' }
+
+/** A column strategy from a format of the app's own. Each client must be given the same format. */
+export declare function custom<V>(format: Merged<V>): Payload<V>

@@ -143,10 +143,10 @@ how the two sides are known to agree.
   ```ts title="server/sync.ts"
   tasks: {
     columns: [
-      onConflict(tasks.assignee, 'reject'),
-      onConflict(tasks.done, 'server'), // the server's function decides
-      merge(tasks.notes, yjs()), // edits by two people merge
-      counter(tasks.votes),
+      column(tasks.assignee, replace({ onConflict: 'reject' })),
+      column(tasks.done, any()), // once done, done
+      column(tasks.notes, yjs()), // edits by two people merge
+      column(tasks.votes, counter()),
     ],
   },
   messages: { partitionBy: messages.channelId, paged: true },
@@ -155,7 +155,7 @@ how the two sides are known to agree.
 
   Columns are named by reference, not by a string. The compiler refuses
   a counter on a column that is text or may be null, a partition or a
-  rule that names a column of another table, and a document format on a
+  strategy that names a column of another table, and a document format on a
   column of another type. It cannot see that a counter's
   default is 0, or that the columns a row names its parent by are the
   parent's key: Drizzle's types do not carry a composite primary key.
@@ -175,7 +175,7 @@ The check knows the differences that are allowed:
 - tables not named to Mofu are ignored on both sides.
 
 Some things beside the shape are compared, because a device must know them:
-which columns each side holds as counters ([Counters](/docs/architecture/conflicts#counters)) or merges, and by what, which tables
+how a write to each column is represented: a value, a counter, a set or a map, or a document and its format ([Column strategies](/docs/architecture/conflicts#column-strategies)); which tables
 each side holds as paged ([Partial sync](/docs/architecture/partial-sync)), and for each table its
 partition column and the row its rows follow
 ([Where a row belongs](/docs/architecture/placement)).
@@ -195,7 +195,7 @@ are not synced carry none. The check enforces the ones it can see.
 - **A thing with fields that change apart is one row**, with a column for
   each (a day's pattern, its start, its end), not a row for each field.
   Mofu already keeps a version for every column
-  ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)).
+  ([Column strategies](/docs/architecture/conflicts#column-strategies)).
 - **A key can be used again.** A row deleted and made again under its key
   (a reaction taken off and added again) is a new row to Mofu, which tells
   the two apart by a mark of its own

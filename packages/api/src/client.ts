@@ -21,6 +21,8 @@ export type TableInfo = {
   /** The column that holds the name of the sync actor a row belongs to. */
   actor: string
   counters: string[]
+  sets: string[]
+  maps: string[]
   merged: Record<string, { merge(held: unknown, arriving: unknown): unknown; diff?(current: unknown, confirmed: unknown): unknown }>
   partitionBy?: string
   paged: boolean
@@ -55,7 +57,7 @@ export type Options<S, P = never, E = never> = {
   database: Database
   /** The app's synced tables, from the package for the library they are declared in. */
   tables: Tables<S>
-  /** A library for each format a merging column names (`yjs()`). */
+  /** A library for each format a payload column names (`yjs()`). Opening fails where one is missing. */
   formats?: Merged<any>[]
   /** What is relayed and not stored. Left out, the app relays nothing. */
   passedOn?: PassedOn<P, E>
@@ -77,7 +79,7 @@ export type OperationOutcome<S> = {
   key: Record<string, unknown>
   /** The outcome. The row is already as the server has it. */
   outcome:
-    | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's rule
+    | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's resolution
     | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
     | { kind: 'removed' } // the server no longer holds the result (after a restore, say); whether it was applied is not known
 }

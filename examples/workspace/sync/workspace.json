@@ -11,13 +11,13 @@
           "name": "userId",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "role",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         }
       ],
       "paged": false
@@ -32,13 +32,13 @@
           "name": "id",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "name",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         }
       ],
       "paged": false
@@ -53,38 +53,38 @@
           "name": "id",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "title",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "assignee",
           "type": "text",
           "nullable": true,
-          "rule": "reject"
+          "representation": "value"
         },
         {
           "name": "notes",
           "type": "blob",
           "nullable": true,
-          "rule": "merge",
+          "representation": "payload",
           "format": "yjs"
         },
         {
           "name": "done",
           "type": "integer",
           "nullable": false,
-          "rule": "server"
+          "representation": "value"
         },
         {
           "name": "votes",
           "type": "integer",
           "nullable": false,
-          "rule": "counter"
+          "representation": "counter"
         }
       ],
       "paged": false
@@ -99,25 +99,25 @@
           "name": "id",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "channelId",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "author",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "body",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         }
       ],
       "partitionBy": "channelId",
@@ -135,19 +135,19 @@
           "name": "messageId",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "userId",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "emoji",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         }
       ],
       "paged": false,
@@ -169,13 +169,13 @@
           "name": "blocker",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         },
         {
           "name": "blocked",
           "type": "text",
           "nullable": false,
-          "rule": "last"
+          "representation": "value"
         }
       ],
       "paged": false

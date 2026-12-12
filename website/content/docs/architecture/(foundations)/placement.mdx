@@ -59,7 +59,7 @@ work:
 - **Both sides declare the same**, and the check compares them
   ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)): which column
   is a table's partition, and which row a table's rows follow. Whom a row
-  excludes lives on the server only, as a column's rule does.
+  excludes lives on the server only, as a column's resolution does.
 - **An insert that meets an existing row** (two devices made the same key)
   is taken as an update, so it must name the same partition and the same
   row to follow, or it is rejected.

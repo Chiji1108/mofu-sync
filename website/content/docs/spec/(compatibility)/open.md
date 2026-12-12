@@ -48,7 +48,7 @@ title: Open questions
 - What the [model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
   does not cover, and so has only been read: operations joined in a
   batch; a full resync sent in several messages; pages asked *after* an
-  arrival version and *around* a key; a rule that is a function; a value the
+  arrival version and *around* a key; the resolutions *any*, *all* and *server*; a map; a value the
   app's check corrects; a format's own merge (the model's document is a
   set, merged by union); schemas; a socket of the same client still open.
 - A write of a merging column that the app's check refuses, while a

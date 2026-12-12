@@ -6,51 +6,51 @@ import dev.mofusync.room.ColumnDefinition
 import dev.mofusync.room.ColumnType
 import dev.mofusync.room.Definition
 import dev.mofusync.room.Follows
-import dev.mofusync.room.Rule
+import dev.mofusync.room.Representation
 import dev.mofusync.room.TableDefinition
 
 object Sync {
     val workspace = Definition(
         format = 1,
         actor = "workspace",
-        digest = "71cadb3fa9737863",
+        digest = "31ed60c36b59e322",
         tables = listOf(
             TableDefinition(
                 name = "members",
                 key = listOf("userId"),
                 columns = listOf(
-                    ColumnDefinition("userId", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("role", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
+                    ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("role", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                 ),
             ),
             TableDefinition(
                 name = "channels",
                 key = listOf("id"),
                 columns = listOf(
-                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("name", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
+                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("name", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                 ),
             ),
             TableDefinition(
                 name = "tasks",
                 key = listOf("id"),
                 columns = listOf(
-                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("title", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("assignee", ColumnType.TEXT, nullable = true, rule = Rule.REJECT),
-                    ColumnDefinition("notes", ColumnType.BLOB, nullable = true, rule = Rule.MERGE, format = "yjs"),
-                    ColumnDefinition("done", ColumnType.INTEGER, nullable = false, rule = Rule.SERVER),
-                    ColumnDefinition("votes", ColumnType.INTEGER, nullable = false, rule = Rule.COUNTER),
+                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("title", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("assignee", ColumnType.TEXT, nullable = true, representation = Representation.VALUE),
+                    ColumnDefinition("notes", ColumnType.BLOB, nullable = true, representation = Representation.PAYLOAD, format = "yjs"),
+                    ColumnDefinition("done", ColumnType.INTEGER, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("votes", ColumnType.INTEGER, nullable = false, representation = Representation.COUNTER),
                 ),
             ),
             TableDefinition(
                 name = "messages",
                 key = listOf("id"),
                 columns = listOf(
-                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("channelId", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("author", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("body", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
+                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("channelId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("author", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("body", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                 ),
                 partitionBy = "channelId",
                 paged = true,
@@ -59,9 +59,9 @@ object Sync {
                 name = "reactions",
                 key = listOf("messageId", "userId", "emoji"),
                 columns = listOf(
-                    ColumnDefinition("messageId", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("userId", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("emoji", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
+                    ColumnDefinition("messageId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("emoji", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                 ),
                 follows = Follows(table = "messages", by = listOf("messageId")),
             ),
@@ -69,8 +69,8 @@ object Sync {
                 name = "blocks",
                 key = listOf("blocker", "blocked"),
                 columns = listOf(
-                    ColumnDefinition("blocker", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("blocked", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
+                    ColumnDefinition("blocker", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("blocked", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                 ),
             ),
         ),
@@ -84,10 +84,10 @@ object Sync {
                 name = "my_tasks",
                 key = listOf("workspace", "taskId"),
                 columns = listOf(
-                    ColumnDefinition("workspace", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("taskId", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("title", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-                    ColumnDefinition("done", ColumnType.INTEGER, nullable = false, rule = Rule.LAST),
+                    ColumnDefinition("workspace", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("taskId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("title", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("done", ColumnType.INTEGER, nullable = false, representation = Representation.VALUE),
                 ),
             ),
         ),
