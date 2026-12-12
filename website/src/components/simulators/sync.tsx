@@ -19,7 +19,7 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import { AnimatePresence, MotionConfig, motion, useAnimate } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion, useAnimate, useReducedMotion } from 'motion/react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { createStore, useStore } from 'zustand';
 import {
@@ -626,6 +626,7 @@ const colours: Record<Signal['kind'], string> = {
   hello: '#94a3b8',
   welcome: '#94a3b8',
   ask: '#94a3b8',
+  rows: '#22c55e',
   said: '#a78bfa',
 };
 
@@ -640,6 +641,8 @@ const held = (device: DeviceView, chat: boolean) => {
 function Wire() {
   const { now, moved, tick, scene, replay } = useSim((s) => s);
   const chat = scene.kind === 'chat' || scene.kind === 'blocking';
+  // Asked for less motion, nothing travels: the list under the drawing says what was sent.
+  const still = useReducedMotion();
   return (
     <div className="flex flex-col gap-2">
       <svg viewBox="0 0 400 290" className="mx-auto w-full max-w-[560px]" role="img" aria-label="The server and the two devices">
@@ -692,7 +695,7 @@ function Wire() {
           );
         })}
 
-        {moved.map((signal, i) => {
+        {!still && moved.map((signal, i) => {
           const up = signal.to === 'server';
           const device = at[up ? (signal.from as Person) : (signal.to as Person)];
           const top = { x: at.server.x + (device.x < 200 ? -30 : 30), y: at.server.y };

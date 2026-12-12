@@ -114,9 +114,10 @@ export type Signal = {
    * `hello` and `welcome` open a socket. `push` is a device's changes.
    * `changes` is what the server sends; `confirmed` is that with word of
    * the device's own changes, and `refused` where one of them did not
-   * hold. `ask` asks for rows; `said` is what is passed on and not stored.
+   * hold. `ask` asks for rows and `rows` answers; `said` is what is passed
+   * on and not stored.
    */
-  kind: 'hello' | 'welcome' | 'push' | 'changes' | 'confirmed' | 'refused' | 'ask' | 'said'
+  kind: 'hello' | 'welcome' | 'push' | 'changes' | 'confirmed' | 'refused' | 'ask' | 'rows' | 'said'
   label: string
 }
 
@@ -157,7 +158,8 @@ export function signals(steps: Step[], since: number): Signal[] {
           if (kind !== 'changes' || down.changes.length > 0)
             out.push({ ...to, kind, label: `${kind === 'refused' ? 'not saved' : kind === 'confirmed' ? 'saved' : count(down.changes.length, 'change')} · version ${down.version}` })
           continue
-        } else out.push({ ...to, kind: 'said', label: 'said, not stored' })
+        } else if (down.type === 'page') out.push({ ...to, kind: 'rows', label: count(down.rows.length, 'row') })
+        else out.push({ ...to, kind: 'said', label: 'said, not stored' })
       }
     }
     w.step(s)

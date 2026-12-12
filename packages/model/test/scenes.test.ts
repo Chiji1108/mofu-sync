@@ -119,6 +119,13 @@ test('signals of offline-edit: nothing moves while Alice is offline, and her cha
   assert.deepEqual(confirmed, ['Alice > server: push', 'server > Alice: confirmed', 'server > Bob: changes'])
 })
 
+test('signals of pages: rows asked for come back as rows', () => {
+  const moved = said('pages').flat()
+  assert.ok(moved.includes('Bob > server: ask') || moved.includes('Alice > server: ask'), moved.join(', '))
+  assert.ok(moved.some((m) => m.endsWith(': rows')), moved.join(', '))
+  assert.ok(!moved.some((m) => m.endsWith(': said')))
+})
+
 test('signals: a change that did not hold comes back as refused, and each message is counted once', () => {
   const { frames } = scenes.find((s) => s.id === 'offline-edit')!
   const base = frames[0]!.steps
