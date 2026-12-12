@@ -164,6 +164,11 @@ export type Mofu<S extends Schema, I> = {
   update<T extends S[keyof S]>(table: T, key: Partial<Row<T>>, values: Partial<Row<T>>): void
   /** Add to a row's counters. A counter is added to, never set. */
   add<T extends S[keyof S]>(table: T, key: Partial<Row<T>>, amounts: Partial<Record<CounterCol<T>, number>>): void
+  /**
+   * Restart columns of a row: each holds the value given, and a new generation of it begins.
+   * A write a device made on the generation before no longer reaches the column, whatever the column's strategy.
+   */
+  restartColumns<T extends S[keyof S]>(table: T, key: Partial<Row<T>>, values: Partial<Row<T>>): void
   /** Delete a row, named by its key's columns. */
   delete<T extends S[keyof S]>(table: T, key: Partial<Row<T>>): void
 

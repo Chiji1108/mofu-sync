@@ -2,7 +2,7 @@
 // and steps that fast-check chooses the order of. It also holds what the
 // checks are made against, which is no partition of the protocol.
 
-import { Actor, Device, Reader, additive, emptyDb, sees, show, type Visibility, type Col, type Contract, type Db, type Rec, type Rules, type Say, type Socket, type Table } from './model.ts'
+import { Actor, Device, Reader, additive, emptyDb, sees, show, type Visibility, type Col, type Column, type Contract, type Db, type Rec, type Rules, type Say, type Socket, type Table } from './model.ts'
 
 // `exclude` and `include` stand for what the app's check says of who is sent the row: everyone but some, or some only.
 type Values = { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
@@ -26,6 +26,7 @@ export type Step =
   | { do: 'serverSet'; table: Table; key: string; col: Col; value: number }
   | { do: 'serverAdd'; table: Table; key: string; amount: number }
   | { do: 'serverMerge'; table: Table; key: string; payload: number[] }
+  | { do: 'serverRestart'; table: Table; key: string; col: Column; value: number }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
   // The server is deployed with another contract, one that only adds or one that does not; it goes back to the one before; a device's app is updated to the newest build.
@@ -98,6 +99,7 @@ export class World {
       case 'serverSet': return this.actor.serverWrite({ ...s, kind: 'set' })
       case 'serverAdd': return this.actor.serverWrite({ ...s, kind: 'add' })
       case 'serverMerge': return this.actor.serverWrite({ ...s, kind: 'merge' })
+      case 'serverRestart': return this.actor.serverWrite({ ...s, kind: 'restart' })
       case 'serverDelete': return this.actor.serverWrite({ ...s, kind: 'delete' })
       case 'trim': return this.actor.trim()
       case 'rules': return void (this.actor.rules = s.rules)
@@ -222,9 +224,9 @@ export class World {
         // What the app was told is what the actor did.
         for (const [seq, result] of dev.told.slice(told)) {
           const did = this.actor.outcomes.get(`${dev.id}:${seq}`)
-          // A reset is told only after an actor was restored, and only of what the actor as it now is never applied.
+          // A reset is told of what the actor answered so, a write to a column restarted since; or, after an actor was restored, only of what the actor as it now is never applied.
           const lost = this.actorRestored || this.resetByUpdate
-          if (result === 'reset' ? !lost || did !== undefined : result === 'removed' ? !lost : result !== did) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}; the actor did ${did}`)
+          if (result === 'reset' ? did !== 'reset' && (!lost || did !== undefined) : result === 'removed' ? !lost : result !== did) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}; the actor did ${did}`)
         }
         return
       }
@@ -300,7 +302,7 @@ export class World {
 
   /** What must hold at every step. Returns what does not. */
   check(): string[] {
-    const out = [...this.problems, ...this.actor.twice, ...this.actor.astray, ...this.actor.leaks, ...this.actor.lost]
+    const out = [...this.problems, ...this.actor.twice, ...this.actor.astray, ...this.actor.leaks, ...this.actor.lost, ...this.actor.stale]
     this.devices.forEach((dev, d) => {
       // A device that last spoke to another actor, or is restarting, holds what it held until the actor's rows arrive.
       if (dev.cursor === null || dev.actorId !== this.actor.id || this.actor.epoch !== this.epoch) return

@@ -228,6 +228,23 @@ Rows that follow a row:
 - a row that followed a parent is deleted alone; the parent is then
   deleted and made again, with the row under it: the row is applied.
 
+A column restarted:
+
+- a counter, a value column under *max*, a set and a merging column are
+  each restarted: what the server put there stands, and a write made
+  before, arriving after, is *reset*;
+- a write made on the new generation is resolved as ever;
+- a device that receives the column's new generation no longer shows
+  what its outbox holds for the old one, and takes nothing out until
+  the actor answers;
+- a column restarted with the value it held: the version moves and every
+  device is sent the generation;
+- a restarted document is put in place of the old one on every device,
+  and a merge made after carries nothing written into the old one;
+- an insert that meets a row leaves a restarted column as it is and
+  writes the others;
+- a full resync, a page and catch-up each carry the column generations.
+
 Rows that exclude an identity:
 
 - a row that excludes an identity reaches none of its sockets: live, while

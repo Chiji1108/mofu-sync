@@ -65,6 +65,7 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 1, arbitrary: one('serverSet', { table, key, col, value: val }) },
     { weight: 1, arbitrary: one('serverAdd', { table, key, amount }) },
     { weight: 1, arbitrary: one('serverMerge', { table, key, payload: docPart.filter((p) => p.length > 0) }) },
+    { weight: 2, arbitrary: one('serverRestart', { table, key, col: fc.constantFrom('a' as const, 'b' as const, 'n' as const, 's' as const, 'doc' as const), value: val }) },
     { weight: 1, arbitrary: one('serverDelete', { table, key }) },
     { weight: 1, arbitrary: one('trim') },
     { weight: 1, arbitrary: one('rules', { rules }) },
@@ -776,6 +777,145 @@ vector('a page whose rows are not for the reader is empty, and the reader still 
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(values(w.devices[2]!.confirmed.m).map(([k]) => k), ['m1', 'm2'])
   assert.deepEqual(w.actor.leaks, [])
+})
+
+vector('a counter restarted by the server is not reached by an add made before it, whenever the add arrives', 2, (w) => {
+  w.step(make(0, 't', 'k', { n: 5 }))
+  w.settle()
+  // The second device adds while it cannot be reached; the server begins the counter again.
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'add', d: 1, table: 't', key: 'k', amount: 3, bad: false })
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'n', value: 0 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['reset'])
+  // An add made on the counter as it is now is added.
+  w.step({ do: 'add', d: 1, table: 't', key: 'k', amount: 2, bad: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 2]])
+  assert.deepEqual(w.actor.stale, [])
+})
+
+vector('a highest value restarted by the server begins again: a higher one written before does not come back', 2, (w) => {
+  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
+  w.step(make(0, 't', 'k', { a: 5 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'set', d: 1, table: 't', key: 'k', col: 'a', value: 9, bad: false })
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'a', value: 0 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 0, 1, 0]])
+  w.step({ do: 'set', d: 1, table: 't', key: 'k', col: 'a', value: 3, bad: false })
+  w.step({ do: 'set', d: 0, table: 't', key: 'k', col: 'a', value: 2, bad: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 3, 1, 0]])
+})
+
+vector('a device that hears a column was restarted no longer shows what it wrote to the column before', 1, (w) => {
+  w.step(make(0, 't', 'k', { n: 5 }))
+  w.settle()
+  // The add is in the outbox, not yet sent, when the column's new generation arrives.
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 3, bad: false })
+  assert.deepEqual(values(w.devices[0]!.visible().t), [['k', 1, 1, 8]])
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'n', value: 0 })
+  w.step({ do: 'deviceReads', d: 0 })
+  assert.equal(w.devices[0]!.outbox.length, 1)
+  assert.deepEqual(values(w.devices[0]!.visible().t), [['k', 1, 1, 0]])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'reset'])
+})
+
+vector('a document restarted by the server is put in place of the old, and what was merged into the old is not merged into it', 2, (w) => {
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'merge', d: 1, table: 't', key: 'k', payload: [2], bad: false })
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'doc', value: 7 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.doc, [7])
+  assert.deepEqual(w.devices[0]!.confirmed.t.get('k')!.doc, [7])
+  // A merge made on the new document is merged into it.
+  w.step({ do: 'merge', d: 1, table: 't', key: 'k', payload: [8], bad: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.doc, [7, 8])
+  assert.deepEqual(w.actor.lost, [])
+})
+
+vector('a merge made after a document was restarted carries nothing the app wrote into the old one, though that write is still in the outbox', 1, (w) => {
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  w.settle()
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [2], bad: false })
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'doc', value: 7 })
+  w.step({ do: 'deviceReads', d: 0 })
+  // The app begins its document again from what arrived, and writes into that.
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [8], bad: false })
+  assert.equal(w.devices[0]!.outbox.length, 2)
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.doc, [7, 8])
+})
+
+vector('a set restarted by the server holds what the server put there, and takes what is put in after', 2, (w) => {
+  w.step(make(0, 't', 'k'))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'elements', d: 1, table: 't', key: 'k', value: [1, 2], bad: false })
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 's', value: 5 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.s, [5])
+  w.step({ do: 'elements', d: 1, table: 't', key: 'k', value: [5, 6], bad: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.s, [5, 6])
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['reset', 'applied'])
+})
+
+vector('a column restarted with the value it held is still another generation, and every device is told', 2, (w) => {
+  w.step(make(0, 't', 'k', { n: 5 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'add', d: 1, table: 't', key: 'k', amount: 3, bad: false })
+  const before = w.actor.version
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'n', value: 5 })
+  assert.equal(w.actor.version, before + 1)
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 5]])
+  assert.deepEqual(w.devices[0]!.confirmed.t.get('k')!.restarted, { n: before + 1 })
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['reset'])
+})
+
+vector('a write the check would refuse, made before its column was restarted, is reset and the check is not asked', 2, (w) => {
+  w.step(make(0, 't', 'k', { n: 5 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'add', d: 1, table: 't', key: 'k', amount: 3, bad: true })
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'n', value: 0 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['reset'])
+})
+
+vector('an insert that meets a row does not reach a column the server restarted', 2, (w) => {
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 1 })
+  w.step(make(0, 't', 'k', { n: 5 }))
+  sync(w, 0)
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'n', value: 0 })
+  // The second device, not knowing of the row, makes it with a count of its own and another title.
+  w.step(make(1, 't', 'k', { a: 4, n: 3 }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 4, 1, 0]])
 })
 
 test('every file in /vectors is a vector the model makes', () => {

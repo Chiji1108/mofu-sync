@@ -149,7 +149,9 @@ A batch says what its operations say, in their order. What the actor does
 with a batch is defined one operation at a time.
 
 A device may join operations of one generation of one row where the
-result is the same whatever the actor makes of them, and only there:
+result is the same whatever the actor makes of them, and only there.
+Writes to a column made on different column generations are never
+joined: one of them may be answered *reset* and the other not.
 
 - a value column set more than once is **not** joined: each write is
   sent, in order, with its own base version. What the actor makes of two

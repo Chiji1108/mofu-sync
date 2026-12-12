@@ -13,6 +13,17 @@ title: Open questions
   [the control plane](/docs/architecture/control-plane#not-yet-known)
   rests; and whether a client long unseen may be dropped from an actor
   ([What stays](/docs/architecture/invariants#what-stays)).
+- A column restarted ([Restarting a column](/docs/architecture/conflicts#restarting-a-column)):
+  - the model's operations each write one column, and it joins none. That
+    an update of several columns loses only the restarted one, and that
+    writes made before and after a column was restarted are never joined, are written in
+    the specification and not held by the model. It has no map either;
+  - how a client hands the app a merging column's new document, and what
+    a Yjs binding does with the editor that held the old one;
+  - what an app shows for a write answered `reset`: the reason is plain,
+    the wording is the app's;
+  - whether `restartColumns(table, key, values)`, shaped like `update`,
+    reads better than a call that names one column.
 - What writing the server's API as types turned up
   ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
   - whether the app's own writes on the server could be plain Drizzle
