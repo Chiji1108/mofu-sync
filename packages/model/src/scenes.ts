@@ -1,18 +1,25 @@
 // Scenes for the documentation: a few short histories as lists of steps,
 // and what the actor and each device hold after any list of steps. The
 // site runs this file in the browser
-// (website/src/components/mdx/sync-steps.tsx): a reader steps through a
+// (website/src/components/simulators/sync.tsx): a reader steps through a
 // history, or makes their own, and what they see is what the model does.
 // The tests run the same model with steps chosen at random.
 //
 // The model's table `t` stands for the example app's tasks: column `a`
 // (rule: last) for the title, `b` (rule: reject) for who it is assigned
-// to, and the counter `n` for votes.
+// to, and the counter `n` for votes. Its table `m` stands for messages,
+// in a partition for each channel and two to a page, and `c` for the
+// reactions that go with a message.
+//
+// The world has three devices. Alice has the first and Bob the third,
+// which makes them two identities; the second is never used.
 
-import type { Op, Rows } from './model.ts'
+import type { Db, Op, Rows } from './model.ts'
 import { World, type Step } from './world.ts'
 
 export type TaskRow = { title: string; assignee: string; votes: number }
+export type MessageRow = { key: string; label: string; channel: string; reactions: number; keptFrom: Person[] }
+export type Holding = { channel: string; fromTheFirst: boolean }
 export type DeviceView = {
   name: Person
   online: boolean
@@ -21,28 +28,51 @@ export type DeviceView = {
   /** What the app's table holds: the confirmed rows with the log applied. */
   sees: TaskRow[]
   confirmed: TaskRow[]
+  /** The channels it holds, and the messages in the app's table. */
+  holding: Holding[]
+  messages: MessageRow[]
   log: string[]
   told: string[]
 }
 export type View = {
-  server: { version: number; rows: TaskRow[] }
+  server: { version: number; rows: TaskRow[]; messages: MessageRow[] }
   devices: DeviceView[]
+  /** A number no message has yet. */
+  next: number
   /** What the model's own checks found wrong. Empty, unless a rule is broken. */
   problems: string[]
 }
 export type Frame = { label: string; note: string; steps: Step[] }
-export type Scene = { id: string; frames: Frame[] }
+export type Kind = 'tasks' | 'chat' | 'blocking'
+export type Scene = { id: string; kind: Kind; frames: Frame[] }
 export type Person = 'Alice' | 'Bob'
 
 const titles = ['', 'Write the brief', 'Draft the brief', 'Outline the brief']
 const people = ['no one', 'Alice', 'Bob']
 const names: Person[] = ['Alice', 'Bob']
+export const channels = ['design', 'random']
 const key = 'task'
-const d = (who: Person) => names.indexOf(who)
+/** Which device is whose, and which identity. */
+const d = (who: Person) => (who === 'Alice' ? 0 : 2)
+const identity = (who: Person) => (who === 'Alice' ? 1 : 2)
 
 const rows = (r: Rows): TaskRow[] => [...r.values()].map((row) => ({ title: titles[row.a.value]!, assignee: people[row.b.value]!, votes: row.n }))
 
+const number = (k: string) => Number(k.slice(1))
+const messages = (db: Db): MessageRow[] =>
+  [...db.m]
+    .sort(([x], [y]) => number(x) - number(y))
+    .map(([k, row]) => ({
+      key: k,
+      label: `message ${number(k)}`,
+      channel: row.part!,
+      reactions: [...db.c.values()].filter((c) => c.parent!.key === k).length,
+      keptFrom: names.filter((who) => row.kept.includes(identity(who))),
+    }))
+
 const words = (op: Op): string => {
+  if (op.table === 'm') return op.kind === 'insert' ? `insert message ${number(op.key)} in #${op.part}` : `${op.kind} message ${number(op.key)}`
+  if (op.table === 'c') return op.kind === 'insert' ? `insert a reaction to message ${number(op.parent!.key)}` : `${op.kind} a reaction`
   switch (op.kind) {
     case 'insert': return `insert "${titles[op.a]}"`
     case 'set': return op.col === 'a' ? `set title to "${titles[op.value]}", made on version ${op.base}` : `assign to ${people[op.value]}, made on version ${op.base}`
@@ -55,7 +85,7 @@ const toldWords = { applied: '', rejected: 'not saved: someone else assigned it 
 
 /** Run steps through the model, from nothing. */
 const run = (steps: Step[]) => {
-  const w = new World(2)
+  const w = new World(3)
   for (const s of steps) w.step(s)
   return w
 }
@@ -63,17 +93,28 @@ const run = (steps: Step[]) => {
 /** What everything holds after these steps. */
 export function view(steps: Step[]): View {
   const w = run(steps)
-  return {
-    server: { version: w.actor.version, rows: rows(w.actor.db.t) },
-    devices: w.devices.map((dev, i) => ({
-      name: names[i]!,
-      online: w.socks[i]!.open,
+  const devices = names.map((name) => {
+    const dev = w.devices[d(name)]!
+    const sees = dev.visible()
+    return {
+      name,
+      online: w.socks[d(name)]!.open,
       cursor: dev.cursor,
-      sees: rows(dev.visible().t),
+      sees: rows(sees.t),
       confirmed: rows(dev.confirmed.t),
+      holding: channels
+        .filter((c) => dev.wanted.has(c))
+        .map((c) => ({ channel: c, fromTheFirst: (dev.ranges.get(c) ?? []).some((r) => r.after === 0 && r.through === null) })),
+      messages: messages(sees),
       log: dev.log.map(words),
       told: dev.told.map(([, t]) => toldWords[t]).filter(Boolean),
-    })),
+    }
+  })
+  const all = [...w.actor.db.m.keys(), ...devices.flatMap((dev) => dev.messages.map((m) => m.key))]
+  return {
+    server: { version: w.actor.version, rows: rows(w.actor.db.t), messages: messages(w.actor.db) },
+    devices,
+    next: Math.max(0, ...all.map(number)) + 1,
     problems: [...w.problems, ...w.check()],
   }
 }
@@ -81,12 +122,13 @@ export function view(steps: Step[]): View {
 // ---- what a person can do, as steps ----
 
 const repeat = (n: number, step: Step): Step[] => Array.from({ length: n }, () => step)
-/** The device sends its log, and the actor reads everything it has been sent. */
+/** The device sends its log and asks for what it wants, and the actor reads everything it has been sent. */
 const send = (who: Person): Step[] => [{ do: 'push', d: d(who) }, ...repeat(4, { do: 'actorReads', d: d(who) })]
 /** The actor reads what the device said; the device reads everything that has come down. */
 const receive = (who: Person): Step[] => [...repeat(4, { do: 'actorReads', d: d(who) }), ...repeat(8, { do: 'deviceReads', d: d(who) })]
 /** Everything that can be delivered is: a step for a device that is not connected does nothing. */
 const deliver: Step[] = [...receive('Alice'), ...receive('Bob'), ...send('Alice'), ...send('Bob'), ...receive('Alice'), ...receive('Bob')]
+const message = { table: 'm' as const, a: 0, b: 0, n: 0, parentKey: '' }
 
 export const act = {
   add: (who: Person, title = 1): Step[] => [{ do: 'insert', d: d(who), table: 't', key, bad: false, a: title, b: 0, n: 0, part: 'x', parentKey: key, keep: [] }],
@@ -96,6 +138,21 @@ export const act = {
   remove: (who: Person): Step[] => [{ do: 'delete', d: d(who), table: 't', key, bad: false }],
   online: (who: Person): Step[] => [{ do: 'connect', d: d(who) }],
   offline: (who: Person): Step[] => [{ do: 'disconnect', d: d(who) }],
+  /** Hold a channel: its newest page now, and what is written from here on. */
+  open: (who: Person, channel: string): Step[] => [{ do: 'want', d: d(who), part: channel }],
+  leave: (who: Person, channel: string): Step[] => [{ do: 'unwant', d: d(who), part: channel }],
+  /** Ask for the page before the oldest held. */
+  older: (who: Person, channel: string): Step[] => [{ do: 'older', d: d(who), part: channel }, ...receive(who)],
+  /** Write message `n` in a channel, kept from whoever is named. */
+  say: (who: Person, channel: string, n: number, keptFrom: Person[] = []): Step[] => [
+    { do: 'insert', d: d(who), ...message, key: `m${n}`, bad: false, part: channel, keep: keptFrom.map(identity) },
+  ],
+  react: (who: Person, to: string): Step[] => [
+    { do: 'insert', d: d(who), table: 'c', key: `r${number(to)}${who}`, bad: false, a: 0, b: 0, n: 0, part: '', parentKey: to, keep: [] },
+  ],
+  /** Messages already in a channel, written by the server. */
+  history: (channel: string, from: number, count: number): Step[] =>
+    Array.from({ length: count }, (_, i): Step => ({ do: 'serverInsert', ...message, key: `m${from + i}`, part: channel, keep: [] })),
   send,
   receive,
   deliver,
@@ -126,6 +183,12 @@ class Telling {
   offline(who: Person) { return this.then(act.offline(who)) }
   send(who: Person) { return this.then(send(who)) }
   receive(who: Person) { return this.then(receive(who)) }
+  open(who: Person, channel: string) { return this.then([...act.open(who, channel), ...deliver]) }
+  leave(who: Person, channel: string) { return this.then(act.leave(who, channel)) }
+  older(who: Person, channel: string) { return this.then(act.older(who, channel)) }
+  say(who: Person, channel: string, n: number, keptFrom: Person[] = []) { return this.then([...act.say(who, channel, n, keptFrom), ...deliver]) }
+  react(who: Person, to: string) { return this.then([...act.react(who, to), ...deliver]) }
+  history(channel: string, from: number, count: number) { return this.then(act.history(channel, from, count)) }
   /** Both devices connected, with nothing in flight. */
   both() {
     return this.online('Alice').receive('Alice').online('Bob').receive('Bob')
@@ -134,8 +197,8 @@ class Telling {
   start() {
     return this.both().add('Alice', 1).send('Alice').receive('Alice').receive('Bob')
   }
-  end(id: string): Scene {
-    return { id, frames: this.frames }
+  end(id: string, kind: Kind = 'tasks'): Scene {
+    return { id, kind, frames: this.frames }
   }
 }
 
@@ -211,4 +274,64 @@ export const scenes: Scene[] = [
     .receive('Alice')
     .frame('Alice is told', 'The server says the row was gone. The edit leaves the log, and the app is told.')
     .end('edit-deleted'),
+
+  new Telling()
+    .both()
+    .open('Alice', 'design')
+    .open('Alice', 'random')
+    .open('Bob', 'design')
+    .frame('Before', 'Alice has both channels open. Bob has only #design.')
+    .say('Alice', 'design', 1)
+    .frame('A message in #design', 'Both hold #design, so it goes down both lines.')
+    .say('Alice', 'random', 2)
+    .frame('A message in #random', 'The server has it. Bob does not hold #random, so nothing is sent to him.')
+    .open('Bob', 'random')
+    .frame('Bob opens #random', 'His device asks for the channel and is given its newest page. From here on he is sent what is written there.')
+    .leave('Bob', 'design')
+    .frame('Bob leaves #design', 'The rows leave his device. Nothing is said to the server, and nothing is deleted there.')
+    .end('channels', 'chat'),
+
+  new Telling()
+    .history('design', 1, 5)
+    .both()
+    .frame('Before', 'Five messages are in #design. Bob has not opened it, and holds none.')
+    .open('Bob', 'design')
+    .frame('Bob opens it', 'He is given the newest page. In this model a page is two messages; the example app asks for fifty.')
+    .older('Bob', 'design')
+    .frame('He scrolls up', 'The page before the oldest he holds.')
+    .older('Bob', 'design')
+    .frame('And again', 'The last message arrives, and with it the word that this is the first: there is nothing older to ask for.')
+    .open('Alice', 'design')
+    .say('Alice', 'design', 6)
+    .frame('A new message', 'What is written from here on comes down by itself. Alice, who had just opened the channel, holds its newest page and the message written since.')
+    .end('pages', 'chat'),
+
+  new Telling()
+    .history('design', 1, 3)
+    .both()
+    .open('Bob', 'design')
+    .open('Alice', 'design')
+    .older('Alice', 'design')
+    .frame('Before', 'Alice holds all three messages. Bob holds the newest two.')
+    .react('Alice', 'm3')
+    .frame('A reaction to message 3', 'Bob holds message 3, so the reaction that goes with it is sent to him.')
+    .react('Alice', 'm1')
+    .frame('A reaction to message 1', 'Bob does not hold message 1. The reaction is not sent to him.')
+    .older('Bob', 'design')
+    .frame('Bob scrolls up', 'Message 1 arrives, and its reaction with it.')
+    .end('reactions', 'chat'),
+
+  new Telling()
+    .both()
+    .open('Alice', 'design')
+    .open('Bob', 'design')
+    .frame('Before', 'Both have #design open. Alice has blocked Bob.')
+    .say('Alice', 'design', 1, ['Bob'])
+    .frame('Alice writes', 'The server holds the message and whom it is kept from. It is not sent down Bob\'s line.')
+    .say('Bob', 'design', 2)
+    .frame('Bob writes', 'Alice blocked Bob, and not the other way: his message reaches her.')
+    .leave('Bob', 'design')
+    .open('Bob', 'design')
+    .frame('Bob opens the channel again', 'A page is made for whoever asks. Message 1 is not in his.')
+    .end('blocked', 'blocking'),
 ]

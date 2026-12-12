@@ -172,6 +172,7 @@ messages: {
 // ...
 reactions: {
   goesWith: { table: 'messages', by: ['messageId'] },
+  // ...
 },
 ```
 

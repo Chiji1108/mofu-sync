@@ -8,6 +8,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.0.0",
+    "better-auth": "^1.7.0",
     "drizzle-orm": "^0.44.0",
     "typescript": "^7.0.2"
   }

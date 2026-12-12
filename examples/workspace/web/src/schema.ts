@@ -14,6 +14,32 @@ export const tasks = sqliteTable('tasks', {
   votes: integer().notNull().default(0),
 })
 
+export const members = sqliteTable(
+  'members',
+  {
+    workspace: text().notNull(),
+    userId: text().notNull(),
+    role: text({ enum: ['owner', 'member'] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspace, t.userId] })],
+)
+
+export const channels = sqliteTable('channels', {
+  id: text().primaryKey(),
+  workspace: text().notNull(),
+  name: text().notNull(),
+})
+
+export const blocks = sqliteTable(
+  'blocks',
+  {
+    workspace: text().notNull(),
+    blocker: text().notNull(),
+    blocked: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.workspace, t.blocker, t.blocked] })],
+)
+
 export const messages = sqliteTable('messages', {
   id: text().primaryKey(),
   workspace: text().notNull(),

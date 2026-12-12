@@ -1,8 +1,7 @@
 import { eq, sql } from 'drizzle-orm'
+import { workspace } from './current.ts'
 import { db } from './db.ts'
 import { tasks } from './schema.ts'
-
-const workspace = 'workspaces/design-team'
 
 // Every write is an ordinary write of the app's, through Drizzle.
 

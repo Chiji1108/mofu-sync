@@ -142,6 +142,7 @@ how the two sides are known to agree.
   // ...
   reactions: {
     goesWith: { table: 'messages', by: ['messageId'] },
+    // ...
   },
   ```
 

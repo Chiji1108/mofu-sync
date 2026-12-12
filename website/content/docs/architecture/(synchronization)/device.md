@@ -25,6 +25,7 @@ export const sync = await mofu({
     tasks: { actor: 'workspace', counters: ['votes'], merged: { notes: yjs() } },
     messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
     reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
+    // ...
   }),
 ```
 

@@ -37,3 +37,23 @@ await db.run(sql`
     workspace TEXT NOT NULL,
     PRIMARY KEY (messageId, userId, emoji)
   )`)
+await db.run(sql`
+  CREATE TABLE IF NOT EXISTS members (
+    workspace TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    role TEXT NOT NULL,
+    PRIMARY KEY (workspace, userId)
+  )`)
+await db.run(sql`
+  CREATE TABLE IF NOT EXISTS channels (
+    id TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    name TEXT NOT NULL
+  )`)
+await db.run(sql`
+  CREATE TABLE IF NOT EXISTS blocks (
+    workspace TEXT NOT NULL,
+    blocker TEXT NOT NULL,
+    blocked TEXT NOT NULL,
+    PRIMARY KEY (workspace, blocker, blocked)
+  )`)

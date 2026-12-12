@@ -1,0 +1,167 @@
+---
+title: "6. Teammates are invited"
+description: "Sign-in is the app's own; the members table says who may connect and write."
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+People sign in, an owner adds them to a workspace, and only members get
+in. Mofu takes no part in signing in: it is handed an identity, and asks
+the app what that identity may do.
+
+## Build
+
+**Sign-in, with Better Auth.** Any sign-in will do. This one keeps its
+tables in D1:
+
+```ts title="server/auth.ts"
+import { betterAuth } from 'better-auth'
+import { drizzleAdapter } from 'better-auth/adapters/drizzle'
+import { bearer } from 'better-auth/plugins'
+import { drizzle } from 'drizzle-orm/d1'
+
+// Sign-in is the app's own: here Better Auth, with its tables in D1. Mofu
+// sees none of it. It is given the id of whoever is signed in.
+export const auth = (env: { AUTH: D1Database; AUTH_SECRET: string }) =>
+  betterAuth({
+    database: drizzleAdapter(drizzle(env.AUTH), { provider: 'sqlite' }),
+    secret: env.AUTH_SECRET,
+    emailAndPassword: { enabled: true },
+    plugins: [bearer()], // a session can be sent as a token, not only as a cookie
+  })
+```
+
+**The Worker says who is asking** before a request reaches a sync actor.
+The identity is the user's id, and to Mofu it is only a string:
+
+```ts title="server/worker.ts"
+// Signing up, in and out: Better Auth's own routes.
+if (url.pathname.startsWith('/api/auth/')) return auth(env).handler(request)
+
+const identity = await identityOf(auth(env), request)
+if (!identity) return new Response(null, { status: 401 })
+```
+
+**The members are a table of the workspace**, synced like any other:
+
+```ts title="server/schema.ts"
+export const members = sqliteTable('members', {
+  userId: text().primaryKey(),
+  role: text({ enum: ['owner', 'member'] }).notNull(),
+})
+```
+
+**Who may connect** is answered from it. A member may read and write;
+anyone else is not let in:
+
+```ts title="server/workspace.ts"
+connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
+```
+
+```ts title="server/workspace.ts"
+const roleOf = (db: Db<typeof schema>, identity: Identity) =>
+  db.select().from(members).where(eq(members.userId, identity)).get()?.role
+```
+
+**Who may change the members** is a check on the table. It runs on the
+server for every change, in the transaction that would apply it:
+
+```ts title="server/workspace.ts"
+members: {
+  write: (identity, _change, db) => {
+    if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
+  },
+},
+```
+
+**In the app, who is signed in:**
+
+```ts title="web/src/session.ts"
+import { createAuthClient } from 'better-auth/client'
+
+// Sign-in is the app's own, here Better Auth. Its session is kept by the
+// browser, so the person is still signed in with no network.
+export const authClient = createAuthClient({ baseURL: 'https://workspace.example' })
+
+/** The id of whoever is signed in. It is what the server knows them by. */
+export const me = (await authClient.getSession()).data?.user.id ?? null
+```
+
+**Mofu is told how to say so** when it connects:
+
+```diff title="web/src/sync.ts"
+   server: 'https://workspace.example/sync',
+-  token: sessionToken,
++  token: token(authClient),
+```
+
+**And inviting someone is a write** to the members table. The app does
+not ask whether it may: the server says.
+
+```ts title="web/src/members.ts"
+export async function invite(userId: string) {
+  await db.insert(members).values({ workspace, userId, role: 'member' })
+}
+
+export async function removeMember(userId: string) {
+  await db.delete(members).where(and(eq(members.workspace, workspace), eq(members.userId, userId)))
+}
+```
+
+## What happens under the hood
+
+No figure here either: the model takes an identity as given. In order,
+when a device opens a workspace:
+
+1. The device asks the app for a token and opens a socket to the Worker
+   with it.
+2. The Worker turns the token into an identity, or answers 401.
+3. The Worker reads the workspace's row in the control plane and sends
+   the request on, with the identity.
+4. The sync actor calls `connect`. A member is welcomed; anyone else is
+   refused, and the app's status reads `refused`.
+5. From then on, every change from that socket is checked as that
+   identity. The device does not say who it is again, and cannot say it
+   is someone else.
+
+## What if something goes wrong?
+
+- **A member who is not an owner invites someone.** On their device the
+  row is there at once. The server refuses it, the row leaves again, and
+  the app is told why. An app that knows the person's role does not
+  offer the button; the check is what makes it safe.
+- **Someone is removed while connected.** Their next change is refused,
+  since the checks read the members table as it stands. To close their
+  sockets at once the app calls `turnAway`. This app does not yet.
+- **Someone is removed while offline, with edits waiting.** When they
+  reconnect they are refused, and the edits are never applied.
+- **What a removed member's device already holds stays there.** Mofu
+  cannot take rows back from a device, and an app must not count on it.
+- **Another person signs in on the same device.** The database says
+  whose rows it holds when it connects. Held under another identity, it
+  takes each workspace whole again.
+- **The session expires while offline.** Edits are kept. When the app
+  has a session again, they are sent.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Alice is not an owner. Offline, she invites Carol. What happens?", "options": ["Her app refuses at once.", "Carol appears among the members on Alice's device; on reconnecting the server refuses, the row leaves, and Alice is told.", "Carol becomes a member when Alice reconnects."], "correct": 1, "explanation": "It is a write to Alice's own table. Whether it holds is the server's check to say.", "related": "/docs/architecture/access"},
+    {"question": "A device sends a change and says it comes from the owner. Is it believed?", "options": ["There is nowhere to say it: the identity is fixed for a socket by the Worker, from the session.", "Yes, if the name it gives is a member's.", "Only when the device is offline."], "correct": 0, "explanation": "A change carries no name. The sync actor is told who is asking before the device says anything.", "related": "/docs/architecture/concepts"},
+    {"question": "Why is the check a function on the server and not a rule the device also runs?", "options": ["A device is too slow to run it.", "Only the server's answer counts, and the function reads the members as they are in the transaction that applies the change.", "The device does not have the members table."], "correct": 1, "explanation": "A device can be changed by whoever holds it."},
+    {"question": "May a member read every row of the workspace?", "options": ["Only the rows they wrote.", "Only what their role allows, table by table.", "Yes, but for rows kept from them. What only some should see belongs in another sync actor."], "correct": 2, "explanation": "Reading is by the sync actor: whoever may connect is sent every synced row.", "related": "/docs/architecture/access"},
+  ]}
+/>
+
+## Architecture
+
+- [Access control](/docs/architecture/access)
+- [Sync actors and identities](/docs/architecture/concepts)
+- What a refused device does: [Turned away](/docs/spec/turned-away)
+- The package for Better Auth: [Packages](/docs/ecosystem/packages)

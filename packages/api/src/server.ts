@@ -141,6 +141,15 @@ export declare function toActor<I = string>(
 
 type Actor = { actors: DurableObjectNamespace; name: string; control: ControlPlane }
 
+/**
+ * An actor, for the app's own calls from a Worker. As with a device's
+ * request, its row in the control plane is read (and made if this is the
+ * first time) and the actor is told its epoch before it is called.
+ */
+export declare function actor<A extends Rpc.DurableObjectBranded | undefined>(
+  to: { actors: DurableObjectNamespace<A>; name: string; control: ControlPlane },
+): Promise<DurableObjectStub<A>>
+
 /** Put an actor back as it was at a moment. Its epoch is raised first; every device then takes it whole. */
 export declare function restore(actor: Actor & { to: Date }): Promise<void>
 /** End an actor: marked ended, said downstream, then its storage deleted. */

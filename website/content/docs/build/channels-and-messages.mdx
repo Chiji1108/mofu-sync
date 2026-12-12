@@ -1,0 +1,134 @@
+---
+title: "7. Channels and messages"
+description: "A table divided into partitions: a device holds the channels it has open."
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+The workspace gets chat. Tasks arrive whole, since there are few. Messages
+are many, so a device holds only the channels it has open.
+
+## Build
+
+**Two tables on the server.** Channels are few and arrive whole. A
+message says which channel it is in:
+
+```ts title="server/schema.ts"
+export const channels = sqliteTable('channels', {
+  id: text().primaryKey(),
+  name: text().notNull(),
+})
+
+export const messages = sqliteTable('messages', {
+  id: text().primaryKey(),
+  channelId: text().notNull(),
+  author: text().notNull(),
+  body: text().notNull(),
+})
+```
+
+**The messages are divided by channel.** `partitionBy` names a column
+that is never changed: a message does not move to another channel.
+
+```ts title="server/workspace.ts"
+messages: {
+  partitionBy: 'channelId',
+  // ...
+  write: (identity, change, db) => {
+    if (change.kind !== 'insert') return
+    if (change.values.author !== identity) return reject('a message is written under your own name')
+    return {
+      values: { body: change.values.body.slice(0, 4000) },
+      // ...
+    }
+  },
+},
+```
+
+The check does two things a device cannot be trusted with: a message is
+under the name of whoever sent it, and it is cut to a length.
+
+**The device is told the same division:**
+
+```ts title="web/src/sync.ts"
+messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
+```
+
+**Writing a message is an ordinary write:**
+
+```ts title="web/src/messages.ts"
+export async function send(channelId: string, body: string) {
+  if (!me) return
+  await db.insert(messages).values({ id: crypto.randomUUID(), workspace, channelId, author: me, body })
+}
+```
+
+**Opening a channel is the one new thing.** While a channel is on
+screen the device holds it; leaving lets it go.
+
+```tsx title="web/src/Channel.tsx"
+const channel = useMemo(() => workspace.partition('messages', id), [id])
+// ...
+// While the channel is on screen the device holds it: its newest page
+// now, and every new message from here on. Leaving lets it go.
+useEffect(() => {
+  void channel.want().then((held) => setFromTheFirst(held.fromTheFirst))
+  return () => void channel.letGo()
+}, [channel])
+```
+
+**Reading is still the app's own:** whatever of the channel is in the
+table.
+
+```tsx title="web/src/Channel.tsx"
+const { data: rows } = useReactiveQuery(client, db.select().from(messages).where(eq(messages.channelId, id)))
+```
+
+## What happens under the hood
+
+<SyncSteps scene="channels" />
+
+Open and leave channels yourself, and write in one the other person does
+not hold.
+
+The server does not keep a list of who holds what. Each socket says what
+it holds, and the server sends a change down the sockets that hold its
+partition.
+
+## What if something goes wrong?
+
+- **A message is written in a channel the device does not hold.** It is
+  sent all the same: a change needs no row on the device.
+- **A channel is opened offline.** Nothing arrives until there is a
+  network. The app shows what the table has, which may be nothing.
+- **A channel is left with a message still unsent.** The message stays
+  in the log and is sent. Leaving lets go of rows, not of changes.
+- **The app is closed without leaving.** What the device holds is
+  written in its database. The next time, it holds the same channels and
+  catches up on each.
+- **A message is moved to another channel.** It cannot be: the column
+  that places a row is never changed. The app deletes it and writes
+  another.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Bob has #design open and Alice writes in #random. What is sent to Bob?", "options": ["The message, which his app leaves out.", "No row. He is still told that the version moved.", "Nothing at all."], "correct": 1, "explanation": "So that he never takes a message he was not sent for one he missed."},
+    {"question": "Bob leaves #design. What happens to its messages on the server?", "options": ["Nothing. Leaving is something a device does to itself.", "They are deleted once every member has left.", "They are marked as read by Bob."], "correct": 0, "explanation": "The rows leave his tables, and nothing is said to the server.", "related": "/docs/architecture/partial-sync"},
+    {"question": "Why must the channel of a message never change?", "options": ["Because an id contains the channel.", "The server sends a change to those who hold the row's partition; a row that moved would have to be taken from some devices and given to others.", "To keep the messages in order."], "correct": 1, "explanation": "Where a row belongs is fixed when it is made.", "related": "/docs/architecture/placement#partitions"},
+    {"question": "Why are channels a partition and not a sync actor each?", "options": ["A Durable Object cannot hold more than one table.", "Sync actors cost more than partitions.", "They share their readers and are read together. A private channel, with readers of its own, would be another sync actor."], "correct": 2, "explanation": "A sync actor is one order of changes and one set of readers.", "related": "/docs/architecture/placement"},
+  ]}
+/>
+
+## Architecture
+
+- [Partitions](/docs/architecture/placement#partitions)
+- [Partial sync](/docs/architecture/partial-sync), and
+  [what a device holds of a table](/docs/architecture/partial-sync#what-a-device-holds-of-a-table)
+- The messages: [Receiving](/docs/spec/receiving)

@@ -139,8 +139,10 @@ the actor's epoch from [the control plane](/docs/architecture/control-plane).
 ```ts title="server/worker.ts"
 export default {
   async fetch(request: Request, env: Env) {
-    const identity = await identityOf(request)
+    // ...
+    const identity = await identityOf(auth(env), request)
     if (!identity) return new Response(null, { status: 401 })
+    // ...
     return toActor(request, {
       actors: env.WORKSPACES,
       name: workspaceOf(request),
