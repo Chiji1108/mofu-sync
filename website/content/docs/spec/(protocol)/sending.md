@@ -66,8 +66,9 @@ For an *insert*:
      table's partition column, another parent), the result is *rejected*.
    - Otherwise the change is treated as an *update* of that row's
      columns: each value column with base version 0, each counter's value as an
-     amount, each merging column's document as a merge payload. The row keeps its generation and its placement, and adds the
-     insert's generation to those it lists.
+     amount, each set's elements and each map's keys as put in, each merging column's document as a merge payload. The row keeps its generation and its placement, and adds the
+     insert's generation to those it lists. That is a change even where no
+     column's value changes.
 4. If there is no such row and the key is among the tombstones, the
    insert must have been made knowing of the delete: it names a
    generation the deleted row listed as the one it was made *after*, or
@@ -92,8 +93,9 @@ For an *update*:
 1. If there is no such row, or the row is not of the generation the
    update names, the result is *gone*, whether or not the key is
    among the tombstones. An update never makes a row.
-2. Unknown table or column, a value sent for a counter, or an amount sent
-   for a value column: *rejected*.
+2. Unknown table or column, or a column sent in a form that is not its
+   representation's (a value for a counter, an amount for a value
+   column): *rejected*.
 3. A column that places the row (the table's partition column, a column
    that names the row's parent) is taken out of the change if it carries
    the value the actor holds. If it carries another, the result is
@@ -101,23 +103,46 @@ For an *update*:
 4. Each value column whose version on the actor is greater than its base version is
    in **conflict**: it was changed after what the device had seen. A
    column this batch has itself written is not in conflict, whatever its
-   base version. The column's rule decides:
+   base version. Each value column is then **resolved**, in conflict or
+   not, by the column's resolution ([Column strategies](/docs/spec/definition#column-strategies)):
    - *last*: the arriving value stands;
-   - *reject*: the column is taken out of the change;
-   - a function: the arriving value is replaced by what the app's function
-     returns, given the value held and the value arriving.
+   - *reject*: in conflict, the column is taken out of the change;
+   - *max*, *min*, *any*, *all*: the value is what the resolution makes
+     of the value held and the value arriving;
+   - *server*: the value is what the app's function returns, given the
+     value held, the value arriving and whether the column is in
+     conflict; or the function refuses, and the column is taken out of
+     the change.
 
-   A value column not in conflict stands as sent. Counters and merging
-   columns are never in conflict: nothing is weighed against a base version.
+   A column whose value comes out as the value the actor holds is taken
+   out of the change: there is nothing to write. Counters, sets, maps and
+   merging columns are never in conflict: nothing is weighed against a
+   base version.
 5. If no column is left, nothing changes. The result is *rejected* if a
-   rule took the columns out, and *applied* otherwise.
+   resolution refused a column, and *applied* otherwise: **applied says
+   the change was resolved, not that a value changed.**
 6. The app's check is called with the identity, the change as it now
    stands, and the row as it is now.
-7. The value columns are written, the amounts are added, and each merge payload
+7. The value columns are written, the amounts are added, elements and
+   keys are put in and taken out, and each merge payload
    is merged into the document the column holds. If the table's
    constraints refuse it, a sum does not fit a 64-bit integer, or a merge payload
    is not one the column's format reads, the result is *rejected*.
-8. The actor's version goes up by one and the written columns take it.
+8. If a column now holds another value than it did, the actor's version
+   goes up by one and the columns that changed take it. If none does
+   (zero added, an element put in that was there, a payload that holds
+   nothing new), nothing changes and the result is *applied*.
+
+## A batch that changes nothing
+
+A batch may be applied and change nothing: no value, no generation a
+row lists, no tombstone, nothing of who a row excludes or where it is
+placed. Then the actor's version does not go up, no entry is made in the
+change log, and nothing is sent to any other socket. The batch is
+answered all the same: its result is kept for the client, in the same
+transaction, and sent down the client's line with the actor's version
+as it stands ([Batch result](#batch-result)). That an actor's version
+goes up and that a batch is confirmed are two things.
 
 For a *delete*:
 
@@ -136,8 +161,9 @@ For a *delete*:
 The app's code in an actor changes a synced table through Mofu
 ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
 Such a write is applied as a row change of a batch is, with three
-differences: there is no check; no column is in conflict, and the value
-written stands (a merging column is given a merge payload, which is merged in); an insert of a key among the tombstones makes the row
+differences: there is no check; no column is in conflict and none is
+resolved, so the value written stands whatever the column's resolution (a
+merging column is given a merge payload, which is merged in); an insert of a key among the tombstones makes the row
 and takes the key from among them. The actor makes the generation of a
 row it inserts, and an update or a delete is of the row there is. An insert may name identities the row
 excludes, as a check may. It takes versions, is entered in the

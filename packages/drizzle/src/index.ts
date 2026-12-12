@@ -1,12 +1,12 @@
 // The package that reads the app's tables from Drizzle. It makes a sync
 // definition from the actor's Drizzle tables, and on a device says which
-// of the device's tables hold it. `define` and the rules are built;
-// `tables`, the device's side, is the proposed API as a declaration.
+// of the device's tables hold it. `define` and the column strategies are
+// built; `tables`, the device's side, is the proposed API as a declaration.
 
 import { digest, type ColumnDefinition, type Definition, type TableDefinition } from '@mofu-sync/definition'
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Tables } from '../../api/src/client.ts'
-import type { Merged } from '../../api/src/merge.ts'
+import type { Merged, Payload } from '../../api/src/merge.ts'
 
 export type { Definition, Manifest } from '@mofu-sync/definition'
 
@@ -15,33 +15,65 @@ export type Schema = Record<string, SQLiteTable>
 
 /** A column of one table. A column of another table is not one of these. */
 type ColumnOf<T extends SQLiteTable> = T['_']['columns'][keyof T['_']['columns']]
-/** A number that is never null. */
-type NumberColumn = SQLiteColumn & { _: { data: number; notNull: true } }
-
-/** What is said of one column: how changes to it meet. */
-export type ColumnRule<C extends SQLiteColumn> = {
-  readonly column: C
-  readonly rule: ColumnDefinition['rule']
-  /** For `merge`: the document's format. */
-  readonly format?: Merged<any>
-}
 
 /**
- * A rule for a column where two values meet. Nothing said, the value that
- * arrives last stands. `reject` refuses a value made on an older one.
- * `server` leaves it to a function the server is given (`policy.decide`);
- * a device shows its own value until the server's arrives.
+ * How the actor resolves a write to a value column. `last`: what arrives
+ * last stands. `reject`: a value written on an older one is refused.
+ * `server`: a function of the server's policy gives the value
+ * (`policy.resolve`). `max`, `min`: the greater or the lesser stands.
+ * `any`, `all`: true once any write says so, or only while every write
+ * does. No device is told: it is no part of the contract.
  */
-export function onConflict<C extends SQLiteColumn>(column: C, rule: 'last' | 'reject' | 'server'): ColumnRule<C> {
-  return { column, rule }
-}
+export type Resolution = 'last' | 'reject' | 'server' | 'max' | 'min' | 'any' | 'all'
+
+/**
+ * How one column is synced: how a write is represented, which every
+ * device agrees on, and for a value how the actor resolves it, which is
+ * the actor's alone. `V` is what the column must hold.
+ */
+export type Strategy<V> = ValueStrategy<V> | OperationStrategy<V> | Payload<V>
+/** Says what the column must hold, for the type checker alone. */
+type Holding<V> = { readonly holds?: (value: V) => void }
+/** A value: each write is sent, and the actor resolves it. */
+export type ValueStrategy<V> = Holding<V> & { readonly representation: 'value'; readonly resolution: Resolution }
+/** What is sent is what was done to the value, not the value. */
+export type OperationStrategy<V> = Holding<V> & { readonly representation: 'counter' | 'set' | 'map' }
+
+const value = <V>(resolution: Resolution): ValueStrategy<V> => ({ representation: 'value', resolution })
+
+/**
+ * A value: each write is sent, and the actor resolves it. Nothing said,
+ * what arrives last stands; `reject` refuses a value written on an older
+ * one. It is what a column is with nothing said of it.
+ */
+export const replace = (options: { onConflict?: 'last' | 'reject' } = {}): ValueStrategy<any> => value(options.onConflict ?? 'last')
+/**
+ * A value the server's own function resolves, on every write
+ * (`policy.resolve`). A device shows what its app wrote until the actor
+ * answers.
+ */
+export const server = (): ValueStrategy<any> => value('server')
+/** A number that only rises: the greater of what is held and what arrives. */
+export const max = (): ValueStrategy<number> => value('max')
+/** A number that only falls: the lesser of what is held and what arrives. */
+export const min = (): ValueStrategy<number> => value('min')
+/** True once any write says so. */
+export const any = (): ValueStrategy<boolean> => value('any')
+/** True only while every write says so. */
+export const all = (): ValueStrategy<boolean> => value('all')
 /** A counter: what is sent is how much was added. */
-export function counter<C extends NumberColumn>(column: C): ColumnRule<C> {
-  return { column, rule: 'counter' }
-}
-/** A column that merges as a document of a format. */
-export function merge<C extends SQLiteColumn>(column: C, format: Merged<NonNullable<C['_']['data']>>): ColumnRule<C> {
-  return { column, rule: 'merge', format }
+export const counter = (): OperationStrategy<number> => ({ representation: 'counter' })
+/** A set, stored as a JSON array: what is sent is the elements added and removed. */
+export const set = (): OperationStrategy<(string | number)[]> => ({ representation: 'set' })
+/** A map, stored as a JSON object: what is sent is the keys set and removed. */
+export const map = (): OperationStrategy<Record<string, string | number | boolean | null>> => ({ representation: 'map' })
+
+/** What is said of one column. */
+export type ColumnStrategy<C extends SQLiteColumn> = { readonly column: C; readonly strategy: Strategy<any> }
+
+/** The strategy of a column. A column nothing is said of is `replace()`. */
+export function column<C extends SQLiteColumn>(column: C, strategy: Strategy<NonNullable<C['_']['data']>>): ColumnStrategy<C> {
+  return { column, strategy }
 }
 
 /** What is said of one synced table. Its name, columns and key are read from the Drizzle table. */
@@ -57,16 +89,22 @@ export type TableOptions<S extends Schema, K extends keyof S> = {
    * with its parent.
    */
   follows?: { table: S[Exclude<keyof S, K>]; by: ColumnOf<S[K]>[] }
-  /** Rules for columns: a counter, a column that merges, or what to do when two values meet. */
-  columns?: ColumnRule<ColumnOf<S[K]>>[]
+  /** The strategy of each column that is not a plain value: a counter, a document, how writes are resolved. */
+  columns?: ColumnStrategy<ColumnOf<S[K]>>[]
 }
 
 /**
  * A definition where it is written. `S` is the type of the tables it was
- * made from; the server is given this. In memory it also holds the
- * formats of its merging columns; the manifest names them.
+ * made from; the server is given this. Beside the contract it holds what
+ * is the server's alone: how each value column is resolved, where that is
+ * not `last`, by the table's and the column's names; and the formats of
+ * its payload columns, which the manifest names.
  */
-export type Defined<S extends Schema> = Definition & { readonly schema: S; readonly formats: Merged<any>[] }
+export type Defined<S extends Schema> = Definition & {
+  readonly schema: S
+  readonly resolutions: Record<string, Record<string, Resolution>>
+  readonly formats: Merged<any>[]
+}
 
 const sqliteTypes = ['integer', 'real', 'text', 'blob'] as const
 
@@ -89,6 +127,7 @@ export function define<S extends Schema>(definition: {
   if (!/^[a-z][A-Za-z0-9]*$/.test(actor)) throw new Error(`An actor's name starts with a small letter and holds letters and digits: "${actor}"`)
 
   const formats = new Map<string, Merged<any>>()
+  const resolutions: Record<string, Record<string, Resolution>> = {}
   const tables: TableDefinition[] = []
   const keys = new Map<SQLiteTable, string[]>()
 
@@ -106,24 +145,34 @@ export function define<S extends Schema>(definition: {
     if (key.length === 0) no('a synced table has a primary key')
     keys.set(table, key)
 
-    const said = new Map<string, ColumnRule<SQLiteColumn>>()
-    for (const rule of options.columns ?? []) {
-      const column = own(rule.column, 'a rule')
-      if (said.has(column)) no(`"${column}" is given two rules`)
-      if (key.includes(column)) no(`"${column}" is in the key, which never changes, so it takes no rule`)
-      said.set(column, rule)
+    const said = new Map<string, Strategy<any>>()
+    for (const { column, strategy } of options.columns ?? []) {
+      const name = own(column, 'a strategy')
+      if (said.has(name)) no(`"${name}" is given two strategies`)
+      if (key.includes(name)) no(`"${name}" is in the key, which never changes, so it takes no strategy`)
+      said.set(name, strategy)
     }
 
     const columns = config.columns.map((c): ColumnDefinition => {
       const type = sqliteTypes.find((t) => t === c.getSQLType())
       if (!type) return no(`"${c.name}" is stored as ${c.getSQLType()}, which is not integer, real, text or blob`)
-      const rule = said.get(c.name)
-      if (rule?.rule === 'counter' && (type !== 'integer' || !c.notNull)) no(`"${c.name}" is a counter, so it is an integer that is never null`)
-      if (!rule?.format) return { name: c.name, type, nullable: !c.notNull, rule: rule?.rule ?? 'last' }
-      const { format } = rule
-      if ((formats.get(format.format) ?? format) !== format && formats.get(format.format)!.merge !== format.merge) no(`two formats are named "${format.format}"`)
-      formats.set(format.format, format)
-      return { name: c.name, type, nullable: !c.notNull, rule: 'merge', format: format.format }
+      const at = { name: c.name, type, nullable: !c.notNull }
+      const strategy = said.get(c.name)
+      if (!strategy) return { ...at, representation: 'value' }
+      const is = (what: string, ok: boolean) => ok || no(`"${c.name}" is ${what}`)
+      if (strategy.representation === 'value') {
+        const { resolution } = strategy
+        if (resolution === 'max' || resolution === 'min') is(`resolved by ${resolution}, so it is a number that is never null`, (type === 'integer' || type === 'real') && c.notNull)
+        if (resolution === 'any' || resolution === 'all') is(`resolved by ${resolution}, so it is an integer that is never null`, type === 'integer' && c.notNull)
+        if (resolution !== 'last') (resolutions[config.name] ??= {})[c.name] = resolution
+        return { ...at, representation: 'value' }
+      }
+      if (strategy.representation === 'counter') is('a counter, so it is an integer that is never null', type === 'integer' && c.notNull)
+      if (strategy.representation === 'set' || strategy.representation === 'map') is(`a ${strategy.representation}, so it is text that is never null`, type === 'text' && c.notNull)
+      if (strategy.representation !== 'payload') return { ...at, representation: strategy.representation }
+      if ((formats.get(strategy.format) ?? strategy) !== strategy && formats.get(strategy.format)!.merge !== strategy.merge) no(`two formats are named "${strategy.format}"`)
+      formats.set(strategy.format, strategy)
+      return { ...at, representation: 'payload', format: strategy.format }
     })
 
     const partitionBy = options.partitionBy && own(options.partitionBy, 'the partition column')
@@ -149,7 +198,7 @@ export function define<S extends Schema>(definition: {
   }
 
   const manifest = { actor, tables }
-  return { format: 1, digest: digest(manifest), manifest, schema, formats: [...formats.values()] }
+  return { format: 1, digest: digest(manifest), manifest, schema, resolutions, formats: [...formats.values()] }
 }
 
 /** One kind of sync actor a device holds, and where its rows are in the device's tables. */

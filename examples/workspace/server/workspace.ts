@@ -34,9 +34,6 @@ export class WorkspaceActor extends DurableObject<Env> {
     // What only the server decides.
     policy: {
       connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
-      decide: {
-        tasks: { done: (held, arriving) => held || arriving }, // once done, done
-      },
       write: {
         members: ({ identity }, db) => {
           if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')

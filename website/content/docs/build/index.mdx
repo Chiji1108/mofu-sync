@@ -57,7 +57,7 @@ model of the protocol, not Mofu Sync.
 | 1 | [Store tasks on the device](/docs/build/local-tasks) | SQLite, the app's own tables |
 | 2 | [Sync tasks between two devices](/docs/build/sync-two-devices) | a sync actor, the sync definition and `mofu generate`, the outbox |
 | 3 | [Work offline](/docs/build/work-offline) | confirmed state and pending operations |
-| 4 | [Edit one task together](/docs/build/edit-together) | conflicts, a rule for each column, counters, operation outcomes |
+| 4 | [Edit one task together](/docs/build/edit-together) | conflicts, a strategy for each column, counters, operation outcomes |
 
 **Part II: A workspace**
 
@@ -165,7 +165,7 @@ One sync actor for each workspace, and one for each person.
 | `channels` | the workspace | a small table held whole |
 | `messages` | the workspace | partitioned by channel, loaded a page at a time |
 | `reactions` | the workspace | rows that follow a message; a composite primary key of three columns |
-| `tasks` | the workspace | a rule for each column, a counter, and notes that merge (a Yjs document) |
+| `tasks` | the workspace | a strategy for each column: a counter, and notes that merge (a Yjs document) |
 | `blocks` | the workspace | who has blocked whom: what the server reads to decide whom a message excludes |
 | `my_tasks` | the person | the tasks assigned to them, from every workspace, written by the server |
 

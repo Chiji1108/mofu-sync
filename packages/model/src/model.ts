@@ -15,8 +15,11 @@
 //      the partitions it wants, and ranges of each;
 //   c  each row follows a row of m, and is held with it.
 //
-// Every table has two value columns (`a` under the rule *last*, `b` under
-// *reject*), one counter (`n`) and one column that merges (`doc`). The
+// Every table has two value columns (`a` and `b`), one counter (`n`), one
+// set (`s`) and one column that merges (`doc`). How a value column's writes are resolved
+// is the actor's alone (`Actor.rules`: *last*, *reject*, *max* or *min*);
+// a device does not know it, and shows what its app wrote until the actor
+// answers. A write that changes nothing takes no version. The
 // document is a set of numbers and merging is their union: it stands for
 // any document where merging in any order, or twice, gives the same.
 //
@@ -34,7 +37,9 @@
 
 export type Table = 't' | 'm' | 'c'
 export type Col = 'a' | 'b'
-export const RULE: Record<Col, 'last' | 'reject'> = { a: 'last', b: 'reject' }
+/** How the actor resolves a write to a value column. */
+export type Resolution = 'last' | 'reject' | 'max' | 'min'
+export type Rules = Record<Col, Resolution>
 /** How many rows the actor sends in a page. */
 export const PAGE = 2
 
@@ -47,19 +52,24 @@ type Parent = { key: string; gen: number }
  * `arrival`, `part`, `parent` and `kept` are its place, and never change.
  * `kept` is the actor's alone; a device never sees it.
  */
-export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; doc: number[]; arrival: number; partition?: string; parent?: Parent; excluded: number[] }
+export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; s: number[]; doc: number[]; arrival: number; partition?: string; parent?: Parent; excluded: number[] }
 export type Rows = Map<string, Row>
 export type Db = Record<Table, Rows>
 
 /** One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse. */
 export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean } & (
-  | { kind: 'insert'; a: number; b: number; n: number; doc: number[]; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[] }
+  | { kind: 'insert'; a: number; b: number; n: number; s?: number[]; doc: number[]; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[] }
   | { kind: 'set'; col: Col; value: number; base: number }
   | { kind: 'add'; amount: number }
+  /** What a write of a set did to it: the elements it put in, and those it took out. */
+  | { kind: 'elements'; added: number[]; removed: number[] }
   /** What the app's document holds that the confirmed one does not. In a device's outbox it is empty: it is worked out when it is sent. */
   | { kind: 'merge'; payload: number[] }
   | { kind: 'delete' }
 )
+
+/** A set after a write of it: the elements put in are in, and those taken out are out, whatever else it holds. */
+export const elements = (held: number[], added: number[], removed: number[]) => merge(held, added).filter((x) => !removed.includes(x))
 
 /** Merging two documents. */
 export const merge = (held: number[], arriving: number[]) => [...new Set([...held, ...arriving])].sort((x, y) => x - y)
@@ -68,7 +78,7 @@ export const merge = (held: number[], arriving: number[]) => [...new Set([...hel
 export type Change = { table: Table; key: string; gen: number } & (
   | { kind: 'insert'; row: Row }
   /** `doc` is a payload to merge in: what the actor was sent, sent on as it came. */
-  | { kind: 'update'; a?: Versioned; b?: Versioned; n?: number; doc?: number[]; coalesced?: number }
+  | { kind: 'update'; a?: Versioned; b?: Versioned; n?: number; s?: number[]; doc?: number[]; coalesced?: number }
   | { kind: 'delete' }
 )
 
@@ -78,7 +88,7 @@ type Judged = { result: ChangeResult; change?: Change }
 type Tombstone = { gens: number[]; version: number }
 
 /** What only the actor has. `identity` is null for a write of the app's on the server. */
-type Authority = { ver: number; start: number; identity: number | null; tombstones: Record<Table, Map<string, Tombstone>> }
+type Authority = { ver: number; start: number; identity: number | null; tombstones: Record<Table, Map<string, Tombstone>>; rules: Rules }
 
 let nextGen = 1
 /** Stands for 8 random bytes: never the same twice. */
@@ -87,7 +97,7 @@ export const newGeneration = () => nextGen++
 export const emptyDb = (): Db => ({ t: new Map(), m: new Map(), c: new Map() })
 const wire = (r: Row): Row => ({ ...structuredClone(r), excluded: [] })
 export const show = (rows: Rows) =>
-  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.doc, r.arrival, r.partition ?? null, r.parent ?? null]))
+  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition ?? null, r.parent ?? null]))
 
 /**
  * Rule 2: how one change is applied.
@@ -102,11 +112,22 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
   const at = { table: op.table, key: op.key }
   // A row that excludes the sender is, for the sender, a row that is not there.
   const hidden = (r: { excluded: number[] }) => !!actor && actor.identity !== null && r.excluded.includes(actor.identity)
-  const write = (r: Row, col: Col, value: number, base: number) => {
-    // Changed after what the device had seen, and not by this batch: the column's rule decides.
-    if (r[col].ver > base && !(actor && r[col].ver > actor.start) && RULE[col] === 'reject') return false
-    r[col] = { value, ver: actor ? actor.ver : r[col].ver }
-    return true
+  /** A value written to a column: refused, taken, or resolved to what the column holds already. */
+  const write = (r: Row, col: Col, value: number, base: number): 'rejected' | 'changed' | 'same' => {
+    // A device shows what its app wrote: the resolution is the actor's alone.
+    if (!actor) {
+      r[col] = { value, ver: r[col].ver }
+      return 'changed'
+    }
+    // A write of the app's on the server is not resolved: it sets the value.
+    const rule = actor.identity === null ? 'last' : actor.rules[col]
+    // Changed after what the device had seen, and not by this batch.
+    const conflict = r[col].ver > base && !(r[col].ver > actor.start)
+    if (rule === 'reject' && conflict) return 'rejected'
+    const next = rule === 'max' ? Math.max(r[col].value, value) : rule === 'min' ? Math.min(r[col].value, value) : value
+    if (next === r[col].value) return 'same'
+    r[col] = { value: next, ver: actor.ver }
+    return 'changed'
   }
   if (op.kind === 'insert') {
     let parent: Row | undefined
@@ -122,13 +143,17 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
       const coalesced = row.gens.includes(op.gen) ? undefined : op.gen
       if (coalesced !== undefined) row.gens.push(coalesced)
       const change: Extract<Change, { kind: 'update' }> = { ...at, gen: row.gens[0]!, kind: 'update', coalesced }
-      if (write(row, 'a', op.a, 0)) change.a = { ...row.a }
-      if (write(row, 'b', op.b, 0)) change.b = { ...row.b }
-      row.n += op.n
-      change.n = row.n
-      row.doc = merge(row.doc, op.doc)
-      change.doc = [...op.doc]
-      return { result: 'applied', change }
+      if (write(row, 'a', op.a, 0) === 'changed') change.a = { ...row.a }
+      if (write(row, 'b', op.b, 0) === 'changed') change.b = { ...row.b }
+      if (op.n !== 0) change.n = row.n += op.n
+      const held = merge(row.s, op.s ?? [])
+      if (held.length > row.s.length) change.s = row.s = held
+      const merged = merge(row.doc, op.doc)
+      if (merged.length > row.doc.length) change.doc = [...op.doc]
+      row.doc = merged
+      // Neither a value nor a generation changed: the insert is applied, and there is nothing to send.
+      const changed = coalesced !== undefined || change.a || change.b || change.n !== undefined || change.s || change.doc
+      return changed ? { result: 'applied', change } : { result: 'applied' }
     }
     if (actor) {
       const d = actor.tombstones[op.table].get(op.key)
@@ -139,7 +164,7 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
     }
     const ver = actor ? actor.ver : 0
     const excluded = actor ? [...new Set([...op.exclude, ...(parent?.excluded ?? [])])] : []
-    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, doc: merge([], op.doc), arrival: ver, partition: op.partition, parent: op.parent && { ...op.parent }, excluded }
+    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, s: merge([], op.s ?? []), doc: merge([], op.doc), arrival: ver, partition: op.partition, parent: op.parent && { ...op.parent }, excluded }
     rows.set(op.key, made)
     return { result: 'applied', change: { ...at, gen: op.gen, kind: 'insert', row: wire(made) } }
   }
@@ -148,16 +173,29 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
   if (actor && op.bad) return { result: 'rejected' }
   const gen = row.gens[0]!
   if (op.kind === 'set') {
-    if (!write(row, op.col, op.value, op.base)) return { result: 'rejected' }
+    const wrote = write(row, op.col, op.value, op.base)
+    if (wrote === 'rejected') return { result: 'rejected' }
+    // Applied means the write was resolved, not that the value changed.
+    if (wrote === 'same') return { result: 'applied' }
     return { result: 'applied', change: { ...at, gen, kind: 'update', [op.col]: { ...row[op.col] } } }
   }
   if (op.kind === 'add') {
+    if (op.amount === 0) return { result: 'applied' }
     row.n += op.amount
     return { result: 'applied', change: { ...at, gen, kind: 'update', n: row.n } }
   }
+  if (op.kind === 'elements') {
+    // Nothing is in conflict with it either: each element is put in or taken out, in the order the writes arrive.
+    const held = elements(row.s, op.added, op.removed)
+    if (held.length === row.s.length && held.every((x) => row.s.includes(x))) return { result: 'applied' }
+    row.s = held
+    return { result: 'applied', change: { ...at, gen, kind: 'update', s: [...held] } }
+  }
   if (op.kind === 'merge') {
     // Nothing is in conflict with a merge: it is never judged against a base.
-    row.doc = merge(row.doc, op.payload)
+    const merged = merge(row.doc, op.payload)
+    if (merged.length === row.doc.length) return { result: 'applied' }
+    row.doc = merged
     return { result: 'applied', change: { ...at, gen, kind: 'update', doc: [...op.payload] } }
   }
   rows.delete(op.key)
@@ -244,6 +282,8 @@ export class Actor {
   handed = 0
   version = 0
   db: Db = emptyDb()
+  /** How writes to each value column are resolved. No device is told. */
+  rules: Rules = { a: 'last', b: 'reject' }
   tombstones: Record<Table, Map<string, Tombstone>> = { t: new Map(), m: new Map(), c: new Map() }
   clients = new Map<number, Client>()
   changeLog: Entry[] = []
@@ -430,7 +470,7 @@ export class Actor {
     const there = !!before && !(identity !== null && before.excluded.includes(identity))
     const mine = there && this.lives.get(op.gen) === this.born.get(id)
     const excluded = before?.excluded
-    const { result, change } = apply(this.db, op, { ver: this.version + 1, start, identity, tombstones: this.tombstones })
+    const { result, change } = apply(this.db, op, { ver: this.version + 1, start, identity, tombstones: this.tombstones, rules: this.rules })
     if (!change) {
       if (result === 'gone' && mine && op.kind !== 'insert') this.astray.push(`${op.kind} of ${id} was refused on its own life`)
       return { result, changes: [] }
@@ -599,6 +639,15 @@ export class Device {
   add(table: Table, key: string, amount: number, bad?: boolean) {
     const row = this.visible()[table].get(key)
     if (row) this.outbox.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'add', amount })
+  }
+
+  /** The app wrote a set whole. The trigger records what that write put in and took out, from the value before it. */
+  elements(table: Table, key: string, value: number[], bad?: boolean) {
+    const row = this.visible()[table].get(key)
+    if (!row) return
+    const added = value.filter((x) => !row.s.includes(x))
+    const removed = row.s.filter((x) => !value.includes(x))
+    this.outbox.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'elements', added, removed })
   }
 
   /**
@@ -786,6 +835,7 @@ export class Device {
     if (c.b) row.b = c.b
     if (c.n !== undefined) row.n = c.n
     // A partition is merged into what is held, never put in its place.
+    if (c.s) row.s = [...c.s]
     if (c.doc) row.doc = merge(row.doc, c.doc)
   }
 }
@@ -842,6 +892,7 @@ export class Reader {
           if (c.a) row.a = c.a
           if (c.b) row.b = c.b
           if (c.n !== undefined) row.n = c.n
+          if (c.s) row.s = [...c.s]
           if (c.doc) row.doc = merge(row.doc, c.doc)
           if (c.coalesced !== undefined) row.gens.push(c.coalesced)
         }

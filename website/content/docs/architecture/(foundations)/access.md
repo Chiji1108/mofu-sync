@@ -25,7 +25,7 @@ moments and enforces the answer.
 - **Writing.** For each change, Mofu calls the table's check with the
   identity, the change and the current row. The check accepts, rejects, or
   accepts with corrected values (a name cut to its limit). The rule for
-  changes that met ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)) is applied first, so the check sees the
+  changes that met ([Column strategies](/docs/architecture/conflicts#column-strategies)) is applied first, so the check sees the
   change as it would be written. Because it runs
   for every change, a member who lost the right to write is refused from
   that moment on.

@@ -18,19 +18,19 @@ pub enum ColumnType {
     Blob,
 }
 
-/// How changes to a column meet.
+/// What is sent of a write to a column. How the sync actor resolves it is the server's alone.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Rule {
-    /// The value that arrives last stands.
-    Last,
-    /// A value made on an older one is refused.
-    Reject,
-    /// A function on the server decides.
-    Server,
-    /// What is sent is how much was added.
+pub enum Representation {
+    /// The value written, and the version it was written on. Every write is sent.
+    Value,
+    /// How much was added.
     Counter,
-    /// What is sent is a part of a document of this format.
-    Merge { format: &'static str },
+    /// The elements added and removed.
+    Set,
+    /// The keys set and removed.
+    Map,
+    /// A merge payload of this format.
+    Payload { format: &'static str },
 }
 
 /// One column of a synced table.
@@ -39,7 +39,7 @@ pub struct ColumnDefinition {
     pub name: &'static str,
     pub kind: ColumnType,
     pub nullable: bool,
-    pub rule: Rule,
+    pub representation: Representation,
 }
 
 /// The row each row of a table follows, and the columns that hold its key.
@@ -156,7 +156,7 @@ pub struct OperationOutcome {
 
 #[derive(Clone, Debug)]
 pub enum Outcome {
-    /// The app's check on the server refused it, with its reason; or a column's rule did.
+    /// The app's check on the server refused it, with its reason; or a column's resolution did.
     Rejected(String),
     /// The row was deleted, or made again, before the change arrived.
     Gone,

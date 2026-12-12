@@ -79,8 +79,31 @@ title: Open questions
     apps in the field is not written;
   - which differences between two manifests are safe is a list that has
     been read. The model has one definition throughout;
-  - a column whose rule is `server` with no function for it is found
+  - a column whose strategy is `server()` with no function for it is found
     when the sync actor starts, not by the compiler.
+- Column strategies ([Conflict resolution](/docs/architecture/conflicts#column-strategies))
+  are in the design, the protocol
+  ([Column strategies](/docs/spec/definition#column-strategies)), the
+  model (value resolutions, a set, a batch that changes nothing) and the
+  proposed API. Still open:
+  - a value written many times while offline is sent that many times.
+    How many bytes that comes to, and the largest batch, are not
+    measured;
+  - a counter whose sum does not fit 64 bits is rejected, and the device
+    has no way to say so before it sends;
+  - `set()` and `map()` hold JSON in a text column. Which values an
+    element or a key's value may be, and how two JSON texts of one value
+    are known to be equal, is not written. A map is not in the model;
+  - a column whose representation changes (a value made a counter) needs
+    a new column today. Carrying an outbox across such a change is not
+    designed;
+  - `any()`, `all()`, `min()` and `server()` are in the API; the model
+    runs *last*, *reject*, *max* and *min*;
+  - what a device may show before the server answers. It shows what its
+    app wrote. Telling it the resolution as a hint, for a closer
+    forecast, would not change the contract, and is not designed;
+  - `text()`, `list()` and `json()` are named and not designed. What a
+    write did to a text cannot be read from the text before and after.
 - Columns that merge ([Conflict resolution](/docs/architecture/conflicts#columns-that-merge))
   are in the design, the protocol
   ([A column that merges](/docs/spec/device-state#a-column-that-merges)),

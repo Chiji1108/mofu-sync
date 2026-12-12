@@ -19,8 +19,10 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | --- | --- | --- |
 | `mofu(ctx, options)` | a Durable Object | makes it a sync actor |
 | `define(definition)` | a file beside the server's tables (`@mofu-sync/drizzle`) | makes the sync definition from the actor's Drizzle tables |
-| `onConflict(column, rule)`, `counter(column)`, `merge(column, format)` | a table of the definition | a rule for a column |
-| `yjs()`, `merged()` | `merge` | the format a column merges by |
+| `column(column, strategy)` | a table of the definition | the strategy of a column |
+| `replace()`, `max()`, `min()`, `any()`, `all()`, `server()` | `column` | a value, and how the server resolves it |
+| `counter()`, `set()`, `map()` | `column` | what is sent is what the write did |
+| `yjs()`, `custom(format)` | `column` | a document, and the format it merges by |
 | `config(config)` | `mofu.config.ts` (`@mofu-sync/cli`) | what `mofu generate` writes, and where |
 | `reject(reason)` | a check | refuses a change, with the reason the person is told |
 | `days(n)` | the options | a length of time |

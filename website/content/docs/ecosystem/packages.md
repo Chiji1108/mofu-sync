@@ -56,7 +56,7 @@ Code on these pages that carries a file's name is taken from
 and is written there against the API as declarations in `packages/api`:
 nothing behind the declarations is built. Four small things are built,
 with tests, in `packages/`: a definition's encoding and digest
-(`definition`), `define` and the column rules (`drizzle`), the Yjs
+(`definition`), `define` and the column strategies (`drizzle`), the Yjs
 format (`yjs`), and `mofu generate` (`cli`). The names and shapes are
 proposals until the first release; what they are for is to find, before
 anything is built, what reads badly and what cannot be said.

@@ -7,11 +7,11 @@ const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
 
 const small: Manifest = {
   actor: 'a',
-  tables: [{ name: 't', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, rule: 'last' }], paged: false }],
+  tables: [{ name: 't', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, representation: 'value' }], paged: false }],
 }
 
 test('a small manifest is these bytes', () => {
-  // actor "a"; one table: name "t", key "id", one column (name "id", type 3, rule 1).
+  // actor "a"; one table: name "t", key "id", one column (name "id", type 3, representation 1).
   assert.equal(hex(encode(small)), '0a0161' + '1211' + '0a0174' + '12026964' + '1a08' + '0a026964' + '1003' + '2001')
 })
 
@@ -22,7 +22,7 @@ test('every field is written, and a default is left out', () => {
       {
         name: 't',
         key: ['p', 'q'],
-        columns: [{ name: 'n', type: 'blob', nullable: true, rule: 'merge', format: 'yjs' }],
+        columns: [{ name: 'n', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }],
         partitionBy: 'p',
         paged: true,
         follows: { table: 'u', by: ['p'] },
@@ -39,7 +39,7 @@ test('the order tables and columns are declared in changes nothing; the order of
   const two: Manifest = {
     actor: 'a',
     tables: [
-      { name: 'b', key: ['x', 'y'], columns: [{ name: 'x', type: 'text', nullable: false, rule: 'last' }, { name: 'y', type: 'text', nullable: false, rule: 'last' }], paged: false },
+      { name: 'b', key: ['x', 'y'], columns: [{ name: 'x', type: 'text', nullable: false, representation: 'value' }, { name: 'y', type: 'text', nullable: false, representation: 'value' }], paged: false },
       small.tables[0]!,
     ],
   }
@@ -58,7 +58,7 @@ test('a digest is 8 bytes in hex, and any change to what is agreed changes it', 
     { ...small, actor: 'b' },
     { ...small, tables: [{ ...t, paged: true }] },
     { ...small, tables: [{ ...t, partitionBy: 'id' }] },
-    { ...small, tables: [{ ...t, columns: [{ ...c, rule: 'reject' as const }] }] },
+    { ...small, tables: [{ ...t, columns: [{ ...c, representation: 'counter' as const }] }] },
     { ...small, tables: [{ ...t, columns: [{ ...c, nullable: true }] }] },
     { ...small, tables: [{ ...t, columns: [{ ...c, type: 'blob' as const }] }] },
     { ...small, tables: [] },

@@ -8,7 +8,7 @@ import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Manifest } from './definition.ts'
 import type { Defined } from '@mofu-sync/drizzle'
 
-export { merged, type Merged } from './merge.ts'
+export { custom, type Merged, type Payload } from './merge.ts'
 export type { Definition, Manifest } from './definition.ts'
 
 /** The app's Drizzle tables, by the names the app gives them. */
@@ -33,7 +33,7 @@ export declare function hours(n: number): Duration
 
 // -------------------------------------------------------------- policy
 
-/** One change of a device's, as the app's check is given it: the column rules have been applied. */
+/** One change of a device's, as the app's check is given it: each column's writes have been resolved. */
 export type Write<T extends SQLiteTable, I> = {
   /** Who is writing: the socket's identity. */
   identity: I
@@ -45,6 +45,16 @@ export type Write<T extends SQLiteTable, I> = {
   changed: { values: Partial<Row<T>>; amounts: Partial<Record<CounterCol<T>, number>> }
 }
 
+/** One write of a column, as its function is given it. */
+export type Resolving<V> = {
+  /** What the column holds now. */
+  current: V
+  /** What the device wrote. */
+  incoming: V
+  /** Whether the column changed after what the device had seen, by another's hand. */
+  conflict: boolean
+}
+
 /**
  * What a check answers. Nothing accepts the change as it is. `values` sets
  * columns the change carries. `exclude` names the identities the row is never sent
@@ -54,17 +64,23 @@ export type Answer<T extends SQLiteTable, I> = void | Rejected | { values?: Part
 export declare function reject(reason: string): Rejected
 
 /**
- * What only the server decides. None of it is in the sync definition, and
+ * What only the server decides. None of it is in the sync contract, and
  * no device can work it out: who may connect, what each may write, and
- * what a column's function makes of two values.
+ * what a column's function makes of a value that arrives.
  */
 export type Policy<S extends Schema, I> = {
   /** May this identity connect, and may it write? */
   connect(identity: I, db: Db<S>): 'write' | 'read' | null
   /** The app's check on each change to a table, in the transaction that would apply it. A table with none takes every change. */
   write?: { [K in keyof S]?: (write: Write<S[K], I>, db: Db<S>) => Answer<S[K], I> }
-  /** The function for each column whose rule is `server`: what is held, and what arrives, give what is kept. */
-  decide?: { [K in keyof S]?: { [C in Col<S[K]>]?: (held: Row<S[K]>[C], arriving: Row<S[K]>[C]) => Row<S[K]>[C] } }
+  /**
+   * The function for each column whose strategy is `server()`. It is given
+   * every write a device sends of the column, in the order they were made,
+   * and gives the value the column holds after it, or refuses the write.
+   * It sees values only, and must give the same answer for the same ones.
+   * It is not asked where a row is made, nor of what the server itself writes.
+   */
+  resolve?: { [K in keyof S]?: { [C in Col<S[K]>]?: (write: Resolving<Row<S[K]>[C]>) => Row<S[K]>[C] | Rejected } }
   /**
    * What devices relay through this actor and it does not store. Nothing
    * accepts; `exclude` names who is not sent it. Left out, any identity

@@ -2,7 +2,7 @@
 // and steps that fast-check chooses the order of. It also holds what the
 // checks are made against, which is no partition of the protocol.
 
-import { Actor, Device, Reader, emptyDb, show, type Col, type Db, type Rec, type Say, type Socket, type Table } from './model.ts'
+import { Actor, Device, Reader, emptyDb, show, type Col, type Db, type Rec, type Rules, type Say, type Socket, type Table } from './model.ts'
 
 type Values = { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[] }
 
@@ -11,6 +11,7 @@ export type Step =
   | { do: 'set'; d: number; table: Table; key: string; col: Col; value: number; bad: boolean }
   | { do: 'add'; d: number; table: Table; key: string; amount: number; bad: boolean }
   | { do: 'merge'; d: number; table: Table; key: string; payload: number[]; bad: boolean }
+  | { do: 'elements'; d: number; table: Table; key: string; value: number[]; bad: boolean }
   | { do: 'delete'; d: number; table: Table; key: string; bad: boolean }
   | { do: 'connect' | 'disconnect' | 'push' | 'actorReads' | 'deviceReads' | 'backup' | 'restore'; d: number }
   | { do: 'want' | 'unwant' | 'letGo' | 'older'; d: number; partition: string }
@@ -26,6 +27,8 @@ export type Step =
   | { do: 'serverMerge'; table: Table; key: string; payload: number[] }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
+  // The server deployed with other resolutions. No device is told: a resolution is no part of what they agree on.
+  | { do: 'rules'; rules: Rules }
   // A push read a second time; the actor delivering its entries downstream; a reader reading one record of those waiting.
   | { do: 'replay'; d: number }
   | { do: 'deliverDownstream'; outcome: 'stored' | 'lost' | 'unknown' }
@@ -71,6 +74,7 @@ export class World {
       case 'serverMerge': return this.actor.serverWrite({ ...s, kind: 'merge' })
       case 'serverDelete': return this.actor.serverWrite({ ...s, kind: 'delete' })
       case 'trim': return this.actor.trim()
+      case 'rules': return void (this.actor.rules = s.rules)
       case 'serverShout': {
         this.events.set(this.nextEvent, { from: null, identity: null, exclude: [], bad: false })
         return this.actor.broadcast(this.nextEvent++)
@@ -85,7 +89,8 @@ export class World {
         if (!this.actorCopy) return
         // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all.
         this.epoch++
-        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map() })
+        // The resolutions are the server's code, not the actor's storage: a restore leaves them.
+        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules })
         this.restored = true
         this.devices.forEach((_, d) => this.close(d))
         return
@@ -116,6 +121,7 @@ export class World {
       case 'set': return dev.set(s.table, s.key, s.col, s.value, s.bad)
       case 'add': return dev.add(s.table, s.key, s.amount, s.bad)
       case 'merge': return dev.merge(s.table, s.key, s.payload, s.bad)
+      case 'elements': return dev.elements(s.table, s.key, s.value, s.bad)
       case 'delete': return dev.delete(s.table, s.key, s.bad)
       case 'want': return dev.want(s.partition)
       case 'unwant': return dev.unwant(s.partition)

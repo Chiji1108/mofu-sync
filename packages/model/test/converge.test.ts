@@ -6,6 +6,8 @@ import type { Rows } from '../src/model.ts'
 
 /** The values of rows, without their versions. */
 const values = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.a.value, r.b.value, r.n])
+/** The set of each row. */
+const sets = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.s])
 /** The document of each row. */
 const docs = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.doc])
 
@@ -13,6 +15,8 @@ const key = fc.constantFrom('k', 'j')
 const val = fc.integer({ min: 0, max: 3 })
 const amount = fc.integer({ min: 1, max: 3 })
 const col = fc.constantFrom('a' as const, 'b' as const)
+const resolution = fc.constantFrom('last' as const, 'reject' as const, 'max' as const, 'min' as const)
+const rules = fc.record({ a: resolution, b: resolution })
 // A partition of a document: a few of six things it may hold.
 const docPart = fc.subarray([1, 2, 3, 4, 5, 6], { maxLength: 2 })
 const partition = fc.constantFrom('x', 'y')
@@ -31,6 +35,7 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 5, arbitrary: one('set', { d, table, key, col, value: val, bad }) },
     { weight: 3, arbitrary: one('add', { d, table, key, amount, bad }) },
     { weight: 4, arbitrary: one('merge', { d, table, key, payload: docPart.filter((p) => p.length > 0), bad }) },
+    { weight: 3, arbitrary: one('elements', { d, table, key, value: fc.subarray([1, 2, 3, 4]), bad }) },
     { weight: 4, arbitrary: one('delete', { d, table, key, bad }) },
     { weight: 3, arbitrary: one('connect', { d }) },
     { weight: 1, arbitrary: one('disconnect', { d }) },
@@ -54,6 +59,7 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 1, arbitrary: one('serverMerge', { table, key, payload: docPart.filter((p) => p.length > 0) }) },
     { weight: 1, arbitrary: one('serverDelete', { table, key }) },
     { weight: 1, arbitrary: one('trim') },
+    { weight: 1, arbitrary: one('rules', { rules }) },
     { weight: 1, arbitrary: one('forget') },
     { weight: 1, arbitrary: one('actorBackup') },
     { weight: 1, arbitrary: one('actorRestore') },
@@ -68,8 +74,10 @@ const history = (step: fc.Arbitrary<Step>) => fc.array(step, { maxLength: 120, s
 
 const holds = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
   fc.assert(
-    fc.property(history(steps(devices, tables)), (list) => {
+    // The actor starts under any resolutions, and they may change on the way: no device knows them.
+    fc.property(rules, history(steps(devices, tables)), (start, list) => {
       const w = new World(devices)
+      w.actor.rules = start
       for (const s of list) {
         w.step(s)
         assert.deepEqual(w.check(), [])
@@ -85,7 +93,7 @@ test('what a device holds as confirmed is what the actor held for it: a table he
 test('what a device holds as confirmed is what the actor held for it: every table, two identities', holds(3, ['t', 'm', 'c']))
 test('what a device holds as confirmed is what the actor held for it: partitions and pages', holds(2, ['m', 'c']))
 
-const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
+const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
 
 test('a device writing alone gets exactly what its app saw', () => {
   const alone = steps(1, ['t']).filter((s) => quiet.includes(s.do) && !('bad' in s && s.bad))
@@ -95,9 +103,11 @@ test('a device writing alone gets exactly what its app saw', () => {
       for (const s of list) w.step(s)
       const saw = values(w.devices[0]!.visible().t)
       const sawDocs = docs(w.devices[0]!.visible().t)
+      const sawSets = sets(w.devices[0]!.visible().t)
       w.settle()
       assert.deepEqual(w.differences(), [])
       assert.deepEqual(values(w.actor.db.t), saw)
+      assert.deepEqual(sets(w.actor.db.t), sawSets)
       assert.deepEqual(docs(w.actor.db.t), sawDocs)
     }),
     { numRuns: runs },
@@ -419,4 +429,147 @@ test('a document refused while a later write of it waits goes again with that wr
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(docs(w.actor.db.t), [['k', [1, 2, 3]]])
   assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'rejected', 'applied'])
+})
+
+// ---- resolutions: how the actor resolves a write to a value column ----
+
+const set = (d: number, value: number, col: 'a' | 'b' = 'a'): Step => ({ do: 'set', d, table: 't', key: 'k', col, value, bad: false })
+
+test('under max, a lower value is applied and changes nothing: no version, no entry, nothing sent to the others', () => {
+  const w = new World(2)
+  w.actor.rules = { a: 'max', b: 'last' }
+  w.step(make(0, 't', 'k', { a: 2 }))
+  w.settle()
+  const { version } = w.actor
+  const entries = w.actor.changeLog.length
+  const heard = w.socks[1]!.down.length
+  w.step(set(0, 1))
+  // The device shows what its app wrote: it does not know the resolution.
+  assert.deepEqual(values(w.devices[0]!.visible().t), [['k', 1, 1, 0]])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.version, version)
+  assert.equal(w.actor.changeLog.length, entries)
+  assert.equal(w.socks[1]!.down.length, heard)
+  // The batch is answered all the same: the outbox is empty, and the app sees the confirmed value.
+  assert.equal(w.devices[0]!.outbox.length, 0)
+  assert.deepEqual(values(w.devices[0]!.visible().t), [['k', 2, 1, 0]])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied'])
+})
+
+test('under max, every write made offline counts, not only the last', () => {
+  const w = new World(1)
+  w.actor.rules = { a: 'max', b: 'last' }
+  w.step(make(0, 't', 'k', { a: 1 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 0 })
+  w.step(set(0, 3))
+  w.step(set(0, 2))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 3, 1, 0]])
+})
+
+test('a write of the app\'s on the server is not resolved: it sets the value, and a write made before it is resolved against it', () => {
+  const w = new World(1)
+  w.actor.rules = { a: 'max', b: 'last' }
+  w.step(make(0, 't', 'k', { a: 3 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 0 })
+  w.step(set(0, 2))
+  w.step({ do: 'serverSet', table: 't', key: 'k', col: 'a', value: 0 })
+  assert.deepEqual(values(w.actor.db.t), [['k', 0, 1, 0]])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  // A reset is a write, not the undoing of what is still to come.
+  assert.deepEqual(values(w.actor.db.t), [['k', 2, 1, 0]])
+})
+
+test('the same value written again takes no version', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k', { a: 1 }))
+  w.settle()
+  const { version } = w.actor
+  w.step(set(0, 1))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.version, version)
+  assert.equal(w.devices[0]!.outbox.length, 0)
+})
+
+test('a resolution changed on the server needs nothing of a device with writes still to send', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k', { a: 2 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step(set(1, 3))
+  w.step(set(1, 1))
+  // Deployed while the device was away, with its writes recorded under the old resolution.
+  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 3, 1, 0]])
+})
+
+test('under min, the lower value stands whichever arrives last', () => {
+  const w = new World(1)
+  w.actor.rules = { a: 'min', b: 'last' }
+  w.step(make(0, 't', 'k', { a: 2 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 0 })
+  w.step(set(0, 1))
+  w.step(set(0, 3))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+})
+
+test('a document written with nothing new, and nothing added to a counter, take no version', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k', { doc: [1] }))
+  w.settle()
+  const { version } = w.actor
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [1], bad: false })
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 0, bad: false })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.version, version)
+  assert.equal(w.devices[0]!.outbox.length, 0)
+})
+
+// ---- a set: what is sent is what a write put in and took out ----
+
+const put = (d: number, value: number[]): Step => ({ do: 'elements', d, table: 't', key: 'k', value, bad: false })
+
+test('two devices write one set while apart: what each put in is in, and what each took out is out', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k'))
+  w.step(put(0, [1, 2]))
+  w.settle()
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'disconnect', d: 1 })
+  // Each writes the set whole. Neither write is the other's undoing.
+  w.step(put(0, [1, 2, 3]))
+  w.step(put(1, [2, 4]))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(sets(w.actor.db.t), [['k', [2, 3, 4]]])
+})
+
+test('an element taken out and put in again by another is in: the writes are applied in the order they arrive', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k'))
+  w.step(put(0, [1]))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step(put(1, []))
+  w.step(put(0, [1, 2]))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(sets(w.actor.db.t), [['k', [2]]])
+  // A set written as it is changes nothing, and takes no version.
+  const { version } = w.actor
+  w.step(put(0, [2]))
+  w.settle()
+  assert.equal(w.actor.version, version)
 })

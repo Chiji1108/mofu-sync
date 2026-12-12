@@ -5,7 +5,7 @@ title: Conflict resolution
 The server decides, column by column, in the order it took the changes.
 
 - **Per column, the change the server took later stays**, unless the app
-  has said otherwise for that column ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)). The device's clock is
+  has said otherwise for that column ([Column strategies](/docs/architecture/conflicts#column-strategies)). The device's clock is
   not used. A change made offline at 10:00 and delivered at 12:00 wins over
   one made and delivered at 11:00. That is the rule, not an accident of it.
 - **Columns are independent.** Two devices changing different columns of one
@@ -42,25 +42,97 @@ Its own unsent changes are kept.
 
 The rules are in [the protocol](/docs/spec), [Trimming the change log](/docs/spec/actor-state#trimming-the-change-log) and [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry).
 
-## A rule for each column
+## Column strategies
+
+Each synced column has a **strategy**: how it is synced. With nothing
+said, a column is a value that the last write to arrive replaces.
+
+```ts
+column(tasks.assignee, replace({ onConflict: 'reject' }))
+column(tasks.progress, max())
+column(tasks.votes, counter())
+column(tasks.tags, set())
+column(tasks.notes, yjs())
+```
+
+Mofu has a server that every change passes through, in one order. So a
+strategy does not have to be a CRDT, and most are far less. Each needs
+only what the server cannot give it. They come in three kinds, by what a
+device sends:
+
+| Kind | A device sends | Strategies | What every client needs |
+| --- | --- | --- | --- |
+| **Value** | the value written, and the version it was written on | `replace()`, `max()`, `min()`, `any()`, `all()`, `server()` | nothing of the strategy: a value is a value |
+| **Operation** | what the write did | `counter()`, `set()`, `map()` | Mofu's own code for it, which every client has |
+| **Payload** | a part of a document, in a library's format | `yjs()`, a format of the app's own (`custom()`) | the library, in its language |
+
+A strategy has three parts, and they have different owners:
+
+- **Representation**: what a device records of a write and sends. Device
+  and server must agree on it, so it is in the sync contract
+  ([The sync definition](/docs/architecture/definition)).
+- **Compaction**: how a device joins writes before sending them. It
+  follows from the representation and never loses anything: amounts add
+  up, a document's edits are one payload, and **values are not joined at
+  all**. Every write of a value is sent, in order.
+- **Resolution**: what the server makes of a value that arrives. It is
+  the server's alone. No device is told it, and it can change without a
+  client being released.
+
+That last split is what a server in the middle buys. A device does not
+have to know that a column keeps the greater of two values. It sends
+70, then 30; the server keeps 70; the confirmed row says so.
+
+### Values, and how they are resolved
 
 Mofu can tell when two changes really met. Both sides keep a version for
 every column of every row: the server's count at the change that last set
-it. With each column a device sends, it says which version its edit was made
+it. With each value a device sends, it says which version its edit was made
 on. If the server's version of the column is newer, someone else changed it
 in between, and the two edits were made without sight of each other. That is
-a conflict, and the app says, column by column, what happens then:
+a **conflict**.
 
-| Rule | On a conflict | For |
+| Strategy | The server writes | For |
 | --- | --- | --- |
-| last (the default) | the arriving value is written | most columns |
-| reject | the value the server holds stays; the device is told and given it | who a task is assigned to; a slot being booked |
-| a function | the app's function is given the value held and the value arriving, and returns the value to keep | a document merged by Yjs or the like |
+| `replace()` (the default) | the arriving value | most columns |
+| `replace({ onConflict: 'reject' })` | the arriving value, unless there is a conflict: then the value held stays, and the device is told | who a task is assigned to; a slot being booked |
+| `max()`, `min()` | the greater, or the lesser, of the value held and the value arriving | how far someone has read; the earliest time seen |
+| `any()`, `all()` | true if either is; true only if both are | done, once done; allowed, while no one objects |
+| `server()` | what the app's function returns | anything else the app can say as a function of two values |
 
-- **Without a conflict the value is simply written**, under every rule.
-- **The rule lives on the server only.** A device sends the same thing
-  whatever the rule is, and writes back whatever the server settled on. A
-  rule can be changed without releasing the app.
+- **A resolution runs on every write, in conflict or not.** 30 written
+  over a 50 the device had seen is no conflict, and under `max()` the
+  column still holds 50.
+- **Applied does not mean changed.** That write is answered *applied*:
+  the server resolved it. Nothing was written, so no version is taken,
+  nothing goes in the change log, and no other device hears of it. The
+  device that sent it is still answered, and shows 50 again.
+- **A device shows what its app wrote until the server answers.** It
+  does not know the resolution, and does not guess. For a moment it
+  shows 30.
+- **The server's own writes are not resolved.** Code in the sync actor
+  that sets a `max()` column to 0 sets it to 0: that is how a value is
+  reset. A reset is a write like any other, and does not undo writes
+  still on their way: a device that wrote 40 while offline will raise it
+  again. Where a reset must begin a new count, make it a new row: delete
+  the row and make it again, or put the season in the key.
+- **A function is in the policy, not the definition.** It is code, and
+  the server's alone:
+
+  ```ts
+  policy: {
+    resolve: {
+      tasks: {
+        priority: ({ current, incoming, conflict }) => (conflict ? Math.max(current, incoming) : incoming),
+      },
+    },
+  }
+  ```
+
+  It is given values only, and must give the same answer for the same
+  ones. Who is writing, and what else the database holds, is the check's
+  to ask ([Access control](/docs/architecture/access)): the check is of
+  a row, and this is of a column.
 - **The device keeps the versions; that is Mofu's work, not the app's.**
   They sit in Mofu's own table beside the app's and are written with every
   value received. They are the server's numbers, so no device clock is
@@ -69,8 +141,23 @@ a conflict, and the app says, column by column, what happens then:
 - **Mofu does not implement a text CRDT.** A column can hold one that a
   library implements ([Columns that merge](#columns-that-merge)).
 - **A rule about what the row holds is a check**, not one of these: "no more
-  than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/architecture/access)) reads the tables and rejects. These rules are only about who had seen
-  what.
+  than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/architecture/access)) reads the tables and rejects. These are only about one column's values.
+
+### Sets and maps
+
+A set is a column that holds a JSON array, and a map one that holds a
+JSON object. The app writes the column whole, as it writes anything.
+
+- **What is sent is what the write did**: the elements it put in and
+  took out, the keys it set and removed. Two people who each add a tag
+  have added two; neither write is the other's undoing.
+- **The server applies them in the order they arrive.** One person takes
+  a tag out, another puts it in: whichever reaches the server last
+  stands. No element carries a mark of its own, and nothing grows with
+  the edits made.
+- **Rows are often the better set.** Where an element means something on
+  its own, or is asked for by a query, it is a row
+  ([Counters](#counters) says the same of counts).
 
 ## Counters
 
@@ -111,7 +198,7 @@ does not need to. It needs two functions, from a library that does:
 | **diff**: what a device sends | how much it added | what it has that the confirmed state has not |
 
 - **Merging must not care about order, nor about the same thing arriving
-  twice.** Then nothing conflicts, and no rule is needed: the server
+  twice.** Then nothing conflicts, and nothing is resolved: the server
   merges what arrives into what it holds, and gives the column a version
   as for any change.
 - **The app writes the whole document to the column**, an ordinary write.
@@ -125,7 +212,8 @@ does not need to. It needs two functions, from a library that does:
   function ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
   So every client of an app must have the library in its language. A
   client that does not leaves the column out of its table: it neither
-  writes it nor keeps it.
+  writes it nor keeps it. It never treats the column as a value: that
+  would write one document over another.
 - **Mofu is still not a CRDT.** The sync actor orders every change as
   before. One column's contents are merged by a library; nothing else
   changes.
@@ -199,5 +287,8 @@ are in use:
 - **Messages that are relayed and not stored.** Cursors, "typing",
   presence ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 
-Lists are ordered by an ordinary column holding a sortable position; sets and
-nested data are rows. Neither needs anything from Mofu.
+Lists are ordered by an ordinary column holding a sortable position, and
+nested data is rows. Neither needs anything from Mofu. Text typed into
+by several people, and lists reordered by several, are a document's work
+([Columns that merge](#columns-that-merge)); a strategy of Mofu's own
+for either is not planned for the first release.

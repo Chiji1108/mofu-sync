@@ -20,18 +20,18 @@ enum class Existing {
 
 enum class ColumnType { INTEGER, REAL, TEXT, BLOB }
 
-/** How changes to a column meet. */
-enum class Rule {
-    /** The value that arrives last stands. */
-    LAST,
-    /** A value made on an older one is refused. */
-    REJECT,
-    /** A function on the server decides. */
-    SERVER,
-    /** What is sent is how much was added. */
+/** What is sent of a write to a column. How the sync actor resolves it is the server's alone. */
+enum class Representation {
+    /** The value written, and the version it was written on. Every write is sent. */
+    VALUE,
+    /** How much was added. */
     COUNTER,
-    /** What is sent is a part of a document of the column's format. */
-    MERGE,
+    /** The elements added and removed. */
+    SET,
+    /** The keys set and removed. */
+    MAP,
+    /** A merge payload of the column's format. */
+    PAYLOAD,
 }
 
 /** One column of a synced table. */
@@ -39,8 +39,8 @@ data class ColumnDefinition(
     val name: String,
     val type: ColumnType,
     val nullable: Boolean,
-    val rule: Rule,
-    /** For MERGE: the name of the document's format. */
+    val representation: Representation,
+    /** For PAYLOAD: the name of the format. */
     val format: String? = null,
 )
 
@@ -91,7 +91,7 @@ class Config {
 data class OperationOutcome(val actor: String, val table: String, val outcome: Outcome)
 
 sealed interface Outcome {
-    /** The app's check on the server refused it, with its reason; or a column's rule did. */
+    /** The app's check on the server refused it, with its reason; or a column's resolution did. */
     data class Rejected(val reason: String): Outcome
     /** The row was deleted, or made again, before the change arrived. */
     data object Gone : Outcome

@@ -88,11 +88,13 @@ So on the device as on the actor:
 - an insert of a row that follows a parent the device does not have, or
   has under another generation, does nothing;
 - a delete takes the rows that follow the row;
-- a value column changed since the operation's base version, under the rule
-  *reject*, keeps its confirmed value.
+- a counter is the confirmed value with the outbox's amounts added; a
+  set or a map is the confirmed one with the outbox's elements or keys
+  put in and taken out.
 
 The device applies what it can know. It does not run the app's check, and
-under a rule that is a function it takes the operation's value. It knows
+it does not know how the actor resolves a value column: it takes each
+operation's value as written. It knows
 nothing of tombstones or of rows that exclude it. Where the actor then
 decides otherwise, the confirmed row says so when it arrives.
 
@@ -150,14 +152,20 @@ A batch says what its operations say, in their order. What the actor does
 with a batch is defined one operation at a time.
 
 A device may join operations of one generation of one row where the
-result is the same, and only there:
+result is the same whatever the actor makes of them, and only there:
 
-- a value column set more than once takes the last value, with the
-  greatest base version;
+- a value column set more than once is **not** joined: each write is
+  sent, in order, with its own base version. What the actor makes of two
+  writes is its resolution's to say, and a device does not know it: the
+  greater of 70 and 30 is not the last of them;
 - the amounts added to a counter add up;
+- of a set or a map, the last write of each element or key stands;
 - writes of a merging column are one merge payload;
 - an insert followed by updates is an insert of the row as the updates
-  left it (for a counter, the inserted value plus the amounts);
+  left it (for a counter, the inserted value plus the amounts), but for
+  its value columns: an update of a value column stays an update after
+  the insert, for the same reason. Where the insert is coalesced into
+  a row another device made, its values are resolved too;
 - updates followed by a delete are a delete.
 
 An insert followed by a delete is not joined into nothing. If the insert

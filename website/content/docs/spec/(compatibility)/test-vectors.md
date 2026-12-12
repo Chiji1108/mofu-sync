@@ -23,15 +23,26 @@ When two changes meet:
 - what the app sees at each step is the confirmed rows with the outbox on
   top.
 
-Rules for columns:
+Column strategies:
 
-- under each rule, an edit that is in conflict and one that is not;
+- under each resolution, an edit that is in conflict and one that is not;
+- under *max*, two writes of one column in one batch, the greater first:
+  the greater stands;
+- a write that is resolved to the value held: *applied*, no version, no
+  entry in the change log, nothing sent to another socket, and the batch
+  confirmed;
+- a write of the app's on the server to a *max* column, lower than the
+  value held: it stands;
+- a set written by two devices while apart: what each put in is in, and
+  what each took out is out;
+- a contract whose only difference is a column's resolution has the same
+  digest;
 - two edits of one column in one batch are not in conflict with each
   other;
 - an edit made on top of an edit in flight is judged against that edit
   once it is confirmed: applied where the actor took the first as sent;
 - under *reject*, an edit made on top of a refused edit is refused too;
-- under a function, a second edit made while the first is in flight is
+- under *server*, a second edit made while the first is in flight is
   merged again, and nothing of the other device's is lost;
 - a value corrected by the app's check, edited again while in flight;
 - an edit rejected by the app's check, then made again, is not in conflict;

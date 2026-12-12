@@ -13,8 +13,8 @@ An app that syncs says three things, and each has one owner.
 | | What it is | Whose it is | Where it is |
 | --- | --- | --- | --- |
 | **The tables** | columns, keys, defaults | the app's, in each library it uses: Drizzle, SQLiteData, Room, SeaORM | on every platform, in that platform's own words |
-| **The sync definition** | which tables are synced and how: partitions, what follows what, a rule for each column | Mofu's shape, the app's content | written once beside the server's tables, and generated for every device |
-| **The policy** | who may connect, what each may write, what a column's function decides | the server's alone | in the sync actor, as code |
+| **The sync definition** | which tables are synced and how: partitions, what follows what, a strategy for each column | Mofu's shape, the app's content | written once beside the server's tables; the part a device needs is generated for every device |
+| **The policy** | who may connect, what each may write, what a column's function makes of a write | the server's alone | in the sync actor, as code |
 
 They are kept apart on purpose. The tables stay the app's: nothing is
 generated into them. The policy stays on the server: no device can read
@@ -33,16 +33,26 @@ synced, and of each:
 - the row its rows **follow**. A row that follows another is held where
   that one is held, by partition and by page; excludes whoever that
   one excludes; and is deleted with it;
-- for each column, how changes to it meet: the last to arrive stands,
-  an edit made on an older value is refused, the server decides, it is a
-  **counter**, or it **merges** as a document of a named format
-  ([Conflict resolution](/docs/architecture/conflicts)).
+- for each column, its **strategy**: how a write to it is represented
+  (a value, a **counter**'s amount, what was put in and taken out of a
+  **set** or a **map**, a payload of a named **merge format**), and for
+  a value how the server resolves it
+  ([Column strategies](/docs/architecture/conflicts#column-strategies)).
+
+**Not all of it is agreed.** A device needs to know how a write is
+represented: that is what it records, sends, and shows over what is
+confirmed. It does not need to know how the server resolves a value, so
+it is not told. What a device and a sync actor agree on is the **sync
+contract**: the definition less its resolutions. That is what
+`mofu generate` writes, and what the digest is taken of. Changing
+`replace()` to `max()` on a column changes no generated file, and needs
+no client released.
 
 What it does not hold:
 
-- **Anything that is code.** A check, a function that decides between two
-  values, who may connect. A column whose rule is `server` says only
-  that: the function is in the policy.
+- **Anything that is code.** A check, a function that resolves a value,
+  who may connect. A column whose strategy is `server()` says only
+  that: the function is in the policy (`resolve`).
 - **How large a page is.** The server says it; nothing a device does
   depends on it.
 - **The column a device keeps a row's sync actor in**, and columns only
@@ -65,10 +75,10 @@ export const workspace = define({
     channels: {},
     tasks: {
       columns: [
-        onConflict(tasks.assignee, 'reject'),
-        onConflict(tasks.done, 'server'), // the server's function decides
-        merge(tasks.notes, yjs()), // edits by two people merge
-        counter(tasks.votes),
+        column(tasks.assignee, replace({ onConflict: 'reject' })),
+        column(tasks.done, any()), // once done, done
+        column(tasks.notes, yjs()), // edits by two people merge
+        column(tasks.votes, counter()),
       ],
     },
     messages: { partitionBy: messages.channelId, paged: true },
@@ -144,10 +154,10 @@ TableDefinition(
   name: "messages",
   key: ["id"],
   columns: [
-    ColumnDefinition("id", .text, nullable: false, rule: .last),
-    ColumnDefinition("channelId", .text, nullable: false, rule: .last),
-    ColumnDefinition("author", .text, nullable: false, rule: .last),
-    ColumnDefinition("body", .text, nullable: false, rule: .last),
+    ColumnDefinition("id", .text, nullable: false, representation: .value),
+    ColumnDefinition("channelId", .text, nullable: false, representation: .value),
+    ColumnDefinition("author", .text, nullable: false, representation: .value),
+    ColumnDefinition("body", .text, nullable: false, representation: .value),
   ],
   partitionBy: "channelId",
   paged: true
@@ -168,9 +178,9 @@ TableDefinition(
     name = "reactions",
     key = listOf("messageId", "userId", "emoji"),
     columns = listOf(
-        ColumnDefinition("messageId", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-        ColumnDefinition("userId", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
-        ColumnDefinition("emoji", ColumnType.TEXT, nullable = false, rule = Rule.LAST),
+        ColumnDefinition("messageId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+        ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+        ColumnDefinition("emoji", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
     ),
     follows = Follows(table = "messages", by = listOf("messageId")),
 ),
@@ -187,10 +197,10 @@ holds(Sync.workspace) {
 <Tab value="Desktop">
 
 ```rust title="desktop/src/sync_gen.rs"
-ColumnDefinition { name: "assignee", kind: ColumnType::Text, nullable: true, rule: Rule::Reject },
-ColumnDefinition { name: "notes", kind: ColumnType::Blob, nullable: true, rule: Rule::Merge { format: "yjs" } },
-ColumnDefinition { name: "done", kind: ColumnType::Integer, nullable: false, rule: Rule::Server },
-ColumnDefinition { name: "votes", kind: ColumnType::Integer, nullable: false, rule: Rule::Counter },
+ColumnDefinition { name: "assignee", kind: ColumnType::Text, nullable: true, representation: Representation::Value },
+ColumnDefinition { name: "notes", kind: ColumnType::Blob, nullable: true, representation: Representation::Payload { format: "yjs" } },
+ColumnDefinition { name: "done", kind: ColumnType::Integer, nullable: false, representation: Representation::Value },
+ColumnDefinition { name: "votes", kind: ColumnType::Integer, nullable: false, representation: Representation::Counter },
 ```
 
 ```rust title="desktop/src/main.rs"
@@ -229,7 +239,7 @@ What is generated, and what is not:
 command writes: the example's check runs `mofu generate --check`. They
 compile with the proposed clients in TypeScript, Swift, Kotlin and Rust.
 `define` refuses, when the file is loaded, what cannot be synced: a table
-with no key, a counter that is not an integer, a rule on a key's column,
+with no key, a counter that is not an integer, a strategy on a key's column,
 a parent that is not synced. `mofu check` and `mofu breaking` are not
 built.
 
@@ -260,16 +270,19 @@ Some devices always run an older build
 A device on an older manifest can go on if the newer one only:
 
 - adds a table;
-- adds a column that is nullable or has a default, under any rule;
-- changes a column's rule among *last*, *reject* and *server*: the
-  server judges, and such a device shows its own value a moment longer;
+- adds a column that is nullable or has a default, under any strategy;
 - removes a column or a table, once the server has stopped taking the
   manifests that had it.
 
 It cannot go on if the newer one changes a key, a partition column, what
 a table follows or whether it is paged, a column's type, or makes a
-column a counter or a merging column, or stops it being one. For those a
-new table or column is added and the old one removed.
+column a counter, a set, a map or a merging column, or stops it being
+one. For those a new table or column is added and the old one removed.
+
+How the server resolves a value column is not in a manifest at all, so
+it is not on either list: `replace()` can become `max()`, or a function,
+and no manifest changes. A device that has writes still to send sends
+them as it made them, and the server resolves them as it now does.
 
 This list has been read and not run: the
 [model](/docs/architecture/confirmed-and-pending#how-it-is-checked) has

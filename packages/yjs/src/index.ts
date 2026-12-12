@@ -2,15 +2,16 @@
 // with Yjs.
 
 import { diffUpdate, encodeStateVectorFromUpdate, mergeUpdates } from 'yjs'
-import type { Merged } from '../../api/src/merge.ts'
+import type { Payload } from '../../api/src/merge.ts'
 
-const format: Merged<Uint8Array> = {
+const format: Payload<Uint8Array> = {
+  representation: 'payload',
   format: 'yjs',
   merge: (held, arriving) => mergeUpdates([held, arriving]),
   diff: (current, confirmed) => diffUpdate(current, encodeStateVectorFromUpdate(confirmed)),
 }
 
 /** The column holds a document's state as one update (`Y.encodeStateAsUpdate`). */
-export function yjs(): Merged<Uint8Array> {
+export function yjs(): Payload<Uint8Array> {
   return format
 }

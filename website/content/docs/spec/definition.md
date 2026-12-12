@@ -4,9 +4,14 @@ title: Definition
 
 Device and actor agree on more than the messages: which tables are
 synced, and of each its key, its partition column, the parent its rows
-follow, its mode, and the kind and rule of every column
-([Terms](/docs/spec/terms)). That agreement is a **manifest**
+follow, its mode, and how a change to each column is represented
+([Terms](/docs/spec/terms)). That agreement is the **sync contract**,
+and it is written as a **manifest**
 ([the design](/docs/architecture/definition)).
+
+A sync definition, which the app writes, says more than the contract:
+how the actor resolves a write to each column. That part is the
+server's alone. It is in no manifest, and no device is told it.
 
 ## Manifest
 
@@ -35,19 +40,65 @@ A column:
 | name | the column's name |
 | type | what SQLite stores: integer, real, text or blob |
 | nullable | whether it may be null |
-| rule | *last*, *reject* or *server* for a value column; *counter*; or *merge* |
-| format | for *merge*: the name of the document's format |
-
-*server* is the rule the other pages call a function: the actor has the
-function, and the manifest says only that there is one.
+| representation | what a device sends of a write to the column: *value*, *counter*, *set*, *map* or *payload* |
+| format | for *payload*: the name of the merge format |
 
 A manifest is a protobuf message, `mofu.v1.Manifest`
-(`packages/definition/proto`). Its **digest** is the first 8 bytes of
+(`packages/definition/proto`). Its **contract digest**, or **digest**, is the first 8 bytes of
 the SHA-256 of that message, written with its fields in the order of
 their numbers, a field that holds its default left out, its tables in
 the order of their names, and each table's columns in the order of
 their names. Only what generates a device's definition and the actor work a digest
 out; a device says the one it was given.
+
+A digest is a fingerprint and nothing more. It says whether two sides
+hold the same contract, not which of two contracts is the newer.
+
+## Column strategies
+
+A column's **strategy** is how it is synced. It has up to three parts,
+and only the first is in the contract.
+
+| Part | What it says | Who holds it |
+| --- | --- | --- |
+| **Representation** | what a device records of a write, and what is sent | device and actor: it is in the manifest |
+| **Compaction** | how operations on one column are joined before they are sent | follows from the representation |
+| **Resolution** | what the actor makes of what arrives | the actor alone |
+
+A device does four things with a column, and each needs the
+representation and nothing else: it records a write as an operation, it
+joins operations where that loses nothing, it sends them, and it shows
+its outbox over the confirmed rows.
+
+| Representation | A device records and sends | Joined before sending | The actor |
+| --- | --- | --- | --- |
+| *value* | the value written, with its base version | never: every write is sent, in order | resolves each write by the column's resolution |
+| *counter* | the amount added | the amounts add up | adds it |
+| *set* | the elements the write put in, and those it took out | by element: the last write of each stands | puts in and takes out, in the order the writes arrive |
+| *map* | the keys the write set, with their values, and those it removed | by key: the last write of each stands | sets and removes, in the order the writes arrive |
+| *payload* | a merge payload of the column's format | as the format merges: one payload | merges it in |
+
+A set is stored as a JSON array with no element twice, and a map as a JSON
+object, both in a text column that is never null. The app writes the
+column whole; a trigger records what that write changed, from the value
+before it.
+
+The **resolutions** of a value column:
+
+| Resolution | The actor writes |
+| --- | --- |
+| *last* | the arriving value |
+| *reject* | the arriving value, unless the column is in conflict: then the write is refused |
+| *max*, *min* | the greater, or the lesser, of the value held and the value arriving |
+| *any*, *all* | true if either is true; true only if both are |
+| *server* | what the app's function gives, or it refuses the write. The function is given the value held, the value arriving, and whether the column is in conflict |
+
+A resolution is asked for every write of the column a device sends, in
+conflict or not. It is not asked where a row is made, nor for a write of
+the app's on the server ([A write of the app's on the server](/docs/spec/sending#a-write-of-the-apps-on-the-server)).
+An actor's resolutions may change, with its code, while devices hold
+writes still to send. Nothing is asked of those devices: a value write
+is sent as it was made, whatever will be made of it.
 
 ## What each side does with it
 
@@ -65,7 +116,8 @@ out; a device says the one it was given.
 ## A manifest an actor may take
 
 An actor may take an older manifest beside its own only where the two
-differ by: tables the older lacks; columns the older lacks, each
-nullable or with a default; and the rule of a value column, among
-*last*, *reject* and *server*. With any other difference the device and
-the actor would apply the same row change differently.
+differ by: tables the older lacks; and columns the older lacks, each
+nullable or with a default. With any other difference the device and
+the actor would read the same row change differently. A column's
+resolution is in neither manifest, so changing it makes no difference
+here at all.

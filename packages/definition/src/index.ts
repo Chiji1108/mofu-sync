@@ -1,8 +1,13 @@
-// A sync definition as data: what a sync actor and every device of an app
-// must agree on. It is written once, in TypeScript, beside the server's
-// tables (`@mofu-sync/drizzle`); `mofu generate` writes it out as a
-// manifest and as a file of code for each platform, and those are
-// committed.
+// A sync contract as data: what a sync actor and every device of an app
+// must agree on. A sync definition is written once, in TypeScript, beside
+// the server's tables (`@mofu-sync/drizzle`); the part of it a device
+// needs is the contract, and `mofu generate` writes that out as a manifest
+// and as a file of code for each platform, and those are committed.
+//
+// The contract says how a change to each column is represented: that is
+// what a device needs to record a write, to send it, and to show it over
+// what is confirmed. How the actor resolves what arrives is no part of
+// it: that is the server's alone, and may change with no device knowing.
 //
 // The manifest is the protobuf message of proto/mofu/v1/manifest.proto. Its digest is
 // taken of that message's bytes, written here by hand: the message is
@@ -10,22 +15,23 @@
 // here is the runtime's: a Worker and Node work out the same digest.
 
 const types = ['integer', 'real', 'text', 'blob'] as const
-const rules = ['last', 'reject', 'server', 'counter', 'merge'] as const
+const representations = ['value', 'counter', 'set', 'map', 'payload'] as const
 
-/** One column of a synced table, and how changes to it meet. */
+/** One column of a synced table, and how a change to it is represented. */
 export type ColumnDefinition = {
   name: string
   /** What SQLite stores in it. */
   type: (typeof types)[number]
   nullable: boolean
   /**
-   * `last`: the value that arrives last stands. `reject`: a value made on
-   * an older one is refused. `server`: a function on the server decides.
-   * `counter`: what is sent is how much was added. `merge`: what is sent
-   * is a part of a document.
+   * What a device sends of a write. `value`: the value written, with the
+   * version it was written on; every write is sent, and the actor resolves
+   * them. `counter`: how much was added. `set`: the elements added and
+   * removed. `map`: the keys set and removed. `payload`: a merge payload
+   * of the column's format.
    */
-  rule: (typeof rules)[number]
-  /** For `merge`: the name of the document's format, which each side has a library for. */
+  representation: (typeof representations)[number]
+  /** For `payload`: the name of the format, which each side has a library for. */
   format?: string
 }
 
@@ -49,7 +55,7 @@ export type TableDefinition = {
   follows?: { table: string; by: string[] }
 }
 
-/** A sync definition as data: what can be written to a file and read in any language. */
+/** A sync contract as data: what can be written to a file and read in any language. */
 export type Manifest = {
   /** The name of this kind of sync actor: `workspace`, `person`. */
   actor: string
@@ -57,7 +63,7 @@ export type Manifest = {
 }
 
 /**
- * A definition as a client is given it: what `mofu generate` writes for
+ * A contract as a client is given it: what `mofu generate` writes for
  * each platform. It is data only, and depends on no library for tables.
  */
 export type Definition = {
@@ -94,7 +100,7 @@ const column = (c: ColumnDefinition) => [
   ...string(1, c.name),
   ...number(2, types.indexOf(c.type) + 1),
   ...number(3, c.nullable ? 1 : 0),
-  ...number(4, rules.indexOf(c.rule) + 1),
+  ...number(4, representations.indexOf(c.representation) + 1),
   ...(c.format === undefined ? [] : string(5, c.format)),
 ]
 

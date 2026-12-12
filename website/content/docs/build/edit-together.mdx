@@ -21,40 +21,35 @@ predicted, and a person whose change was not applied is told.
 <Steps>
 <Step>
 
-**In the definition, a rule for each column that needs one.** A column with
-no rule takes the value that arrives last.
+**In the definition, a strategy for each column that needs one.** A column with
+none takes the value that arrives last.
 
 ```diff title="server/sync.ts"
 -tasks: {},
 +tasks: {
 +  columns: [
-+    onConflict(tasks.assignee, 'reject'),
-+    onConflict(tasks.done, 'server'), // the server's function decides
-+    merge(tasks.notes, yjs()), // edits by two people merge
-+    counter(tasks.votes),
++    column(tasks.assignee, replace({ onConflict: 'reject' })),
++    column(tasks.done, any()), // once done, done
++    column(tasks.notes, yjs()), // edits by two people merge
++    column(tasks.votes, counter()),
 +  ],
 +},
 ```
 
-- `assignee` under `reject`: if someone else assigned the task since
-  this person last saw it, theirs stays.
-- `done` under `server`: a function on the server decides.
+- `assignee` rejects on a conflict: if someone else assigned the task
+  since this person last saw it, theirs stays.
+- `done` is true once anyone has said so.
 - `votes` is a counter: what is sent is the amount added.
 - `notes` is for chapter 12.
 
-Then `pnpm mofu generate`, so that the browser has the same rules.
+Then `pnpm mofu generate`. It writes what the browser must know: that
+`votes` is a counter, so that it sends an amount and not a count. It
+does not write how `assignee` or `done` is resolved. That is the
+server's alone, and the generated file is the same whichever you choose.
 
-The function is not in the definition. It is code, and the server's
-alone:
-
-```ts title="server/workspace.ts"
-decide: {
-  tasks: { done: (held, arriving) => held || arriving }, // once done, done
-},
-```
-
-A device shows its own value for `done` until the server's arrives. It
-cannot run the function, and does not need to.
+A device shows its own value for `assignee` and `done` until the
+server's arrives. It does not know how they are resolved, and does not
+need to.
 
 </Step>
 <Step>
@@ -146,7 +141,7 @@ top of.
 | | Alice's device sends | The server holds | So |
 | --- | --- | --- | --- |
 | `title` | "Draft", made on version 12 | version 12 | no one changed it since: written |
-| `assignee` | "alice", made on version 12 | version 15, "bob" | changed since she saw it: the column's rule decides, and `reject` keeps "bob" |
+| `assignee` | "alice", made on version 12 | version 15, "bob" | changed since she saw it: a conflict, and this column rejects on one, so "bob" stays |
 | `votes` | add 1 | 7 | counters never meet: 8 |
 
 The versions are the server's own numbers. No device's clock is
@@ -156,9 +151,11 @@ Both offline, Alice and Bob each assign the task to themself and vote:
 
 <SyncSteps scene="edit-together" />
 
-Bob's table shows Alice as the assignee as soon as he reconnects, before
-the server has answered him. A device applies its outbox by the same rule
-the server will, so what it shows is what the server will decide.
+Bob's table shows himself as the assignee until the server answers
+him, even after Alice's assignment has reached him. His device does not
+know that the column rejects on a conflict: only the server does. It
+shows what he wrote over what is confirmed, and gives way when the
+answer comes.
 
 And an edit to a task someone else deleted:
 
@@ -193,9 +190,9 @@ than that makes the task again.
 
 <Quiz
   questions={[
-    {"question": "Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?", "options": ["Alice: she clicked first.", "Bob: his change reached the sync actor first.", "No one: both are refused."], "correct": 1, "explanation": "The order is the order in which changes reach the sync actor. No clock on a device is trusted.", "related": "/docs/architecture/conflicts#a-rule-for-each-column"},
+    {"question": "Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?", "options": ["Alice: she clicked first.", "Bob: his change reached the sync actor first.", "No one: both are refused."], "correct": 1, "explanation": "The order is the order in which changes reach the sync actor. No clock on a device is trusted.", "related": "/docs/architecture/conflicts#column-strategies"},
     {"question": "Bob's assignment is refused, and his vote was in the same batch. What happens to the vote?", "options": ["It is refused too: a batch is all or nothing.", "It is added. Each change is judged alone.", "It is held back until he assigns again."], "correct": 1, "explanation": "The assignment is refused and the vote is added. The last step of the first figure."},
-    {"question": "Bob reconnects, and his table shows Alice as the assignee before the server has answered him. How does his device know?", "options": ["It asks the server what it will decide.", "Alice's device told his.", "It applies its outbox over the confirmed rows by the rule the server uses."], "correct": 2, "explanation": "The confirmed row now says the assignee changed since he saw it. If someone else's change reaches the server before his, what he shows changes again when it arrives.", "related": "/docs/architecture/confirmed-and-pending"},
+    {"question": "Bob reconnects and receives Alice's assignment, but his table still shows himself until the server answers his own. Why?", "options": ["His device has not applied what it received.", "His device does not know how the server resolves the column, so it shows what he wrote over what is confirmed.", "Alice's change is held back until his is answered."], "correct": 1, "explanation": "How a value is resolved is the server's alone, and can change without the app being released. The device shows his write as a forecast; the answer says it was not applied, and Alice's stays.", "related": "/docs/architecture/conflicts#column-strategies"},
     {"question": "Alice renames a task that Bob has deleted. Does her rename bring it back?", "options": ["No. A change to a row that is gone does nothing, and she is told.", "Yes. The newer change wins.", "Yes, as a new task with her title."], "correct": 0, "explanation": "The second figure."},
     {"question": "Two people vote at the same moment. Why can neither vote be lost, when two renames at the same moment lose one?", "options": ["Votes are sent before other changes.", "A vote sends the amount added, and the server adds both. A rename sends a value, and one value replaces another.", "The server locks the task while a vote is applied."], "correct": 1, "explanation": "A counter is the one kind of column where what is sent is a difference.", "related": "/docs/architecture/conflicts"},
   ]}
