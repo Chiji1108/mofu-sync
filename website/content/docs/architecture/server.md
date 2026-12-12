@@ -66,39 +66,99 @@ actually written.
 
 ## Inside a Durable Object
 
-A sketch, to show where the app's code goes; names are not settled.
+> **Proposed API.** This code shows how it is meant to read. It compiles
+> against types in `packages/api`, nothing behind it is built, and it may
+> change before the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
 
-```ts
-export class GroupActor extends DurableObject {
-  mofu = mofu(this.ctx, {
-    schema,                                   // the Drizzle tables
-    forgetDeletesAfter: days(90),             // or "never"
+The sync actor is the app's own Durable Object. It is given the tables,
+and the app's rules as functions. Here, a workspace of
+[the example app](/docs/architecture/example).
+
+```ts title="workspace.ts"
+export class WorkspaceActor extends DurableObject {
+  mofu = mofu<typeof schema, Identity>(this.ctx, {
+    schema,
+    forgetDeletesAfter: days(90), // or "never"
+    connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
     changed: (changes) => tellOthers(changes), // after each commit
-    connect: (identity, db) => memberOf(db, identity) ? "write" : null,
     tables: {
-      members:  { write: (identity, change, db) => ownerOnly(db, identity, change) },
-      messages: {
-        sync: paged({ pageSize: 50 }),
-        write: (identity, change) => trimmed(change),
-      },
-      tasks: {
-        columns: {
-          assignee: { conflict: "reject" },
-          notes:    { conflict: (held, arriving) => mergeDoc(held, arriving) },
-          votes:    counter(),
+      members: {
+        write: (identity, _change, db) => {
+          if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
         },
       },
+      // ...
+      messages: {
+        partitionBy: 'channelId',
+        sync: paged({ pageSize: 50 }),
+        write: (identity, change, db) => {
+          if (change.kind !== 'insert') return
+          if (change.values.author !== identity) return reject('a message is written under your own name')
+          return {
+            values: { body: change.values.body.slice(0, 4000) },
+            keptFrom: blockedBy(db, identity),
+          }
+        },
+      },
+      // ...
     },
-  });
+  })
 
   fetch(request: Request) {
-    return this.mofu.fetch(request, { identity: identityOf(request) });
+    return this.mofu.fetch(request)
   }
-  webSocketMessage(ws: WebSocket, message: ArrayBuffer) {
-    return this.mofu.webSocketMessage(ws, message);
+  webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
+    this.mofu.webSocketMessage(ws, message)
   }
+  webSocketClose(ws: WebSocket) {
+    this.mofu.webSocketClose(ws)
+  }
+  alarm() {
+    return this.mofu.alarm()
+  }
+```
+
+- **A check returns nothing to accept**, `reject(reason)` to refuse, or
+  the values to write instead and whom the row is kept from
+  ([Access control](/docs/architecture/access)).
+- **`db` is the actor's own database through Drizzle**, inside the
+  transaction that applies the change. The functions are synchronous.
+
+## In front of it, a Worker
+
+A device does not reach a sync actor directly. The app's Worker says who
+is asking and which actor they want, and Mofu sends the request on, with
+the actor's epoch from [the control plane](/docs/architecture/control-plane).
+
+```ts title="worker.ts"
+export default {
+  async fetch(request: Request, env: Env) {
+    const identity = await identityOf(request)
+    if (!identity) return new Response(null, { status: 401 })
+    return toActor(request, {
+      actors: env.WORKSPACES,
+      name: workspaceOf(request),
+      control: d1(env.CONTROL),
+      identity,
+    })
+  },
 }
 ```
+
+So who is asking is settled in the Worker, where the network may be
+used; whether they may connect and write is settled in the actor, from
+its tables.
+
+## The app's own writes
+
+```ts title="workspace.ts"
+closeVoting(taskId: string) {
+  this.mofu.update(tasks, { id: taskId }, { title: 'Closed' })
+  this.mofu.add(tasks, { id: taskId }, { votes: 1 })
+}
+```
+
+A row is named by its key's columns. A counter is added to, never set.
 
 ## What Mofu does there
 

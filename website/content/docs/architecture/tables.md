@@ -4,10 +4,40 @@ title: Tables
 
 ## Where the shape is written
 
+> **Proposed API.** This code shows how it is meant to read. It compiles
+> against types in `packages/api`, nothing behind it is built, and it may
+> change before the first release ([Packages](/docs/architecture/packages#the-proposed-api)).
+
 The server's table definitions are the source of truth. The first-class way to
 write them is Drizzle, because the server is TypeScript and Drizzle
 gives the types the app's checks are written against. Underneath, what Mofu
 relies on is the SQLite table itself.
+
+Two tables of [the example app](/docs/architecture/example)'s workspace:
+
+```ts title="schema.ts"
+export const tasks = sqliteTable('tasks', {
+  id: text().primaryKey(), // made on the device
+  title: text().notNull(),
+  assignee: text(),
+  notes: text(),
+  done: integer({ mode: 'boolean' }).notNull().default(false),
+  votes: integer().notNull().default(0),
+})
+// ...
+export const reactions = sqliteTable(
+  'reactions',
+  {
+    messageId: text().notNull(),
+    userId: text().notNull(),
+    emoji: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
+)
+```
+
+Nothing of Mofu's is in the table definitions: they are the app's, and
+would read the same without sync.
 
 Each device declares the same tables in its own way: a Room `@Entity`, a
 SQLiteData `@Table`, a SeaORM entity. Nothing is generated across
@@ -30,6 +60,34 @@ how the two sides are known to agree.
 - **Naming them** uses the library's own declarations: the app hands Mofu its
   `@Table` types, its `@Entity` classes, its SeaORM entities. That is the
   typed, natural thing in each library, and it is all the app writes.
+  On the server, what Mofu needs beside the tables is said where the
+  sync actor is set up, by the table's name: which are synced, and for
+  each what is not in the table itself.
+
+  ```ts title="workspace.ts"
+  tasks: {
+    columns: {
+      assignee: { conflict: 'reject' },
+      notes: { conflict: mergeNotes },
+      votes: counter(),
+    },
+  },
+  messages: {
+    partitionBy: 'channelId',
+    sync: paged({ pageSize: 50 }),
+  // ...
+  reactions: {
+    goesWith: { table: 'messages', by: ['messageId'] },
+  },
+  ```
+
+  The compiler refuses a counter on a column that is text or may be
+  null, a partition that is not a column of the table, and a rule
+  written for another type than the column's. It cannot see that a
+  counter's default is 0, or that the columns a row names its parent by
+  are the parent's key: Drizzle's types do not carry a key of several
+  columns. Those are left to `@mofu-sync/check` and to the sync actor
+  when it starts.
 - **Agreeing** is judged from the database, not from the declarations. A
   declaration says what the app's code expects; it does not say what
   not-null, default or key the table really has. So each platform's tests

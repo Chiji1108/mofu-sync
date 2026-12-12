@@ -9,6 +9,7 @@ is changed by a new entry above it. What is not yet decided is on [Open question
 
 | Decided | Why | Left aside |
 | --- | --- | --- |
+| **The API is written as types and one example app before it is built, and the code on the site is taken from that** (`packages/api`, `examples/workspace`; [The example app](/docs/architecture/example)) | The model checks that the rules are right; this checks that they can be said and read | Sketches in prose that no compiler reads; waiting for the first implementation |
 | **A control plane outside the actors: one row for each, with its epoch and whether it has ended** ([The control plane](/docs/architecture/control-plane)) | A Durable Object put back from a copy goes back whole and is not told; nothing kept inside it can say so | Solving restore, the list of actors and deletion each on its own; a heartbeat; the actor writing outside on every change |
 | **The control plane is part of every deployment; sync is the actors and it, not a Durable Object alone** | One way to run: restore, the list of actors and ending one are there for every page to count on | Keeping the core to a Durable Object alone, with the control plane as an option or a constant in the app's configuration |
 | **The epoch is raised before the actor is put back, and the actor is told it before it sends anything out**; a greater epoch makes it another actor | Then the only failure is a restart nobody needed | Raising it after; detecting the restore from inside |

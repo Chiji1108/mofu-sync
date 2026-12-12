@@ -43,6 +43,20 @@ their libraries are. Where a language cannot say something (Room has no
 typed way to point at a column, so it takes a name), that client differs
 there and nowhere else.
 
+## The proposed API
+
+Code on these pages that carries a file's name is taken from
+[the example app](/docs/architecture/example) in `examples/workspace`,
+and compiles there against the API written as types in `packages/api`:
+nothing behind the types is built. Beside the types is what they must
+refuse. The names and shapes are proposals until the first
+release; what they are for is to find, before anything is built, what
+reads badly and what cannot be said.
+
+So far the server is written this way ([Tables](/docs/architecture/tables),
+[On the server](/docs/architecture/server)). The devices' side, in each
+of the three libraries, is not yet.
+
 ## What a data library must be
 
 As the server must be of a certain shape
