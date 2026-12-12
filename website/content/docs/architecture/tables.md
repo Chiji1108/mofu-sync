@@ -44,9 +44,11 @@ The check knows the differences that are allowed:
   the server has none ([One device, many sync actors](/docs/architecture/tables#one-device-many-sync-actors));
 - tables not named to Mofu are ignored on both sides.
 
-Two things beside the shape are compared, because a device must know them:
-which columns each side holds as counters ([Counters](/docs/architecture/conflicts#counters)), and which tables
-each side holds as paged ([Partial sync](/docs/architecture/partial-sync)).
+Some things beside the shape are compared, because a device must know them:
+which columns each side holds as counters ([Counters](/docs/architecture/conflicts#counters)), which tables
+each side holds as paged ([Partial sync](/docs/architecture/partial-sync)), and for each table its
+partition column and the row its rows go with
+([Where a row belongs](/docs/architecture/placement)).
 
 ## What a synced table must hold to
 
@@ -64,8 +66,11 @@ are not synced carry none. The check enforces the ones it can see.
   each (a day's pattern, its start, its end), not a row for each field.
   Mofu already keeps a version for every column
   ([A rule for each column](/docs/architecture/conflicts#a-rule-for-each-column)).
-- **A key is never used again** for a different row. A deleted row does not
-  come back for as long as the delete is remembered ([Conflict resolution](/docs/architecture/conflicts)).
+- **A key can be used again.** A row deleted and made again under its key
+  (a reaction taken off and put back) is a new row to Mofu, which tells
+  the two apart by a mark of its own
+  ([Conflict resolution](/docs/architecture/conflicts)). The app keeps no
+  column for it.
 - **A column added later is nullable or has a default**, the same on both
   sides. An older app inserts rows without it ([Changing the tables later](/docs/architecture/tables#changing-the-tables-later)).
 - **Promises between rows can break for a moment.** Columns merge one by one

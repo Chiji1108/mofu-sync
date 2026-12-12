@@ -45,7 +45,9 @@ The log:
 
 - several edits to one column are one value in the batch;
 - an insert and later updates; an insert and a delete; updates and a
-  delete; a row made again under a key just deleted;
+  delete; a row deleted and made again is a delete and an insert, of two
+  generations; a row made, deleted and made again before anything is sent
+  is one insert;
 - a batch in flight loses an operation (its table is removed) before its
   lost answer is read; before it is sent again;
 - a seq is never given twice, with the clock standing still or set back.
@@ -111,6 +113,133 @@ Paged tables:
   the newest page, and is asked for by key;
 - a range let go and asked for again.
 
+Partitions:
+
+- a device takes up a partition: the newest page is its head, and an
+  insert that arrives before the page is passed over and is in the page;
+- a full partition is asked for until its range starts at 0;
+- an insert into a partition the device does not hold is passed over; an
+  update and a delete of such a row do nothing;
+- two partitions of one table, one held and one not, changed in one
+  transaction;
+- a device away while more than a page arrived in one partition and less
+  in another: a new head for the first only;
+- a head named for a partition the device does not hold is passed over;
+- a restart sends nothing of a divided table, and the device takes up its
+  wanted partitions again; a waiting row of one outlives it;
+- an update that changes the partition column is rejected and the device
+  is given the value back; one that carries the value held is applied;
+- an insert that meets a row of another partition is rejected, and the
+  device ends with the actor's row where it holds that partition, and
+  without the row where it does not;
+- the device's own insert into a partition it does not hold is deleted
+  once answered, with the rows that go with it;
+- a partition let go, and taken up again.
+
+Rows that go with a row:
+
+- an insert whose parent the device has is kept; one whose parent it does
+  not have is passed over;
+- a page carries the rows that go with its rows, and those that go with
+  them;
+- a delete of a parent deletes the rows that go with it on the actor and
+  on every device, and no deleted key is recorded for them;
+- an insert that names a missing parent is answered *gone*: a parent never
+  made, one deleted, and one deleted and forgotten;
+- a parent and its row inserted in one batch; the parent rejected;
+- a parent deleted on the device while an insert of a row that goes with
+  it is unsent, and while it is in flight;
+- a rejected delete puts back the rows that went with the row;
+- a range let go takes the rows that go with its rows;
+- a waiting row whose parent is not received in a restart is kept until
+  answered, then deleted;
+- an update that changes a column naming the parent is rejected;
+- a parent deleted and made again under its key before the delete is
+  sent: the rows that went with it are gone on the actor and on every
+  device; where the app's check rejects the delete, the insert meets the
+  row and the rows that went with it come back with its answer;
+- an insert of a row that goes with a parent since deleted and made
+  again names the old generation and is answered *gone*;
+- a parent's insert meets a row, and an insert of a row that goes with
+  it, in the same batch and in the next, lands under the row it met;
+- an insert that meets an old row outside every held range brings the
+  rows that go with that row;
+- a parent kept for its operations after its range was let go: once
+  answered it is deleted with the rows that go with it;
+- a rejected delete in a paged table puts the row back in its range.
+
+Rows kept from an identity:
+
+- a row kept from an identity reaches none of its sockets: live, while
+  continuing, in a restart, in a page, and asked for by key (*gone*);
+- the same for its updates and its delete, and for the rows that go with
+  it;
+- a message all of whose changes are kept is sent empty, and the device's
+  cursor moves;
+- a message of which some changes are kept;
+- the writer's other devices receive the row; the writer's answer is as
+  for any insert;
+- a check that names the writer's own identity keeps nothing from it;
+- an insert, an update and a delete of a kept row's key by the identity it
+  is kept from: *gone*, *gone*, and nothing changed;
+- a row kept from an identity stays kept when the app's rule changes;
+- a row that goes with a kept row, and one that adds an identity of its
+  own;
+- more than a page arrived while a device was away, counted without the
+  rows kept from it;
+- a rejected delete, and an insert that met a row, answer without the
+  rows that go with the row and are kept from the sender; a delete that is
+  applied removes them all the same;
+- a database that says hello under another identity restarts: it loses
+  what was kept from the new identity, and gains what was kept from the
+  old.
+
+Generations:
+
+- a row deleted and made again on one device: with the delete answered;
+  in flight; unsent; answered in welcome before the device has caught up;
+  answered before a restart that is under way;
+- a row deleted on one device and made again on another that had received
+  the delete; on another that had not, which is answered *gone*;
+- an insert recorded before a delete it never heard of, sent after the
+  row was made again by someone else: it meets the new row;
+- an update and a delete in flight for a generation deleted elsewhere,
+  with the row made again elsewhere before they arrive: the update is
+  *gone*, the delete changes nothing, and the device ends with the new
+  row, whichever of the answer and the changes reaches it first;
+- the same with the device's own delete in flight: the row made again
+  elsewhere is written, not skipped;
+- a received delete of an old generation leaves the device's own new row
+  and its insert alone;
+- a column waiting for an old generation does not hold back the new
+  row's value;
+- two devices make one key under two generations: the second meets the
+  first, takes its generation, and its later operations name it;
+- a result for a generation the device has since deleted and made again
+  writes nothing, a *gone* and a rejected delete included;
+- a write of the app's on the server makes a row again, and an update in
+  flight for the old generation is *gone*;
+- a row made again has a new arrival, a new place and none of the rows
+  that went with the old one;
+- an insert of a deleted and forgotten key makes the row whatever the
+  device knew;
+- a synced row deleted, made, deleted and made again before anything is
+  sent, and with the first delete in flight: the last insert is applied;
+- a row that went with a parent is deleted alone; the parent is then
+  deleted and made again by a device that never heard of it, with the row
+  under it: the row is applied;
+- a row made and deleted on one device, unsent, while another makes the
+  same key: the first device receives and keeps the other's row;
+- an addition in flight for a generation deleted and made again elsewhere
+  is not added to the new row's counter;
+- an insert that met a row, its answer dropped: the later edits to the
+  row are removed when the actor's row arrives, and the app is told;
+- an insert recorded under an actor since put back from a copy does not
+  count as knowing of a delete made after the copy;
+- an insert in flight meets a row, and the app deletes the row and makes
+  it again before the answer: the delete lands on the row it met;
+- a restart under way does not raise *seen through*.
+
 The change log and forgetting:
 
 - a device catches up from the change log and ends as one that was
@@ -136,8 +265,9 @@ The change log and forgetting:
   holds;
 - a deleted key is forgotten by age alone;
 - an update to a row deleted and forgotten is answered *gone*;
-- an insert of a deleted key is answered *gone*; of a forgotten key, makes
-  the row, and reaches every device;
+- an insert of a deleted key made without knowing of the delete is
+  answered *gone*; of a forgotten key, makes the row, and reaches every
+  device;
 - a lost answer that has been dropped: the device restarts and the batch is
   not applied twice, its additions to counters included.
 

@@ -59,15 +59,16 @@ last says how much of it a device holds.
 Below these, a row is what is synced and a column is what a conflict is
 judged by ([Conflict resolution](/docs/architecture/conflicts)).
 
-In the first version a table is one partition: the whole of it. So the two
-kinds of table are two cases of one thing. A full table is one partition
-held whole. A paged table is one partition held in part.
+A table that names no partition is one partition: the whole of it. So the
+two kinds of table are two cases of one thing. A full table is one
+partition held whole. A paged table is one partition held in part.
 
 **A table can be divided into partitions** by a column that is never
 changed (an event's calendar, a line's channel), and a device then holds
-the partitions it asks for, each whole or in pages. That comes after paged
-tables, and is designed in [Where a row belongs](/docs/architecture/placement),
-with the rows that go with a row and the rows kept from someone.
+the partitions it asks for, each whole or in pages. That is built after
+paged tables ([Roadmap](/docs/project/roadmap)). The reasons are in
+[Where a row belongs](/docs/architecture/placement), with the rows that go
+with a row and the rows kept from someone.
 
 - **A partition is not a condition.** The column never changes, so a row
   never passes from one partition to another, and the server has nothing
