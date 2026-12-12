@@ -24,12 +24,12 @@ Each adds one thing to the app, and with it one idea.
 
 | | What is made | What it is about | |
 | --- | --- | --- | --- |
-| 5 | A workspace is made | the name of a sync actor, who is asking | not yet |
-| 6 | Teammates are invited | sign-in, who may connect and write | not yet |
-| 7 | Channels and messages | partitions | not yet |
-| 8 | Older messages | pages | not yet |
-| 9 | Reactions | a key of several columns, rows that go with a row | not yet |
-| 10 | Someone is blocked | rows kept from an identity | not yet |
+| 5 | [A workspace is made](/docs/build/create-a-workspace) | the name of a sync actor | written |
+| 6 | [Teammates are invited](/docs/build/invite-teammates) | sign-in, who may connect and write | written |
+| 7 | [Channels and messages](/docs/build/channels-and-messages) | partitions | written |
+| 8 | [Older messages](/docs/build/older-messages) | pages | written |
+| 9 | [Reactions](/docs/build/reactions) | a key of several columns, rows that go with a row | written |
+| 10 | [Someone is blocked](/docs/build/block-someone) | rows kept from an identity | written |
 
 **Part III: working at the same moment**
 
@@ -59,15 +59,16 @@ Every chapter has the same parts: the goal; what is built; what happens
 under the hood; what if something goes wrong; questions to check your
 understanding; and where the design pages say more.
 
-- **Under the hood is something to step through.** A figure shows what
+- **Under the hood is something to step through**, where the model has
+  what the chapter is about. A figure shows what
   the server and each device hold after each step, and lets you carry on
   by hand. It is not a drawing: it runs the
   [model of the protocol](https://github.com/Chiji1108/mofu-sync/tree/main/packages/model)
   in the page, the same one the tests run with steps chosen at random.
   It is a model, and not Mofu Sync, which is not built.
-- **The questions are meant to be hard.** If the chapter and the pages it
-  links to do not answer one, the documentation or the design has a
-  hole.
+- **The questions are meant to be hard.** Each has one right answer, and
+  says why once all are answered. If the chapter and the pages it links
+  to do not answer one, the documentation or the design has a hole.
 - **Where a chapter changes a file an earlier one showed**, it shows the
   lines taken out and put in.
 - **There is one app, not one for each chapter.** The code shown is the

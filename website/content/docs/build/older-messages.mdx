@@ -1,0 +1,92 @@
+---
+title: "8. Older messages"
+description: "A partition arrives newest first, a page at a time."
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+A channel with a year of messages opens at once. The newest arrive
+first, and the rest when the person scrolls up.
+
+## Build
+
+**On the server, one line:** messages are sent by the page.
+
+```diff title="server/workspace.ts"
+ messages: {
+   partitionBy: 'channelId',
++  sync: paged({ pageSize: 50 }),
+```
+
+**On the device, one word**, `paged`:
+
+```ts title="web/src/sync.ts"
+messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
+```
+
+**And a button.** `want` and `older` each say how much is now held, and
+whether that is the whole channel:
+
+```tsx title="web/src/Channel.tsx"
+{!fromTheFirst && (
+  <button onClick={() => void channel.older().then((held) => setFromTheFirst(held.fromTheFirst))}>
+    Older messages
+  </button>
+)}
+```
+
+That is all. The list on screen is still a query of the app's table,
+and it grows because the table does.
+
+## What happens under the hood
+
+<SyncSteps scene="pages" />
+
+In the model a page is two messages, so that it can be seen.
+
+- **Pages are in the order the server received the messages**, which is
+  the same for everyone, and not by a time written on a device.
+- **What a device holds of a channel is a range of that order**, from
+  some message to the newest. The server does not remember the range.
+  The device says it when it connects.
+- **The newest end is open.** Whatever is written after arrives without
+  asking.
+
+## What if something goes wrong?
+
+- **The person scrolls up with no network.** `older` waits. What is
+  already in the table is still there to read.
+- **A message in an old page is edited by someone else.** The device is
+  sent the change only if it holds that message. If it does not, it
+  gets the edited message when it asks for that page.
+- **A message is deleted between two pages.** A page is made when it is
+  asked for, as the channel stands then, and starts from the oldest
+  message the device holds. Nothing is counted from the top, so nothing
+  is skipped or sent twice.
+- **A device that held a long way back reconnects.** It says what it
+  holds, and is sent the changes to that range since it was last here.
+- **A search finds a message from last year.** The app asks for it by
+  its key, with `fetch`: the row arrives alone, and the channel around
+  it does not.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Bob holds the newest two messages of a channel. Someone edits the fifth-newest. Is Bob sent the edit?", "options": ["Yes, and his device keeps it for later.", "No. When he scrolls up to the message he is given it as it stands.", "Yes, which brings the message into his table."], "correct": 1, "explanation": "A device is sent changes to the rows it holds."},
+    {"question": "Why are pages in the order the server received messages, and not by the time on each message?", "options": ["A device's clock can be wrong, and a message written offline arrives late.", "Times are not stored.", "Sorting by time is slower."], "correct": 0, "explanation": "The order of arrival is decided by the server and no device can change it, so 'everything older than this' means the same to everyone.", "related": "/docs/architecture/partial-sync"},
+    {"question": "Does the server keep, for each device, how far back it has scrolled?", "options": ["Yes, so that it can send changes to old messages.", "Yes, for a week.", "No. The device holds a range and says so when it connects."], "correct": 2, "explanation": "A server that kept it would keep something for every device that ever opened a channel.", "related": "/docs/architecture/cost"},
+    {"question": "Alice opens a channel she last had open a month ago, and had left. What does she get?", "options": ["Its newest page, as on a first visit.", "The month she missed, in order.", "Nothing until she scrolls."], "correct": 0, "explanation": "Had her device still held the channel, it would have caught up from where it was."},
+  ]}
+/>
+
+## Architecture
+
+- [Partial sync](/docs/architecture/partial-sync)
+- Asking for a page: [Receiving](/docs/spec/receiving)
+- [Cost](/docs/architecture/cost)

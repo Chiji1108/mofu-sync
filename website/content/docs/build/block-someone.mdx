@@ -1,0 +1,128 @@
+---
+title: "10. Someone is blocked"
+description: "A row the server never sends to someone."
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+Alice blocks Bob. From then on, what she writes does not reach him: not
+on any screen, not in a notification, not in his database at all.
+
+## Build
+
+**Why not leave it out on the device?** A row hidden on a device is
+still there. Every screen, widget, notification and older version of the
+app must then leave it out, and a person who opens the database finds
+it. Leaving rows out on the device is for taste (a muted channel). For a
+row that must not reach someone, the server does not send it.
+
+**Whom each person has blocked is a table:**
+
+```ts title="server/schema.ts"
+// Whom each person has blocked. A row is kept from the person it names.
+export const blocks = sqliteTable(
+  'blocks',
+  {
+    blocker: text().notNull(),
+    blocked: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.blocker, t.blocked] })],
+)
+```
+
+**A block is your own, and the person blocked is not told.** The check
+says whom the row is kept from:
+
+```ts title="server/workspace.ts"
+blocks: {
+  write: (identity, change) => {
+    const row = change.kind === 'insert' ? change.values : change.row
+    if (row.blocker !== identity) return reject('a block is your own')
+    // The person blocked is not told.
+    if (change.kind === 'insert') return { keptFrom: [row.blocked] }
+  },
+},
+```
+
+**A message is kept from those its writer has blocked.** This is the
+part of the check left out in chapter 7:
+
+```diff title="server/workspace.ts"
+   return {
+     values: { body: change.values.body.slice(0, 4000) },
++    keptFrom: blockedBy(db, identity),
+   }
+```
+
+```ts title="server/workspace.ts"
+// Those this person has blocked. What they write, and where they are, is kept from them.
+const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
+  db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
+```
+
+**In the app, blocking is a write:**
+
+```ts title="web/src/messages.ts"
+export async function block(userId: string) {
+  if (!me) return
+  await db.insert(blocks).values({ workspace, blocker: me, blocked: userId }).onConflictDoNothing()
+}
+```
+
+Nothing else changes on the device. Bob's app has no code for being
+blocked, because there is nothing for it to leave out.
+
+## What happens under the hood
+
+<SyncSteps scene="blocked" />
+
+In the figure, "kept from" stands for the check's answer.
+
+- **It is said once, when the row is made, and stored by Mofu** beside
+  the row. It is not a column: a column would travel to the writer's
+  devices and to everyone else.
+- **Everything the server sends goes through one filter**: changes as
+  they happen, pages, the whole workspace on starting over, a row asked
+  for by its key.
+- **To Bob the row is not there.** If he asks for it by key, or changes
+  it, he is answered as for a row that does not exist.
+
+## What if something goes wrong?
+
+- **Alice blocks Bob after writing.** What she wrote before reached him
+  and stays. A row's place is fixed when it is made.
+- **Alice unblocks Bob.** What was kept from him while he was blocked
+  is not sent now. That is the same rule, and it is what makes this
+  cheap: the server never goes back over old rows.
+- **Alice blocks Bob while offline.** The block is applied when it
+  arrives. Messages of hers that arrived before it were not kept from
+  him.
+- **Bob looks at how the version moves.** He is told that something
+  happened, and not what. A message may arrive empty.
+- **Half the workspace blocks the other half.** This is for the
+  exception. Readers who see different rows as a rule belong in
+  different sync actors.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Alice blocks Bob. Are Bob's messages kept from Alice?", "options": ["Yes. A block works both ways.", "Not by this. The check keeps a message from those its writer has blocked.", "Yes, once Bob's device learns of the block."], "correct": 1, "explanation": "Bob's messages reach Alice unless the app's check also says otherwise, or her app leaves them out. The third step of the figure."},
+    {"question": "Why is 'kept from' not a column of the messages table?", "options": ["A column is synced: it would tell every reader who blocked whom.", "SQLite cannot store a list in a column.", "It changes too often."], "correct": 0, "explanation": "It is stored by Mofu beside the row, on the server only.", "related": "/docs/architecture/placement#rows-kept-from-someone"},
+    {"question": "Bob leaves the channel and opens it again. Could the page he is given contain the message?", "options": ["Yes, until the page is made again.", "Yes, but his app would leave it out.", "No. A page is made for the identity that asks, through the same filter as everything else."], "correct": 2, "explanation": "The model's tests record every row handed to a socket and fail if one was kept from its identity.", "related": "/docs/architecture/invariants"},
+    {"question": "Alice unblocks Bob a day later. Is he sent the day's messages?", "options": ["Yes, all at once.", "No. Whom a row is kept from is fixed when it is made.", "Yes, when he next opens the channel."], "correct": 1, "explanation": "Sending them now would mean going back over every old row whenever a block changes."},
+    {"question": "Bob reacts to a message that is kept from him, by guessing its key. What happens?", "options": ["The reaction is added, and he still cannot see the message.", "He is told the message is kept from him.", "To him the message is not there: the reaction is answered as for a row that does not exist."], "correct": 2, "explanation": "Telling him apart from a missing row would tell him the row is there."},
+  ]}
+/>
+
+## Architecture
+
+- [Rows kept from someone](/docs/architecture/placement#rows-kept-from-someone)
+- [Access control](/docs/architecture/access): leaving out on the device
+  is for taste
+- [What always holds](/docs/architecture/invariants)

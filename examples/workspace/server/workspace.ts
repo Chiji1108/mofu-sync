@@ -5,7 +5,7 @@ import { k2, type Stream } from '@mofu-sync/k2'
 import { r2 } from '@mofu-sync/r2'
 import { yjs } from '@mofu-sync/yjs'
 import * as schema from './schema.ts'
-import { members, tasks } from './schema.ts'
+import { blocks, channels, members, tasks } from './schema.ts'
 import type { PersonActor } from './person.ts'
 
 type Identity = string // a user id
@@ -13,7 +13,9 @@ type Identity = string // a user id
 const roleOf = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(members).where(eq(members.userId, identity)).get()?.role
 
-declare function blockedBy(db: Db<typeof schema>, identity: Identity): Identity[]
+// Those this person has blocked. What they write, and where they are, is kept from them.
+const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
+  db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
 type Env = { COPIES: R2Bucket; CHANGES: Stream; PEOPLE: DurableObjectNamespace<PersonActor> }
 
 export class WorkspaceActor extends DurableObject<Env> {
@@ -59,6 +61,18 @@ export class WorkspaceActor extends DurableObject<Env> {
       },
       reactions: {
         goesWith: { table: 'messages', by: ['messageId'] },
+        write: (identity, change) => {
+          const row = change.kind === 'insert' ? change.values : change.row
+          if (row.userId !== identity) return reject('a reaction is your own')
+        },
+      },
+      blocks: {
+        write: (identity, change) => {
+          const row = change.kind === 'insert' ? change.values : change.row
+          if (row.blocker !== identity) return reject('a block is your own')
+          // The person blocked is not told.
+          if (change.kind === 'insert') return { keptFrom: [row.blocked] }
+        },
       },
     },
   })
@@ -74,6 +88,16 @@ export class WorkspaceActor extends DurableObject<Env> {
   }
   alarm() {
     return this.mofu.alarm()
+  }
+
+  // Called by the Worker when a workspace is made: its first member, and a channel to start in.
+  create(owner: Identity) {
+    if (this.mofu.db.select().from(members).get()) return
+    this.mofu.transaction(() => {
+      this.mofu.insert(members, { userId: owner, role: 'owner' })
+      // An id of its own: a device holds many workspaces in one table.
+      this.mofu.insert(channels, { id: crypto.randomUUID(), name: 'general' })
+    })
   }
 
   // Tell each person whose tasks changed that there is something to take.

@@ -1,6 +1,7 @@
 import defaultMdxComponents from 'fumadocs-ui/mdx';
 import { Mermaid } from '@/components/mdx/mermaid';
-import { SyncSteps } from '@/components/mdx/sync-steps';
+import { Quiz } from '@/components/learning/quiz';
+import { SyncSteps } from '@/components/simulators/sync';
 import type { MDXComponents } from 'mdx/types';
 
 export function getMDXComponents(components?: MDXComponents) {
@@ -8,6 +9,7 @@ export function getMDXComponents(components?: MDXComponents) {
     ...defaultMdxComponents,
     Mermaid,
     SyncSteps,
+    Quiz,
     ...components,
   } satisfies MDXComponents;
 }

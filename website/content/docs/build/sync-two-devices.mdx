@@ -68,8 +68,10 @@ want:
 ```ts title="server/worker.ts"
 export default {
   async fetch(request: Request, env: Env) {
-    const identity = await identityOf(request)
+    // ...
+    const identity = await identityOf(auth(env), request)
     if (!identity) return new Response(null, { status: 401 })
+    // ...
     return toActor(request, {
       actors: env.WORKSPACES,
       name: workspaceOf(request),
@@ -81,7 +83,7 @@ export default {
 ```
 
 Until chapter 6, read `identityOf` as returning the same name for
-everyone.
+everyone, and `token` in the app as giving nothing.
 
 **In the app, one new file.** It gives Mofu the database that is already
 open, and says which tables are synced and which column names the sync
@@ -97,19 +99,20 @@ export const sync = await mofu({
   }),
   // ...
   server: 'https://workspace.example/sync',
-  token: sessionToken,
+  token: token(authClient),
   schemaVersion: 1,
 })
 ```
 
 `counters` and `merged` are for chapters 4 and 12.
 
-**And the workspace is opened**, once, where the app starts:
+**And the workspace is opened**, once, where the app starts. `name` is
+`workspaces/design-team` until chapter 5:
 
 ```ts title="web/src/workspace.ts"
 // Hold the workspace. Its tasks arrive in the app's table, and what the
 // app writes there is sent.
-export const workspace = await sync.open('workspaces/design-team')
+export const workspace = await sync.open(name)
 ```
 
 **Try it.** Open the app in two tabs, one with `?device=a` and one with
@@ -160,33 +163,14 @@ changed is only what Mofu knew about it.
 
 ## Check your understanding
 
-<details>
-<summary>Alice adds a task. Before the server has answered, where is the row?</summary>
-
-In her app's table, and as an insert in the log. It is not among the rows the server has confirmed. Step 2 of the figure.
-
-</details>
-
-<details>
-<summary>Alice closes the tab the moment she has added the task, before anything is sent. Is the task lost?</summary>
-
-No. The trigger wrote the log entry in the same transaction as the row, in the app's database. It is sent the next time the app runs.
-
-</details>
-
-<details>
-<summary>The server applies Alice's insert, and the answer never reaches her. Her device sends it again. Is there one task or two?</summary>
-
-One. The sync actor keeps, for each client, the number of the last batch it applied, and answers a batch it has already applied without applying it again. The model's tests read pushes a second time at random and check that nothing is applied twice.
-
-</details>
-
-<details>
-<summary>Why does Alice's device keep the insert in its log after sending it?</summary>
-
-Sending is not being answered. Until the change comes back down, the device cannot tell an applied change from a lost one, and it must be able to send again.
-
-</details>
+<Quiz
+  questions={[
+    {"question": "Alice adds a task. Before the server has answered, where is the row?", "options": ["Only in the log, until the server confirms it.", "In her app's table and, as an insert, in the log. Not among the confirmed rows.", "In her app's table and among the confirmed rows."], "correct": 1, "explanation": "The app's table has it at once. Mofu knows it as a change not yet confirmed. Step 2 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
+    {"question": "Alice closes the tab the moment she has added the task, before anything is sent. Is the task lost?", "options": ["No. The log entry was written in the same transaction as the row, and is sent the next time the app runs.", "Yes. What was not sent is in memory only.", "No. The browser finishes sending in the background."], "correct": 0, "explanation": "The trigger wrote the log entry with the row, in the app's database.", "related": "/docs/architecture/device#capturing-the-apps-changes"},
+    {"question": "The server applies Alice's insert, and the answer never reaches her. Her device sends it again. How many tasks are there?", "options": ["Two, until the app removes the copy.", "One. The sync actor knows the last batch it applied for each client, and does not apply it again.", "One. The second insert is refused because the id is taken."], "correct": 1, "explanation": "A batch that was already applied is answered and not applied. The model's tests read pushes a second time at random and check that nothing is applied twice.", "related": "/docs/spec/sending"},
+    {"question": "Why does Alice's device keep the insert in its log after sending it?", "options": ["So that she can undo it.", "Sending is not being answered: until the change comes back down, it may have to be sent again.", "The log is the app's history, and nothing leaves it."], "correct": 1, "explanation": "Until it is answered, the device cannot tell an applied change from a lost one."},
+  ]}
+/>
 
 ## Architecture
 

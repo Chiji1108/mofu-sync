@@ -144,40 +144,15 @@ And an edit to a task someone else deleted:
 
 ## Check your understanding
 
-<details>
-<summary>Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?</summary>
-
-Bob. The order is the order in which changes reach the sync actor. No clock on a device is trusted.
-
-</details>
-
-<details>
-<summary>Bob's assignment is refused, and his vote was in the same batch. Is the vote lost?</summary>
-
-No. Each change is judged alone: the assignment is refused and the vote is added. The last step of the first figure.
-
-</details>
-
-<details>
-<summary>Bob reconnects, and his table shows Alice as the assignee before the server has answered him. How does his device know?</summary>
-
-It does not ask. It applies its log over the confirmed rows by the rule the server uses, and the confirmed row now says the assignee changed since he saw it. If someone else's change reaches the server before his does, what he shows changes again when it arrives.
-
-</details>
-
-<details>
-<summary>Alice renames a task that Bob has deleted. Does her rename bring it back?</summary>
-
-No. A change to a row that is gone does nothing, and she is told. The second figure.
-
-</details>
-
-<details>
-<summary>Two people vote at the same moment. Why can neither vote be lost, when two renames at the same moment lose one?</summary>
-
-A rename sends a value, and one value replaces another. A vote sends the amount added, and the server adds both.
-
-</details>
+<Quiz
+  questions={[
+    {"question": "Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?", "options": ["Alice: she clicked first.", "Bob: his change reached the sync actor first.", "No one: both are refused."], "correct": 1, "explanation": "The order is the order in which changes reach the sync actor. No clock on a device is trusted.", "related": "/docs/architecture/conflicts#a-rule-for-each-column"},
+    {"question": "Bob's assignment is refused, and his vote was in the same batch. What happens to the vote?", "options": ["It is refused too: a batch is all or nothing.", "It is added. Each change is judged alone.", "It is held back until he assigns again."], "correct": 1, "explanation": "The assignment is refused and the vote is added. The last step of the first figure."},
+    {"question": "Bob reconnects, and his table shows Alice as the assignee before the server has answered him. How does his device know?", "options": ["It asks the server what it will decide.", "Alice's device told his.", "It applies its log over the confirmed rows by the rule the server uses."], "correct": 2, "explanation": "The confirmed row now says the assignee changed since he saw it. If someone else's change reaches the server before his, what he shows changes again when it arrives.", "related": "/docs/architecture/confirmed-and-pending"},
+    {"question": "Alice renames a task that Bob has deleted. Does her rename bring it back?", "options": ["No. A change to a row that is gone does nothing, and she is told.", "Yes. The newer change wins.", "Yes, as a new task with her title."], "correct": 0, "explanation": "The second figure."},
+    {"question": "Two people vote at the same moment. Why can neither vote be lost, when two renames at the same moment lose one?", "options": ["Votes are sent before other changes.", "A vote sends the amount added, and the server adds both. A rename sends a value, and one value replaces another.", "The server locks the task while a vote is applied."], "correct": 1, "explanation": "A counter is the one kind of column where what is sent is a difference.", "related": "/docs/architecture/conflicts"},
+  ]}
+/>
 
 ## Architecture
 

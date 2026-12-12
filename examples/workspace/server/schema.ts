@@ -28,6 +28,16 @@ export const messages = sqliteTable('messages', {
   body: text().notNull(),
 })
 
+// Whom each person has blocked. A row is kept from the person it names.
+export const blocks = sqliteTable(
+  'blocks',
+  {
+    blocker: text().notNull(),
+    blocked: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.blocker, t.blocked] })],
+)
+
 export const reactions = sqliteTable(
   'reactions',
   {

@@ -1,0 +1,34 @@
+name: Checks
+
+# The model's tests, the proposed API's types, and the example app, on
+# every pull request. The code blocks on the site are checked against the
+# example here too. The Rust and Swift examples are not built here.
+on:
+  pull_request:
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: pnpm install --frozen-lockfile
+      - name: The model
+        working-directory: packages/model
+        run: pnpm check && pnpm test
+      - name: The proposed API, and the site's code blocks
+        working-directory: packages/api
+        run: pnpm check
+      - name: The example's server
+        working-directory: examples/workspace/server
+        run: pnpm check
+      - name: The example's browser app
+        working-directory: examples/workspace/web
+        run: pnpm check

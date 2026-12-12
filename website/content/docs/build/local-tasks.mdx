@@ -76,6 +76,9 @@ export async function remove(id: string) {
 }
 ```
 
+`workspace` is the name of the one workspace there is,
+`workspaces/design-team`, until chapter 5.
+
 **The screen** reads with SQLocal's reactive query, which runs again
 whenever the table changes:
 
@@ -141,19 +144,12 @@ with the rows the app wrote. Nothing else:
 
 ## Check your understanding
 
-<details>
-<summary>Why is a task's id made by the app, and not counted up by the database?</summary>
-
-Two devices that are both offline would each give their next task the same number. An id made on the device, at random, is the same row everywhere and needs no one's leave.
-
-</details>
-
-<details>
-<summary>The browser clears the site's storage. What is left of the tasks?</summary>
-
-Nothing: this app has one copy, in the browser. Chapter 2 adds a second, and chapter 3 asks the browser not to clear the first.
-
-</details>
+<Quiz
+  questions={[
+    {"question": "Why is a task's id made by the app, and not counted up by the database?", "options": ["A random id makes SQLite's queries faster.", "Two devices that are both offline would each give their next task the same number.", "SQLite cannot count up an id by itself."], "correct": 1, "explanation": "An id made on the device, at random, is the same row everywhere and needs no one's leave.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
+    {"question": "The browser clears the site's storage. What is left of the tasks in this chapter?", "options": ["They come back from the server.", "They are still in SQLite.", "Nothing: the browser holds the only copy."], "correct": 2, "explanation": "This app has one copy, in the browser. Chapter 2 adds a second, and chapter 3 asks the browser not to clear the first.", "related": "/docs/guides/keep-browser-data"},
+  ]}
+/>
 
 ## Architecture
 

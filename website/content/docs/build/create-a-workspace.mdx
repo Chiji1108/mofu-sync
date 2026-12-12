@@ -1,0 +1,161 @@
+---
+title: "5. A workspace is made"
+description: "A sync actor has a name, and the app chooses it."
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+Until now there was one workspace, and its name was written into the
+app. Now a person makes one, and the app opens whichever one its address
+names.
+
+## Build
+
+**A workspace is a sync actor, and a sync actor is a name.** Mofu does
+not know what a workspace is. It is handed a name, here
+`workspaces/3f9c…`, and that name is one Durable Object with one
+database. The app chooses the names.
+
+**On the server, the workspace's first rows.** A workspace with no
+members would let no one in, so its first member is written where it is
+made:
+
+```ts title="server/workspace.ts"
+// Called by the Worker when a workspace is made: its first member, and a channel to start in.
+create(owner: Identity) {
+  if (this.mofu.db.select().from(members).get()) return
+  this.mofu.transaction(() => {
+    this.mofu.insert(members, { userId: owner, role: 'owner' })
+    // An id of its own: a device holds many workspaces in one table.
+    this.mofu.insert(channels, { id: crypto.randomUUID(), name: 'general' })
+  })
+}
+```
+
+`this.mofu.insert` is the app's own write on the server. It is given a
+version and sent to devices like anyone's.
+
+**The Worker makes it** when someone asks, under a name no one can guess:
+
+```ts title="server/worker.ts"
+export default {
+  async fetch(request: Request, env: Env) {
+    const url = new URL(request.url)
+    // ...
+    // A workspace is made: a name no one can guess, and whoever asked as its owner.
+    if (request.method === 'POST' && url.pathname === '/workspaces') {
+      const name = `workspaces/${crypto.randomUUID()}`
+      const workspace = await actor({ actors: env.WORKSPACES, name, control: d1(env.CONTROL) })
+      await workspace.create(identity)
+      return Response.json({ name })
+    }
+    // ...
+  },
+}
+```
+
+`actor` is how a Worker calls a sync actor for the app's own purposes.
+Like a device's request, the call goes by way of the control plane
+(chapter 16), where the workspace's name is written down the first time.
+
+**The same Worker sends a device to the workspace it asks for.** The
+name is in the address:
+
+```ts title="server/worker.ts"
+// The name of the sync actor a request is for: /sync/workspaces/3f9c… is for workspaces/3f9c…
+const workspaceOf = (request: Request) => new URL(request.url).pathname.slice('/sync/'.length)
+```
+
+**In the app, the name comes from the address**, not from the code:
+
+```ts title="web/src/current.ts"
+// The workspace this tab is looking at: the name of its sync actor.
+export const workspace = new URLSearchParams(location.search).get('workspace') ?? 'workspaces/design-team'
+```
+
+```diff title="web/src/workspace.ts"
+-export const workspace = await sync.open('workspaces/design-team')
++export const workspace = await sync.open(name)
+```
+
+```diff title="web/src/tasks.ts"
+-const workspace = 'workspaces/design-team'
++import { workspace } from './current.ts'
+```
+
+**And a button makes one:**
+
+```ts title="web/src/workspaces.ts"
+export async function createWorkspace() {
+  const session = await authClient.getSession()
+  if (!session.data) throw new Error('sign in to make a workspace')
+  const response = await fetch('https://workspace.example/workspaces', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${session.data.session.token}` },
+  })
+  if (!response.ok) throw new Error(`the workspace was not made: ${response.status}`)
+  const { name } = (await response.json()) as { name: string }
+  // The app goes there: workspace.ts opens whatever the address names.
+  location.search = `?workspace=${name}`
+}
+```
+
+The `authorization` header is for chapter 6: until then, read the
+server as letting anyone in.
+
+## What happens under the hood
+
+There is no figure here: the model of the protocol has one sync actor,
+and this chapter is about there being many. What exists after a
+workspace is made:
+
+| Where | What |
+| --- | --- |
+| The control plane, in D1 | a row: the name, epoch 0, live |
+| The Durable Object of that name | `members`: the owner. `channels`: general |
+| The person's device | nothing yet |
+
+When the app opens the name, the device connects, says it holds nothing,
+and is sent the workspace as it stands.
+
+Rows of two workspaces sit in the same tables on a device. That is what
+the `workspace` column, which the server's tables do not have, has been
+for since chapter 1: it says which sync actor each row is sent to.
+
+## What if something goes wrong?
+
+- **There is no network.** A workspace cannot be made offline: its first
+  member is written by the server, and the server is what says who the
+  owner is. Everything inside a workspace can be done offline; making
+  one cannot.
+- **The request is sent twice.** Two workspaces are made, each with its
+  own name. An app that minds can make the name on the device and send
+  it, so that the second request finds the first's workspace: `create`
+  does nothing when there are members.
+- **Someone opens a name that was never made.** The Durable Object comes
+  into being empty, has no members, and lets no one in.
+- **Someone guesses a name.** They are refused all the same: who may
+  connect is the members table's to say, in chapter 6. The name is not
+  what keeps a workspace private.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Why is the first member written by the server, and not inserted by the device like any row?", "options": ["A device cannot write to the members table.", "A new workspace has no owner to allow it, and only the server knows who is asking.", "The members table is not synced."], "correct": 1, "explanation": "Only an owner may change the members, and a device could write anyone's name."},
+    {"question": "The server's tasks table has no workspace column, and the device's has. Why?", "options": ["The server gets the workspace from the task's id.", "A device holds every workspace the person is in, in one set of tables; on the server a database is one workspace.", "The column is only used for sorting on the device."], "correct": 1, "explanation": "On a device the column says which sync actor a row belongs to.", "related": "/docs/architecture/tables#one-device-many-sync-actors"},
+    {"question": "A person is in forty workspaces. How many connections does their device hold?", "options": ["One, shared by all forty.", "Forty, at all times.", "One for each workspace it has open."], "correct": 2, "explanation": "A sync actor is a Durable Object, and each has its own socket. A workspace that is not open costs nothing.", "related": "/docs/architecture/cost"},
+  ]}
+/>
+
+## Architecture
+
+- [Sync actors and identities](/docs/architecture/concepts)
+- [One device, many sync actors](/docs/architecture/tables#one-device-many-sync-actors)
+- The app's own writes: [On the server](/docs/architecture/server)
+- [The registry](/docs/architecture/control-plane#the-registry)

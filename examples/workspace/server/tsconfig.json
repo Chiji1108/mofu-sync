@@ -14,7 +14,8 @@
       "@mofu-sync/r2": ["../../../packages/api/src/server.ts"],
       "@mofu-sync/k2": ["../../../packages/api/src/server.ts"],
       "@mofu-sync/basin": ["../../../packages/api/src/server.ts"],
-      "@mofu-sync/yjs": ["../../../packages/api/src/yjs.ts"]
+      "@mofu-sync/yjs": ["../../../packages/api/src/yjs.ts"],
+      "@mofu-sync/better-auth": ["../../../packages/api/src/better-auth.ts"]
     }
   },
   "include": ["."]

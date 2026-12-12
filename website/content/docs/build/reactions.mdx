@@ -1,0 +1,114 @@
+---
+title: "9. Reactions"
+description: "A key of several columns, and rows that go where another row goes."
+---
+
+> **Proposed API.** Nothing is implemented, so this chapter cannot be run
+> yet. The code is taken from [the app](/docs/build), which compiles
+> against the API as declarations
+> ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+
+## Goal
+
+People react to messages. A reaction is a row of its own, and it should
+be wherever its message is: sent with it, held with it, gone with it.
+
+## Build
+
+**The table has no id.** A reaction is the message, the person and the
+emoji, and those three columns are its key:
+
+```ts title="server/schema.ts"
+export const reactions = sqliteTable(
+  'reactions',
+  {
+    messageId: text().notNull(),
+    userId: text().notNull(),
+    emoji: text().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
+)
+```
+
+So the same reaction made on a phone and on a laptop, both offline, is
+one row and not two.
+
+**It goes with its message.** The table names the row each of its rows
+goes with, by the columns that hold that row's key:
+
+```ts title="server/workspace.ts"
+reactions: {
+  goesWith: { table: 'messages', by: ['messageId'] },
+  write: (identity, change) => {
+    const row = change.kind === 'insert' ? change.values : change.row
+    if (row.userId !== identity) return reject('a reaction is your own')
+  },
+},
+```
+
+A reaction has no partition of its own. Its place is its message's. The
+check is the one from chapter 7 again: a reaction is under the name of
+whoever sent it.
+
+**The device is told the same:**
+
+```ts title="web/src/sync.ts"
+reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
+```
+
+**Reacting is a write**, and taking it back is a delete:
+
+```ts title="web/src/messages.ts"
+export async function react(messageId: string, emoji: string) {
+  if (!me) return
+  // The key is the message, the person and the emoji: the same reaction made on two devices is one row.
+  await db.insert(reactions).values({ workspace, messageId, userId: me, emoji }).onConflictDoNothing()
+}
+
+export async function unreact(messageId: string, emoji: string) {
+  if (!me) return
+  await db
+    .delete(reactions)
+    .where(and(eq(reactions.messageId, messageId), eq(reactions.userId, me), eq(reactions.emoji, emoji)))
+}
+```
+
+## What happens under the hood
+
+<SyncSteps scene="reactions" />
+
+- **A reaction is sent to those who hold its message.** A device that
+  receives one keeps it if it has the message, and passes over it if
+  not. It keeps nothing more to know this.
+- **A page of messages carries their reactions.**
+- **Letting a message go lets its reactions go.**
+
+## What if something goes wrong?
+
+- **The message is deleted while someone reacts to it offline.** The
+  reaction is answered *gone* and does nothing. Deleting a message
+  deletes its reactions everywhere, without a delete being sent for
+  each.
+- **The same reaction is made twice**, on two devices. The second
+  insert meets the first's row. There is one row.
+- **Someone reacts under another person's name.** The check refuses it.
+- **A reaction is made to a message the device no longer holds.** It is
+  sent. The device does not keep the row, since it does not hold the
+  message.
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Why does a reaction have a key of three columns and not an id made at random, like a task?", "options": ["Three columns take less room than an id.", "The same reaction made on two offline devices is then the same row, and not two.", "So that reactions sort by emoji."], "correct": 1, "explanation": "With the three columns as the key, the second insert finds the first's row.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
+    {"question": "Bob holds only the newest page of a channel. Alice reacts to an old message. What is Bob sent?", "options": ["The reaction, which waits on his device for its message.", "The reaction and its message.", "Nothing of the reaction. When he scrolls up, the message arrives with its reactions."], "correct": 2, "explanation": "A row that goes with another is held where that row is held. The third and fourth steps of the figure.", "related": "/docs/architecture/placement#rows-that-go-with-a-row"},
+    {"question": "A message with two hundred reactions is deleted. How many deletes are sent to each device?", "options": ["One.", "Two hundred and one.", "None: the rows are left out when read."], "correct": 0, "explanation": "A row that goes with another ends with it, on the server and on every device."},
+    {"question": "What does a row for each reaction give that a counter on the message would not?", "options": ["It is cheaper to send.", "It says who reacted, lets them take it back, and lets a person react only once.", "It never conflicts, and a counter can."], "correct": 1, "explanation": "For a number alone, a counter would do and would be cheaper."},
+  ]}
+/>
+
+## Architecture
+
+- [Rows that go with a row](/docs/architecture/placement#rows-that-go-with-a-row)
+- [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)
+- Rows made twice: [Conflict resolution](/docs/architecture/conflicts)

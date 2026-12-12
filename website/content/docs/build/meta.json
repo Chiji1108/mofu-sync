@@ -5,6 +5,12 @@
     "local-tasks",
     "sync-two-devices",
     "work-offline",
-    "edit-together"
+    "edit-together",
+    "create-a-workspace",
+    "invite-teammates",
+    "channels-and-messages",
+    "older-messages",
+    "reactions",
+    "block-someone"
   ]
 }
