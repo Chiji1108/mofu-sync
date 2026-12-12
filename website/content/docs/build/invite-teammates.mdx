@@ -170,26 +170,56 @@ when a device opens a workspace:
 
 ## What if something goes wrong?
 
-- **A member who is not an owner invites someone.** On their device the
-  row is there at once. The server refuses it, the row leaves again, and
-  the app is told why. An app that knows the person's role does not
-  offer the button; the check is what makes it safe.
-- **Someone is removed while connected.** Their next change is refused,
-  since the checks read the members table as it stands. To close their
-  sockets at once the app calls `turnAway`. This app does not yet.
-- **Someone is removed while offline, with edits waiting.** When they
-  reconnect they are refused, and the edits are never applied.
-- **What a removed member's device already holds stays there.** Mofu
-  cannot take rows back from a device, and an app must not count on it.
-- **Another person signs in on the same device.** The database says
-  whose rows it holds when it connects. Held under another identity, it
-  takes each workspace whole again.
-- **The session expires while offline.** Edits are kept. When the app
-  has a session again, they are sent.
-- **The app is opened with no network.** The session cannot be asked
-  for, so the app goes by whoever was last signed in on this device, and
-  writes under that id. The server judges those writes when they
-  arrive, as whoever is signed in then.
+<Accordions multiple>
+<Accordion title="A member who is not an owner invites someone.">
+
+On their device the
+row is there at once. The server refuses it, the row leaves again, and
+the app is told why. An app that knows the person's role does not
+offer the button; the check is what makes it safe.
+
+</Accordion>
+<Accordion title="Someone is removed while connected.">
+
+Their next change is refused,
+since the checks read the members table as it stands. To close their
+sockets at once the app calls `turnAway`. This app does not yet.
+
+</Accordion>
+<Accordion title="Someone is removed while offline, with edits waiting.">
+
+When they
+reconnect they are refused, and the edits are never applied.
+
+</Accordion>
+<Accordion title="What a removed member's device already holds stays there.">
+
+Mofu
+cannot take rows back from a device, and an app must not count on it.
+
+</Accordion>
+<Accordion title="Another person signs in on the same device.">
+
+The database says
+whose rows it holds when it connects. Held under another identity, it
+takes each workspace whole again.
+
+</Accordion>
+<Accordion title="The session expires while offline.">
+
+Edits are kept. When the app
+has a session again, they are sent.
+
+</Accordion>
+<Accordion title="The app is opened with no network.">
+
+The session cannot be asked
+for, so the app goes by whoever was last signed in on this device, and
+writes under that id. The server judges those writes when they
+arrive, as whoever is signed in then.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

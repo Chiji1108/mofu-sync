@@ -111,19 +111,41 @@ In the figure, "kept from" stands for the check's answer.
 
 ## What if something goes wrong?
 
-- **Alice blocks Bob after writing.** What she wrote before reached him
-  and stays. A row's place is fixed when it is made.
-- **Alice unblocks Bob.** What was kept from him while he was blocked
-  is not sent now. That is the same rule, and it is what makes this
-  cheap: the server never goes back over old rows.
-- **Alice blocks Bob while offline.** The block is applied when it
-  arrives. Messages of hers that arrived before it were not kept from
-  him.
-- **Bob looks at how the version moves.** He is told that something
-  happened, and not what. A message may arrive empty.
-- **Half the workspace blocks the other half.** This is for the
-  exception. Readers who see different rows as a rule belong in
-  different sync actors.
+<Accordions multiple>
+<Accordion title="Alice blocks Bob after writing.">
+
+What she wrote before reached him
+and stays. A row's place is fixed when it is made.
+
+</Accordion>
+<Accordion title="Alice unblocks Bob.">
+
+What was kept from him while he was blocked
+is not sent now. That is the same rule, and it is what makes this
+cheap: the server never goes back over old rows.
+
+</Accordion>
+<Accordion title="Alice blocks Bob while offline.">
+
+The block is applied when it
+arrives. Messages of hers that arrived before it were not kept from
+him.
+
+</Accordion>
+<Accordion title="Bob looks at how the version moves.">
+
+He is told that something
+happened, and not what. A message may arrive empty.
+
+</Accordion>
+<Accordion title="Half the workspace blocks the other half.">
+
+This is for the
+exception. Readers who see different rows as a rule belong in
+different sync actors.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 
@@ -143,7 +165,7 @@ In the figure, "kept from" stands for the check's answer.
   <Card title="Rows kept from someone" href="/docs/architecture/placement#rows-kept-from-someone">
   </Card>
   <Card title="Access control" href="/docs/architecture/access">
-    : leaving out on the device is for taste
+    Leaving a row out on the device is for taste
   </Card>
   <Card title="What always holds" href="/docs/architecture/invariants">
   </Card>

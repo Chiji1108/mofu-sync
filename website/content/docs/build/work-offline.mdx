@@ -130,17 +130,34 @@ her log applied.
 
 ## What if something goes wrong?
 
-- **The tab is closed, or the device restarts, while offline.** The log
-  is in the app's database, written in the same transaction as the edit.
-  It is sent the next time the app runs.
-- **The device was away longer than the server keeps what it missed.**
-  It takes the workspace whole again. Its own unsent changes are kept
-  and sent.
-- **The browser clears the site's storage.** The unsent changes are
-  lost, and nothing can say so afterwards. That is why the app asks the
-  browser to keep it.
-- **The task was deleted by someone else meanwhile.** The edit does
-  nothing, and the app is told. That is the next chapter.
+<Accordions multiple>
+<Accordion title="The tab is closed, or the device restarts, while offline.">
+
+The log
+is in the app's database, written in the same transaction as the edit.
+It is sent the next time the app runs.
+
+</Accordion>
+<Accordion title="The device was away longer than the server keeps what it missed.">
+
+It takes the workspace whole again. Its own unsent changes are kept
+and sent.
+
+</Accordion>
+<Accordion title="The browser clears the site's storage.">
+
+The unsent changes are
+lost, and nothing can say so afterwards. That is why the app asks the
+browser to keep it.
+
+</Accordion>
+<Accordion title="The task was deleted by someone else meanwhile.">
+
+The edit does
+nothing, and the app is told. That is the next chapter.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

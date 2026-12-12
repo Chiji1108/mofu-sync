@@ -1,5 +1,6 @@
-// Questions at the end of a chapter. One answer each; nothing is shown as
-// right or wrong until all are answered and the reader asks.
+// Questions at the end of a chapter, all shown. Choosing an answer settles
+// that question: it is marked right or wrong and explained there and then,
+// before the reader goes on to the next.
 import { createContext, useContext, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { createStore, useStore } from 'zustand';
@@ -24,9 +25,7 @@ type Answers = {
   questions: Question[];
   /** The option chosen for each question, by the question's place. */
   chosen: Record<number, number>;
-  checked: boolean;
   choose: (question: number, option: number) => void;
-  check: () => void;
   again: () => void;
 };
 
@@ -34,10 +33,10 @@ const createAnswers = (questions: Question[]) =>
   createStore<Answers>()((set) => ({
     questions,
     chosen: {},
-    checked: false,
-    choose: (question, option) => set((s) => ({ chosen: { ...s.chosen, [question]: option } })),
-    check: () => set({ checked: true }),
-    again: () => set({ chosen: {}, checked: false }),
+    // The first choice stands: otherwise the answer is found by trying each.
+    choose: (question, option) =>
+      set((s) => (question in s.chosen ? s : { chosen: { ...s.chosen, [question]: option } })),
+    again: () => set({ chosen: {} }),
   }));
 
 const AnswersContext = createContext<ReturnType<typeof createAnswers> | null>(null);
@@ -60,7 +59,7 @@ export function Quiz({ questions }: { questions: Question[] }) {
           ))}
         </CardContent>
         <CardFooter>
-          <Ask />
+          <Again />
         </CardFooter>
       </Card>
     </AnswersContext>
@@ -73,11 +72,10 @@ function Score() {
   const total = useAnswers((s) => s.questions.length);
   const answered = useAnswers(countAnswered);
   const right = useAnswers((s) => s.questions.filter((q, i) => s.chosen[i] === q.correct).length);
-  const checked = useAnswers((s) => s.checked);
   return (
     <Progress value={(100 * answered) / total} aria-label="Questions answered">
       <span className="ml-auto text-sm text-muted-foreground tabular-nums">
-        {checked ? `${right} of ${total} right` : `${answered} of ${total} answered`}
+        {right} of {total} right
       </span>
     </Progress>
   );
@@ -85,7 +83,7 @@ function Score() {
 
 function Asked({ question: q, place }: { question: Question; place: number }) {
   const chosen = useAnswers((s) => s.chosen[place]);
-  const checked = useAnswers((s) => s.checked);
+  const checked = chosen !== undefined;
   const choose = useAnswers((s) => s.choose);
   return (
     <fieldset className="flex flex-col gap-3">
@@ -107,7 +105,6 @@ function Asked({ question: q, place }: { question: Question; place: number }) {
               className={cn(
                 'flex items-start gap-3 rounded-lg border p-3 text-sm transition-colors',
                 !checked && 'cursor-pointer hover:bg-accent',
-                picked && !checked && 'border-primary',
                 good && 'border-emerald-600/60 bg-emerald-500/10',
                 bad && 'border-destructive/60 bg-destructive/10',
               )}
@@ -121,8 +118,8 @@ function Asked({ question: q, place }: { question: Question; place: number }) {
         })}
       </RadioGroup>
       {checked && (
-        <p className="rounded-lg bg-muted p-3 text-sm">
-          {q.explanation}{' '}
+        <p className="rounded-lg bg-muted p-3 text-sm" aria-live="polite">
+          <strong>{chosen === q.correct ? 'Right.' : 'Not quite.'}</strong> {q.explanation}{' '}
           {q.related && (
             <a href={q.related} className="font-medium underline underline-offset-4">
               Read more
@@ -134,18 +131,12 @@ function Asked({ question: q, place }: { question: Question; place: number }) {
   );
 }
 
-function Ask() {
-  const all = useAnswers((s) => countAnswered(s) === s.questions.length);
-  const checked = useAnswers((s) => s.checked);
-  const check = useAnswers((s) => s.check);
+function Again() {
+  const any = useAnswers((s) => countAnswered(s) > 0);
   const again = useAnswers((s) => s.again);
-  return checked ? (
-    <Button variant="outline" className="w-full" onClick={again}>
+  return (
+    <Button variant="outline" className="w-full" disabled={!any} onClick={again}>
       Try again
-    </Button>
-  ) : (
-    <Button className="w-full" disabled={!all} onClick={check}>
-      Check answers
     </Button>
   );
 }

@@ -76,20 +76,41 @@ Take a copy and put it back yourself, with edits before and after.
 
 ## What if something goes wrong?
 
-- **Changes made after the moment it was put back to are gone.** That
-  is what putting back means. The person who made them is not told one
-  by one: their device takes the workspace whole and shows it as it is.
-- **A change was sent, and the answer never came, before it was put
-  back.** The device cannot know whether it is in the copy. It is told
-  *removed*: it may not have been saved.
-- **The control plane cannot be read.** New connections are refused.
-  Sockets already open go on. Going on with the last epoch known could
-  miss a workspace that has just been put back.
-- **D1 is itself put back.** An epoch could go down, and nothing in
-  Mofu can see that. It is an operator's rule: the epoch only goes up.
-- **A workspace is ended, and a device asks for it.** A Durable Object
-  that is asked for comes into being empty. The row that says *ended*
-  is what stops it.
+<Accordions multiple>
+<Accordion title="Changes made after the moment it was put back to are gone.">
+
+That
+is what putting back means. The person who made them is not told one
+by one: their device takes the workspace whole and shows it as it is.
+
+</Accordion>
+<Accordion title="A change was sent, and the answer never came, before it was put back.">
+
+The device cannot know whether it is in the copy. It is told
+*removed*: it may not have been saved.
+
+</Accordion>
+<Accordion title="The control plane cannot be read.">
+
+New connections are refused.
+Sockets already open go on. Going on with the last epoch known could
+miss a workspace that has just been put back.
+
+</Accordion>
+<Accordion title="D1 is itself put back.">
+
+An epoch could go down, and nothing in
+Mofu can see that. It is an operator's rule: the epoch only goes up.
+
+</Accordion>
+<Accordion title="A workspace is ended, and a device asks for it.">
+
+A Durable Object
+that is asked for comes into being empty. The row that says *ended*
+is what stops it.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 
@@ -108,7 +129,7 @@ Take a copy and put it back yourself, with edits before and after.
   <Card title="The control plane" href="/docs/architecture/control-plane">
   </Card>
   <Card title="Put a sync actor back, end it, or list them" href="/docs/guides/restore-a-sync-actor">
-    How to
+    The steps, as a guide
   </Card>
   <Card title="What can go wrong" href="/docs/architecture/failure-model">
   </Card>

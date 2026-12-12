@@ -199,21 +199,42 @@ checked against the same test vectors
 
 ## What if something goes wrong?
 
-- **The app is put in the background.** A phone closes the socket.
-  Writes go on being recorded, and are sent when the app is next in
-  front, or when the system gives it time.
-- **A push notification arrives for a message the device does not have
-  yet.** The app asks for the row by its key before showing it.
-- **Two processes open one database**: the app and its widget. That is
-  the next chapter, and it is not written until it has been tried on a
-  device.
-- **An app of an older version is still installed.** It says the
-  number of its schema when it connects, and the server says whether it
-  still takes it. A device does not write, or keep, a column it does not
-  have.
-- **Room.** Two things are not known until tried: whether an app may
-  add triggers to Room's tables, and whether Room's `Flow` sees a write
-  made outside its DAOs ([Open questions](/docs/project/open-questions)).
+<Accordions multiple>
+<Accordion title="The app is put in the background.">
+
+A phone closes the socket.
+Writes go on being recorded, and are sent when the app is next in
+front, or when the system gives it time.
+
+</Accordion>
+<Accordion title="A push notification arrives for a message the device does not have yet.">
+
+The app asks for the row by its key before showing it.
+
+</Accordion>
+<Accordion title="Two processes open one database: the app and its widget.">
+
+That is
+the next chapter, and it is not written until it has been tried on a
+device.
+
+</Accordion>
+<Accordion title="An app of an older version is still installed.">
+
+It says the
+number of its schema when it connects, and the server says whether it
+still takes it. A device does not write, or keep, a column it does not
+have.
+
+</Accordion>
+<Accordion title="Room.">
+
+Two things are not known until tried: whether an app may
+add triggers to Room's tables, and whether Room's `Flow` sees a write
+made outside its DAOs ([Open questions](/docs/project/open-questions)).
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 

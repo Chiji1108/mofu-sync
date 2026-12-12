@@ -127,18 +127,40 @@ partition.
 
 ## What if something goes wrong?
 
-- **A message is written in a channel the device does not hold.** It is
-  sent all the same: a change needs no row on the device.
-- **A channel is opened offline.** Nothing arrives until there is a
-  network. The app shows what the table has, which may be nothing.
-- **A channel is left with a message still unsent.** The message stays
-  in the log and is sent. Leaving lets go of rows, not of changes.
-- **The app is closed without leaving.** What the device holds is
-  written in its database. The next time, it holds the same channels and
-  catches up on each.
-- **A message is moved to another channel.** It cannot be: the column
-  that places a row is never changed. The app deletes it and writes
-  another.
+<Accordions multiple>
+<Accordion title="A message is written in a channel the device does not hold.">
+
+It is
+sent all the same: a change needs no row on the device.
+
+</Accordion>
+<Accordion title="A channel is opened offline.">
+
+Nothing arrives until there is a
+network. The app shows what the table has, which may be nothing.
+
+</Accordion>
+<Accordion title="A channel is left with a message still unsent.">
+
+The message stays
+in the log and is sent. Leaving lets go of rows, not of changes.
+
+</Accordion>
+<Accordion title="The app is closed without leaving.">
+
+What the device holds is
+written in its database. The next time, it holds the same channels and
+catches up on each.
+
+</Accordion>
+<Accordion title="A message is moved to another channel.">
+
+It cannot be: the column
+that places a row is never changed. The app deletes it and writes
+another.
+
+</Accordion>
+</Accordions>
 
 ## Check your understanding
 
@@ -157,7 +179,8 @@ partition.
   <Card title="Partitions" href="/docs/architecture/placement#partitions">
   </Card>
   <Card title="Partial sync" href="/docs/architecture/partial-sync">
-    And [what a device holds of a table](/docs/architecture/partial-sync#what-a-device-holds-of-a-table)
+  </Card>
+  <Card title="What a device holds of a table" href="/docs/architecture/partial-sync#what-a-device-holds-of-a-table">
   </Card>
   <Card title="Receiving" href="/docs/spec/receiving">
     The messages
