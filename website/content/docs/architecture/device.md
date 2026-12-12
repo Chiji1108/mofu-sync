@@ -81,7 +81,7 @@ app's can run under the flag.
 - If the server is not the one the device last spoke to, the device takes the
   whole sync actor again.
 - For a paged table ([Partial sync](/docs/architecture/partial-sync)) the device also keeps which stretches of
-  it are whole, and received changes to rows outside them are passed over.
+  it are whole. A received change to a row it does not have is passed over.
 
 ## Turning sync on where there is already data
 

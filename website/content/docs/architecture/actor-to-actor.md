@@ -38,6 +38,8 @@ async pull(person: string) {
   this.ctx.storage.transactionSync(() => {
     // two pulls may overlap; the one that finishes last may be the older
     if (news.version <= takenFrom(this.db, person)) return;
+    // the whole, not a continuation: what it does not hold is gone
+    if (news.restart) removeRowsOf(this.mofu, person, news.changes);
     this.mofu.write(asGroupRows(person, news.changes));
     setTakenFrom(this.db, person, news.version);
   });
@@ -47,7 +49,9 @@ async pull(person: string) {
 Nothing is lost if a step fails: the group asks again from the version it
 holds, and taking the same changes twice writes the same rows. A version
 older than the changes the person's sync actor still keeps
-([Conflict resolution](/docs/architecture/conflicts)) is answered with everything, as a device would be.
+([Conflict resolution](/docs/architecture/conflicts)) is answered with everything, as a device would be. Such an answer says
+so (`restart`) and carries no deletes: the group removes every row it took
+from that person which the answer does not hold, in the same transaction.
 
 Mofu does not copy tables between sync actors by itself. A copy that is
 "these rows, for as long as that is shared" is a condition, and conditions

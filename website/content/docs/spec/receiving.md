@@ -10,6 +10,7 @@ that did not come from this socket.
 | Field | Meaning |
 | --- | --- |
 | changes | row changes with the values the actor holds, each value column with its version |
+| after | the actor's version before these were applied. Not in a message of a restart |
 | version | the actor's version once these are applied |
 | caught up | set on the last message of catching up |
 | heads | with `caught up`: the new head of each paged table that has one ([Catching up](/docs/spec/connecting#catching-up)) |
@@ -34,8 +35,10 @@ In one transaction, with its triggers told to record nothing:
   Columns of the device's table that are not synced are left as they are.
   For a row of a paged table, the arrival the insert carries is kept.
 - an *update* for a row the device does not have and that is not waiting:
-  - in a full table, the device is out of step. It gives up this actor's
-    cursor and reconnects;
+  - in a full table, while catching up: nothing is done. A later entry
+    deletes the row;
+  - in a full table, once caught up: the device is out of step. It gives
+    up this actor's cursor and reconnects;
   - in a paged table, the row is one the device does not hold. Nothing is
     done.
 - *delete*: delete the row and its unsent operations. If the batch in
@@ -43,6 +46,10 @@ In one transaction, with its triggers told to record nothing:
   device does not have does nothing.
 - when the message is marked `caught up`, or when the device was already
   caught up: set the cursor to the message's version.
+
+A device that is caught up and receives a message whose `after` is not its
+cursor has missed one. It writes nothing of the message and reconnects;
+the change log holds what it missed.
 
 The app sees the actor's state with its own unanswered changes on top:
 its own value in a column it has changed, its own additions on a counter.

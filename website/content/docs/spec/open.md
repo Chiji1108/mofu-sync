@@ -10,6 +10,9 @@ title: Open questions
 - The largest entry of the change log, and whether several entries may
   share a row so that removing them writes less.
 - Keys of more than one column.
+- Whether the app's check may set a column the change did not carry (a
+  time of last edit, set by the server). The answer would have to carry
+  it.
 - Whether a batch can ask to be applied all or nothing. That alone would
   keep the changes of one transaction of the app's together: a device
   reads its log only between transactions, so a batch is always made of

@@ -49,6 +49,8 @@ For an *insert*:
    *rejected*.
 4. The app's check for the table is called with the identity and the change.
    It accepts, rejects with a reason, or accepts with some values corrected.
+   A check changes only the values of columns the change carries, and
+   writes nothing else: the answer carries those columns and no others.
 5. The row is inserted. Columns the change does not carry take the table's
    defaults. If the table's constraints refuse it, the result is *rejected*.
 6. The actor's version goes up by one; the row and every column take it.
@@ -83,6 +85,16 @@ For a *delete*:
 2. The app's check is called as for an update.
 3. The row and its versions are removed. The actor's version goes up by one
    and the key is recorded as deleted at it.
+
+## A write of the app's on the server
+
+The app's code in an actor changes a synced table through Mofu
+([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
+Such a write is applied as a row change of a batch is, with three
+differences: there is no check; no column is in conflict, and the value
+written stands; an insert of a key among the deleted keys makes the row
+and takes the key from among them. It takes versions, is entered in the
+change log and is sent to every socket like any other.
 
 ## answer
 
@@ -124,11 +136,12 @@ record nothing:
   - for a counter, write the settled value plus the amounts of the later
     operations, if there are any;
 - a row a later operation deletes: write nothing;
-- applied insert into a paged table: keep the arrival. It is the answer's
-  version, inside the head, unless the insert met a row that was already
-  there ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
-  Then the arrival is that row's, and if it lies outside every held range
-  the device adds a range holding that row alone;
+- applied insert into a paged table: keep the arrival the result carries.
+  If it lies outside every held range, the device adds a range holding
+  that row alone. Ordinarily it lies in the head, or touches it and
+  becomes part of it; not when the insert met a row made long ago
+  ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)),
+  nor when the answer was lost and a new head was named meanwhile;
 - *gone*, or a rejected insert: delete the row and its later operations;
 - rejected delete: put the row back from the settled values;
 - remove the batch's operations from the log, set *answered through* to

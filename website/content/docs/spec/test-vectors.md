@@ -105,6 +105,10 @@ Paged tables:
   every held range;
 - a range is let go while one of its rows is waiting;
 - the device's own insert is inside its head once answered;
+- many rows inserted, the answer lost, and more than a page arrived: each
+  of the device's rows is in a held range;
+- a row whose insert the actor applied is kept through a restart outside
+  the newest page, and is asked for by key;
 - a range let go and asked for again.
 
 The change log and forgetting:
@@ -121,7 +125,15 @@ The change log and forgetting:
 - entries are removed by age, and by room; *log start* moves;
 - a transaction that is not logged: every socket is closed and every
   device restarts;
-- a write of the app's on the server is logged like a batch;
+- a write of the app's on the server is logged like a batch; one that
+  inserts a deleted key makes the row;
+- a push read from a socket after the same client has said hello on
+  another is not applied;
+- a device that is caught up misses a message and reconnects on the next;
+- an update for a missing row while catching up is passed over (catching
+  up cut short after a delete, then begun again);
+- `since` answered with the whole: the receiver removes what it no longer
+  holds;
 - a deleted key is forgotten by age alone;
 - an update to a row deleted and forgotten is answered *gone*;
 - an insert of a deleted key is answered *gone*; of a forgotten key, makes

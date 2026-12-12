@@ -37,6 +37,10 @@ The actor answers with one of:
 | answer | the kept answer, when hello's `in flight` is not 0 and equals `last batch` |
 | restart | whether what follows is the whole actor, not a continuation |
 
+When a client says hello, the actor closes every earlier socket of that
+client and applies no push read from one. A batch sent on a socket the
+device has given up is applied only when it is sent again.
+
 `restart` is set when:
 
 - hello carries no cursor (a new device, or one that was restarting);
@@ -121,7 +125,7 @@ cursor than a page holds (the actor's page size), the actor sends the
 inserts of the newest page of them only, and the last message names the
 table's new **head**: the arrival after which the device now has every
 row. Changes to the rows left out may still be sent; the device passes
-over a change to a row of a paged table it does not hold
+over a change to a row of a paged table it does not have
 ([What the device does with it](/docs/spec/receiving#what-the-device-does-with-it)).
 
 **Restarting**, the actor sends its state:
@@ -138,8 +142,9 @@ the new heads.
 
 A row of a paged table kept this way, for its operations, may now lie outside
 every held range, where nothing would keep it current. Before it pushes,
-the device asks for those of them that have an arrival by their keys
-([Asking for a page](/docs/spec/receiving#asking-for-a-page)). A row without one is the device's own, not yet sent.
+the device asks by their keys for those of them whose insert is not in
+its log ([Asking for a page](/docs/spec/receiving#asking-for-a-page)). A row whose insert is still in the log is the
+device's own, not yet sent.
 Each comes back whole, with a range of its own, or is reported gone, and
 then the device deletes it and its operations.
 
