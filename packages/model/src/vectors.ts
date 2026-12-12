@@ -17,6 +17,9 @@ export type Expect = {
     told: { seq: number; outcome: string }[]
     handedBack: number
     incompatible?: true
+    /** What it knows of the others as present, and the broadcasts it heard, in the order heard. Neither is kept in the database. */
+    present?: { identity: number; speaker: number; value: number }[]
+    heard?: { identity: number | null; event: number }[]
   }[]
 }
 export type Vector = { name: string; devices: number; steps: Step[]; expect: Expect }
@@ -43,6 +46,12 @@ const tables = (db: Db): Tables => {
   return out
 }
 
+/** A socket's number is the actor's own, so a presence is told by whose it is and who it speaks for. */
+const present = (others: Record<string, { identity: number; value: number }>) =>
+  Object.entries(others)
+    .map(([k, p]) => ({ identity: p.identity, speaker: Number(k.split(':')[1]), value: p.value }))
+    .sort((x, y) => x.identity - y.identity || x.speaker - y.speaker || x.value - y.value)
+
 /** What a world holds, as a vector says it. */
 export const expectOf = (w: World): Expect => ({
   actor: { version: w.actor.version, changeLog: w.actor.changeLog.length, ...tables(w.actor.db) },
@@ -53,6 +62,8 @@ export const expectOf = (w: World): Expect => ({
     told: dev.told.map(([seq, outcome]) => ({ seq, outcome })),
     handedBack: dev.discarded.length,
     ...(dev.incompatible && { incompatible: true as const }),
+    ...(Object.keys(dev.others).length > 0 && { present: present(dev.others) }),
+    ...(dev.heard.length > 0 && { heard: dev.heard }),
   })),
 })
 

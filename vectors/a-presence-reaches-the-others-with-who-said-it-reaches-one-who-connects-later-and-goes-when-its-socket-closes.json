@@ -576,7 +576,10 @@
         "sees": {},
         "outbox": 0,
         "told": [],
-        "handedBack": 0
+        "handedBack": 0,
+        "present": [
+          {"identity":1,"speaker":0,"value":1}
+        ]
       }
     ]
   }

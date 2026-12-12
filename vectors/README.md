@@ -90,6 +90,10 @@ What the server and its operator do:
   each operation by its seq, and how many operations a reset handed back
   (`handedBack`). `incompatible` is there when the actor does not take
   the device's contract.
+- What is relayed is not in a database, so it is expected beside the
+  rows: `present` is what a device knows of the others as present (whose
+  identity, which speaker, what value), and `heard` the broadcasts it
+  heard, in the order heard. Each is left out when empty.
 - A table with no rows is left out.
 
 ## What they are not yet

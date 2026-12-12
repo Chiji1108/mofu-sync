@@ -334,21 +334,31 @@
         "sees": {},
         "outbox": 0,
         "told": [],
-        "handedBack": 0
+        "handedBack": 0,
+        "heard": [
+          {"identity":null,"event":3}
+        ]
       },
       {
         "confirmed": {},
         "sees": {},
         "outbox": 0,
         "told": [],
-        "handedBack": 0
+        "handedBack": 0,
+        "heard": [
+          {"identity":null,"event":3}
+        ]
       },
       {
         "confirmed": {},
         "sees": {},
         "outbox": 0,
         "told": [],
-        "handedBack": 0
+        "handedBack": 0,
+        "heard": [
+          {"identity":1,"event":1},
+          {"identity":null,"event":3}
+        ]
       }
     ]
   }
