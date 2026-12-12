@@ -11,7 +11,8 @@ title: Roadmap
    follow ([The proposed API](/docs/architecture/packages#the-proposed-api)).
 3. The server and the browser: `@mofu-sync/server`,
    `@mofu-sync/durable-objects`, `@mofu-sync/d1`, `@mofu-sync/better-auth`
-   and `@mofu-sync/sqlocal`, with one identity per sync actor. Server,
+   and `@mofu-sync/client` with `@mofu-sync/sqlocal` and `@mofu-sync/drizzle`,
+   with one identity per sync actor. Server,
    client and model are then one language: the rule for applying a change
    is one function used on both sides, the model is run against the real
    thing, and a change of design is tried in a day. The example app in a
@@ -40,5 +41,5 @@ at steps 4 to 6, each anew.
 Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
 wa-sqlite alone) wait until someone needs one. So does a binding for another
 host (`@mofu-sync/rivet`), if that host can give what the server uses
-([Decisions](/docs/project/decisions)). What has been named, and what has
-been looked into, is on [Integrations](/docs/project/integrations).
+([Decisions](/docs/project/decisions)). Where each stands is on
+[Integrations](/docs/project/integrations).

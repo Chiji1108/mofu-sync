@@ -1,0 +1,144 @@
+// The proposed API of a JavaScript client, as types. Nothing here is
+// implemented: it is here so that the code on the site is checked by a
+// compiler, and so that what cannot be said in types shows.
+//
+// A client is three parts. This one is the core: the protocol, the log,
+// the one rule for applying a change. It is given a database by a package
+// for the SQLite the app runs on (`@mofu-sync/sqlocal`), and the app's
+// tables by a package for the library they are declared in
+// (`@mofu-sync/drizzle`).
+
+/** One synced table as the core sees it, whatever declared it. */
+export type TableInfo = {
+  name: string
+  /** The key's columns, in the key's order. */
+  key: string[]
+  columns: string[]
+  /** The column that holds the name of the sync actor a row belongs to. */
+  actor: string
+  counters: string[]
+  merged: Record<string, { merge(held: unknown, arriving: unknown): unknown; diff?(current: unknown, confirmed: unknown): unknown }>
+  partitionBy?: string
+  paged: boolean
+  goesWith?: { table: string; by: string[] }
+  existing?: 'keep' | 'replace'
+}
+
+/** The app's synced tables, from the library they are declared in. `S` is that library's own type for them. */
+export type Tables<S> = { tables: TableInfo[]; readonly schema?: S }
+
+/** What the core needs of the SQLite the app runs on. A package for one gives this. */
+export type Database = {
+  /** Statements run as one transaction on the database the app writes through. */
+  transaction<T>(run: (sql: (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]>) => Promise<T>): Promise<T>
+  /** Called after a commit that may have written to Mofu's log, on this connection or another. */
+  committed(listener: () => void): () => void
+  /** Run by one at a time of those that have the database open: the one that sends and receives. */
+  alone(run: () => Promise<void>): Promise<void>
+  /** Tell whatever watches the database that these tables were written. Not given where it notices by itself. */
+  wrote?(tables: string[]): void
+  /** Whether the database will be kept. Not given where nothing can clear it. */
+  kept?(): Promise<boolean>
+}
+
+/** The shapes of what this app passes on: a presence, and an event. They are types only. */
+export type PassedOn<P, E> = { readonly presence?: P; readonly event?: E }
+export declare function passedOn<P, E = never>(): PassedOn<P, E>
+
+export type Options<S, P = never, E = never> = {
+  database: Database
+  tables: Tables<S>
+  /** What is passed on and not stored. Left out, the app passes nothing on. */
+  passedOn?: PassedOn<P, E>
+  /** Where the app's Worker is. A sync actor's name is added to it. */
+  server: string
+  /** Asked for before each connection: what the app's Worker knows the person by. */
+  token(): Promise<string | null>
+  /** The number of the app's schema for its synced tables. */
+  schemaVersion: number
+}
+
+type Row<S, K extends keyof S> = S[K] extends { $inferSelect: infer R } ? R : Record<string, unknown>
+
+/** A change of the app's that did not hold, and why. */
+export type Told<S> = {
+  actor: string
+  table: keyof S
+  key: Record<string, unknown>
+  why:
+    | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's rule
+    | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
+    | { kind: 'removed' } // the database was put back from a copy; whether it was applied is not known
+}
+
+export type Status =
+  | 'offline' // not connected; changes are kept and sent later
+  | 'syncing' // connected, with changes still to send or to receive
+  | 'synced' // nothing to send, and everything received
+  | 'update-needed' // the server no longer takes this app's schema
+  | 'refused' // the person may not connect to this sync actor, or it has ended
+
+/** How much of a partition this device holds. */
+export type Held = {
+  /** Every row from the first is held: there is nothing older to ask for. */
+  fromTheFirst: boolean
+}
+
+export type Partition = {
+  /** Take the newest page, and every new row from now on. */
+  want(): Promise<Held>
+  /** Take the page before what is held. */
+  older(): Promise<Held>
+  /** Stop receiving it, and remove its rows from this device. */
+  letGo(): Promise<void>
+}
+
+/**
+ * Where one connection is and what it is doing, for as long as it is
+ * connected. Not stored, and not promised to arrive.
+ */
+export type Presence<P> = {
+  /** Say it. It replaces what was said before, and is gone when this connection closes. */
+  set(value: P): void
+  /** Everyone else connected to this sync actor, as last heard. Who each is, is the server's word. */
+  others(listener: (others: { identity: string; value: P }[]) => void): () => void
+}
+
+/** Something said once to whoever is connected now. Not stored, and not promised to arrive. */
+export type Broadcast<E> = {
+  send(event: E): void
+  /** `from` is the server's word for who sent it, or null where the app's server did. */
+  on(listener: (event: E, from: string | null) => void): () => void
+}
+
+/** One sync actor this device holds. */
+export type Actor<S, P = never, E = never> = {
+  presence: Presence<P>
+  broadcast: Broadcast<E>
+  status(listener: (status: Status) => void): () => void
+  /** One partition of a table. */
+  partition<K extends keyof S>(table: K, value: string): Partition
+  /** Rows by their keys, brought in over the socket and held from then on. */
+  fetch<K extends keyof S>(table: K, keys: Partial<Row<S, K>>[]): Promise<void>
+  /** Where a row stands in the order rows reached the server. Null until the server has confirmed it. */
+  arrival<K extends keyof S>(table: K, key: Partial<Row<S, K>>): Promise<number | null>
+}
+
+export type Mofu<S, P = never, E = never> = {
+  /** Begin holding a sync actor. Its rows arrive in the app's tables. */
+  open(actor: string): Promise<Actor<S, P, E>>
+  /** Stop holding it. Its rows are removed from this device; nothing is deleted on the server. */
+  close(actor: string): Promise<void>
+  /** Changes that did not hold. The rows are already as the server has them. */
+  told(listener: (told: Told<S>) => void): () => void
+  /** A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent. */
+  migrate(migration: () => Promise<void>): Promise<void>
+  /** Whether the browser has promised to keep the database (`navigator.storage.persist()`). */
+  kept(): Promise<boolean>
+}
+
+/**
+ * The database is the app's own, already open and migrated. Mofu's tables
+ * and triggers are made to match the app's tables here.
+ */
+export declare function mofu<S, P = never, E = never>(options: Options<S, P, E>): Promise<Mofu<S, P, E>>

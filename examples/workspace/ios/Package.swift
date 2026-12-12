@@ -1,7 +1,7 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// The example app on an iPhone: Alice's. It compiles against the proposed API; nothing runs yet.
+// The example app on an iPhone: Bob's. It compiles against the proposed API; nothing runs yet.
 let package = Package(
   name: "Workspace",
   platforms: [.iOS(.v17), .macOS(.v14)],

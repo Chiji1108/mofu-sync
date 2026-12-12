@@ -3,7 +3,7 @@ name = "workspace-desktop"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "The example app on a desktop: Charlie's. It compiles against the proposed API; nothing runs yet."
+description = "The example app on a desktop: Dana's. It compiles against the proposed API; nothing runs yet."
 
 [dependencies]
 mofu-seaorm = { path = "../../../packages/api/rust" }

@@ -10,7 +10,6 @@ struct Task: Identifiable {
   var workspace: String
   var title = ""
   var assignee: String?
-  var notes: String?
   var done = false
   var votes = 0
 }

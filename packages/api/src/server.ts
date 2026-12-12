@@ -5,6 +5,9 @@
 import type { InferInsertModel, InferSelectModel } from 'drizzle-orm'
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
+import type { Merged } from './merge.ts'
+
+export { merged, type Merged } from './merge.ts'
 
 /** The app's Drizzle tables, by the names the app gives them. */
 export type Schema = Record<string, SQLiteTable>
@@ -31,7 +34,7 @@ export declare function days(n: number): Duration
 
 type Conflict<V> = { conflict: 'last' | 'reject' | ((held: V, arriving: V) => V) }
 type Columns<T extends SQLiteTable> = {
-  [C in Col<T>]?: C extends CounterCol<T> ? Conflict<Row<T>[C]> | Counter : Conflict<Row<T>[C]>
+  [C in Col<T>]?: (C extends CounterCol<T> ? Conflict<Row<T>[C]> | Counter : Conflict<Row<T>[C]>) | Merged<NonNullable<Row<T>[C]>>
 }
 
 // -------------------------------------------------------------- checks
@@ -67,6 +70,15 @@ export type Options<S extends Schema, I> = {
   connect(identity: I, db: Db<S>): 'write' | 'read' | null
   /** Called after each transaction that changed synced tables. */
   changed?(changes: Changes<S>): void
+  /**
+   * What devices pass on through this actor and it does not store. Nothing
+   * accepts; `keptFrom` names who is not sent it. Left out, any identity
+   * that may connect may say anything to all the others.
+   */
+  passedOn?: {
+    presence?(identity: I, value: unknown, db: Db<S>): void | Rejected | { keptFrom: I[] }
+    broadcast?(identity: I, event: unknown, db: Db<S>): void | Rejected | { keptFrom: I[] }
+  }
   use?: Layer[]
 }
 
@@ -103,6 +115,8 @@ export type Mofu<S extends Schema, I> = {
   since(version: number, options: { tables: S[keyof S][] }): Since<S>
   /** Close an identity's sockets. */
   turnAway(identity: I): void
+  /** Say something once to whoever is connected now. It is not stored. */
+  broadcast(event: unknown): void
   /** Several writes of the app's as one transaction. */
   transaction(writes: () => void): void
 }

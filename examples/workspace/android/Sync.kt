@@ -61,7 +61,7 @@ suspend fun send(db: AppDatabase, body: String) {
             id = UUID.randomUUID().toString(),
             workspace = "workspaces/design-team",
             channelId = "development",
-            author = "bob",
+            author = "charlie",
             body = body,
         )
     )

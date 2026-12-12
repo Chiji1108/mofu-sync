@@ -11,7 +11,10 @@
     "skipLibCheck": true,
     "types": [],
     "paths": {
-      "@mofu-sync/sqlocal": ["../../../packages/api/src/web.ts"]
+      "@mofu-sync/client": ["../../../packages/api/src/client.ts"],
+      "@mofu-sync/drizzle": ["../../../packages/api/src/drizzle.ts"],
+      "@mofu-sync/sqlocal": ["../../../packages/api/src/sqlocal.ts"],
+      "@mofu-sync/yjs": ["../../../packages/api/src/yjs.ts"]
     }
   },
   "include": ["src"]

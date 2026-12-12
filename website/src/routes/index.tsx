@@ -12,7 +12,7 @@ export const Route = createFileRoute('/')({
 const points: { title: string; body: ReactNode }[] = [
   {
     title: 'No new data layer',
-    body: 'Mofu is not a database and not an ORM. It sits inside SeaORM, SQLiteData or Room, and your models and your queries stay as they are.',
+    body: 'Mofu is not a database and not an ORM. It sits inside Drizzle, SQLiteData, Room or SeaORM, and your models and your queries stay as they are.',
   },
   {
     title: 'Your tables stay yours',
@@ -39,7 +39,7 @@ function Home() {
           </h1>
           <p className="max-w-2xl text-lg text-fd-muted-foreground text-balance">
             Local-first sync between your Durable Objects and the SQLite on the device. Keep
-            SeaORM, SQLiteData or Room: Mofu brings no database and no query API of its own.
+            Drizzle, SQLiteData, Room or SeaORM: Mofu brings no database and no query API of its own.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link

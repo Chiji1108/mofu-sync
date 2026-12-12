@@ -51,7 +51,7 @@ struct ChannelView: View {
           id: UUID().uuidString,
           workspace: "workspaces/design-team",
           channelID: "development",
-          author: "alice",
+          author: "bob",
           body: body
         )
       }

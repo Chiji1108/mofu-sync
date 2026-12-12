@@ -6,7 +6,10 @@ Not in version 1; the message layouts keep space for them.
 
 - Further kinds of column change beside a value to set and an amount to
   add, such as the changed part of a document.
-- Messages an actor passes to the other sockets without keeping.
+- Messages an actor passes to the other sockets without keeping
+  ([Presence and broadcast](/docs/architecture/passed-on)). Designed, and
+  not yet written as protocol: the message, what the actor keeps with a
+  socket, and what a new socket is sent.
 - A lighter restart: the device names the keys it holds and the actor says
   which are gone, in place of sending every row.
 - A restart from a stored copy: welcome names a copy of the actor as it

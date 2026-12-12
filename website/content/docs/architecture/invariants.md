@@ -88,6 +88,7 @@ Besides the app's rows and one packed record beside each:
 | A deleted key | deletes, within the period deletes are remembered for | dropped after it; kept for good only where the app says never to forget |
 | The generations a row lists | inserts that met the row | 8 bytes for each; a row made once on one device lists one |
 | The change log | changes within the period | trimmed by age and by room |
+| A column that merges ([Columns that merge](/docs/architecture/conflicts#columns-that-merge)) | the edits made to that document, where the format keeps a trace of them | the format's own; the app chose it. A row's largest size on the server bounds it |
 | A device's log | writes made while it cannot reach the server | none on the device: it is the person's own disk, and the changes are theirs |
 
 An app with very many databases that push once and never return (a new
@@ -117,6 +118,10 @@ from a copy.
   are connected. There is no bound.
 - **A device's clock deciding anything.** Order is the server's
   ([Conflict resolution](/docs/architecture/conflicts)).
+- **Anything of what is passed on**: that a presence or a broadcast
+  arrives, in what order, or how soon
+  ([Presence and broadcast](/docs/architecture/passed-on)). What must not
+  be lost is a row.
 - **A history**, by the core. Values that were written over are kept
   only as long as syncing needs them. An app that wants one adds it
   outside the actor ([History](/docs/architecture/downstream#history)).

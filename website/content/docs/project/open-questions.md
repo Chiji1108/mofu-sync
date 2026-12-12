@@ -44,6 +44,46 @@ title: Open questions
     check must compare the database, as it already does;
   - Room's documentation does not say whether an app may make triggers
     on Room's tables. The client rests on it, and it is to be tried.
+- Presence and broadcast ([Presence and broadcast](/docs/architecture/passed-on))
+  are in the design and in the browser's proposed API, and nowhere else
+  yet:
+  - what a Durable Object keeps with a socket is read as 2KB, from
+    PartyKit's pages and not Cloudflare's, and whether it is still there
+    after the object sleeps was not said; nor is it known what waking
+    for each message costs beside a row written;
+  - whether the actor should send only to some sockets (those with a
+    channel open). A socket can carry tags to send by, but a tag is set
+    when it connects, and what a person looks at changes after;
+  - how often a client may send a presence, and whether the actor also
+    holds a limit against one that sends more;
+  - whether a socket that only reads rows should be told of presences at
+    all, or asks for them;
+  - the calls in Swift, Kotlin and Rust are not written.
+- Columns that merge ([Conflict resolution](/docs/architecture/conflicts#columns-that-merge))
+  are in the design and in the proposed API, and nowhere else yet:
+  - the protocol's pages speak only of counters, and the model has no
+    merging column. What an operation carries for one, what comes down
+    the line (the merged whole, or what was added), and what a device
+    does with unanswered edits when a confirmed document arrives are to
+    be written and checked;
+  - whether Yjs in JavaScript and yrs give the same bytes for the same
+    merge, which the one rule on both sides needs once a client is not
+    JavaScript;
+  - the largest row a Durable Object's SQLite holds, and the largest
+    record downstream, bound a document. Neither is written here yet;
+  - Yjs in Swift and Kotlin has not been looked into, so the example's
+    three native apps leave the column out.
+- The line between a client's core and its two parts
+  ([Packages](/docs/architecture/packages#the-three-parts-of-a-client))
+  is written once, for JavaScript, and has met one SQLite and one
+  library. Whether it holds for a second of each (expo-sqlite, say) is
+  not known, and neither is what it looks like in Swift, Kotlin and Rust,
+  where it is inside one package.
+- Whether the server is split the same way: `@mofu-sync/drizzle` for the
+  tables, and `@mofu-sync/durable-objects` for a Durable Object's SQLite
+  alone. The tables' part differs on the server (checks, rules for
+  conflicts), so it may be a second entry of the same package rather
+  than the same code.
 - What is not yet known of the browser
   ([On the device](/docs/architecture/device#in-a-browser)). SQLocal's
   documentation was read in December 2026; none of this was tried.

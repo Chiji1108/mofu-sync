@@ -53,11 +53,12 @@ declarations, its transactions, its way of telling the screen.
   store, its models or its query API.
   Tables that are not synced, and columns the server never sees, live beside
   the synced ones, join with them and are written in the same transaction.
-- **Not for every SQLite library.** Each client is made for one library, and
-  three are planned: SeaORM, SQLiteData and Room
-  ([Packages](/docs/architecture/packages)). A library must give Mofu a
+- **Not for every SQLite library.** Each client is made for the libraries
+  it sits inside, and four are planned: Drizzle on SQLocal, SQLiteData,
+  Room and SeaORM
+  ([Packages](/docs/architecture/packages), [Integrations](/docs/project/integrations)). What it sits inside must give Mofu a
   few things, and SwiftData and Core Data do not
-  ([What a data library must be](/docs/architecture/packages#what-a-data-library-must-be)).
+  ([What a client's two parts must give](/docs/architecture/packages#what-a-clients-two-parts-must-give)).
   A client for a library that does can be written from
   [the specification](/docs/spec); none is promised.
 - **Not a CRDT.** Each sync actor decides the order of its own changes, so

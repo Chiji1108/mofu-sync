@@ -8,11 +8,14 @@ title: Packages
 | npm | `@mofu-sync/durable-objects` | Durable Objects, with Drizzle tables |
 | npm | `@mofu-sync/check` | CI: the check of [Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check) |
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
+| npm | `@mofu-sync/yjs` | Yjs: a column that holds a document and merges, on the server and in a JavaScript client |
 | npm | `@mofu-sync/r2` | R2: copies of an actor to start over from ([Downstream](/docs/architecture/downstream)) |
 | npm | `@mofu-sync/k2` | K2: the actors' changes, for anything outside them to follow |
 | npm | `@mofu-sync/d1` | D1: [the control plane](/docs/architecture/control-plane), and tables to query across sync actors |
 | npm | `@mofu-sync/basin` | Basin: every change kept |
-| npm | `@mofu-sync/sqlocal` | SQLocal in a browser, with Drizzle tables |
+| npm | `@mofu-sync/client` | nothing: the core of a JavaScript client |
+| npm | `@mofu-sync/sqlocal` | SQLocal: SQLite in a browser |
+| npm | `@mofu-sync/drizzle` | Drizzle: its tables, on a device |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
 | crates.io | `mofu-seaorm` | SeaORM 2.0 and later, and its entities |
 | Swift | `MofuSQLiteData`, from this repository | SQLiteData and its `@Table` |
@@ -37,8 +40,8 @@ actor, gives a device a way to open its WebSocket as that session, and
 turns an identity away when Better Auth says the session or membership has
 ended. Packages for other sign-ins can stand beside it.
 
-The four clients (`@mofu-sync/sqlocal`, `MofuSQLiteData`, `mofu-room`,
-`mofu-seaorm`) have one API: the same calls, with the same names and the
+The four clients (`@mofu-sync/client` with `sqlocal` and `drizzle`,
+`MofuSQLiteData`, `mofu-room`, `mofu-seaorm`) have one API: the same calls, with the same names and the
 same meaning, written the way each language writes them. All four are
 called asynchronously, as
 their libraries are. Where a language cannot say something (Room has no
@@ -57,41 +60,77 @@ anything is built, what reads badly and what cannot be said.
 | | Written against | Compiled |
 | --- | --- | --- |
 | The server | Drizzle 0.44 and the Workers types | yes, with what the types must refuse |
-| The browser app | SQLocal 0.18 and Drizzle 0.44 | yes, with what the types must refuse |
+| The browser app | SQLocal 0.18 and Drizzle 0.44, as three packages | yes, with what the types must refuse |
 | The desktop app | SeaORM 2.0 | yes |
 | The iPhone app | SQLiteData 1 | yes |
 | The Android app | Room 3.0 | no: written from Room's documentation |
 
 A check fails when a block on the site is not in the example.
 
-## What a data library must be
+## The three parts of a client
+
+A client is a core and two parts that fit it to the app.
+
+| Part | What it is | Examples |
+| --- | --- | --- |
+| The core | The protocol, the log, the one rule for applying a change. One for each language | `@mofu-sync/client`, `mofu-sync` |
+| For the SQLite the app runs on | The connection, and what watches it | SQLocal, expo-sqlite, GRDB, sqlx |
+| For the library the tables are declared in | The tables' names, columns and keys, in the library's own types | Drizzle, SQLiteData, SeaORM |
+
+The two are not rivals: SQLocal and Drizzle are used together, and
+Drizzle's tables run on other SQLites as well. So a part written for
+Drizzle serves every SQLite it runs on, and a part written for a new
+SQLite brings every library that runs on it.
+
+- **Where the two come apart, they are two packages.** In JavaScript
+  they do: `@mofu-sync/sqlocal` and `@mofu-sync/drizzle`.
+- **Where they come as one, one package holds them.** Room is both.
+  SQLiteData comes with GRDB and SeaORM with sqlx, and until someone
+  uses GRDB or sqlx with something else, `MofuSQLiteData` and
+  `mofu-seaorm` hold all three parts. The line between the parts is
+  kept inside them, so that one can be cut out.
+- **The server is not split this way yet.** `@mofu-sync/durable-objects`
+  is the SQLite of a Durable Object and Drizzle's tables together
+  ([Open questions](/docs/project/open-questions)).
+
+## What a client's two parts must give
 
 As the server must be of a certain shape
 ([What the server must be](/docs/architecture/server#what-the-server-must-be)),
-so must the library a client sits inside. Mofu needs five things of it:
+so must what a client sits inside.
+
+Of the SQLite the app runs on:
+
+- **The app's own connection.** A way to run SQL and a transaction on the
+  database the app writes through, so that what Mofu writes and what it
+  records commit together.
+- **A commit can be heard**, or Mofu's log watched, so that the sender
+  wakes ([Noticing](/docs/architecture/device#noticing)).
+- **Writes it did not make are seen.** A row Mofu writes shows on the
+  screen, because whatever watches the database notices or can be told
+  ([Noticing](/docs/architecture/device#noticing)).
+- **One sender.** Where several processes or tabs have the database open,
+  a way for one of them alone to send and receive.
+
+Of the library the tables are declared in:
 
 - **Tables the app declares.** Ordinary SQLite tables whose names, columns
   and key the app chooses, so that the server can hold the same table and
   the rules of [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)
   can be kept.
-- **The app's own connection.** A way to run SQL and a transaction on the
-  database the app writes through, so that what Mofu writes and what it
-  records commit together.
-- **Writes it did not make are seen.** A row Mofu writes shows on the
-  screen, because the library notices or can be told
-  ([Noticing](/docs/architecture/device#noticing)).
-- **A commit can be heard**, or Mofu's log watched, so that the sender
-  wakes ([Noticing](/docs/architecture/device#noticing)).
 - **Migrations the app runs.** One that removes or rebuilds a synced table
   runs inside a call of Mofu's
   ([When the app changes its tables](/docs/architecture/device#when-the-app-changes-its-tables)).
 
-SQLocal, SQLiteData, Room and SeaORM are taken to give all five. What has yet to be
-tried is in [Open questions](/docs/project/open-questions). Other
-libraries, and how far each has been looked into, are on
+With no such library (rusqlite alone, say) the app names its tables and
+columns to Mofu as text, and nothing is checked by a compiler.
+
+SQLocal with Drizzle, SQLiteData, Room and SeaORM are taken to give all of it. What has yet to be
+tried is in [Open questions](/docs/project/open-questions). Others, and
+where each stands, are on
 [Integrations](/docs/project/integrations).
 
-SwiftData and Core Data do not give the first three. They lay out the
+SwiftData and Core Data give neither part. They lay out the
 SQLite file themselves: the framework names the tables and columns, and a
 row's key is a number the store gives out, which two devices would give to
 different rows. They hand the app no connection. And a row written beneath

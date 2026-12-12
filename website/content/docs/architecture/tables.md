@@ -20,7 +20,7 @@ export const tasks = sqliteTable('tasks', {
   id: text().primaryKey(), // made on the device
   title: text().notNull(),
   assignee: text(),
-  notes: text(),
+  notes: blob().$type<Uint8Array>(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
   votes: integer().notNull().default(0),
 })
@@ -41,8 +41,48 @@ would read the same without sync.
 
 Each device declares the same tables in its own way: a Room `@Entity`, a
 SQLiteData `@Table`, a SeaORM entity. Nothing is generated across
-languages. The task again, on Alice's iPhone, Bob's Android phone and
-Charlie's desktop:
+languages. The task again, in Alice's browser, where the library is the
+server's own:
+
+```ts title="web/src/schema.ts"
+export const tasks = sqliteTable('tasks', {
+  id: text().primaryKey(), // made here, at random
+  workspace: text().notNull(),
+  title: text().notNull(),
+  assignee: text(),
+  notes: blob().$type<Uint8Array>(), // a Yjs document
+  done: integer({ mode: 'boolean' }).notNull().default(false),
+```
+
+And on Bob's iPhone, Charlie's Android phone and Dana's desktop. These
+three leave out `notes`, a Yjs document
+([Columns that merge](/docs/architecture/conflicts#columns-that-merge)):
+a device neither writes nor keeps a column it does not have, and whether
+Yjs can be had in each of their languages has not been looked into.
+
+```swift title="ios/Sources/Workspace/Tables.swift"
+@Table("tasks")
+struct Task: Identifiable {
+  let id: String
+  var workspace: String
+  var title = ""
+  var assignee: String?
+  var done = false
+  var votes = 0
+}
+```
+
+```kotlin title="android/Entities.kt"
+@Entity(tableName = "tasks")
+data class TaskEntity(
+    @PrimaryKey val id: String,
+    val workspace: String,
+    val title: String,
+    val assignee: String?,
+    @ColumnInfo(defaultValue = "0") val done: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val votes: Long = 0,
+)
+```
 
 ```rust title="desktop/src/entities.rs"
 #[sea_orm::model]
@@ -54,7 +94,6 @@ pub struct Model {
     pub workspace: String,
     pub title: String,
     pub assignee: Option<String>,
-    pub notes: Option<String>,
     #[sea_orm(default_value = false)]
     pub done: bool,
     #[sea_orm(default_value = 0)]
@@ -62,35 +101,6 @@ pub struct Model {
 }
 
 impl ActiveModelBehavior for ActiveModel {}
-```
-
-```swift title="ios/Sources/Workspace/Tables.swift"
-@Table("tasks")
-struct Task: Identifiable {
-  let id: String
-  var workspace: String
-  var title = ""
-  var assignee: String?
-  var notes: String?
-  var done = false
-  var votes = 0
-}
-```
-
-```kotlin title="android/Entities.kt"
-@Entity(tableName = "tasks")
-```
-
-And in Dana's browser, where the library is the server's own:
-
-```ts title="web/src/schema.ts"
-export const tasks = sqliteTable('tasks', {
-  id: text().primaryKey(), // made here, at random
-  workspace: text().notNull(),
-  title: text().notNull(),
-  assignee: text(),
-  notes: text(),
-  done: integer({ mode: 'boolean' }).notNull().default(false),
 ```
 
 Each has a column the server's table does not, `workspace`
@@ -121,7 +131,8 @@ how the two sides are known to agree.
   tasks: {
     columns: {
       assignee: { conflict: 'reject' },
-      notes: { conflict: mergeNotes },
+      done: { conflict: (held, arriving) => held || arriving }, // once done, done
+      notes: yjs(), // edits by two people merge
       votes: counter(),
     },
   },
@@ -156,7 +167,7 @@ The check knows the differences that are allowed:
 - tables not named to Mofu are ignored on both sides.
 
 Some things beside the shape are compared, because a device must know them:
-which columns each side holds as counters ([Counters](/docs/architecture/conflicts#counters)), which tables
+which columns each side holds as counters ([Counters](/docs/architecture/conflicts#counters)) or merges, and by what, which tables
 each side holds as paged ([Partial sync](/docs/architecture/partial-sync)), and for each table its
 partition column and the row its rows go with
 ([Where a row belongs](/docs/architecture/placement)).
@@ -190,6 +201,9 @@ are not synced carry none. The check enforces the ones it can see.
   uniqueness rule other than the key will reject one of two honest devices.
 - **A counter is an integer column, not null, with a default of 0**
   ([Counters](/docs/architecture/conflicts#counters)).
+- **A column that merges holds a document whole**, as bytes, and null
+  where there is none yet
+  ([Columns that merge](/docs/architecture/conflicts#columns-that-merge)).
 - **A row does not move between sync actors.** Moving is a delete in one sync
   actor and an insert, under a new key, in the other. The same holds
   inside a sync actor for whatever places a row

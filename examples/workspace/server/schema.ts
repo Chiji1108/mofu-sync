@@ -1,4 +1,4 @@
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { blob, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 // One workspace's sync actor. Each device declares the same tables in its own library.
 
@@ -11,7 +11,7 @@ export const tasks = sqliteTable('tasks', {
   id: text().primaryKey(), // made on the device
   title: text().notNull(),
   assignee: text(),
-  notes: text(),
+  notes: blob().$type<Uint8Array>(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
   votes: integer().notNull().default(0),
 })
