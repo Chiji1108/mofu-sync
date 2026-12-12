@@ -1,38 +1,22 @@
 import { DurableObject } from 'cloudflare:workers'
 import { and, eq } from 'drizzle-orm'
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { days, mofu } from '@mofu-sync/durable-objects'
+import { myTasks, takenFrom } from './person-schema.ts'
+import { person } from './sync.ts'
 import type { WorkspaceActor } from './workspace.ts'
 
 // A person's own sync actor: what is theirs, across every workspace.
 
-export const myTasks = sqliteTable(
-  'my_tasks',
-  {
-    workspace: text().notNull(),
-    taskId: text().notNull(),
-    title: text().notNull(),
-    done: integer({ mode: 'boolean' }).notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.workspace, t.taskId] })],
-)
-
-// Not synced: how far this actor has taken each workspace's tasks.
-export const takenFrom = sqliteTable('taken_from', {
-  workspace: text().primaryKey(),
-  version: integer().notNull(),
-})
-
-const schema = { myTasks, takenFrom }
 type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor> }
 
 export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
-    schema,
+    definition: person,
     forgetDeletesAfter: days(90),
-    // Named people/<user id>: only that person connects, and only to read.
-    connect: (identity) => (`people/${identity}` === this.ctx.id.name ? 'read' : null),
-    tables: { myTasks: {} },
+    policy: {
+      // Named people/<user id>: only that person connects, and only to read.
+      connect: (identity) => (`people/${identity}` === this.ctx.id.name ? 'read' : null),
+    },
   })
 
   // The person's device connects here as it does to a workspace.

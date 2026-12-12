@@ -39,13 +39,58 @@ export const tasks = sqliteTable('tasks', {
 </Step>
 <Step>
 
+**What is synced is said once**, in a file beside the server's tables,
+and made from them:
+
+```ts title="server/sync.ts"
+export const workspace = define({
+  actor: 'workspace',
+  schema,
+  tables: {
+    // ...
+  },
+})
+```
+
+This is the sync definition: what both sides must agree on. For this
+chapter, read the tasks as named with nothing said of them, `tasks: {}`.
+
+</Step>
+<Step>
+
+**The browser is given it as a generated file.** One command writes the
+definition out for every client the app has, and what it writes is
+committed:
+
+```bash
+pnpm mofu generate
+```
+
+```ts title="web/src/sync.gen.ts"
+export const workspace: Definition = {
+  format: 1,
+  digest: '91779364fb71521a',
+  manifest: {
+    actor: 'workspace',
+    tables: [
+```
+
+The file is data: nothing of the server's is in the browser's bundle.
+Run the command again whenever `sync.ts` changes; CI fails with
+`mofu generate --check` if it was forgotten. The command is not built
+yet, and the example's file was written as it would write it.
+
+</Step>
+<Step>
+
 **A sync actor** is a Durable Object that holds those tables and hands
 its sockets and its alarm to Mofu:
 
 ```ts title="server/workspace.ts"
 export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
-    schema,
+    // What this actor and its devices agree on (sync.ts).
+    definition: workspace,
     // ...
   })
 
@@ -107,25 +152,28 @@ everyone, and `token` in the app as giving nothing.
 <Step>
 
 **In the app, one new file.** It gives Mofu the database that is already
-open, and says which tables are synced and which column names the sync
-actor a row belongs to:
+open and the generated definition, and says which column names the
+sync actor a row belongs to:
 
 ```ts title="web/src/sync.ts"
 export const sync = await mofu({
   // The SQLite the app runs on, and the library its tables are declared in.
   database: sqlocal(client),
-  tables: tables(schema, {
-    tasks: { actor: 'workspace', counters: ['votes'], merged: { notes: yjs() } },
+  // Each of this browser's tables has a column the server's does not: the
+  // name of the sync actor a row belongs to.
+  tables: tables(schema, [
+    { definition: workspace, actor: 'workspace' },
     // ...
-  }),
+  ]),
   // ...
   server: 'https://workspace.example/sync',
   token: token(authClient),
-  schemaVersion: 1,
 })
 ```
 
-`counters` and `merged` are for chapters 4 and 12.
+Nothing is said twice. When a later chapter adds a rule to a table, it is
+added to the definition, and the browser has it once the file is
+generated again.
 
 </Step>
 <Step>

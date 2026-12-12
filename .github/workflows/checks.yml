@@ -2,7 +2,7 @@ name: Checks
 
 # The model's tests, the proposed API's types, and the example app, on
 # every pull request. The code blocks on the site are checked against the
-# example here too. The Rust and Swift examples are not built here.
+# example here too. The Rust, Swift and Kotlin examples are not built here.
 on:
   pull_request:
 

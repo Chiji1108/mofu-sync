@@ -18,7 +18,10 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | Function | Where it is called | Does |
 | --- | --- | --- |
 | `mofu(ctx, options)` | a Durable Object | makes it a sync actor |
-| `counter()`, `paged()`, `yjs()`, `merged()` | a table's options | name a rule for a column, or how a table is taken |
+| `define(definition)` | a file beside the server's tables (`@mofu-sync/drizzle`) | makes the sync definition from the actor's Drizzle tables |
+| `when(column, rule)`, `counter(column)`, `merge(column, format)` | a table of the definition | a rule for a column |
+| `yjs()`, `merged()` | `merge` | the format a column merges by |
+| `config(config)` | `mofu.config.ts` (`@mofu-sync/cli`) | what `mofu generate` writes, and where |
 | `reject(reason)` | a check | refuses a change, with the reason the person is told |
 | `days(n)` | the options | a length of time |
 | `toActor(request, to)` | a Worker | sends a device's request on to its sync actor |
@@ -37,22 +40,44 @@ It gives back:
 
 <auto-type-table path="../../../../packages/api/src/server.ts" name="Mofu" />
 
-## What is said of a table
+## The policy
 
-<auto-type-table path="../../../../packages/api/src/server.ts" name="TableOptions" />
+What only the server decides ([The sync definition](/docs/architecture/definition)).
+
+<auto-type-table path="../../../../packages/api/src/server.ts" name="Policy" />
 
 ## A check
 
-A table's `write` is given one change, as it would be written:
+A table's check in `policy.write` is given one change, as it would be
+written:
 
-| Kind | Holds |
-| --- | --- |
-| `insert` | `values`: the row to be made |
-| `update` | `row`: the row as it is; `values`: the columns to be set; `amounts`: what is added to counters |
-| `delete` | `row`: the row as it is |
+<auto-type-table path="../../../../packages/api/src/server.ts" name="Write" />
+
+| The change | `before` | `after` |
+| --- | --- | --- |
+| a row is made | null | the row |
+| an insert meets a row another device made | that row | the row with the insert's columns |
+| a row is changed | the row as it is | the row as it would be |
+| a row is deleted | the row as it is | null |
 
 It answers with nothing to accept the change, with `reject(reason)`, or
 with `values` to set and `keptFrom`, those the row is not sent to.
+
+## The sync definition
+
+What `define` is given of each synced table.
+
+<auto-type-table path="../../../../packages/api/src/drizzle.ts" name="TableOptions" />
+
+What `mofu generate` writes, and where:
+
+<auto-type-table path="../../../../packages/api/src/cli.ts" name="Config" />
+
+And the manifest, which each client is given as generated code:
+
+<auto-type-table path="../../../../packages/api/src/definition.ts" name="TableDefinition" />
+
+<auto-type-table path="../../../../packages/api/src/definition.ts" name="ColumnDefinition" />
 
 ## What changed
 

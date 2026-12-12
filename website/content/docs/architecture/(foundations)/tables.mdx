@@ -42,8 +42,8 @@ Nothing of Mofu's is in the table definitions: they are the app's, and
 would read the same without sync.
 
 Each device declares the same tables in its own way: a Room `@Entity`, a
-SQLiteData `@Table`, a SeaORM entity. Nothing is generated across
-languages. The task again, in Alice's browser, where the library is the
+SQLiteData `@Table`, a SeaORM entity. No table is generated across
+languages: only the sync definition is. The task again, in Alice's browser, where the library is the
 server's own:
 
 ```ts title="web/src/schema.ts"
@@ -80,7 +80,7 @@ struct Task: Identifiable {
 </Tab>
 <Tab value="Android">
 
-```kotlin title="android/Entities.kt"
+```kotlin title="android/src/main/kotlin/Entities.kt"
 @Entity(tableName = "tasks")
 data class TaskEntity(
     @PrimaryKey val id: String,
@@ -134,45 +134,38 @@ whole has to be tried on a Durable Object before it is promised ([Open questions
 Two things are kept apart: how the app names its synced tables to Mofu, and
 how the two sides are known to agree.
 
-- **Naming them** uses the library's own declarations: the app hands Mofu its
-  `@Table` types, its `@Entity` classes, its SeaORM entities. That is the
-  typed, natural thing in each library, and it is all the app writes.
-  On the server, what Mofu needs beside the tables is said where the
-  sync actor is set up, by the table's name: which are synced, and for
-  each what is not in the table itself.
+- **Naming them** is done once, in a sync definition
+  ([The sync definition](/docs/architecture/definition)): which tables
+  are synced, and for each what is not in the table itself. It is made
+  from the server's tables, and `mofu generate` writes it out as a file
+  for each platform, so every platform holds the same one.
 
-  ```ts title="server/workspace.ts"
+  ```ts title="server/sync.ts"
   tasks: {
-    columns: {
-      assignee: { conflict: 'reject' },
-      done: { conflict: (held, arriving) => held || arriving }, // once done, done
-      notes: yjs(), // edits by two people merge
-      votes: counter(),
-    },
+    columns: [
+      when(tasks.assignee, 'reject'),
+      when(tasks.done, 'server'), // the server's function decides
+      merge(tasks.notes, yjs()), // edits by two people merge
+      counter(tasks.votes),
+    ],
   },
-  messages: {
-    partitionBy: 'channelId',
-    sync: paged({ pageSize: 50 }),
-  // ...
-  reactions: {
-    goesWith: { table: 'messages', by: ['messageId'] },
-    // ...
-  },
+  messages: { partitionBy: messages.channelId, paged: true },
+  reactions: { follows: { table: messages, by: [reactions.messageId] } },
   ```
 
-  The compiler refuses a counter on a column that is text or may be
-  null, a partition that is not a column of the table, and a rule
-  written for another type than the column's. It cannot see that a
-  counter's default is 0, or that the columns a row names its parent by
-  are the parent's key: Drizzle's types do not carry a key of several
-  columns. Those are left to `@mofu-sync/check` and to the sync actor
-  when it starts.
+  Columns are named by reference, not by a string. The compiler refuses
+  a counter on a column that is text or may be null, a partition or a
+  rule that names a column of another table, and a document format on a
+  column of another type. It cannot see that a counter's
+  default is 0, or that the columns a row names its parent by are the
+  parent's key: Drizzle's types do not carry a key of several columns.
+  Those are checked when the definition is made.
 - **Agreeing** is judged from the database, not from the declarations. A
   declaration says what the app's code expects; it does not say what
-  not-null, default or key the table really has. So each platform's tests
-  open the database the app would create and write out the shape of its
-  synced tables as SQLite reports it, and `@mofu-sync/check` compares that
-  with the server's and fails CI when they differ.
+  not-null, default or key the table really has. So a client
+  reads the shape of its synced tables as SQLite reports it when it
+  opens the database, compares that with the definition, and stops with
+  what differs. `mofu check` does the same in CI, before a release.
 
 The check knows the differences that are allowed:
 
@@ -252,7 +245,7 @@ that every version in use can live with.
 - **Removing takes two steps.** First an app is released that no longer
   uses the column or table, while the server keeps it; a column that older
   apps must still be able to leave out is nullable or has a default. When
-  the server no longer takes the older apps' schema number, it removes the
+  the server no longer takes the older apps' definition, it removes the
   column or table.
 - **Nothing is renamed or retyped in place.** A new column is added, the
   values are copied on the server by a write through Mofu ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)),

@@ -20,21 +20,20 @@ first, and the rest when the person scrolls up.
 <Steps>
 <Step>
 
-**On the server, one line:** messages are sent by the page.
+**In the definition, one word**, `paged`: messages are held by the page.
 
-```diff title="server/workspace.ts"
- messages: {
-   partitionBy: 'channelId',
-+  sync: paged({ pageSize: 50 }),
+```ts title="server/sync.ts"
+messages: { partitionBy: messages.channelId, paged: true },
 ```
 
 </Step>
 <Step>
 
-**On the device, one word**, `paged`:
+**How large a page is** is the server's to say. It is not in the
+definition: nothing a device does depends on it.
 
-```ts title="web/src/sync.ts"
-messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
+```ts title="server/workspace.ts"
+pageSize: { messages: 50 },
 ```
 
 </Step>

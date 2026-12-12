@@ -43,32 +43,36 @@ export const messages = sqliteTable('messages', {
 **The messages are divided by channel.** `partitionBy` names a column
 that is never changed: a message does not move to another channel.
 
-```ts title="server/workspace.ts"
-messages: {
-  partitionBy: 'channelId',
-  // ...
-  write: (identity, change, db) => {
-    if (change.kind !== 'insert') return
-    if (change.values.author !== identity) return reject('a message is written under your own name')
-    return {
-      values: { body: change.values.body.slice(0, 4000) },
-      // ...
-    }
-  },
-},
+```ts title="server/sync.ts"
+messages: { partitionBy: messages.channelId, paged: true },
 ```
 
-The check does two things a device cannot be trusted with: a message is
-under the name of whoever sent it, and it is cut to a length.
+`paged` is the next chapter's. The browser is told the same division by
+its generated file, with nothing more written.
 
 </Step>
 <Step>
 
-**The device is told the same division:**
+**The server checks each message.** A check is given who is writing, the
+row as the server holds it (`before`, null where the row is new) and the
+row as it would be once written (`after`, null for a delete). Answering
+nothing lets the change through.
 
-```ts title="web/src/sync.ts"
-messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
+```ts title="server/workspace.ts"
+messages: ({ identity, before, after }, db) => {
+  if (before && before.author !== identity) return reject('a message is its author\'s')
+  if (!after) return
+  if (after.author !== identity) return reject('a message is written under your own name')
+  return {
+    values: { body: after.body.slice(0, 4000) },
+    // ...
+  }
+},
 ```
+
+The check does three things a device cannot be trusted with: only its
+author changes or deletes a message, a message is under the name of
+whoever sent it, and it is cut to a length.
 
 </Step>
 <Step>

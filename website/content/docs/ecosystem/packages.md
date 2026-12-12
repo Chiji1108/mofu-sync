@@ -6,7 +6,7 @@ title: Packages
 | --- | --- | --- |
 | npm | `@mofu-sync/server` | nothing: the server's core, apart from any host |
 | npm | `@mofu-sync/durable-objects` | Durable Objects, with Drizzle tables |
-| npm | `@mofu-sync/check` | CI: the check of [Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check) |
+| npm | `@mofu-sync/cli` | the `mofu` command: `generate` writes the sync definition for every client, `check` and `breaking` compare ([Generating it](/docs/architecture/definition#generating-it)) |
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | npm | `@mofu-sync/yjs` | Yjs: a column that holds a document and merges, on the server and in a JavaScript client |
 | npm | `@mofu-sync/r2` | R2: copies of an actor to start over from ([Downstream](/docs/architecture/downstream)) |
@@ -15,7 +15,7 @@ title: Packages
 | npm | `@mofu-sync/basin` | Basin: every change kept |
 | npm | `@mofu-sync/client` | nothing: the core of a JavaScript client |
 | npm | `@mofu-sync/sqlocal` | SQLocal: SQLite in a browser |
-| npm | `@mofu-sync/drizzle` | Drizzle: its tables, on a device |
+| npm | `@mofu-sync/drizzle` | Drizzle: the sync definition, written from the server's tables, and a device's tables for a generated one |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
 | crates.io | `mofu-seaorm` | SeaORM 2.0 and later, and its entities |
 | Swift | `MofuSQLiteData`, from this repository | SQLiteData and its `@Table` |
@@ -63,7 +63,7 @@ anything is built, what reads badly and what cannot be said.
 | The browser app | SQLocal 0.18 and Drizzle 0.44, as three packages | yes, with what the types must refuse |
 | The desktop app | SeaORM 2.0 | yes |
 | The iPhone app | SQLiteData 1 | yes |
-| The Android app | Room 3.0 | no: written from Room's documentation |
+| The Android app | Room 3.0, with the Android Gradle plugin 9.5 | yes |
 
 A check fails when a block on the site is not in the example.
 

@@ -1,12 +1,12 @@
 import { DurableObject } from 'cloudflare:workers'
 import { eq } from 'drizzle-orm'
-import { counter, days, mofu, paged, reject, type Changes, type Db } from '@mofu-sync/durable-objects'
+import { days, mofu, reject, type Changes, type Db } from '@mofu-sync/durable-objects'
 import { k2, type Stream } from '@mofu-sync/k2'
 import { r2 } from '@mofu-sync/r2'
-import { yjs } from '@mofu-sync/yjs'
 import * as schema from './schema.ts'
 import { blocks, channels, members, tasks } from './schema.ts'
 import type { PersonActor } from './person.ts'
+import { workspace } from './sync.ts'
 
 type Identity = string // a user id
 
@@ -20,62 +20,52 @@ type Env = { COPIES: R2Bucket; CHANGES: Stream; PEOPLE: DurableObjectNamespace<P
 
 export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
-    schema,
+    // What this actor and its devices agree on (sync.ts).
+    definition: workspace,
     forgetDeletesAfter: days(90), // or "never"
-    connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
+    pageSize: { messages: 50 },
     // After each commit.
     changed: (changes) => {
       this.tellAssignees(changes)
       this.celebrate(changes)
     },
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
-    passedOn: {
-      // Where someone is and whether they are typing: small, and not shown to those they blocked.
-      presence: (identity, value, db) => {
-        if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
-        return { keptFrom: blockedBy(db, identity) }
+    // What only the server decides.
+    policy: {
+      connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
+      decide: {
+        tasks: { done: (held, arriving) => held || arriving }, // once done, done
       },
-    },
-    tables: {
-      members: {
-        write: (identity, _change, db) => {
+      write: {
+        members: ({ identity }, db) => {
           if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
         },
-      },
-      channels: {},
-      tasks: {
-        columns: {
-          assignee: { conflict: 'reject' },
-          done: { conflict: (held, arriving) => held || arriving }, // once done, done
-          notes: yjs(), // edits by two people merge
-          votes: counter(),
-        },
-      },
-      messages: {
-        partitionBy: 'channelId',
-        sync: paged({ pageSize: 50 }),
-        write: (identity, change, db) => {
-          if (change.kind !== 'insert') return
-          if (change.values.author !== identity) return reject('a message is written under your own name')
+        messages: ({ identity, before, after }, db) => {
+          if (before && before.author !== identity) return reject('a message is its author\'s')
+          if (!after) return
+          if (after.author !== identity) return reject('a message is written under your own name')
           return {
-            values: { body: change.values.body.slice(0, 4000) },
-            keptFrom: blockedBy(db, identity),
+            values: { body: after.body.slice(0, 4000) },
+            // Said where the row is made: those the author blocked never get it.
+            keptFrom: before ? undefined : blockedBy(db, identity),
           }
         },
-      },
-      reactions: {
-        goesWith: { table: 'messages', by: ['messageId'] },
-        write: (identity, change) => {
-          const row = change.kind === 'insert' ? change.values : change.row
-          if (row.userId !== identity) return reject('a reaction is your own')
+        reactions: ({ identity, before, after }) => {
+          if (before && before.userId !== identity) return reject('a reaction is your own')
+          if (after && after.userId !== identity) return reject('a reaction is your own')
+        },
+        blocks: ({ identity, before, after }) => {
+          if (before && before.blocker !== identity) return reject('a block is your own')
+          if (after && after.blocker !== identity) return reject('a block is your own')
+          // The person blocked is not told.
+          if (!before && after) return { keptFrom: [after.blocked] }
         },
       },
-      blocks: {
-        write: (identity, change) => {
-          const row = change.kind === 'insert' ? change.values : change.row
-          if (row.blocker !== identity) return reject('a block is your own')
-          // The person blocked is not told.
-          if (change.kind === 'insert') return { keptFrom: [row.blocked] }
+      passedOn: {
+        // Where someone is and whether they are typing: small, and not shown to those they blocked.
+        presence: (identity, value, db) => {
+          if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
+          return { keptFrom: blockedBy(db, identity) }
         },
       },
     },

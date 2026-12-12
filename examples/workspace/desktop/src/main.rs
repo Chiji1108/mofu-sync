@@ -1,7 +1,8 @@
 mod entities;
+mod sync_gen;
 
 use entities::{message, reaction, task};
-use mofu_seaorm::{Mofu, Status, Table, Why};
+use mofu_seaorm::{Holds, Mofu, Status, Why};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, Database, DatabaseConnection, EntityTrait};
 
 async fn session_token() -> Option<String> {
@@ -13,22 +14,14 @@ async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
     Mofu::builder(db)
         .server("https://workspace.example/sync")
         .token(session_token)
-        .schema(1)
-        .table(
-            Table::of(task::Entity)
-                .actor(task::Column::Workspace)
-                .counter(task::Column::Votes),
-        )
-        .table(
-            Table::of(message::Entity)
-                .actor(message::Column::Workspace)
-                .partition(message::Column::ChannelId)
-                .paged(),
-        )
-        .table(
-            Table::of(reaction::Entity)
-                .actor(reaction::Column::Workspace)
-                .goes_with(message::Entity, [reaction::Column::MessageId]),
+        // What is synced, and how, is in the generated definition. The app
+        // says which of its entities hold it, and the column for the actor.
+        .holds(
+            Holds::of(&sync_gen::WORKSPACE)
+                .table(task::Entity)
+                .table(message::Entity)
+                .table(reaction::Entity)
+                .actor("workspace"),
         )
         .start()
         .await

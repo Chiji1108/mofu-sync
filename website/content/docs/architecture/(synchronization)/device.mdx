@@ -13,11 +13,14 @@ from [the example app](/docs/build), and may change before
 the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
-The app opens its database and runs its migrations as before, then names
-its synced tables to Mofu with the library's own types. What is said of
-each table is what the server says of it
-([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)),
-and the column that holds the row's sync actor.
+The app opens its database and runs its migrations as before, then gives
+Mofu the sync definition the server has
+([The sync definition](/docs/architecture/definition)) and says which
+column of its tables holds a row's sync actor. The definition is a file
+`mofu generate` wrote for the platform, from the one the server has; the
+app does not write it, and says nothing of a table that the definition
+already says. When Mofu starts it reads the app's tables as SQLite
+reports them, and stops with what differs from the definition.
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -26,12 +29,13 @@ and the column that holds the row's sync actor.
 export const sync = await mofu({
   // The SQLite the app runs on, and the library its tables are declared in.
   database: sqlocal(client),
-  tables: tables(schema, {
-    tasks: { actor: 'workspace', counters: ['votes'], merged: { notes: yjs() } },
-    messages: { actor: 'workspace', partitionBy: 'channelId', paged: true },
-    reactions: { actor: 'workspace', goesWith: { table: 'messages', by: ['messageId'] } },
-    // ...
-  }),
+  // Each of this browser's tables has a column the server's does not: the
+  // name of the sync actor a row belongs to.
+  tables: tables(schema, [
+    { definition: workspace, actor: 'workspace' },
+    // Rows of the person's own sync actor, not of a workspace.
+    { definition: person, actor: 'person' },
+  ]),
 ```
 
 </Tab>
@@ -43,12 +47,11 @@ prepareDependencies {
   $0.defaultMofu = try! Mofu(
     for: $0.defaultDatabase,
     server: URL(string: "https://workspace.example/sync")!,
-    schema: 1,
     token: sessionToken,
-    tables: [
-      .table(Task.self, actor: \.workspace, counters: [\.votes]),
-      .table(Message.self, actor: \.workspace, partition: \.channelID, paged: true),
-      .table(Reaction.self, actor: \.workspace, goesWith: Message.self, by: [\.messageID]),
+    // What is synced, and how, is in the generated definition. The app
+    // says which of its tables hold it, and the column for the actor.
+    holds: [
+      .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self], actor: "workspace")
     ]
   )
 }
@@ -57,26 +60,18 @@ prepareDependencies {
 </Tab>
 <Tab value="Android">
 
-```kotlin title="android/Sync.kt"
+```kotlin title="android/src/main/kotlin/Sync.kt"
 val db = Room.databaseBuilder<AppDatabase>(context, "workspace.db")
     .setDriver(BundledSQLiteDriver())
     .build()
 val mofu = Mofu.start(db) {
     server("https://workspace.example/sync")
     token(::sessionToken)
-    schema(1)
-    table(TaskEntity::class) {
-        actor(TaskEntity::workspace)
-        counter(TaskEntity::votes)
-    }
-    table(MessageEntity::class) {
-        actor(MessageEntity::workspace)
-        partition(MessageEntity::channelId)
-        paged()
-    }
-    table(ReactionEntity::class) {
-        actor(ReactionEntity::workspace)
-        goesWith(MessageEntity::class, ReactionEntity::messageId)
+    // What is synced, and how, is in the generated definition. The app
+    // says which of its entities hold it, and the column for the actor.
+    holds(Sync.workspace) {
+        tables(TaskEntity::class, MessageEntity::class, ReactionEntity::class)
+        actor("workspace")
     }
 }
 ```
@@ -90,22 +85,14 @@ async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
     Mofu::builder(db)
         .server("https://workspace.example/sync")
         .token(session_token)
-        .schema(1)
-        .table(
-            Table::of(task::Entity)
-                .actor(task::Column::Workspace)
-                .counter(task::Column::Votes),
-        )
-        .table(
-            Table::of(message::Entity)
-                .actor(message::Column::Workspace)
-                .partition(message::Column::ChannelId)
-                .paged(),
-        )
-        .table(
-            Table::of(reaction::Entity)
-                .actor(reaction::Column::Workspace)
-                .goes_with(message::Entity, [reaction::Column::MessageId]),
+        // What is synced, and how, is in the generated definition. The app
+        // says which of its entities hold it, and the column for the actor.
+        .holds(
+            Holds::of(&sync_gen::WORKSPACE)
+                .table(task::Entity)
+                .table(message::Entity)
+                .table(reaction::Entity)
+                .actor("workspace"),
         )
         .start()
         .await
@@ -166,7 +153,7 @@ try? database.write { db in
 </Tab>
 <Tab value="Android">
 
-```kotlin title="android/Sync.kt"
+```kotlin title="android/src/main/kotlin/Sync.kt"
 // An ordinary write. A trigger records it in the same transaction, and
 // Mofu sends it when it can. Nothing of Mofu's is called.
 db.messages().insert(
@@ -301,7 +288,7 @@ for await told in mofu.told {
 </Tab>
 <Tab value="Android">
 
-```kotlin title="android/Sync.kt"
+```kotlin title="android/src/main/kotlin/Sync.kt"
 mofu.told.collect { told ->
     when (val why = told.why) {
         is Why.Rejected -> println("${told.table} was not saved: ${why.reason}")
@@ -403,14 +390,15 @@ Triggers make sure nothing is missed. They do not tell anyone.
 
 ## Old and new versions of the app
 
-- The app declares a schema number for its synced tables.
+- What a device says in hello is which sync definition its app was built
+  with ([How agreement is known](/docs/architecture/definition#how-agreement-is-known)).
 - A device does not write columns it does not know, so an old app cannot wipe
   a new column.
 - A device that receives a column it does not know drops it. When the app is
-  updated and its schema number rises, Mofu takes every sync actor again from
+  updated and its definition is another, Mofu takes every sync actor again from
   the start, so the dropped values arrive.
-- The server names the oldest schema number it still takes; older apps are
-  told to update.
+- The server names the older definitions it still takes; an app on any
+  other is told to update.
 
 ## When the app changes its tables
 

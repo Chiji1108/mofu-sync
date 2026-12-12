@@ -72,41 +72,46 @@ against types in `packages/api`, nothing behind it is built, and it may
 change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
-The sync actor is the app's own Durable Object. It is given the tables,
-and the app's rules as functions. Here, a workspace of
+The sync actor is the app's own Durable Object. It is given the sync
+definition, which its devices have too, and a policy, which is the
+server's alone: who may connect, and the app's checks as functions
+([The sync definition](/docs/architecture/definition)). Here, a workspace of
 [the example app](/docs/build).
 
 ```ts title="server/workspace.ts"
 export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
-    schema,
+    // What this actor and its devices agree on (sync.ts).
+    definition: workspace,
     forgetDeletesAfter: days(90), // or "never"
-    connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
+    pageSize: { messages: 50 },
     // After each commit.
     changed: (changes) => {
       this.tellAssignees(changes)
       this.celebrate(changes)
     },
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
-    // ...
-    tables: {
-      members: {
-        write: (identity, _change, db) => {
+    // What only the server decides.
+    policy: {
+      connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
+      decide: {
+        tasks: { done: (held, arriving) => held || arriving }, // once done, done
+      },
+      write: {
+        members: ({ identity }, db) => {
           if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
         },
-      },
-      // ...
-      messages: {
-        partitionBy: 'channelId',
-        sync: paged({ pageSize: 50 }),
-        write: (identity, change, db) => {
-          if (change.kind !== 'insert') return
-          if (change.values.author !== identity) return reject('a message is written under your own name')
+        messages: ({ identity, before, after }, db) => {
+          if (before && before.author !== identity) return reject('a message is its author\'s')
+          if (!after) return
+          if (after.author !== identity) return reject('a message is written under your own name')
           return {
-            values: { body: change.values.body.slice(0, 4000) },
-            keptFrom: blockedBy(db, identity),
+            values: { body: after.body.slice(0, 4000) },
+            // Said where the row is made: those the author blocked never get it.
+            keptFrom: before ? undefined : blockedBy(db, identity),
           }
         },
+        // ...
       },
       // ...
     },
@@ -193,7 +198,7 @@ A row is named by its key's columns. A counter is added to, never set.
   after the transaction has committed.
 - **Sleeps.** Sockets are hibernating ones; keepalives are answered without
   waking the actor.
-- **Shakes hands** on protocol and schema versions, and tells a device to
+- **Shakes hands** on the protocol's version and the sync definition, and tells a device to
   start over when it must.
 
 **State, and a short log beside it.** The sync actor holds the latest
@@ -240,6 +245,6 @@ many, and most are asleep.
   for a column or table that is gone. A new column needs none: every row
   holds the default, as it does on every device, and the column gets a
   version when someone first sets it.
-- **The oldest schema number a sync actor takes is the app's to raise.** It is
-  raised before a column or table is removed, so that no app still sending
+- **Which older definitions a sync actor takes is the app's to say.** One
+  is dropped from the list before a column or table is removed, so that no app still sending
   it can connect.

@@ -13,7 +13,7 @@ The device's first message.
 | Field | Meaning |
 | --- | --- |
 | protocol | 1 |
-| schema | the app's schema number for its synced tables |
+| definition | the digest of the device's manifest for this kind of actor ([Definition](/docs/spec/definition)) |
 | client | the client id |
 | actor | the actor id the device holds, if it holds one |
 | cursor | the device's cursor for this actor, if it has one |
@@ -24,7 +24,7 @@ The device's first message.
 The actor answers with one of:
 
 - **refuse**, and closes. The reason is one of: the protocol version is not
-  one it speaks; the schema number is older than the oldest it takes (the
+  one it speaks; the definition is not the actor's own nor one it takes (the
   app must be updated).
 - **welcome**:
 
