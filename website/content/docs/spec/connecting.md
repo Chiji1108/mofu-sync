@@ -47,6 +47,8 @@ device has given up is applied only when it is sent again.
 - hello names an actor id that is not this actor's (the actor is not the
   one the device last spoke to, whatever its version);
 - the device's cursor is greater than the actor's version;
+- the client last said hello under another identity: what it holds was
+  sent to someone else, and rows may have been kept from one of the two;
 - the device's cursor is before *log start* (the actor no longer keeps
   what the device missed);
 - the actor chooses to: the change log after the cursor is more than it
@@ -62,7 +64,8 @@ caught up. So a restart that is cut short is begun again.
 
 If the actor's id is not the one the device holds, or the device's cursor
 is greater than the actor's version, the device also gives up every column
-version it holds. They were another actor's. A waiting column then goes
+version it holds, and *seen through*, in its state and in every insert
+in its log. They were another actor's. A waiting column then goes
 out with base 0 and meets its rule.
 
 ## The in-flight batch
@@ -99,7 +102,12 @@ the copy as in the database the copy was made from, and that database sent
 its operations in batches numbered by their last seq. So an operation of
 the copy at or below `last batch` was in a batch the actor has applied,
 and one above it was in none. The first are removed and not sent again;
-the second are sent for the first time. What the removed operations did is
+the second are sent for the first time. One case apart: an operation on
+a row whose insert was among the removed, where that insert had met a
+row of another generation. The device never read the answer that said
+so, and the operation is removed when the actor's row arrives
+([What the device does with it](/docs/spec/receiving#what-the-device-does-with-it)).
+The app is told. The same holds where a lost answer has been dropped. What the removed operations did is
 in the actor, and reaches the device with the rest of it.
 
 It rests on one thing: an operation recorded after the copy was put back
@@ -120,34 +128,50 @@ the actor applies afterwards are sent afterwards.
 cursor, oldest first, each as the message it was. The device takes them as
 it takes changes that arrive live.
 
-One thing is left out. Where more rows of a paged table arrived after the
-cursor than a page holds (the actor's page size), the actor sends the
-inserts of the newest page of them only, and the last message names the
-table's new **head**: the arrival after which the device now has every
-row. Changes to the rows left out may still be sent; the device passes
-over a change to a row of a paged table it does not have
-([What the device does with it](/docs/spec/receiving#what-the-device-does-with-it)).
+One thing is left out. Where more rows of one partition of a paged table
+arrived after the cursor than a page holds (the actor's page size), the
+actor sends the inserts of the newest page of them only, and the last
+message names the partition's new **head**: the arrival after which a
+device that holds the partition now has every row. Rows kept from the
+socket's identity are not counted. The actor does this for every
+partition, not knowing which the device holds; a device passes over a
+head named for a partition it does not hold. Changes to the rows left out
+may still be sent; the device passes over a change to a row it does not
+have ([What the device does with it](/docs/spec/receiving#what-the-device-does-with-it)).
 
 **Restarting**, the actor sends its state:
 
-- for a full table, an *insert* for every row;
-- for a paged table, an *insert* for each of the newest rows, a page at
-  most, and the last message names the table's new head.
+- for a full table that is not divided, an *insert* for every row;
+- for a paged table that is not divided, an *insert* for each of the
+  newest rows, a page at most, and the last message names its new head;
+- for a divided table, nothing: the actor does not know which partitions
+  the device holds;
+- after each row, an *insert* for every row that goes with it.
+
+Nothing kept from the socket's identity is sent
+([Rows kept from an identity](/docs/spec/receiving#rows-kept-from-an-identity)).
 
 A device does not push until it has caught up.
 
 A device that has restarted and caught up removes every row of this actor
 that it did not just receive and that is not waiting, and every held range but
-the new heads.
+the new heads. It keeps its wanted partitions, none of which it now
+holds, and takes each up again
+([Taking up a partition](/docs/spec/receiving#taking-up-a-partition)).
 
-A row of a paged table kept this way, for its operations, may now lie outside
-every held range, where nothing would keep it current. Before it pushes,
-the device asks by their keys for those of them whose insert is not in
-its log ([Asking for a page](/docs/spec/receiving#asking-for-a-page)). A row whose insert is still in the log is the
+A row kept this way, for its operations, may now lie outside every held
+range, where nothing would keep it current. Before it pushes, the device
+asks by their keys for those of them whose insert is not in its log
+([Asking for a page](/docs/spec/receiving#asking-for-a-page)). A row whose insert is still in the log is the
 device's own, not yet sent.
-Each comes back whole, with a range of its own, or is reported gone, and
-then the device deletes it and its operations.
+Each comes back whole, with a range of its own and the rows that go with
+it, or is reported gone, and then the device deletes it, the rows that go
+with it, and their operations.
 
-A device given a new head for a table ends its old head at its old cursor,
+A row that goes with a parent the device no longer has is not asked for.
+It is kept for its operations, and deleted once they are answered
+([What the device does with an answer](/docs/spec/sending#what-the-device-does-with-an-answer)).
+
+A device given a new head for a partition ends its old head at its old cursor,
 which leaves a gap between the two. It fills the gap by asking, when the
 app wants those rows ([Asking for a page](/docs/spec/receiving#asking-for-a-page)).

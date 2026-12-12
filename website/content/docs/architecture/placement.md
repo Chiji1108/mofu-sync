@@ -19,9 +19,10 @@ row is made, it costs nothing afterwards. So there is one rule:
 
 **Where a row belongs is fixed when the row is made, and never changes.**
 
-This page is ahead of the specification. The protocol's pages have paged
-tables and nothing else of this yet;
-[what they must gain](#what-the-protocol-must-gain) is listed at the end.
+This page gives the reasons. The rules are in [the protocol](/docs/spec):
+[Terms](/docs/spec/terms) for a row's place,
+[Taking up a partition](/docs/spec/receiving#taking-up-a-partition) and
+[Rows kept from an identity](/docs/spec/receiving#rows-kept-from-an-identity).
 
 ## A row's place
 
@@ -75,8 +76,8 @@ a line's channel. Its rows with one value there are one partition.
   one partition. A full table is one partition held from the start; a
   paged table is one partition held in part; a table can be divided and
   paged at once, and nothing new is needed for it.
-- **Taking a partition up is asking for a page of it**: all of it, or its
-  newest page. It is answered in its place among the sync actor's other
+- **Taking a partition up is asking for a page of it**: its newest page,
+  and for a full table the older ones after it until none is left. It is answered in its place among the sync actor's other
   messages, as a page is, so what comes after it is newer.
 - **Changes are sent to every device, and a device passes over what it does
   not hold.** An insert carries the row, so the device reads its partition
@@ -106,6 +107,9 @@ line, by the columns that hold the line's key.
   answered *gone*, so no deleted key need be remembered for it.
 - **A row may go with a row that goes with another.** Its place is found
   by following them.
+- **A row whose parent a device has lost is not fetched for its own
+  sake.** It stays while the device has changes of its own to it, and
+  goes when they are answered.
 - **It is kept from whomever its row is kept from**, and from whomever its
   own check adds.
 
@@ -134,10 +138,15 @@ identities that are never sent it.
 - **A message may arrive empty.** A device still hears that the version
   moved, so it never takes a kept row for a message it missed.
 - **The writer is told nothing.** Their row was applied, and their answer
-  says so.
+  says so. Their other devices receive it.
+- **To the identity it is kept from, the row is not there.** A change to
+  its key from that identity is answered as a change to a missing row.
 - **It costs only where it is used.** An entry of the change log is sent
   as it was stored unless one of its rows is kept from someone; only then
   is it made again for that identity.
+- **A database is one identity's at a time.** One that connects as
+  someone else takes the sync actor whole again: what it held was sent to
+  another reader.
 - **It is for the exception.** Readers who should see different rows as a
   rule belong in different sync actors. Kept rows are a few among many.
 
@@ -168,23 +177,11 @@ that member, nor do the reactions to it.
   they arrived. An index of Mofu's own would be one more row written for
   each insert into a table that is divided and paged
   ([Cost](/docs/architecture/cost)).
-- A device away for long in a table of many partitions: whether the sync
-  actor cuts the change log to the newest page for each partition, as it
-  does for a paged table, without knowing which the device holds.
+- What it costs to catch up a device that was away for long in a table of
+  many partitions. The sync actor cuts the change log to the newest page
+  for every partition, as it does for a paged table, without knowing which
+  the device holds.
 - The largest page, now that a page carries the rows that go with its
   rows ([the protocol's list](/docs/spec/open)).
 - Whether deleting a row should be able to leave the rows that go with it
   (a line taken back whose reactions are kept). This page says no.
-
-## What the protocol must gain
-
-- Terms for a row's place, and for a row that goes with another.
-- Device state: the partitions held, and held ranges for each.
-- A page request that names a partition and may ask for all of it; a page
-  that carries the rows that go with its rows.
-- For a row that goes with another: an insert whose row is missing is
-  *gone*; a delete takes the rows that go with it.
-- An update to a column that places a row is *rejected*.
-- Starting over: nothing of a divided table is sent, and the device asks.
-- The filter for kept rows, on every path, and messages that may be empty.
-- Vectors for each of these.

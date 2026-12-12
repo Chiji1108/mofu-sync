@@ -6,7 +6,12 @@ title: Open questions
   number cannot hold them all; either the server core is shown to carry them
   whole, or version 1 takes only integers a JavaScript number holds exactly.
   To be settled by trying it on a Durable Object.
-- The largest page a device may ask for.
+- The largest page a device may ask for, and the largest it may be sent
+  now that a page carries the rows that go with its rows.
+- What it costs an actor to find a partition's rows in the order they
+  arrived, and whether it keeps an index of its own for it.
+- A row deleted with the rows that go with it: whether a table may ask
+  that they stay.
 - The largest entry of the change log, and whether several entries may
   share a row so that removing them writes less.
 - How a key of several columns is kept as one value in Mofu's own tables.
@@ -23,10 +28,17 @@ title: Open questions
   batch apart. For that the log would have to say where each ends, which a
   trigger cannot see and a commit hook cannot write; and Room has no such
   hook.
-- A row deleted and made again under the same key before the delete is
-  answered (`INSERT OR REPLACE` does this without a delete being seen at
-  all). This draft sends the insert alone, which the actor takes as an
-  update with base 0 where the row exists.
+- A row replaced without a delete being seen (`INSERT OR REPLACE` does
+  this unless SQLite is told to run the delete triggers). Seen, it is a
+  delete and an insert of a new generation. Unseen, the device must tell
+  it from an update: whether its triggers can, in each of the three
+  libraries.
+- How a generation is made in a trigger (`randomblob(8)`), and whether 8
+  bytes for each row on both sides, and with each update and delete on
+  the wire, is worth weighing.
+- An insert recorded between an answer read in welcome and catching up
+  counts as made knowing of every delete up to that answer's version,
+  those of other devices included, which it has not yet received.
 - An operation recorded after a database was restored, before the device
   first connects, while its clock stands behind the seqs the lost database
   gave ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).

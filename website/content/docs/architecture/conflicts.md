@@ -11,9 +11,17 @@ The server decides, column by column, in the order it took the changes.
 - **Columns are independent.** Two devices changing different columns of one
   row both keep their change.
 - **A delete stays.** The app deletes a row with an ordinary `DELETE`. Mofu
-  remembers that the key was deleted, in its own table. Later changes to
-  that key are dropped, and the device that sent them is told the row is
-  gone.
+  remembers that the key was deleted, in its own table. Changes made
+  without knowing of the delete are dropped, and the device that sent
+  them is told the row is gone.
+- **A row made again is another row.** The key says which row the app
+  means; a **generation**, a few random bytes Mofu makes with each insert
+  and keeps in its own tables, says which life of it. An insert made by a
+  device that knew of the delete starts a new life under the same key.
+  An update or a delete names the life it was made on, so an edit to the
+  old one never lands on the new one. The device makes the generation,
+  not the server: a row made offline can be edited, deleted and made
+  again before the server has heard of it.
 - **An update never makes a row.** Inserting and updating are different
   changes. An update to a row the server does not have is answered "gone",
   so nothing half-made appears whatever the server has forgotten.
