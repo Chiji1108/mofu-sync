@@ -71,8 +71,9 @@ The actor keeps a table of attachments
 3. If the actor has the id and it is stored: `attached`, stored.
 4. If the actor does not have the id, it begins an upload in storage
    under a name it makes at random, and keeps the attachment as granted:
-   the hash, the size and the type, the socket's identity, the name, and
-   a time the grant ends. The name is not the id and is never sent.
+   the hash, the size and the type, the socket's identity, the name, a
+   **grant id** of 16 random bytes, and a time the grant ends. The name
+   is not the id and is never sent.
 5. `attached`, granted, with a URL for each part from `from` on, up to
    the most the actor sends at once, and whether there are more. Every
    URL takes one HTTP `PUT` of that part and ends when the grant does. A
@@ -115,7 +116,7 @@ already stored, it is answered stored.
 | --- | --- |
 | id | the attachment id |
 | stored | the bytes are in storage, and a row may reference them |
-| granted | in place of stored: when the grant ends, a URL for each of some parts with the part's number, and whether there are parts after them |
+| granted | in place of stored: the grant id, when the grant ends, a URL for each of some parts with the part's number, and whether there are parts after them |
 | refused | in place of both: *too large*, *taken* or *incomplete* |
 
 ## A reference in a row
@@ -197,8 +198,9 @@ it as a `fetched` with no URL, or a change *rejected*.
 
 Beside its database a device keeps a **store** of bytes by attachment
 id, and in its database, for each attachment it made and has not been
-told is stored: the id, the hash, the size, the type, and the receipts
-of the parts storage has taken.
+told is stored: the id, the hash, the size, the type, the grant id it
+was last given, and the receipts of the parts storage has taken under
+that grant.
 
 - An attachment is made without the actor: the device copies the file
   into its store, hashes it, and makes the id. The app writes the
@@ -212,9 +214,11 @@ of the parts storage has taken.
   *too large* or *taken*, it pushes the batch as it is, and the change
   comes back *rejected* like any other.
 - A socket lost changes nothing it keeps. Welcomed again, it sends
-  `attach` with the first part it has no receipt for. If the grant has
-  ended meanwhile the actor answers with a new one, and the device
-  forgets its receipts: they were of another upload.
+  `attach` with the first part it has no receipt for.
+- Receipts are of one grant. Whenever `attached` names a grant id that
+  is not the one the device kept, it keeps the new one, forgets its
+  receipts, and sends `attach` again from part 1: the grant it had
+  ended, and what it sent under it is gone.
 - Found to be speaking to another actor ([Reset](/docs/spec/connecting#reset)),
   it takes every attachment it made, and still has in its store, as not
   stored.

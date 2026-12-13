@@ -402,6 +402,7 @@ model of their own, `packages/model/src/attachments.ts`):
   its bytes; one restored twice deletes nothing until the whole period
   has gone by since the second;
 - a device that loses its socket between two parts sends only what
-  storage has not taken; one whose grant ended begins again;
+  storage has not taken; one answered with another grant id forgets its
+  receipts and begins again from part 1;
 - a device does not push while an attachment of the batch is not stored,
   and pushes at once where it was refused as *too large*.
