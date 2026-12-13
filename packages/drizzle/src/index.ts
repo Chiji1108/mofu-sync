@@ -108,15 +108,15 @@ export type Defined<S extends Schema> = Definition & {
 
 const sqliteTypes = ['integer', 'real', 'text', 'blob'] as const
 
+/** The most columns a synced table may have. */
+export const maxColumns = 98
+
 /**
  * A sync definition, from the tables of one kind of sync actor. A table
  * not named in `tables` is the actor's alone. The server imports what
  * this gives; `mofu generate` writes it out for every client. What the
  * tables cannot be synced as is an error here, when the file is loaded.
  */
-/** The most columns a synced table may have. */
-export const maxColumns = 98
-
 export function define<S extends Schema>(definition: {
   /** The name of this kind of sync actor. */
   actor: string
