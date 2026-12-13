@@ -47,6 +47,8 @@ const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 4, arbitrary: one('merge', { d, table, key, payload: docPart.filter((p) => p.length > 0), bad }) },
     { weight: 3, arbitrary: one('elements', { d, table, key, value: fc.subarray([1, 2, 3, 4]), bad }) },
     { weight: 4, arbitrary: one('delete', { d, table, key, bad }) },
+    { weight: 3, arbitrary: one('hold', { d, table, key, col, value: val, bad }) },
+    { weight: 3, arbitrary: one('stored', { d, i: fc.nat(3) }) },
     { weight: 3, arbitrary: one('connect', { d }) },
     { weight: 1, arbitrary: one('disconnect', { d }) },
     { weight: 1, arbitrary: one('reopen', { d }) },
@@ -107,7 +109,7 @@ test('what a device holds as confirmed is what the actor held for it: a table he
 test('what a device holds as confirmed is what the actor held for it: every table, two identities', holds(3, ['t', 'm', 'c']))
 test('what a device holds as confirmed is what the actor held for it: partitions and pages', holds(2, ['m', 'c']))
 
-const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
+const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'hold', 'stored', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
 
 test('a device writing alone gets exactly what its app saw', () => {
   // Writes the server would refuse are left out: the app's check refusing, and a check that leaves the writer out of its own row.
@@ -995,6 +997,100 @@ vector('an insert that meets a row does not reach a column the server restarted'
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(values(w.actor.db.t), [['k', 4, 1, 0]])
+})
+
+// A reference whose attachment is not stored yet: held, shown, and not sent. `b` is under *reject*.
+const hold = (d: number, value: number, bad = false): Step => ({ do: 'hold', d, table: 't', key: 'k', col: 'b', value, bad })
+
+test('what is written after a held reference does not wait for it', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k'))
+  w.step(hold(0, 7))
+  w.step({ do: 'set', d: 0, table: 't', key: 'k', col: 'a', value: 5, bad: false })
+  sync(w, 0)
+  sync(w, 1)
+  // The row and the later edit are with everyone; the reference is with its writer alone.
+  assert.deepEqual(values(w.actor.db.t), [['k', 5, 1, 0]])
+  assert.deepEqual(values(w.devices[1]!.visible().t), [['k', 5, 1, 0]])
+  assert.deepEqual(values(w.devices[0]!.visible().t), [['k', 5, 7, 0]])
+  assert.equal(w.devices[0]!.outbox.length, 1)
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 5, 7, 0]])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied', 'applied'])
+})
+
+test('a reference held while its row is made is not in conflict with that row', () => {
+  // The insert is applied while the reference is held. The reference was written on the row as its device made it.
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  w.step(hold(0, 7))
+  sync(w, 0)
+  w.step({ do: 'stored', d: 0, i: 0 })
+  w.settle()
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 7, 0]])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied'])
+})
+
+test('a reference held while another device writes the column is judged as a write made when it was written', () => {
+  const w = new World(2)
+  w.step(make(0, 't', 'k'))
+  w.settle()
+  w.step(hold(0, 7))
+  w.step({ do: 'set', d: 1, table: 't', key: 'k', col: 'b', value: 3, bad: false })
+  sync(w, 1)
+  sync(w, 0)
+  // Its writer still sees its own.
+  assert.deepEqual(values(w.devices[0]!.visible().t), [['k', 1, 7, 0]])
+  w.settle()
+  // Under *reject* the column keeps what was written meanwhile, and the writer is told.
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 3, 0]])
+  assert.deepEqual(w.devices[0]!.told.at(-1)?.[1], 'rejected')
+  assert.deepEqual(values(w.devices[0]!.visible().t), [['k', 1, 3, 0]])
+})
+
+test('a column written again, or a row deleted, ends what was held for it', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  w.step(hold(0, 7))
+  w.step(hold(0, 8))
+  assert.equal(w.devices[0]!.outbox.filter((o) => o.held).length, 1)
+  w.step({ do: 'set', d: 0, table: 't', key: 'k', col: 'b', value: 9, bad: false })
+  assert.equal(w.devices[0]!.outbox.filter((o) => o.held).length, 0)
+  w.step(hold(0, 7))
+  w.step({ do: 'delete', d: 0, table: 't', key: 'k', bad: false })
+  assert.equal(w.devices[0]!.outbox.filter((o) => o.held).length, 0)
+  w.settle()
+  assert.deepEqual(values(w.actor.db.t), [])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied', 'applied'])
+})
+
+test('an attachment refused: the held reference is sent, and comes back rejected', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  w.step(hold(0, 7, true))
+  w.settle()
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'rejected'])
+  assert.deepEqual(values(w.devices[0]!.visible().t), [['k', 1, 1, 0]])
+})
+
+test('a reference held under an actor since restored is handed back to the app with the rest', () => {
+  const w = new World(1)
+  w.step(make(0, 't', 'k'))
+  w.settle()
+  w.step({ do: 'actorBackup' })
+  w.step({ do: 'disconnect', d: 0 })
+  w.step(hold(0, 7))
+  w.step({ do: 'actorRestore' })
+  // The device meets the restored actor while the reference is still held.
+  sync(w, 0)
+  assert.deepEqual(w.devices[0]!.outbox, [])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+  assert.deepEqual(w.devices[0]!.told.at(-1), [2, 'reset'])
+  assert.deepEqual(w.devices[0]!.discarded.map((o) => [o.kind, o.held]), [['set', undefined]])
 })
 
 test('every file in /vectors is a vector the model makes', () => {

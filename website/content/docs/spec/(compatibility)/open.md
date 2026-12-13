@@ -87,12 +87,11 @@ title: Open questions
   or the actor must read what was sent, and what that costs for a large
   file. Until then a device that lies stores bytes no reader will accept
   under its own attachment, and harms nothing else.
-- An attachment that takes long to send keeps every later operation of
-  its device waiting, since operations are sent in the order they were
-  made. Whether an operation may wait alone, and which later operations
-  would have to wait with it (those of its row, and of rows that follow
-  it), is not worked out. An app that does not want the wait writes the
-  row once the attachment is stored.
+- Another device has a row before it has the row's reference, and cannot
+  tell a file still on its way from no file. Whether the row should say
+  so, or that is the app's to keep in a column of its own.
+- How the trigger that records a write takes a reference out of it, in
+  each library.
 - Whether a receipt is the right thing for a device to report, or the
   actor should ask storage which parts it has.
 - The most URLs in one `attached`, how long a grant lasts, and whether

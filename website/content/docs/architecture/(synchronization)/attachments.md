@@ -237,6 +237,35 @@ Where each of these comes from:
 | A restore brings back a row whose bytes were deleted | rule 3 |
 | A file is read by someone who learned its id | rule 2, which is [visibility](/docs/architecture/placement#rows-that-exclude-someone) |
 
+## A row does not wait for its file
+
+A video takes minutes to send, and operations are sent in the order they
+were made. Were a row to wait for its file, every message written after
+it would wait too.
+
+So only the reference waits. The row is sent at once with null in the
+attachment column, and what is written after it is sent as usual. The
+writer sees the reference from the start. When the bytes are stored, the
+reference is sent as an update of that one column
+([A reference not yet stored](/docs/spec/attachments#a-reference-not-yet-stored)).
+
+Nothing is sent out of order, and the actor is told nothing new: to it
+this is a row, and later an ordinary update. The other way, to let the
+whole row wait and send later writes ahead of it, changes the order of
+writes to different rows, and an app's own constraints (a unique column,
+a foreign key) may then refuse what would have been taken.
+
+What it costs:
+
+- an attachment column may always be null;
+- another device has the row before the file, and sees null until then.
+  An app that wants a row to appear only with its file writes the row
+  once the attachment is stored.
+
+The model of sync holds it: a write that is held, in any order with
+every other step, with the app seeing what it wrote throughout
+([How it is checked](/docs/architecture/confirmed-and-pending#how-it-is-checked)).
+
 ## On the device
 
 The client keeps attachments in one place of its own, by id. A reference
@@ -357,10 +386,8 @@ file and its poster.
 - How the actor finds whether a visible row references an attachment
   without reading many rows, and what its table of references costs
   beside a row written.
-- An upload that takes long keeps every later write of its device
-  waiting: operations are sent in order
-  ([What is not yet settled](/docs/spec/open)). An app that does not
-  want that writes the row once the attachment is stored.
+- Whether a row should say that its file is still on its way. Another
+  device sees null until the reference arrives.
 - Nuke and Coil are each said to take a loader of the app's for a kind
   of request. Not yet tried with an attachment id as the key.
 - Whether the period before an unreferenced attachment is released needs
