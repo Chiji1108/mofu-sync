@@ -6,6 +6,7 @@
     "sending",
     "receiving",
     "presence-and-broadcast",
+    "attachments",
     "access-revoked",
     "keepalive"
   ]

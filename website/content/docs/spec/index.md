@@ -21,6 +21,10 @@ One WebSocket per device and sync actor. Mofu's own messages are
 protobuf, generated for each language with `buf`. That is the only
 schema language in the project and the app never sees it.
 
+The bytes of an attachment are the one thing that does not cross it:
+they go to object storage and come from it by HTTP, at URLs the actor
+gives on the socket ([Attachments](/docs/spec/attachments)).
+
 The protocol is a document with test vectors that every implementation
 runs. No implementation is the reference. A client depends on nothing
 but "run SQL" and "run a transaction", so one for another SQLite library

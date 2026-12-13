@@ -165,8 +165,8 @@ title: Open questions
 - What is not yet known of the layers outside the actor: the stream's
   cost, the shape of an entry on it, how a history has someone's data
   removed ([Downstream](/docs/architecture/downstream#not-yet-known)).
-- Attachments are a design with a model of their own: not in the
-  protocol, the proposed API or the example. What is not yet known of them is on
+- Attachments are a design, a page of the specification and a model of
+  their own: not in the proposed API or the example. What is not yet known of them is on
   [their page](/docs/architecture/attachments#not-yet-known). First to
   settle: whether object storage can be made to check the hash of what
   a device sends.

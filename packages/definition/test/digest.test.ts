@@ -35,6 +35,15 @@ test('every field is written, and a default is left out', () => {
   )
 })
 
+test('an attachment column is marked, and one that is not is written as before', () => {
+  const t = small.tables[0]!
+  const file = { name: 'file', type: 'text', nullable: true, representation: 'value' } as const
+  const marked: Manifest = { actor: 'a', tables: [{ ...t, columns: [{ ...file, attachment: true }] }] }
+  // name "file", type 3, nullable, representation 1, attachment.
+  assert.equal(hex(encode(marked)), '0a0161' + '1217' + '0a0174' + '12026964' + '1a0e' + '0a0466696c65' + '1003' + '1801' + '2001' + '3001')
+  assert.equal(digest({ actor: 'a', tables: [{ ...t, columns: [{ ...file, attachment: false }] }] }), digest({ actor: 'a', tables: [{ ...t, columns: [file] }] }))
+})
+
 test('the order tables and columns are declared in changes nothing; the order of a key does', () => {
   const two: Manifest = {
     actor: 'a',

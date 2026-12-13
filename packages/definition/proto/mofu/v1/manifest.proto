@@ -37,6 +37,8 @@ message Column {
   Representation representation = 4;
   // For REPRESENTATION_PAYLOAD: the name of the format.
   optional string format = 5;
+  // The column holds a reference to an attachment. It is text, and a value column.
+  bool attachment = 6;
 }
 
 // What SQLite stores.

@@ -40,6 +40,16 @@ has been restored. A restore changes both.
   and a synced float is not NaN.
 - **Row size**: the bytes of a row's values together. A synced row is 2 MB
   at most (2,000,000 bytes).
+- **Attachment**: bytes kept in object storage, outside every row: one
+  upload, which never changes. Its **attachment id** is 16 random bytes
+  its device made. An actor has an attachment as **granted** (a device
+  may send its bytes) or **stored** (a row may reference it), and
+  **releases** it when no row has referenced it for a while: the actor
+  no longer has the id, and the bytes are deleted later
+  ([Attachments](/docs/spec/attachments)).
+- **Reference**: the value of an **attachment column**: an attachment's
+  id, hash and size, with its media type, a name, and a part that is the
+  app's.
 - **Primary key**, or **key**: the values of a table's primary key columns,
   in the order the table declares them: one value, or several (a
   **composite primary key**). None of them is null. A column of the key is
@@ -287,6 +297,8 @@ What an actor keeps besides the app's rows
   sets (`tombstoneRetention`), counted from when the row was deleted, by
   the actor's clock; or never. After the same period it may drop a batch
   result, which is when an operation can be told *removed*.
+- **Released object**: the bytes of an attachment an actor has released,
+  by their name in storage, until they are deleted.
 - **Restore**: an actor's database is as it was at an earlier time, by
   the host's point-in-time restore. The actor takes a new actor id and
   the next epoch, and every device is reset. A device's database set
@@ -319,5 +331,5 @@ differs.
 | cursor | checkpoint, last seen version | Not the last version seen: that is the seen-through version. |
 | held range | window, subscription | Of a paged table, by arrival version. |
 | follows | foreign key that cascades | It also decides where the row is synced and whom it is excluded from. |
-| blob | blob, attachment, file | A value in a row, inside SQLite. Bytes kept outside it are an attachment ([Attachments](/docs/architecture/attachments)), which the protocol does not have yet. |
+| blob | blob, attachment, file | A value in a row, inside SQLite. Bytes kept outside it are an attachment, and the row holds a reference to them. |
 | visibility | per-row access control, an allow or a deny list | Fixed at insert, and never changed. It decides who is sent a row, not who may do what: that is the app's check and the sync actor. |
