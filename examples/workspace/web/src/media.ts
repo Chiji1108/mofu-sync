@@ -7,34 +7,49 @@ import type { Media } from './schema.ts'
 export type Described = { kind: 'image' | 'video' | 'audio' | 'file'; media: Media; poster: Blob | null }
 
 export async function describe(file: File): Promise<Described> {
+  try {
+    return await read(file)
+  } catch {
+    // A file the browser cannot read as what it says it is, is sent as a file like any other.
+    return { kind: 'file', media: {}, poster: null }
+  }
+}
+
+async function read(file: File): Promise<Described> {
   if (file.type.startsWith('image/')) {
     const image = await createImageBitmap(file)
     return { kind: 'image', media: { width: image.width, height: image.height }, poster: await small(image, image.width, image.height) }
   }
   if (file.type.startsWith('video/')) {
-    const video = await loaded(document.createElement('video'), file, 'loadeddata')
-    const media = { width: video.videoWidth, height: video.videoHeight, seconds: video.duration }
-    // The first frame, as the poster.
-    const poster = await small(video, video.videoWidth, video.videoHeight)
-    URL.revokeObjectURL(video.src)
-    return { kind: 'video', media, poster }
+    return loaded(document.createElement('video'), file, 'loadeddata', async (video) => ({
+      kind: 'video',
+      media: { width: video.videoWidth, height: video.videoHeight, seconds: video.duration },
+      // The first frame, as the poster.
+      poster: await small(video, video.videoWidth, video.videoHeight),
+    }))
   }
   if (file.type.startsWith('audio/')) {
-    const audio = await loaded(document.createElement('audio'), file, 'loadedmetadata')
-    URL.revokeObjectURL(audio.src)
-    return { kind: 'audio', media: { seconds: audio.duration }, poster: null }
+    return loaded(document.createElement('audio'), file, 'loadedmetadata', (audio) => ({ kind: 'audio', media: { seconds: audio.duration }, poster: null }))
   }
   return { kind: 'file', media: {}, poster: null }
 }
 
-function loaded<E extends HTMLMediaElement>(element: E, file: File, event: 'loadeddata' | 'loadedmetadata') {
-  return new Promise<E>((resolve, reject) => {
-    element.muted = true
-    element.preload = 'auto'
-    element.addEventListener(event, () => resolve(element), { once: true })
-    element.addEventListener('error', () => reject(element.error), { once: true })
-    element.src = URL.createObjectURL(file)
-  })
+// The element reads the file through a URL, which is released whatever comes of it.
+async function loaded<E extends HTMLMediaElement>(element: E, file: File, event: 'loadeddata' | 'loadedmetadata', then: (element: E) => Described | Promise<Described>) {
+  const url = URL.createObjectURL(file)
+  try {
+    await new Promise<void>((resolve, reject) => {
+      element.muted = true
+      element.preload = 'auto'
+      element.addEventListener(event, () => resolve(), { once: true })
+      element.addEventListener('error', () => reject(element.error), { once: true })
+      element.src = url
+    })
+    return await then(element)
+  } finally {
+    element.removeAttribute('src')
+    URL.revokeObjectURL(url)
+  }
 }
 
 // At most 320 pixels on its longer side.

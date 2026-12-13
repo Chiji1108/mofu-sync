@@ -11,14 +11,20 @@ function useSource(actor: Workspace, reference: Reference<unknown> | null) {
   useEffect(() => {
     if (!reference) return setSource(null)
     let made: string | undefined
+    let again: ReturnType<typeof setTimeout> | undefined
     let left = false
-    void actor.attachments.locate(reference).then((located) => {
-      if (left) return
-      if (located.at === 'device') setSource((made = URL.createObjectURL(located.file)))
-      else setSource(located.at === 'server' ? located.url : null)
-    })
+    const look = () =>
+      void actor.attachments.locate(reference).then((located) => {
+        if (left) return
+        if (located.at === 'device') return setSource((made = URL.createObjectURL(located.file)))
+        setSource(located.at === 'server' ? located.url : null)
+        // The server's URL lasts a few minutes: ask for another as it ends.
+        if (located.at === 'server') again = setTimeout(look, located.until.getTime() - Date.now())
+      })
+    look()
     return () => {
       left = true
+      clearTimeout(again)
       if (made) URL.revokeObjectURL(made)
     }
     // An attachment never changes: its id says all of it.

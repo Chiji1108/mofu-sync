@@ -560,11 +560,14 @@ if (row.kind === 'audio') return <audio src={source} controls />
 `source` is from `locate`:
 
 ```tsx title="web/src/FileOf.tsx"
-void actor.attachments.locate(reference).then((located) => {
-  if (left) return
-  if (located.at === 'device') setSource((made = URL.createObjectURL(located.file)))
-  else setSource(located.at === 'server' ? located.url : null)
-})
+const look = () =>
+  void actor.attachments.locate(reference).then((located) => {
+    if (left) return
+    if (located.at === 'device') return setSource((made = URL.createObjectURL(located.file)))
+    setSource(located.at === 'server' ? located.url : null)
+    // The server's URL lasts a few minutes: ask for another as it ends.
+    if (located.at === 'server') again = setTimeout(look, located.until.getTime() - Date.now())
+  })
 ```
 
 </Tab>
