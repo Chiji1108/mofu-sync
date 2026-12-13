@@ -21,8 +21,10 @@ struct WorkspaceApp: App {
         // What is synced, and how, is in the generated definition. The app
         // says which of its tables hold it, and the column for the actor.
         holds: [
-          .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self], actor: "workspace")
-        ]
+          .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self, File.self], actor: "workspace")
+        ],
+        // Where this device keeps the bytes of photos, videos and documents.
+        attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files"))
       )
     }
   }

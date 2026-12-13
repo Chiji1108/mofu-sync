@@ -15,6 +15,7 @@
       "@/*": ["./src/*"],
       "@mofu-sync/client": ["../../../packages/api/src/client.ts"],
       "@mofu-sync/sqlocal": ["../../../packages/api/src/sqlocal.ts"],
+      "@mofu-sync/opfs": ["../../../packages/api/src/opfs.ts"],
       "@mofu-sync/better-auth": ["../../../packages/api/src/better-auth.ts"]
     }
   },

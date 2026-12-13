@@ -3,12 +3,12 @@
 // of the device's tables hold it. `define` and the column strategies are
 // built; `tables`, the device's side, is the proposed API as a declaration.
 
-import { digest, type ColumnDefinition, type Definition, type TableDefinition } from '@mofu-sync/definition'
+import { digest, type ColumnDefinition, type Definition, type Reference, type TableDefinition } from '@mofu-sync/definition'
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Tables } from '../../api/src/client.ts'
 import type { Merged, Payload } from '../../api/src/merge.ts'
 
-export type { Definition, Manifest } from '@mofu-sync/definition'
+export type { Definition, Manifest, Reference } from '@mofu-sync/definition'
 
 /** The app's Drizzle tables, by the names the app gives them. */
 export type Schema = Record<string, SQLiteTable>
@@ -47,6 +47,14 @@ const value = <V>(resolution: Resolution): ValueStrategy<V> => ({ representation
  * one. It is what a column is with nothing said of it.
  */
 export const replace = (options: { onConflict?: 'last' | 'reject' } = {}): ValueStrategy<any> => value(options.onConflict ?? 'last')
+/**
+ * A reference to an attachment, in a text column that may be null
+ * (`text({ mode: 'json' }).$type<Reference>()`). The row is sent at once
+ * and the reference when its bytes are stored, so another device has the
+ * row before the file. The actor takes a reference only to bytes it has,
+ * from someone who may read them.
+ */
+export const attachment = (options: { onConflict?: 'last' | 'reject' } = {}): ValueStrategy<Reference<any>> & { readonly attachment: true } => ({ ...value(options.onConflict ?? 'last'), attachment: true })
 /**
  * A value the server's own function resolves, on every write
  * (`policy.resolve`). A device shows what its app wrote until the actor
@@ -170,7 +178,9 @@ export function define<S extends Schema>(definition: {
         if (resolution === 'max' || resolution === 'min') is(`resolved by ${resolution}, so it is a number that is never null`, (type === 'integer' || type === 'real') && c.notNull)
         if (resolution === 'any' || resolution === 'all') is(`resolved by ${resolution}, so it is an integer that is never null`, type === 'integer' && c.notNull)
         if (resolution !== 'last') (resolutions[config.name] ??= {})[c.name] = resolution
-        return { ...at, representation: 'value' }
+        if (!('attachment' in strategy)) return { ...at, representation: 'value' }
+        is('an attachment, so it is text that may be null', type === 'text' && !c.notNull)
+        return { ...at, representation: 'value', attachment: true }
       }
       if (strategy.representation === 'counter') is('a counter, so it is an integer that is never null', type === 'integer' && c.notNull)
       if (strategy.representation === 'set' || strategy.representation === 'map') is(`a ${strategy.representation}, so it is text that is never null`, type === 'text' && c.notNull)

@@ -1,3 +1,4 @@
+import MofuSQLiteData
 import SQLiteData
 
 // The same tables as the server's, as SQLiteData tables. Each has one
@@ -31,4 +32,17 @@ struct Reaction {
   @Column("userId") var userID: String
   var emoji: String
   var workspace: String
+}
+
+// A file of a message: a photo, a video, a recording, a document. The row
+// holds references; the bytes are in this device's files, or on the server,
+// or both. Both may be nil: the row is here before its bytes are.
+@Table("files")
+struct File: Identifiable {
+  let id: String
+  var workspace: String
+  @Column("messageId") var messageID: String
+  var kind: String
+  @Column(as: Reference.JSONRepresentation?.self) var file: Reference?
+  @Column(as: Reference.JSONRepresentation?.self) var poster: Reference?
 }

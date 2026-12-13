@@ -41,6 +41,26 @@ data class ReactionEntity(
     val workspace: String,
 )
 
+// A file of a message: a photo, a video, a recording, a document. The row
+// holds references, as JSON; the bytes are in this device's files, or on
+// the server, or both. Both may be null: the row is here before its bytes.
+@Entity(tableName = "files")
+data class FileEntity(
+    @PrimaryKey val id: String,
+    val workspace: String,
+    val messageId: String,
+    val kind: String,
+    val file: String?,
+    val poster: String? = null,
+)
+
+@Dao
+interface FileDao {
+    // The message and its file are written as one transaction.
+    @Insert
+    suspend fun insert(message: MessageEntity, file: FileEntity)
+}
+
 @Dao
 interface MessageDao {
     @Insert
@@ -50,7 +70,8 @@ interface MessageDao {
     fun inChannel(channel: String): Flow<List<MessageEntity>>
 }
 
-@Database(entities = [TaskEntity::class, MessageEntity::class, ReactionEntity::class], version = 1)
+@Database(entities = [TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class], version = 1)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun messages(): MessageDao
+    abstract fun files(): FileDao
 }

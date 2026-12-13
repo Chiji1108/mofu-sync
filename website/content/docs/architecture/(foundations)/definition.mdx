@@ -83,6 +83,11 @@ export const workspace = define({
     },
     messages: { partitionBy: messages.channelId, paged: true },
     reactions: { follows: { table: messages, by: [reactions.messageId] } },
+    // A file is held where its message is, sent to whom its message is, and deleted with it.
+    files: {
+      follows: { table: messages, by: [files.messageId] },
+      columns: [column(files.file, attachment()), column(files.poster, attachment())],
+    },
     blocks: {},
   },
 })
@@ -166,7 +171,7 @@ TableDefinition(
 
 ```swift title="ios/Sources/Workspace/App.swift"
 holds: [
-  .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self], actor: "workspace")
+  .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self, File.self], actor: "workspace")
 ]
 ```
 
@@ -188,7 +193,7 @@ TableDefinition(
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
 holds(Sync.workspace) {
-    tables(TaskEntity::class, MessageEntity::class, ReactionEntity::class)
+    tables(TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class)
     actor("workspace")
 }
 ```
@@ -197,10 +202,10 @@ holds(Sync.workspace) {
 <Tab value="Desktop">
 
 ```rust title="desktop/src/sync_gen.rs"
-ColumnDefinition { name: "assignee", kind: ColumnType::Text, nullable: true, representation: Representation::Value },
-ColumnDefinition { name: "notes", kind: ColumnType::Blob, nullable: true, representation: Representation::Payload { format: "yjs" } },
-ColumnDefinition { name: "done", kind: ColumnType::Integer, nullable: false, representation: Representation::Value },
-ColumnDefinition { name: "votes", kind: ColumnType::Integer, nullable: false, representation: Representation::Counter },
+ColumnDefinition { name: "assignee", kind: ColumnType::Text, nullable: true, representation: Representation::Value, attachment: false },
+ColumnDefinition { name: "notes", kind: ColumnType::Blob, nullable: true, representation: Representation::Payload { format: "yjs" }, attachment: false },
+ColumnDefinition { name: "done", kind: ColumnType::Integer, nullable: false, representation: Representation::Value, attachment: false },
+ColumnDefinition { name: "votes", kind: ColumnType::Integer, nullable: false, representation: Representation::Counter, attachment: false },
 ```
 
 ```rust title="desktop/src/main.rs"
@@ -209,6 +214,7 @@ ColumnDefinition { name: "votes", kind: ColumnType::Integer, nullable: false, re
         .table(task::Entity)
         .table(message::Entity)
         .table(reaction::Entity)
+        .table(file::Entity)
         .actor("workspace"),
 )
 ```

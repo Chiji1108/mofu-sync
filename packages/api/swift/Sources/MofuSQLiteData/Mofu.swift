@@ -21,7 +21,8 @@ public struct ColumnDefinition: Sendable {
     /// A merge payload of this format.
     case payload(format: String)
   }
-  public init(_ name: String, _ type: ColumnType, nullable: Bool, representation: Representation) { fatalError() }
+  /// `attachment`: the column holds a reference to bytes kept outside the row.
+  public init(_ name: String, _ type: ColumnType, nullable: Bool, representation: Representation, attachment: Bool = false) { fatalError() }
 }
 
 /// The row each row of a table follows, and the columns that hold its key.
@@ -75,6 +76,52 @@ public struct Holds: Sendable {
   ) -> Holds { fatalError() }
 }
 
+/// What an attachment column holds: bytes kept outside the row, named. Mofu makes one from a
+/// file, and the app writes it like any value (`@Column(as: Reference.JSONRepresentation?.self)`).
+public struct Reference: Codable, Hashable, Sendable {
+  /// The attachment id: 32 hex digits, made on the device.
+  public var id: String
+  /// `sha256-8m:` and the hash of the bytes.
+  public var hash: String
+  /// The number of bytes.
+  public var size: Int64
+  /// The media type, as the device said it.
+  public var type: String
+  public var name: String?
+  /// The app's own part, read as the type it was written from: a width, a duration.
+  public func app<A: Decodable>(_ type: A.Type) -> A? { fatalError() }
+  public init(from decoder: any Decoder) throws { fatalError() }
+  public func encode(to encoder: any Encoder) throws { fatalError() }
+}
+
+/// Where the bytes of a reference are, for this device.
+public enum Located: Sendable {
+  /// Here, whole, and checked against the reference's hash.
+  case device(URL)
+  /// A URL to show or play from, for a few minutes.
+  case server(URL, until: Date)
+  /// Not yet stored, released, or not this person's to read.
+  case nowhere
+}
+
+/// An attachment this device made, on its way to the server.
+public struct Upload: Sendable {
+  public enum Refused: Sendable { case tooLarge, taken }
+  /// The attachment id.
+  public var id: String
+  public var size: Int64
+  /// The bytes storage has taken.
+  public var sent: Int64
+  /// The server will not take it. The write that references it comes back rejected.
+  public var refused: Refused?
+}
+
+/// Where this device keeps the bytes of attachments, and the most room they may take. One not
+/// yet stored on the server, or that a write still to send references, is never removed.
+public struct AttachmentFiles: Sendable {
+  public init(directory: URL, maxBytes: Int64? = nil) { fatalError() }
+}
+
 /// The outcome of an operation of the app's, where it was not applied.
 public struct OperationOutcome: Sendable {
   public enum Outcome: Sendable {
@@ -126,7 +173,8 @@ public final class Mofu: Sendable {
     for database: any DatabaseWriter,
     server: URL,
     token: @escaping @Sendable () async -> String?,
-    holds: [Holds]
+    holds: [Holds],
+    attachments: AttachmentFiles? = nil
   ) throws { fatalError() }
 
   /// Begin holding a sync actor. Its rows arrive in the app's tables.
@@ -148,10 +196,32 @@ public final class Mofu: Sendable {
   /// One sync actor this device holds.
   public final class Actor: Sendable {
     public var status: AsyncStream<Status> { fatalError() }
+    /// Bytes kept outside the rows: photos, videos, documents.
+    public var attachments: Attachments { fatalError() }
     /// One partition of a table.
     public func partition<T: Table>(_ table: T.Type, _ value: String) -> Partition { fatalError() }
     /// Rows by their keys, brought in over the socket and held from then on.
     public func fetch<T: Table>(_ table: T.Type, keys: [String]) async throws { fatalError() }
+  }
+
+  /// The attachments of one sync actor. An attachment belongs to the actor it was made for.
+  public final class Attachments: Sendable {
+    /// Make an attachment from a file. The file is copied into this device's store and hashed,
+    /// and sending goes on in the background, through relaunches of the app. What comes back is
+    /// written into a row like any value. The row is sent at once, and the reference when the
+    /// bytes are stored.
+    public func create(
+      from file: URL,
+      type: String,
+      name: String? = nil,
+      app: (any Encodable & Sendable)? = nil
+    ) async throws -> Reference { fatalError() }
+    /// Where the bytes are. Nothing is fetched.
+    public func locate(_ reference: Reference) async -> Located { fatalError() }
+    /// Bring the bytes to this device, check them against the hash, and keep them while there is room.
+    public func download(_ reference: Reference) async throws -> URL { fatalError() }
+    /// The attachments on their way.
+    public var uploads: AsyncStream<[Upload]> { fatalError() }
   }
 
   public final class Partition: Sendable {

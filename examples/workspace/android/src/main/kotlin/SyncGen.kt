@@ -13,7 +13,7 @@ object Sync {
     val workspace = Definition(
         format = 1,
         actor = "workspace",
-        digest = "31ed60c36b59e322",
+        digest = "c44eaa111dbe01fd",
         tables = listOf(
             TableDefinition(
                 name = "members",
@@ -62,6 +62,18 @@ object Sync {
                     ColumnDefinition("messageId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                     ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                     ColumnDefinition("emoji", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                ),
+                follows = Follows(table = "messages", by = listOf("messageId")),
+            ),
+            TableDefinition(
+                name = "files",
+                key = listOf("id"),
+                columns = listOf(
+                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("messageId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("kind", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("file", ColumnType.TEXT, nullable = true, representation = Representation.VALUE, attachment = true),
+                    ColumnDefinition("poster", ColumnType.TEXT, nullable = true, representation = Representation.VALUE, attachment = true),
                 ),
                 follows = Follows(table = "messages", by = listOf("messageId")),
             ),

@@ -5,6 +5,7 @@ import SwiftUI
 struct ChannelView: View {
   // Reading is the app's own, through SQLiteData, as before.
   @FetchAll(Message.where { $0.channelID.eq("development") }) var messages
+  @FetchAll(File.all) var files
   @Dependency(\.defaultDatabase) var database
   @Dependency(\.defaultMofu) var mofu
   @State var channel: Mofu.Partition?
@@ -17,6 +18,9 @@ struct ChannelView: View {
       }
       ForEach(messages) { message in
         Text(message.body)
+        ForEach(files.filter { $0.messageID == message.id }) { file in
+          FileView(row: file)
+        }
       }
       Button("Send") { send("Let's ship v1!") }
     }

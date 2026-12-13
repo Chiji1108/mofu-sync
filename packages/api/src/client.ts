@@ -10,7 +10,9 @@
 
 import type { Merged } from './merge.ts'
 
-export type { Definition, Manifest } from './definition.ts'
+import type { Reference } from './definition.ts'
+
+export type { Definition, Manifest, Reference } from './definition.ts'
 
 /** One synced table as the core sees it, whatever declared it. */
 export type TableInfo = {
@@ -47,6 +49,15 @@ export type Database = {
   kept?(): Promise<boolean>
 }
 
+/** What the core needs of where a device keeps the bytes of attachments. A package for one gives this (`opfs()`). */
+export type Files = {
+  write(id: string, file: Blob): Promise<void>
+  read(id: string): Promise<Blob | null>
+  remove(id: string): Promise<void>
+  /** What is kept, with its size and when it was last read: the oldest go first when room is short. */
+  list(): Promise<{ id: string; size: number; read: Date }[]>
+}
+
 /** The shapes of what this app relays: a presence, and an event. They are types only. */
 export type PassedOn<P, E> = { readonly presence?: P; readonly event?: E }
 export declare function passedOn<P, E = never>(): PassedOn<P, E>
@@ -61,6 +72,13 @@ export type Options<S, P = never, E = never> = {
   formats?: Merged<any>[]
   /** What is relayed and not stored. Left out, the app relays nothing. */
   passedOn?: PassedOn<P, E>
+  /**
+   * Where this device keeps the bytes of attachments, and the most room
+   * they may take. One not yet stored on the server, or that a write still
+   * to send references, is never removed to make room. Left out, the app
+   * has no attachments.
+   */
+  attachments?: { files: Files; maxBytes?: number }
   /** Where the app's Worker is. A sync actor's name is added to it. */
   server: string
   /** Asked for before each connection: what the app's Worker knows the person by. */
@@ -129,8 +147,44 @@ export type Broadcast<E> = {
   on(listener: (event: E, from: string | null) => void): () => void
 }
 
+/** Where the bytes of a reference are, for this device. */
+export type Located =
+  | { at: 'device'; file: Blob } // here, whole, and checked against the reference's hash
+  | { at: 'server'; url: string; until: Date } // a URL to show or play from, for a few minutes
+  | { at: 'nowhere' } // not yet stored, released, or not this person's to read
+
+/** An attachment this device made, on its way to the server. */
+export type Upload = {
+  /** The attachment id. */
+  id: string
+  size: number
+  /** The bytes storage has taken. */
+  sent: number
+  /** The server will not take it. The write that references it comes back *rejected*. */
+  refused?: 'too large' | 'taken'
+}
+
+/** The attachments of one sync actor. An attachment belongs to the actor it was made for. */
+export type Attachments = {
+  /**
+   * Make an attachment from a file. The file is copied into this device's
+   * store and hashed, and sending begins when there is a connection. What
+   * comes back is written into a row like any value. The row is sent at
+   * once, and the reference when the bytes are stored.
+   */
+  create<A = undefined>(file: Blob, about?: { name?: string; type?: string; app?: A }): Promise<Reference<A>>
+  /** Where the bytes are. Nothing is fetched. */
+  locate(reference: Reference<unknown>): Promise<Located>
+  /** Bring the bytes to this device, check them against the hash, and keep them while there is room. */
+  download(reference: Reference<unknown>): Promise<Blob>
+  /** The attachments on their way. The listener is called now and on each change; the function returned stops it. */
+  uploads(listener: (uploads: Upload[]) => void): () => void
+}
+
 /** One sync actor this device holds. */
 export type Actor<S, P = never, E = never> = {
+  /** Bytes kept outside the rows: photos, videos, documents. */
+  attachments: Attachments
   /** Where each connection is, as last said. */
   presence: Presence<P>
   /** Things said once to whoever is connected. */

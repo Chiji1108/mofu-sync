@@ -1,3 +1,4 @@
+import type { Reference } from '@mofu-sync/drizzle'
 import { blob, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 
 // The same tables as the server's, in the same library. Each has one
@@ -72,3 +73,17 @@ export const reactions = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
 )
+
+// What the app keeps of a photo or a video beside its bytes.
+export type Media = { width?: number; height?: number; seconds?: number }
+
+// A file of a message. The row holds references; the bytes are in this
+// browser's own file system, or on the server, or both.
+export const files = sqliteTable('files', {
+  id: text().primaryKey(),
+  workspace: text().notNull(),
+  messageId: text().notNull(),
+  kind: text({ enum: ['image', 'video', 'audio', 'file'] }).notNull(),
+  file: text({ mode: 'json' }).$type<Reference<Media>>(),
+  poster: text({ mode: 'json' }).$type<Reference>(),
+})

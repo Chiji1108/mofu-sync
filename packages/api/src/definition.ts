@@ -3,7 +3,7 @@
 
 import type { Manifest } from '@mofu-sync/definition'
 
-export type { ColumnDefinition, Definition, Manifest, TableDefinition } from '@mofu-sync/definition'
+export type { ColumnDefinition, Definition, Manifest, Reference, TableDefinition } from '@mofu-sync/definition'
 
 /** What is wrong with going from one manifest to the next, for a device still on the first. Empty where nothing is. */
 export declare function breaks(from: Manifest, to: Manifest): string[]

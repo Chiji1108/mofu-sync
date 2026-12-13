@@ -62,3 +62,26 @@ pub mod reaction {
 
     impl ActiveModelBehavior for ActiveModel {}
 }
+
+// A file of a message: a photo, a video, a recording, a document. The row
+// holds references, as JSON; the bytes are in this machine's files, or on
+// the server, or both. Both may be null: the row is here before its bytes.
+pub mod file {
+    use sea_orm::entity::prelude::*;
+
+    #[sea_orm::model]
+    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
+    #[sea_orm(table_name = "files")]
+    pub struct Model {
+        #[sea_orm(primary_key, auto_increment = false)]
+        pub id: String,
+        pub workspace: String,
+        #[sea_orm(column_name = "messageId")]
+        pub message_id: String,
+        pub kind: String,
+        pub file: Option<String>,
+        pub poster: Option<String>,
+    }
+
+    impl ActiveModelBehavior for ActiveModel {}
+}
