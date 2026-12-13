@@ -14,8 +14,10 @@ messages.
 ## A reference
 
 An **attachment column** is a text column the manifest marks
-([Manifest](/docs/spec/definition#manifest)). Its value is null, where
-the column may be, or one reference: a JSON object of at most 4,096
+([Manifest](/docs/spec/definition#manifest)). It may always be null: a
+row can be with others before its file is
+([A reference not yet stored](#a-reference-not-yet-stored)). Its value
+is null or one reference: a JSON object of at most 4,096
 bytes, with these members and no others.
 
 | Member | Meaning |
@@ -49,8 +51,8 @@ actor nor storage is said to compare what was sent with the hash
 
 ## attach
 
-Sent by a device once welcomed, for an attachment it made, before it
-pushes a batch that references it.
+Sent by a device once welcomed, for an attachment it made and has not
+been told is stored.
 
 | Field | Meaning |
 | --- | --- |
@@ -194,6 +196,42 @@ its bytes.
 No message says an attachment was released or deleted. A device learns
 it as a `fetched` with no URL, or a change *rejected*.
 
+## A reference not yet stored
+
+A device never sends a reference to an attachment it made and has not
+been told is stored or refused. Nothing else waits for that.
+
+When the app writes such a reference, the write of that one column is
+recorded apart from the rest of the operation, as a **held write**: an
+update of the column, on the row and the base version the app saw, with
+no seq. The rest is an ordinary operation: an insert carries null for
+the column, and an update that wrote nothing else is not recorded.
+
+A held write is in the outbox for every rule but one:
+
+- the app sees it, applied on top like any operation;
+- its base version is raised as an operation's is, when a batch of the
+  device's own is confirmed
+  ([When a batch is confirmed](/docs/spec/sending#when-a-batch-is-confirmed));
+- a reset hands it to the app with the rest;
+- **it is in no batch.** A batch is the operations that have a seq.
+
+It ends in one of three ways:
+
+- `attached` says stored, or refuses as *too large* or *taken*: the held
+  write takes the next seq, and is from then on an operation like any
+  other, behind whatever was written meanwhile. Refused, it comes back
+  *rejected*, which is how the app is told;
+- the app writes the column again: the held write is dropped, and the
+  new write stands in its place, held or not;
+- the app deletes the row: the held write is dropped.
+
+So the actor is sent nothing new: a row, and later an update of one
+column. Another device has the row before it has the reference. A write
+by another device to the column meanwhile is weighed against the held
+write as against any write made when it was made: under *reject*, the
+held write is *rejected*.
+
 ## What the device does
 
 Beside its database a device keeps a **store** of bytes by attachment
@@ -205,14 +243,9 @@ that grant.
 - An attachment is made without the actor: the device copies the file
   into its store, hashes it, and makes the id. The app writes the
   reference into a row as it writes any value.
-- **A device does not push a batch while an operation in it references
-  an attachment it made that it has not been told is stored or
-  refused.** It sends `attach`, sends the parts, sends `complete`, and
-  pushes when `attached` says stored. Operations are sent in the order
-  they were made, so every later operation waits too.
-- Refused as *incomplete*, it begins again with `attach`. Refused as
-  *too large* or *taken*, it pushes the batch as it is, and the change
-  comes back *rejected* like any other.
+- For each attachment it made and has not been told is stored, it sends
+  `attach`, sends the parts, and sends `complete`.
+- Refused as *incomplete*, it begins again with `attach`.
 - A socket lost changes nothing it keeps. Welcomed again, it sends
   `attach` with the first part it has no receipt for.
 - Receipts are of one grant. Whenever `attached` names a grant id that

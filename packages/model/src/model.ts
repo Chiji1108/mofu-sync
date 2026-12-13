@@ -30,7 +30,8 @@
 // an actor restored, the actor's epoch being kept outside it; a
 // database that connects as someone else; the actor delivering its entries downstream,
 // and a reader that keeps its rows from them; what is relayed and not
-// stored, a presence and a broadcast.
+// stored, a presence and a broadcast; a write of a reference that is held
+// until its attachment is stored (the attachment itself is in attachments.ts).
 //
 // Not modelled: operations of one row joined in a batch, a fullResync sent in
 // several messages, schemas, an older socket of the same client.
@@ -86,8 +87,13 @@ export type ColumnGenerations = Partial<Record<Column, number>>
 export type Rows = Map<string, Row>
 export type Db = Record<Table, Rows>
 
-/** One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse. */
-export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean } & (
+/**
+ * One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse.
+ * `held`: a write of a reference whose attachment is not stored yet. It is
+ * in the outbox and shown to the app, and has no seq: it is not sent. It
+ * takes the next seq when the attachment is stored, or refused.
+ */
+export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean; held?: true } & (
   | { kind: 'insert'; a: number; b: number; n: number; s?: number[]; doc: number[]; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[]; include?: number[] }
   /** `on`, here and below, is the generation of the column the write was made on: none, where the device knew of none. */
   | { kind: 'set'; col: Col; value: number; base: number; on?: number }
@@ -766,7 +772,37 @@ export class Device {
     const row = this.visible()[table].get(key)
     if (!row) return
     // The edit is made on what the app sees, and that is what it is judged against.
+    this.unhold((o) => o.key === key && o.table === table && o.kind === 'set' && o.col === col)
     this.outbox.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'set', col, value, base: row[col].ver, on: row.restarted[col] })
+  }
+
+  /**
+   * The app wrote a reference to an attachment this device made, and its
+   * bytes are not stored yet. The write is recorded as any write of a value
+   * is, on what the app sees, but with no seq: nothing sends it, and what is
+   * written after it does not wait.
+   */
+  hold(table: Table, key: string, col: Col, value: number, bad?: boolean) {
+    const row = this.visible()[table].get(key)
+    if (!row) return
+    // One column holds one reference: a write of the column takes the place of one still held.
+    this.unhold((o) => o.key === key && o.table === table && o.kind === 'set' && o.col === col)
+    this.outbox.push({ seq: Infinity, held: true, table, key, gen: row.gens[0]!, bad, kind: 'set', col, value, base: row[col].ver, on: row.restarted[col] })
+  }
+
+  /** The attachment is stored, or was refused: the write takes the next seq and is sent in its turn, behind whatever was written meanwhile. */
+  stored(i: number) {
+    const held = this.outbox.filter((o) => o.held)
+    const op = held[i % held.length]
+    if (!op) return
+    this.outbox = this.outbox.filter((o) => o !== op)
+    delete op.held
+    op.seq = this.next()
+    this.outbox.push(op)
+  }
+
+  private unhold(which: (o: Op) => boolean) {
+    this.outbox = this.outbox.filter((o) => !(o.held && which(o)))
   }
 
   add(table: Table, key: string, amount: number, bad?: boolean) {
@@ -799,7 +835,10 @@ export class Device {
 
   delete(table: Table, key: string, bad?: boolean) {
     const row = this.visible()[table].get(key)
-    if (row) this.outbox.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'delete' })
+    if (!row) return
+    // A reference held for a row the app has deleted is never sent.
+    this.unhold((o) => o.key === key && o.table === table)
+    this.outbox.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'delete' })
   }
 
   // ---- what the device holds of m ----
@@ -837,6 +876,8 @@ export class Device {
    * the app. What was in flight may have been applied; the rest was never sent.
    */
   private reset() {
+    // A write still held is handed to the app with the rest: it was never sent.
+    while (this.outbox.some((o) => o.held)) this.stored(0)
     for (const o of this.outbox) this.told.push([o.seq, this.sent !== null && o.seq <= this.sent ? 'removed' : 'reset'])
     // As they would have been sent: a merge with what the app's document holds, which is forgotten below.
     this.discarded.push(...structuredClone(this.logged()))
@@ -890,8 +931,10 @@ export class Device {
       sock.up.push({ type: 'ask', partition, which: 'newest' })
     }
     if (this.sent === null) {
-      if (this.outbox.length === 0) return
-      this.sent = this.outbox[this.outbox.length - 1]!.seq
+      // A write that is held has no seq, and is in no batch.
+      const newest = this.outbox.findLast((o) => !o.held)
+      if (!newest) return
+      this.sent = newest.seq
     } else if (this.pushedHere) return
     this.pushedHere = true
     sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.logged().filter((o) => o.seq <= this.sent!)) })

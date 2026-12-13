@@ -175,6 +175,10 @@ What a device keeps, for each actor it syncs
 - **Outbox**: the operations the actor has not yet confirmed, in the order
   the writes were made. What the app reads is the confirmed state with the
   outbox applied on top.
+- **Held write**: a write of a reference to an attachment the device
+  made and has not been told is stored. It is in the outbox and has no
+  seq: the app sees it, and it is not sent until the attachment is
+  ([A reference not yet stored](/docs/spec/attachments#a-reference-not-yet-stored)).
 - **Sequence number**, or **seq**: the number of an operation. A database
   never gives one twice, whatever leaves the outbox
   ([Seq](/docs/spec/device-state#seq)).

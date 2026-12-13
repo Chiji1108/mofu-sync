@@ -14,6 +14,9 @@ export type Step =
   | { do: 'merge'; d: number; table: Table; key: string; payload: number[]; bad: boolean }
   | { do: 'elements'; d: number; table: Table; key: string; value: number[]; bad: boolean }
   | { do: 'delete'; d: number; table: Table; key: string; bad: boolean }
+  // A reference written whose attachment is not stored yet; and one of those held, stored or refused.
+  | { do: 'hold'; d: number; table: Table; key: string; col: Col; value: number; bad: boolean }
+  | { do: 'stored'; d: number; i: number }
   | { do: 'connect' | 'disconnect' | 'push' | 'actorReads' | 'deviceReads'; d: number }
   // The device's connection is lost and it connects again, while the actor still has the socket and what was sent on it; the actor reads from such a socket.
   | { do: 'reopen' | 'actorReadsEarlier'; d: number }
@@ -166,6 +169,8 @@ export class World {
       case 'merge': return dev.merge(s.table, s.key, s.payload, s.bad)
       case 'elements': return dev.elements(s.table, s.key, s.value, s.bad)
       case 'delete': return dev.delete(s.table, s.key, s.bad)
+      case 'hold': return dev.hold(s.table, s.key, s.col, s.value, s.bad)
+      case 'stored': return dev.stored(s.i)
       case 'want': return dev.want(s.partition)
       case 'unwant': return dev.unwant(s.partition)
       case 'letGo': return dev.letGo(s.partition)
@@ -310,6 +315,10 @@ export class World {
     this.devices.forEach((dev, d) => {
       if (!additive(dev.contract, this.actor.contract)) this.step({ do: 'update', d })
     })
+    // Every upload ends.
+    this.devices.forEach((dev, d) => {
+      while (dev.outbox.some((o) => o.held)) this.step({ do: 'stored', d, i: 0 })
+    })
     for (let round = 0; round < 60; round++) {
       let quiet = true
       this.devices.forEach((dev, d) => {
@@ -363,6 +372,17 @@ export class World {
       if (was && was.actor === dev.actorId && was.identity === dev.syncedIdentity && dev.cursor < was.cursor) out.push(`device ${dev.id}: the cursor went back from ${was.cursor} to ${dev.cursor}`)
       this.last[d] = { actor: dev.actorId, identity: dev.syncedIdentity, cursor: dev.cursor }
     })
+    // The app sees a reference it wrote for as long as it is held: on the row and the column it was written on.
+    for (const dev of this.devices) {
+      const shown = dev.visible()
+      for (const o of dev.outbox) {
+        if (!o.held || o.kind !== 'set') continue
+        const row = shown[o.table].get(o.key)
+        if (row?.gens.includes(o.gen) && row.restarted[o.col] === o.on && row[o.col].value !== o.value) out.push(`device ${dev.id} holds ${o.value} for ${o.table}/${o.key}.${o.col}, and its app sees ${row[o.col].value}`)
+      }
+      // Nothing held is in flight.
+      if (dev.sent === Infinity) out.push(`device ${dev.id} sent a write that is held`)
+    }
     // With nothing on its way, each connected device has heard of the others exactly what each last said and it may see.
     const live = (d: number) => this.socks[d]!.open && this.socks[d]!.welcomed && this.devices[d]!.welcomed
     if (this.socks.every((s) => s.up.length === 0 && s.down.length === 0) && this.earlier.every((e) => !e || e.length === 0)) {

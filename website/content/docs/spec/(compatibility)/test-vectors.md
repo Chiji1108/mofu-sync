@@ -404,5 +404,12 @@ model of their own, `packages/model/src/attachments.ts`):
 - a device that loses its socket between two parts sends only what
   storage has not taken; one answered with another grant id forgets its
   receipts and begins again from part 1;
-- a device does not push while an attachment of the batch is not stored,
-  and pushes at once where it was refused as *too large*.
+- a row inserted with a reference not yet stored: the insert is pushed
+  with null, what is written after it is pushed, and the reference
+  follows as an update once stored;
+- a held write whose row's insert was confirmed meanwhile is not in
+  conflict with it; one whose column another device wrote meanwhile is,
+  and under *reject* is *rejected*;
+- a held write is dropped when its column is written again or its row
+  deleted; refused as *too large*, it is sent and *rejected*; at a reset
+  it is handed to the app.
