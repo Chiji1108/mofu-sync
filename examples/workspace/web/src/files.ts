@@ -13,14 +13,11 @@ export async function sendFile(actor: Workspace, workspace: string, channelId: s
   const { kind, media, poster } = await describe(picked)
   // Copied into this browser's store and hashed. Nothing waits for the server.
   const file = await actor.attachments.create(picked, { name: picked.name, type: picked.type, app: media })
+  const small = poster && (await actor.attachments.create(poster, { type: poster.type }))
   const messageId = crypto.randomUUID()
-  await db.insert(messages).values({ id: messageId, workspace, channelId, author: me, body: '' })
-  await db.insert(files).values({
-    id: crypto.randomUUID(),
-    workspace,
-    messageId,
-    kind,
-    file,
-    poster: poster && (await actor.attachments.create(poster, { type: poster.type })),
-  })
+  // The message and its file, as one transaction.
+  await db.batch([
+    db.insert(messages).values({ id: messageId, workspace, channelId, author: me, body: '' }),
+    db.insert(files).values({ id: crypto.randomUUID(), workspace, messageId, kind, file, poster: small }),
+  ])
 }

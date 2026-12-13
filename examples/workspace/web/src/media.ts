@@ -15,10 +15,13 @@ export async function describe(file: File): Promise<Described> {
     const video = await loaded(document.createElement('video'), file, 'loadeddata')
     const media = { width: video.videoWidth, height: video.videoHeight, seconds: video.duration }
     // The first frame, as the poster.
-    return { kind: 'video', media, poster: await small(video, video.videoWidth, video.videoHeight) }
+    const poster = await small(video, video.videoWidth, video.videoHeight)
+    URL.revokeObjectURL(video.src)
+    return { kind: 'video', media, poster }
   }
   if (file.type.startsWith('audio/')) {
     const audio = await loaded(document.createElement('audio'), file, 'loadedmetadata')
+    URL.revokeObjectURL(audio.src)
     return { kind: 'audio', media: { seconds: audio.duration }, poster: null }
   }
   return { kind: 'file', media: {}, poster: null }
