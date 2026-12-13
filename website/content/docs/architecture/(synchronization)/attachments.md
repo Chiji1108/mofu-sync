@@ -43,11 +43,29 @@ yet.
 A SQLite blob is still a value in a row, for what is small. An attachment
 is for what is not.
 
-There is no deduplication. Two uploads of the same bytes are two
-attachments. Sharing bytes between uploads is what makes deleting hard
-(a delete on its way meets the same content registered again) and what
-lets someone who only knows a hash reach a file. Storage is cheap beside
-either.
+### Used again, not found again
+
+> An attachment someone can already reference can be referenced again.
+> Beyond that, the same bytes are not looked for.
+
+A file forwarded from one message to another is one attachment with two
+rows that reference it. The app writes the reference it read into the
+new row; nothing is uploaded, and the bytes are kept until neither row
+is left. This is [rule 1](#three-rules) and needs nothing more: whoever
+can see a row that references a file can read the file anyway.
+
+What Mofu does not do is find that two uploads hold the same bytes. A
+photo picked twice is two attachments. Where ids are hashes of the
+content, knowing a hash stands for having the file, and the protocol
+then has to take that back: Couchbase's asks a device to prove it holds
+the bytes, by hashing them with a number the server picks, before it
+lets a document reference an attachment the server already has, and
+checks each download against the documents the reader can see. Here an
+id says nothing of the content, so there is nothing to prove; and a
+delete on its way never meets the same content registered again.
+
+A client may notice that a file was attached before and use its earlier
+reference. That is a saving on the device, and no promise.
 
 ## What the actor keeps
 
@@ -187,7 +205,8 @@ it is not set back with the actor.
 | After a restore, every reference in the restored rows has its bytes | promised |
 | No object is ever left that nothing names | not promised |
 | A file deleted in object storage by anything but Mofu | not recovered: outside what Mofu promises |
-| The same bytes stored once | not offered |
+| A reference copied to another row uploads nothing | promised |
+| The same bytes, uploaded twice, stored once | not offered |
 
 Objects are left behind in two cases: an actor that stopped between the
 two steps of a delete, and uploads granted after the moment an actor was
@@ -280,7 +299,8 @@ file and its poster.
 
 ## Left out
 
-- Deduplication, within an actor or across actors.
+- Finding that two uploads hold the same bytes, within an actor or
+  across actors.
 - Moving an attachment to another sync actor. It is uploaded there again.
 - Anything the server would do to the bytes: resizing, transcoding,
   streaming formats, reading a media type from the content.
@@ -328,5 +348,10 @@ file and its poster.
   of request. Not yet tried with an attachment id as the key.
 - Whether the period before an unreferenced attachment is released needs
   to be the app's to set.
+- A reference copied into a new row after its first row was deleted.
+  While the attachment is *released* the bytes are there and it is
+  stored again; once they are deleted the change is *rejected*. To be
+  put in the model, with the delete and the new row arriving in either
+  order.
 - That rule 3 holds when a restore is undone, and across several
   restores. It is reasoned, and is to be put in the model first.
