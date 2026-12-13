@@ -8,9 +8,9 @@ and a row is sent whole to every device that holds it. So the bytes are
 kept in object storage, and the row holds a small value that points at
 them.
 
-This page is a design. None of it is in [the protocol](/docs/spec) or in
-the [model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
-yet.
+This page is a design. None of it is in [the protocol](/docs/spec) yet.
+Its rules are held by a model of their own
+([How it is checked](#how-it-is-checked)).
 
 ## What an attachment is
 
@@ -76,8 +76,14 @@ own, one row for each:
 | --- | --- |
 | **granted** | a device may upload it. Nothing may reference it yet |
 | **stored** | the bytes are in object storage. Rows may reference it |
-| **released** | no row references it. The bytes are still there |
-| (no row) | the bytes are deleted, or about to be |
+
+
+When no row has referenced a stored attachment for a while, it is
+**released**: its row is gone from this table, its id means nothing any
+more, and what is left is the object's name in a list of objects to
+delete, with the time. There is no way back from released. A device that
+still wants the file uploads it again, and it is stored under another
+name.
 
 With the state it keeps the hash and the size the device said, the
 identity it was granted to, the name of the object in storage, and when
@@ -131,12 +137,11 @@ used again until it expires, so an object sent by a plain signed `PUT`
 could be written over after rows already referenced it.
 
 A device that asks again is answered by what the actor holds: *stored*
-needs nothing more; *granted* is given URLs again; *released* is stored
-again, since the bytes are still there.
+needs nothing more; *granted* is given the grant's URLs again; an id the
+actor does not have is granted, whether it is new or was released.
 
-A grant that is not finished ends when its URLs have expired, and not
-before, so no upload can arrive for a grant the actor has dropped. A
-multipart upload left unfinished is aborted then.
+A grant that is not finished ends when its URLs expire, and its upload
+is aborted. A part sent late then has nowhere to go.
 
 ## One way to hash, one way to send
 
@@ -180,14 +185,22 @@ access has since been revoked.
 A row that references an attachment is deleted or pointed elsewhere:
 the actor notes it in the same transaction. An attachment no row
 references, for a short period the app sets, is *released*. The period
-covers a file moved from one row to another in two batches, and an
-upload whose batch has not arrived yet.
+covers a file moved from one row to another in two batches, a reference
+copied just as its first row is deleted, and an upload whose batch has
+not arrived yet. A change that references an attachment after it was
+released is *rejected*.
 
-Released for the whole restore period, counted from the later of its
-release and the actor's last restore, it is deleted: first its row in
-the actor's table, in a transaction, and afterwards the object. An actor
-that stops between the two leaves an object no one names. It never
+An object released for the whole restore period, counted from the later
+of its release and the actor's last restore, is deleted: first its entry
+in the actor's list, in a transaction, and afterwards the object. An
+actor that stops between the two leaves an object no one names. It never
 leaves a row that names bytes that are gone.
+
+Released is final because of restores. An actor can always be restored
+to a moment just before an object was deleted, when its attachment was
+already released. Were a released attachment stored again on request,
+that restored actor would let a row reference bytes that are gone. The
+model found this; the first draft of this page had it.
 
 The time of the last restore is kept by
 [the control plane](/docs/architecture/control-plane) with the epoch, so
@@ -348,10 +361,34 @@ file and its poster.
   of request. Not yet tried with an attachment id as the key.
 - Whether the period before an unreferenced attachment is released needs
   to be the app's to set.
-- A reference copied into a new row after its first row was deleted.
-  While the attachment is *released* the bytes are there and it is
-  stored again; once they are deleted the change is *rejected*. To be
-  put in the model, with the delete and the new row arriving in either
-  order.
-- That rule 3 holds when a restore is undone, and across several
-  restores. It is reasoned, and is to be put in the model first.
+
+## How it is checked
+
+`packages/model/src/attachments.ts` is these rules as a small program of
+their own, beside the model of sync
+([How it is checked](/docs/architecture/confirmed-and-pending#how-it-is-checked)):
+an actor's table and its rows, object storage, and time. fast-check
+takes steps in any order: a grant, bytes sent (also late, also to a URL
+used again), a row written or deleted, a read, the actor's alarm, a
+delete that lands late or never, and the actor restored to any moment of
+the restore period, including one of a history it had left.
+
+After every step:
+
+- a row references only an attachment that is stored, with the hash the
+  row says;
+- a stored attachment has its bytes, and they are the bytes it had when
+  it was stored;
+- a reference is taken only from someone granted the attachment or shown
+  it by a row, and a read is answered only for them.
+
+Each rule is also broken on purpose, and random histories find every
+one: rule 3 counted without the restore; an object named by its id; a
+row that references what is only granted, or with another hash, or
+unseen; a read by id alone; a plain signed `PUT`.
+
+What it leaves out: parts (an upload is one part), any check of what was
+sent against its hash, a device's own store, and everything of sync but
+a row with a reference and a visibility. That a write to the row and the
+check are one transaction is how the model is written, not something it
+tests.
