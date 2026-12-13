@@ -345,7 +345,8 @@ Rules, shapes and the app:
   manifest the actor does not take is refused; a device whose manifest
   changed takes the actor whole;
 - the digest of a manifest, given its bytes;
-- the largest and smallest integers, blobs and nulls arrive unchanged;
+- the largest and smallest integers that may be synced, blobs and nulls
+  arrive unchanged; an integer one beyond, and NaN, are *rejected*;
 - a table keyed by several columns: an insert, an update and a delete; two
   rows that share all but one column of the key; a tombstone answered
   *gone*;

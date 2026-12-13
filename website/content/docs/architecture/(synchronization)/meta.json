@@ -5,6 +5,7 @@
     "partial-sync",
     "conflicts",
     "presence-and-broadcast",
+    "attachments",
     "confirmed-and-pending",
     "device",
     "server"

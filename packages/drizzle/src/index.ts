@@ -108,6 +108,9 @@ export type Defined<S extends Schema> = Definition & {
 
 const sqliteTypes = ['integer', 'real', 'text', 'blob'] as const
 
+/** The most columns a synced table may have. */
+export const maxColumns = 98
+
 /**
  * A sync definition, from the tables of one kind of sync actor. A table
  * not named in `tables` is the actor's alone. The server imports what
@@ -141,6 +144,8 @@ export function define<S extends Schema>(definition: {
     /** A column's name, once it is known to be this table's. */
     const own = (column: SQLiteColumn, as: string) => (column.table === table ? column.name : no(`${as} is "${column.name}", a column of another table`))
 
+    // SQLite on the server takes 100 columns in a table, and two of them are Mofu's.
+    if (config.columns.length > maxColumns) no(`a synced table has at most ${maxColumns} columns, and this one has ${config.columns.length}`)
     const key = config.primaryKeys[0]?.columns.map((c) => c.name) ?? config.columns.filter((c) => c.primary).map((c) => c.name)
     if (key.length === 0) no('a synced table has a primary key')
     keys.set(table, key)

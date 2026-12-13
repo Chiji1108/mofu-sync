@@ -2,18 +2,21 @@
 title: Open questions
 ---
 
-- Whether every 64-bit integer survives the server. JavaScript's ordinary
-  number cannot hold them all; either the server core is shown to carry them
-  whole, or version 1 takes only integers a JavaScript number holds exactly.
-  To be settled by trying it on a Durable Object.
-- The largest page a device may ask for, and the largest it may be sent
-  now that a page carries the rows that follow its rows.
+- The largest message, page and change-log entry, in bytes. A row is
+  2 MB at most ([Terms](/docs/spec/terms#data-model)), a host takes a
+  message of 32 MiB, and the numbers follow from how many rows a batch,
+  a page and a transaction may hold. A page also carries the rows that
+  follow its rows.
+- How a row's size is counted alike on a device and on the actor, so
+  that a device can tell before it sends.
+- How a device learns that a merging column's document is near the
+  largest row, in time for the app to have the column restarted.
 - What it costs an actor to find a partition's rows in the order they
   arrived, and whether it keeps an index of its own for it.
 - A row deleted with the rows that follow it: whether a table may ask
   that they stay.
-- The largest entry of the change log, and whether several entries may
-  share a row so that removing them writes less.
+- Whether several entries of the change log may share a row so that
+  removing them writes less.
 - How a composite primary key is kept as one value in Mofu's own tables.
   It must come out the same on the device, where a trigger writes it in
   SQL, and on the actor, for every value a key column may hold.
@@ -39,7 +42,6 @@ title: Open questions
   first connects, while its clock stands behind the seqs the lost database
   gave ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
   It is removed as if applied, and the app is told.
-- The largest message, and what a device does with a row that does not fit.
 - What a device should do when its cursor is ahead of the actor. This draft
   resyncs it in full, which removes the device's rows the actor no longer has.
 - Two databases with one client id, both in use (a copy restored on a
@@ -56,9 +58,8 @@ title: Open questions
   that write ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
   The check then meets it a second time. Whether that is enough, or the
   device must keep each write's document apart.
-- The largest document a merging column may hold, and the largest merge payload.
-  A row has a largest size in a Durable Object's SQLite, and a message
-  has one too.
+- The largest merge payload. The document it is merged into is bounded
+  by its row.
 - Whether a merging column takes a version when a merge payload is merged. No
   device reads one: nothing is judged against it.
 - The largest presence. All the presences of a socket must fit in what

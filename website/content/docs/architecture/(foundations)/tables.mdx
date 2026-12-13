@@ -125,9 +125,32 @@ is a table's name, a row's key, a column's name and a SQLite value (integer,
 real, text, blob or null). There is no separate wire schema for the app's
 data.
 
-One value needs care: a SQLite integer is 64 bits, and JavaScript's ordinary
-number does not hold every one of them. Whether the server carries them
-whole has to be tried on a Durable Object before it is promised ([Open questions](/docs/project/open-questions)).
+### Limits
+
+A value passes through several places on its way: the device's SQLite,
+the message, the actor's SQLite, and whatever reads the change log
+afterwards. What may be synced is what the narrowest of them takes, and
+it is refused at the first place that can tell, never cut down or
+rounded.
+
+| | Limit | Why |
+| --- | --- | --- |
+| An integer | from −(2^53 − 1) to 2^53 − 1 | The server is JavaScript, and Cloudflare says a larger integer read from a Durable Object's SQLite may come back less exact |
+| A real | not NaN | SQLite stores NaN as null |
+| A row, with all its values | 2 MB | A Durable Object's SQLite takes more, but D1 takes 2 MB, and a row must fit a projection there whether or not the app has one yet ([Downstream](/docs/architecture/downstream)) |
+| A synced table's columns | 98 | SQLite on the server takes 100, and two are Mofu's ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)) |
+
+A change that breaks one of the first three is *rejected*, with the
+reason, and the app is told as for any rejected change. A client in a
+language whose integers are 64 bits checks before it sends. The fourth
+is found when the definition is made.
+
+An id that needs all 64 bits is kept as text or as a blob. What does not
+fit in a row is an [attachment](/docs/architecture/attachments). A
+[merging column's](/docs/architecture/conflicts#columns-that-merge)
+document is a value of its row and is bounded with it; one that has
+grown near the limit is begun again by
+[restarting the column](/docs/architecture/conflicts#restarting-a-column).
 
 ## Telling Mofu, and the check
 

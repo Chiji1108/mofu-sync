@@ -35,8 +35,11 @@ has been restored. A restore changes both.
 
 ## Data model
 
-- **Value**: what SQLite stores: null, a 64-bit integer, a 64-bit float, text
-  (UTF-8) or a blob.
+- **Value**: what SQLite stores: null, an integer, a 64-bit float, text
+  (UTF-8) or a blob. A synced integer is from −(2^53 − 1) to 2^53 − 1,
+  and a synced float is not NaN.
+- **Row size**: the bytes of a row's values together. A synced row is 2 MB
+  at most (2,000,000 bytes).
 - **Primary key**, or **key**: the values of a table's primary key columns,
   in the order the table declares them: one value, or several (a
   **composite primary key**). None of them is null. A column of the key is
@@ -316,4 +319,5 @@ differs.
 | cursor | checkpoint, last seen version | Not the last version seen: that is the seen-through version. |
 | held range | window, subscription | Of a paged table, by arrival version. |
 | follows | foreign key that cascades | It also decides where the row is synced and whom it is excluded from. |
+| blob | blob, attachment, file | A value in a row, inside SQLite. Bytes kept outside it are an attachment ([Attachments](/docs/architecture/attachments)), which the protocol does not have yet. |
 | visibility | per-row access control, an allow or a deny list | Fixed at insert, and never changed. It decides who is sent a row, not who may do what: that is the app's check and the sync actor. |

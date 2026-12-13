@@ -27,11 +27,14 @@ that something that begins and ends has no name yet.
 | A batch in the outbox | its number | its result arrives | sent again, it is applied once and answered as it was |
 | What a device holds | cursor, and the ranges it holds | the change log no longer reaches it | the device takes the actor whole, and keeps its outbox |
 | A connection | the socket, in the order hellos were read | the same client says hello again | the socket is closed, and nothing read from it is applied |
+| An attachment (a design: [Attachments](/docs/architecture/attachments)) | attachment id; in storage, a name the actor makes at each grant | no row references it for the whole restore period | a delete is of a name that is never written again |
+| An upload | the grant, and storage's upload id | it is finished, or its URLs expire | begins again; parts sent for a grant that ended are aborted |
 
 The first five are generations in the narrow sense of
 [Terms](/docs/spec/terms#data-model): one inside the next, and a change
-is applied only where all are the ones it was made on. The last three are
-the same rule about what is on its way.
+is applied only where all are the ones it was made on. The next three are
+the same rule about what is on its way, and the last two the same rule
+about what is kept outside the database.
 
 ## Two rules beside it
 

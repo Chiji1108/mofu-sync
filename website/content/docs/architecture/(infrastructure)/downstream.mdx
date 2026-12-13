@@ -43,6 +43,11 @@ A package is named for what it sits inside, as the others are
 ([Packages](/docs/ecosystem/packages)). A projection in another
 database is another package beside `@mofu-sync/d1`.
 
+A projection is the app's choice, and the limit on a row is set as if
+every app had one: a D1 row is 2 MB at most, so a synced row is too
+([Limits](/docs/architecture/tables#limits)). An app that adds a
+projection later then finds no row that does not fit.
+
 Each layer knows the ones above it in this table and none below. The core
 knows of no layer: it is told, when the app sets it up, where to hand its
 entries.

@@ -57,8 +57,9 @@ as that of an insert coalesced into it.
 
 For an *insert*:
 
-1. If the table or a column is not one the actor knows, the result is
-   *rejected*.
+1. If the table or a column is not one the actor knows, or a value is
+   not one that may be synced (an integer outside −(2^53 − 1) to
+   2^53 − 1, a float that is NaN), the result is *rejected*.
 2. If the row follows a parent and the actor has no such parent of the
    generation the insert names, the result is *gone*.
 3. If there is already a row with the key, two devices made the same
@@ -92,7 +93,8 @@ For an *insert*:
    fault of the check: the result is *rejected*, the actor does not mend
    the list, and it reports the fault to the app on the server.
 6. The row is inserted. Columns the change does not carry take the table's
-   defaults. If the table's constraints refuse it, the result is *rejected*.
+   defaults. If the table's constraints refuse it, or the row would be
+   over 2 MB, the result is *rejected*.
 7. The actor's version goes up by one; the row and every column take it.
    The row has the generation the insert carried, and its key is no
    longer among the tombstones. The row's visibility is what the check
@@ -104,7 +106,8 @@ For an *update*:
 1. If there is no such row, or the row is not of the generation the
    update names, the result is *gone*, whether or not the key is
    among the tombstones. An update never makes a row.
-2. Unknown table or column, or a column sent in a form that is not its
+2. Unknown table or column, a value that may not be synced (as for an
+   insert), or a column sent in a form that is not its
    representation's (a value for a counter, an amount for a value
    column): *rejected*.
 3. A column that places the row (the table's partition column, a column
@@ -143,7 +146,8 @@ For an *update*:
 8. The value columns are written, the amounts are added, elements and
    keys are put in and taken out, and each merge payload
    is merged into the document the column holds. If the table's
-   constraints refuse it, a sum does not fit a 64-bit integer, or a merge payload
+   constraints refuse it, a sum is not an integer that may be synced, the
+   row would be over 2 MB, or a merge payload
    is not one the column's format reads, the result is *rejected*.
 9. If a column now holds another value than it did, the actor's version
    goes up by one and the columns that changed take it. If none does

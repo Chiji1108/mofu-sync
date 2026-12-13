@@ -311,8 +311,10 @@ What this costs, and does not cover:
 - **The column grows with the edits made to it.** Yjs keeps a trace of
   what was deleted. This is the one place where something of the app's
   grows with edits and not with rows, and it is the app's choice
-  ([What stays](/docs/architecture/invariants#what-stays)). A row has a
-  largest size on the server, and a document must stay under it.
+  ([What stays](/docs/architecture/invariants#what-stays)). A row is 2 MB
+  at most ([Limits](/docs/architecture/tables#limits)), and the document
+  is part of its row. One that has grown near that is begun again by
+  [restarting the column](#restarting-a-column).
 - **Each save is a row written**, and the server reads the whole
   document to merge into it. An app saves a document a moment after
   typing stops, not at every key: two seconds, and at least every ten,
