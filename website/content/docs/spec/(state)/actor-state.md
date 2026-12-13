@@ -34,6 +34,15 @@ implementation's: nothing below is sent as it is stored.
   when it was made, until it expires or the row is made again.
   A row deleted
   with its parent is not among them: the parent's absence answers for it.
+- **attachments**: for each attachment granted or stored, its id, which
+  of the two it is and since when, its hash, size and media type, the
+  identity it was granted to, the object's name in storage, and for a
+  grant, the upload in storage and when the grant ends
+  ([Attachments](/docs/spec/attachments)).
+- **references**: which rows reference which attachment. It follows
+  from the rows, and is kept so that it need not be worked out.
+- **released objects**: the name in storage of each attachment released
+  and not yet deleted, and when it was released.
 - **with each open socket**, kept by the host and not in the database:
   its client id, its identity, the contract digest of its hello, a number
   that names the socket while it is open, and the presences said on it
@@ -51,7 +60,11 @@ actor, where it is raised before the actor is restored
 ([The control plane](/docs/architecture/control-plane)).
 
 Before it welcomes a device, and before it sends anything else out of
-itself, the actor is told the epoch kept outside. If that is greater than
+itself, the actor is told the epoch kept outside, and when it was last
+raised: the time the actor was **last restored**, which is not in its
+database and so is not set back with it
+([Releasing and deleting](/docs/spec/attachments#releasing-and-deleting)).
+If the epoch is greater than
 its own, it keeps it and makes a new actor id. A device then finds an
 actor that is not the one it last spoke to, and is reset
 ([Reset](/docs/spec/connecting#reset)). How the

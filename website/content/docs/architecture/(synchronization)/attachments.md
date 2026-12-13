@@ -8,9 +8,10 @@ and a row is sent whole to every device that holds it. So the bytes are
 kept in object storage, and the row holds a small value that points at
 them.
 
-This page is a design. None of it is in [the protocol](/docs/spec) yet.
-Its rules are held by a model of their own
-([How it is checked](#how-it-is-checked)).
+This page is the design. What a device and an actor say to each other
+is in the specification ([Attachments](/docs/spec/attachments)), and the
+rules are held by a model of their own
+([How it is checked](#how-it-is-checked)). Nothing is built.
 
 ## What an attachment is
 
@@ -356,7 +357,10 @@ file and its poster.
 - How the actor finds whether a visible row references an attachment
   without reading many rows, and what its table of references costs
   beside a row written.
-- How a reference is encoded as a value, and the largest *app* part.
+- An upload that takes long keeps every later write of its device
+  waiting: operations are sent in order
+  ([What is not yet settled](/docs/spec/open)). An app that does not
+  want that writes the row once the attachment is stored.
 - Nuke and Coil are each said to take a loader of the app's for a kind
   of request. Not yet tried with an attachment id as the key.
 - Whether the period before an unreferenced attachment is released needs

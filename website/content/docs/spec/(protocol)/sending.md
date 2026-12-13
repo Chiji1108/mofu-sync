@@ -93,8 +93,10 @@ For an *insert*:
    fault of the check: the result is *rejected*, the actor does not mend
    the list, and it reports the fault to the app on the server.
 6. The row is inserted. Columns the change does not carry take the table's
-   defaults. If the table's constraints refuse it, or the row would be
-   over 2 MB, the result is *rejected*.
+   defaults. If the table's constraints refuse it, the row would be
+   over 2 MB, or an attachment column would hold a reference the sender
+   may not leave there ([A reference in a row](/docs/spec/attachments#a-reference-in-a-row)),
+   the result is *rejected*.
 7. The actor's version goes up by one; the row and every column take it.
    The row has the generation the insert carried, and its key is no
    longer among the tombstones. The row's visibility is what the check
@@ -147,7 +149,8 @@ For an *update*:
    keys are put in and taken out, and each merge payload
    is merged into the document the column holds. If the table's
    constraints refuse it, a sum is not an integer that may be synced, the
-   row would be over 2 MB, or a merge payload
+   row would be over 2 MB, an attachment column written would hold a
+   reference the sender may not leave there, or a merge payload
    is not one the column's format reads, the result is *rejected*.
 9. If a column now holds another value than it did, the actor's version
    goes up by one and the columns that changed take it. If none does
@@ -190,7 +193,8 @@ row it inserts, and an update or a delete is of the row there is. It may **resta
 value given (a set, a map or a document holds what is given and nothing
 else), the column's generation is the actor's new version, and the change
 is one even where the value is the one held. An insert may give the row's
-visibility, as a check may, and has no writer that it must be visible to. It takes versions, is entered in the
+visibility, as a check may, and has no writer that it must be visible to. A reference it writes
+need only be to an attachment that is stored, with that hash and size. It takes versions, is entered in the
 change log and is sent to every socket like any other.
 
 ## Batch result

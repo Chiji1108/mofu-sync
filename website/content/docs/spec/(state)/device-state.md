@@ -181,3 +181,11 @@ Operations are joined when a batch is made, and only then. In the outbox
 each keeps its own seq: a copy of the database must hold the same
 operations under the same seqs as the database it was made from
 ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
+
+## Attachments
+
+Beside the database a device keeps a store of bytes by attachment id,
+and in the database what it needs to finish sending the attachments it
+made ([What the device does](/docs/spec/attachments#what-the-device-does)).
+A reference in a row is a value, and is kept as any value is: in the
+confirmed row, and in an operation.

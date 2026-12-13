@@ -82,3 +82,21 @@ title: Open questions
   was coalesced. Whether the device should then ask for the row by its key.
 - Whether a full resync, which sends every row of every table held whole,
   should be lighter ([Reserved for later](/docs/spec/reserved)).
+- Nothing checks an attachment's bytes against its hash on the way in.
+  Whether storage can be made to (a checksum bound into a signed URL),
+  or the actor must read what was sent, and what that costs for a large
+  file. Until then a device that lies stores bytes no reader will accept
+  under its own attachment, and harms nothing else.
+- An attachment that takes long to send keeps every later operation of
+  its device waiting, since operations are sent in the order they were
+  made. Whether an operation may wait alone, and which later operations
+  would have to wait with it (those of its row, and of rows that follow
+  it), is not worked out. An app that does not want the wait writes the
+  row once the attachment is stored.
+- Whether a receipt is the right thing for a device to report, or the
+  actor should ask storage which parts it has.
+- The most URLs in one `attached`, how long a grant lasts, and whether
+  either is the app's to set.
+- How the app's code on the server stores an attachment of its own.
+- Whether a reference should take members a later version adds, where
+  this draft *rejects* any it does not know.

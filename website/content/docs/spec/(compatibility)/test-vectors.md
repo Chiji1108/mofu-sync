@@ -375,3 +375,33 @@ Presence and broadcast:
 - an event of the app's on the server reaches every socket, with no
   identity;
 - nothing said changes the actor's version, its change log or a table.
+
+Attachments (none of these is written yet; the rules are held by a
+model of their own, `packages/model/src/attachments.ts`):
+
+- the hash of a file of one part, of exactly two parts, and of two parts
+  and one byte;
+- a reference with a member too many, an id that is not 32 hex digits,
+  a size of 0, and one of 4,097 bytes: each *rejected*;
+- a change that references an attachment only granted, one with another
+  hash, one with another size, and one the sender was neither granted
+  nor shown: each *rejected*;
+- a reference copied from a visible row into another row: *applied*,
+  with nothing sent to storage;
+- `attach` for an id another identity has: refused as *taken*; over the
+  app's limit: refused as *too large*; again for a grant: URLs that end
+  when the first ones do;
+- `complete` twice; `complete` after the actor stopped between storage's
+  answer and its own; `complete` for an object of another size;
+- a part sent after `complete`: the object is as it was;
+- `fetch` by the one it was granted to, by one shown it by a row, and
+  by one with the id alone;
+- an attachment released: a change that references it is *rejected*, and
+  `attach` for its id begins another upload under another name;
+- an actor restored to before a release has the attachment as stored and
+  its bytes; one restored twice deletes nothing until the whole period
+  has gone by since the second;
+- a device that loses its socket between two parts sends only what
+  storage has not taken; one whose grant ended begins again;
+- a device does not push while an attachment of the batch is not stored,
+  and pushes at once where it was refused as *too large*.
