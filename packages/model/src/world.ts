@@ -316,7 +316,9 @@ export class World {
       if (!additive(dev.contract, this.actor.contract)) this.step({ do: 'update', d })
     })
     // Every upload ends.
-    for (const dev of this.devices) while (dev.outbox.some((o) => o.held)) dev.stored(0)
+    this.devices.forEach((dev, d) => {
+      while (dev.outbox.some((o) => o.held)) this.step({ do: 'stored', d, i: 0 })
+    })
     for (let round = 0; round < 60; round++) {
       let quiet = true
       this.devices.forEach((dev, d) => {
