@@ -10,8 +10,8 @@ title: Packages
 | npm | `@mofu-sync/cli` | the `mofu` command: `generate` writes the sync definition for every client, `check` and `breaking` compare ([Generating it](/docs/architecture/definition#generating-it)) |
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | npm | `@mofu-sync/yjs` | Yjs: a column that holds a document and merges, on the server and in a JavaScript client |
-| npm | `@mofu-sync/r2` | R2: copies of an actor to start over from ([Downstream](/docs/architecture/downstream)) |
-| npm | `@mofu-sync/attachments` | R2 on the server and a JavaScript client's store: files kept outside the rows ([Attachments](/docs/architecture/attachments)). A design, and the name is not settled; the native clients carry their own part |
+| npm | `@mofu-sync/r2` | R2: copies of an actor to start over from ([Downstream](/docs/architecture/downstream)), and where an actor keeps files ([Attachments](/docs/architecture/attachments#in-the-app)) |
+| npm | `@mofu-sync/opfs` | a browser's own file system: where a JavaScript client keeps the bytes of attachments. The native clients keep them in a directory |
 | npm | `@mofu-sync/k2` | K2: the actors' changes, for anything outside them to follow |
 | npm | `@mofu-sync/d1` | D1: [the control plane](/docs/architecture/control-plane), and tables to query across sync actors |
 | npm | `@mofu-sync/basin` | Basin: every change kept |

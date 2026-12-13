@@ -38,6 +38,15 @@ await db.run(sql`
     PRIMARY KEY (messageId, userId, emoji)
   )`)
 await db.run(sql`
+  CREATE TABLE IF NOT EXISTS files (
+    id TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    messageId TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    file TEXT,
+    poster TEXT
+  )`)
+await db.run(sql`
   CREATE TABLE IF NOT EXISTS members (
     workspace TEXT NOT NULL,
     userId TEXT NOT NULL,

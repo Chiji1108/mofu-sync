@@ -11,7 +11,8 @@ them.
 This page is the design. What a device and an actor say to each other
 is in the specification ([Attachments](/docs/spec/attachments)), and the
 rules are held by a model of their own
-([How it is checked](#how-it-is-checked)). Nothing is built.
+([How it is checked](#how-it-is-checked)). How it reads in an app is
+[below](#in-the-app), as a proposed API. Nothing is built.
 
 ## What an attachment is
 
@@ -307,7 +308,8 @@ another. The client gives such a library what it needs and no more:
   URL made when the loader asks.
 
 Both libraries can be given a loader of the app's for a kind of request,
-so this is a few lines in the app, and the example has them. Two caches
+so this is a few lines in the app. The example does less: it gives the
+platform's own view a file or a URL. Two caches
 then stand side by side and answer for different things:
 
 | | Holds | May be cleared |
@@ -322,12 +324,307 @@ At a [reset](/docs/spec/connecting#reset) the app is handed its changes,
 and the bytes they reference are still in the store. Writing the rows
 again uploads them again, as new grants.
 
+## In the app
+
+<Callout title="Proposed API" type="warn">
+This code shows how it is meant to read. It compiles
+against types in `packages/api`, nothing behind it is built, and it may
+change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+In [the example app](/docs/build) a message can have files: a photo, a
+video, a recording, a document. A file is a row of its own that
+[follows](/docs/architecture/partial-sync) its message, so it is held
+where the message is, sent to whom the message is, and deleted with it.
+The row has two attachment columns, the file and a small image to show
+first.
+
+```ts title="server/schema.ts"
+// What the app keeps of a photo or a video beside its bytes.
+export type Media = { width?: number; height?: number; seconds?: number }
+
+// A file of a message: a photo, a video, a recording, a document. Its
+// bytes are in R2, and the row holds a reference to them. Both references
+// may be null: the row is with everyone before its bytes are.
+export const files = sqliteTable('files', {
+  id: text().primaryKey(),
+  messageId: text().notNull(),
+  kind: text({ enum: ['image', 'video', 'audio', 'file'] }).notNull(),
+  file: text({ mode: 'json' }).$type<Reference<Media>>(),
+  // A small image to show first. The device that sent the file made it.
+  poster: text({ mode: 'json' }).$type<Reference>(),
+})
+```
+
+```ts title="server/sync.ts"
+files: {
+  follows: { table: messages, by: [files.messageId] },
+  columns: [column(files.file, attachment()), column(files.poster, attachment())],
+},
+```
+
+`attachment()` is a [column strategy](/docs/architecture/conflicts#column-strategies):
+a value, resolved as `replace()` resolves one, in a text column that may
+be null. A definition whose attachment column may not be null is an
+error when the file is loaded.
+
+### On the server
+
+The actor is told where the bytes are kept, the largest file it takes,
+and how long a file stays that no row references. With nothing said it
+takes no attachment.
+
+```ts title="server/workspace.ts"
+// Photos, videos and documents: the bytes go to R2 and come from it, and never through this actor.
+attachments: {
+  store: attachments({
+    bucket: this.env.FILES,
+    sign: { accountId: this.env.R2_ACCOUNT_ID, bucket: 'workspace-files', accessKeyId: this.env.R2_ACCESS_KEY_ID, secretAccessKey: this.env.R2_SECRET_ACCESS_KEY },
+  }),
+  maxBytes: 2 * 1024 ** 3,
+  // A file no row references for an hour is released, and its bytes deleted once no restore could need them.
+  releaseAfter: hours(1),
+},
+```
+
+- **The key is of an R2 API token** that may read and write the one
+  bucket. The binding cannot sign a URL, so the actor needs both.
+- **The bucket's CORS rules** must allow the app's origin to `PUT` and
+  `GET`, and to read the `ETag` header of an answer.
+- **Who may attach is not asked here.** Anyone who may write may be
+  granted an upload, and [the three rules](#three-rules) decide what a
+  row may reference. The app's own check is the check on the row, as for
+  any column:
+
+```ts title="server/workspace.ts"
+files: ({ identity, before, after }, db) => {
+  const messageId = (after ?? before)!.messageId
+  const message = db.select().from(messages).where(eq(messages.id, messageId)).get()
+  if (message?.author !== identity) return reject('a file is its message\'s author\'s')
+},
+```
+
+### On a device
+
+The client is told where the device keeps the bytes. A browser has a
+package for it; a native client keeps them in a directory.
+
+<Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
+```ts title="web/src/sync.ts"
+// Where this browser keeps the bytes of photos, videos and documents: its own file system.
+attachments: { files: opfs(), maxBytes: 1024 ** 3 },
+```
+
+</Tab>
+<Tab value="iPhone">
+
+```swift title="ios/Sources/Workspace/App.swift"
+// Where this device keeps the bytes of photos, videos and documents.
+attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files"))
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="android/src/main/kotlin/Sync.kt"
+// Where this device keeps the bytes of photos, videos and documents.
+attachments(File(context.filesDir, "files"))
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust title="desktop/src/main.rs"
+// Where this machine keeps the bytes of photos, videos and documents.
+.attachments("files", None)
+```
+
+</Tab>
+</Tabs>
+
+Sending a file is one call of Mofu's and then ordinary writes. `create`
+copies the file into the store, hashes it, and gives back a reference;
+it does not wait for the server. The app writes the reference like any
+value. The rows are sent at once and the reference when its bytes are
+stored ([A row does not wait for its file](#a-row-does-not-wait-for-its-file)).
+
+<Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
+```ts title="web/src/files.ts"
+export async function sendFile(actor: Workspace, workspace: string, channelId: string, picked: File) {
+  if (!me) return
+  const { kind, media, poster } = await describe(picked)
+  // Copied into this browser's store and hashed. Nothing waits for the server.
+  const file = await actor.attachments.create(picked, { name: picked.name, type: picked.type, app: media })
+  const messageId = crypto.randomUUID()
+  await db.insert(messages).values({ id: messageId, workspace, channelId, author: me, body: '' })
+  await db.insert(files).values({
+    id: crypto.randomUUID(),
+    workspace,
+    messageId,
+    kind,
+    file,
+    poster: poster && (await actor.attachments.create(poster, { type: poster.type })),
+  })
+}
+```
+
+`describe` is the app's, and the browser's: a canvas and a `<video>`
+give the size, the length, and the first frame as the poster.
+
+</Tab>
+<Tab value="iPhone">
+
+```swift title="ios/Sources/Workspace/FileView.swift"
+let workspace = try await mofu.open("workspaces/design-team")
+// Copied into this device's store and hashed. Nothing waits for the server.
+let file = try await workspace.attachments.create(
+  from: photo,
+  type: "image/jpeg",
+  name: photo.lastPathComponent,
+  app: Media(width: Int(size.width), height: Int(size.height))
+)
+let messageID = UUID().uuidString
+try await database.write { db in
+  try Message.insert {
+    Message(id: messageID, workspace: "workspaces/design-team", channelID: "development", author: "bob", body: "")
+  }
+  .execute(db)
+  try File.insert {
+    File(id: UUID().uuidString, workspace: "workspaces/design-team", messageID: messageID, kind: "image", file: file)
+  }
+  .execute(db)
+}
+```
+
+The column is declared with SQLiteData's own JSON representation:
+
+```swift title="ios/Sources/Workspace/Tables.swift"
+@Column(as: Reference.JSONRepresentation?.self) var file: Reference?
+@Column(as: Reference.JSONRepresentation?.self) var poster: Reference?
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="android/src/main/kotlin/Sync.kt"
+suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
+    val workspace = mofu.open("workspaces/design-team")
+    // Copied into this device's store and hashed. Nothing waits for the server.
+    val file = workspace.attachments.create(photo, type = "image/jpeg", name = photo.name)
+    val messageId = UUID.randomUUID().toString()
+    db.files().insert(
+        MessageEntity(id = messageId, workspace = "workspaces/design-team", channelId = "development", author = "charlie", body = ""),
+        FileEntity(id = UUID.randomUUID().toString(), workspace = "workspaces/design-team", messageId = messageId, kind = "image", file = file.json),
+    )
+}
+```
+
+The entity's column is text, and holds the reference as JSON.
+
+</Tab>
+<Tab value="Desktop">
+
+```rust title="desktop/src/main.rs"
+let workspace = sync.open("workspaces/design-team").await?;
+// Copied into this machine's store and hashed. Nothing waits for the server.
+let about = About { name: document.file_name().and_then(|name| name.to_str()), ..Default::default() };
+let reference = workspace.attachments().create(document, "application/pdf", about).await?;
+```
+
+The entity's column is text, and holds the reference as JSON.
+
+</Tab>
+</Tabs>
+
+Showing one is the platform's work. The app asks where the bytes are and
+is told one of three things: a file on this device, a URL of the
+server's that lasts a few minutes, or nowhere. It gives that to whatever
+shows pictures and plays video.
+
+<Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
+```tsx title="web/src/FileOf.tsx"
+// The row is here before its bytes are: on the device that sent it they
+// are in its store; on another the reference has not arrived yet.
+if (!row.file || !source) {
+  return poster ? <img src={poster} alt="" className="max-w-xs rounded opacity-60" /> : <p className="text-muted-foreground">A file on its way…</p>
+}
+if (row.kind === 'image') return <img src={source} alt={row.file.name ?? ''} width={width} height={height} className="max-w-xs rounded" />
+// The browser plays from the URL as it reads it, a range at a time.
+if (row.kind === 'video') return <video src={source} poster={poster ?? undefined} controls className="max-w-xs rounded" />
+if (row.kind === 'audio') return <audio src={source} controls />
+```
+
+`source` is from `locate`:
+
+```tsx title="web/src/FileOf.tsx"
+void actor.attachments.locate(reference).then((located) => {
+  if (left) return
+  if (located.at === 'device') setSource((made = URL.createObjectURL(located.file)))
+  else setSource(located.at === 'server' ? located.url : null)
+})
+```
+
+</Tab>
+<Tab value="iPhone">
+
+```swift title="ios/Sources/Workspace/FileView.swift"
+if let source, row.kind == "image" {
+  // The platform's own loader, or the app's: Mofu says where the bytes are, and shows nothing.
+  AsyncImage(url: source) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
+} else if let source, row.kind == "video" {
+  // The player reads from the URL as it plays, a range at a time.
+  VideoPlayer(player: AVPlayer(url: source))
+} else {
+  // The row is here before its bytes are.
+  Text("A file on its way…")
+}
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="android/src/main/kotlin/Sync.kt"
+suspend fun source(mofu: Mofu, row: FileEntity): Any? {
+    val reference = row.file?.let(Reference::parse) ?: return null
+    return when (val located = mofu.open(row.workspace).attachments.locate(reference)) {
+        is Located.OnDevice -> located.file
+        is Located.OnServer -> located.url
+        Located.Nowhere -> null
+    }
+}
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust title="desktop/src/main.rs"
+Ok(match workspace.attachments().locate(&reference).await {
+    Located::Device(path) => Some(path),
+    Located::Server { .. } => Some(workspace.attachments().download(&reference).await?),
+    Located::Nowhere => None,
+})
+```
+
+</Tab>
+</Tabs>
+
+`download` brings the bytes to the device and checks them against the
+hash; `uploads` says how far each file on its way has got, for a bar on
+the screen. The whole of it is in the reference
+([The client](/docs/reference/client#attachments)).
+
 ## Three layers
 
 | | Knows | Does not know |
 | --- | --- | --- |
 | **The core** | a column that holds a reference; the actor's table; the three rules | what the bytes are |
-| **Attachments** (a package for each client, and R2 on the server) | sending, parts, going on after a break, the device's store, checking the hash, URLs | what kind of file it is |
+| **Attachments** (in each client, with a package for where a browser keeps files; `@mofu-sync/r2` on the server) | sending, parts, going on after a break, the device's store, checking the hash, URLs | what kind of file it is |
 | **The app** | pictures, video, sound | |
 
 Mofu has no package for media in version 1. A thumbnail, a ThumbHash, a
@@ -335,8 +632,8 @@ picture's size, a video's first frame and its length are made by the app
 with what its platform has (a canvas and `<video>`, ImageIO and
 AVFoundation, the Bitmap API and MediaMetadataRetriever), and shown and
 played with the libraries the platform's apps already use (Nuke and
-AVPlayer, Coil and Media3). [The example app](/docs/build) does each on
-every platform. A thumbnail or a poster is an attachment like any other:
+AVPlayer, Coil and Media3). [The example app](/docs/build) makes them in
+a browser ([In the app](#in-the-app)). A thumbnail or a poster is an attachment like any other:
 in the example a message's file is a row with two reference columns, the
 file and its poster.
 
@@ -389,7 +686,14 @@ file and its poster.
 - Whether a row should say that its file is still on its way. Another
   device sees null until the reference arrives.
 - Nuke and Coil are each said to take a loader of the app's for a kind
-  of request. Not yet tried with an attachment id as the key.
+  of request. Not yet tried with an attachment id as the key: the
+  example gives a view a file or a URL, so a picture shown from a URL is
+  fetched again when the URL changes.
+- The native examples make no poster and send one kind of file each.
+  What an iPhone and an Android phone are asked to do in the background
+  is declared and not tried.
+- Whether `create` should take the app's part as a value of the app's
+  type on every platform. In Kotlin and Rust it is JSON text.
 - Whether the period before an unreferenced attachment is released needs
   to be the app's to set.
 

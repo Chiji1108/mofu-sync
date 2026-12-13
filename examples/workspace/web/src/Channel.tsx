@@ -5,9 +5,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { client, db } from './db.ts'
 import { useDrafts } from './drafts.ts'
+import { FileOf } from './FileOf.tsx'
+import { sendFile } from './files.ts'
 import { react, send } from './messages.ts'
 import { here, typingIn } from './presence.ts'
-import { messages, reactions } from './schema.ts'
+import { files, messages, reactions } from './schema.ts'
 import { useWorkspace } from './workspace.ts'
 
 export function Channel({ id }: { id: string }) {
@@ -39,6 +41,7 @@ export function Channel({ id }: { id: string }) {
   // Reading is the app's own: whatever of the channel is in the table.
   const { data: rows } = useReactiveQuery(client, db.select().from(messages).where(eq(messages.channelId, id)))
   const { data: marks } = useReactiveQuery(client, db.select().from(reactions))
+  const { data: sent } = useReactiveQuery(client, db.select().from(files))
 
   return (
     <section className="flex flex-col gap-3 text-sm">
@@ -56,6 +59,9 @@ export function Channel({ id }: { id: string }) {
         {rows.map((message) => (
           <li key={message.id}>
             <b>{message.author}</b> {message.body}{' '}
+            {sent.filter((file) => file.messageId === message.id).map((file) => (
+              <FileOf key={file.id} row={file} />
+            ))}
             {marks.filter((mark) => mark.messageId === message.id).map((mark) => mark.emoji)}
             <Button variant="ghost" size="sm" onClick={() => void react(name, message.id, '👍')}>
               👍
@@ -81,6 +87,15 @@ export function Channel({ id }: { id: string }) {
           placeholder="A message"
         />
         {typing.length > 0 && <p className="text-muted-foreground">{typing.join(', ')} typing…</p>}
+        {/* A photo, a video, a recording, a document: sent as a message of its own. */}
+        <Input
+          type="file"
+          onChange={(event) => {
+            const picked = event.target.files?.[0]
+            if (picked) void sendFile(actor, name, id, picked)
+            event.target.value = ''
+          }}
+        />
       </form>
     </section>
   )

@@ -23,14 +23,16 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | `replace()`, `max()`, `min()`, `any()`, `all()`, `server()` | `column` | a value, and how the server resolves it |
 | `counter()`, `set()`, `map()` | `column` | what is sent is what the write did |
 | `yjs()`, `custom(format)` | `column` | a document, and the format it merges by |
+| `attachment()` | `column` | a reference to bytes kept outside the row, in a text column that may be null |
 | `config(config)` | `mofu.config.ts` (`@mofu-sync/cli`) | what `mofu generate` writes, and where |
 | `reject(reason)` | a check | refuses a change, with the reason the person is told |
-| `days(n)` | the options | a length of time |
+| `days(n)`, `hours(n)` | the options | a length of time |
 | `toActor(request, to)` | a Worker | sends a device's request on to its sync actor |
 | `actor(to)` | a Worker | a sync actor to call, for the app's own purposes |
 | `d1(database)` | a Worker | the control plane, in a D1 database |
 | `restore(actor)`, `end(actor)`, `actors(control)` | an operator's Worker | restore an actor, end one, list them |
 | `r2(options)`, `k2(options)` | the options' `use` | copies in R2, and entries delivered to a stream |
+| `attachments(options)` | the options' `attachments.store` (`@mofu-sync/r2`) | the R2 bucket files are kept in, and the key its URLs are signed with |
 | `reader(options)` | a Worker of its own | reads the stream on a timer |
 | `projection(options)`, `basin(options)` | a reader's `into` | the latest rows in D1, and every change in Basin |
 

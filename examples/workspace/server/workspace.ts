@@ -1,10 +1,10 @@
 import { DurableObject } from 'cloudflare:workers'
 import { eq } from 'drizzle-orm'
-import { days, mofu, reject, type Changes, type Db } from '@mofu-sync/durable-objects'
+import { days, hours, mofu, reject, type Changes, type Db } from '@mofu-sync/durable-objects'
 import { k2, type Stream } from '@mofu-sync/k2'
-import { r2 } from '@mofu-sync/r2'
+import { attachments, r2 } from '@mofu-sync/r2'
 import * as schema from './schema.ts'
-import { blocks, channels, members, tasks } from './schema.ts'
+import { blocks, channels, members, messages, tasks } from './schema.ts'
 import type { PersonActor } from './person.ts'
 import { workspace } from './sync.ts'
 
@@ -16,7 +16,16 @@ const roleOf = (db: Db<typeof schema>, identity: Identity) =>
 // Those this person has blocked. What they write, and where they are, excludes them.
 const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
-type Env = { COPIES: R2Bucket; CHANGES: Stream; PEOPLE: DurableObjectNamespace<PersonActor> }
+type Env = {
+  COPIES: R2Bucket
+  CHANGES: Stream
+  PEOPLE: DurableObjectNamespace<PersonActor>
+  // Where files are kept, and the key of an R2 API token: a URL to send to or read from is signed with it.
+  FILES: R2Bucket
+  R2_ACCOUNT_ID: string
+  R2_ACCESS_KEY_ID: string
+  R2_SECRET_ACCESS_KEY: string
+}
 
 export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
@@ -31,6 +40,16 @@ export class WorkspaceActor extends DurableObject<Env> {
       this.celebrate(changes)
     },
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+    // Photos, videos and documents: the bytes go to R2 and come from it, and never through this actor.
+    attachments: {
+      store: attachments({
+        bucket: this.env.FILES,
+        sign: { accountId: this.env.R2_ACCOUNT_ID, bucket: 'workspace-files', accessKeyId: this.env.R2_ACCESS_KEY_ID, secretAccessKey: this.env.R2_SECRET_ACCESS_KEY },
+      }),
+      maxBytes: 2 * 1024 ** 3,
+      // A file no row references for an hour is released, and its bytes deleted once no restore could need them.
+      releaseAfter: hours(1),
+    },
     // What only the server decides.
     policy: {
       connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
@@ -51,6 +70,11 @@ export class WorkspaceActor extends DurableObject<Env> {
         reactions: ({ identity, before, after }) => {
           if (before && before.userId !== identity) return reject('a reaction is your own')
           if (after && after.userId !== identity) return reject('a reaction is your own')
+        },
+        files: ({ identity, before, after }, db) => {
+          const messageId = (after ?? before)!.messageId
+          const message = db.select().from(messages).where(eq(messages.id, messageId)).get()
+          if (message?.author !== identity) return reject('a file is its message\'s author\'s')
         },
         blocks: ({ identity, before, after }) => {
           if (before && before.blocker !== identity) return reject('a block is your own')

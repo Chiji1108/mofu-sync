@@ -92,6 +92,7 @@ export class WorkspaceActor extends DurableObject<Env> {
       this.celebrate(changes)
     },
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+    // ...
     // What only the server decides.
     policy: {
       connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
@@ -131,8 +132,10 @@ export class WorkspaceActor extends DurableObject<Env> {
 
 - **`changed` and `use`** are for [other sync actors](/docs/architecture/actor-to-actor)
   and for what is [downstream](/docs/architecture/downstream).
-- **What is left out there** is the check on what is relayed and not
-  stored ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
+- **What is left out there** is where files are kept
+  ([Attachments](/docs/architecture/attachments#in-the-app)), and the
+  check on what is relayed and not stored
+  ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 - **A check returns nothing to accept**, `reject(reason)` to refuse, or
   the values to write instead and whom the row excludes
   ([Access control](/docs/architecture/access)).

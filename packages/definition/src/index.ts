@@ -37,6 +37,24 @@ export type ColumnDefinition = {
   attachment?: boolean
 }
 
+/**
+ * What an attachment column holds: bytes kept outside the row, named. A
+ * client makes one from a file, and the app writes it like any value.
+ * `app` is the app's own: a width, a duration, a placeholder.
+ */
+export type Reference<A = undefined> = {
+  /** The attachment id: 32 hex digits, made on the device. */
+  id: string
+  /** `sha256-8m:` and the hash of the bytes. */
+  hash: string
+  /** The number of bytes. */
+  size: number
+  /** The media type, as the device said it. */
+  type: string
+  name?: string
+  app?: A
+}
+
 /** One synced table. */
 export type TableDefinition = {
   /** The table's name in SQLite, on the actor and on every device. */

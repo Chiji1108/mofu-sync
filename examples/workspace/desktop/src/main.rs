@@ -1,9 +1,11 @@
 mod entities;
 mod sync_gen;
 
-use entities::{message, reaction, task};
-use mofu_seaorm::{Holds, Mofu, Outcome, Status};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, Database, DatabaseConnection, EntityTrait};
+use std::path::Path;
+
+use entities::{file, message, reaction, task};
+use mofu_seaorm::{About, Holds, Located, Mofu, Outcome, Reference, Status};
+use sea_orm::{ActiveModelTrait, ActiveValue::Set, Database, DatabaseConnection, EntityTrait, TransactionTrait};
 
 async fn session_token() -> Option<String> {
     None
@@ -21,8 +23,11 @@ async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
                 .table(task::Entity)
                 .table(message::Entity)
                 .table(reaction::Entity)
+                .table(file::Entity)
                 .actor("workspace"),
         )
+        // Where this machine keeps the bytes of photos, videos and documents.
+        .attachments("files", None)
         .start()
         .await
 }
@@ -65,6 +70,51 @@ async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
     .insert(db)
     .await?;
     Ok(())
+}
+
+// A message with a document. The rows are written at once, as any rows are,
+// and are with everyone in a moment. The bytes follow: the reference is
+// sent when they are stored, and until then this machine alone has it.
+async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let workspace = sync.open("workspaces/design-team").await?;
+    // Copied into this machine's store and hashed. Nothing waits for the server.
+    let about = About { name: document.file_name().and_then(|name| name.to_str()), ..Default::default() };
+    let reference = workspace.attachments().create(document, "application/pdf", about).await?;
+    let tx = db.begin().await?;
+    message::ActiveModel {
+        id: Set("m-77aa".to_owned()),
+        workspace: Set("workspaces/design-team".to_owned()),
+        channel_id: Set("development".to_owned()),
+        author: Set("dana".to_owned()),
+        body: Set(String::new()),
+    }
+    .insert(&tx)
+    .await?;
+    file::ActiveModel {
+        id: Set("f-19c0".to_owned()),
+        workspace: Set("workspaces/design-team".to_owned()),
+        message_id: Set("m-77aa".to_owned()),
+        kind: Set("file".to_owned()),
+        file: Set(Some(reference.json())),
+        poster: Set(None),
+    }
+    .insert(&tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+// To open a file it must be on this machine: bring it, and get its path.
+async fn open_file(sync: &Mofu, row: &file::Model) -> Result<Option<std::path::PathBuf>, Box<dyn std::error::Error>> {
+    // The row is here before its bytes are.
+    let Some(json) = &row.file else { return Ok(None) };
+    let reference = Reference::parse(json)?;
+    let workspace = sync.open(&row.workspace).await?;
+    Ok(match workspace.attachments().locate(&reference).await {
+        Located::Device(path) => Some(path),
+        Located::Server { .. } => Some(workspace.attachments().download(&reference).await?),
+        Located::Nowhere => None,
+    })
 }
 
 async fn listen(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
@@ -112,6 +162,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sync = start(db.clone()).await?;
     open_channel(&sync, &db).await?;
     write_offline(&db).await?;
+    send_file(&sync, &db, Path::new("plan.pdf")).await?;
+    for row in file::Entity::find().all(&db).await? {
+        open_file(&sync, &row).await?;
+    }
     tokio::try_join!(listen(&sync), badge(&sync))?;
     Ok(())
 }

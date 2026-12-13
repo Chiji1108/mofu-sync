@@ -126,6 +126,12 @@ export type Options<S extends Schema, I> = {
    * same period, and an operation of that batch is then told *removed*.
    */
   tombstoneRetention: Duration | 'never'
+  /**
+   * Where the bytes of attachments are kept, the largest one taken, and
+   * how long one stays that no row references. Left out, the actor takes
+   * no attachment, and a reference in a row is refused.
+   */
+  attachments?: { store: AttachmentStore; maxBytes: number; releaseAfter: Duration }
   /** Called after each transaction that changed synced tables. */
   changed?(changes: Changes<S>): void
   /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */
@@ -222,6 +228,20 @@ export declare function actors(control: ControlPlane): Promise<{ name: string; e
 
 /** Copies of the actor in R2, for a device that starts over. */
 export declare function r2(options: { bucket: R2Bucket }): Layer
+
+/** Where an actor keeps the bytes of attachments. */
+export type AttachmentStore = { [brand]: 'attachments' }
+/**
+ * Attachments in an R2 bucket. A device sends bytes to the bucket and
+ * reads them from it, at URLs the actor signs and no one else can make.
+ * `sign` is what a URL is signed with: the account, the bucket's name, and
+ * the key of an R2 API token that may read and write that bucket. The
+ * bucket takes a browser's requests only once its CORS rules allow them.
+ */
+export declare function attachments(options: {
+  bucket: R2Bucket
+  sign: { accountId: string; bucket: string; accessKeyId: string; secretAccessKey: string }
+}): AttachmentStore
 
 /** A stream. K2 has no type in workers-types yet. */
 export type Stream = { [brand]: 'stream' }

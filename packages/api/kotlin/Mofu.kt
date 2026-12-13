@@ -6,6 +6,7 @@
 package dev.mofusync.room
 
 import androidx.room3.RoomDatabase
+import java.io.File
 import kotlin.reflect.KClass
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,8 @@ data class ColumnDefinition(
     val representation: Representation,
     /** For PAYLOAD: the name of the format. */
     val format: String? = null,
+    /** The column holds a reference to bytes kept outside the row. */
+    val attachment: Boolean = false,
 )
 
 /** The row each row of a table follows, and the columns that hold its key. */
@@ -85,7 +88,60 @@ class Config {
     fun token(token: suspend () -> String?): Unit = TODO()
     /** A generated definition, and the app's tables that hold it. */
     fun holds(definition: Definition, told: Holds.() -> Unit): Unit = TODO()
+    /**
+     * Where this device keeps the bytes of attachments, and the most room
+     * they may take. One not yet stored on the server, or that a write
+     * still to send references, is never removed to make room.
+     */
+    fun attachments(directory: File, maxBytes: Long? = null): Unit = TODO()
 }
+
+/**
+ * What an attachment column holds: bytes kept outside the row, named. Mofu
+ * makes one from a file, and the app writes [json] into a text column like
+ * any value.
+ */
+data class Reference(
+    /** The attachment id: 32 hex digits, made on the device. */
+    val id: String,
+    /** `sha256-8m:` and the hash of the bytes. */
+    val hash: String,
+    /** The number of bytes. */
+    val size: Long,
+    /** The media type, as the device said it. */
+    val type: String,
+    val name: String? = null,
+    /** The app's own part, as JSON: a width, a duration. */
+    val app: String? = null,
+) {
+    /** What the column holds. */
+    val json: String get() = TODO()
+
+    companion object {
+        fun parse(json: String): Reference = TODO()
+    }
+}
+
+/** Where the bytes of a reference are, for this device. */
+sealed interface Located {
+    /** Here, whole, and checked against the reference's hash. */
+    data class OnDevice(val file: File) : Located
+    /** A URL to show or play from, until a time in milliseconds since 1970. */
+    data class OnServer(val url: String, val until: Long) : Located
+    /** Not yet stored, released, or not this person's to read. */
+    data object Nowhere : Located
+}
+
+/** An attachment this device made, on its way to the server. */
+data class Upload(
+    /** The attachment id. */
+    val id: String,
+    val size: Long,
+    /** The bytes storage has taken. */
+    val sent: Long,
+    /** The server will not take it: "too large" or "taken". The write that references it comes back rejected. */
+    val refused: String? = null,
+)
 
 /** The outcome of an operation of the app's, where it was not applied. */
 data class OperationOutcome(val actor: String, val table: String, val outcome: Outcome)
@@ -149,10 +205,30 @@ class Mofu private constructor() {
     /** One sync actor this device holds. */
     class Actor {
         val status: StateFlow<Status> get() = TODO()
+        /** Bytes kept outside the rows: photos, videos, documents. */
+        val attachments: Attachments get() = TODO()
         /** One partition of a table. */
         fun partition(entity: KClass<*>, value: String): Partition = TODO()
         /** Rows by their keys, brought in over the socket and held from then on. */
         suspend fun fetch(entity: KClass<*>, vararg keys: String): Unit = TODO()
+    }
+
+    /** The attachments of one sync actor. An attachment belongs to the actor it was made for. */
+    class Attachments {
+        /**
+         * Make an attachment from a file. The file is copied into this
+         * device's store and hashed, and sending goes on in the background,
+         * through restarts of the app. What comes back is written into a
+         * row like any value. The row is sent at once, and the reference
+         * when the bytes are stored.
+         */
+        suspend fun create(file: File, type: String, name: String? = null, app: String? = null): Reference = TODO()
+        /** Where the bytes are. Nothing is fetched. */
+        suspend fun locate(reference: Reference): Located = TODO()
+        /** Bring the bytes to this device, check them against the hash, and keep them while there is room. */
+        suspend fun download(reference: Reference): File = TODO()
+        /** The attachments on their way. */
+        val uploads: Flow<List<Upload>> get() = TODO()
     }
 
     class Partition {

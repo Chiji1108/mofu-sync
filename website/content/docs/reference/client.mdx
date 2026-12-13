@@ -22,6 +22,7 @@ the app runs on, and one for the library its tables are declared in
 | `passedOn<Presence, Event>()` | `@mofu-sync/client` | the shapes of what the app relays and does not store |
 | `sqlocal(client)` | `@mofu-sync/sqlocal` | the `database` option, from a SQLocal client |
 | `tables(schema, holds)` | `@mofu-sync/drizzle` | the `tables` option: the device's Drizzle tables, and the generated definitions they hold |
+| `opfs()` | `@mofu-sync/opfs` | for the `attachments` option: the browser's own file system, as where the bytes of attachments are kept |
 | `yjs()` | `@mofu-sync/yjs` | for the `formats` option: the library for columns that merge as Yjs documents |
 | `token(authClient)` | `@mofu-sync/better-auth` | the `token` option, from a Better Auth client |
 
@@ -52,6 +53,28 @@ What `open` gives: one sync actor this device holds.
 <auto-type-table path="../../../../packages/api/src/client.ts" name="Presence" />
 
 <auto-type-table path="../../../../packages/api/src/client.ts" name="Broadcast" />
+
+### Attachments
+
+Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the-app)).
+
+<auto-type-table path="../../../../packages/api/src/client.ts" name="Attachments" />
+
+`create` gives a reference, which is what an attachment column holds:
+
+<auto-type-table path="../../../../packages/definition/src/index.ts" name="Reference" />
+
+`locate` answers with where the bytes are:
+
+| `at` | With | Meaning |
+| --- | --- | --- |
+| `device` | `file` | here, whole, and checked against the reference's hash |
+| `server` | `url`, `until` | a URL to show or play from, for a few minutes |
+| `nowhere` | | not yet stored, released, or not this person's to read |
+
+`uploads` lists the attachments this device made that are on their way:
+
+<auto-type-table path="../../../../packages/api/src/client.ts" name="Upload" />
 
 ## A change that was not applied
 

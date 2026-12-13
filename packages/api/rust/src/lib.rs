@@ -4,6 +4,8 @@
 
 use std::future::Future;
 use std::marker::PhantomData;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use sea_orm::{DatabaseConnection, DbErr, EntityTrait, PrimaryKeyTrait, Value};
 use tokio::sync::{broadcast, watch};
@@ -40,6 +42,8 @@ pub struct ColumnDefinition {
     pub kind: ColumnType,
     pub nullable: bool,
     pub representation: Representation,
+    /// The column holds a reference to bytes kept outside the row.
+    pub attachment: bool,
 }
 
 /// The row each row of a table follows, and the columns that hold its key.
@@ -123,6 +127,11 @@ impl Builder {
     pub fn holds(self, _holds: Holds) -> Self {
         todo!()
     }
+    /// Where this device keeps the bytes of attachments, and the most room they may take. One not
+    /// yet stored on the server, or that a write still to send references, is never removed.
+    pub fn attachments(self, _directory: impl Into<PathBuf>, _max_bytes: Option<u64>) -> Self {
+        todo!()
+    }
     /// Reads the app's tables as SQLite reports them and compares them with
     /// the definitions, failing with what differs. Then makes Mofu's tables
     /// and triggers match, and begins sending.
@@ -136,6 +145,90 @@ pub enum Error {
     Db(DbErr),
     /// A table is not what its definition says: another key, a column of another type, no column for the actor.
     Table(String),
+    /// A file could not be read or written, or what was read is not what its reference says.
+    File(String),
+}
+
+/// What an attachment column holds: bytes kept outside the row, named. Mofu makes one from a
+/// file, and the app writes `json()` into a text column like any value.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reference {
+    /// The attachment id: 32 hex digits, made on the device.
+    pub id: String,
+    /// `sha256-8m:` and the hash of the bytes.
+    pub hash: String,
+    /// The number of bytes.
+    pub size: u64,
+    /// The media type, as the device said it.
+    pub media_type: String,
+    pub name: Option<String>,
+    /// The app's own part, as JSON: a width, a duration.
+    pub app: Option<String>,
+}
+
+impl Reference {
+    pub fn parse(_json: &str) -> Result<Self, Error> {
+        todo!()
+    }
+    /// What the column holds.
+    pub fn json(&self) -> String {
+        todo!()
+    }
+}
+
+/// Where the bytes of a reference are, for this device.
+#[derive(Clone, Debug)]
+pub enum Located {
+    /// Here, whole, and checked against the reference's hash.
+    Device(PathBuf),
+    /// A URL to show or play from, for a few minutes.
+    Server { url: String, until: SystemTime },
+    /// Not yet stored, released, or not this person's to read.
+    Nowhere,
+}
+
+/// An attachment this device made, on its way to the server.
+#[derive(Clone, Debug)]
+pub struct Upload {
+    /// The attachment id.
+    pub id: String,
+    pub size: u64,
+    /// The bytes storage has taken.
+    pub sent: u64,
+    /// The server will not take it: "too large" or "taken". The write that references it comes back rejected.
+    pub refused: Option<&'static str>,
+}
+
+/// What is said of a file beside its bytes.
+#[derive(Default)]
+pub struct About<'a> {
+    pub name: Option<&'a str>,
+    /// The app's own part, as JSON.
+    pub app: Option<&'a str>,
+}
+
+/// The attachments of one sync actor. An attachment belongs to the actor it was made for.
+pub struct Attachments<'a>(PhantomData<&'a Mofu>);
+
+impl Attachments<'_> {
+    /// Make an attachment from a file. The file is copied into this device's store and hashed,
+    /// and sending begins when there is a connection. What comes back is written into a row
+    /// like any value. The row is sent at once, and the reference when the bytes are stored.
+    pub async fn create(&self, _file: &Path, _media_type: &str, _about: About<'_>) -> Result<Reference, Error> {
+        todo!()
+    }
+    /// Where the bytes are. Nothing is fetched.
+    pub async fn locate(&self, _reference: &Reference) -> Located {
+        todo!()
+    }
+    /// Bring the bytes to this device, check them against the hash, and keep them while there is room.
+    pub async fn download(&self, _reference: &Reference) -> Result<PathBuf, Error> {
+        todo!()
+    }
+    /// The attachments on their way.
+    pub fn uploads(&self) -> watch::Receiver<Vec<Upload>> {
+        todo!()
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -227,6 +320,10 @@ pub struct Actor<'a>(PhantomData<&'a Mofu>);
 
 impl Actor<'_> {
     pub fn status(&self) -> watch::Receiver<Status> {
+        todo!()
+    }
+    /// Bytes kept outside the rows: photos, videos, documents.
+    pub fn attachments(&self) -> Attachments<'_> {
         todo!()
     }
     /// One partition of a table.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blob, integer, numeric, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { digest } from '@mofu-sync/definition'
-import { all, any, column, counter, define, map, max, min, replace, server, set } from '../src/index.ts'
+import { all, any, attachment, column, counter, define, type Reference, map, max, min, replace, server, set } from '../src/index.ts'
 
 const messages = sqliteTable('messages', { id: text().primaryKey(), channelId: text().notNull(), body: text().notNull() })
 const reactions = sqliteTable(
@@ -109,6 +109,14 @@ test('how a value is resolved is no part of the contract: changing it leaves the
   }
   // How a write is represented is: a counter is another contract.
   assert.notEqual(define({ actor: 'a', schema, tables: { tasks: { columns: [column(tasks.votes, counter())] } } }).digest, plain.digest)
+})
+
+test('an attachment column is marked in the contract, and is text that may be null', () => {
+  const files = sqliteTable('files', { id: text().primaryKey(), file: text({ mode: 'json' }).$type<Reference>(), kept: text({ mode: 'json' }).$type<Reference>().notNull() })
+  const made = define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.file, attachment({ onConflict: 'reject' }))] } } })
+  assert.deepEqual(made.manifest.tables[0]!.columns.find((c) => c.name === 'file'), { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true })
+  assert.deepEqual(made.resolutions, { files: { file: 'reject' } })
+  assert.throws(() => define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.kept, attachment())] } } }), /"kept" is an attachment, so it is text that may be null/)
 })
 
 test('what cannot be synced is refused when the definition is made', () => {
