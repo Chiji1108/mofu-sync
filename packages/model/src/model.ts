@@ -87,8 +87,8 @@ export type ColumnGenerations = Partial<Record<Column, number>>
 export type Rows = Map<string, Row>
 export type Db = Record<Table, Rows>
 
-/** One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse. */
 /**
+ * One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse.
  * `held`: a write of a reference whose attachment is not stored yet. It is
  * in the outbox and shown to the app, and has no seq: it is not sent. It
  * takes the next seq when the attachment is stored, or refused.
