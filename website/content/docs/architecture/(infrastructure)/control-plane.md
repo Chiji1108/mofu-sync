@@ -34,6 +34,7 @@ One row for each sync actor:
 | --- | --- |
 | **name** | what the app reaches the actor by |
 | **epoch** | a number that only rises. 0 at first; raised each time the actor is restored |
+| **restored at** | when the epoch was last raised. What is kept outside the actor and must outlast a restore is counted from it ([Attachments](/docs/architecture/attachments#deleting)) |
 | **state** | live, or ended |
 
 That is the registry (the rows), the epoch, and the lifecycle (the

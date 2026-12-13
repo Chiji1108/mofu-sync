@@ -32,6 +32,9 @@ and nothing is reported as done that was not.
 | **Surviving a device's database set back or copied** | Mofu takes for granted that a device's database only moves forward. A database restored from a backup, or copied to a second device, is neither detected nor recovered from ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)) |
 | **Erasing data from a device that is not connected** | Access revoked, a device is sent nothing more and told to stop. What it already holds is the app's to remove, and a device that never returns keeps it ([Access control](/docs/architecture/access)) |
 | **Any database, any data library, any server** | SQLite on the device, through the libraries Mofu has a client for; a server made of actors ([Packages](/docs/ecosystem/packages)) |
+| **Large values in a row** | A row is 2 MB at most, an integer is one a JavaScript number holds exactly, and a change beyond either is refused, never cut down ([Limits](/docs/architecture/tables#limits)). Bytes that do not fit are an attachment ([Attachments](/docs/architecture/attachments)) |
+| **Doing anything to a file** | An attachment's bytes are stored and sent as they are. Thumbnails, resizing, transcoding and streaming formats are the app's |
+| **That no file is ever left over** | Bytes nobody needs may stay in object storage; bytes somebody needs are not deleted. A file removed from storage by anything but Mofu is not recovered |
 | **Hiding data from the server** | The actor checks and resolves what is written, so it reads it ([What it is not](/docs/what-is-mofu-sync#what-it-is-not)) |
 
 None of these is a flaw waiting to be mended. Each is a line drawn so

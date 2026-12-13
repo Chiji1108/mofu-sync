@@ -165,8 +165,14 @@ title: Open questions
 - What is not yet known of the layers outside the actor: the stream's
   cost, the shape of an entry on it, how a history has someone's data
   removed ([Downstream](/docs/architecture/downstream#not-yet-known)).
-- Whether every 64-bit integer survives the server, or the first version
-  takes only integers a JavaScript number holds exactly ([Where the shape is written](/docs/architecture/tables#where-the-shape-is-written)).
+- Attachments are a design only: not in the protocol, the model, the
+  proposed API or the example. What is not yet known of them is on
+  [their page](/docs/architecture/attachments#not-yet-known). First to
+  settle: whether object storage can be made to check the hash of what
+  a device sends.
+- The limits on what is synced are decided ([Limits](/docs/architecture/tables#limits));
+  the largest message, page and change-log entry that follow from them
+  are not yet numbers ([the specification's open points](/docs/spec/open)).
 - Whether Room 3 sees Mofu's writes without being told, and whether its
   `InvalidationTracker` will watch a table of Mofu's that is not an entity ([Noticing](/docs/architecture/device#noticing)).
 - Hearing a commit on the sqlx connections SeaORM hands out
