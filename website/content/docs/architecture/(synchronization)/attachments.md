@@ -99,13 +99,18 @@ attachment the batch references is stored:
 1. The device asks to upload: id, hash, size, media type.
 2. The actor refuses a size over what the app allows
    (`attachment({ maxBytes })`), and an id it already has for someone
-   else. Otherwise it records the attachment as *granted* and answers
-   with where to send the bytes: one signed URL, or one for each part.
-3. The device sends the bytes straight to object storage. They do not
+   else. Otherwise it begins a multipart upload in storage, records the
+   attachment as *granted*, and answers with a signed URL for each part.
+3. The device sends the parts straight to object storage. They do not
    pass through the actor or the socket.
-4. The device says it is done. The actor asks storage whether the object
-   is there with the size it was told, and marks it *stored*.
+4. The device says it is done. The actor completes the upload itself,
+   sees that the object has the size it was told, and marks it *stored*.
 5. The batch is sent.
+
+Only the actor can complete an upload, and a part's URL is of no use
+once it has. That is what makes the bytes fixed: a signed URL can be
+used again until it expires, so an object sent by a plain signed `PUT`
+could be written over after rows already referenced it.
 
 A device that asks again is answered by what the actor holds: *stored*
 needs nothing more; *granted* is given URLs again; *released* is stored
@@ -115,18 +120,22 @@ A grant that is not finished ends when its URLs have expired, and not
 before, so no upload can arrive for a grant the actor has dropped. A
 multipart upload left unfinished is aborted then.
 
-## One way to hash, two ways to send
+## One way to hash, one way to send
 
 Every attachment is hashed the same way: cut into parts of 8 MiB, each
 part hashed with SHA-256, and the hash in the reference is the SHA-256 of
 those hashes in order. The reference names the way (`sha256-8m`), so
 another can be added later without touching ids.
 
-- One part: one `PUT`.
-- More: a multipart upload, one part of the upload for each part of the
-  hash. A part that failed is sent again alone, and the device keeps
-  which parts are done, in a table that is not synced. 10,000 parts of
-  8 MiB is 78 GiB, the largest attachment.
+Every attachment is sent the same way too: a multipart upload, with one
+part of the upload for each part of the hash. A small file is an upload
+of one part, which storage lets be as small as it is. A part that failed
+is sent again alone, and the device keeps which parts are done, in a
+table that is not synced. 10,000 parts of 8 MiB is 78 GiB, the largest
+attachment.
+
+It costs a small file three calls to storage where a plain `PUT` is
+one.
 
 Hashing by parts also suits a browser, which has no way to hash a large
 file without holding it in memory at once.
@@ -280,9 +289,10 @@ file and its poster.
 
 ## What Cloudflare gives, as read in December 2026
 
-- R2 takes an object of up to 5 GiB in one `PUT`, and up to 10,000
-  parts in a multipart upload, each at least 5 MiB and all but the last
-  of one size.
+- R2 takes up to 10,000 parts in a multipart upload, each at least
+  5 MiB and all but the last of one size. An upload that was completed
+  or aborted is no longer there to send parts to.
+- A signed URL can be used again and again until it expires.
 - An unfinished multipart upload is aborted after 7 days unless the
   bucket says otherwise.
 - A signed URL is for one operation on one object (`GET`, `HEAD`, `PUT`,
@@ -305,6 +315,9 @@ file and its poster.
   for a large file.
 - Signed URLs need R2's S3 credentials in the Worker, beside the
   binding. Whether sending through the Worker would do for small files.
+- Whether a part can still be written between the actor's call to
+  complete an upload and storage's answer, and what the object then
+  holds.
 - An iPhone uploads in the background only from a file to a URL. Whether
   each part must then be a file of its own.
 - How the actor finds whether a visible row references an attachment
