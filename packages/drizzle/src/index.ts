@@ -48,11 +48,11 @@ const value = <V>(resolution: Resolution): ValueStrategy<V> => ({ representation
  */
 export const replace = (options: { onConflict?: 'last' | 'reject' } = {}): ValueStrategy<any> => value(options.onConflict ?? 'last')
 /**
- * A reference to an attachment, in a text column that may be null
- * (`text({ mode: 'json' }).$type<Reference>()`). The row is sent at once
- * and the reference when its bytes are stored, so another device has the
- * row before the file. The actor takes a reference only to bytes it has,
- * from someone who may read them.
+ * A reference to an attachment, in a text column
+ * (`text({ mode: 'json' }).$type<Reference>()`). The row is sent in its
+ * turn and the bytes beside it, so another device may have the row
+ * before the file. The actor takes a reference only to an attachment it
+ * was told of, from someone who may read it.
  */
 export const attachment = (options: { onConflict?: 'last' | 'reject' } = {}): ValueStrategy<Reference<any>> & { readonly attachment: true } => ({ ...value(options.onConflict ?? 'last'), attachment: true })
 /**
@@ -179,7 +179,7 @@ export function define<S extends Schema>(definition: {
         if (resolution === 'any' || resolution === 'all') is(`resolved by ${resolution}, so it is an integer that is never null`, type === 'integer' && c.notNull)
         if (resolution !== 'last') (resolutions[config.name] ??= {})[c.name] = resolution
         if (!('attachment' in strategy)) return { ...at, representation: 'value' }
-        is('an attachment, so it is text that may be null', type === 'text' && !c.notNull)
+        is('an attachment, so it is text', type === 'text')
         return { ...at, representation: 'value', attachment: true }
       }
       if (strategy.representation === 'counter') is('a counter, so it is an integer that is never null', type === 'integer' && c.notNull)

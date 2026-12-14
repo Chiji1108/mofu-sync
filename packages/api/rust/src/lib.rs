@@ -183,7 +183,9 @@ pub enum Located {
     Device(PathBuf),
     /// A URL to show or play from, for a few minutes.
     Server { url: String, until: SystemTime },
-    /// Not yet stored, released, or not this person's to read.
+    /// The device that made it has not sent its bytes yet.
+    Pending,
+    /// Released, or not this person's to read.
     Nowhere,
 }
 

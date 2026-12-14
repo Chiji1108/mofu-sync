@@ -100,7 +100,9 @@ public enum Located: Sendable {
   case device(URL)
   /// A URL to show or play from, for a few minutes.
   case server(URL, until: Date)
-  /// Not yet stored, released, or not this person's to read.
+  /// The device that made it has not sent its bytes yet.
+  case pending
+  /// Released, or not this person's to read.
   case nowhere
 }
 

@@ -87,11 +87,13 @@ title: Open questions
   or the actor must read what was sent, and what that costs for a large
   file. Until then a device that lies stores bytes no reader will accept
   under its own attachment, and harms nothing else.
-- Another device has a row before it has the row's reference, and cannot
-  tell a file still on its way from no file. Whether the row should say
-  so, or that is the app's to keep in a column of its own.
-- How the trigger that records a write takes a reference out of it, in
-  each library.
+- A device answered *granted* by `fetched` is not told when the bytes
+  are stored: it asks again. Whether the actor should say so, and to
+  which sockets.
+- A grant a row references has no end, so an attachment whose device
+  never comes back is granted for as long as the row is there. Whether
+  the actor should end it after a time, and what a reference to it then
+  is.
 - Whether a receipt is the right thing for a device to report, or the
   actor should ask storage which parts it has.
 - The most URLs in one `attached`, how long a grant lasts, and whether

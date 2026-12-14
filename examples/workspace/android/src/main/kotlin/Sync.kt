@@ -82,11 +82,11 @@ suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
 // URL the server gives for a few minutes. Coil and Media3 take either.
 // Null while the row is here and its bytes are not.
 suspend fun source(mofu: Mofu, row: FileEntity): Any? {
-    val reference = row.file?.let(Reference::parse) ?: return null
+    val reference = Reference.parse(row.file)
     return when (val located = mofu.open(row.workspace).attachments.locate(reference)) {
         is Located.OnDevice -> located.file
         is Located.OnServer -> located.url
-        Located.Nowhere -> null
+        Located.Pending, Located.Nowhere -> null
     }
 }
 

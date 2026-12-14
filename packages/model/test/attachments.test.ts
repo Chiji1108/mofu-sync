@@ -36,9 +36,21 @@ const run = (list: Step[]) => {
   }
   return w
 }
-const holds = (numRuns = runs) => fc.assert(fc.property(history, (list) => void run(list)), { numRuns })
+/** Every attachment a row is waiting for can still be stored, by the one it was granted to. */
+const completes = (w: World) => {
+  for (const [key, row] of [...w.actor.rows]) {
+    const id = row.reference.id
+    const held = w.actor.attachments.get(id)!
+    if (held.state === 'stored') continue
+    for (const s of [{ do: 'ask', device: held.grantedTo, attachment: id, liar: held.hash === 999 }, { do: 'send', attachment: id }, { do: 'done', attachment: id }] as Step[]) w.step(s)
+    assert.equal(w.actor.attachments.get(id)?.state, 'stored', `the attachment row ${key} waits for could not be stored`)
+    assert.deepEqual(w.check(), [])
+    for (const device of row.visibleTo) assert.notEqual(w.actor.read(device, id), 'pending')
+  }
+}
+const holds = (numRuns = runs) => fc.assert(fc.property(history, (list) => completes(run(list))), { numRuns })
 
-test('whatever happens: a row references only what is stored, what is stored has its bytes unchanged, and a read needs a row', () => holds())
+test('whatever happens: a row references only what the actor has, what is stored has its bytes unchanged, a read needs a row, and what a row waits for can still be stored', () => holds())
 
 // Fixed histories. Device 0 made attachment 0, device 1 attachment 1.
 const upload = (a: number): Step[] => [{ do: 'ask', device: World.owner(a), attachment: a }, { do: 'send', attachment: a }, { do: 'done', attachment: a }]
@@ -51,11 +63,43 @@ const fixed = (name: string, run: () => void) => {
   test(name, run)
 }
 
-fixed('a reference is written only once the bytes are stored', () => {
-  const w = run([{ do: 'ask', device: 0, attachment: 0 }, { do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [] }])
+fixed('a row is written before its bytes are there, and whoever it is shown to is told to wait', () => {
+  const w = run([{ do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [1] }])
+  // Not before the actor has heard of the attachment.
   assert.equal(w.actor.rows.size, 0)
-  for (const s of [{ do: 'send', attachment: 0 }, { do: 'done', attachment: 0 }, { do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [] }] as Step[]) w.step(s)
+  for (const s of [{ do: 'ask', device: 0, attachment: 0 }, { do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [1] }, { do: 'read', device: 1, attachment: 0 }] as Step[]) w.step(s)
   assert.equal(w.actor.rows.size, 1)
+  assert.deepEqual([w.lastRead?.name, w.lastRead?.pending], [null, true])
+  w.step({ do: 'read', device: 2, attachment: 0 })
+  assert.deepEqual([w.lastRead?.name, w.lastRead?.pending], [null, false])
+  for (const s of [{ do: 'send', attachment: 0 }, { do: 'done', attachment: 0 }, { do: 'read', device: 1, attachment: 0 }] as Step[]) w.step(s)
+  assert.notEqual(w.lastRead?.name, null)
+})
+
+fixed('a grant no row references ends; one a row waits for is made again, however late', () => {
+  const w = run([
+    { do: 'ask', device: 0, attachment: 0 }, { do: 'ask', device: 1, attachment: 1 },
+    { do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [] },
+    pass(RESTORE * 3), alarm,
+  ])
+  assert.deepEqual([...w.actor.attachments.keys()], [0])
+  // The URLs it was given have ended. Asked again, the device is given new ones, under another name.
+  const before = w.actor.attachments.get(0)!.name
+  for (const s of upload(0)) w.step(s)
+  assert.equal(w.actor.attachments.get(0)?.state, 'stored')
+  assert.notEqual(w.actor.attachments.get(0)?.name, before)
+  // The row gone, it is released like any other.
+  for (const s of [{ do: 'delete', key: 'k' }, pass(2), alarm] as Step[]) w.step(s)
+  assert.equal(w.actor.attachments.size, 0)
+})
+
+fixed('an upload completed in a history the actor was restored out of is deleted when its grant ends', () => {
+  const w = run(upload(0))
+  w.actor.restore(w.history.find((h) => h.state.attachments.get(0)?.state === 'granted')!.state)
+  w.restoredAt = w.now
+  for (const s of [pass(3), alarm, pass(RESTORE + 1), alarm, { do: 'land', which: 0, lost: false }] as Step[]) w.step(s)
+  assert.equal(w.actor.attachments.size, 0)
+  assert.equal(w.storage.objects.size, 0)
 })
 
 fixed('a file forwarded is one attachment with two rows, and its bytes stay until neither is left', () => {

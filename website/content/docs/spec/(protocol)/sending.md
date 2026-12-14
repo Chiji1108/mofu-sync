@@ -194,7 +194,7 @@ value given (a set, a map or a document holds what is given and nothing
 else), the column's generation is the actor's new version, and the change
 is one even where the value is the one held. An insert may give the row's
 visibility, as a check may, and has no writer that it must be visible to. A reference it writes
-need only be to an attachment that is stored, with that hash and size. It takes versions, is entered in the
+need only be to an attachment the actor has, with that hash and size. It takes versions, is entered in the
 change log and is sent to every socket like any other.
 
 ## Batch result

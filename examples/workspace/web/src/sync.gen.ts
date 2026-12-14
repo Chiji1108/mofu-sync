@@ -4,7 +4,7 @@ import type { Definition } from '@mofu-sync/client'
 
 export const workspace: Definition = {
   format: 1,
-  digest: 'c44eaa111dbe01fd',
+  digest: 'e919eaa59c9520ea',
   manifest: {
     actor: 'workspace',
     tables: [
@@ -69,7 +69,7 @@ export const workspace: Definition = {
           { name: 'id', type: 'text', nullable: false, representation: 'value' },
           { name: 'messageId', type: 'text', nullable: false, representation: 'value' },
           { name: 'kind', type: 'text', nullable: false, representation: 'value' },
-          { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true },
+          { name: 'file', type: 'text', nullable: false, representation: 'value', attachment: true },
           { name: 'poster', type: 'text', nullable: true, representation: 'value', attachment: true },
         ],
         paged: false,

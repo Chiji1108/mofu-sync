@@ -65,7 +65,7 @@ pub mod reaction {
 
 // A file of a message: a photo, a video, a recording, a document. The row
 // holds references, as JSON; the bytes are in this machine's files, or on
-// the server, or both. Both may be null: the row is here before its bytes.
+// the server, or both. The row may be here before its bytes.
 pub mod file {
     use sea_orm::entity::prelude::*;
 
@@ -79,7 +79,7 @@ pub mod file {
         #[sea_orm(column_name = "messageId")]
         pub message_id: String,
         pub kind: String,
-        pub file: Option<String>,
+        pub file: String,
         pub poster: Option<String>,
     }
 

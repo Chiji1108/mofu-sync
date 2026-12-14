@@ -95,7 +95,7 @@ async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Res
         workspace: Set("workspaces/design-team".to_owned()),
         message_id: Set("m-77aa".to_owned()),
         kind: Set("file".to_owned()),
-        file: Set(Some(reference.json())),
+        file: Set(reference.json()),
         poster: Set(None),
     }
     .insert(&tx)
@@ -106,14 +106,13 @@ async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Res
 
 // To open a file it must be on this machine: bring it, and get its path.
 async fn open_file(sync: &Mofu, row: &file::Model) -> Result<Option<std::path::PathBuf>, Box<dyn std::error::Error>> {
-    // The row is here before its bytes are.
-    let Some(json) = &row.file else { return Ok(None) };
-    let reference = Reference::parse(json)?;
+    let reference = Reference::parse(&row.file)?;
     let workspace = sync.open(&row.workspace).await?;
     Ok(match workspace.attachments().locate(&reference).await {
         Located::Device(path) => Some(path),
         Located::Server { .. } => Some(workspace.attachments().download(&reference).await?),
-        Located::Nowhere => None,
+        // The row is here before its bytes are.
+        Located::Pending | Located::Nowhere => None,
     })
 }
 

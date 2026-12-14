@@ -128,7 +128,9 @@ sealed interface Located {
     data class OnDevice(val file: File) : Located
     /** A URL to show or play from, until a time in milliseconds since 1970. */
     data class OnServer(val url: String, val until: Long) : Located
-    /** Not yet stored, released, or not this person's to read. */
+    /** The device that made it has not sent its bytes yet. */
+    data object Pending : Located
+    /** Released, or not this person's to read. */
     data object Nowhere : Located
 }
 

@@ -43,14 +43,14 @@ data class ReactionEntity(
 
 // A file of a message: a photo, a video, a recording, a document. The row
 // holds references, as JSON; the bytes are in this device's files, or on
-// the server, or both. Both may be null: the row is here before its bytes.
+// the server, or both. The row may be here before its bytes.
 @Entity(tableName = "files")
 data class FileEntity(
     @PrimaryKey val id: String,
     val workspace: String,
     val messageId: String,
     val kind: String,
-    val file: String?,
+    val file: String,
     val poster: String? = null,
 )
 
