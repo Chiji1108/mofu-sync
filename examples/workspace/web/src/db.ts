@@ -43,7 +43,7 @@ await db.run(sql`
     workspace TEXT NOT NULL,
     messageId TEXT NOT NULL,
     kind TEXT NOT NULL,
-    file TEXT,
+    file TEXT NOT NULL,
     poster TEXT
   )`)
 await db.run(sql`

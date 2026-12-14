@@ -76,8 +76,8 @@ own, one row for each:
 
 | State | Means |
 | --- | --- |
-| **granted** | a device may upload it. Nothing may reference it yet |
-| **stored** | the bytes are in object storage. Rows may reference it |
+| **granted** | a device may upload it. Rows may reference it already |
+| **stored** | the bytes are in object storage |
 
 
 When no row has referenced a stored attachment for a while, it is
@@ -103,10 +103,10 @@ written to again.
 
 ## Three rules
 
-1. **A row may reference only a stored attachment**, whose hash and size
-   are the ones the reference says, and which the writer was granted or
-   can already see referenced by a row. Otherwise the change is
-   *rejected*.
+1. **A row may reference only an attachment the actor has**, granted or
+   stored, whose hash and size are the ones the reference says, and
+   which the writer was granted or can already see referenced by a row.
+   Otherwise the change is *rejected*.
 2. **Reading needs a row.** A device is given the bytes of an attachment
    only where a row visible to its identity references it, or it was
    granted to that identity. An id alone opens nothing.
@@ -119,19 +119,20 @@ written to again.
 A device creates an attachment from a file, offline or not: it copies
 the bytes into its own store, works out the hash, makes the id, and the
 app writes the reference into a row. The row waits in the outbox like
-any write. Before the client sends a batch, it sees that every
-attachment the batch references is stored:
+any write. Before the client sends a batch, it sees that the actor has
+been told of every attachment the batch references, which is steps 1
+and 2:
 
 1. The device asks to upload: id, hash, size, media type.
 2. The actor refuses a size over what the app allows
    (`attachment({ maxBytes })`), and an id it already has for someone
    else. Otherwise it begins a multipart upload in storage, records the
    attachment as *granted*, and answers with a signed URL for each part.
+   The batch can be sent.
 3. The device sends the parts straight to object storage. They do not
    pass through the actor or the socket.
 4. The device says it is done. The actor completes the upload itself,
    sees that the object has the size it was told, and marks it *stored*.
-5. The batch is sent.
 
 Only the actor can complete an upload, and a part's URL is of no use
 once it has. That is what makes the bytes fixed: a signed URL can be
@@ -142,8 +143,12 @@ A device that asks again is answered by what the actor holds: *stored*
 needs nothing more; *granted* is given the grant's URLs again; an id the
 actor does not have is granted, whether it is new or was released.
 
-A grant that is not finished ends when its URLs expire, and its upload
-is aborted. A part sent late then has nowhere to go.
+A grant that is not finished and that no row references ends when its
+URLs expire: its upload is aborted, and the id means nothing again. A
+part sent late then has nowhere to go. A grant a row references does
+not end. Its URLs do, and a device that asks again is given a new
+grant, under another name; what was sent under the old one is deleted
+as a released object is.
 
 ## One way to hash, one way to send
 
@@ -214,10 +219,12 @@ it is not set back with the actor.
 
 | | |
 | --- | --- |
-| A row that was applied references bytes that exist | promised |
+| A row that was applied references an attachment the actor has | promised |
+| The bytes of a referenced attachment arrive | not promised: its device may never send them |
+| Once stored, a referenced attachment's bytes stay | promised |
 | An attachment's bytes never change | promised |
 | Deleting never removes an upload made since | promised |
-| After a restore, every reference in the restored rows has its bytes | promised |
+| After a restore, every stored attachment in the restored rows has its bytes | promised |
 | No object is ever left that nothing names | not promised |
 | A file deleted in object storage by anything but Mofu | not recovered: outside what Mofu promises |
 | A reference copied to another row uploads nothing | promised |
@@ -238,34 +245,37 @@ Where each of these comes from:
 | A restore brings back a row whose bytes were deleted | rule 3 |
 | A file is read by someone who learned its id | rule 2, which is [visibility](/docs/architecture/placement#rows-that-exclude-someone) |
 
-## A row does not wait for its file
+## A row and its file are independent
+
+> Rows are synced correctly. Whether a file is there yet is kept apart.
 
 A video takes minutes to send, and operations are sent in the order they
 were made. Were a row to wait for its file, every message written after
 it would wait too.
 
-So only the reference waits. The row is sent at once with null in the
-attachment column, and what is written after it is sent as usual. The
-writer sees the reference from the start. When the bytes are stored, the
-reference is sent as an update of that one column
-([A reference not yet stored](/docs/spec/attachments#a-reference-not-yet-stored)).
+So neither waits. A row that references an attachment is sent in its
+turn, like any row, once the actor has been told of the attachment: one
+small message each way. The bytes are sent beside it and may arrive
+long after. Until they do, a device that asks for them is told they are
+not there yet.
 
-Nothing is sent out of order, and the actor is told nothing new: to it
-this is a row, and later an ordinary update. The other way, to let the
-whole row wait and send later writes ahead of it, changes the order of
-writes to different rows, and an app's own constraints (a unique column,
-a foreign key) may then refuse what would have been taken.
+Nothing about sync changes for it: the outbox keeps its order, a batch
+is what it was, the value the app wrote is the value sent, and an
+attachment column may be null or never null as the app likes.
 
-What it costs:
+What it costs is a promise. A row can reference bytes that are not
+there, and that never come: the device that made the file was lost
+before it sent them. The actor does not say when that has happened. It
+cannot know, and the device may come back after a month. The app shows
+a file as on its way, and decides for itself when to call it lost.
 
-- an attachment column may always be null;
-- another device has the row before the file, and sees null until then.
-  An app that wants a row to appear only with its file writes the row
-  once the attachment is stored.
-
-The model of sync holds it: a write that is held, in any order with
-every other step, with the app seeing what it wrote throughout
-([How it is checked](/docs/architecture/confirmed-and-pending#how-it-is-checked)).
+Two other ways were tried first. Sending the bytes before the batch
+kept every later write waiting behind a large file. Sending the row at
+once with null, and the reference later as a write of its own, kept the
+promise that a reference always has its bytes, at the price of a second
+kind of write in the outbox and a column that could not be required
+([Decisions](/docs/project/decisions)). PowerSync and Ditto both send
+the row first and the file apart, and promise what this does.
 
 ## On the device
 
@@ -344,13 +354,13 @@ first.
 export type Media = { width?: number; height?: number; seconds?: number }
 
 // A file of a message: a photo, a video, a recording, a document. Its
-// bytes are in R2, and the row holds a reference to them. Both references
-// may be null: the row is with everyone before its bytes are.
+// bytes are in R2, and the row holds a reference to them. The row is with
+// everyone as soon as it is written; its bytes follow.
 export const files = sqliteTable('files', {
   id: text().primaryKey(),
   messageId: text().notNull(),
   kind: text({ enum: ['image', 'video', 'audio', 'file'] }).notNull(),
-  file: text({ mode: 'json' }).$type<Reference<Media>>(),
+  file: text({ mode: 'json' }).$type<Reference<Media>>().notNull(),
   // A small image to show first. The device that sent the file made it.
   poster: text({ mode: 'json' }).$type<Reference>(),
 })
@@ -447,8 +457,8 @@ attachments(File(context.filesDir, "files"))
 Sending a file is one call of Mofu's and then ordinary writes. `create`
 copies the file into the store, hashes it, and gives back a reference;
 it does not wait for the server. The app writes the reference like any
-value. The rows are sent at once and the reference when its bytes are
-stored ([A row does not wait for its file](#a-row-does-not-wait-for-its-file)).
+value. The rows are sent in their turn and the bytes beside them
+([A row and its file are independent](#a-row-and-its-file-are-independent)).
 
 <Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -500,7 +510,7 @@ try await database.write { db in
 The column is declared with SQLiteData's own JSON representation:
 
 ```swift title="ios/Sources/Workspace/Tables.swift"
-@Column(as: Reference.JSONRepresentation?.self) var file: Reference?
+@Column(as: Reference.JSONRepresentation.self) var file: Reference
 @Column(as: Reference.JSONRepresentation?.self) var poster: Reference?
 ```
 
@@ -538,17 +548,18 @@ The entity's column is text, and holds the reference as JSON.
 </Tabs>
 
 Showing one is the platform's work. The app asks where the bytes are and
-is told one of three things: a file on this device, a URL of the
-server's that lasts a few minutes, or nowhere. It gives that to whatever
+is told one of four things: a file on this device, a URL of the
+server's that lasts a few minutes, that the device which made it has
+not sent the bytes yet, or nowhere. It gives the first two to whatever
 shows pictures and plays video.
 
 <Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
 
 ```tsx title="web/src/FileOf.tsx"
-// The row is here before its bytes are: on the device that sent it they
-// are in its store; on another the reference has not arrived yet.
-if (!row.file || !source) {
+// The row is here before its bytes may be: on the device that sent it
+// they are in its store; another waits for them to reach the server.
+if (!source) {
   return poster ? <img src={poster} alt="" className="max-w-xs rounded opacity-60" /> : <p className="text-muted-foreground">A file on its way…</p>
 }
 if (row.kind === 'image') return <img src={source} alt={row.file.name ?? ''} width={width} height={height} className="max-w-xs rounded" />
@@ -567,6 +578,8 @@ const look = () =>
     setSource(located.at === 'server' ? located.url : null)
     // The server's URL lasts a few minutes: ask for another as it ends.
     if (located.at === 'server') again = setTimeout(look, located.until.getTime() - Date.now())
+    // The bytes are still with the device that made them: look again in a while.
+    if (located.at === 'pending') again = setTimeout(look, 5_000)
   })
 ```
 
@@ -591,11 +604,11 @@ if let source, row.kind == "image" {
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
 suspend fun source(mofu: Mofu, row: FileEntity): Any? {
-    val reference = row.file?.let(Reference::parse) ?: return null
+    val reference = Reference.parse(row.file)
     return when (val located = mofu.open(row.workspace).attachments.locate(reference)) {
         is Located.OnDevice -> located.file
         is Located.OnServer -> located.url
-        Located.Nowhere -> null
+        Located.Pending, Located.Nowhere -> null
     }
 }
 ```
@@ -607,7 +620,8 @@ suspend fun source(mofu: Mofu, row: FileEntity): Any? {
 Ok(match workspace.attachments().locate(&reference).await {
     Located::Device(path) => Some(path),
     Located::Server { .. } => Some(workspace.attachments().download(&reference).await?),
-    Located::Nowhere => None,
+    // The row is here before its bytes are.
+    Located::Pending | Located::Nowhere => None,
 })
 ```
 
@@ -683,8 +697,10 @@ file and its poster.
 - How the actor finds whether a visible row references an attachment
   without reading many rows, and what its table of references costs
   beside a row written.
-- Whether a row should say that its file is still on its way. Another
-  device sees null until the reference arrives.
+- How a device that was told the bytes are not there yet learns that
+  they are, other than by asking again.
+- Whether the actor should ever end a grant a row references, and what
+  the reference is then.
 - Nuke and Coil are each said to take a loader of the app's for a kind
   of request. Not yet tried with an attachment id as the key: the
   example gives a view a file or a URL, so a picture shown from a URL is
@@ -710,17 +726,27 @@ the restore period, including one of a history it had left.
 
 After every step:
 
-- a row references only an attachment that is stored, with the hash the
+- a row references only an attachment the actor has, with the hash the
   row says;
 - a stored attachment has its bytes, and they are the bytes it had when
   it was stored;
 - a reference is taken only from someone granted the attachment or shown
-  it by a row, and a read is answered only for them.
+  it by a row, and a read is answered only for them, also where the
+  answer is that the bytes are not there yet.
 
-Each rule is also broken on purpose, and random histories find every
-one: rule 3 counted without the restore; an object named by its id; a
-row that references what is only granted, or with another hash, or
-unseen; a read by id alone; a plain signed `PUT`.
+And at the end of every history, each attachment a row is waiting for
+can still be stored by the one it was granted to.
+
+Each rule is also broken on purpose, and the tests notice every one:
+rule 3 counted without the restore; an object named by its id; a row
+that references what the actor does not have, or with another hash, or
+unseen; a grant ended while a row references it; a grant not made again
+once its URLs have ended; a name given up and never deleted; a read by
+id alone; a plain signed `PUT`. Random histories alone find eight of
+the ten in 20,000 runs. Rule 3 without the restore takes about 100,000,
+and the name never deleted is found by a fixed history only: nothing
+checks after every step that storage holds no object the actor has
+forgotten.
 
 What it leaves out: parts (an upload is one part), any check of what was
 sent against its hash, a device's own store, and everything of sync but

@@ -43,6 +43,6 @@ struct File: Identifiable {
   var workspace: String
   @Column("messageId") var messageID: String
   var kind: String
-  @Column(as: Reference.JSONRepresentation?.self) var file: Reference?
+  @Column(as: Reference.JSONRepresentation.self) var file: Reference
   @Column(as: Reference.JSONRepresentation?.self) var poster: Reference?
 }

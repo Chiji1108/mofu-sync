@@ -14,11 +14,9 @@ messages.
 ## A reference
 
 An **attachment column** is a text column the manifest marks
-([Manifest](/docs/spec/definition#manifest)). It may always be null: a
-row can be with others before its file is
-([A reference not yet stored](#a-reference-not-yet-stored)). Its value
-is null or one reference: a JSON object of at most 4,096
-bytes, with these members and no others.
+([Manifest](/docs/spec/definition#manifest)). Its value is null, where
+the column may be null, or one reference: a JSON object of at most
+4,096 bytes, with these members and no others.
 
 | Member | Meaning |
 | --- | --- |
@@ -79,11 +77,20 @@ The actor keeps a table of attachments
 5. `attached`, granted, with a URL for each part from `from` on, up to
    the most the actor sends at once, and whether there are more. Every
    URL takes one HTTP `PUT` of that part and ends when the grant does. A
-   device that asks again for a granted attachment is given URLs of the
-   same grant: the time it ends does not move.
+   device that asks again for a granted attachment before that time is
+   given URLs of the same grant: the time it ends does not move.
 
-When a grant's time has come, the actor ends the upload in storage and
-no longer has the id. A part sent after that goes nowhere.
+To **end** a grant, the actor ends the upload in storage and adds its
+name to the released objects
+([Releasing and deleting](#releasing-and-deleting)). A part sent after
+that is not kept. When a grant's time has come, what happens depends on
+the rows:
+
+- no row references the attachment: the actor ends the grant, and no
+  longer has the id;
+- a row references it: the attachment stays granted, though its URLs
+  have ended. The next `attach` for it ends the grant and makes
+  another, under another name and another grant id, as in step 4.
 
 ## complete
 
@@ -99,8 +106,8 @@ The actor, for an attachment it has as granted to the socket's identity:
 1. asks storage to complete the upload from those receipts. If storage
    will not, the grant stands as it was: `attached`, refused as
    *incomplete*;
-2. if the object is not of the size the grant has, deletes it and no
-   longer has the id: `attached`, refused as *incomplete*;
+2. if the object is not of the size the grant has, takes the grant's
+   time as come: `attached`, refused as *incomplete*;
 3. keeps the attachment as stored, with the time: `attached`, stored.
 
 Only the actor completes an upload, and a completed upload takes no
@@ -117,7 +124,7 @@ already stored, it is answered stored.
 | Field | Meaning |
 | --- | --- |
 | id | the attachment id |
-| stored | the bytes are in storage, and a row may reference them |
+| stored | the bytes are in storage |
 | granted | in place of stored: the grant id, when the grant ends, a URL for each of some parts with the part's number, and whether there are parts after them |
 | refused | in place of both: *too large*, *taken* or *incomplete* |
 
@@ -128,8 +135,8 @@ a change that leaves a reference in an attachment column is *rejected*
 unless all of these hold:
 
 - the value is a reference as [above](#a-reference);
-- the actor has the id as stored, with the hash and the size the
-  reference says;
+- the actor has the id, granted or stored, with the hash and the size
+  the reference says;
 - the attachment was granted to the sender's identity, or some row
   visible to that identity already references it.
 
@@ -147,7 +154,13 @@ without sending anything: that is one attachment with two rows.
 Identical bytes sent under another id are another attachment.
 
 A write of the app's on the server may leave any reference whose
-attachment is stored with that hash and size.
+attachment the actor has with that hash and size.
+
+A device therefore sends `attach` before the row: it does not send a
+batch while an operation in it references an attachment the device made
+and has had no `attached` for on this socket
+([What the device does](#what-the-device-does)). That is one message
+each way, and not the upload.
 
 ## fetch and fetched
 
@@ -162,13 +175,15 @@ attachment is stored with that hash and size.
 | Field | Meaning |
 | --- | --- |
 | id | the attachment id |
-| url | a URL that an HTTP `GET`, of the whole or of a range, reads the bytes from. Absent where the device may not read it |
+| url | a URL that an HTTP `GET`, of the whole or of a range, reads the bytes from |
 | until | when the URL ends |
+| granted | in place of both: the bytes are not stored yet |
 
-The actor gives a URL where it has the attachment as stored and either
-a row visible to the socket's identity references it, or it was granted
-to that identity. Otherwise it gives none, and does not say which of
-the reasons it was. An id alone reads nothing.
+The actor answers where it has the attachment and either a row visible
+to the socket's identity references it, or it was granted to that
+identity: with a URL where it is stored, and as granted where it is
+not. Otherwise the answer has none of the three, and does not say which
+of the reasons it was. An id alone reads nothing, and learns nothing.
 
 A URL that was given keeps working until it ends, whatever happens to
 the row or to the identity meanwhile.
@@ -177,13 +192,15 @@ the row or to the identity meanwhile.
 
 On its own, from time to time, the actor:
 
-1. ends every grant whose time has come, as above;
+1. ends every grant whose time has come and whose attachment no row
+   references, as above;
 2. **releases** each stored attachment that no row has referenced for a
    period the app sets: it no longer has the id, and it adds the object's
    name, with the time, to a list of **released objects**. A change that
    references the id from then on is *rejected*; an `attach` for it
    begins anew, under another name;
-3. takes from that list each name that has been on it for longer than
+3. takes from that list each name, of a released attachment or of a
+   grant ended, that has been on it for longer than
    the host can restore over, counted from the later of when it was
    added and when the actor was last restored
    ([Restore](/docs/spec/actor-state#restore)). It removes the name in
@@ -196,41 +213,22 @@ its bytes.
 No message says an attachment was released or deleted. A device learns
 it as a `fetched` with no URL, or a change *rejected*.
 
-## A reference not yet stored
+## A reference before its bytes
 
-A device never sends a reference to an attachment it made and has not
-been told is stored or refused. Nothing else waits for that.
+A row and its file do not wait for each other. A device sends a row
+that references an attachment as it sends any row, in its place in the
+outbox, whether or not the bytes are stored; the bytes are sent beside
+it, and may arrive long after, or never.
 
-When the app writes such a reference, the write of that one column is
-recorded apart from the rest of the operation, as a **held write**: an
-update of the column, on the row and the base version the app saw, with
-no seq. The rest is an ordinary operation: an insert carries null for
-the column, and an update that wrote nothing else is not recorded.
+So a device can be sent a row whose reference is to an attachment that
+is only granted. It asks with `fetch` and is answered *granted*: the
+bytes are not there yet. Nothing in this draft tells it when they
+are; it asks again ([What is not yet settled](/docs/spec/open)).
 
-A held write is in the outbox for every rule but one:
-
-- the app sees it, applied on top like any operation;
-- its base version is raised as an operation's is, when a batch of the
-  device's own is confirmed
-  ([When a batch is confirmed](/docs/spec/sending#when-a-batch-is-confirmed));
-- a reset hands it to the app with the rest;
-- **it is in no batch.** A batch is the operations that have a seq.
-
-It ends in one of three ways:
-
-- `attached` says stored, or refuses as *too large* or *taken*: the held
-  write takes the next seq, and is from then on an operation like any
-  other, behind whatever was written meanwhile. Refused, it comes back
-  *rejected*, which is how the app is told;
-- the app writes the column again: the held write is dropped, and the
-  new write stands in its place, held or not;
-- the app deletes the row: the held write is dropped.
-
-So the actor is sent nothing new: a row, and later an update of one
-column. Another device has the row before it has the reference. A write
-by another device to the column meanwhile is weighed against the held
-write as against any write made when it was made: under *reject*, the
-held write is *rejected*.
+The actor does not say that an attachment will never arrive. A grant a
+row references has no end, and its device may come back with the bytes
+at any time. How long to wait before showing a file as lost is the
+app's to say, from the time the row was written.
 
 ## What the device does
 
@@ -244,7 +242,10 @@ that grant.
   into its store, hashes it, and makes the id. The app writes the
   reference into a row as it writes any value.
 - For each attachment it made and has not been told is stored, it sends
-  `attach`, sends the parts, and sends `complete`.
+  `attach`, sends the parts, and sends `complete`. Its operations do not
+  wait for that: a batch waits only for the `attached` that answers the
+  `attach`, granted, stored or refused. Refused as *too large* or
+  *taken*, the operation is sent, and comes back *rejected*.
 - Refused as *incomplete*, it begins again with `attach`.
 - A socket lost changes nothing it keeps. Welcomed again, it sends
   `attach` with the first part it has no receipt for.

@@ -188,6 +188,4 @@ Beside the database a device keeps a store of bytes by attachment id,
 and in the database what it needs to finish sending the attachments it
 made ([What the device does](/docs/spec/attachments#what-the-device-does)).
 A reference in a row is a value, and is kept as any value is: in the
-confirmed row, and in an operation. One whose attachment is not stored
-yet is kept as a held write, which is in the outbox and has no seq
-([A reference not yet stored](/docs/spec/attachments#a-reference-not-yet-stored)).
+confirmed row, and in an operation.

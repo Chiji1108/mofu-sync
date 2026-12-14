@@ -11,8 +11,8 @@ struct Media: Codable, Sendable {
 }
 
 // A message with a photo. The rows are written at once, as any rows are,
-// and are with everyone in a moment. The bytes follow: the reference is
-// sent when they are stored, and until then this device alone has it.
+// and are with everyone in a moment. The bytes follow, and until they
+// reach the server this device alone has them.
 func sendPhoto(_ photo: URL, size: CGSize) async throws {
   @Dependency(\.defaultDatabase) var database
   @Dependency(\.defaultMofu) var mofu
@@ -57,15 +57,20 @@ struct FileView: View {
       }
     }
     // An attachment never changes: its id says all of it.
-    .task(id: row.file?.id) { await locate() }
+    .task(id: row.file.id) { await locate() }
   }
 
   func locate() async {
-    guard let file = row.file, let workspace = try? await mofu.open(row.workspace) else { return }
-    switch await workspace.attachments.locate(file) {
-    case .device(let url): source = url
-    case .server(let url, _): source = url
-    case .nowhere: source = nil
+    guard let workspace = try? await mofu.open(row.workspace) else { return }
+    // The task ends with the view, and the wait with it. (`Task` alone is the app's table.)
+    while !_Concurrency.Task.isCancelled {
+      switch await workspace.attachments.locate(row.file) {
+      case .device(let url): return source = url
+      case .server(let url, _): return source = url
+      case .nowhere: return source = nil
+      // The bytes are still with the device that made them: look again in a while.
+      case .pending: try? await _Concurrency.Task.sleep(for: .seconds(5))
+      }
     }
   }
 }

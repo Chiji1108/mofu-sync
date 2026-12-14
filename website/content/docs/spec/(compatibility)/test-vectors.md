@@ -383,9 +383,10 @@ model of their own, `packages/model/src/attachments.ts`):
   and one byte;
 - a reference with a member too many, an id that is not 32 hex digits,
   a size of 0, and one of 4,097 bytes: each *rejected*;
-- a change that references an attachment only granted, one with another
-  hash, one with another size, and one the sender was neither granted
-  nor shown: each *rejected*;
+- a change that references an attachment the actor does not have, one
+  with another hash, one with another size, and one the sender was
+  neither granted nor shown: each *rejected*; one that references an
+  attachment only granted: *applied*;
 - a reference copied from a visible row into another row: *applied*,
   with nothing sent to storage;
 - `attach` for an id another identity has: refused as *taken*; over the
@@ -395,7 +396,11 @@ model of their own, `packages/model/src/attachments.ts`):
   answer and its own; `complete` for an object of another size;
 - a part sent after `complete`: the object is as it was;
 - `fetch` by the one it was granted to, by one shown it by a row, and
-  by one with the id alone;
+  by one with the id alone, of an attachment stored and of one only
+  granted;
+- a grant whose time has come: with no row, the id is gone; with a row,
+  it is kept, and `attach` begins another upload under another grant
+  id;
 - an attachment released: a change that references it is *rejected*, and
   `attach` for its id begins another upload under another name;
 - an actor restored to before a release has the attachment as stored and
@@ -404,12 +409,7 @@ model of their own, `packages/model/src/attachments.ts`):
 - a device that loses its socket between two parts sends only what
   storage has not taken; one answered with another grant id forgets its
   receipts and begins again from part 1;
-- a row inserted with a reference not yet stored: the insert is pushed
-  with null, what is written after it is pushed, and the reference
-  follows as an update once stored;
-- a held write whose row's insert was confirmed meanwhile is not in
-  conflict with it; one whose column another device wrote meanwhile is,
-  and under *reject* is *rejected*;
-- a held write is dropped when its column is written again or its row
-  deleted; refused as *too large*, it is sent and *rejected*; at a reset
-  it is handed to the app.
+- a device does not push while an attachment of the batch has had no
+  `attached` on the socket, and pushes once it has: granted, with the
+  bytes not sent; refused as *too large*, and the operation comes back
+  *rejected*.

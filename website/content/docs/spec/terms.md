@@ -43,7 +43,8 @@ has been restored. A restore changes both.
 - **Attachment**: bytes kept in object storage, outside every row: one
   upload, which never changes. Its **attachment id** is 16 random bytes
   its device made. An actor has an attachment as **granted** (a device
-  may send its bytes) or **stored** (a row may reference it), and
+  may send its bytes) or **stored** (they are there); a row may
+  reference it as either. The actor
   **releases** it when no row has referenced it for a while: the actor
   no longer has the id, and the bytes are deleted later
   ([Attachments](/docs/spec/attachments)).
@@ -175,10 +176,6 @@ What a device keeps, for each actor it syncs
 - **Outbox**: the operations the actor has not yet confirmed, in the order
   the writes were made. What the app reads is the confirmed state with the
   outbox applied on top.
-- **Held write**: a write of a reference to an attachment the device
-  made and has not been told is stored. It is in the outbox and has no
-  seq: the app sees it, and it is not sent until the attachment is
-  ([A reference not yet stored](/docs/spec/attachments#a-reference-not-yet-stored)).
 - **Sequence number**, or **seq**: the number of an operation. A database
   never gives one twice, whatever leaves the outbox
   ([Seq](/docs/spec/device-state#seq)).
@@ -302,7 +299,8 @@ What an actor keeps besides the app's rows
   the actor's clock; or never. After the same period it may drop a batch
   result, which is when an operation can be told *removed*.
 - **Released object**: the bytes of an attachment an actor has released,
-  by their name in storage, until they are deleted.
+  or of a grant that ended, by their name in storage, until they are
+  deleted.
 - **Restore**: an actor's database is as it was at an earlier time, by
   the host's point-in-time restore. The actor takes a new actor id and
   the next epoch, and every device is reset. A device's database set

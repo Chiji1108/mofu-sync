@@ -185,7 +185,7 @@
         {
           "name": "file",
           "type": "text",
-          "nullable": true,
+          "nullable": false,
           "representation": "value",
           "attachment": true
         },

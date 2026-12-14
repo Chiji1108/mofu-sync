@@ -74,7 +74,7 @@ export type Options<S, P = never, E = never> = {
   passedOn?: PassedOn<P, E>
   /**
    * Where this device keeps the bytes of attachments, and the most room
-   * they may take. One not yet stored on the server, or that a write still
+   * they may take. One the server does not have yet, or that a write still
    * to send references, is never removed to make room. Left out, the app
    * has no attachments.
    */
@@ -151,7 +151,8 @@ export type Broadcast<E> = {
 export type Located =
   | { at: 'device'; file: Blob } // here, whole, and checked against the reference's hash
   | { at: 'server'; url: string; until: Date } // a URL to show or play from, for a few minutes
-  | { at: 'nowhere' } // not yet stored, released, or not this person's to read
+  | { at: 'pending' } // the device that made it has not sent its bytes yet
+  | { at: 'nowhere' } // released, or not this person's to read
 
 /** An attachment this device made, on its way to the server. */
 export type Upload = {

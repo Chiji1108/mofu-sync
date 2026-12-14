@@ -1,15 +1,17 @@
 // Attachments as a small program of their own: one actor's table of
 // attachments, the rows that reference them, object storage beside it, and
 // time. It follows "Attachments"
-// (website/content/docs/architecture/(synchronization)/attachments.md).
+// (website/content/docs/architecture/(synchronization)/attachments.mdx).
 //
 // It stands apart from the model of sync (model.ts). What it has of sync is
 // a row with one reference column and a visibility, written and deleted on
 // the actor in one step; outboxes, batches and generations are not here.
 //
-// Modelled: an attachment granted, uploaded, stored, released and deleted
-// (released, its id is free and its object only waits to be deleted);
-// a name in storage made anew at each grant; a signed URL used again, late
+// Modelled: an attachment granted, referenced by rows before its bytes are
+// there, uploaded, stored, released and deleted (released, its id is free
+// and its object only waits to be deleted); a grant that ends and is made
+// again while a row still references the attachment; a name in storage made
+// anew at each grant, and deleted like a released one when it is given up; a signed URL used again, late
 // and by anyone who holds it; a delete that lands late or never; the actor
 // restored to any moment of the restore period, also one of a history it
 // had left, and a restore undone; a device that lies about a hash or names
@@ -31,8 +33,14 @@ export const broken = {
   forgetRestore: false,
   /** An object named by its attachment id, so a name is written more than once. */
   nameById: false,
-  /** A row may reference an attachment that is only granted. */
-  referenceGranted: false,
+  /** A row may reference an attachment the actor does not have. */
+  referenceUnregistered: false,
+  /** A grant ends whether or not a row references the attachment. */
+  expireReferenced: false,
+  /** A grant that has ended is answered with its old URLs. */
+  noRenewal: false,
+  /** A name given up is only aborted, and not deleted later. */
+  forgetAbandoned: false,
   /** A row may reference an attachment whatever hash it says. */
   anyHash: false,
   /** A row may reference an attachment its writer was never shown. */
@@ -103,19 +111,34 @@ export class Actor {
     this.storage = storage
   }
 
+  private name(id: number) {
+    const name = broken.nameById ? `id${id}` : `n${nextName++}`
+    this.storage.begin(name)
+    return name
+  }
+
+  /** A name the actor will not complete. What may be under it is deleted as a released object is. */
+  private abandon(name: string, now: number) {
+    this.storage.abort(name)
+    if (!broken.forgetAbandoned) this.released.push({ name, at: now })
+  }
+
   /** A device asks to upload. Answered with a URL, or with nothing where there is nothing to send. */
   ask(identity: number, id: number, hash: number, now: number): { name: string; until: number } | null {
     const held = this.attachments.get(id)
-    if (held) {
-      if (held.grantedTo !== identity || held.hash !== hash) return null
-      if (held.state !== 'granted') return null
-      // The URLs given again are the grant's: they end when it does.
-      return { name: held.name, until: held.until }
+    if (!held) {
+      const name = this.name(id)
+      this.attachments.set(id, { state: 'granted', hash, grantedTo: identity, name, at: now, until: now + URL })
+      return { name, until: now + URL }
     }
-    const name = broken.nameById ? `id${id}` : `n${nextName++}`
-    this.attachments.set(id, { state: 'granted', hash, grantedTo: identity, name, at: now, until: now + URL })
-    this.storage.begin(name)
-    return { name, until: now + URL }
+    if (held.grantedTo !== identity || held.hash !== hash || held.state !== 'granted') return null
+    if (now > held.until && !broken.noRenewal) {
+      // The grant has ended and the attachment is still wanted: a new grant, under a new name.
+      this.abandon(held.name, now)
+      Object.assign(held, { name: this.name(id), until: now + URL })
+    }
+    // The URLs given again are the grant's: they end when it does.
+    return { name: held.name, until: held.until }
   }
 
   /** The device says it has sent the bytes. */
@@ -134,13 +157,15 @@ export class Actor {
     return [...this.rows.values()].some((r) => r.reference.id === id)
   }
 
-  /** Rule 1. A row is written, in one transaction with what it references. */
+  /** Rule 1. A row references an attachment the actor has, stored or not yet, that its writer was granted or shown. */
   write(identity: number, key: string, reference: Reference, visibleTo: number[], now: number): boolean {
     const held = this.attachments.get(reference.id)
-    if (!held) return false
-    if (held.state === 'granted' && !broken.referenceGranted) return false
-    if (held.hash !== reference.hash && !broken.anyHash) return false
-    if (held.grantedTo !== identity && !this.shown(identity, reference.id) && !broken.referenceUnseen) return false
+    if (!held) {
+      if (!broken.referenceUnregistered) return false
+    } else {
+      if (held.hash !== reference.hash && !broken.anyHash) return false
+      if (held.grantedTo !== identity && !this.shown(identity, reference.id) && !broken.referenceUnseen) return false
+    }
     const before = this.rows.get(key)?.reference.id
     this.rows.set(key, { reference, visibleTo: [...new Set([identity, ...visibleTo])] })
     if (before !== undefined && before !== reference.id) this.idle(before, now)
@@ -160,20 +185,23 @@ export class Actor {
     if (held && !this.referenced(id)) held.at = now
   }
 
-  /** Rule 2. The name to read from, or nothing. */
-  read(identity: number, id: number): string | null {
+  /** Rule 2. The name to read from, that the bytes are not there yet, or nothing. */
+  read(identity: number, id: number): string | 'pending' | null {
     const held = this.attachments.get(id)
-    if (!held || held.state === 'granted') return null
-    if (broken.readById) return held.name
-    return held.grantedTo === identity || this.shown(identity, id) ? held.name : null
+    if (!held) return null
+    if (!broken.readById && held.grantedTo !== identity && !this.shown(identity, id)) return null
+    return held.state === 'stored' ? held.name : 'pending'
   }
 
   /** What the actor does on its own, given the time and when it was last restored. */
   alarm(now: number, restoredAt: number) {
     for (const [id, held] of [...this.attachments]) {
-      if (held.state === 'granted' && now > held.until) {
-        this.storage.abort(held.name)
-        this.attachments.delete(id)
+      if (held.state === 'granted') {
+        // A grant ends for good only once no row is waiting for the bytes.
+        if (now > held.until && (!this.referenced(id) || broken.expireReferenced)) {
+          this.abandon(held.name, now)
+          this.attachments.delete(id)
+        }
       } else if (held.state === 'stored' && !this.referenced(id) && now - held.at > IDLE) {
         // Released: the id is free, and the object waits under its name. There is no way back.
         this.attachments.delete(id)
@@ -224,7 +252,7 @@ export class World {
   /** What each object held when its attachment was first stored. */
   first = new Map<string, number>()
   /** What a read gave, for the test to judge. */
-  lastRead: { device: number; attachment: number; name: string | null } | undefined
+  lastRead: { device: number; attachment: number; name: string | null; pending: boolean } | undefined
   /** A write that was taken from someone who could not have known the attachment. */
   unseen: string | undefined
 
@@ -262,9 +290,11 @@ export class World {
       case 'delete':
         this.actor.delete(s.key, this.now)
         break
-      case 'read':
-        this.lastRead = { device: s.device, attachment: s.attachment, name: this.actor.read(s.device, s.attachment) }
+      case 'read': {
+        const answer = this.actor.read(s.device, s.attachment)
+        this.lastRead = { device: s.device, attachment: s.attachment, name: answer === 'pending' ? null : answer, pending: answer === 'pending' }
         return
+      }
       case 'alarm':
         this.actor.alarm(this.now, this.restoredAt)
         break
@@ -292,7 +322,7 @@ export class World {
     const { attachments, rows } = this.actor
     for (const [key, row] of rows) {
       const held = attachments.get(row.reference.id)
-      if (held?.state !== 'stored') wrong.push(`row ${key} references attachment ${row.reference.id}, which is ${held?.state ?? 'not there'}`)
+      if (!held) wrong.push(`row ${key} references attachment ${row.reference.id}, which is not there`)
       else if (held.hash !== row.reference.hash) wrong.push(`row ${key} says hash ${row.reference.hash} of an attachment registered with ${held.hash}`)
     }
     for (const [id, held] of attachments) {
@@ -302,11 +332,11 @@ export class World {
       else if (this.first.has(held.name) && bytes !== this.first.get(held.name)) wrong.push(`attachment ${id}'s bytes changed after it was stored`)
     }
     const read = this.lastRead
-    if (read?.name != null) {
-      const held = attachments.get(read.attachment)!
+    if (read && (read.name != null || read.pending)) {
+      const held = attachments.get(read.attachment)
       const shown = [...rows.values()].some((r) => r.reference.id === read.attachment && r.visibleTo.includes(read.device))
-      if (!shown && held.grantedTo !== read.device) wrong.push(`device ${read.device} read attachment ${read.attachment}, which no row shows it`)
-      if (!this.storage.objects.has(read.name)) wrong.push(`a read of attachment ${read.attachment} was answered with bytes that are gone`)
+      if (!shown && held?.grantedTo !== read.device) wrong.push(`device ${read.device} was told of attachment ${read.attachment}, which no row shows it`)
+      if (read.name != null && !this.storage.objects.has(read.name)) wrong.push(`a read of attachment ${read.attachment} was answered with bytes that are gone`)
     }
     return wrong
   }

@@ -84,6 +84,6 @@ export const files = sqliteTable('files', {
   workspace: text().notNull(),
   messageId: text().notNull(),
   kind: text({ enum: ['image', 'video', 'audio', 'file'] }).notNull(),
-  file: text({ mode: 'json' }).$type<Reference<Media>>(),
+  file: text({ mode: 'json' }).$type<Reference<Media>>().notNull(),
   poster: text({ mode: 'json' }).$type<Reference>(),
 })

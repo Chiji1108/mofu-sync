@@ -33,7 +33,7 @@ export type ColumnDefinition = {
   representation: (typeof representations)[number]
   /** For `payload`: the name of the format, which each side has a library for. */
   format?: string
-  /** The column holds a reference to an attachment: bytes kept outside the row. It is text that may be null, and a `value` column. */
+  /** The column holds a reference to an attachment: bytes kept outside the row. It is text, and a `value` column. */
   attachment?: boolean
 }
 

@@ -42,7 +42,7 @@ A column:
 | nullable | whether it may be null |
 | representation | what a device sends of a write to the column: *value*, *counter*, *set*, *map* or *payload* |
 | format | for *payload*: the name of the merge format |
-| attachment | whether the column holds a reference to an attachment ([Attachments](/docs/spec/attachments#a-reference)). Such a column is text that may be null, and a *value* column |
+| attachment | whether the column holds a reference to an attachment ([Attachments](/docs/spec/attachments#a-reference)). Such a column is text, and a *value* column |
 
 A manifest is a protobuf message, `mofu.v1.Manifest`
 (`packages/definition/proto`). Its **contract digest**, or **digest**, is the first 8 bytes of

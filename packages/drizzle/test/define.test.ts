@@ -111,12 +111,15 @@ test('how a value is resolved is no part of the contract: changing it leaves the
   assert.notEqual(define({ actor: 'a', schema, tables: { tasks: { columns: [column(tasks.votes, counter())] } } }).digest, plain.digest)
 })
 
-test('an attachment column is marked in the contract, and is text that may be null', () => {
-  const files = sqliteTable('files', { id: text().primaryKey(), file: text({ mode: 'json' }).$type<Reference>(), kept: text({ mode: 'json' }).$type<Reference>().notNull() })
+test('an attachment column is marked in the contract, and is text', () => {
+  const files = sqliteTable('files', { id: text().primaryKey(), file: text({ mode: 'json' }).$type<Reference>(), kept: text({ mode: 'json' }).$type<Reference>().notNull(), size: integer() })
   const made = define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.file, attachment({ onConflict: 'reject' }))] } } })
   assert.deepEqual(made.manifest.tables[0]!.columns.find((c) => c.name === 'file'), { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true })
   assert.deepEqual(made.resolutions, { files: { file: 'reject' } })
-  assert.throws(() => define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.kept, attachment())] } } }), /"kept" is an attachment, so it is text that may be null/)
+  const kept = define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.kept, attachment())] } } })
+  assert.deepEqual(kept.manifest.tables[0]!.columns.find((c) => c.name === 'kept'), { name: 'kept', type: 'text', nullable: false, representation: 'value', attachment: true })
+  // @ts-expect-error a reference is not a number
+  assert.throws(() => define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.size, attachment())] } } }), /"size" is an attachment, so it is text/)
 })
 
 test('what cannot be synced is refused when the definition is made', () => {
