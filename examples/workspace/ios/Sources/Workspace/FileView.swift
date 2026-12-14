@@ -62,10 +62,15 @@ struct FileView: View {
 
   func locate() async {
     guard let workspace = try? await mofu.open(row.workspace) else { return }
-    switch await workspace.attachments.locate(row.file) {
-    case .device(let url): source = url
-    case .server(let url, _): source = url
-    case .pending, .nowhere: source = nil
+    // The task ends with the view, and the wait with it. (`Task` alone is the app's table.)
+    while !_Concurrency.Task.isCancelled {
+      switch await workspace.attachments.locate(row.file) {
+      case .device(let url): return source = url
+      case .server(let url, _): return source = url
+      case .nowhere: return source = nil
+      // The bytes are still with the device that made them: look again in a while.
+      case .pending: try? await _Concurrency.Task.sleep(for: .seconds(5))
+      }
     }
   }
 }
