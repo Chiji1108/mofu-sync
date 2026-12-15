@@ -95,3 +95,12 @@ Each change is one row: for an insert the whole row; for an update the
 row, the columns set (`values`) and what they held before (`was`); for
 a delete the row as it was. `since` adds `full_resync`, which says the
 changes are the tables whole and not what follows `after`.
+
+Both carry the moment they reach, and `since` is asked from one:
+
+<auto-type-table path="../../../../packages/api/src/server.ts" name="ActorVersion" />
+
+A version alone says less than it seems to: a restored actor goes on from an
+earlier one, under a greater epoch. Whatever keeps a version of an actor outside
+it keeps the epoch beside it
+([From one sync actor to another](/docs/architecture/actor-to-actor)).

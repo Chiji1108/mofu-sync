@@ -50,7 +50,7 @@ state).
   knows was restored.
 - **The actor is told its epoch before it sends anything out.** By the
   app's Worker with every connection, which reads the row as it routes
-  the request; and by asking, in the actor's own alarm, before it hands
+  the request; by `actor()`, with every call the app makes through it; and by asking, in the actor's own alarm, before it hands
   entries on ([Downstream](/docs/architecture/downstream)).
 - **An epoch greater than the one the actor remembers means it was put
   back.** It keeps the new epoch and takes a new id. Nothing else is
