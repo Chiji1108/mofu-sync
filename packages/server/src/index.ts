@@ -540,8 +540,8 @@ function fits(column: ColumnDefinition, value: Value): boolean {
   if (column.type === 'text') return typeof value === 'string'
   return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
 }
-const sum = (held: Value, amount: Value) => {
-  const n = (kept as number) + (amount as number)
+const sum = (before: Value, amount: Value) => {
+  const n = (before as number) + (amount as number)
   return Number.isSafeInteger(n) ? n : undefined
 }
 
