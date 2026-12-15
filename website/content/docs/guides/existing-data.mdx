@@ -11,6 +11,126 @@ yet. The code is taken from [the example app](/docs/build) and may change
 before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
+The server comes first, if it had the data. Then the devices.
+
+## On the server
+
+A Durable Object that has rows already copies them into the synced tables when it next
+starts.
+
+<Steps>
+<Step>
+
+**Give the synced tables names of their own.** They begin empty, and have the shape Mofu
+asks for ([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)):
+keys a device can make, and none of the columns the old sync kept for itself, such as its clocks and its
+cursors. A table whose shape is right already is renamed by a migration, and a new one made
+under its name.
+
+</Step>
+<Step>
+
+**Write the copy.** It goes in the order the rows are to have, and says whom each row is for. It takes a
+thousand rows at a time, and deletes them in the same transaction: what is left is what is still to do.
+
+```ts title="server/old-chat.ts"
+// The next lines, oldest first, in one transaction. False when none is left.
+function takeSome(mofu: Mofu<typeof schema, string>) {
+  const lines = mofu.db.select().from(chatLines).orderBy(chatLines.position).limit(1000).all()
+  mofu.transaction(() => {
+    for (const { id, channelId, author, body, hiddenFrom } of lines) {
+      mofu.insert(messages, { id, channelId, author, body }, hiddenFrom ? { exclude: [hiddenFrom] } : {})
+    }
+    const last = lines.at(-1)
+    if (last) mofu.db.delete(chatLines).where(lte(chatLines.position, last.position)).run()
+  })
+  return lines.length > 0
+}
+
+export async function takeOldChat(ctx: DurableObjectState, mofu: Mofu<typeof schema, string>) {
+  while (takeSome(mofu)) await ctx.storage.sync() // Stored, before the next.
+}
+```
+
+</Step>
+<Step>
+
+**Run it as the actor starts**, after the app's migrations and after Mofu. Each waits for the one before, and
+the first request for them all. Where one throws, nothing is answered.
+
+```ts
+constructor(ctx: DurableObjectState, env: Env) {
+  super(ctx, env)
+  ctx.blockConcurrencyWhile(() => migrate(drizzle(ctx.storage), migrations)) // Drizzle's own
+  this.mofu = mofu<typeof schema, Identity>(ctx, { /* ... */ })
+  ctx.blockConcurrencyWhile(() => takeOldChat(ctx, this.mofu))
+}
+```
+
+Made in a field of the class, `mofu()` would come before the migrations.
+
+</Step>
+<Step>
+
+**Leave the old table in the app's schema.** An actor copies when it next wakes, and that may be in a year.
+Migrations run before the copy, so a release that drops the table loses the rows of every actor that
+has slept since. Empty, it costs nothing. To be rid of it, the app first wakes every actor it has.
+
+</Step>
+</Steps>
+
+What refers to a row, and what stood for its place:
+
+| The old sync had | What is written |
+| --- | --- |
+| the id a device gave to what it sent, to know it again | the row's key. What a device still has waiting then meets its own row, and is not a second one |
+| a reaction, a vote, a reply by the number of a line | the key of that line |
+| how far someone has read, as the number of a line | the [arrival](/docs/architecture/server#the-order-rows-arrived-in) of that line, asked in the same transaction: an inserted row has it at once |
+| the order of reactions, votes or pins, as a number | nothing: they are inserted in that order |
+| a chat only two people see | `include`, with the two |
+
+Where lines are looked up by what refers to them, they are deleted last: the copy then goes on from the newest
+line already copied, and not from the oldest left.
+
+What to watch for:
+
+- **Do not ask whether the new table is empty.** Someone may have deleted every row, and the old ones would come back.
+- **A part is small for the memory it takes.** 100,000 messages at once took 193 MB, and a Durable Object has 128. A thousand
+  at a time took 33.
+- **All the parts together have 30 seconds**, which is what a Durable Object has to start. Past that it is reset. Whether it then goes on from the
+  parts already stored has [not been tried on Cloudflare](/docs/project/open-questions).
+- **What was taken back is not brought back.** Where a device may still send such a row again, the server
+  keeps its id, in a table of its own or as a row that says so, and the check refuses it.
+- **Old files stay where they are.** A column of attachments names only files Mofu has stored.
+  The app keeps the old names in a text column beside it, and serves those files as it did.
+- **Apps not yet updated speak the old protocol.** Either they are told to update, or the old
+  handlers stay for a time, and read the new tables and write them through Mofu's `insert`, `update` and `delete`. Where
+  they judge by clocks of their own, they keep those in a table that is not synced.
+
+The chat of a real app was copied by this table, in Cloudflare's runtime on a laptop, with made-up lines and a stand-in for
+Mofu's `insert`, which is not built: its own 56 migrations, then up to 2,000 lines with reactions, votes, replies, pins and read marks. What each
+person saw, in what order and how much of it unread was the same before and after.
+That was all at once. Going a part at a time, stopped twice and started again, was tried with one plain table.
+
+Why it works this way: [What Mofu does there](/docs/architecture/server#what-mofu-does-there).
+
+## On the device
+
+### Where the app had a sync of its own
+
+The device has rows, and may have changes the old sync has not sent. Both are kept until Mofu has the actor's rows:
+
+1. The synced tables are new ones, with names of their own. They begin empty, and Mofu asks nothing.
+2. The app goes on with its old tables and its old sync, as if nothing had changed. Started offline, it shows what it did, and
+   what is written waits where it did.
+3. Online, the old sync sends all it has, to the old handlers. Then the app connects Mofu's actor and waits for `synced`.
+4. In one transaction, the app looks whether the old sync has anything waiting and, if not, notes that it has moved. From then on it shows the new
+   tables and writes to them. If something was written meanwhile, it goes back to 3.
+
+The old changes are not written again into the new tables: they would count as made now, and win over what another device wrote since.
+
+### Where the app had no sync
+
 Rows that were in a table before Mofu's triggers are not in its outbox, and
 would never be sent. So the app says, for each table, what becomes of
 them when the table is first joined to a sync actor.
@@ -20,7 +140,7 @@ them when the table is first joined to a sync actor.
 
 **Decide for each table.** `keep` if the rows on the device are the
 person's and must reach their other devices. `replace` if the server
-is right and the device's rows are a stale copy.
+is right and the device's rows are a copy it can do without until it has connected.
 
 </Step>
 <Step>
@@ -42,7 +162,7 @@ with the same key, the two meet as any two changes do
 </Step>
 </Steps>
 
-## What to watch for
+What to watch for:
 
 - **Keys.** Two devices that each made "the same" row offline with
   different keys have made two rows. `keep` sends both.
