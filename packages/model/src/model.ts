@@ -376,7 +376,7 @@ let nextActorId = 2
 
 export class Actor {
   id = 1
-  /** Kept outside the actor and told to it: raised when the actor is restored. */
+  /** Kept outside the actor, where it is raised when the actor is restored. The actor reads it as it starts, and not again. */
   epoch = 0
   /** The id last said to be born, and the version up to which entries have been delivered downstream. */
   bornAs: number | null = null
@@ -448,19 +448,21 @@ export class Actor {
     return (r: { visibility: Visibility }) => sees(r.visibility, identity)
   }
 
-  /**
-   * Before the actor sends anything out, it is told its epoch. One greater
-   * than it remembers means it was restored: it is another actor
-   * from here on.
-   */
   /** The actor's own contract: the server's build. It takes its own and those its own only adds to. */
   contract: Contract = { family: 0, level: 0 }
 
-  wake(epoch: number) {
+  /**
+   * The actor starts: for the first time, after sleep, or after a restore. Before
+   * anything else it reads its epoch from outside, and keeps it for as long
+   * as it runs. One greater than it remembers means it was restored: it is
+   * another actor from here on, and no socket it finds is its own.
+   */
+  start(epoch: number) {
     if (epoch <= this.epoch) return
     this.epoch = epoch
     this.id = nextActorId++
     this.handed = this.version
+    this.sockets = new Map()
   }
 
   /** The records after `handed`. The caller says how far the call got with `handedTo`. */

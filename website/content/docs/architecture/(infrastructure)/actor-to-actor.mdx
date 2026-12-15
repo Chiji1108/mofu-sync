@@ -56,8 +56,7 @@ tasksSince(version: number) {
 // Called by a workspace when a task of this person's changed.
 async pull(workspace: string) {
   const from = this.taken(workspace)
-  const actor = this.env.WORKSPACES.get(this.env.WORKSPACES.idFromName(workspace))
-  const news = await actor.tasksSince(from)
+  const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
   this.mofu.transaction(() => {
     // Two pulls may overlap; the one that finishes last may be the older.
     if (news.version <= this.taken(workspace)) return

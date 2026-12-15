@@ -141,8 +141,13 @@ Deleting and starting over:
   sees its rows until the actor's arrive;
 - an actor made anew, with a version above the device's cursor;
 - an actor restored that has since passed the device's
-  cursor: it has learnt its epoch and has another id, and the device
+  cursor: it has read its epoch and has another id, and the device
   is reset and resynced;
+- an actor that raised its epoch and goes on until it goes back: what it
+  applies and sends meanwhile is under the epoch before;
+- an actor that raised its epoch and was stopped before it went back: it
+  is another actor with the same rows, its open sockets are closed, and restored after, its
+  epoch is raised again;
 - a client id the actor has not seen;
 - a full resync cut short, after a reset, is begun again;
 

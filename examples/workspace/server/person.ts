@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { and, eq } from 'drizzle-orm'
+import { d1 } from '@mofu-sync/d1'
 import { days, mofu } from '@mofu-sync/durable-objects'
 import { myTasks, takenFrom } from './person-schema.ts'
 import { person } from './sync.ts'
@@ -7,11 +8,12 @@ import type { WorkspaceActor } from './workspace.ts'
 
 // A person's own sync actor: what is theirs, across every workspace.
 
-type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor> }
+type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor>; CONTROL: D1Database }
 
 export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
     definition: person,
+    control: d1(this.env.CONTROL),
     changeLogRetention: days(30),
     tombstoneRetention: days(90),
     policy: {
@@ -37,8 +39,7 @@ export class PersonActor extends DurableObject<Env> {
   // Called by a workspace when a task of this person's changed.
   async pull(workspace: string) {
     const from = this.taken(workspace)
-    const actor = this.env.WORKSPACES.get(this.env.WORKSPACES.idFromName(workspace))
-    const news = await actor.tasksSince(from)
+    const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
     this.mofu.transaction(() => {
       // Two pulls may overlap; the one that finishes last may be the older.
       if (news.version <= this.taken(workspace)) return

@@ -41,7 +41,7 @@ exactly these.
 | A tombstone expires, or the server trims its change log | See the two rows above | yes |
 | A write of the app's on the server lands between a device's changes | It takes its place in the server's order like any batch | yes |
 | The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | yes (the check; not a constraint) |
-| The actor is restored | Its epoch was raised outside it first; told so, it takes a new id. Every device is reset: it takes the actor whole, and what it had not sent is handed to its app, not sent ([Reset](/docs/spec/connecting#reset), [The control plane](/docs/architecture/control-plane)) | yes |
+| The actor is restored | It raised its epoch outside itself first; as it starts it reads that, and takes a new id. Every device is reset: it takes the actor whole, and what it had not sent is handed to its app, not sent ([Reset](/docs/spec/connecting#reset), [The control plane](/docs/architecture/control-plane)) | yes |
 | A browser clears a site's database | The database comes back empty and takes its sync actors whole, as a new device. Changes it had not sent are lost, and nothing says so afterwards: the app asks the browser to keep the database, and is told whether it will ([On the device](/docs/architecture/device#in-a-browser)) | no |
 | Several tabs, or an app and its widget, have one database open | They are one device. Each writes; one sends and receives | not yet |
 | A database connects as another identity | It takes the sync actor whole | yes |
@@ -73,7 +73,7 @@ are among its steps.
 | A reader meets a format it does not know | It stops |
 | A copy in R2 is missing or older than the change log reaches | The actor sends its rows itself, as without copies |
 | A copy is written to R2 and the actor stops before noting it | The actor names a copy only after noting it, so the object is unused, and written over by the next |
-| The control plane cannot be reached | New connections wait; open sockets go on ([The control plane](/docs/architecture/control-plane#what-can-go-wrong-here)) |
+| The control plane cannot be reached | An actor that runs goes on; one that sleeps does not start, and its devices wait ([The control plane](/docs/architecture/control-plane#what-can-go-wrong-here)) |
 
 For [attachments](/docs/architecture/attachments), which have a page of
 the specification and a model of their own. One sentence decides each

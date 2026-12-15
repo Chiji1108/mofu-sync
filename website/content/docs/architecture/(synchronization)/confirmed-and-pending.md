@@ -182,11 +182,10 @@ By a program, before it is written as rules.
   the model covers so far.
 - The rules are also broken on purpose, one at a time (a generation not
   looked at, a base version not raised, a tombstone ignored), to see that the
-  checks notice. Of sixty-six such breaks, sixty-four are noticed, by
-  random histories or by fixed ones. The two that are not change nothing
-  in the end: a reader that is not told the actor's epoch when it takes
-  the actor whole, and a reader that waits for *born* where it could go by
-  the epoch alone. Each is put right by the *born* record that follows.
+  checks notice. Of seventy such breaks, all but one are noticed, by
+  random histories or by fixed ones. The one that is not changes nothing
+  in the end: a reader that waits for *born* where it could go by
+  the epoch alone. It is put right by the *born* record that follows.
 - Catch-up is also checked against the plainer way. Two worlds are given
   the same steps: in one a device is sent what its rows have come to, in
   the other it reads every change it missed, one by one. They must not be
@@ -206,7 +205,7 @@ By a program, before it is written as rules.
   table whose rows follow rows of that one; two identities and rows
   that exclude one; the app's check refusing a change; full resyncs, trimming
   and tombstone expiry; a device and a server restored, with the
-  server's epoch kept outside it; a database that connects as someone
+  server's epoch kept outside it, the server stopped at any point of being restored; a database that connects as someone
   else; a push read twice; and the actor delivering its entries downstream to one
   reader, through calls that fail or succeed unsaid, read in any order.
   It holds over 150,000 random histories of each of three mixes. What it leaves out is listed with

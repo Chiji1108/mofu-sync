@@ -104,6 +104,13 @@ export type Policy<S extends Schema, I> = {
 export type Options<S extends Schema, I> = {
   /** What this actor and its devices agree on: the tables that are synced, and how. */
   definition: Defined<S>
+  /**
+   * Where what is known of this actor outside it is kept. The actor reads its
+   * row each time it starts, before anything else (and makes it the first
+   * time), by the name it was reached by: an actor reached by an id without
+   * a name does not start.
+   */
+  control: ControlPlane
   /** Manifests of earlier builds of the app that may still connect. A device on any other is told to update. */
   takes?: Manifest[]
   /** What only the server decides. */
@@ -206,9 +213,8 @@ export type ControlPlane = { [brand]: 'control' }
 export declare function d1(database: D1Database): ControlPlane
 
 /**
- * Send a device's request on to its sync actor. Reads the actor's row in
- * the control plane (making it if this is the first time), and tells the
- * actor its epoch and who is asking.
+ * Send a device's request on to its sync actor, and tell the actor who is
+ * asking.
  *
  * A request for an attachment is answered here, in the Worker: the actor
  * says whether this identity may, and the bytes go between the device and
@@ -217,21 +223,17 @@ export declare function d1(database: D1Database): ControlPlane
  */
 export declare function toActor<I = string>(
   request: Request,
-  to: { actors: DurableObjectNamespace; name: string; control: ControlPlane; identity: I; files?: AttachmentStore },
+  to: { actors: DurableObjectNamespace; name: string; identity: I; files?: AttachmentStore },
 ): Promise<Response>
 
-type Actor = { actors: DurableObjectNamespace; name: string; control: ControlPlane }
+type Actor = { actors: DurableObjectNamespace; name: string }
 
 /**
- * An actor, for the app's own calls from a Worker. As with a device's
- * request, its row in the control plane is read (and made if this is the
- * first time) and the actor is told its epoch before it is called.
+ * Restore an actor as it was at a moment. The actor raises its epoch, goes back
+ * and starts again; every device then takes it whole. Returns once the actor
+ * that started is seen to have gone back, and throws where it is not: it may
+ * then be called again.
  */
-export declare function actor<A extends Rpc.DurableObjectBranded | undefined>(
-  to: { actors: DurableObjectNamespace<A>; name: string; control: ControlPlane },
-): Promise<DurableObjectStub<A>>
-
-/** Restore an actor as it was at a moment. Its epoch is raised first; every device then takes it whole. */
 export declare function restore(actor: Actor & { to: Date }): Promise<void>
 /** End an actor: marked ended, said downstream, then its storage deleted. */
 export declare function end(actor: Actor): Promise<void>

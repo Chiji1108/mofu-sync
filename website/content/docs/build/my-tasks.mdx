@@ -52,6 +52,7 @@ export const person = define({
 ```ts title="server/person.ts"
 mofu = mofu(this.ctx, {
   definition: person,
+  control: d1(this.env.CONTROL),
   changeLogRetention: days(30),
   tombstoneRetention: days(90),
   policy: {
@@ -97,8 +98,7 @@ tasksSince(version: number) {
 ```ts title="server/person.ts"
 async pull(workspace: string) {
   const from = this.taken(workspace)
-  const actor = this.env.WORKSPACES.get(this.env.WORKSPACES.idFromName(workspace))
-  const news = await actor.tasksSince(from)
+  const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
   this.mofu.transaction(() => {
     // Two pulls may overlap; the one that finishes last may be the older.
     if (news.version <= this.taken(workspace)) return
@@ -133,7 +133,6 @@ app.all('/sync/people/:id', (c) =>
   toActor(c.req.raw, {
     actors: c.env.PEOPLE,
     name: `people/${c.req.param('id')}`,
-    control: d1(c.env.CONTROL),
     identity: c.get('identity'),
   }),
 )

@@ -22,7 +22,7 @@ or are checked by the [vectors](/docs/spec/test-vectors) of each client.
 | 5 | **Nothing waits for ever.** Each change of a device is applied, rejected or found gone, and leaves the outbox, given what is said under [When it ends](#when-it-ends). | at the end |
 | 6 | **Devices agree.** When everything has been delivered and no outbox holds anything, two devices that hold the same parts of a sync actor for the same identity hold the same rows. | at the end |
 | 7 | **Alone, the forecast is exact.** A device that is the only writer gets, once confirmed, exactly the rows its app saw, where the server only takes what it is sent ([When the forecast is exact](#when-the-forecast-is-exact)). | at the end |
-| 8 | **The cursor does not go back**, for one actor and one identity. An actor restored is another actor ([The control plane](/docs/architecture/control-plane)). | at every step |
+| 8 | **The cursor does not go back**, for one actor and one identity. An actor restored is another actor, and under one epoch an actor's version does not go back either ([The epoch](/docs/architecture/control-plane#the-epoch)). | at every step |
 | 9 | **No change is dropped unsaid.** A change that did not take effect is handed to the app with the reason: rejected by the app's check, refused by the column's resolution, the row gone, or taken out of the outbox when the actor was restored or the app's contract changed. | fixed histories |
 
 ## Rows, and their lives

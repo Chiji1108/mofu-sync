@@ -66,6 +66,8 @@ export const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 1, arbitrary: one('forget') },
     { weight: 1, arbitrary: one('actorBackup') },
     { weight: 1, arbitrary: one('actorRestore') },
+    { weight: 1, arbitrary: one('raiseEpoch') },
+    { weight: 2, arbitrary: one('actorStarts') },
     { weight: 1, arbitrary: one('deviceBackup', { d }) },
     { weight: 1, arbitrary: one('deviceRestore', { d }) },
     { weight: 1, arbitrary: one('startAsNewClient', { d }) },
