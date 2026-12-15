@@ -218,6 +218,16 @@ export declare function mofu<S extends Schema, I = string>(ctx: DurableObjectSta
  */
 export declare function arrival(table: SQLiteTable): SQL<number>
 
+/**
+ * Whether a row is one the actor sends to this identity, for a query of the
+ * app's: it is for everyone, or the check that let it in did not leave the identity
+ * out. Of a row that follows a parent, the parent must be too. It is what
+ * decides what a device is sent, and it never changes for a row. It says
+ * nothing of whether the identity may connect to the actor, which the app asks
+ * itself, nor of whether a device holds the row now. For tables that are synced.
+ */
+export declare function visibleTo(table: SQLiteTable, identity: string | number): SQL<boolean>
+
 // -------------------------------------------------------------- worker
 
 /** Where each actor's epoch, and whether it has ended, is kept. */

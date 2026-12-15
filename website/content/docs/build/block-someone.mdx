@@ -95,6 +95,20 @@ blocked, because there is nothing for it to leave out.
 </Step>
 </Steps>
 
+**And a count made on the server leaves the same rows out.** The number on
+Bob's notification is counted where every row is. `visibleTo` asks of each
+message what the server asks before it sends one
+([Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to)):
+
+```ts title="server/workspace.ts"
+return db.select({ unread: count() }).from(messages).where(and(
+  eq(messages.channelId, channelId),
+  gt(arrival(messages), readTo),
+  ne(messages.author, reader),
+  visibleTo(messages, reader),
+)).get()!.unread
+```
+
 ## What happens under the hood
 
 <SyncSteps scene="blocked" />
