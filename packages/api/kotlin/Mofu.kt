@@ -154,7 +154,7 @@ sealed interface Outcome {
     /** No result will come (after a restore, say); whether it was applied is not known. */
     data object Removed : Outcome
     /**
-     * Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed what the
+     * Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed what the
      * operation means. [values] is what it wrote, by column, to write again or not; null for a delete.
      */
     data class Reset(val values: Map<String, Any?>?) : Outcome
@@ -188,10 +188,8 @@ class Mofu private constructor() {
         suspend fun start(database: RoomDatabase, config: Config.() -> Unit): Mofu = TODO()
     }
 
-    /** Begin holding a sync actor. Its rows arrive in the app's tables. */
-    suspend fun open(actor: String): Actor = TODO()
-    /** Stop holding it. Its rows are removed from this device; nothing is deleted on the server. */
-    suspend fun close(actor: String): Unit = TODO()
+    /** A sync actor, by its name. This alone connects to nothing and stores nothing. */
+    fun actor(name: String): Actor = TODO()
     /** The outcomes of operations that were not applied. The rows are already as the server has them. */
     val outcomes: Flow<OperationOutcome> get() = TODO()
     /**
@@ -203,8 +201,24 @@ class Mofu private constructor() {
      */
     suspend fun startAsNewClient(): Unit = TODO()
 
-    /** One sync actor this device holds. */
+    /** One sync actor, as this device has it. */
     class Actor {
+        /**
+         * Hold it, and stay connected to it: its rows arrive in the app's
+         * tables, and what the app writes there is sent. Connects again by
+         * itself after a connection is lost. It does not wait to be
+         * connected: `status` says.
+         */
+        suspend fun connect(): Unit = TODO()
+        /** Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent once connected again. */
+        suspend fun disconnect(): Unit = TODO()
+        /**
+         * Stop holding it. Its rows are removed from this device; nothing is
+         * deleted on the server. What was not confirmed comes through
+         * `outcomes`: Reset where it was never sent, and Removed where it was
+         * and may have been applied. To have it all sent, wait for SYNCED first.
+         */
+        suspend fun letGo(): Unit = TODO()
         val status: StateFlow<Status> get() = TODO()
         /** Bytes kept outside the rows: photos, videos, documents. */
         val attachments: Attachments get() = TODO()
@@ -240,7 +254,7 @@ class Mofu private constructor() {
         suspend fun want(): Held = TODO()
         /** Take the page before what is held. */
         suspend fun older(): Held = TODO()
-        /** Stop receiving it, and remove its rows from this device. */
+        /** Stop receiving it, and remove its rows from this device. What was written to them is still sent. */
         suspend fun letGo(): Unit = TODO()
     }
 }

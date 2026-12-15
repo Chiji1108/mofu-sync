@@ -104,7 +104,7 @@ export type OperationOutcome<S> = {
     | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's resolution
     | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
     | { kind: 'removed' } // no result will come (after a restore, say); whether it was applied is not known
-    // Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed
+    // Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed
     // what the operation means. `values` is what it wrote, by column, to write again or not; null for a delete.
     | { kind: 'reset'; values: Record<string, unknown> | null }
 }
@@ -131,7 +131,7 @@ export type Partition = {
   want(): Promise<Held>
   /** Take the page before what is held. */
   older(): Promise<Held>
-  /** Stop receiving it, and remove its rows from this device. */
+  /** Stop receiving it, and remove its rows from this device. What was written to them is still sent. */
   letGo(): Promise<void>
 }
 
@@ -196,8 +196,23 @@ export type Attachments = {
   uploads(listener: (uploads: Upload[]) => void): () => void
 }
 
-/** One sync actor this device holds. */
+/** One sync actor, as this device has it. */
 export type Actor<S, P = never, E = never> = {
+  /**
+   * Hold it, and stay connected to it: its rows arrive in the app's tables,
+   * and what the app writes there is sent. Connects again by itself after a
+   * connection is lost. It does not wait to be connected: `status` says.
+   */
+  connect(): Promise<void>
+  /** Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent once connected again. */
+  disconnect(): Promise<void>
+  /**
+   * Stop holding it. Its rows are removed from this device; nothing is
+   * deleted on the server. What was not confirmed comes through `outcomes`:
+   * `reset` where it was never sent, and `removed` where it was and may have
+   * been applied. To have it all sent, wait for `synced` first.
+   */
+  letGo(): Promise<void>
   /** Bytes kept outside the rows: photos, videos, documents. */
   attachments: Attachments
   /** Where each connection is, as last said. */
@@ -216,10 +231,8 @@ export type Actor<S, P = never, E = never> = {
 
 /** What `mofu()` gives back. */
 export type Mofu<S, P = never, E = never> = {
-  /** Begin holding a sync actor. Its rows arrive in the app's tables. */
-  open(actor: string): Promise<Actor<S, P, E>>
-  /** Stop holding it. Its rows are removed from this device; nothing is deleted on the server. */
-  close(actor: string): Promise<void>
+  /** A sync actor, by its name. This alone connects to nothing and stores nothing. */
+  actor(name: string): Actor<S, P, E>
   /** The outcomes of operations that were not applied. The rows are already as the server has them. */
   outcomes(listener: (outcome: OperationOutcome<S>) => void): () => void
   /**

@@ -180,7 +180,7 @@ generated again.
 </Step>
 <Step>
 
-**And the workspace is opened** when the person goes to it. The route
+**And the device connects to the workspace** when the person goes to it. The route
 of chapter 1 gave a screen the workspace's name; it now holds the
 workspace too:
 
@@ -188,7 +188,9 @@ workspace too:
 -  loader: ({ params }) => ({ name: `workspaces/${params.id}` }),
 +  loader: async ({ params }) => {
 +    const name = `workspaces/${params.id}`
-+    return { name, actor: await sync.open(name) }
++    const actor = sync.actor(name)
++    await actor.connect()
++    return { name, actor }
 +  },
 ```
 

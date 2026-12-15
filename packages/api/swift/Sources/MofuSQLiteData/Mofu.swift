@@ -131,7 +131,7 @@ public struct OperationOutcome: Sendable {
     case gone
     /// No result will come (after a restore, say); whether it was applied is not known.
     case removed
-    /// Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed what
+    /// Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed what
     /// the operation means. The values are what it wrote, by column, to write again or not; nil for a delete.
     case reset([String: any Sendable]?)
   }
@@ -177,10 +177,8 @@ public final class Mofu: Sendable {
     attachments: AttachmentFiles? = nil
   ) throws { fatalError() }
 
-  /// Begin holding a sync actor. Its rows arrive in the app's tables.
-  public func open(_ actor: String) async throws -> Actor { fatalError() }
-  /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server.
-  public func close(_ actor: String) async throws { fatalError() }
+  /// A sync actor, by its name. This alone connects to nothing and stores nothing.
+  public func actor(_ name: String) -> Actor { fatalError() }
   /// The outcomes of operations that were not applied. The rows are already as the server has them.
   public var outcomes: AsyncStream<OperationOutcome> { fatalError() }
   /// Go on as a new client, where the status is `clientUnconfirmed`. The database takes a new client
@@ -193,8 +191,19 @@ public final class Mofu: Sendable {
   /// Another process wrote to the database (a widget, an extension): send what it recorded.
   public func look() { fatalError() }
 
-  /// One sync actor this device holds.
+  /// One sync actor, as this device has it.
   public final class Actor: Sendable {
+    /// Hold it, and stay connected to it: its rows arrive in the app's tables, and what the app writes
+    /// there is sent. Connects again by itself after a connection is lost. It does not wait to be
+    /// connected: `status` says.
+    public func connect() async throws { fatalError() }
+    /// Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent
+    /// once connected again.
+    public func disconnect() async throws { fatalError() }
+    /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
+    /// not confirmed comes through `outcomes`: `reset` where it was never sent, and `removed` where it was
+    /// and may have been applied. To have it all sent, wait for `synced` first.
+    public func letGo() async throws { fatalError() }
     public var status: AsyncStream<Status> { fatalError() }
     /// Bytes kept outside the rows: photos, videos, documents.
     public var attachments: Attachments { fatalError() }
@@ -230,7 +239,7 @@ public final class Mofu: Sendable {
     @discardableResult public func want() async throws -> Held { fatalError() }
     /// Take the page before what is held.
     @discardableResult public func older() async throws -> Held { fatalError() }
-    /// Stop receiving it, and remove its rows from this device.
+    /// Stop receiving it, and remove its rows from this device. What was written to them is still sent.
     public func letGo() async throws { fatalError() }
   }
 }

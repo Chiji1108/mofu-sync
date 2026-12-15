@@ -16,7 +16,7 @@ struct Media: Codable, Sendable {
 func sendPhoto(_ photo: URL, size: CGSize) async throws {
   @Dependency(\.defaultDatabase) var database
   @Dependency(\.defaultMofu) var mofu
-  let workspace = try await mofu.open("workspaces/design-team")
+  let workspace = mofu.actor("workspaces/design-team")
   // Copied into this device's store. Nothing waits for the server.
   let file = try await workspace.attachments.create(
     from: photo,
@@ -60,7 +60,7 @@ struct FileView: View {
   }
 
   func follow() async {
-    guard let workspace = try? await mofu.open(row.workspace) else { return }
+    let workspace = mofu.actor(row.workspace)
     // Goes on until the view is gone: the bytes may reach the server while it is on screen.
     for await location in workspace.attachments.location(row.file) {
       switch location {

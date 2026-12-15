@@ -581,7 +581,7 @@ give the size, the length, and the first frame as the poster.
 <Tab value="iPhone">
 
 ```swift title="ios/Sources/Workspace/FileView.swift"
-let workspace = try await mofu.open("workspaces/design-team")
+let workspace = mofu.actor("workspaces/design-team")
 // Copied into this device's store. Nothing waits for the server.
 let file = try await workspace.attachments.create(
   from: photo,
@@ -614,7 +614,7 @@ The column is declared with SQLiteData's own JSON representation:
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
 suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
-    val workspace = mofu.open("workspaces/design-team")
+    val workspace = mofu.actor("workspaces/design-team")
     // Copied into this device's store. Nothing waits for the server.
     val file = workspace.attachments.create(photo, type = "image/jpeg", name = photo.name)
     val messageId = UUID.randomUUID().toString()
@@ -631,7 +631,7 @@ The entity's column is text, and holds the reference as JSON.
 <Tab value="Desktop">
 
 ```rust title="desktop/src/main.rs"
-let workspace = sync.open("workspaces/design-team").await?;
+let workspace = sync.actor("workspaces/design-team");
 // Copied into this machine's store. Nothing waits for the server.
 let about = About { name: document.file_name().and_then(|name| name.to_str()), ..Default::default() };
 let reference = workspace.attachments().create(document, "application/pdf", about).await?;
@@ -699,7 +699,7 @@ A loader that takes a `URLRequest` is given the one that comes with
 ```kotlin title="android/src/main/kotlin/Sync.kt"
 suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
     val reference = Reference.parse(row.file)
-    return mofu.open(row.workspace).attachments.location(reference).map { location ->
+    return mofu.actor(row.workspace).attachments.location(reference).map { location ->
         when (location) {
             is AttachmentLocation.OnDevice, is AttachmentLocation.OnServer -> location
             AttachmentLocation.Pending, AttachmentLocation.Nowhere -> null

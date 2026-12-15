@@ -215,7 +215,8 @@ can no longer be sent to it:
   actor was restored ([Restore](/docs/spec/actor-state#restore)), and the
   outbox was made on rows and versions that actor does not have;
 - the app opens the database with a manifest under which the outbox would
-  not say what it said ([Contracts that differ](#contracts-that-differ)).
+  not say what it said ([Contracts that differ](#contracts-that-differ));
+- the app lets go of the actor ([Letting go of an actor](#letting-go-of-an-actor)).
 
 In one transaction the device:
 
@@ -237,6 +238,25 @@ the app's; written again, they are new operations like any other.
 
 A device that has never been welcomed by an actor is not reset on first
 meeting one: it holds no actor id, and its outbox is sent.
+
+## Letting go of an actor
+
+A device that only disconnects keeps everything, and continues from its
+cursor when it connects again. A device **lets go** of an actor when it is
+to hold it no more. In one transaction it:
+
+- is reset for that actor ([Reset](#reset)), and so tells the app the outcome of
+  every operation in its outbox;
+- removes the actor's rows, and all else it keeps for that actor
+  ([Device state](/docs/spec/device-state)).
+
+Letting go of a partition is another thing: the actor is still held, and what
+the outbox holds is sent ([Device state](/docs/spec/device-state)).
+
+The actor is told nothing. A device that takes it up again begins as one
+that never held it, with the client id and the *last seq* it has. *Last seq*
+is not begun again: the actor still has the number of the last batch it applied
+from this client, and would take a lower one for a batch it has applied.
 
 ## Contracts that differ
 

@@ -2,7 +2,7 @@ import { getRouteApi } from '@tanstack/react-router'
 import type { sync } from './sync.ts'
 
 /** A workspace this device holds: the sync actor of that name. */
-export type Workspace = Awaited<ReturnType<typeof sync.open>>
+export type Workspace = ReturnType<typeof sync.actor>
 
 const route = getRouteApi('/workspaces/$id')
 

@@ -353,6 +353,84 @@ while let Ok(t) = outcomes.recv().await {
 - For a paged table ([Partial sync](/docs/architecture/partial-sync)) the device also keeps which stretches of
   it are whole. A received change to a row it does not have is passed over.
 
+## Holding many, connected to some
+
+A device may hold many sync actors and be connected to few: every group
+a person is in, and the one on the screen. So being connected and being
+held are ended apart.
+
+| | Connected | Rows on the device | Changes not yet sent |
+| --- | --- | --- | --- |
+| `connect()` | yes, and again after a connection is lost | there, and kept up to date | sent |
+| `disconnect()`, or not connected since the app started | no, and not again by itself | there, as they were last | kept, and sent once connected again |
+| `letGo()` | no | removed | not sent, and handed to the app |
+
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
+```ts
+const family = sync.actor('groups/family') // only names it
+await family.connect()    // on the screen
+await family.disconnect() // off it: the rows stay
+await family.letGo()      // left the group: the rows go
+```
+
+</Tab>
+<Tab value="iPhone">
+
+```swift
+let family = mofu.actor("groups/family")
+try await family.connect()
+try await family.disconnect()
+try await family.letGo()
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin
+val family = mofu.actor("groups/family")
+family.connect()
+family.disconnect()
+family.letGo()
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust
+let family = sync.actor("groups/family");
+family.connect().await?;
+family.disconnect().await?;
+family.let_go().await?;
+```
+
+</Tab>
+</Tabs>
+
+- **`actor()` does nothing but name one.** So what is on the device can be
+  used with no connection: where a photo of a group not on the screen is, say.
+  There is nothing to give back when the app is done with it.
+- **Disconnected is offline, by choice.** The status is `offline`. The app reads
+  and writes the rows as before, the triggers record what it writes, and
+  nothing is sent or received. The server sees a socket close and nothing more.
+- **Nothing is stored of it.** Which actors are connected is the app's to say
+  each time it starts. Where one has changes to send, the app connects to
+  it; Mofu does not by itself.
+- **Connected again, it goes on from where it was**: the server sends what the
+  rows have come to since, or the whole where the device was away for too long.
+- **Letting go hands back what was not confirmed**
+  ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)):
+  as `reset` what was never sent, which the app may write again elsewhere, and as
+  `removed` what was sent and not answered, which the server may have applied.
+  To have it sent instead, the app waits for the status `synced`, then lets
+  go. Files this device kept for the actor are removed with the rows, sent or not.
+
+**Letting go of a partition is not the same** ([Partial sync](/docs/architecture/partial-sync)).
+There too the rows leave the device, but the actor is still held, so what the
+app wrote to them stays in the outbox and is sent. With the whole actor, the
+outbox goes as well: nothing is left that would send it.
+
 ## Turning sync on where there is already data
 
 An app may gain sync after its users have data (an update that adds it), or a
@@ -377,7 +455,9 @@ device like the others, with three things of its own.
 
 - **One file is one device.** Tabs that open the same file are one
   device seen several times: each writes, each sees what arrives, and
-  one of them, whichever holds a lock, sends and receives. A tab given
+  one of them, whichever holds a lock, sends and receives. An actor is
+  connected while any tab wants it so: one tab's `disconnect` does not
+  disconnect another's. A tab given
   another file is another device, which is how two tabs show sync in a
   demo.
 - **The browser may clear the database**, and with it changes not yet

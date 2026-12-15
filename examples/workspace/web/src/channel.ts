@@ -5,7 +5,8 @@ import { sync } from './sync.ts'
 
 export async function openChannel(show: (rows: (typeof messages.$inferSelect)[]) => void) {
   // Hold a workspace: its tasks arrive whole, its messages by the channel.
-  const workspace = await sync.open('workspaces/design-team')
+  const workspace = sync.actor('workspaces/design-team')
+  await workspace.connect()
   const channel = workspace.partition('messages', 'development')
 
   // The newest page now, and every new message from here on.

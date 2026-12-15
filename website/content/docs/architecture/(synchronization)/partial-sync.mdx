@@ -63,7 +63,8 @@ workspace and scroll up.
 
 ```ts title="web/src/channel.ts"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
-const workspace = await sync.open('workspaces/design-team')
+const workspace = sync.actor('workspaces/design-team')
+await workspace.connect()
 const channel = workspace.partition('messages', 'development')
 
 // The newest page now, and every new message from here on.
@@ -93,7 +94,8 @@ await channel.letGo()
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
-let workspace = try await mofu.open("workspaces/design-team")
+let workspace = mofu.actor("workspaces/design-team")
+try await workspace.connect()
 let channel = workspace.partition(Message.self, "development")
 // The newest page now, and every new message from here on.
 atTheStart = try await channel.want().fromTheFirst
@@ -109,7 +111,8 @@ atTheStart = held.fromTheFirst
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
-val workspace = mofu.open("workspaces/design-team")
+val workspace = mofu.actor("workspaces/design-team")
+workspace.connect()
 val channel = workspace.partition(MessageEntity::class, "development")
 
 // The newest page now, and every new message from here on.
@@ -130,7 +133,8 @@ channel.letGo()
 
 ```rust title="desktop/src/main.rs"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
-let workspace = sync.open("workspaces/design-team").await?;
+let workspace = sync.actor("workspaces/design-team");
+workspace.connect().await?;
 let channel = workspace.partition(message::Entity, "development");
 
 // The newest page now, and every new message from here on.
