@@ -781,6 +781,15 @@ On a deployed Worker with an R2 bucket, with parts of 8 MiB:
   replaced.** The upload is still open afterwards and completes with the
   new ETag. The same bytes sent again have the same ETag, so a part sent
   twice does no harm.
+- **R2 refuses a part sent to an upload that is complete**, with the same
+  bytes or others, and the object stays as it was. So it does after an
+  upload was aborted. A part with other bytes sent while the upload was
+  being completed, 15 times: 12 times the upload was completed, the part
+  was answered with an error and the object kept the first bytes; 3 times
+  the part was taken first and completing was refused.
+- **Completing an upload twice is refused too**, as an upload that does
+  not exist. So an actor that stopped after the first time has to look for
+  the object ([An upload that is gone](#an-upload-that-is-gone)).
 - **A Worker that passes a part to R2 took 0 to 2 ms of CPU time.**
   Hashing the part on the way took far more than the Free plan's 10 ms,
   mostly for handing the stream over twice:
@@ -804,8 +813,6 @@ request without its token:
 
 ## Not yet known
 
-- Whether R2 refuses a part sent to an upload that is complete, as its
-  pages say. It has not been tried.
 - What asking the actor at each request costs a video, which a player
   reads in many ranges. The Worker could keep an answer for some seconds,
   at the price of as many seconds in which someone removed still reads.
