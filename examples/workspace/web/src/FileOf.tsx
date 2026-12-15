@@ -12,9 +12,9 @@ function useSource(actor: Workspace, reference: Reference<unknown> | null) {
     if (!reference) return setSource(null)
     let made: string | undefined
     // Called again when the bytes reach the server: nothing here asks twice.
-    const stop = actor.attachments.locate(reference, (located) => {
-      if (located.at === 'device') return setSource((made ??= URL.createObjectURL(located.file)))
-      setSource(located.at === 'server' ? located.url : null)
+    const stop = actor.attachments.location(reference, (location) => {
+      if (location.at === 'device') return setSource((made ??= URL.createObjectURL(location.file)))
+      setSource(location.at === 'server' ? location.url : null)
     })
     return () => {
       stop()

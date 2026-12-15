@@ -56,16 +56,17 @@ struct FileView: View {
       }
     }
     // An attachment never changes: its id says all of it.
-    .task(id: row.file.id) { await locate() }
+    .task(id: row.file.id) { await follow() }
   }
 
-  func locate() async {
+  func follow() async {
     guard let workspace = try? await mofu.open(row.workspace) else { return }
     // Goes on until the view is gone: the bytes may reach the server while it is on screen.
-    for await located in workspace.attachments.locate(row.file) {
-      switch located {
+    for await location in workspace.attachments.location(row.file) {
+      switch location {
       case .device(let url): source = url
-      // `AsyncImage` takes a URL and no headers, so the file is brought here. `locate` says when it is.
+      // `AsyncImage` takes a URL and no headers, so the file is brought here. `location` says when it is.
+      // Where that fails, `location` says again where it is once the device is back online.
       case .server: _ = try? await workspace.attachments.download(row.file)
       case .pending, .nowhere: source = nil
       }

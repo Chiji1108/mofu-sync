@@ -177,7 +177,7 @@ impl Reference {
 
 /// Where the bytes of a reference are, for this device.
 #[derive(Clone, Debug)]
-pub enum Located {
+pub enum AttachmentLocation {
     /// Here, whole, and checked against the reference's hash.
     Device(PathBuf),
     /// On the server, at a URL that does not change. The headers say who is asking.
@@ -218,8 +218,9 @@ impl Attachments<'_> {
     pub async fn create(&self, _file: &Path, _media_type: &str, _about: About<'_>) -> Result<Reference, Error> {
         todo!()
     }
-    /// Where the bytes are, from now on: `None` until it is known, and then each change. No bytes are fetched.
-    pub fn locate(&self, _reference: &Reference) -> watch::Receiver<Option<Located>> {
+    /// Where the bytes are, from now on: `None` until it is known, then each change, and again when
+    /// the device is back online. No bytes are fetched.
+    pub fn location(&self, _reference: &Reference) -> watch::Receiver<Option<AttachmentLocation>> {
         todo!()
     }
     /// Bring the bytes to this device, check them against the hash, and keep them while there is room.

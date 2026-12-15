@@ -4,7 +4,7 @@ mod sync_gen;
 use std::path::Path;
 
 use entities::{file, message, reaction, task};
-use mofu_seaorm::{About, Holds, Located, Mofu, Outcome, Reference, Status};
+use mofu_seaorm::{About, Holds, AttachmentLocation, Mofu, Outcome, Reference, Status};
 use sea_orm::{ActiveModelTrait, ActiveValue::Set, Database, DatabaseConnection, EntityTrait, TransactionTrait};
 
 async fn session_token() -> Option<String> {
@@ -108,11 +108,11 @@ async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Res
 async fn open_file(sync: &Mofu, row: &file::Model) -> Result<Option<std::path::PathBuf>, Box<dyn std::error::Error>> {
     let reference = Reference::parse(&row.file)?;
     let workspace = sync.open(&row.workspace).await?;
-    let mut located = workspace.attachments().locate(&reference);
-    let located = located.wait_for(Option::is_some).await?.clone();
-    Ok(match located {
-        Some(Located::Device(path)) => Some(path),
-        Some(Located::Server { .. }) => Some(workspace.attachments().download(&reference).await?),
+    let mut location = workspace.attachments().location(&reference);
+    let location = location.wait_for(Option::is_some).await?.clone();
+    Ok(match location {
+        Some(AttachmentLocation::Device(path)) => Some(path),
+        Some(AttachmentLocation::Server { .. }) => Some(workspace.attachments().download(&reference).await?),
         // The row is here before its bytes are.
         _ => None,
     })

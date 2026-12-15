@@ -123,15 +123,15 @@ data class Reference(
 }
 
 /** Where the bytes of a reference are, for this device. */
-sealed interface Located {
+sealed interface AttachmentLocation {
     /** Here, whole, and checked against the reference's hash. */
-    data class OnDevice(val file: File) : Located
+    data class OnDevice(val file: File) : AttachmentLocation
     /** On the server, at a URL that does not change. The headers say who is asking. */
-    data class OnServer(val url: String, val headers: Map<String, String>) : Located
+    data class OnServer(val url: String, val headers: Map<String, String>) : AttachmentLocation
     /** The device that made it has not sent its bytes yet. */
-    data object Pending : Located
+    data object Pending : AttachmentLocation
     /** Released, or not this person's to read. */
-    data object Nowhere : Located
+    data object Nowhere : AttachmentLocation
 }
 
 /** An attachment this device made, on its way to the server. */
@@ -225,8 +225,11 @@ class Mofu private constructor() {
          * bytes for the row.
          */
         suspend fun create(file: File, type: String, name: String? = null, app: String? = null): Reference = TODO()
-        /** Where the bytes are, from now on: once it is known, and on each change. No bytes are fetched. */
-        fun locate(reference: Reference): Flow<Located> = TODO()
+        /**
+         * Where the bytes are, from now on: once it is known, on each change,
+         * and again when the device is back online. No bytes are fetched.
+         */
+        fun location(reference: Reference): Flow<AttachmentLocation> = TODO()
         /** Bring the bytes to this device, check them against the hash, and keep them while there is room. */
         suspend fun download(reference: Reference): File = TODO()
         /** The attachments on their way. */

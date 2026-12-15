@@ -95,7 +95,7 @@ public struct Reference: Codable, Hashable, Sendable {
 }
 
 /// Where the bytes of a reference are, for this device.
-public enum Located: Sendable {
+public enum AttachmentLocation: Sendable {
   /// Here, whole, and checked against the reference's hash.
   case device(URL)
   /// On the server, at a URL that does not change. The request carries what says who is asking.
@@ -218,8 +218,9 @@ public final class Mofu: Sendable {
       name: String? = nil,
       app: (any Encodable & Sendable)? = nil
     ) async throws -> Reference { fatalError() }
-    /// Where the bytes are, from now on: once it is known, and on each change. No bytes are fetched.
-    public func locate(_ reference: Reference) -> AsyncStream<Located> { fatalError() }
+    /// Where the bytes are, from now on: once it is known, on each change, and again when the device
+    /// is back online. No bytes are fetched.
+    public func location(_ reference: Reference) -> AsyncStream<AttachmentLocation> { fatalError() }
     /// Bring the bytes to this device, check them against the hash, and keep them while there is room.
     public func download(_ reference: Reference) async throws -> URL { fatalError() }
     /// The attachments on their way.

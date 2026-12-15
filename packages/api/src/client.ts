@@ -152,7 +152,7 @@ export type Broadcast<E> = {
 }
 
 /** Where the bytes of a reference are, for this device. */
-export type Located =
+export type AttachmentLocation =
   | { at: 'device'; file: Blob } // here, whole, and checked against the reference's hash
   | { at: 'server'; url: string } // on the server, at a URL that does not change. Each request says who is asking
   | { at: 'pending' } // the device that made it has not sent its bytes yet
@@ -180,10 +180,12 @@ export type Attachments = {
   create<A = undefined>(file: Blob, about?: { name?: string; type?: string; app?: A }): Promise<Reference<A>>
   /**
    * Where the bytes are, from now on. No bytes are fetched. The listener is
-   * called once it is known, and on each change: the bytes reached the
-   * server, or were brought to this device. The function returned stops it.
+   * called once it is known, on each change (the bytes reached the server,
+   * or were brought to this device), and again when the device is back
+   * online, so what failed meanwhile can be tried again. The function
+   * returned stops it.
    */
-  locate(reference: Reference<unknown>, listener: (located: Located) => void): () => void
+  location(reference: Reference<unknown>, listener: (location: AttachmentLocation) => void): () => void
   /** Bring the bytes to this device, check them against the hash, and keep them while there is room. */
   download(reference: Reference<unknown>): Promise<Blob>
   /** The attachments on their way. The listener is called now and on each change; the function returned stops it. */

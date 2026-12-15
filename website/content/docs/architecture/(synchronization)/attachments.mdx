@@ -216,7 +216,7 @@ put on a request:
 | --- | --- | --- |
 | A browser, the app and its Worker on one site | the session's cookie, which the browser sends by itself | yes |
 | A browser that signs in with a token | a header, which an `<img>` cannot send | no: `download` brings the file first |
-| Native | a header, which `locate` gives with the URL | where the loader or player takes headers |
+| Native | a header, which `location` gives with the URL | where the loader or player takes headers |
 
 An app in the second row that must play long videos can put a short token
 of its own in the URL and read it in its Worker. Mofu does not do this
@@ -621,9 +621,10 @@ The entity's column is text, and holds the reference as JSON.
 </Tabs>
 
 Showing one is the platform's work. The app asks where the bytes are with
-`locate`, and is told again when that changes: a file on this device, a
+`location`, and is told again when that changes: a file on this device, a
 URL on the server, that the device which made it has not sent the bytes
-yet, or nowhere. It gives the first two to whatever shows pictures and
+yet, or nowhere. It is told again too when the device is back online, so a
+download that failed is tried again. It gives the first two to whatever shows pictures and
 plays video. Nothing in the app asks twice.
 
 <Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
@@ -641,13 +642,13 @@ if (row.kind === 'video') return <video src={source} poster={poster ?? undefined
 if (row.kind === 'audio') return <audio src={source} controls />
 ```
 
-`source` is from `locate`:
+`source` is from `location`:
 
 ```tsx title="web/src/FileOf.tsx"
 // Called again when the bytes reach the server: nothing here asks twice.
-const stop = actor.attachments.locate(reference, (located) => {
-  if (located.at === 'device') return setSource((made ??= URL.createObjectURL(located.file)))
-  setSource(located.at === 'server' ? located.url : null)
+const stop = actor.attachments.location(reference, (location) => {
+  if (location.at === 'device') return setSource((made ??= URL.createObjectURL(location.file)))
+  setSource(location.at === 'server' ? location.url : null)
 })
 ```
 
@@ -656,10 +657,11 @@ const stop = actor.attachments.locate(reference, (located) => {
 
 ```swift title="ios/Sources/Workspace/FileView.swift"
 // Goes on until the view is gone: the bytes may reach the server while it is on screen.
-for await located in workspace.attachments.locate(row.file) {
-  switch located {
+for await location in workspace.attachments.location(row.file) {
+  switch location {
   case .device(let url): source = url
-  // `AsyncImage` takes a URL and no headers, so the file is brought here. `locate` says when it is.
+  // `AsyncImage` takes a URL and no headers, so the file is brought here. `location` says when it is.
+  // Where that fails, `location` says again where it is once the device is back online.
   case .server: _ = try? await workspace.attachments.download(row.file)
   case .pending, .nowhere: source = nil
   }
@@ -673,12 +675,12 @@ A loader that takes a `URLRequest` is given the one that comes with
 <Tab value="Android">
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
-suspend fun source(mofu: Mofu, row: FileEntity): Flow<Located?> {
+suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
     val reference = Reference.parse(row.file)
-    return mofu.open(row.workspace).attachments.locate(reference).map { located ->
-        when (located) {
-            is Located.OnDevice, is Located.OnServer -> located
-            Located.Pending, Located.Nowhere -> null
+    return mofu.open(row.workspace).attachments.location(reference).map { location ->
+        when (location) {
+            is AttachmentLocation.OnDevice, is AttachmentLocation.OnServer -> location
+            AttachmentLocation.Pending, AttachmentLocation.Nowhere -> null
         }
     }
 }
@@ -688,11 +690,11 @@ suspend fun source(mofu: Mofu, row: FileEntity): Flow<Located?> {
 <Tab value="Desktop">
 
 ```rust title="desktop/src/main.rs"
-let mut located = workspace.attachments().locate(&reference);
-let located = located.wait_for(Option::is_some).await?.clone();
-Ok(match located {
-    Some(Located::Device(path)) => Some(path),
-    Some(Located::Server { .. }) => Some(workspace.attachments().download(&reference).await?),
+let mut location = workspace.attachments().location(&reference);
+let location = location.wait_for(Option::is_some).await?.clone();
+Ok(match location {
+    Some(AttachmentLocation::Device(path)) => Some(path),
+    Some(AttachmentLocation::Server { .. }) => Some(workspace.attachments().download(&reference).await?),
     // The row is here before its bytes are.
     _ => None,
 })

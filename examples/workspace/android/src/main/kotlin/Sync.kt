@@ -3,7 +3,7 @@ package dev.mofusync.example.workspace
 import android.content.Context
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import dev.mofusync.room.Located
+import dev.mofusync.room.AttachmentLocation
 import dev.mofusync.room.Mofu
 import dev.mofusync.room.Outcome
 import dev.mofusync.room.Reference
@@ -84,12 +84,12 @@ suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
 // URL on the server with the headers that say who is asking. Coil and
 // Media3 take either. Null while the row is here and its bytes are not;
 // the flow goes on, and says when they are.
-suspend fun source(mofu: Mofu, row: FileEntity): Flow<Located?> {
+suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
     val reference = Reference.parse(row.file)
-    return mofu.open(row.workspace).attachments.locate(reference).map { located ->
-        when (located) {
-            is Located.OnDevice, is Located.OnServer -> located
-            Located.Pending, Located.Nowhere -> null
+    return mofu.open(row.workspace).attachments.location(reference).map { location ->
+        when (location) {
+            is AttachmentLocation.OnDevice, is AttachmentLocation.OnServer -> location
+            AttachmentLocation.Pending, AttachmentLocation.Nowhere -> null
         }
     }
 }
