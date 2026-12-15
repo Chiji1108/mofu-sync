@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { Notices } from '../Notices.tsx'
 import { warn } from '../keep.ts'
 import { listen } from '../outcomes.ts'
+import { sendWhatWaits } from '../unsent.ts'
 
 // The frame every screen is in.
 export const Route = createRootRoute({
@@ -18,6 +19,7 @@ function App() {
     void warn()
     return listen()
   }, [])
+  useEffect(sendWhatWaits, [])
 
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">

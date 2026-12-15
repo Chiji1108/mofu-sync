@@ -55,6 +55,27 @@ export function SyncStatus() {
 </Step>
 <Step>
 
+**Which tasks are waiting.** `offline` does not say whether there is anything to
+send. `pending`, in the app's own query, is true of a row until the server has answered
+what the person did to it
+([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)):
+
+```tsx title="web/src/Waiting.tsx"
+export function Waiting() {
+  const { name } = useWorkspace()
+  // Those with a change the server has not answered.
+  const { data: waiting } = useReactiveQuery(
+    client,
+    db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, name), pending(tasks, tasks.workspace))),
+  )
+  if (waiting.length === 0) return null
+  return <p className="text-sm text-muted-foreground">Not synced yet: {waiting.map((task) => task.title).join(', ')}</p>
+}
+```
+
+</Step>
+<Step>
+
 **A promise from the browser** not to clear the database, since changes
 made offline now wait in it:
 

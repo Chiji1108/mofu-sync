@@ -179,10 +179,10 @@ data class Held(
 )
 
 /**
- * What Mofu keeps of each row the sync actor has confirmed. The app names this
+ * What Mofu keeps of each row the sync actor has confirmed, or the app has written. The app names this
  * among its database's entities, and Room makes the table; Mofu alone writes it.
  * An app's query reads [arrival], the order in which rows reached the actor, and
- * finds it by the other three.
+ * whether [pending] is null, and finds them by the first three.
  */
 @Entity(tableName = "mofu_rows", primaryKeys = ["actor", "table", "key"])
 class MofuRow(
@@ -193,6 +193,11 @@ class MofuRow(
     val key: String,
     /** Null where the row the app sees is not the one confirmed: deleted and made again, say. */
     val arrival: Long?,
+    /**
+     * Not null where the app has written the row and the actor has not answered yet, sent or not. Which
+     * number it is, is Mofu's own.
+     */
+    val pending: Long?,
     /** Mofu's own: what it holds may change with any version. */
     val record: ByteArray,
 )
@@ -213,6 +218,12 @@ class Mofu private constructor() {
     fun actor(name: String): Actor = TODO()
     /** The outcomes of operations that were not applied. The rows are already as the server has them. */
     val outcomes: Flow<OperationOutcome> get() = TODO()
+    /**
+     * The sync actors with a change of the app's they have not answered, by name: those not connected too,
+     * and a row deleted or let go of as well. Empty, nothing is lost by signing out, but for files still on
+     * their way ([Attachments.uploads]).
+     */
+    val pending: Flow<Set<String>> get() = TODO()
     /**
      * Go on as a new client, where the status is CLIENT_UNCONFIRMED. The
      * database takes a new client id, and every sync actor it holds is reset:
@@ -237,9 +248,16 @@ class Mofu private constructor() {
          * Stop holding it. Its rows are removed from this device; nothing is
          * deleted on the server. What was not confirmed comes through
          * `outcomes`: Reset where it was never sent, and Removed where it was
-         * and may have been applied. To have it all sent, wait for SYNCED first.
+         * and may have been applied. To have it all sent, `waitForPendingWrites` first.
          */
         suspend fun letGo(): Unit = TODO()
+        /**
+         * Wait until the actor has answered everything written on this device up to the call. What is
+         * written after is not waited for. Answered is not accepted: what was refused comes through
+         * `outcomes`. It sends nothing that would not be sent without it: where the device is not connected
+         * it waits, until the coroutine is cancelled. Bytes of files are not waited for ([Attachments.uploads]).
+         */
+        suspend fun waitForPendingWrites(): Unit = TODO()
         val status: StateFlow<Status> get() = TODO()
         /** Bytes kept outside the rows: photos, videos, documents. */
         val attachments: Attachments get() = TODO()

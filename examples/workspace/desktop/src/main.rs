@@ -4,7 +4,7 @@ mod sync_gen;
 use std::path::Path;
 
 use entities::{file, message, reaction, task};
-use mofu_seaorm::{arrival, About, Holds, AttachmentLocation, Mofu, Outcome, Reference, Status};
+use mofu_seaorm::{arrival, pending, About, Holds, AttachmentLocation, Mofu, Outcome, Reference, Status};
 use sea_orm::{
     sea_query::NullOrdering, ActiveModelTrait, ActiveValue::Set, ColumnTrait, Database, DatabaseConnection, EntityTrait,
     Order, QueryFilter, QueryOrder, TransactionTrait,
@@ -64,6 +64,14 @@ async fn open_channel(sync: &Mofu, db: &DatabaseConnection) -> Result<(), Box<dy
     // The person leaves the channel.
     channel.let_go().await?;
     Ok(())
+}
+
+async fn waiting(db: &DatabaseConnection) -> Result<Vec<message::Model>, sea_orm::DbErr> {
+    // Those with a change the server has not answered.
+    message::Entity::find()
+        .filter(pending(message::Entity, message::Column::Workspace))
+        .all(db)
+        .await
 }
 
 async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
@@ -172,6 +180,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sync = start(db.clone()).await?;
     open_channel(&sync, &db).await?;
     write_offline(&db).await?;
+    println!("{} not synced yet", waiting(&db).await?.len());
     send_file(&sync, &db, Path::new("plan.pdf")).await?;
     for row in file::Entity::find().all(&db).await? {
         open_file(&sync, &row).await?;
