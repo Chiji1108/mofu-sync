@@ -203,7 +203,7 @@ unread(channelId: string, reader: Identity, readTo: number) {
     eq(messages.channelId, channelId),
     gt(arrival(messages), readTo),
     ne(messages.author, reader),
-    notInArray(messages.author, blockedBy(db, reader)),
+    visibleTo(messages, reader),
   )).get()!.unread
 }
 ```
@@ -225,10 +225,29 @@ like a column.
   read mark kept in the same actor goes back with its messages, and needs no care. One kept
   outside, in another actor say, may be ahead of the restored actor, and would
   then count new messages as read.
-- **It does not say who a row is sent to.** The app's queries see every row, those that
-  exclude the reader too. The count above leaves out whom they block now, which
-  may differ from whom they blocked when a message was made
-  ([Open questions](/docs/project/open-questions)).
+
+## Who a row is sent to
+
+The app's queries on the server see every row, those that exclude someone
+too ([Rows that exclude someone](/docs/architecture/placement#rows-that-exclude-someone)).
+A count for one person must leave those out, or a badge says 3 where their
+device shows 2. `visibleTo(messages, reader)`, in the query above, is true of the rows
+the actor sends that person.
+
+- **It asks what the sync actor asks** before it sends a row, of the same record.
+  To look the app's own table of blocks up instead gives another answer: that says whom
+  someone blocks now, and a row keeps whom it excluded when it was made.
+- **A row that follows a parent is visible where both are.** That is
+  worked out once, when the row is made, and kept with it, so the parent is not looked
+  up. The parent's visibility never changes, and a row goes when its parent does.
+- **It does not say who may connect.** For someone who has left the
+  workspace it still answers true of nearly every row. The app asks whether they may
+  connect before it gives them a count.
+- **It does not say what a device holds**: a message in a page not yet
+  asked for is visible, and is counted.
+- **It costs a look at each row the query comes to.** A row that names two people
+  is billed as four rows read and not one; a row for everyone, as one. No index helps, so the
+  query should narrow the rows first, by channel and by arrival.
 
 ## What Mofu does there
 
@@ -269,15 +288,16 @@ nothing is kept for good that grows with the number of edits
 
 **Mofu's record of a row is in the row.** A Durable Object is billed by the
 row written, and holds 10 GB at most. So on the server Mofu keeps what it
-knows of a row in two columns of its own on the app's table, and an update
+knows of a row in three columns of its own on the app's table, and an update
 writes the app's row and nothing beside it.
 
 | Column | Holds | Why a column of its own |
 | --- | --- | --- |
 | `_mofu_arrival` | the version at which the row was inserted. Written once | Pages are cut by it. With the partition's column it is one index, so a page is one range of that index and no join ([Partial sync](/docs/architecture/partial-sync)) |
-| `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, the generations of only those columns restarted, the edit times of only those columns resolved by `latestEdit`, and the row's visibility, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
+| `_mofu_visibility` | nothing, for a row everyone is sent. Otherwise the identities it is for, or those it is not for, as JSON; for a row that follows a parent, with the parent's taken in. Written once | The app's queries look at it, through `visibleTo`, as the actor does before it sends a row |
+| `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, the generations of only those columns restarted, and the edit times of only those columns resolved by `latestEdit`, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
 
-- **Every synced table has both**, and the index is made where a table is
+- **Every synced table has all three**, and the index is made where a table is
   partitioned or paged. Mofu adds them when it sets the table up; the app
   does not declare them, and a name that begins `_mofu_` is not the
   app's to use on a synced table.
