@@ -97,6 +97,8 @@ What to watch for:
 - **Do not ask whether the new table is empty.** Someone may have deleted every row, and the old ones would come back.
 - **A part is small for the memory it takes.** 100,000 messages at once took 193 MB, and a Durable Object has 128. A thousand
   at a time took 33.
+- **All the parts together have 30 seconds**, which is what a Durable Object has to start. Past that it is reset. Whether it then goes on from the
+  parts already stored has [not been tried on Cloudflare](/docs/project/open-questions).
 - **What was taken back is not brought back.** Where a device may still send such a row again, the server
   keeps its id, in a table of its own or as a row that says so, and the check refuses it.
 - **Old files stay where they are.** A column of attachments names only files Mofu has stored.

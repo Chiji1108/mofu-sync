@@ -214,8 +214,16 @@ title: Open questions
   batch result is kept, so it decides when an operation can come back
   *removed*.
 - **Data from before Mofu** ([Turn sync on where there is already data](/docs/guides/existing-data)).
-  - How long the copy takes on Cloudflare, where an actor has 30 seconds to start, and whether the parts stored
-    before it was stopped are kept. It was tried only in its runtime on a laptop.
+  - The 30 seconds an actor has to start are for the whole copy, however small its parts. To be tried on
+    Cloudflare: how many rows fit, and whether the parts stored before it was stopped are kept, so that the
+    next start goes on from them. It was tried only in its runtime on a laptop.
+  - How an app keeps `changed` from notifying people of old rows while it copies. A flag of the app's is enough
+    only if `changed` is called before the write returns, which is not yet said.
+  - An old sync and Mofu side by side, for as long as apps not yet updated are in use: the old handlers writing through
+    Mofu, the clocks they judge by when a device of Mofu's has written since, and a device moving from one to
+    the other. Designed, and not run.
+  - A table with a row for each field and a clock of its own (the shifts of the app that was tried), copied
+    into one row with a column for each. Only the chat was tried.
   - That several calls of `blockConcurrencyWhile` run in the order they are made was seen in that runtime.
     Cloudflare's pages do not say so.
   - Whether the server may store a file itself, so that old files become attachments.
