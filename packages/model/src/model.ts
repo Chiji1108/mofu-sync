@@ -139,7 +139,7 @@ export const emptyDb = (): Db => ({ t: new Map(), m: new Map(), c: new Map() })
 /** A row as it is sent: its visibility is the actor's alone. */
 const wire = (r: Row): Row => ({ ...structuredClone(r), visibility: everyone })
 export const show = (rows: Rows) =>
-  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition ?? null, r.parent ?? null, r.restarted]))
+  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition ?? null, r.parent ?? null, columns.map((c) => r.restarted[c] ?? 0)]))
 
 /**
  * Rule 2: how one change is applied.
