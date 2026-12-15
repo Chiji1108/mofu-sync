@@ -91,7 +91,7 @@ export type Db = Record<Table, Rows>
 
 /**
  * One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse.
- * `at` is when it was made, by the device's clock. `knew` is not sent: it is the device's cursor then, for the checks.
+ * `at` is when it was made, by the device's clock. `knew` is not sent: it is for the checks, the device's cursor then, where it held the row as confirmed.
  */
 export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean } & (
   | { kind: 'insert'; a: number; b: number; n: number; s?: number[]; doc: number[]; at: number; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[]; include?: number[] }
@@ -871,7 +871,7 @@ export class Device {
     // A write that leaves the value as it was is not an edit: a library may write the whole row for one column.
     if (!row || row[col].value === value) return
     // The edit is made on what the app sees, and that is what it is judged against.
-    this.outbox.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'set', col, value, at: this.now, knew: this.cursor ?? undefined, base: row[col].ver, on: row.restarted[col] })
+    this.outbox.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'set', col, value, at: this.now, knew: this.confirmed[table].get(key)?.gens.includes(row.gens[0]!) ? (this.cursor ?? undefined) : undefined, base: row[col].ver, on: row.restarted[col] })
   }
 
   add(table: Table, key: string, amount: number, bad?: boolean) {

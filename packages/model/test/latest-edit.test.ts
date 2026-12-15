@@ -78,6 +78,7 @@ for (const right of [true, false]) {
   test(`${clocks}: a table held whole`, promises(2, ['t'], right))
   test(`${clocks}: three devices and one column`, three(right))
   test(`${clocks}: every table, two identities`, promises(3, ['t', 'm', 'c'], right))
+  test(`${clocks}: partitions and pages`, promises(2, ['m', 'c'], right))
 }
 test('the histories have changes, and clocks wrong enough that an earlier edit stands', () => {
   for (const [what, n] of Object.entries(seen)) assert.ok(n >= 20, `${what}: ${n}`)
