@@ -19,7 +19,8 @@ and every device hold when they are done.
 ## Where they come from
 
 The [model](../packages/model) writes them. Each fixed test in
-`packages/model/test/converge.test.ts` is a history; the world it runs in
+`packages/model/test/converge.test.ts` is a history (the ones in
+[`attachments/`](#attachments) are from `attachments.test.ts`); the world it runs in
 records every step, and the state it ends in is the vector's `expect`.
 
 ```sh
@@ -98,6 +99,51 @@ What the server and its operator do:
   heard, in the order heard. Each is left out when empty.
 - A table with no rows is left out.
 
+## Attachments
+
+The vectors in `attachments/` are of a smaller model, of attachments
+alone ([the rules](../website/content/docs/spec/(protocol)/attachments.md)).
+Their world and their steps are their own:
+
+- **Devices** are 0, 1 and 2, each an identity of its own, and all are
+  connected at the start.
+- **Attachments** are numbered. Each has two parts, and a size here is a
+  number of parts. Part `p` (from 0) of attachment `n` holds the number
+  `100 * (p + 1) + n`, unless the step gives its `content`.
+- **Uploads** are named `n0`, `n1` and so on, in the order the actor began
+  them. An implementation makes its names at random, so compare by order.
+  An object has the name of its upload.
+- **Time** is a number that only `pass` moves. The actor can be restored
+  over 5, and an attachment no row references is kept for 1. What is due
+  is done once *more* than that has passed, and only at an `alarm`.
+
+| Step | What happens |
+| --- | --- |
+| `ask` | a device sends `attach`. `size` is there where it says another than the file's |
+| `send` | a device sends a part to the upload it was last told, and the server asks the actor about it. Let in, the part is on its way to storage |
+| `put` | a part on its way reaches storage |
+| `report` | storage's answer to a part reaches the device, or is `lost` |
+| `complete` | a device gives the marks it has: all of them, or with `early` the ones so far. With `stops`, the actor stops once storage has completed the upload, and answers nothing |
+| `end` | storage ends the upload the attachment has |
+| `write`, `delete` | a row is written that references the attachment, for its writer and those in `visibleTo`, or is deleted |
+| `read` | a device asks for the bytes. With `slow`, the answer is made now and is on its way |
+| `answer` | an answer on its way reaches the device |
+| `connect`, `disconnect` | a device's socket opens or closes. A restore closes them all |
+| `pass`, `alarm` | time goes by; the actor does what is due |
+| `land` | a delete the actor asked of storage arrives, or is `lost` |
+| `restore` | the actor is as it was `back` steps before |
+
+`which` picks one of those on their way, from 0, the oldest first.
+
+What is expected at the end: the **`actor`**'s attachments, rows and
+released objects (`since` when), the objects and the open uploads in
+**`storage`**, and what each device is **`waiting`** for. And what was
+**`said`** to a device along the way, by the step it was said at, counted
+from 0: an upload's name, `stored` or `taken` for `ask`; `applied` or
+`rejected` for `write`; the status of an HTTP request; and `stored` when
+the actor says so on the socket. Within one step the order is of no
+meaning between the socket and HTTP.
+
 ## What they are not yet
 
 - **Not every case on the list.** These are the histories the model's
@@ -105,5 +151,6 @@ What the server and its operator do:
 - **Not messages as they go on the wire.** A step says that a message
   was read, not what its bytes were. Vectors of encoded messages come
   with the first implementation.
-- **Only the end.** What holds part of the way through a history is
-  asserted in the model's tests and is not in the file.
+- **Only the end**, but for what is said of attachments. What else holds
+  part of the way through a history is asserted in the model's tests and
+  is not in the file.

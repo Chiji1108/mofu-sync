@@ -1,0 +1,54 @@
+{
+  "name": "an upload completed in a history the actor was restored out of is found by the first part sent to it",
+  "steps": [
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"write","device":0,"key":"k","attachment":0,"visibleTo":[1]},
+    {"do":"send","device":0,"attachment":0,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"send","device":0,"attachment":0,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"complete","device":0,"attachment":0},
+    {"do":"restore","back":1},
+    {"do":"connect","device":0},
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"send","device":0,"attachment":0,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0}
+  ],
+  "expect": {
+    "actor": {
+      "attachments": [
+        {"id":0,"state":"stored","size":2,"grantedTo":0,"upload":"n0"}
+      ],
+      "rows": [
+        {"key":"k","attachment":0,"visibleTo":[0,1]}
+      ],
+      "released": []
+    },
+    "storage": {
+      "objects": [
+        {"name":"n0","parts":[100,200]}
+      ],
+      "uploads": []
+    },
+    "waiting": [
+      [],
+      [],
+      []
+    ],
+    "said": [
+      {"step":0,"to":0,"attachment":0,"said":"n0"},
+      {"step":1,"to":0,"attachment":0,"said":"applied"},
+      {"step":4,"to":0,"attachment":0,"said":204},
+      {"step":7,"to":0,"attachment":0,"said":204},
+      {"step":8,"to":0,"attachment":0,"said":"stored"},
+      {"step":8,"to":1,"attachment":0,"said":"stored"},
+      {"step":8,"to":0,"attachment":0,"said":204},
+      {"step":11,"to":0,"attachment":0,"said":"n0"},
+      {"step":14,"to":0,"attachment":0,"said":409},
+      {"step":14,"to":0,"attachment":0,"said":"stored"}
+    ]
+  }
+}

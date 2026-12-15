@@ -1,0 +1,35 @@
+{
+  "name": "an upload completed in a history the actor was restored out of is deleted when its grant ends",
+  "steps": [
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"send","device":0,"attachment":0,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"send","device":0,"attachment":0,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"complete","device":0,"attachment":0},
+    {"do":"restore","back":7},
+    {"do":"pass","time":3},
+    {"do":"alarm"},
+    {"do":"pass","time":6},
+    {"do":"alarm"},
+    {"do":"land","which":0,"lost":false}
+  ],
+  "expect": {
+    "actor": {"attachments":[],"rows":[],"released":[]},
+    "storage": {"objects":[],"uploads":[]},
+    "waiting": [
+      [],
+      [],
+      []
+    ],
+    "said": [
+      {"step":0,"to":0,"attachment":0,"said":"n0"},
+      {"step":3,"to":0,"attachment":0,"said":204},
+      {"step":6,"to":0,"attachment":0,"said":204},
+      {"step":7,"to":0,"attachment":0,"said":"stored"},
+      {"step":7,"to":0,"attachment":0,"said":204}
+    ]
+  }
+}

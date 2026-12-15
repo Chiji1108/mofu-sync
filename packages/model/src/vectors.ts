@@ -90,4 +90,4 @@ const show = (x: unknown, pad: string): string => {
   if (Array.isArray(x)) return `[\n${x.map((y) => inner + show(y, inner)).join(',\n')}\n${pad}]`
   return `{\n${Object.entries(x as object).map(([k, y]) => `${inner}${JSON.stringify(k)}: ${show(y, inner)}`).join(',\n')}\n${pad}}`
 }
-export const print = (v: Vector) => show(v, '') + '\n'
+export const print = (v: object) => show(v, '') + '\n'

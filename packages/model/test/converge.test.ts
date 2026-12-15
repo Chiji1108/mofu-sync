@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { World, type Step } from '../src/world.ts'
-import { expectOf, fileOf, print, replay, vectorOf } from '../src/vectors.ts'
+import { expectOf, replay, vectorOf } from '../src/vectors.ts'
+import { keeper } from './keep.ts'
 import type { Rows } from '../src/model.ts'
 
 /** The values of rows, without their versions. */
@@ -130,12 +130,10 @@ test('a device writing alone gets exactly what its app saw', () => {
   )
 })
 
-const folder = new URL('../../../vectors/', import.meta.url)
-const written = new Set<string>()
+const { keep, strays } = keeper('')
 /**
  * A fixed history, and a test vector of it: its steps and the state it ends
- * in are kept in /vectors. `VECTORS=write` writes them; without it the file
- * must be what this run makes. The steps given to a new world end the same.
+ * in are kept in /vectors. The steps given to a new world end the same.
  */
 const vector = (name: string, devices: number, body: (w: World) => void) =>
   test(name, () => {
@@ -143,10 +141,7 @@ const vector = (name: string, devices: number, body: (w: World) => void) =>
     body(w)
     const v = vectorOf(name, w)
     assert.deepEqual(expectOf(replay(v)), v.expect)
-    const file = new URL(fileOf(name), folder)
-    written.add(fileOf(name))
-    if (process.env.VECTORS === 'write') return writeFileSync(file, print(v))
-    assert.equal(existsSync(file) ? readFileSync(file, 'utf8') : '', print(v), 'the vector on disk is not what the model makes: run `pnpm vectors`')
+    keep(v)
   })
 
 /** Deliver everything to and from one device. */
@@ -998,7 +993,5 @@ vector('an insert that meets a row does not reach a column the server restarted'
 })
 
 test('every file in /vectors is a vector the model makes', () => {
-  const stray = readdirSync(folder).filter((f) => f.endsWith('.json') && !written.has(f))
-  if (process.env.VECTORS === 'write') return stray.forEach((f) => rmSync(new URL(f, folder)))
-  assert.deepEqual(stray, [])
+  strays()
 })
