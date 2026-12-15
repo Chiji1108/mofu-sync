@@ -446,23 +446,104 @@ let _messages = message::Entity::find()
   1,000 rows took 3.5 ms where 2.4 ms went without the order, and 50,000 about 45 ms.
 - **The query runs again more often than the order changes.** Room and SQLocal
   watch whole tables, and Mofu's holds the records of all the app's synced
-  tables, so a member's new role runs the channel's query too. What Mofu writes of one
+  tables, so a member's new role runs the channel's query too, and so does a write of the app's own. What Mofu writes of one
   message from the server is one transaction, and runs it once, however many rows it
   holds (counted with Room). An app that draws only when the result differs
   (`distinctUntilChanged`) is spared the drawing, not the query. To be measured on
   a phone before the first release
   ([Open questions](/docs/project/open-questions)).
 
-It is kept in the record Mofu has of each confirmed row, in one table,
-`mofu_rows`: the actor, the table, the key, the arrival, and one column with the rest, which is
+It is kept in the record Mofu has of each row it has confirmed or the app has written, in one table,
+`mofu_rows`: the actor, the table, the key, the arrival, whether the row is
+[pending](#what-the-server-has-not-answered), and one column with the rest, which is
 Mofu's own. Of Mofu's tables it is the only one an app may read, all but that last
 column, and none is the app's to write. In Room the shape is promised, since the
 app's own migrations make the table, and what may change later is inside Mofu's
-column. In the other three only `arrival` is promised, and a query that has it
+column. In the other three only `arrival` and `pending` are promised, and a query that has it
 runs once Mofu has started, which makes the table.
 A key is kept as SQLite's `quote` writes it, which takes text, numbers and
 blobs (a UUID, say); of several columns, each is quoted and joined with a comma, without
 the actor's column, which is beside it.
+
+## What the server has not answered
+
+A row shows the person's edit at once. Some apps say which of what is shown the
+server has not answered yet. `pending` is true of a row
+from the app's write of it until the result arrives, whether it has been sent or not:
+
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
+```ts title="web/src/Tasks.tsx"
+// Those with a change the server has not answered.
+const { data: waiting } = useReactiveQuery(
+  client,
+  db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.workspace, name), pending(tasks, tasks.workspace))),
+)
+```
+
+</Tab>
+<Tab value="iPhone">
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+// Those with a change the server has not answered.
+@FetchAll(Message.where { $0.pending(in: $0.workspace) }) var waiting
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="android/src/main/kotlin/Entities.kt"
+// Those with a change the server has not answered.
+@Query(
+    """
+    SELECT m.id FROM messages m
+    JOIN mofu_rows r
+      ON r.actor = m.workspace AND r."table" = 'messages' AND r."key" = quote(m.id)
+    WHERE m.channelId = :channel AND r.pending IS NOT NULL
+    """
+)
+fun waiting(channel: String): Flow<List<String>>
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust title="desktop/src/main.rs"
+// Those with a change the server has not answered.
+let _waiting = message::Entity::find()
+    .filter(pending(message::Entity, message::Column::Workspace))
+    .all(db)
+    .await?;
+```
+
+</Tab>
+</Tabs>
+
+- **Answered is not accepted.** A change that was refused is not pending either: the
+  row is as the server has it, and the app was told through `outcomes`.
+- **It is of the row, not of a column or a value.** What the server last said of
+  the row is not offered beside it.
+- **The bytes of a file are apart.** A row with a photo is answered before
+  the photo has been sent; `uploads` says how far that is.
+- **It is in the record `arrival` is in**, and a query pays for it in the same way.
+  The trigger that records a write puts the operation's number there, and the answer
+  to that operation takes it away: an answer to an earlier one does not.
+
+**A row that was deleted cannot be asked**, nor one let go of with its channel: it
+is not in the app's table. So Mofu also gives the names of the sync actors that
+have anything unanswered, connected or not. The app needs it before someone signs
+out, and to know which to connect to, since Mofu connects to
+none by itself:
+
+```ts title="web/src/unsent.ts"
+// A workspace that is not on the screen may have changes to send.
+return sync.pending((names) => {
+  for (const name of names) void sync.actor(name).connect()
+})
+```
+
+The status cannot say it: a device that is `offline` may have changes to send or none.
 
 ## Holding many, connected to some
 
@@ -526,16 +607,16 @@ family.let_go().await?;
   and writes the rows as before, the triggers record what it writes, and
   nothing is sent or received. The server sees a socket close and nothing more.
 - **Nothing is stored of it.** Which actors are connected is the app's to say
-  each time it starts. Where one has changes to send, the app connects to
-  it; Mofu does not by itself.
+  each time it starts. Where one has changes to send
+  ([`pending`](#what-the-server-has-not-answered)), the app connects to it; Mofu does not by itself.
 - **Connected again, it goes on from where it was**: the server sends what the
   rows have come to since, or the whole where the device was away for too long.
 - **Letting go hands back what was not confirmed**
   ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)):
   as `reset` what was never sent, which the app may write again elsewhere, and as
   `removed` what was sent and not answered, which the server may have applied.
-  To have it sent instead, the app waits for the status `synced`, then lets
-  go. Files this device kept for the actor are removed with the rows, sent or not.
+  To have it sent instead, the app stays connected until `pending` no longer names the
+  actor, then lets go. Files this device kept for the actor are removed with the rows, sent or not.
 
 **Letting go of a partition is not the same** ([Partial sync](/docs/architecture/partial-sync)).
 There too the rows leave the device, but the actor is still held, so what the

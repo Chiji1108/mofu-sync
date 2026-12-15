@@ -342,6 +342,12 @@ Generations:
   refused. Gone with the row: at a delete, at a range or an actor let go, at
   a full resync that does not hold the row;
 - one key in two actors of one device: each has its own arrival version;
+- whether a row is pending: from the app's write, through sending, until its batch
+  is answered, whatever the result; still, where the app wrote it again
+  after the batch was made; not where only another row, or the same key in another actor, was
+  written; none after a reset;
+- which actors have something unanswered: one whose only operation is a delete, and one
+  whose row was let go of with its partition, among them;
 - an insert of a key whose tombstone has expired makes the row whatever the
   device knew;
 - a synced row deleted, made, deleted and made again before anything is

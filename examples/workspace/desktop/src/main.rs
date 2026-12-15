@@ -4,7 +4,7 @@ mod sync_gen;
 use std::path::Path;
 
 use entities::{file, message, reaction, task};
-use mofu_seaorm::{arrival, About, Holds, AttachmentLocation, Mofu, Outcome, Reference, Status};
+use mofu_seaorm::{arrival, pending, About, Holds, AttachmentLocation, Mofu, Outcome, Reference, Status};
 use sea_orm::{
     sea_query::NullOrdering, ActiveModelTrait, ActiveValue::Set, ColumnTrait, Database, DatabaseConnection, EntityTrait,
     Order, QueryFilter, QueryOrder, TransactionTrait,
@@ -55,6 +55,12 @@ async fn open_channel(sync: &Mofu, db: &DatabaseConnection) -> Result<(), Box<dy
     let _messages = message::Entity::find()
         .filter(message::Column::ChannelId.eq("development"))
         .order_by_with_nulls(arrival(message::Entity, message::Column::Workspace), Order::Asc, NullOrdering::Last)
+        .all(db)
+        .await?;
+
+    // Those with a change the server has not answered.
+    let _waiting = message::Entity::find()
+        .filter(pending(message::Entity, message::Column::Workspace))
         .all(db)
         .await?;
 

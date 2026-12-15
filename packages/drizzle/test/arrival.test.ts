@@ -1,12 +1,12 @@
-// The order of arrival on a device: the expression, run by SQLite on tables as
+// What a device's queries ask of Mofu's record of a row: the expressions, run by SQLite on tables as
 // a client would keep them.
 
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import { asc, eq, sql, type SQL } from 'drizzle-orm'
+import { asc, eq, not, sql, type SQL } from 'drizzle-orm'
 import { alias, blob, integer, primaryKey, QueryBuilder, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import { arrival } from '../src/index.ts'
+import { arrival, pending } from '../src/index.ts'
 
 // `key`, `actor` and `arrival` are columns of Mofu's table too.
 const messages = sqliteTable('messages', { id: text().primaryKey(), workspace: text().notNull(), key: text(), arrival: text() })
@@ -22,7 +22,7 @@ function device() {
     create table messages (id text primary key, workspace text not null, "key" text, arrival text);
     create table lines (actor text not null, day integer not null, id blob not null, primary key (actor, day, id));
     create table notes (note_id text primary key, held_in text not null);
-    create table mofu_rows (actor text not null, "table" text not null, "key" text not null, arrival integer, record blob, primary key (actor, "table", "key"));
+    create table mofu_rows (actor text not null, "table" text not null, "key" text not null, arrival integer, pending integer, record blob, primary key (actor, "table", "key"));
   `)
   const all = (query: { toSQL(): { sql: string; params: unknown[] } }) => {
     const { sql: text, params } = query.toSQL()
@@ -47,7 +47,7 @@ test('rows are ordered as they arrived, and one not yet confirmed is last and nu
 
 test('a row whose record has no arrival, as one made again and not confirmed, is null', () => {
   const { db, all } = device()
-  db.exec(`insert into messages values ('a', 'A', null, null); insert into mofu_rows values ('A', 'messages', quote('a'), null, x'00')`)
+  db.exec(`insert into messages values ('a', 'A', null, null); insert into mofu_rows values ('A', 'messages', quote('a'), null, null, x'00')`)
   assert.deepEqual(all(q.select({ at: arrival(messages, messages.workspace).as('at') }).from(messages)), [[null]])
 })
 
@@ -81,4 +81,17 @@ test('a column of the app\'s called as one of Mofu\'s is not taken for it', () =
   db.exec(`create table odd ("key" text primary key, actor text not null); insert into odd values ('a', 'A'), ('b', 'A'); insert into mofu_rows (actor, "table", "key", arrival) values ('A', 'odd', quote('a'), 4), ('B', 'odd', quote('b'), 2)`)
   assert.deepEqual(all(q.select({ key: odd.key, at: arrival(odd, odd.actor).as('at') }).from(odd).orderBy(odd.key)), [['a', 4], ['b', null]])
   assert.deepEqual(all(q.select({ at: arrival(odd, odd.actor) }).from(odd).orderBy(odd.key)), [[4], [null]])
+})
+
+test('a row is pending while the app\'s write of it is not answered', () => {
+  const { db, all } = device()
+  db.exec(`
+    insert into messages values ('new', 'A', null, null), ('edited', 'A', null, null), ('whole', 'A', null, null), ('untold', 'A', null, null);
+    insert into mofu_rows (actor, "table", "key", arrival, pending) values ('A', 'messages', quote('new'), null, 8), ('A', 'messages', quote('edited'), 5, 9), ('A', 'messages', quote('whole'), 6, null), ('B', 'messages', quote('whole'), 6, 3);
+  `)
+  const waits = pending(messages, messages.workspace)
+  assert.deepEqual(all(q.select({ id: messages.id }).from(messages).where(waits).orderBy(messages.id)), [['edited'], ['new']])
+  assert.deepEqual(all(q.select({ id: messages.id, waits: waits.as('waits') }).from(messages).orderBy(messages.id)), [['edited', 1], ['new', 1], ['untold', 0], ['whole', 0]])
+  const m = alias(messages, 'm')
+  assert.deepEqual(all(q.select({ id: m.id }).from(m).where(not(pending(m, m.workspace))).orderBy(m.id)), [['untold'], ['whole']])
 })

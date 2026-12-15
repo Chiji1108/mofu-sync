@@ -10,6 +10,8 @@ struct ChannelView: View {
       .where { $0.channelID.eq("development") }
       .order { $0.arrival(in: $0.workspace).asc(nulls: .last) }
   ) var messages
+  // Those with a change the server has not answered.
+  @FetchAll(Message.where { $0.pending(in: $0.workspace) }) var waiting
   @FetchAll(File.all) var files
   @Dependency(\.defaultDatabase) var database
   @Dependency(\.defaultMofu) var mofu
@@ -23,6 +25,7 @@ struct ChannelView: View {
       }
       ForEach(messages) { message in
         Text(message.body)
+        if waiting.contains(where: { $0.id == message.id }) { Text("Not synced yet") }
         ForEach(files.filter { $0.messageID == message.id }) { file in
           FileView(row: file)
         }

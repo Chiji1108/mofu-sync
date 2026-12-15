@@ -255,11 +255,24 @@ extension PrimaryKeyedTableDefinition {
   }
 }
 
+extension PrimaryKeyedTableDefinition {
+  /// Whether the app has written the row and the sync actor has not answered yet, for a query of the app's:
+  /// to select, or to filter by. True from the write until the result arrives, sent or not. A row the app
+  /// deleted is not in its table to ask of: `Mofu.pending` counts those too.
+  public func pending(in actor: some QueryExpression<String>) -> some QueryExpression<Bool> {
+    SQLQueryExpression("", as: Bool.self)
+  }
+}
+
 extension StructuredQueriesCore.TableDefinition {
   /// The same, of a table whose key SQLiteData does not know: its columns, in the key's order, without the
   /// actor's.
   public func arrival(in actor: some QueryExpression<String>, key: any QueryExpression...) -> some QueryExpression<Int?> {
     SQLQueryExpression("", as: Int?.self)
+  }
+  /// The same, of such a table.
+  public func pending(in actor: some QueryExpression<String>, key: any QueryExpression...) -> some QueryExpression<Bool> {
+    SQLQueryExpression("", as: Bool.self)
   }
 }
 

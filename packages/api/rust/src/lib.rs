@@ -2,6 +2,7 @@
 //! implemented: it is here so that the code on the site is checked by a
 //! compiler, and so that what cannot be said in types shows.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
@@ -295,6 +296,12 @@ impl Mofu {
     pub fn outcomes(&self) -> broadcast::Receiver<OperationOutcome> {
         todo!()
     }
+    /// The sync actors with a change of the app's they have not answered, by name: those not connected too,
+    /// and a row deleted or let go of as well. Empty, nothing is lost by signing out, but for files still on
+    /// their way (`uploads`).
+    pub fn pending(&self) -> watch::Receiver<BTreeSet<String>> {
+        todo!()
+    }
     /// Go on as a new client, where the status is `ClientUnconfirmed`. The database takes a new
     /// client id, and every sync actor it holds is reset: what was not confirmed leaves the outbox
     /// and comes through `outcomes` as removed, since the database it came from may have sent it.
@@ -329,7 +336,8 @@ impl Actor<'_> {
     }
     /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
     /// not confirmed comes through `outcomes`: `Reset` where it was never sent, and `Removed` where it was
-    /// and may have been applied. To have it all sent, wait for `Synced` first.
+    /// and may have been applied. To have it all sent, stay connected until
+    /// `Mofu::pending` does not name it.
     pub async fn let_go(&self) -> Result<(), Error> {
         todo!()
     }
@@ -354,6 +362,13 @@ impl Actor<'_> {
 /// compare. `actor` is the column that holds the name of the row's sync actor, as it was named to `Holds`. NULL
 /// where the actor has not confirmed the row yet. It is for reading, and for tables that are synced.
 pub fn arrival<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
+    todo!()
+}
+
+/// Whether the app has written the row and the sync actor has not answered yet, for a query of the app's: to
+/// select, or to filter by. `actor` is as it is for `arrival`. True from the write until the result arrives,
+/// sent or not. A row the app deleted is not in its table to ask of: `Mofu::pending` counts those too.
+pub fn pending<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
     todo!()
 }
 

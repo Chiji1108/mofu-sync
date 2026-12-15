@@ -41,6 +41,11 @@ title: Open questions
     or may also be settled in the actor.
 - What writing the devices' API turned up
   ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
+  - whether a client should offer `flush()`: to wait for the results of what was
+    written up to the call. It is not the same as waiting for `synced` or for an empty
+    `pending`, which someone who goes on writing may never reach. Each operation has a
+    number, so it can be added later and change nothing else. It would have to say what it does
+    offline, and where the app closes before the results arrive;
   - a composite primary key reads differently in each library: SeaORM
     and Room declare it on the entity, and the SQLiteData table in the
     example declares none, leaving it to where the table is created. A

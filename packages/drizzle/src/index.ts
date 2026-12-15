@@ -1,7 +1,8 @@
 // The package that reads the app's tables from Drizzle. It makes a sync
 // definition from the actor's Drizzle tables, and on a device says which
-// of the device's tables hold it, and gives the order their rows arrived in.
-// `define`, the column strategies and `arrival` are built; `tables` is the
+// of the device's tables hold it, and gives the order their rows arrived in
+// and which are not answered yet.
+// `define`, the column strategies, `arrival` and `pending` are built; `tables` is the
 // proposed API as a declaration.
 
 import { digest, type ColumnDefinition, type Definition, type Reference, type TableDefinition } from '@mofu-sync/definition'
@@ -260,6 +261,22 @@ export declare function tables<S extends Schema>(schema: S, holds: Holds<S>[]): 
  * tables that are synced.
  */
 export function arrival<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQL<number | null> {
+  return sql<number | null>`(select "mofu_rows"."arrival" from "mofu_rows" where ${recordOf(table, actor)})`
+}
+
+/**
+ * Whether the app has written the row and the sync actor has not answered yet,
+ * for a query of the app's on a device: to select, or to filter by. `actor` is as it
+ * is for `arrival`. It is true from the write until the result arrives, sent or
+ * not. A row the app deleted is not in its table to ask of: `pending` of
+ * `mofu()` counts those too. It is for reading, and for tables that are synced.
+ */
+export function pending<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQL<boolean> {
+  return sql`exists (select 1 from "mofu_rows" where ${recordOf(table, actor)} and "mofu_rows"."pending" is not null)`.mapWith(Boolean)
+}
+
+/** Which of Mofu's records is the row's. */
+function recordOf<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQL {
   // Drizzle leaves the table's name off a column it finds in what a query of one table selects, and one
   // called `key` would be Mofu's. Inside an expression of its own it is written in full.
   const own = (column: SQLiteColumn) => sql`${column}`
@@ -267,5 +284,5 @@ export function arrival<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQ
   const key = sql.join(keyOf(table).filter((c) => c.name !== actor.name).map((c) => sql`quote(${own(c)})`), sql` || ',' || `)
   // Its name in the database, where the query calls it by another.
   const held = (table as unknown as Record<symbol, string>)[Symbol.for('drizzle:OriginalName')]!
-  return sql<number | null>`(select "mofu_rows"."arrival" from "mofu_rows" where "mofu_rows"."actor" = ${own(actor)} and "mofu_rows"."table" = ${sql.raw(`'${held.replaceAll("'", "''")}'`)} and "mofu_rows"."key" = ${key})`
+  return sql`"mofu_rows"."actor" = ${own(actor)} and "mofu_rows"."table" = ${sql.raw(`'${held.replaceAll("'", "''")}'`)} and "mofu_rows"."key" = ${key}`
 }

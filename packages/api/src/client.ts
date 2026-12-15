@@ -210,7 +210,8 @@ export type Actor<S, P = never, E = never> = {
    * Stop holding it. Its rows are removed from this device; nothing is
    * deleted on the server. What was not confirmed comes through `outcomes`:
    * `reset` where it was never sent, and `removed` where it was and may have
-   * been applied. To have it all sent, wait for `synced` first.
+   * been applied. To have it all sent, stay connected until
+   * `pending` does not name it.
    */
   letGo(): Promise<void>
   /** Bytes kept outside the rows: photos, videos, documents. */
@@ -233,6 +234,12 @@ export type Mofu<S, P = never, E = never> = {
   actor(name: string): Actor<S, P, E>
   /** The outcomes of operations that were not applied. The rows are already as the server has them. */
   outcomes(listener: (outcome: OperationOutcome<S>) => void): () => void
+  /**
+   * The sync actors with a change of the app's they have not answered, by name: those not connected too, and
+   * a row deleted or let go of as well. The listener is called now and on each change; the function returned
+   * stops it. Empty, nothing is lost by signing out, but for files still on their way (`uploads`).
+   */
+  pending(listener: (actors: string[]) => void): () => void
   /**
    * Go on as a new client, where the status is `clientUnconfirmed`. The
    * database takes a new client id, and every sync actor it holds is reset:
