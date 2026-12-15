@@ -131,7 +131,7 @@ public struct OperationOutcome: Sendable {
     case gone
     /// No result will come (after a restore, say); whether it was applied is not known.
     case removed
-    /// Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed what
+    /// Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed what
     /// the operation means. The values are what it wrote, by column, to write again or not; nil for a delete.
     case reset([String: any Sendable]?)
   }
@@ -177,10 +177,14 @@ public final class Mofu: Sendable {
     attachments: AttachmentFiles? = nil
   ) throws { fatalError() }
 
-  /// Begin holding a sync actor. Its rows arrive in the app's tables.
+  /// Connect to a sync actor, and hold it from then on. Its rows arrive in the app's tables.
   public func open(_ actor: String) async throws -> Actor { fatalError() }
-  /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server.
+  /// Disconnect from it. Its rows stay, and what the app writes to them is recorded and sent when it
+  /// is next opened.
   public func close(_ actor: String) async throws { fatalError() }
+  /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
+  /// not confirmed is not sent, and comes through `outcomes`: to have it sent, wait for `synced` first.
+  public func letGo(_ actor: String) async throws { fatalError() }
   /// The outcomes of operations that were not applied. The rows are already as the server has them.
   public var outcomes: AsyncStream<OperationOutcome> { fatalError() }
   /// Go on as a new client, where the status is `clientUnconfirmed`. The database takes a new client

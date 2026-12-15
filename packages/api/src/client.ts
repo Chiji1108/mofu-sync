@@ -104,7 +104,7 @@ export type OperationOutcome<S> = {
     | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's resolution
     | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
     | { kind: 'removed' } // no result will come (after a restore, say); whether it was applied is not known
-    // Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed
+    // Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed
     // what the operation means. `values` is what it wrote, by column, to write again or not; null for a delete.
     | { kind: 'reset'; values: Record<string, unknown> | null }
 }
@@ -216,10 +216,16 @@ export type Actor<S, P = never, E = never> = {
 
 /** What `mofu()` gives back. */
 export type Mofu<S, P = never, E = never> = {
-  /** Begin holding a sync actor. Its rows arrive in the app's tables. */
+  /** Connect to a sync actor, and hold it from then on. Its rows arrive in the app's tables. */
   open(actor: string): Promise<Actor<S, P, E>>
-  /** Stop holding it. Its rows are removed from this device; nothing is deleted on the server. */
+  /** Disconnect from it. Its rows stay, and what the app writes to them is recorded and sent when it is next opened. */
   close(actor: string): Promise<void>
+  /**
+   * Stop holding it. Its rows are removed from this device; nothing is
+   * deleted on the server. What was not confirmed is not sent, and comes
+   * through `outcomes`: to have it sent, wait for `synced` first.
+   */
+  letGo(actor: string): Promise<void>
   /** The outcomes of operations that were not applied. The rows are already as the server has them. */
   outcomes(listener: (outcome: OperationOutcome<S>) => void): () => void
   /**

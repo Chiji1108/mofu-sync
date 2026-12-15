@@ -255,7 +255,7 @@ pub enum Outcome {
     Gone,
     /// No result will come (after a restore, say); whether it was applied is not known.
     Removed,
-    /// Never sent, and it will not be: the sync actor was restored, or the app's sync contract changed what
+    /// Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed what
     /// the operation means. The values are what it wrote, by column, to write again or not; `None` for a delete.
     Reset(Option<Vec<(String, Value)>>),
 }
@@ -286,12 +286,18 @@ impl Mofu {
     pub fn builder(_db: DatabaseConnection) -> Builder {
         todo!()
     }
-    /// Begin holding a sync actor. Its rows arrive in the app's tables.
+    /// Connect to a sync actor, and hold it from then on. Its rows arrive in the app's tables.
     pub async fn open(&self, _actor: &str) -> Result<Actor<'_>, Error> {
         todo!()
     }
-    /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server.
+    /// Disconnect from it. Its rows stay, and what the app writes to them is recorded and sent when it
+    /// is next opened.
     pub async fn close(&self, _actor: &str) -> Result<(), Error> {
+        todo!()
+    }
+    /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
+    /// not confirmed is not sent, and comes through `outcomes`: to have it sent, wait for `Synced` first.
+    pub async fn let_go(&self, _actor: &str) -> Result<(), Error> {
         todo!()
     }
     /// The outcomes of operations that were not applied. The rows are already as the server has them.

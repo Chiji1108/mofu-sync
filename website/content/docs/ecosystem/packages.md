@@ -113,7 +113,7 @@ and writes its own tables through its own library.
 | Connecting | the socket, connecting again, waiting longer each time; whether the server takes its protocol and its contract |
 | Receiving | writes confirmed changes, and shows the app its own pending changes over them |
 | Partial sync | which partitions and ranges are held |
-| A sync actor's life | opening one, closing one, a reset |
+| A sync actor's life | opening one, closing one with its rows kept, letting go of one, a reset |
 | Telling the app | each actor's status, and the outcome of every change that was not applied |
 | Changing tables | runs a migration that rebuilds a synced table without recording what it writes |
 | Rows already there | keeps or replaces them when sync is turned on, as the app says |

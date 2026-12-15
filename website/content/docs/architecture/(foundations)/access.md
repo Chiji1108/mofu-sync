@@ -33,8 +33,9 @@ moments and enforces the answer.
   given the server's value so it can restore its copy.
 - **Turning someone away.** The app can tell Mofu to close an identity's
   sockets (a member was removed). Nothing more is sent to them. What their
-  device already holds stays there; Mofu cannot take it back, and an app
-  must not count on it.
+  device already holds stays there until the app on it lets go of the actor
+  ([Holding many, connected to some](/docs/architecture/device#holding-many-connected-to-some));
+  Mofu cannot take it back, and an app must not count on it.
 
 The checks run inside the transaction that applies the change, so they are
 ordinary synchronous functions over the sync actor's own tables. A rule that

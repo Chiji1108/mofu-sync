@@ -172,6 +172,14 @@ A database set back:
   as it was;
 - set back, and the actor restored: it is found before the device is reset.
 
+Letting go of an actor:
+
+- with an in-flight batch and operations after it: *removed* of the first, *reset* of the
+  others, and no row of the actor's is left;
+- taken up again: the actor is taken whole, and a batch made then is
+  applied though its client has had batches applied before;
+- another actor's rows and outbox are as they were.
+
 Contracts:
 
 - a hello whose contract the actor does not take: *incompatible*; the

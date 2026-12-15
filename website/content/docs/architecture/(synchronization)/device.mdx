@@ -353,6 +353,71 @@ while let Ok(t) = outcomes.recv().await {
 - For a paged table ([Partial sync](/docs/architecture/partial-sync)) the device also keeps which stretches of
   it are whole. A received change to a row it does not have is passed over.
 
+## Holding many, connected to some
+
+A device may hold many sync actors and be connected to few: every group
+a person is in, and the one on the screen. So being connected and being
+held are ended apart.
+
+| | Connected | Rows on the device | Changes not yet sent |
+| --- | --- | --- | --- |
+| `open(actor)` | yes, and again after a connection is lost | there, and kept up to date | sent |
+| `close(actor)`, or not opened since the app started | no | there, as they were last | kept, and sent when it is next opened |
+| `letGo(actor)` | no | removed | not sent, and handed to the app |
+
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
+```ts
+await sync.open('groups/family')  // on the screen
+await sync.close('groups/family') // off it: the rows stay
+await sync.letGo('groups/family') // left the group: the rows go
+```
+
+</Tab>
+<Tab value="iPhone">
+
+```swift
+let family = try await mofu.open("groups/family")
+try await mofu.close("groups/family")
+try await mofu.letGo("groups/family")
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin
+val family = mofu.open("groups/family")
+mofu.close("groups/family")
+mofu.letGo("groups/family")
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust
+let family = sync.open("groups/family").await?;
+sync.close("groups/family").await?;
+sync.let_go("groups/family").await?;
+```
+
+</Tab>
+</Tabs>
+
+- **Closed is offline, by choice.** Its status is `offline`. The app reads and writes
+  the rows as before, the triggers record what it writes, and nothing is
+  on the way until it is opened again. The server sees a socket close and
+  nothing more.
+- **Nothing is stored of it.** Which actors are connected is the app's to say
+  each time it starts. One with changes to send is opened by the app to
+  send them; Mofu does not open it by itself.
+- **Opened again, it goes on from where it was**: the server sends what its
+  rows have come to since, or the whole where the device was away for too long.
+- **Letting go hands back what was not confirmed**, with the outcomes of a
+  reset ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)).
+  To have it sent instead, the app waits for the status `synced`, then lets
+  go. Files this device kept for the actor are removed with the rows, sent or not.
+
 ## Turning sync on where there is already data
 
 An app may gain sync after its users have data (an update that adds it), or a
@@ -377,7 +442,9 @@ device like the others, with three things of its own.
 
 - **One file is one device.** Tabs that open the same file are one
   device seen several times: each writes, each sees what arrives, and
-  one of them, whichever holds a lock, sends and receives. A tab given
+  one of them, whichever holds a lock, sends and receives. An actor is
+  connected while any tab has it open, so one tab's `close` does not
+  disconnect another's. A tab given
   another file is another device, which is how two tabs show sync in a
   demo.
 - **The browser may clear the database**, and with it changes not yet
