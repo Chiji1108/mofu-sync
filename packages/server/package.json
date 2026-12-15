@@ -1,0 +1,20 @@
+{
+  "name": "@mofu-sync/server",
+  "private": true,
+  "type": "module",
+  "description": "The server's core: what a sync actor does with its SQLite, apart from any host",
+  "exports": {
+    ".": "./src/index.ts",
+    "./events": "./src/events.ts"
+  },
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@mofu-sync/definition": "workspace:*",
+    "@types/node": "^24.0.0",
+    "fast-check": "^4.0.0",
+    "typescript": "^7.0.2"
+  }
+}

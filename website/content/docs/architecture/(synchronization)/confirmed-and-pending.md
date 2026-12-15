@@ -123,13 +123,12 @@ Three things the rules left open, decided by what held when run.
   device asks for what it wants, as it does the first time. And a device
   away for long is not skipped ahead to the newest page: it is sent what
   changed, or it starts over.
-- **Catch-up sends what the rows have come to, in one message.** It sent
+- **Catch-up sends what the rows have come to, and is taken in whole.** It sent
   every change again, so a message taken back was sent to a phone
-  that had never had it, and then deleted there. Sent in parts, what has
+  that had never had it, and then deleted there. Taken in a part at a time, what has
   come so far would be neither what the device had nor what the actor
   has: a row taken in before the cut and deleted after it would stay,
-  since at the cursor it was not there. So it is one message, or a full
-  resync ([Catch-up](/docs/spec/connecting#catch-up)).
+  since at the cursor it was not there. So a device sets parts aside until it has the last ([Catch-up](/docs/spec/connecting#catch-up)).
 - **An operation needs no row on the device.** A row let go, or not
   taken again after starting over, is not kept for the operations that
   name it. They are sent as they are.

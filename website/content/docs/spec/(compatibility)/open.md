@@ -6,8 +6,10 @@ title: Open questions
   2 MB at most ([Terms](/docs/spec/terms#data-model)), a host takes a
   message of 32 MiB, and the numbers follow from how many rows a batch,
   a page and a transaction may hold. A page also carries the rows that
-  follow its rows. The first of them also decides how much a device can have
-  missed and still continue, since what it missed is one message.
+  follow its rows.
+- [Parts](/docs/spec/connecting#in-parts) of tables whose rows follow others, or that are paged: a parent written last comes in a later part than
+  its child, and what a device holds of a partition bears on what it keeps. Parts are built and tried for tables held whole.
+- A device that does not ask for the next part: how long the actor waits. It holds nothing for it but where it had come to.
 - How a row's size is counted alike on a device and on the actor, so
   that a device can tell before it sends.
 - How a device learns that a merging column's document is near the
@@ -31,7 +33,7 @@ title: Open questions
   keep the changes of one transaction of the app's together: a device
   reads its outbox only between transactions, so a batch is always made of
   whole ones, and what the actor makes of a batch reaches other devices as
-  one message. What it would not give is judging each transaction of a
+  one change. What it would not give is judging each transaction of a
   batch apart. For that the outbox would have to say where each ends, which a
   trigger cannot see and a commit hook cannot write; and Room has no such
   hook.

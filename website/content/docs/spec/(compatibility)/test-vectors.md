@@ -393,9 +393,11 @@ Catch-up and tombstone expiry:
   the device;
 - a row deleted, made again and deleted again while a device was away: it is told of the life it had, and of no other;
 - a device with a cursor before *expired through* is resynced, and keeps its outbox;
-- a transaction of more than one message holds: several messages with
+- a transaction, a catch-up and a full resync of more than one message holds: parts with
   *more* on all but the last; a device applies them at once, and nothing of them
   where its socket closes before the last;
+- rows written, deleted and made again between two parts: the device ends as the actor is at the last;
+- tombstones that had expired before the parts began do not stop them; ones that expire meanwhile, past where they had come to, do;
 - a write of the app's on the server is sent like a batch's; one that
   inserts a tombstone makes the row;
 - a push read from a socket after the same client has said hello on

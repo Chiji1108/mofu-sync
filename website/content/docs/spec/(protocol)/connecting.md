@@ -49,9 +49,7 @@ one. Who was present on it is gone for the others.
   was sent to someone else, and rows may have excluded one of the
   two;
 - the device's cursor is before *expired through* (the actor no longer knows
-  of every delete the device missed, [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry));
-- the actor chooses to: what it would send to continue is more than one
-  message holds, or than it will send.
+  of every delete the device missed, [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry)).
 
 A device that is welcomed with `full_resync` gives up its cursor in the same
 transaction in which it acts on the welcome, and has one again when it has
@@ -68,17 +66,16 @@ complete ([Reset](#reset)). Until then it holds the rows, the outbox and the act
 
 After welcome the actor sends, in **changes** messages
 ([Receiving changes](/docs/spec/receiving)), what brings the device from
-its cursor to welcome's `version`. All of it comes from one reading
-of the actor, taken before the actor reads the device's next message, and
-the last message is marked `caught up`. Changes the actor applies
+its cursor to where the actor is. It is one message, from one reading of the actor, or, where that would be too large,
+several ([In parts](#in-parts)). The last is marked `caught up`. Changes the actor applies
 afterwards are sent afterwards.
 
 The last message always says the last batch applied from this client
 ([The in-flight batch](#the-in-flight-batch)).
 
-**Continuing**, the actor sends one message: what the rows have come to
+**Continuing**, the actor sends what the rows have come to
 since the cursor, not each change on the way. Its `after` is the device's
-cursor and its `version` is welcome's. It is read from the actor's rows and tombstones alone: a row whose
+cursor and its `version` is welcome's, or a later one where it took parts. It is read from the actor's rows and tombstones alone: a row whose
 *arrival version* is greater than the cursor is new, a column whose version is greater was written since, and a
 tombstone whose version is greater is a delete.
 
@@ -103,7 +100,7 @@ excluded the identity.
   to merge in, and not as the payloads that made it. A column
   restarted since carries its new generation, and is put in place of what
   was held.
-- The *deletes* come first, then the *updates*, then the *inserts*, a row
+- The device takes in the *deletes* first, then the *updates*, then the *inserts*, a row
   after the one it follows. An *insert* may name its parent by a
   generation that was coalesced into it since, which an *update* in the
   same message tells.
@@ -112,11 +109,9 @@ So what was written and then written over, or made and then deleted, while
 a device was away is not sent to it. That is said of the reading: what was
 sent before it, or is on its way, is not called back.
 
-The message is written in one transaction, as every changes message is,
+It is written in one transaction, as every changes message is,
 so a socket that closes before it has arrived whole leaves the device's
-rows and its cursor as they were. It is never sent in parts. Where it
-would be larger than a message may be, the actor does not continue, and
-welcomes the device with `full_resync`.
+rows and its cursor as they were.
 
 **In a full resync**, the actor sends its state as *inserts*, in messages that
 carry no `after`:
@@ -136,6 +131,25 @@ outbox. It keeps its wanted partitions, none of which it now holds.
 
 A device does not push, and does not ask for a page, until it has caught
 up.
+
+### In parts
+
+What is too large for one message, in catch-up, in a full resync or of one transaction, is sent in parts. The actor reads a part, sends it
+marked `more`, and reads the next only when the device says it has that one, with a **next** message, which has no fields. So the
+actor holds one part however much there is, and does its other work in between.
+
+- The parts go through the rows and the tombstones **in the order of the versions that last wrote them**. The `version` of a part is how far
+  it has come, and the next part is what lies after that, as the actor is by then.
+- **A row written meanwhile has a later version, so it comes again**, in a later part. An *insert* said again is the row as it is by
+  now. Of a tombstone, the actor sends those whose arrival version is not past what it had come to.
+- **The device keeps the parts aside**, and takes them in as one, in one transaction, with the last: the
+  one with no `more`. Where two parts speak of one generation of a row, the later stands. A *delete* of a row that the device does not
+  have and no part had is passed over. Until the last its rows, its cursor and its outbox are as they were.
+- **The last part is of the moment it was read**: its `version` is the actor's, and what the device then holds is what the
+  actor held at it. Nothing else is sent on the socket before it, since what is applied meanwhile is in a part to come.
+- A socket that closes before the last leaves nothing of them, and the device connects and begins again.
+- Where tombstones have expired since the parts began, past where they had come to, the device might not be told of a delete. The actor closes
+  the socket.
 
 ## The in-flight batch
 

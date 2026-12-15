@@ -1,0 +1,207 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { createServer, type AddressInfo } from 'node:net'
+import { buildSync } from 'esbuild'
+import * as workerd from 'workerd'
+import type { Change, Changes, Operation, Result, Value, Welcome } from '@mofu-sync/server'
+
+const script = buildSync({ entryPoints: [new URL('./actor.ts', import.meta.url).pathname], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024' }).outputFiles[0]!.text
+
+const config = (port: number, epoch: number) => `using Workerd = import "/workerd/workerd.capnp";
+const config :Workerd.Config = (
+  services = [(name = "main", worker = .actor), (name = "disk", disk = (path = "do", writable = true))],
+  sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")]
+);
+const actor :Workerd.Worker = (
+  modules = [(name = "actor.js", esModule = embed "actor.js")],
+  compatibilityDate = "2026-06-01",
+  durableObjectNamespaces = [(className = "TestActor", uniqueKey = "actors", enableSql = true)],
+  durableObjectStorage = (localDisk = "disk"),
+  bindings = [(name = "ACTORS", durableObjectNamespace = "TestActor"), (name = "EPOCH", text = "${epoch}")]
+);
+`
+const freePort = () => new Promise<number>((done) => {
+  const s = createServer()
+  s.listen(0, '127.0.0.1', () => {
+    const { port } = s.address() as AddressInfo
+    s.close(() => done(port))
+  })
+})
+
+/** workerd with the test's actor in it, its storage in a folder. */
+export class Host {
+  folder: string
+  at = ''
+  process?: ChildProcess
+  constructor(folder: string) {
+    this.folder = folder
+    mkdirSync(`${folder}/do`)
+    writeFileSync(`${folder}/actor.js`, script)
+  }
+  async start(epoch = 0) {
+    const port = await freePort()
+    this.at = `127.0.0.1:${port}`
+    writeFileSync(`${this.folder}/config.capnp`, config(port, epoch))
+    this.process = spawn((workerd as unknown as { default: { default: string } }).default.default, ['serve', 'config.capnp', '--experimental'], { cwd: this.folder, stdio: process.env.LOG ? 'inherit' : 'ignore' })
+    for (let up = false; !up; ) {
+      up = await fetch(`http://${this.at}/up`).then(() => true, () => false)
+      if (!up) await new Promise((r) => setTimeout(r, 20))
+    }
+    return this
+  }
+  async stop() {
+    const ended = new Promise((done) => this.process!.once('exit', done))
+    // At once, as when the machine goes.
+    this.process!.kill('SIGKILL')
+    await ended
+  }
+  async tell(what: string, about: object = {}) {
+    return (await fetch(`http://${this.at}/do/${what}`, { method: 'POST', body: JSON.stringify(about) })).json() as Promise<any>
+  }
+}
+export const until = async (what: string, is: () => boolean, ms = 10_000) => {
+  const end = Date.now() + ms
+  while (!is()) {
+    if (Date.now() > end) throw new Error(`it was waited for in vain: ${what}`)
+    await new Promise((r) => setTimeout(r, 2))
+  }
+}
+
+type Held = { gens: string[]; values: Record<string, Value>; versions: Record<string, number>; arrival: number }
+
+/**
+ * A device, as little of one as the tests need: its confirmed rows, an outbox sent a batch at a time, and where it stands.
+ * The rules of a device are the model's, and are checked with it.
+ */
+export class Client {
+  host: Host
+  id: string
+  identity: string
+  rows = new Map<string, Held>()
+  outbox: Operation[] = []
+  results: Result[] = []
+  lost: Operation[] = []
+  actor: string | null = null
+  cursor: number | null = null
+  caughtUp = false
+  messages = 0
+  largest = 0
+  full = 0
+  /** It reads what it is sent and keeps no row, so as not to be what is measured. */
+  keepsNothing = false
+  /** The last operation of the batch that is in flight. It stays the same batch until it is confirmed, on a later socket too. */
+  private sent = 0
+  private pushedHere = false
+  private seq = 0
+  private ws?: WebSocket
+  private welcome?: Welcome
+  private part: Change[] = []
+
+  constructor(host: Host, id: string, identity: string) {
+    this.host = host
+    this.id = id
+    this.identity = identity
+  }
+  async connect() {
+    this.ws?.close()
+    this.caughtUp = this.pushedHere = false
+    this.part = []
+    const ws = new WebSocket(`ws://${this.host.at}/?as=${this.identity}`)
+    this.ws = ws
+    ws.addEventListener('message', (e) => ws === this.ws && this.read(e.data as string))
+    ws.addEventListener('close', () => {
+      if (ws === this.ws) this.ws = undefined
+    })
+    await new Promise((open, no) => (ws.addEventListener('open', open), ws.addEventListener('error', no)))
+    ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: this.id, actor: this.actor, cursor: this.cursor, syncedIdentity: this.identity }))
+  }
+  disconnect() {
+    const ws = this.ws
+    this.ws = undefined
+    this.caughtUp = false
+    ws?.close()
+  }
+  get open() {
+    return !!this.ws
+  }
+  private read(data: string) {
+    const m = JSON.parse(data) as Welcome | Changes
+    this.messages++
+    this.largest = Math.max(this.largest, data.length)
+    if (m.type === 'welcome') return void (this.welcome = m)
+    for (const c of m.changes) this.part.push(c)
+    if (m.more) return this.ws!.send(JSON.stringify({ type: 'next' }))
+    if (m.after === undefined) {
+      this.full++
+      // Another actor: what was made on the rows of the old is not sent to it.
+      if (this.actor !== null && this.actor !== this.welcome!.actor) this.lost.push(...this.outbox.splice(0)), (this.sent = 0)
+      this.actor = this.welcome!.actor
+      this.rows.clear()
+    } else if (m.after !== this.cursor) throw new Error(`a message after ${m.after} reached a device at ${this.cursor}`)
+    if (!this.keepsNothing) for (const c of this.part) this.take(c)
+    this.part = []
+    this.cursor = m.version
+    if (m.batch) {
+      this.results.push(...(m.results ?? []).filter(([seq]) => this.outbox.some((o) => o.seq === seq)))
+      this.outbox = this.outbox.filter((o) => o.seq > m.batch!.number)
+      if (this.sent <= m.batch.number) this.sent = 0
+    }
+    if (m.caughtUp) this.caughtUp = true
+    this.push()
+  }
+  private take(c: Change) {
+    const key = c.key[0] as string
+    if (c.kind === 'delete') return void this.rows.delete(key)
+    if (c.kind === 'insert') return void this.rows.set(key, { gens: [c.gen, ...(c.gens ?? [])], values: { ...c.values }, versions: c.versions ?? {}, arrival: c.arrival })
+    const row = this.rows.get(key)!
+    row.gens.push(...(c.gens ?? []))
+    Object.assign(row.values, c.values)
+    Object.assign(row.versions, c.versions)
+  }
+  push() {
+    if (!this.caughtUp || !this.ws || this.outbox.length === 0 || (this.sent && this.pushedHere)) return
+    this.sent ||= this.outbox.at(-1)!.seq
+    this.pushedHere = true
+    this.ws.send(JSON.stringify({ type: 'push', batch: this.sent, ops: this.outbox.filter((o) => o.seq <= this.sent) }))
+  }
+  insert(key: string, title: string) {
+    this.outbox.push({ seq: ++this.seq, table: 'tasks', key: [key], gen: `${this.id}.${this.seq}`, kind: 'insert', values: { id: key, title, state: 'open', votes: 0 }, seen: this.cursor ?? 0 })
+    this.push()
+  }
+  set(key: string, column: string, value: Value) {
+    const row = this.rows.get(key)
+    if (!row) return
+    this.outbox.push({ seq: ++this.seq, table: 'tasks', key: [key], gen: row.gens[0]!, kind: 'update', values: { [column]: { value, base: row.versions[column] ?? row.arrival } } })
+    this.push()
+  }
+  vote(key: string) {
+    const row = this.rows.get(key)
+    if (!row) return false
+    this.outbox.push({ seq: ++this.seq, table: 'tasks', key: [key], gen: row.gens[0]!, kind: 'update', amounts: { votes: { amount: 1 } } })
+    this.push()
+    return true
+  }
+  delete(key: string) {
+    const row = this.rows.get(key)
+    if (!row) return
+    this.outbox.push({ seq: ++this.seq, table: 'tasks', key: [key], gen: row.gens[0]!, kind: 'delete' })
+    this.push()
+  }
+  /** Connected, with nothing left to send and nothing missed. */
+  async settle(version?: number) {
+    for (let i = 0; i < 20; i++) {
+      try {
+        if (!this.ws) await this.connect()
+        await until('a device settles', () => !this.ws || (this.caughtUp && this.outbox.length === 0 && (version === undefined || this.cursor! >= version)), 20_000)
+        if (this.ws) return
+      } catch (e) {
+        if (i === 19) throw e
+        this.ws = undefined
+      }
+    }
+    throw new Error('the device does not settle')
+  }
+  get held() {
+    return [...this.rows.values()].map((r) => r.values).sort((x, y) => (x.id! < y.id! ? -1 : 1))
+  }
+}
