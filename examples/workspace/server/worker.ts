@@ -1,6 +1,5 @@
 import { identityOf } from '@mofu-sync/better-auth'
-import { d1 } from '@mofu-sync/d1'
-import { actor, toActor } from '@mofu-sync/durable-objects'
+import { toActor } from '@mofu-sync/durable-objects'
 import { attachments } from '@mofu-sync/r2'
 import { Hono } from 'hono'
 import { auth } from './auth.ts'
@@ -14,7 +13,6 @@ export { WorkspaceActor } from './workspace.ts'
 type Env = {
   WORKSPACES: DurableObjectNamespace<WorkspaceActor>
   PEOPLE: DurableObjectNamespace<PersonActor>
-  CONTROL: D1Database
   AUTH: D1Database
   AUTH_SECRET: string
   SEARCH: D1Database
@@ -47,8 +45,7 @@ app.use(async (c, next) => {
 // A workspace is made: a name no one can guess, and whoever asked as its owner.
 app.post('/workspaces', async (c) => {
   const name = `workspaces/${crypto.randomUUID()}`
-  const workspace = await actor({ actors: c.env.WORKSPACES, name, control: d1(c.env.CONTROL) })
-  await workspace.create(c.get('identity'))
+  await c.env.WORKSPACES.getByName(name).create(c.get('identity'))
   return c.json({ name })
 })
 
@@ -62,7 +59,6 @@ app.all('/sync/workspaces/:id/*', (c) =>
   toActor(c.req.raw, {
     actors: c.env.WORKSPACES,
     name: `workspaces/${c.req.param('id')}`,
-    control: d1(c.env.CONTROL),
     identity: c.get('identity'),
     files: attachments({ bucket: c.env.FILES }),
   }),
@@ -73,7 +69,6 @@ app.all('/sync/people/:id', (c) =>
   toActor(c.req.raw, {
     actors: c.env.PEOPLE,
     name: `people/${c.req.param('id')}`,
-    control: d1(c.env.CONTROL),
     identity: c.get('identity'),
   }),
 )

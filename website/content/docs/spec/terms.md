@@ -19,7 +19,7 @@ a language spells one in its own way (`full_resync` on the wire,
 - **Actor id**: 16 random bytes that name an actor's database, made when
   its tables are first created, and made anew when the actor learns it was
   restored.
-- **Epoch**: the number of times an actor has been restored. It is kept
+- **Epoch**: a number raised each time an actor is restored. It is kept
   outside the actor as well, which is how an actor learns of a restore
   ([Actor state](/docs/spec/actor-state)).
 - **Device**: one SQLite database of the app, on one machine.
@@ -32,8 +32,8 @@ a language spells one in its own way (`full_resync` on the wire,
   may have one identity.
 
 An actor id and an epoch are not the same thing. The id says *which*
-database a device last spoke to; the epoch says *how many times* that actor
-has been restored. A restore changes both.
+database a device last spoke to; the epoch says which of two histories
+of that actor is the later. A restore changes both.
 
 ## Data model
 

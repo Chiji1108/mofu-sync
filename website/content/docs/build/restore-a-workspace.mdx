@@ -26,15 +26,15 @@ no idea anything happened.
 
 **So one number is kept outside the actor: its epoch**, in D1, in a row
 for each sync actor. This has been there since chapter 2: it is what
-`control: d1(env.CONTROL)` is, in every call the Worker makes.
+`control: d1(this.env.CONTROL)` is, where each sync actor is made.
 
 **Restoring a workspace is one call**, made by an operator and never
 by a device:
 
 ```ts title="server/admin.ts"
 export async function restoreWorkspace(env: Env, workspace: string, to: Date) {
-  // The epoch is raised first, then the actor goes back; every device takes it whole.
-  await restore({ actors: env.WORKSPACES, name: workspace, control: d1(env.CONTROL), to })
+  // The actor raises its epoch, goes back and starts again; every device takes it whole.
+  await restore({ actors: env.WORKSPACES, name: workspace, to })
 }
 ```
 
@@ -43,7 +43,7 @@ export async function restoreWorkspace(env: Env, workspace: string, to: Date) {
 ```ts title="server/admin.ts"
 export async function close(env: Env, workspace: string) {
   // Marked ended, said downstream, and only then deleted.
-  await end({ actors: env.WORKSPACES, name: workspace, control: d1(env.CONTROL) })
+  await end({ actors: env.WORKSPACES, name: workspace })
 }
 ```
 
@@ -62,17 +62,20 @@ when it meets an actor it does not know.
 
 Take a copy and restore it yourself, with edits before and after.
 
-- **The epoch is raised first, then the actor goes back.** If the
+- **The actor raises its epoch first, and then goes back.** If the
   second step fails, devices take the workspace whole once for nothing.
-  The other order could leave an actor restored with no one told.
-- **The actor is told its epoch before it says anything to anyone.**
-  The Worker reads it with every connection. Given one greater than it
-  remembers, the actor takes a new id.
+  The other order could leave an actor restored that does not know it.
+- **The actor reads its epoch each time it starts, before anything else**,
+  and keeps it while it runs. Going back is a start. Where it reads one greater than it
+  remembers, it takes a new id and closes the sockets it finds.
+- **So one epoch has one history.** Whoever keeps an epoch and a version of
+  this workspace, a reader of its changes or another sync actor, can tell by the epoch that
+  it was restored.
 - **A device that meets another id takes the workspace whole.** That
   rule is as old as chapter 2. The epoch only makes sure the id is
   another.
-- **What a device has not yet sent, it still sends**, to the actor as
-  it now is.
+- **What a device has not yet sent is not sent.** It was made on the
+  actor as it was, and is handed to the app.
 
 ## What if something goes wrong?
 
@@ -99,15 +102,26 @@ and the app decides: write it again, show it, or drop it.
 </Accordion>
 <Accordion title="The control plane cannot be read.">
 
-New connections are refused.
-Sockets already open go on. Going on with the last epoch known could
-miss a workspace that has just been restored.
+A workspace that runs
+goes on, with the devices connected to it. One that sleeps does not start: going on with the last epoch known could
+miss that it has just been restored. Its devices keep their changes and try
+again.
+
+</Accordion>
+<Accordion title="The actor is stopped halfway through being restored.">
+
+It starts again, as it was or
+as it was to be. Under the raised epoch it is another actor either way, so no
+device is left with rows it should not trust. `restore` looks whether
+the actor went back, and throws where it did not; it is then called again.
 
 </Accordion>
 <Accordion title="D1 is itself restored.">
 
-An epoch could go down, and nothing in
-Mofu can see that. It is an operator's rule: the epoch only goes up.
+Mofu does not cover this. An epoch
+already used could be given again, and nothing in Mofu can see that. So
+the control plane is kept in a database of its own, which no one has another reason to
+restore.
 
 </Accordion>
 <Accordion title="A workspace is ended, and a device asks for it.">

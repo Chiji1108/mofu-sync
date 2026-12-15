@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { and, count, eq, gt, ne, notInArray } from 'drizzle-orm'
+import { d1 } from '@mofu-sync/d1'
 import { arrival, days, hours, mofu, reject, type Changes, type Db } from '@mofu-sync/durable-objects'
 import { k2, type Stream } from '@mofu-sync/k2'
 import { attachments, r2 } from '@mofu-sync/r2'
@@ -21,12 +22,15 @@ type Env = {
   CHANGES: Stream
   PEOPLE: DurableObjectNamespace<PersonActor>
   FILES: R2Bucket
+  CONTROL: D1Database
 }
 
 export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     // What this actor and its devices agree on (sync.ts).
     definition: workspace,
+    // What is known of it outside it: that it exists, and which life this is.
+    control: d1(this.env.CONTROL),
     changeLogRetention: days(30),
     tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },

@@ -174,8 +174,8 @@ when a device opens a workspace:
 1. The device opens a socket to the Worker, with the browser's cookie or
    the token a native app gives.
 2. The Worker turns that into an identity, or answers 401.
-3. The Worker reads the workspace's row in the control plane and sends
-   the request on, with the identity.
+3. The Worker sends the request on to the workspace's sync actor, with
+   the identity.
 4. The sync actor calls `connect`. A member is welcomed; anyone else is
    refused, and the app's status reads `refused`.
 5. From then on, every change from that socket is checked as that

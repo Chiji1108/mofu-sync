@@ -1,7 +1,7 @@
 // What the types refuse. Each line below must fail to compile.
 
 import { column, counter, define, max, replace, server, set } from '@mofu-sync/drizzle'
-import { days, mofu } from '../src/server.ts'
+import { days, mofu, type ControlPlane } from '../src/server.ts'
 import { yjs } from '@mofu-sync/yjs'
 import * as schema from '../../../examples/workspace/server/schema.ts'
 
@@ -34,7 +34,8 @@ column(tasks.votes, set())
 
 declare const ctx: DurableObjectState
 const definition = define({ actor, schema, tables: { tasks: { columns: [column(tasks.done, server()), column(tasks.votes, counter())] } } })
-const rest = { definition, changeLogRetention: days(30), tombstoneRetention: 'never' } as const
+declare const control: ControlPlane
+const rest = { definition, control, changeLogRetention: days(30), tombstoneRetention: 'never' } as const
 
 // A column's function is given the column's own type.
 // @ts-expect-error

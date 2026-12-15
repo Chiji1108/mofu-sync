@@ -54,15 +54,14 @@ version and sent to devices like anyone's.
 // A workspace is made: a name no one can guess, and whoever asked as its owner.
 app.post('/workspaces', async (c) => {
   const name = `workspaces/${crypto.randomUUID()}`
-  const workspace = await actor({ actors: c.env.WORKSPACES, name, control: d1(c.env.CONTROL) })
-  await workspace.create(c.get('identity'))
+  await c.env.WORKSPACES.getByName(name).create(c.get('identity'))
   return c.json({ name })
 })
 ```
 
-`actor` is how a Worker calls a sync actor for the app's own purposes.
-Like a device's request, the call goes by way of the control plane
-(chapter 17), where the workspace's name is written down the first time.
+For the app's own purposes a sync actor is called as any Durable Object
+is, by its name. The first time it starts, it writes that name down in the
+control plane (chapter 17).
 
 </Step>
 <Step>
@@ -78,7 +77,6 @@ app.all('/sync/workspaces/:id/*', (c) =>
   toActor(c.req.raw, {
     actors: c.env.WORKSPACES,
     name: `workspaces/${c.req.param('id')}`,
-    control: d1(c.env.CONTROL),
     identity: c.get('identity'),
     // ...
   }),

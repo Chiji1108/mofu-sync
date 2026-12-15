@@ -9,9 +9,8 @@ title: Open questions
 - What it costs a device to keep the confirmed row beside each row its
   outbox names, and to work that row out again when something arrives: the
   trigger's extra write, measured with the rest of what the triggers cost.
-- Whether a restart of a Durable Object closes every socket, on which
-  [the control plane](/docs/architecture/control-plane#not-yet-known)
-  rests; and whether a client long unseen may be dropped from an actor
+- What a Durable Object does as it is restored, which can only be tried on Cloudflare
+  ([the control plane](/docs/architecture/control-plane#not-yet-known)); and whether a client long unseen may be dropped from an actor
   ([What stays](/docs/architecture/invariants#what-stays)).
 - What begins and ends and has no name ([Lifecycles](/docs/architecture/lifecycles#what-has-no-name-yet)): a
   transaction of the app's on a device, and a page asked for and not

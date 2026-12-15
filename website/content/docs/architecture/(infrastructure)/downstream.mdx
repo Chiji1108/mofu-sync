@@ -155,7 +155,8 @@ What happens to entries not yet delivered downstream is chosen for each destinat
   new id and a greater epoch if it is restored. A reader that
   meets a greater epoch for a name it knows drops what it held and takes
   the actor whole; a record of a lesser epoch than the reader has is
-  dropped.
+  dropped. Under one epoch versions never go back
+  ([The epoch](/docs/architecture/control-plane#the-epoch)).
 - **An actor that the app deletes through Mofu delivers *ended* downstream** first.
 - **A reader keeps, for each actor it has heard from, the epoch and the
   version reached.**
