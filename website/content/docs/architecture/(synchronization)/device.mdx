@@ -592,7 +592,8 @@ family.let_go().await?;
   ends too where the changes were handed back instead of sent: at a reset, or where the actor was let go of.
 - **It does not outlive the app.** Where the app is closed, the changes are still in the
   outbox and the wait is gone. Started again, the app asks `pending`, or waits again.
-- **The bytes of files are not waited for**: `uploads` says when none is left.
+- **The bytes of files are not waited for**: `uploads` says when none is left. Letting go then
+  [looks for both](#holding-many-connected-to-some), and fails where something came in between.
 
 It needs nothing kept for it. Each operation has a number; Mofu takes the last one at the call,
 and waits until no operation of that actor up to it is in the outbox.
@@ -607,7 +608,8 @@ held are ended apart.
 | --- | --- | --- | --- |
 | `connect()` | yes, and again after a connection is lost | there, and kept up to date | sent |
 | `disconnect()`, or not connected since the app started | no, and not again by itself | there, as they were last | kept, and sent once connected again |
-| `letGo()` | no | removed | not sent, and handed to the app |
+| `letGo()` | no | removed | where there are any, it fails and nothing changes |
+| `letGo({ discard: true })` | no | removed | not sent, and handed to the app |
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -663,11 +665,43 @@ family.let_go().await?;
   ([`pending`](#what-the-server-has-not-answered)), the app connects to it; Mofu does not by itself.
 - **Connected again, it goes on from where it was**: the server sends what the
   rows have come to since, or the whole where the device was away for too long.
-- **Letting go hands back what was not confirmed**
+
+**Letting go loses nothing by itself.** Where this device has something the server may not,
+`letGo()` fails, says so with an error of its own, and changes nothing: the actor is held and
+connected as it was. Two things count:
+
+| | What it is | What the app can do |
+| --- | --- | --- |
+| `writes` | a change the server has not answered: not sent, or sent and waiting. Sent is not enough, since it may not have arrived | wait, with `waitForPendingWrites()` |
+| `uploads` | a file this device made and has not been told is stored: on its way, or refused as too large | wait, if it is on its way. A refused one never goes, and may be the person's only copy: the app offers to save it elsewhere |
+
+```ts title="web/src/leave.ts"
+export async function leave(name: string, discard = false) {
+  try {
+    await sync.actor(name).letGo({ discard })
+    return true
+  } catch (error) {
+    if (!(error instanceof PendingChangesError)) throw error
+    if (error.writes) say('Some changes have not reached the server yet')
+    if (error.uploads) say('A photo or a file is only on this device')
+    return false
+  }
+}
+```
+
+It is `PendingChangesException` in Kotlin, a thrown `PendingChangesError` in Swift, and
+`Error::PendingChanges` in Rust, where discarding is `let_go_discarding()`.
+
+- **The check and the removal are one transaction.** To wait and then let go leaves a moment between,
+  in which a widget may write. SQLite lets one transaction write at a time, so a write is either
+  before the check, and stops it, or after the removal. One after it is recorded like any write, and `pending`
+  names the actor again.
+- **`discard` is for when the person has chosen**, or nothing could be sent any more: they were
+  removed from the group, say. The changes are handed back through `outcomes`
   ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)):
   as `reset` what was never sent, which the app may write again elsewhere, and as
   `removed` what was sent and not answered, which the server may have applied.
-  To have it sent instead, the app waits for [`waitForPendingWrites()`](#what-the-server-has-not-answered), then lets go. Files this device kept for the actor are removed with the rows, sent or not.
+  Files are not handed back: the app saves what it wants to keep first.
 
 **Letting go of a partition is not the same** ([Partial sync](/docs/architecture/partial-sync)).
 There too the rows leave the device, but the actor is still held, so what the

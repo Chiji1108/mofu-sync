@@ -196,6 +196,14 @@ export type Attachments = {
   uploads(listener: (uploads: Upload[]) => void): () => void
 }
 
+/** Letting go of a sync actor would lose what only this device has. Nothing was changed. */
+export declare class PendingChangesError extends Error {
+  /** A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it. */
+  readonly writes: boolean
+  /** A file the server is not known to have: on its way, or refused, for which no wait helps. `uploads` says which. */
+  readonly uploads: boolean
+}
+
 /** One sync actor, as this device has it. */
 export type Actor<S, P = never, E = never> = {
   /**
@@ -207,12 +215,13 @@ export type Actor<S, P = never, E = never> = {
   /** Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent once connected again. */
   disconnect(): Promise<void>
   /**
-   * Stop holding it. Its rows are removed from this device; nothing is
-   * deleted on the server. What was not confirmed comes through `outcomes`:
-   * `reset` where it was never sent, and `removed` where it was and may have
-   * been applied. To have it all sent, `waitForPendingWrites` first.
+   * Stop holding it. Its rows and files are removed from this device; nothing
+   * is deleted on the server. Where that would lose something, it fails with
+   * `PendingChangesError` and changes nothing. With `discard` it goes on:
+   * the changes come through `outcomes`, `reset` where they were never sent and
+   * `removed` where they were and may have been applied, and the files are gone.
    */
-  letGo(): Promise<void>
+  letGo(options?: { discard?: boolean }): Promise<void>
   /** Bytes kept outside the rows: photos, videos, documents. */
   attachments: Attachments
   /** Where each connection is, as last said. */

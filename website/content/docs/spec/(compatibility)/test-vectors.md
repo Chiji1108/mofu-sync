@@ -179,7 +179,15 @@ A database set back:
 
 Letting go of an actor:
 
-- with an in-flight batch and operations after it: *removed* of the first, *reset* of the
+- with an operation not sent, with one in flight, with an attachment not stored, with
+  one refused as *too large*: it is not let go of, the app is told which, and every row, operation,
+  attachment and cursor is as it was;
+- with nothing unanswered, and every attachment it made stored: no row, and no attachment, of the actor's is left;
+- a write made by another connection as it is let go of: either the write is there first and it is
+  not let go of, or it is made after, and is in the outbox;
+- the device stops before the transaction commits: every attachment is there; after it commits and before
+  the bytes are removed: they are removed when it next starts;
+- where the app says it may be lost, with an in-flight batch and operations after it: *removed* of the first, *reset* of the
   others, and no row of the actor's is left;
 - taken up again: the actor is taken whole, and a batch made then is
   applied though its client has had batches applied before;

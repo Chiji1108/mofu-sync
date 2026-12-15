@@ -148,6 +148,14 @@ pub enum Error {
     Table(String),
     /// A file could not be read or written, or what was read is not what its reference says.
     File(String),
+    /// Letting go of a sync actor would lose what only this device has. Nothing was changed.
+    PendingChanges {
+        /// A change the actor has not answered, sent or not. `wait_for_pending_writes` waits for it.
+        writes: bool,
+        /// A file the server is not known to have: on its way, or refused, for which no wait helps.
+        /// `uploads` says which.
+        uploads: bool,
+    },
 }
 
 /// What an attachment column holds: bytes kept outside the row, named. Mofu makes one from a
@@ -334,10 +342,14 @@ impl Actor<'_> {
     pub async fn disconnect(&self) -> Result<(), Error> {
         todo!()
     }
-    /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
-    /// not confirmed comes through `outcomes`: `Reset` where it was never sent, and `Removed` where it was
-    /// and may have been applied. To have it all sent, `wait_for_pending_writes` first.
+    /// Stop holding it. Its rows and files are removed from this device; nothing is deleted on the server.
+    /// Where that would lose something, it gives `Error::PendingChanges` and changes nothing.
     pub async fn let_go(&self) -> Result<(), Error> {
+        todo!()
+    }
+    /// Stop holding it, whatever only this device has. The changes come through `outcomes`, `Reset` where
+    /// they were never sent and `Removed` where they were and may have been applied, and the files are gone.
+    pub async fn let_go_discarding(&self) -> Result<(), Error> {
         todo!()
     }
     /// Wait until the actor has answered everything written on this device up to the call. What is written
