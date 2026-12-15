@@ -202,6 +202,15 @@ class MofuRow(
     val record: ByteArray,
 )
 
+/**
+ * Letting go of a sync actor would lose what only this device has. Nothing was changed.
+ *
+ * @property writes a change the actor has not answered, sent or not: `waitForPendingWrites` waits for it.
+ * @property uploads a file the server is not known to have: on its way, or refused, for which no wait
+ * helps. [Mofu.Attachments.uploads] says which.
+ */
+class PendingChangesException(val writes: Boolean, val uploads: Boolean) : Exception("not let go of: something is only on this device")
+
 class Mofu private constructor() {
     companion object {
         /**
@@ -245,12 +254,13 @@ class Mofu private constructor() {
         /** Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent once connected again. */
         suspend fun disconnect(): Unit = TODO()
         /**
-         * Stop holding it. Its rows are removed from this device; nothing is
-         * deleted on the server. What was not confirmed comes through
-         * `outcomes`: Reset where it was never sent, and Removed where it was
-         * and may have been applied. To have it all sent, `waitForPendingWrites` first.
+         * Stop holding it. Its rows and files are removed from this device;
+         * nothing is deleted on the server. Where that would lose something, it
+         * throws [PendingChangesException] and changes nothing. With [discard] it
+         * goes on: the changes come through `outcomes`, Reset where they were never
+         * sent and Removed where they were and may have been applied, and the files are gone.
          */
-        suspend fun letGo(): Unit = TODO()
+        suspend fun letGo(discard: Boolean = false): Unit = TODO()
         /**
          * Wait until the actor has answered everything written on this device up to the call. What is
          * written after is not waited for. Answered is not accepted: what was refused comes through

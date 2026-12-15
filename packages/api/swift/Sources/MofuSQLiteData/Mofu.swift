@@ -165,6 +165,15 @@ public struct Held: Sendable {
   public var fromTheFirst: Bool
 }
 
+/// Letting go of a sync actor would lose what only this device has. Nothing was changed.
+public struct PendingChangesError: Error, Sendable {
+  /// A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it.
+  public let writes: Bool
+  /// A file the server is not known to have: on its way, or refused, for which no wait helps. `uploads`
+  /// says which.
+  public let uploads: Bool
+}
+
 public final class Mofu: Sendable {
   /// The database is the app's own, already open and migrated. The app's
   /// tables are read as SQLite reports them and compared with the
@@ -205,10 +214,11 @@ public final class Mofu: Sendable {
     /// Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent
     /// once connected again.
     public func disconnect() async throws { fatalError() }
-    /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
-    /// not confirmed comes through `outcomes`: `reset` where it was never sent, and `removed` where it was
-    /// and may have been applied. To have it all sent, `waitForPendingWrites` first.
-    public func letGo() async throws { fatalError() }
+    /// Stop holding it. Its rows and files are removed from this device; nothing is deleted on the server.
+    /// Where that would lose something, it throws `PendingChangesError` and changes nothing. With `discard` it
+    /// goes on: the changes come through `outcomes`, `reset` where they were never sent and `removed` where
+    /// they were and may have been applied, and the files are gone.
+    public func letGo(discard: Bool = false) async throws { fatalError() }
     /// Wait until the actor has answered everything written on this device up to the call. What is written
     /// after is not waited for. Answered is not accepted: what was refused comes through `outcomes`. It sends
     /// nothing that would not be sent without it: where the device is not connected it waits, until the task

@@ -330,5 +330,6 @@ told, and the mark of each part it has sent to that upload.
   it takes every attachment it made, and still has in its store, as not
   stored.
 - It does not remove from its store an attachment it has not been told
-  is stored, nor one an operation in its outbox references. The rest it
+  is stored, one refused among them, nor one an operation in its outbox references. Only
+  the app can have these lost, by [letting go of the actor](/docs/spec/connecting#letting-go-of-an-actor). The rest it
   may remove at any time, and read again.

@@ -243,12 +243,23 @@ meeting one: it holds no actor id, and its outbox is sent.
 
 A device that only disconnects keeps everything, and continues from its
 cursor when it connects again. A device **lets go** of an actor when it is
-to hold it no more. In one transaction it:
+to hold it no more.
+
+It does not where that would lose what the actor may not have, unless the app says that it may be
+lost. That is so while the actor's outbox holds an operation, in flight or not, or the device keeps an
+attachment it made for the actor and has not been told is stored, one refused among them
+([What the device does](/docs/spec/attachments#what-the-device-does)). The app is told which of
+the two, and nothing changes.
+
+Otherwise, in one transaction with that check, it:
 
 - is reset for that actor ([Reset](#reset)), and so tells the app the outcome of
   every operation in its outbox;
-- removes the actor's rows, and all else it keeps for that actor
-  ([Device state](/docs/spec/device-state)).
+- removes the actor's rows, and all else it keeps for that actor, what it knows of its attachments
+  with it ([Device state](/docs/spec/device-state)).
+
+The bytes of the actor's attachments are outside the database. They are removed from the store once the
+transaction has committed, and where the device stops before that is done, when it next starts.
 
 Letting go of a partition is another thing: the actor is still held, and what
 the outbox holds is sent ([Device state](/docs/spec/device-state)).
