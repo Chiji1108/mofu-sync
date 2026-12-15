@@ -377,7 +377,7 @@ Presence and broadcast:
   identity;
 - nothing said changes the actor's version, its change log or a table.
 
-Attachments (a first sixteen are in `vectors/attachments/`, written by a
+Attachments (a first twenty-one are in `vectors/attachments/`, written by a
 model of their own, `packages/model/src/attachments.ts`. Not every case
 here is among them. The model has no identity that may not connect, no
 limit on a size, no length of a part, no storage that fails to answer, no

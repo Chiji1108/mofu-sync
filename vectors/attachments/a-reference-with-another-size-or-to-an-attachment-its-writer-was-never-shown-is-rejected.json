@@ -1,0 +1,35 @@
+{
+  "name": "a reference with another size, or to an attachment its writer was never shown, is rejected",
+  "steps": [
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"write","device":0,"key":"k","attachment":0,"visibleTo":[],"size":3},
+    {"do":"write","device":1,"key":"j","attachment":0,"visibleTo":[]},
+    {"do":"write","device":0,"key":"k","attachment":0,"visibleTo":[1]},
+    {"do":"write","device":1,"key":"j","attachment":0,"visibleTo":[]}
+  ],
+  "expect": {
+    "actor": {
+      "attachments": [
+        {"id":0,"state":"granted","size":2,"grantedTo":0,"upload":"n0"}
+      ],
+      "rows": [
+        {"key":"j","attachment":0,"visibleTo":[1]},
+        {"key":"k","attachment":0,"visibleTo":[0,1]}
+      ],
+      "released": []
+    },
+    "storage": {"objects":[],"uploads":["n0"]},
+    "waiting": [
+      [],
+      [],
+      []
+    ],
+    "said": [
+      {"step":0,"to":0,"attachment":0,"said":"n0"},
+      {"step":1,"to":0,"attachment":0,"said":"rejected"},
+      {"step":2,"to":1,"attachment":0,"said":"rejected"},
+      {"step":3,"to":0,"attachment":0,"said":"applied"},
+      {"step":4,"to":1,"attachment":0,"said":"applied"}
+    ]
+  }
+}
