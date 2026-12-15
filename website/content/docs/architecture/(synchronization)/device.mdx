@@ -419,8 +419,10 @@ family.let_go().await?;
   it; Mofu does not by itself.
 - **Connected again, it goes on from where it was**: the server sends what the
   rows have come to since, or the whole where the device was away for too long.
-- **Letting go hands back what was not confirmed**, with the outcomes of a
-  reset ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)).
+- **Letting go hands back what was not confirmed**
+  ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)):
+  as `reset` what was never sent, which the app may write again elsewhere, and as
+  `removed` what was sent and not answered, which the server may have applied.
   To have it sent instead, the app waits for the status `synced`, then lets
   go. Files this device kept for the actor are removed with the rows, sent or not.
 

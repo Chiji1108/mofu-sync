@@ -254,7 +254,9 @@ Letting go of a partition is another thing: the actor is still held, and what
 the outbox holds is sent ([Device state](/docs/spec/device-state)).
 
 The actor is told nothing. A device that takes it up again begins as one
-that never held it, with the client id and the *last seq* it has.
+that never held it, with the client id and the *last seq* it has. *Last seq*
+is not begun again: the actor still has the number of the last batch it applied
+from this client, and would take a lower one for a batch it has applied.
 
 ## Contracts that differ
 

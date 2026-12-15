@@ -327,7 +327,8 @@ impl Actor<'_> {
         todo!()
     }
     /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
-    /// not confirmed is not sent, and comes through `outcomes`: to have it sent, wait for `Synced` first.
+    /// not confirmed comes through `outcomes`: `Reset` where it was never sent, and `Removed` where it was
+    /// and may have been applied. To have it all sent, wait for `Synced` first.
     pub async fn let_go(&self) -> Result<(), Error> {
         todo!()
     }

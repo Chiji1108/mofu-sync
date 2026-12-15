@@ -201,7 +201,8 @@ public final class Mofu: Sendable {
     /// once connected again.
     public func disconnect() async throws { fatalError() }
     /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
-    /// not confirmed is not sent, and comes through `outcomes`: to have it sent, wait for `synced` first.
+    /// not confirmed comes through `outcomes`: `reset` where it was never sent, and `removed` where it was
+    /// and may have been applied. To have it all sent, wait for `synced` first.
     public func letGo() async throws { fatalError() }
     public var status: AsyncStream<Status> { fatalError() }
     /// Bytes kept outside the rows: photos, videos, documents.

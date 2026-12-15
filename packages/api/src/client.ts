@@ -208,8 +208,9 @@ export type Actor<S, P = never, E = never> = {
   disconnect(): Promise<void>
   /**
    * Stop holding it. Its rows are removed from this device; nothing is
-   * deleted on the server. What was not confirmed is not sent, and comes
-   * through `outcomes`: to have it sent, wait for `synced` first.
+   * deleted on the server. What was not confirmed comes through `outcomes`:
+   * `reset` where it was never sent, and `removed` where it was and may have
+   * been applied. To have it all sent, wait for `synced` first.
    */
   letGo(): Promise<void>
   /** Bytes kept outside the rows: photos, videos, documents. */
