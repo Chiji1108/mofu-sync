@@ -332,7 +332,8 @@ into it from the table they were in, by the app's own `insert`, as the actor sta
 - **The app says the order and whom each row is for.** The order of the writes is the order of
   [arrival](#the-order-rows-arrived-in), and so of pages.
 - **`changed` is told of it, as of any write.** Another actor that follows these rows needs that. A
-  notification to a person does not, and the app leaves those out while it copies.
+  notification to a person does not, and the app leaves those out while it copies: `changed` is called
+  before the write returns, so a field of the actor's says whether it is copying.
 - **A synced table that has rows when Mofu first sets it up stops the actor**, with the
   table's name. Taken as they are, rows meant to exclude someone would be sent to everyone.
 
@@ -346,11 +347,34 @@ to a synced table on the server would reach no device.
 **The app is told, and can ask.** Two more things are open to the app's
 code in a sync actor, both needed for [From one sync actor to another](/docs/architecture/actor-to-actor):
 
-- after a batch has committed, Mofu calls a function of the app's with what
-  changed;
+- after a transaction has committed, Mofu calls a function of the app's with what
+  changed ([When `changed` is called](#when-changed-is-called));
 - the app can ask Mofu for everything changed after a version, in tables it
   names. It is read from the kept changes, so it costs nothing more to
   keep.
+
+### When `changed` is called
+
+It is called in the same turn as the write, and nothing is awaited between:
+
+1. the transaction commits;
+2. its changes are given to the sockets of the devices that are to have them;
+3. `changed` is called, and returns;
+4. the app's `insert`, `update` or `transaction` returns. For a device's batch, the actor takes
+   its next message.
+
+- **So the app knows what it is told of.** A field set before a write and put back after it
+  holds while `changed` runs. What `changed` broadcasts reaches a device after the change itself.
+- **Once for a transaction.** Writes inside `mofu.transaction` are told together, when
+  the whole has committed, and not at all if it throws. A transaction begun on the storage itself is not known to Mofu, so
+  Mofu's writes are not put inside one.
+- **One call at a time, in the order of the versions.** `changed` may write. That is another
+  transaction, and is told once this call has returned. A `changed` that always writes never ends.
+- **What it throws is logged.** The write stands, the caller is not told that it failed, and it is not
+  called again for it.
+- **An actor that stopped before it returned calls it again as it next starts**, before the first
+  request. So it may be told of a change twice, and is told of it at least once. Work that takes longer, such as a call to another
+  actor, is begun in it and given to `waitUntil`; whether that succeeded is the app's to note.
 
 **What was deleted stays in the kept changes for their period**, where no
 device is sent it. Nor does catch-up reach what has already left: a device

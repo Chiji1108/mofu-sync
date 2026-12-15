@@ -144,7 +144,15 @@ export type Options<S extends Schema, I> = {
    * no attachment, and a reference in a row is refused.
    */
   attachments?: { store: AttachmentStore; maxBytes: number; releaseAfter: Duration }
-  /** Called after each transaction that changed synced tables. */
+  /**
+   * Called after each transaction that changed synced tables, the app's own
+   * writes and those of devices alike: once it has committed and its changes are on
+   * their way to the devices, and before the call that wrote returns. One call
+   * at a time, in the order of their versions: what it writes itself is told
+   * when it has returned. What it throws is logged, and undoes nothing.
+   * Where the actor stopped before it returned, it is called again as the
+   * actor next starts.
+   */
   changed?(changes: Changes<S>): void
   /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */
   use?: Layer[]

@@ -9,7 +9,7 @@ problem as syncing a device, and the same answer serves: the receiver
 remembers how far it has taken, and asks for what came after.
 
 1. A change commits in the person's sync actor. Mofu tells the app's
-   function, and then notes the version it has told. The note is what
+   function at once ([When `changed` is called](/docs/architecture/server#when-changed-is-called)), and then notes the version it has told. The note is what
    makes the telling sure: when the sync actor next wakes and its version
    is past the note, Mofu tells again. So the function may be called twice
    for one change, and never not at all.

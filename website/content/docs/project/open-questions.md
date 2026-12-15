@@ -217,8 +217,6 @@ title: Open questions
   - The 30 seconds an actor has to start are for the whole copy, however small its parts. To be tried on
     Cloudflare: how many rows fit, and whether the parts stored before it was stopped are kept, so that the
     next start goes on from them. It was tried only in its runtime on a laptop.
-  - How an app keeps `changed` from notifying people of old rows while it copies. A flag of the app's is enough
-    only if `changed` is called before the write returns, which is not yet said.
   - An old sync and Mofu side by side, for as long as apps not yet updated are in use: the old handlers writing through
     Mofu, the clocks they judge by when a device of Mofu's has written since, and a device moving from one to
     the other. Designed, and not run.
