@@ -33,6 +33,7 @@ The actor answers with one of:
 | actor | the actor's id |
 | identity | a value that names the socket's identity: the same for every socket of one identity, and for no two identities |
 | version | the actor's version now: the mark up to which catch-up reaches |
+| last_batch | the number of the last batch the actor has applied from this client; 0 if none |
 | full_resync | whether what follows is the whole actor, not a continuation |
 
 When a client says hello, the actor closes every earlier socket of that
@@ -57,8 +58,10 @@ transaction in which it acts on the welcome, and has one again when it has
 caught up. So a full resync that is cut short is begun again. The device keeps
 its rows meanwhile.
 
-If the actor's id is not the one the device holds, the device is reset
-before it does anything else with the welcome ([Reset](#reset)).
+Before it does anything else with a welcome, the device compares
+`last_batch` with its own *last batch*
+([A database set back](#a-database-set-back)). Then, if the actor's id is
+not the one the device holds, the device is reset ([Reset](#reset)).
 
 ## Catch-up
 
@@ -166,6 +169,38 @@ The app is told **removed** of an operation only where no result will
 come for it: once the actor has dropped what it kept
 ([Tombstone expiry](/docs/spec/actor-state#tombstone-expiry)), or at a
 reset, of what was in flight.
+
+## A database set back
+
+A `last_batch` greater than the device's *last batch* names a batch this
+database has no record of sending. Either the database was set back to an
+earlier state, or another database has its client id. The seqs it gives
+may be ones the actor has seen under other operations, and the actor would
+take those for applied.
+
+The device then does nothing with the welcome and closes the socket. It
+connects to no actor, keeps its outbox, and tells the app. Nothing is
+stored of it: after the app is started again the next welcome says the same.
+
+The app may have it **go on as a new client**. In one transaction the
+device takes a new client id, and for every actor it syncs empties the
+outbox, telling the app **removed** of every operation, has no in-flight
+batch, and gives up its cursor. None is told *reset*: the database as it
+was may have sent any of them. Each actor is then taken whole.
+
+What this finds, and what it does not:
+
+- **One database set back** is found wherever it matters. If `last_batch`
+  is not greater, every operation the actor has applied from this client
+  was already in the database at the moment it was set back to, under the same
+  seq. The device goes on, and nothing is taken for another.
+- **A database copied and used in two places** is found by the one that
+  connects after the other's batch was applied, with one exception: where
+  it has itself sent a batch, not applied, of that number or a greater one.
+  Then its operations up to that number are dropped as if applied.
+
+So a database that is copied stays outside what is promised
+([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 
 ## Reset
 

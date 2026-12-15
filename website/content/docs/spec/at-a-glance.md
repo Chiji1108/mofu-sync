@@ -13,7 +13,7 @@ sequenceDiagram
     participant A as Actor
     participant O as Another device
     D->>A: hello (cursor, synced identity)
-    A->>D: welcome (identity, version, full resync or not)
+    A->>D: welcome (identity, version, last batch, full resync or not)
     A->>D: changes, the last marked caught up and naming the last batch
     Note over D: drop what that batch covers, cursor = its version
     D->>A: push (batch n, the outbox up to n)

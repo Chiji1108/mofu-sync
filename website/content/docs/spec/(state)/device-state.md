@@ -61,6 +61,11 @@ In the app's database, for each actor it syncs:
   the moment they are sent until a message from the actor says they were
   applied. That seq is the batch's **number**. At most one batch is in
   flight per actor.
+- **last batch**: the number of the last batch sent to this actor. It is
+  written in the transaction that makes the batch, before it is sent, and is
+  kept through a reset. Where the device begins to sync an actor it is *last seq*:
+  an actor the device synced before may have had batches up to that
+  ([A database set back](/docs/spec/connecting#a-database-set-back)).
 - **last seq**: the greatest seq this database has given, for any actor.
   It is never lowered, whatever leaves the outbox.
 - **held ranges**, for each partition of a table that is paged or partitioned:
@@ -146,9 +151,9 @@ order the operations were recorded, and none is given twice.
 
 That holds for a database that only moves forward. A database set back
 to an earlier state, or copied and opened in two places, gives seqs it
-has given before, and the actor cannot tell the operations apart. Mofu
-does not detect it and does not recover from it
-([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
+has given before, and the actor cannot tell the operations apart. The
+device finds most such cases at the welcome, and stops
+([A database set back](/docs/spec/connecting#a-database-set-back)).
 
 ## How operations combine
 

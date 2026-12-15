@@ -152,8 +152,8 @@ public enum Status: Sendable {
   case incompatible
   /// The person may not connect to this sync actor, or it has ended.
   case refused
-  /// This database's client id is not the one this installation is known by: the database may have
-  /// come from a backup or from another device. Nothing is sent or received until the app calls
+  /// This database's client id is not the one this installation is known by, or the server has applied
+  /// changes it never sent: it may have come from a backup or from another device. Nothing is sent or received until the app calls
   /// `startAsNewClient()`.
   case clientUnconfirmed
 }

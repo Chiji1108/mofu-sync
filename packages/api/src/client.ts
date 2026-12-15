@@ -115,6 +115,9 @@ export type Status =
   | 'synced' // nothing to send, and everything received
   | 'incompatible' // the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again
   | 'refused' // the person may not connect to this sync actor, or it has ended
+  // The database was set back to an earlier state, or may not be the only one with its client id: the server has
+  // applied changes it never sent. Nothing is sent or received, for any sync actor, until the app calls `startAsNewClient()`
+  | 'clientUnconfirmed'
 
 /** How much of a partition this device holds. */
 export type Held = {
@@ -219,6 +222,14 @@ export type Mofu<S, P = never, E = never> = {
   close(actor: string): Promise<void>
   /** The outcomes of operations that were not applied. The rows are already as the server has them. */
   outcomes(listener: (outcome: OperationOutcome<S>) => void): () => void
+  /**
+   * Go on as a new client, where the status is `clientUnconfirmed`. The
+   * database takes a new client id, and every sync actor it holds is reset:
+   * what was not confirmed leaves the outbox and comes through `outcomes` as
+   * removed, since the database as it was may have sent it. Rows are kept,
+   * and each actor is then taken whole.
+   */
+  startAsNewClient(): Promise<void>
   /** A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent. */
   migrate(migration: () => Promise<void>): Promise<void>
   /** Whether the browser has promised to keep the database (`navigator.storage.persist()`). */

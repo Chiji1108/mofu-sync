@@ -116,7 +116,9 @@ Three things the rules left open, decided by what held when run.
   versions set to nothing, edits judged as made on nothing); a reset
   needs none ([Reset](/docs/spec/connecting#reset)).
 - **A device's database only moves forward.** With that taken for
-  granted, a seq is a counter, and no clock is read.
+  granted, a seq is a counter, and no clock is read. Where it was set back
+  all the same, the server's number for its last batch says so
+  ([A database set back](/docs/spec/connecting#a-database-set-back)).
 - **Starting over sends only the tables held whole.** Of the others a
   device asks for what it wants, as it does the first time. And a device
   away for long is not skipped ahead to the newest page: it is sent what
@@ -193,6 +195,10 @@ By a program, before it is written as rules.
 - `latestEdit` is checked with every clock right, where the edit made last
   must stand in whatever order edits arrive, and with clocks that are
   wrong, where one made knowing of another must.
+- Devices' databases are set back at random too. One must be found
+  wherever an operation would be taken for another, and never where
+  no database was set back. Looking at the last seq given, in place
+  of the last batch sent, is not enough, and the checks notice.
 - A history that breaks one of these is cut down by fast-check to the
   shortest that still does, and that history becomes a
   [vector](/docs/spec/test-vectors).

@@ -120,7 +120,7 @@ list them. They are shown, with what to watch for, in
 ## What this does not settle
 
 - **A device's database set back or copied.** Mofu takes for granted
-  that it is not ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
+  that it is not, and a device that finds it was stops ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 
 ## What Cloudflare gives, as read in December 2026
 

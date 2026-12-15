@@ -20,10 +20,10 @@ exactly these.
   earlier state, and not copied and opened in two places, while it keeps
   its client id. A device restored from a backup that holds the database
   breaks this, and so does a file copied from one machine to another.
-  Mofu does not detect it and does not recover from it: the server can
-  take operations of the copy for ones it has applied, and drop them.
-  The native clients stop before syncing where they can tell, as a
-  safeguard and not a promise
+  The server could take new operations for ones it has applied, and drop
+  them. A device stops before syncing where it can tell. It can for one
+  database set back, and the model covers that; for a database copied and
+  used in two places it mostly can. What was not sent is not recovered
   ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)).
 
 ## Expected, and what is done

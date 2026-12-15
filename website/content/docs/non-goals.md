@@ -29,7 +29,7 @@ and nothing is reported as done that was not.
 | **Carrying pending changes across sync contracts that differ** | A device whose contract the actor does not take does not sync. Mofu never reads an operation recorded under one representation as another: where an update changes what the outbox means, the device is reset and the app is handed its changes ([Reset](/docs/spec/connecting#reset)) |
 | **A migration engine of Mofu's own** | A column of one representation is never turned into another by Mofu: a value made a counter is a new column, moved by the app's own migration. Turning one into the other needs to know what the app meant (is 70 "add 70" or "now 70"?), has to be done alike on rows, outboxes and devices that are each at another moment, and leaves old builds sending the old shape. A new column has none of that ([What may change between two manifests](/docs/architecture/definition#what-may-change-between-two-manifests)) |
 | **Carrying pending changes over to a restored actor** | A restored actor is another actor. What was made on the old one is handed to the app, not sent ([Reset](/docs/spec/connecting#reset)) |
-| **Surviving a device's database set back or copied** | Mofu takes for granted that a device's database only moves forward. A database restored from a backup, or copied to a second device, is neither detected nor recovered from ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)) |
+| **Surviving a device's database set back or copied** | Mofu takes for granted that a device's database only moves forward. Where one was set back or copied, the device mostly finds out and stops, and the app can have it go on as a new client. What it had not sent is handed to the app, not sent ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)) |
 | **Erasing data from a device that is not connected** | Access revoked, a device is sent nothing more and told to stop. What it already holds is the app's to remove, and a device that never returns keeps it ([Access control](/docs/architecture/access)) |
 | **Any database, any data library, any server** | SQLite on the device, through the libraries Mofu has a client for; a server made of actors ([Packages](/docs/ecosystem/packages)) |
 | **Large values in a row** | A row is 2 MB at most, an integer is one a JavaScript number holds exactly, and a change beyond either is refused, never cut down ([Limits](/docs/architecture/tables#limits)). Bytes that do not fit are an attachment ([Attachments](/docs/architecture/attachments)) |
@@ -48,7 +48,7 @@ Every case found is one of three kinds.
 | --- | --- | --- |
 | **Must not happen** | The design prevents it, and the model checks that it does | a change applied twice; a row sent to an identity it excludes |
 | **Must be handled** | It is detected, and dealt with safely and in the open | a contract the actor does not take; a write refused on a conflict; an actor restored |
-| **Accepted** | It is a stated limit | rows reaching another actor after a while; a tombstone expired before an old insert arrived; a device's database set back |
+| **Accepted** | It is a stated limit | rows reaching another actor after a while; a tombstone expired before an old insert arrived; a device's database copied and used in two places |
 
 1. Does the case break something that always holds? Then the design is
    wrong: the abstraction, the state or the protocol is changed until it

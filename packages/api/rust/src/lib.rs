@@ -273,8 +273,8 @@ pub enum Status {
     Incompatible,
     /// The person may not connect to this sync actor, or it has ended.
     Refused,
-    /// This database's client id is not the one this installation is known by: the database may
-    /// have come from a backup or from another machine. Nothing is sent or received until the app
+    /// This database's client id is not the one this installation is known by, or the server has
+    /// applied changes it never sent: it may have come from a backup or from another machine. Nothing is sent or received until the app
     /// calls `start_as_new_client`.
     ClientUnconfirmed,
 }

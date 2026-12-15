@@ -264,7 +264,7 @@ app's can run under the flag.
 - The database must only move forward: set back from a backup, or copied
   to a second device, it is outside what Mofu promises
   ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
-  The native clients notice the commonest way it happens
+  A device notices the commonest ways it happens, and stops
   ([A database that came from elsewhere](#a-database-that-came-from-elsewhere)).
 
 A change that was not applied is handed to the app, for telling the person.
@@ -395,9 +395,20 @@ Mofu takes for granted that a device's database only moves forward
 ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 A phone set up from a backup, or from another phone, breaks that
 without anyone meaning to: the database arrives as it was some time
-ago, with a client id another database has gone on using. So the native
-clients keep a **client marker**: the database's client id, written a
-second time in a place the platform does not copy with the database.
+ago, with a client id another database has gone on using. Two things
+notice.
+
+**The server's number**, on every platform. The server never forgets the
+number of the last batch it applied from a client, and says it in the
+welcome. A device keeps the number of the last one it sent. If the
+server's is greater, this database did not send it: it was set back, or it is
+not the only one with its client id
+([A database set back](/docs/spec/connecting#a-database-set-back)).
+
+**A client marker**, on the native clients: the database's client id,
+written a second time in a place the platform does not copy with the
+database. It notices before anything is sent, with no connection, and where
+the other database has sent nothing yet.
 
 | Platform | Where the marker is kept |
 | --- | --- |
@@ -406,7 +417,7 @@ second time in a place the platform does not copy with the database.
 | Desktop | a file beside the database. It catches little: a folder copied or restored takes the file with it |
 | Browser | none. A browser has nowhere that outlives the database |
 
-When Mofu starts, before anything is sent or received:
+The marker is looked at when Mofu starts, before anything is sent or received:
 
 | Client id in the database | Marker | What Mofu does |
 | --- | --- | --- |
@@ -422,13 +433,13 @@ A marker that cannot be read is not a marker that is missing. On iOS
 the keychain is closed from the time the phone is switched on until
 it is first unlocked, and an app woken in that time must wait, not conclude.
 
-Mofu does not ask why the two differ. A restore, a copy and a marker
+Either way the status is the same, and Mofu does not ask why. A restore, a copy and a marker
 lost look the same, and need the same thing: the client id cannot be
 trusted to be this database's alone.
 
 **Going on.** The app decides, and calls `startAsNewClient()`:
 
-1. A new client id is written to the marker.
+1. A new client id is written to the marker, where there is one.
 2. In one transaction, the database takes that client id and every sync
    actor it holds is reset ([Reset](/docs/spec/connecting#reset)). What
    was not confirmed leaves the outbox and is handed to the app as
@@ -440,14 +451,11 @@ Rows are kept, and so is every table and column that is not synced.
 Stopped after the first step, Mofu finds a marker that differs and
 waits for the call again.
 
-This is a safeguard, not a promise. It is not in the protocol, and the
-server knows nothing of it. What it does not catch:
-
-- a database set back on the same device, where the marker still
-  agrees. On iOS that includes a phone erased and restored from its own
-  backup, since the keychain item can return with it;
-- a database copied together with its marker, as on a desktop;
-- anything in a browser.
+This is a safeguard, not a promise. One database set back on the same device,
+where the marker still agrees, is caught by the server's number. What
+neither catches is a database copied together with its marker, or with none, as
+on a desktop, where both send before either has heard of the other's batch:
+changes of one can be taken for the other's and dropped.
 
 On iOS a keychain item also outlives the app being deleted. Installed
 again, the app finds a marker and no database, and begins as new.

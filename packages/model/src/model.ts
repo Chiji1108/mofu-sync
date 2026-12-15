@@ -28,7 +28,8 @@
 // refusing a change; batches and the outcome of each operation; connecting,
 // catch-up and full resync; pages; tombstones and their expiry;
 // trimming the change log; writes of the app's on the server; a device and
-// an actor restored, the actor's epoch being kept outside it; a
+// an actor restored, the actor's epoch being kept outside it, and the device
+// going on as a new client where it finds that it was; a
 // database that connects as someone else; the actor delivering its entries downstream,
 // and a reader that keeps its rows from them; what is relayed and not
 // stored, a presence and a broadcast.
@@ -91,9 +92,10 @@ export type Db = Record<Table, Rows>
 
 /**
  * One write of the app's, as a trigger records it. `bad` stands for a change the app's check will refuse.
+ * `made` is not sent: it tells two operations apart that were given one seq, for the checks.
  * `at` is when it was made, by the device's clock. `knew` is not sent: it is for the checks, the device's cursor then, where it held the row as confirmed.
  */
-export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean } & (
+export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean; made?: number } & (
   | { kind: 'insert'; a: number; b: number; n: number; s?: number[]; doc: number[]; at: number; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[]; include?: number[] }
   /** `on`, here and below, is the generation of the column the write was made on: none, where the device knew of none. */
   | { kind: 'set'; col: Col; value: number; at: number; knew?: number; base: number; on?: number }
@@ -323,7 +325,7 @@ export type Batch = { number: number; after: number; version: number }
 export type Range = { after: number; through: number | null }
 
 export type Down =
-  | { type: 'welcome'; actor: number; fullResync: boolean }
+  | { type: 'welcome'; actor: number; fullResync: boolean; lastBatch: number }
   /** The actor does not take the device's contract. Nothing else is said on this socket. */
   | { type: 'incompatible' }
   | {
@@ -395,6 +397,8 @@ export class Actor {
   // Not protocol state: what the checks are made against.
   /** What the actor held at each version. */
   history = new Map<number, Db>([[0, emptyDb()]])
+  /** Which operation was applied under each seq: `Op.made`. */
+  applied = new Map<string, number | undefined>()
   /** Every operation applied, and its result. */
   outcomes = new Map<string, ChangeResult>()
   twice: string[] = []
@@ -499,7 +503,7 @@ export class Actor {
     sock.welcomed = true
     sock.conn = this.nextConn++
     sock.presences = {}
-    this.send(sock, { type: 'welcome', actor: this.id, fullResync })
+    this.send(sock, { type: 'welcome', actor: this.id, fullResync, lastBatch: c.number })
     // Who is here already, as each last said.
     for (const other of this.others(sock)) {
       for (const [speaker, p] of Object.entries(other.presences)) {
@@ -620,6 +624,7 @@ export class Actor {
       if (this.outcomes.has(id)) this.twice.push(`operation ${id} was applied twice`)
       const { result, changes } = this.change(op, after, this.sockets.get(clientId)!.identity)
       this.outcomes.set(id, result)
+      this.applied.set(id, op.made)
       results.push([op.seq, result])
       return changes
     })
@@ -788,6 +793,10 @@ export class Device {
   /** ...and what the app has changed since, in order. */
   outbox: Op[] = []
   sent: number | null = null
+  /** The number of the last batch sent, whatever came of it. The actor can have applied none later from this database. */
+  lastBatch = 0
+  /** The actor has applied a later one: the database was set back, or another has its client id. It syncs nothing until the app goes on as a new client. */
+  unconfirmed = false
   lastSeq = 0
   /** Partitions of m the app wants, and the ranges held of each. */
   wanted = new Set<string>()
@@ -950,6 +959,21 @@ export class Device {
     this.wrote.clear()
   }
 
+  /**
+   * The app goes on as a new client. What is in the outbox may have been sent
+   * by the database as it was, so none of it is sent again.
+   */
+  startAsNewClient(id: number) {
+    for (const o of this.outbox) this.told.push([o.seq, 'removed'])
+    this.discarded.push(...structuredClone(this.logged()))
+    this.outbox = []
+    this.sent = null
+    this.wrote.clear()
+    this.cursor = null
+    this.id = id
+    this.unconfirmed = false
+  }
+
   /** The app is another build. Where its contract only adds to the old one the outbox says the same; otherwise it cannot be read. */
   update(contract: Contract) {
     if (contract.family === this.contract.family && contract.level === this.contract.level) return
@@ -996,7 +1020,7 @@ export class Device {
     }
     if (this.sent === null) {
       if (this.outbox.length === 0) return
-      this.sent = this.outbox[this.outbox.length - 1]!.seq
+      this.sent = this.lastBatch = this.outbox[this.outbox.length - 1]!.seq
     } else if (this.pushedHere) return
     this.pushedHere = true
     sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.logged().filter((o) => o.seq <= this.sent!)) })
@@ -1022,6 +1046,8 @@ export class Device {
     }
     if (m.type === 'incompatible') return void (this.incompatible = true)
     if (m.type === 'welcome') {
+      // The actor applied a batch this database never sent. Nothing is done with the welcome.
+      if (m.lastBatch > this.lastBatch) return void (this.unconfirmed = true)
       this.welcomed = true
       // A presence is said again on each connection: the actor excluded it only with the socket that closed.
       for (const [speaker, p] of Object.entries(this.mine)) sock?.up.push({ type: 'say', speaker: Number(speaker), presence: p.value, exclude: p.exclude, bad: p.bad })

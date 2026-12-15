@@ -17,6 +17,8 @@ export type Expect = {
     told: { seq: number; outcome: string }[]
     handedBack: number
     incompatible?: true
+    /** It found that the actor applied a batch it never sent, and syncs nothing. */
+    unconfirmed?: true
     /** What it knows of the others as present, and the broadcasts it heard, in the order heard. Neither is kept in the database. */
     present?: { identity: number; speaker: number; value: number }[]
     heard?: { identity: number | null; event: number }[]
@@ -63,6 +65,7 @@ export const expectOf = (w: World): Expect => ({
     told: dev.told.map(([seq, outcome]) => ({ seq, outcome })),
     handedBack: dev.discarded.length,
     ...(dev.incompatible && { incompatible: true as const }),
+    ...(dev.unconfirmed && { unconfirmed: true as const }),
     ...(Object.keys(dev.others).length > 0 && { present: present(dev.others) }),
     ...(dev.heard.length > 0 && { heard: dev.heard }),
   })),

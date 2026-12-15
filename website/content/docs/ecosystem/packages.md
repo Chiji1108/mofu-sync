@@ -107,7 +107,7 @@ and writes its own tables through its own library.
 | | What a client does |
 | --- | --- |
 | Setting up | makes Mofu's tables and triggers; checks the app's tables against the sync definition, and stops where they differ |
-| The client | keeps the client id and the seq; on native platforms, the client marker ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)) |
+| The client | keeps the client id, the seq and the last batch sent, and stops where the server has applied a later one; on native platforms, the client marker ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)) |
 | Recording | puts each local change in the outbox, as the column's representation says |
 | Sending | keeps what is not confirmed, joins what joins without loss, sends it, and sends it again |
 | Connecting | the socket, connecting again, waiting longer each time; whether the server takes its protocol and its contract |

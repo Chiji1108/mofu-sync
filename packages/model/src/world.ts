@@ -31,6 +31,8 @@ export type Step =
   | { do: 'serverRestart'; table: Table; key: string; col: Column; value: number }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
+  // The device's database is copied, and put back as the copy with the app started again; the app goes on as a new client, where it was found to be set back.
+  | { do: 'deviceBackup' | 'deviceRestore' | 'startAsNewClient'; d: number }
   // The server is deployed with another contract, one that only adds or one that does not; it goes back to the one before; a device's app is updated to the newest build.
   | { do: 'deploy'; breaking: boolean }
   | { do: 'rollback' }
@@ -61,6 +63,11 @@ export class World {
   /** A copy of the actor, to restore it from. */
   actorCopy?: { version: number }
   private actorRestored = false
+  /** A copy of each device's database, to set it back to; which were ever set back; and the number of the next client. */
+  private deviceCopies: (Device | undefined)[] = []
+  private setBack = new Set<number>()
+  private nextClient: number
+  private nextMade = 1
   /** The contract of the newest build, the server's before its last deploy, and the one each operation was recorded under. */
   private release: Contract = { family: 0, level: 0 }
   private previous?: Contract
@@ -86,12 +93,14 @@ export class World {
   constructor(n: number) {
     this.devices = Array.from({ length: n }, (_, i) => new Device(i + 1, i < 2 ? 1 : 2))
     this.socks = this.devices.map(closed)
+    this.nextClient = n + 1
     this.present = this.devices.map(() => ({}))
   }
 
   step(s: Step) {
     this.history.push(s)
     this.run(s)
+    for (const dev of this.devices) for (const o of dev.outbox) o.made ??= this.nextMade++
     for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeUnder.has(`${dev.id}:${o.seq}`)) this.madeUnder.set(`${dev.id}:${o.seq}`, dev.contract)
   }
 
@@ -194,8 +203,37 @@ export class World {
         this.close(s.d)
         if (!additive(dev.contract, this.release)) this.resetByUpdate = true
         return dev.update(this.release)
+      case 'deviceBackup': return void (this.deviceCopies[s.d] = structuredClone(dev))
+      case 'deviceRestore': {
+        const copy = this.deviceCopies[s.d]
+        if (!copy) return
+        // What was sent before may still be on its way, from a socket the actor has not found closed.
+        if (sock.open && sock.welcomed && copy.id === dev.id) {
+          ;(this.earlier[s.d] ??= []).push(sock)
+          sock.down = []
+          this.present[s.d] = {}
+          dev.disconnected()
+          this.socks[s.d] = closed()
+        } else this.close(s.d)
+        if (copy.id !== dev.id) this.drop(s.d)
+        // What is not in the database stays: who is signed in, the build, the clock, and what the app was told and says.
+        const { identity, contract, now, told, discarded, heard, mine } = dev
+        Object.assign(dev, structuredClone(copy), { identity, now, told, discarded, heard, mine, caughtUp: false, welcomed: false, others: {}, incompatible: false, unconfirmed: false })
+        if (!additive(dev.contract, contract)) this.resetByUpdate = true
+        dev.update(contract)
+        // A seq given since the copy will be given again, to another operation.
+        for (const id of this.madeUnder.keys()) if (id.startsWith(`${dev.id}:`) && Number(id.split(':')[1]) > dev.lastSeq) this.madeUnder.delete(id)
+        this.last[s.d] = undefined
+        this.setBack.add(s.d)
+        return
+      }
+      case 'startAsNewClient':
+        if (!dev.unconfirmed) return
+        this.close(s.d)
+        this.drop(s.d)
+        return dev.startAsNewClient(this.nextClient++)
       case 'connect':
-        if (sock.open) return
+        if (sock.open || dev.unconfirmed) return
         this.socks[s.d] = { ...closed(), open: true }
         return dev.connect(this.socks[s.d]!)
       case 'disconnect': return this.close(s.d)
@@ -259,9 +297,14 @@ export class World {
         if (!m) return
         const told = dev.told.length
         const heard = dev.heard.length
+        const made = new Map(dev.outbox.map((o) => [o.seq, o.made]))
         dev.receive(m, sock)
         // Told that its contract is not taken, the socket is closed: the device tries again later.
         if (dev.incompatible) return this.close(s.d)
+        if (dev.unconfirmed) {
+          if (!this.setBack.has(s.d)) this.problems.push(`device ${dev.id} was taken to be set back, and was not`)
+          return this.close(s.d)
+        }
         for (const h of dev.heard.slice(heard)) {
           // An event is heard from whoever the actor says, never by its sender, by one it excludes, or if the check refused it.
           const e = this.events.get(h.event)!
@@ -270,6 +313,7 @@ export class World {
         // What the app was told is what the actor did.
         for (const [seq, result] of dev.told.slice(told)) {
           const did = this.actor.outcomes.get(`${dev.id}:${seq}`)
+          if (result !== 'removed' && did !== undefined && this.actor.applied.get(`${dev.id}:${seq}`) !== made.get(seq)) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}, and the actor applied another of that seq`)
           // A reset is told of what the actor answered so, a write to a column restarted since; or, after an actor was restored, only of what the actor as it now is never applied.
           const lost = this.actorRestored || this.resetByUpdate
           if (result === 'reset' ? did !== 'reset' && (!lost || did !== undefined) : result === 'removed' ? !lost : result !== did) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}; the actor did ${did}`)
@@ -322,6 +366,7 @@ export class World {
       let quiet = true
       this.devices.forEach((dev, d) => {
         while (this.earlier[d]?.length) this.step({ do: 'actorReadsEarlier', d })
+        if (dev.unconfirmed) this.step({ do: 'startAsNewClient', d })
         if (!this.socks[d]!.open) {
           this.step({ do: 'connect', d })
           quiet = false

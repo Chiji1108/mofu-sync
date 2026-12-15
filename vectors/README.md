@@ -44,7 +44,7 @@ A vector is in the model's terms, which are small on purpose.
 - **A row** has two value columns `a` and `b`, a counter `n`, a set `s`,
   and a column that merges, `doc`, whose payload is a set of numbers and
   whose merge is their union. A row of `m` or `c` may exclude identities.
-- **The actor resolves** `a` as *last* and `b` as *reject* until a
+- **The actor resolves** `a` as *overwrite* and `b` as *reject* until a
   `rules` step says otherwise.
 
 ## Steps
@@ -82,6 +82,7 @@ What the server and its operator do:
 | `deploy`, `rollback`, `release` | the server takes another contract (`breaking` or one that only adds), goes back to the one before, and the newest build of the app becomes one for the contract the server has |
 | `trim`, `forget` | the change log is trimmed, tombstones expire |
 | `actorBackup`, `actorRestore` | the actor is copied, and put back as the copy |
+| `deviceBackup`, `deviceRestore`, `startAsNewClient` | device `d`'s database is copied, and put back as the copy with the app started again; the app goes on as a new client, where the device found that it was set back |
 | `deliverDownstream`, `read` | the actor delivers its entries downstream (`stored`, `lost`, or stored without the actor hearing so: `unknown`), and a reader reads one of the records waiting, in no order |
 
 ## What is expected
@@ -93,7 +94,8 @@ What the server and its operator do:
   how many operations are in its `outbox`, what the app was `told` of
   each operation by its seq, and how many operations a reset handed back
   (`handedBack`). `incompatible` is there when the actor does not take
-  the device's contract.
+  the device's contract, and `unconfirmed` when the device found that its
+  database was set back.
 - What is relayed is not in a database, so it is expected beside the
   rows: `present` is what a device knows of the others as present (whose
   identity, which speaker, what value), and `heard` the broadcasts it
