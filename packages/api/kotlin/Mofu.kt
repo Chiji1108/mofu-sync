@@ -5,6 +5,7 @@
 
 package dev.mofusync.room
 
+import androidx.room3.Entity
 import androidx.room3.RoomDatabase
 import java.io.File
 import kotlin.reflect.KClass
@@ -177,13 +178,33 @@ data class Held(
     val fromTheFirst: Boolean,
 )
 
+/**
+ * What Mofu keeps of each row the sync actor has confirmed. The app names this
+ * among its database's entities, and Room makes the table; Mofu alone writes it.
+ * An app's query reads [arrival], the order in which rows reached the actor, and
+ * finds it by the other three.
+ */
+@Entity(tableName = "mofu_rows", primaryKeys = ["actor", "table", "key"])
+class MofuRow(
+    /** The sync actor's name, as the app's own column holds it. */
+    val actor: String,
+    val table: String,
+    /** `quote(id)`; of a key of several columns `quote(a) || ',' || quote(b)`, in the key's order, without the actor's column. */
+    val key: String,
+    /** Null where the row the app sees is not the one confirmed: deleted and made again, say. */
+    val arrival: Long?,
+    /** Mofu's own: what it holds may change with any version. */
+    val record: ByteArray,
+)
+
 class Mofu private constructor() {
     companion object {
         /**
          * The database is the app's own, already built and migrated. The
          * app's tables are read as SQLite reports them and compared with
-         * the definitions; this throws with what differs. Then Mofu's
-         * tables and triggers are made to match.
+         * the definitions; this throws with what differs, and where
+         * [MofuRow] is not among its entities. Then Mofu's other
+         * tables and its triggers are made to match.
          */
         suspend fun start(database: RoomDatabase, config: Config.() -> Unit): Mofu = TODO()
     }

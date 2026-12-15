@@ -6,6 +6,7 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
+use sea_orm::sea_query::SimpleExpr;
 use sea_orm::{DatabaseConnection, DbErr, EntityTrait, PrimaryKeyTrait, Value};
 use tokio::sync::{broadcast, watch};
 
@@ -347,10 +348,13 @@ impl Actor<'_> {
     pub async fn fetch<E: EntityTrait>(&self, _entity: E, _keys: impl IntoIterator<Item = Key<E>>) -> Result<(), Error> {
         todo!()
     }
-    /// Where a row stands in the order rows reached the server. None until the server has confirmed it.
-    pub async fn arrival<E: EntityTrait>(&self, _entity: E, _key: Key<E>) -> Result<Option<u64>, Error> {
-        todo!()
-    }
+}
+
+/// The order in which rows reached the sync actor, for a query of the app's: to select, to order by, or to
+/// compare. `actor` is the column that holds the name of the row's sync actor, as it was named to `Holds`. NULL
+/// where the actor has not confirmed the row yet. It is for reading, and for tables that are synced.
+pub fn arrival<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
+    todo!()
 }
 
 pub struct Partition<'a, E>(PhantomData<(&'a Mofu, E)>);

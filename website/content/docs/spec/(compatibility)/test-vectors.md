@@ -335,6 +335,13 @@ Generations:
   flight for the old generation is *gone*;
 - a row made again has a new arrival version, a new placement and none of the rows
   that followed the old one;
+- what the app reads as a row's arrival version, in a paged table and in one held whole: none for an
+  insert not confirmed; the actor's once it is, though no column of the row
+  changed; none again once the app deletes the row and makes it again, and
+  the new one's when that is confirmed; as it was, where a delete is
+  refused. Gone with the row: at a delete, at a range or an actor let go, at
+  a full resync that does not hold the row;
+- one key in two actors of one device: each has its own arrival version;
 - an insert of a key whose tombstone has expired makes the row whatever the
   device knew;
 - a synced row deleted, made, deleted and made again before anything is

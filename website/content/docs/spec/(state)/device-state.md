@@ -25,7 +25,7 @@ In the app's database, for each actor it syncs:
   it. With each row Mofu keeps, in its own tables:
   - its generation, and the generations of inserts coalesced into it;
   - for each value column, the version the actor gave with its value;
-  - for a row of a table that is paged or partitioned, its arrival version.
+  - its arrival version.
 
   A row the outbox does not name is in the app's table as the actor sent it,
   and nothing more is kept. For a row the outbox names, the app's table
@@ -112,6 +112,13 @@ it does not know how the actor resolves a value column: it takes each
 operation's value as written. It knows
 nothing of tombstones or of rows that exclude it. Where the actor then
 decides otherwise, the confirmed row says so when it arrives.
+
+The app can also read a row's arrival version. It is the confirmed row's, where the row the app sees is of a
+generation the confirmed row lists, and there is none otherwise: for a row
+the app made that is not confirmed, and for one the app deleted and made again.
+It changes in the transaction that changes what the app sees: a trigger takes it
+away when the app deletes the row, and it returns with the row if the
+delete is refused.
 
 Whenever a confirmed row changes or an operation leaves the outbox, the
 device works out again the rows the outbox names, and writes them with its

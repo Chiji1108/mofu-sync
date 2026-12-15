@@ -77,9 +77,15 @@ if (held.fromTheFirst) {
 }
 
 // Reading is the app's own, through SQLocal: the query runs again when
-// a message arrives, or is written in this tab or another.
+// a message arrives, or is written in this tab or another. In the order the
+// messages reached the server, and last what it has not confirmed.
+const arrived = arrival(messages, messages.workspace)
 client
-  .reactiveQuery(db.select().from(messages).where(eq(messages.channelId, 'development')))
+  .reactiveQuery(
+    db.select().from(messages)
+      .where(eq(messages.channelId, 'development'))
+      .orderBy(sql`${arrived} nulls last`),
+  )
   .subscribe(show)
 
 // A search of the app's own server gave a key: bring that message in.
@@ -146,8 +152,13 @@ if held.from_the_first {
     // Nothing older to ask for: the app shows the start of the channel.
 }
 
-// Reading is the app's own, through SeaORM, as before.
-let _messages = message::Entity::find().all(db).await?;
+// Reading is the app's own, through SeaORM, as before: in the order the
+// messages reached the server, and last what it has not confirmed.
+let _messages = message::Entity::find()
+    .filter(message::Column::ChannelId.eq("development"))
+    .order_by_with_nulls(arrival(message::Entity, message::Column::Workspace), Order::Asc, NullOrdering::Last)
+    .all(db)
+    .await?;
 
 // A search of the app's own server gave a key: bring that message in.
 workspace.fetch(message::Entity, ["m-8d2f".to_owned()]).await?;

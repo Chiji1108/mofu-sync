@@ -205,8 +205,7 @@ through it, and says what an insert recorded meanwhile knew of.
     a device, it also says what the device knew of the key: the generation
     it was made **after**, if the device had deleted one, and the version
     the device had seen through (its seen-through version); and for a row that follows a parent,
-    the parent's generation. Sent by the actor for a table that is paged
-    or partitioned, it also carries the row's arrival version;
+    the parent's generation. Sent by the actor, it also carries the row's arrival version;
   - **update**, with some of the row's columns. Sent by a device, a value
     column comes with its value and a base version, a counter with an
     **amount** to add, and a merging column with a merge payload. Sent by the
