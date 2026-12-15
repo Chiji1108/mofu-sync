@@ -321,22 +321,22 @@ every sync actor, at the price of the rows written.
 
 **Rows that were there before Mofu are copied in.** An app may have had its data in
 the actor before it used Mofu. A synced table begins empty, and the rows are written
-into it from the table they were in, by the app's own `insert`, in `started`:
+into it from the table they were in, by the app's own `insert`, as the actor starts:
 
-- **It is one transaction.** The old rows are deleted in it, so it is done whole or not at all, and
-  what is left of the old table is what says whether it was done. An actor restored to before
-  it does it again.
-- **Nothing is answered before it is done**, so no device meets half of it.
+- **It needs nothing of Mofu's.** `mofu()` holds every event back until it has started, with the
+  Durable Object's own `blockConcurrencyWhile`. What the app holds back before it is
+  done before, its migrations; what it holds back after is done after, the copy; and the first request
+  waits for all three.
+- **It is a part at a time, each part a transaction** that deletes the old rows it copied. So what is
+  left of the old table says where to go on from, and an actor restored to before does it again.
 - **The app says the order and whom each row is for.** The order of the writes is the order of
   [arrival](#the-order-rows-arrived-in), and so of pages.
-- **`changed` is not told of it**: a chat of ten thousand old messages must not notify anyone.
+- **`changed` is told of it, as of any write.** Another actor that follows these rows needs that. A
+  notification to a person does not, and the app leaves those out while it copies.
 - **A synced table that has rows when Mofu first sets it up stops the actor**, with the
   table's name. Taken as they are, rows meant to exclude someone would be sent to everyone.
 
 The steps are in [Turn sync on where there is already data](/docs/guides/existing-data#on-the-server).
-The SQL of it was tried in Cloudflare's runtime on a laptop, without Mofu's own code, which is not built: 100,000 rows took
-half a second, a million 5 seconds, and one that failed half way left nothing. Each row cost
-three rows written, and one for its delete. A Durable Object may take 30 seconds to start.
 
 **The app's own writes go through Mofu.** A scheduled job, or a call from
 another actor, changes a synced table by calling a function of Mofu's, which
@@ -364,8 +364,8 @@ There is no moment at which every sync actor is migrated: there may be very
 many, and most are asleep.
 
 - **A sync actor changes its tables when it next wakes.** The app runs its own
-  migration there, as Durable Objects already do. It is given to Mofu as
-  `migrate`, which runs it at every start, before it looks at the tables.
+  migration there, as Durable Objects already do, in `blockConcurrencyWhile` before it
+  calls `mofu()`, which then waits for it.
 - **Mofu then makes its own records match.** It drops the versions it kept
   for a column or table that is gone. A new column needs none: every row
   holds the default, as it does on every device, and the column gets a

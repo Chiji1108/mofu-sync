@@ -214,11 +214,11 @@ title: Open questions
   batch result is kept, so it decides when an operation can come back
   *removed*.
 - **Data from before Mofu** ([Turn sync on where there is already data](/docs/guides/existing-data)).
-  - How long the copy takes on Cloudflare, and how large one transaction may be there. It was tried only in
-    its runtime on a laptop.
+  - How long the copy takes on Cloudflare, where an actor has 30 seconds to start, and whether the parts stored
+    before it was stopped are kept. It was tried only in its runtime on a laptop.
+  - That several calls of `blockConcurrencyWhile` run in the order they are made was seen in that runtime.
+    Cloudflare's pages do not say so.
   - Whether the server may store a file itself, so that old files become attachments.
-  - Whether `replace` on a device should leave the old rows until the actor's have arrived, so that one that
-    starts offline is not empty. A write made to such a row meanwhile would be of a row the actor does not know.
 - **Mofu's columns on the server.**
   - How they are added and kept through the app's own migrations on the
     server: a migration that rebuilds a table drops them unless it runs

@@ -120,19 +120,6 @@ export type Options<S extends Schema, I> = {
   takes?: Manifest[]
   /** What only the server decides. */
   policy: Policy<S, I>
-  /**
-   * The app's own migrations. Called at every start, before Mofu sets its
-   * tables up.
-   */
-  migrate?(db: Db<S>): void | Promise<void>
-  /**
-   * Called at every start, once Mofu's tables are there and before anything is
-   * answered, in one transaction. It is where rows the app had before Mofu are
-   * taken in, from a table that is not synced. Where it throws, nothing it
-   * wrote is kept and the actor does not start. `changed` is not told of what
-   * it writes.
-   */
-  started?(mofu: Mofu<S, I>): void
   /** The most rows of one page, by table. */
   pageSize?: { [K in keyof S]?: number }
   /**
@@ -157,7 +144,7 @@ export type Options<S extends Schema, I> = {
    * no attachment, and a reference in a row is refused.
    */
   attachments?: { store: AttachmentStore; maxBytes: number; releaseAfter: Duration }
-  /** Called after each transaction that changed synced tables, but that of `started`. */
+  /** Called after each transaction that changed synced tables. */
   changed?(changes: Changes<S>): void
   /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */
   use?: Layer[]
@@ -225,8 +212,12 @@ export type Mofu<S extends Schema, I> = {
   revoke(identity: I): void
   /** Say something once to whoever is connected now. It is not stored. */
   broadcast(event: unknown): void
-  /** Several writes of the app's as one transaction. */
-  transaction(writes: () => void): void
+  /**
+   * Several writes of the app's as one transaction: where `writes` throws, none is
+   * kept. It is synchronous. An async function is refused by the type, and where
+   * one is given all the same this throws and keeps nothing.
+   */
+  transaction(writes: () => void | undefined): void
 }
 
 export declare function mofu<S extends Schema, I = string>(ctx: DurableObjectState, options: Options<S, I>): Mofu<S, I>

@@ -46,6 +46,11 @@ mofu(ctx, { ...rest, policy: { connect: () => null, write: { notes: () => {} } }
 // A row the server makes is for everyone but some, or for some only, not both.
 // @ts-expect-error
 mofu(ctx, { ...rest, policy: { connect: () => null } }).insert(tasks, { id: 'a', title: 'b' }, { exclude: ['a'], include: ['b'] })
+// What is written after the first `await` would be outside the transaction.
+// @ts-expect-error
+mofu(ctx, { ...rest, policy: { connect: () => null } }).transaction(async () => {})
+// @ts-expect-error
+mofu(ctx, { ...rest, policy: { connect: () => null, write: { tasks: async () => {} } } })
 
 // What the types do not refuse, and making the definition must:
 // a counter with no default of 0, or on a real column;
