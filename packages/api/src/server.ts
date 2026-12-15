@@ -184,6 +184,12 @@ export type Mofu<S extends Schema, I> = {
   revoke(identity: I): void
   /** Say something once to whoever is connected now. It is not stored. */
   broadcast(event: unknown): void
+  /**
+   * Remove every entry of the change log, in the transaction this is called in: for what was deleted and must
+   * be gone from this actor's storage now, not after `changeLogRetention`. A device that was away takes the
+   * tables whole. Nothing outside the actor is reached.
+   */
+  emptyChangeLog(): void
   /** Several writes of the app's as one transaction. */
   transaction(writes: () => void): void
 }

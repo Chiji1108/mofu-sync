@@ -226,7 +226,7 @@ through it, and says what an insert recorded meanwhile knew of.
   of. There is at most one for each actor
   ([The in-flight batch](/docs/spec/connecting#the-in-flight-batch)).
 - **Catch-up**: what an actor sends a device that connects, up to the
-  actor's version at that moment: the entries of the change log after the
+  actor's version at that moment: what the rows have come to since the
   device's cursor, or a full resync.
 - **Full resync**, or **resync**: catch-up in which the actor sends its
   state whole, as inserts, and the device writes it over its confirmed
@@ -287,7 +287,7 @@ What an actor keeps besides the app's rows
 - **Version**: a counter in an actor. Every row change the actor applies
   takes the next number.
 - **Change log**: one entry for each transaction that changed synced
-  tables, which is what catch-up reads. It is kept for a period, not for
+  tables, by which catch-up knows what changed. It is kept for a period, not for
   ever: the **change log start version**, or **change log start**, is the
   version before the oldest entry. The app sets the period
   (`changeLogRetention`), counted from when an entry's transaction was

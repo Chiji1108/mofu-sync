@@ -29,8 +29,8 @@ What that decides:
   tombstones where the app says never to expire them. An app that wants
   every change kept adds a history outside the actor, and pays for it
   there ([Downstream](/docs/architecture/downstream)).
-- **A reconnect reads what changed.** Catch-up sends the kept changes
-  again and does not search the tables.
+- **A reconnect reads what changed.** Catch-up reads the kept changes, and
+  the rows they name, and does not search the tables.
 - **Not everything sent to everyone.** A paged table sends a page, not the
   table ([Partial sync](/docs/architecture/partial-sync)).
 

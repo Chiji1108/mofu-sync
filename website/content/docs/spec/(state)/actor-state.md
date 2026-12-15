@@ -72,7 +72,8 @@ actor is told is between it and its host, and is not a message of this
 protocol.
 
 The actor holds the latest state and judges every batch against it. The
-change log is only how a device that was away is told what it missed
+change log is only how the actor knows which rows a device that was away
+has missed something of
 ([Catch-up](/docs/spec/connecting#catch-up)).
 
 ## Trimming the change log
@@ -89,6 +90,16 @@ A transaction the actor does not log (one too large for an entry: a
 migration of the app's that writes every row) empties the change log. *Change log start*
 becomes the version it ended at, and the actor closes every socket, so
 that each device reconnects and takes the actor whole.
+
+The app may also empty the change log itself, in the transaction that
+deletes something: where that must be gone from the actor's storage now and
+not after the period. No entry is kept of that transaction either, and
+*change log start* becomes the version it ended at. A socket that is open is
+sent what the transaction changed, as ever, and stays open; a device that
+was away takes the actor whole. It
+reaches nothing outside the actor: not a device, a copy, or what was
+delivered downstream. Entries not yet delivered there are gone, and are
+said to be skipped ([Downstream](/docs/architecture/downstream)).
 
 ## Tombstone expiry
 

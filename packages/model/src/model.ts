@@ -101,6 +101,8 @@ export type Op = { seq: number; table: Table; key: string; gen: number; bad?: bo
   | { kind: 'delete' }
 )
 
+const columns: Column[] = ['a', 'b', 'n', 's', 'doc']
+
 /** The column an operation writes, where it writes one. */
 export const columnOf = (op: Op): Column | undefined =>
   op.kind === 'set' ? op.col : op.kind === 'add' ? 'n' : op.kind === 'elements' ? 's' : op.kind === 'merge' ? 'doc' : undefined
@@ -321,7 +323,7 @@ export type Socket = { open: boolean; welcomed: boolean; contract?: Contract; id
 
 // ---------------------------------------------------------------- actor
 
-type Entry = { after: number; version: number; changes: { change: Change; visibility: Visibility }[]; client?: number; batch?: number }
+export type Entry = { after: number; version: number; changes: { change: Change; visibility: Visibility }[]; client?: number; batch?: number }
 type Client = Batch & { results: [number, ChangeResult][] }
 
 export type ServerWrite = { table: Table; key: string } & (
@@ -476,11 +478,55 @@ export class Actor {
       this.send(sock, { type: 'line', changes, version: this.version, batch, results: c.results, caughtUp: true })
       return
     }
-    for (const e of this.changeLog) if (e.version > h.cursor!) this.send(sock, this.message(e, h.client, sock))
-    this.send(sock, { type: 'line', changes: [], after: this.version, version: this.version, batch, results: c.results, caughtUp: true })
+    this.send(sock, { type: 'line', changes: this.changedSince(h.cursor!, h.identity), after: h.cursor!, version: this.version, batch, results: c.results, caughtUp: true })
   }
 
-  private message(e: Entry, to: number, sock: Socket): Down {
+  /**
+   * What an identity's rows have come to since a version: the change log says
+   * which rows changed, and the rows say what they hold now. A value written
+   * and then written over, or a row made and then deleted, is not among it.
+   */
+  protected changedSince(cursor: number, identity: number): Change[] {
+    const see = this.visible(identity)
+    const byRow = new Map<string, Change[]>()
+    // Whom a change excludes is of the life it was made on: the row under the key now may be another.
+    for (const e of this.changeLog) {
+      if (e.version <= cursor) continue
+      for (const c of e.changes) if (see(c)) byRow.set(`${c.change.table}/${c.change.key}`, [...(byRow.get(`${c.change.table}/${c.change.key}`) ?? []), c.change])
+    }
+    const deleted: Change[] = []
+    const inserted: Change[] = []
+    const updated: Change[] = []
+    for (const changes of byRow.values()) {
+      const first = changes[0]!
+      const at = { table: first.table, key: first.key }
+      const held = this.db[first.table].get(first.key)
+      const now = held && see(held) ? held : undefined
+      // The life this identity had at the cursor, if it had one: the first change since is then not an insert.
+      const before = first.kind === 'insert' ? undefined : first.gen
+      const lives = now !== undefined && now.gens[0] === before
+      if (before !== undefined && !lives) deleted.push({ ...at, gen: before, kind: 'delete' })
+      if (now && !lives) inserted.push({ ...at, gen: now.gens[0]!, kind: 'insert', row: wire(now) })
+      if (!now || !lives) continue
+      const update = { ...at, gen: now.gens[0]!, kind: 'update' as const }
+      const written = new Set<Column>()
+      for (const c of changes) {
+        if (c.kind !== 'update') continue
+        if (c.coalesced !== undefined) updated.push({ ...update, coalesced: c.coalesced })
+        for (const col of columns) if (c[col] !== undefined) written.add(col)
+      }
+      for (const col of written) {
+        const gen = now.restarted[col]
+        // A document is sent as it is held, not as the payloads that made it.
+        updated.push({ ...update, [col]: structuredClone(now[col]), ...(gen !== undefined && gen > cursor && { restarted: { col, gen } }) })
+      }
+    }
+    // A row comes after the one it follows, and after the update that says by what generations that one is known: it may name any of them.
+    inserted.sort((x, y) => Number(x.table === 'c') - Number(y.table === 'c'))
+    return [...deleted, ...updated, ...inserted]
+  }
+
+  protected message(e: Entry, to: number, sock: Socket): Down {
     const own = e.client === to
     const changes = e.changes.filter((c) => this.visible(sock.identity)(c)).map((c) => structuredClone(c.change))
     const batch = own ? { number: e.batch!, after: e.after, version: e.version } : undefined
@@ -585,7 +631,7 @@ export class Actor {
       if (on === truly(col) && result === 'rejected' && op.kind !== 'set' && !op.bad) this.stale.push(`${op.kind} of ${id} was refused on its own generation of ${col}`)
     }
     if (op.kind === 'insert' && before && change?.kind === 'update') {
-      for (const c of ['a', 'b', 'n', 's', 'doc'] as const) if (change[c] !== undefined && truly(c) !== undefined) this.stale.push(`an insert of ${id} changed ${c}, which was restarted`)
+      for (const c of columns) if (change[c] !== undefined && truly(c) !== undefined) this.stale.push(`an insert of ${id} changed ${c}, which was restarted`)
     }
     if (!change) {
       if (result === 'gone' && mine && op.kind !== 'insert') this.astray.push(`${op.kind} of ${id} was refused on its own life`)

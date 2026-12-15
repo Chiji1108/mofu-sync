@@ -190,8 +190,9 @@ history, to show how they are read:
 - Alice's browser finds the network.
 
 Her change names a row that is gone, so it is not applied, and her app is
-told so with the reason: *gone*. In catch-up, her browser is sent Bob's
-change and then Charlie's delete, and the task leaves her list. Nothing is
+told so with the reason: *gone*. In catch-up, her browser is sent the
+delete alone, and the task leaves her list. Bob's title, which no one will
+see again, is not sent. Nothing is
 brought back, and nothing was dropped without her app hearing of it
 ([What always holds](/docs/architecture/invariants), 9).
 

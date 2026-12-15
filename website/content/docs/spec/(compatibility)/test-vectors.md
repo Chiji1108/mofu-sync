@@ -315,7 +315,19 @@ The change log and tombstone expiry:
 
 - a device catches up from the change log and ends as one that was
   connected all along: edits, inserts, deletes, and a row made and deleted
-  while it was away;
+  while it was away, of which it is sent nothing;
+- a value written twice while a device was away: the last alone is sent;
+- a row deleted and made again while a device was away, hidden from it
+  before, now, both or neither;
+- a row that follows one by a generation coalesced while the device was
+  away;
+- a document changed while a device was away, which has edits of its own
+  still to send;
+- an edit that waits while catch-up confirms the batch before it, of a
+  column another has written since;
+- catch-up cut off before it is read: the device's rows and cursor are as
+  they were, and a row made before the cut and deleted after it is not on
+  the device;
 - a device with a cursor before *change log start* is resynced, and keeps its outbox;
 - entries are removed by age, and by room; *change log start* moves;
 - a transaction that is not logged: every socket is closed and every
@@ -327,8 +339,10 @@ The change log and tombstone expiry:
   when it is sent on the next;
 - an earlier socket is closed though the new hello is answered
   *incompatible*, and who was present on it is gone for the others;
-- the change log is trimmed while a device is part way through catching
-  up;
+- the change log is trimmed after catch-up was sent and before it is read,
+  and the socket closes;
+- the app empties the change log: open sockets stay, and a device that was
+  away takes the actor whole;
 - `since` answered with the whole: the receiver removes what it no longer
   holds;
 - a tombstone expires by age alone;

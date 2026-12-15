@@ -99,6 +99,11 @@ What the server and its operator do:
   heard, in the order heard. Each is left out when empty.
 - A table with no rows is left out.
 
+What the actor sent is not in a vector, only what everyone held at the end.
+So a name that ends "the device is sent nothing of it" is checked by the
+model's own tests; an implementation that sends more, and ends the same,
+passes the vector and not the specification.
+
 ## Attachments
 
 The vectors in `attachments/` are of a smaller model, of attachments

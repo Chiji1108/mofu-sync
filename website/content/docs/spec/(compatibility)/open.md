@@ -6,7 +6,8 @@ title: Open questions
   2 MB at most ([Terms](/docs/spec/terms#data-model)), a host takes a
   message of 32 MiB, and the numbers follow from how many rows a batch,
   a page and a transaction may hold. A page also carries the rows that
-  follow its rows.
+  follow its rows. The first of them also decides how much a device can have
+  missed and still continue, since what it missed is one message.
 - How a row's size is counted alike on a device and on the actor, so
   that a device can tell before it sends.
 - How a device learns that a merging column's document is near the
@@ -15,6 +16,9 @@ title: Open questions
   arrived, and whether it keeps an index of its own for it.
 - A row deleted with the rows that follow it: whether a table may ask
   that they stay.
+- Whether an entry of the change log need hold values at all. Catch-up reads
+  from it only which rows and columns changed, whom each change excluded, and
+  the generations; what is delivered downstream still needs the values.
 - Whether several entries of the change log may share a row so that
   removing them writes less.
 - How a composite primary key is kept as one value in Mofu's own tables.

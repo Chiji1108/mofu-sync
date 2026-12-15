@@ -62,7 +62,8 @@ otherwise.
 | A connection replaced, and the new hello is answered *incompatible* | The earlier socket is closed all the same |
 | A connection replaced, and someone was present on the old one | The others are told they are gone, and hear them again from the new socket |
 | A batch applied, and its answer lost | Sent again, it is answered from what the actor kept, and changes nothing |
-| The change log trimmed while a device is part way through catching up | The device, connecting again, is before the change log's start: it takes the actor whole and ends as the actor is |
+| Catch-up cut off before it has arrived whole | Nothing of it was written. The device, connecting again, is sent what its rows have come to by then |
+| The change log trimmed in between | The device is before the change log's start: it takes the actor whole and ends as the actor is |
 | A full resync cut off part way | The device gave up its cursor when it began; it begins again |
 | A device away longer than deletes are remembered | Its old inserts may make rows again: the stated limit ([What can go wrong](/docs/architecture/failure-model)) |
 | The actor restored while a batch is in flight | The batch is told *removed*, what was never sent is told *reset*, and nothing is made twice |

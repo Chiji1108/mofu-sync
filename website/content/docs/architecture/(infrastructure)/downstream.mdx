@@ -149,6 +149,10 @@ What happens to entries not yet delivered downstream is chosen for each destinat
   app is told when it passes a size the app sets. A Durable Object holds
   10 GB, so this is a choice to make knowingly.
 
+An app that empties the change log itself
+([State, and a short change log beside it](/docs/architecture/server#what-mofu-does-there))
+leaves a gap in either, on record as a *skipped* one.
+
 ### Actors that appear and end
 
 - **An actor delivers *born* downstream before its first entry**, and again under a
