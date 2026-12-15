@@ -24,7 +24,9 @@ a language spells one in its own way (`full_resync` on the wire,
   ([Actor state](/docs/spec/actor-state)).
 - **Device**: one SQLite database of the app, on one machine.
 - **Client id**: 16 random bytes that name a device, made when Mofu's
-  tables are first created in it and never changed.
+  tables are first created in it, and made anew only where the app has the
+  device go on as a new client
+  ([A database set back](/docs/spec/connecting#a-database-set-back)).
 - **Identity**: who a socket speaks for, as the app told the actor when the
   socket was opened ([Connecting](/docs/spec/connecting)). Several devices
   may have one identity.

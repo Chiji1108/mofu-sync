@@ -161,6 +161,17 @@ Reset:
   an actor;
 - a reset for one actor leaves the outbox of another as it was.
 
+A database set back:
+
+- set back to before a batch the actor has applied: nothing is sent or
+  received. Going on as a new client, every operation is told *removed*,
+  and an amount added before is not added twice;
+- the same, where the device has since given more seqs than the actor has
+  seen;
+- set back to where the actor has applied nothing of its since: it goes on
+  as it was;
+- set back, and the actor restored: it is found before the device is reset.
+
 Contracts:
 
 - a hello whose contract the actor does not take: *incompatible*; the

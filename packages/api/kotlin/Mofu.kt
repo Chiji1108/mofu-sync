@@ -163,8 +163,9 @@ sealed interface Outcome {
 enum class Status {
     OFFLINE, SYNCING, SYNCED, INCOMPATIBLE, REFUSED,
     /**
-     * This database's client id is not the one this installation is known by:
-     * the database may have come from a backup or from another device. Nothing
+     * This database's client id is not the one this installation is known by,
+     * or the server has applied changes it never sent: it may have come from
+     * a backup or from another device. Nothing
      * is sent or received until the app calls `startAsNewClient()`.
      */
     CLIENT_UNCONFIRMED,
