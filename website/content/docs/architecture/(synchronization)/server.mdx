@@ -220,8 +220,9 @@ those rows hold now. A message taken back while a phone was off is never
 sent to that phone, and neither is a value that was written over
 ([Catch-up](/docs/spec/connecting#catch-up)). It is one message, taken in
 whole or not at all; where it would be too large, the device takes the
-state whole. So
-what a reconnect reads grows with what changed, not with the tables, and
+state whole.
+
+So what a reconnect reads grows with what changed, not with the tables, and
 nothing is kept for good that grows with the number of edits
 ([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)).
 
@@ -269,21 +270,10 @@ code in a sync actor, both needed for [From one sync actor to another](/docs/arc
   keep.
 
 **What was deleted stays in the kept changes for their period**, where no
-device is sent it. Where it must be gone sooner (someone deletes their
-account), the app empties them:
-
-```ts
-this.mofu.transaction(() => {
-  // ...delete the person's rows
-  this.mofu.emptyChangeLog()
-})
-```
-
-Devices that were away then take the state whole, and lose the older pages
-they held, so it is not for every message taken back. It reaches this
-actor's storage alone. A device that had the row and is offline, a copy
-in R2, a stream, a backup: each forgets in its own time. A document that merges
-may keep in itself what was deleted from it; that is its format's.
+device is sent it. Nor does catch-up reach what has already left: a device
+that had the row and is offline, a copy in R2, a stream, a backup. Each
+forgets in its own time. A document that merges may keep in itself what
+was deleted from it; that is its format's.
 
 ## When the tables change
 

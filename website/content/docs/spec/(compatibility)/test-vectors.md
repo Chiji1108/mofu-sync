@@ -341,8 +341,6 @@ The change log and tombstone expiry:
   *incompatible*, and who was present on it is gone for the others;
 - the change log is trimmed after catch-up was sent and before it is read,
   and the socket closes;
-- the app empties the change log: open sockets stay, and a device that was
-  away takes the actor whole;
 - `since` answered with the whole: the receiver removes what it no longer
   holds;
 - a tombstone expires by age alone;

@@ -91,16 +91,6 @@ migration of the app's that writes every row) empties the change log. *Change lo
 becomes the version it ended at, and the actor closes every socket, so
 that each device reconnects and takes the actor whole.
 
-The app may also empty the change log itself, in the transaction that
-deletes something: where that must be gone from the actor's storage now and
-not after the period. No entry is kept of that transaction either, and
-*change log start* becomes the version it ended at. A socket that is open is
-sent what the transaction changed, as ever, and stays open; a device that
-was away takes the actor whole. It
-reaches nothing outside the actor: not a device, a copy, or what was
-delivered downstream. Entries not yet delivered there are gone, and are
-said to be skipped ([Downstream](/docs/architecture/downstream)).
-
 ## Tombstone expiry
 
 Devices learn of a delete from the change log. The tombstones are kept
