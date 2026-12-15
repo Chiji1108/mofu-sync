@@ -5,7 +5,7 @@
 // proposed API as a declaration.
 
 import { digest, type ColumnDefinition, type Definition, type Reference, type TableDefinition } from '@mofu-sync/definition'
-import { getTableName, sql, type SQL } from 'drizzle-orm'
+import { sql, type SQL } from 'drizzle-orm'
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Tables } from '../../api/src/client.ts'
 import type { Merged, Payload } from '../../api/src/merge.ts'
@@ -163,7 +163,7 @@ export function define<S extends Schema>(definition: {
 
     // SQLite on the server takes 100 columns in a table, and two of them are Mofu's.
     if (config.columns.length > maxColumns) no(`a synced table has at most ${maxColumns} columns, and this one has ${config.columns.length}`)
-    const key = keyOf(table)
+    const key = keyOf(table).map((c) => c.name)
     if (key.length === 0) no('a synced table has a primary key')
     keys.set(table, key)
 
@@ -225,10 +225,10 @@ export function define<S extends Schema>(definition: {
   return { format: 1, digest: digest(manifest), manifest, schema, resolutions, formats: [...formats.values()] }
 }
 
-/** The names of a table's key columns, in the key's order. */
-function keyOf(table: SQLiteTable): string[] {
+/** A table's key columns, in the key's order. */
+function keyOf(table: SQLiteTable): SQLiteColumn[] {
   const { columns, primaryKeys } = getTableConfig(table)
-  return (primaryKeys[0]?.columns ?? columns.filter((c) => c.primary)).map((c) => c.name)
+  return primaryKeys[0]?.columns ?? columns.filter((c) => c.primary)
 }
 
 /** One kind of sync actor a device holds, and where its rows are in the device's tables. */
@@ -261,11 +261,12 @@ export declare function tables<S extends Schema>(schema: S, holds: Holds<S>[]): 
  * reading.
  */
 export function arrival<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQL<number | null> {
-  // In a query of one table Drizzle leaves the table's name off a column, and one called `key` would be Mofu's.
-  const own = (name: string) => sql`${sql.identifier(getTableName(table))}.${sql.identifier(name)}`
+  // Drizzle leaves the table's name off a column it finds in what a query of one table selects, and one
+  // called `key` would be Mofu's. Inside an expression of its own it is written in full.
+  const own = (column: SQLiteColumn) => sql`${column}`
   // As Mofu writes it: the key's columns but for the actor's, each as SQLite quotes it.
-  const key = sql.join(keyOf(table).filter((name) => name !== actor.name).map((name) => sql`quote(${own(name)})`), sql` || ',' || `)
+  const key = sql.join(keyOf(table).filter((c) => c.name !== actor.name).map((c) => sql`quote(${own(c)})`), sql` || ',' || `)
   // Its name in the database, where the query calls it by another.
   const held = (table as unknown as Record<symbol, string>)[Symbol.for('drizzle:OriginalName')]!
-  return sql<number | null>`(select "mofu_arrival"."arrival" from "mofu_arrival" where "mofu_arrival"."actor" = ${own(actor.name)} and "mofu_arrival"."table" = ${sql.raw(`'${held.replaceAll("'", "''")}'`)} and "mofu_arrival"."key" = ${key})`
+  return sql<number | null>`(select "mofu_arrival"."arrival" from "mofu_arrival" where "mofu_arrival"."actor" = ${own(actor)} and "mofu_arrival"."table" = ${sql.raw(`'${held.replaceAll("'", "''")}'`)} and "mofu_arrival"."key" = ${key})`
 }
