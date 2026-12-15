@@ -182,6 +182,10 @@ public final class Mofu: Sendable {
   public func actor(_ name: String) -> Actor { fatalError() }
   /// The outcomes of operations that were not applied. The rows are already as the server has them.
   public var outcomes: AsyncStream<OperationOutcome> { fatalError() }
+  /// The sync actors with a change of the app's they have not answered, by name: those not connected too,
+  /// and a row deleted or let go of as well. Empty, nothing is lost by signing out, but for files still on
+  /// their way (`uploads`).
+  public var pending: AsyncStream<Set<String>> { fatalError() }
   /// Go on as a new client, where the status is `clientUnconfirmed`. The database takes a new client
   /// id, and every sync actor it holds is reset: what was not confirmed leaves the outbox and comes
   /// through `outcomes` as removed, since the database it came from may have sent it. Rows are kept,
@@ -203,8 +207,13 @@ public final class Mofu: Sendable {
     public func disconnect() async throws { fatalError() }
     /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
     /// not confirmed comes through `outcomes`: `reset` where it was never sent, and `removed` where it was
-    /// and may have been applied. To have it all sent, wait for `synced` first.
+    /// and may have been applied. To have it all sent, `flush` first.
     public func letGo() async throws { fatalError() }
+    /// Wait until the actor has answered everything written on this device up to the call. What is written
+    /// after is not waited for. Answered is not accepted: what was refused comes through `outcomes`. It sends
+    /// nothing that would not be sent without it: where the device is not connected it waits, until the task
+    /// is cancelled and it throws. Bytes of files are not waited for (`uploads`).
+    public func flush() async throws { fatalError() }
     public var status: AsyncStream<Status> { fatalError() }
     /// Bytes kept outside the rows: photos, videos, documents.
     public var attachments: Attachments { fatalError() }

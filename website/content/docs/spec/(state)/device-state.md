@@ -124,6 +124,9 @@ It can read too whether a row is **pending**: whether the outbox holds an
 operation on its key. And it can read which actors have an operation in the
 outbox, on a row the app still has or not.
 
+It can wait for the operations it has made so far: until none for that actor, up to the *last seq* as
+it stood when the app asked, is in the outbox.
+
 Whenever a confirmed row changes or an operation leaves the outbox, the
 device works out again the rows the outbox names, and writes them with its
 triggers told to record nothing. Columns of the app's table that are not

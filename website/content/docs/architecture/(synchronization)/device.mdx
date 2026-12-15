@@ -474,11 +474,11 @@ from the app's write of it until the result arrives, whether it has been sent or
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
 
-```ts title="web/src/Tasks.tsx"
+```ts title="web/src/Waiting.tsx"
 // Those with a change the server has not answered.
 const { data: waiting } = useReactiveQuery(
   client,
-  db.select({ id: tasks.id }).from(tasks).where(and(eq(tasks.workspace, name), pending(tasks, tasks.workspace))),
+  db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, name), pending(tasks, tasks.workspace))),
 )
 ```
 
@@ -511,10 +511,10 @@ fun waiting(channel: String): Flow<List<String>>
 
 ```rust title="desktop/src/main.rs"
 // Those with a change the server has not answered.
-let _waiting = message::Entity::find()
+message::Entity::find()
     .filter(pending(message::Entity, message::Column::Workspace))
     .all(db)
-    .await?;
+    .await
 ```
 
 </Tab>
@@ -544,6 +544,58 @@ return sync.pending((names) => {
 ```
 
 The status cannot say it: a device that is `offline` may have changes to send or none.
+
+**To wait for the answers, `flush()`.** It ends once the server has answered everything
+written on the device up to the call. Before a person signs out, say, or before letting go:
+
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
+```ts
+await family.flush({ signal: AbortSignal.timeout(10_000) })
+await family.letGo()
+```
+
+</Tab>
+<Tab value="iPhone">
+
+```swift
+try await family.flush() // cancelling the task ends the wait
+try await family.letGo()
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin
+withTimeout(10.seconds) { family.flush() }
+family.letGo()
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust
+timeout(Duration::from_secs(10), family.flush()).await??;
+family.let_go().await?;
+```
+
+</Tab>
+</Tabs>
+
+- **What is written after the call is not waited for.** Waiting for `synced`, or
+  for `pending` to be empty, may never end while someone goes on typing. This ends.
+- **It waits, and does nothing else.** Mofu sends as soon as it can without being asked. Where the device
+  is not connected, `flush` waits until it is, so the app says how long to wait.
+  Ending the wait changes nothing: the changes are kept and sent as before.
+- **It ends whatever the answers were.** What was refused came through `outcomes`. It
+  ends too where the changes were handed back instead of sent: at a reset, or where the actor was let go of.
+- **It does not outlive the app.** Where the app is closed, the changes are still in the
+  outbox and the wait is gone. Started again, the app asks `pending`, or flushes again.
+- **The bytes of files are not waited for**: `uploads` says when none is left.
+
+It needs nothing kept for it. Each operation has a number; Mofu takes the last one at the call,
+and waits until no operation of that actor up to it is in the outbox.
 
 ## Holding many, connected to some
 
@@ -615,8 +667,7 @@ family.let_go().await?;
   ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)):
   as `reset` what was never sent, which the app may write again elsewhere, and as
   `removed` what was sent and not answered, which the server may have applied.
-  To have it sent instead, the app stays connected until `pending` no longer names the
-  actor, then lets go. Files this device kept for the actor are removed with the rows, sent or not.
+  To have it sent instead, the app waits for [`flush()`](#what-the-server-has-not-answered), then lets go. Files this device kept for the actor are removed with the rows, sent or not.
 
 **Letting go of a partition is not the same** ([Partial sync](/docs/architecture/partial-sync)).
 There too the rows leave the device, but the actor is still held, so what the

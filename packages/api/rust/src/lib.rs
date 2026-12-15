@@ -336,9 +336,15 @@ impl Actor<'_> {
     }
     /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
     /// not confirmed comes through `outcomes`: `Reset` where it was never sent, and `Removed` where it was
-    /// and may have been applied. To have it all sent, stay connected until
-    /// `Mofu::pending` does not name it.
+    /// and may have been applied. To have it all sent, `flush` first.
     pub async fn let_go(&self) -> Result<(), Error> {
+        todo!()
+    }
+    /// Wait until the actor has answered everything written on this device up to the call. What is written
+    /// after is not waited for. Answered is not accepted: what was refused comes through `outcomes`. It sends
+    /// nothing that would not be sent without it: where the device is not connected it waits, and dropping the
+    /// future ends the wait. Bytes of files are not waited for (`uploads`).
+    pub async fn flush(&self) -> Result<(), Error> {
         todo!()
     }
     pub fn status(&self) -> watch::Receiver<Status> {

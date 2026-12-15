@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import { useReactiveQuery } from 'sqlocal/react'
 import { Celebration } from '../Celebration.tsx'
 import { SyncStatus } from '../SyncStatus.tsx'
+import { Waiting } from '../Waiting.tsx'
 import { Tasks } from '../Tasks.tsx'
 import { client, db } from '../db.ts'
 import { channels } from '../schema.ts'
@@ -30,6 +31,7 @@ function Workspace() {
   return (
     <>
       <SyncStatus />
+      <Waiting />
       <Celebration />
       <Card>
         <CardHeader>

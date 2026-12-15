@@ -348,6 +348,9 @@ Generations:
   written; none after a reset;
 - which actors have something unanswered: one whose only operation is a delete, and one
   whose row was let go of with its partition, among them;
+- a wait for what was written so far: it ends though the app goes on writing; only after the last
+  batch that holds any of it is answered; where the answer is that a change was *rejected* or
+  *gone*; at a reset; at once where nothing waits; and not for another actor's operations;
 - an insert of a key whose tombstone has expired makes the row whatever the
   device knew;
 - a synced row deleted, made, deleted and made again before anything is

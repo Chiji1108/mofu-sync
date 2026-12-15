@@ -210,8 +210,7 @@ export type Actor<S, P = never, E = never> = {
    * Stop holding it. Its rows are removed from this device; nothing is
    * deleted on the server. What was not confirmed comes through `outcomes`:
    * `reset` where it was never sent, and `removed` where it was and may have
-   * been applied. To have it all sent, stay connected until
-   * `pending` does not name it.
+   * been applied. To have it all sent, `flush` first.
    */
   letGo(): Promise<void>
   /** Bytes kept outside the rows: photos, videos, documents. */
@@ -220,6 +219,13 @@ export type Actor<S, P = never, E = never> = {
   presence: Presence<P>
   /** Things said once to whoever is connected. */
   broadcast: Broadcast<E>
+  /**
+   * Wait until the actor has answered everything written on this device up to the call. What is written after
+   * is not waited for. Answered is not accepted: what was refused comes through `outcomes`. It sends
+   * nothing that would not be sent without it: where the device is not connected it waits, until `signal`
+   * ends the wait and it throws. Bytes of files are not waited for (`uploads`).
+   */
+  flush(options?: { signal?: AbortSignal }): Promise<void>
   /** Where this device stands with the actor. The listener is called now and on each change; the function returned stops it. */
   status(listener: (status: Status) => void): () => void
   /** One partition of a table. */

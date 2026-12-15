@@ -58,18 +58,20 @@ async fn open_channel(sync: &Mofu, db: &DatabaseConnection) -> Result<(), Box<dy
         .all(db)
         .await?;
 
-    // Those with a change the server has not answered.
-    let _waiting = message::Entity::find()
-        .filter(pending(message::Entity, message::Column::Workspace))
-        .all(db)
-        .await?;
-
     // A search of the app's own server gave a key: bring that message in.
     workspace.fetch(message::Entity, ["m-8d2f".to_owned()]).await?;
 
     // The person leaves the channel.
     channel.let_go().await?;
     Ok(())
+}
+
+async fn waiting(db: &DatabaseConnection) -> Result<Vec<message::Model>, sea_orm::DbErr> {
+    // Those with a change the server has not answered.
+    message::Entity::find()
+        .filter(pending(message::Entity, message::Column::Workspace))
+        .all(db)
+        .await
 }
 
 async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
@@ -178,6 +180,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sync = start(db.clone()).await?;
     open_channel(&sync, &db).await?;
     write_offline(&db).await?;
+    println!("{} not synced yet", waiting(&db).await?.len());
     send_file(&sync, &db, Path::new("plan.pdf")).await?;
     for row in file::Entity::find().all(&db).await? {
         open_file(&sync, &row).await?;

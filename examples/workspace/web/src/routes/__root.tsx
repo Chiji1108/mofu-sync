@@ -17,9 +17,9 @@ export const Route = createRootRoute({
 function App() {
   useEffect(() => {
     void warn()
-    const stops = [listen(), sendWhatWaits()]
-    return () => stops.forEach((stop) => stop())
+    return listen()
   }, [])
+  useEffect(sendWhatWaits, [])
 
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
