@@ -332,8 +332,8 @@ into it from the table they were in, by the app's own `insert`, as the actor sta
 - **The app says the order and whom each row is for.** The order of the writes is the order of
   [arrival](#the-order-rows-arrived-in), and so of pages.
 - **`changed` is told of it, as of any write.** Another actor that follows these rows needs that. A
-  notification to a person does not, and the app leaves those out while it copies: `changed` is called
-  before the write returns, so a field of the actor's says whether it is copying.
+  notification to a person does not, and the app leaves those out until the copy is done, which it
+  notes in the actor's storage ([how](/docs/guides/existing-data#on-the-server)).
 - **A synced table that has rows when Mofu first sets it up stops the actor**, with the
   table's name. Taken as they are, rows meant to exclude someone would be sent to everyone.
 
@@ -360,21 +360,35 @@ It is called in the same turn as the write, and nothing is awaited between:
 1. the transaction commits;
 2. its changes are given to the sockets of the devices that are to have them;
 3. `changed` is called, and returns;
-4. the app's `insert`, `update` or `transaction` returns. For a device's batch, the actor takes
+4. Mofu notes that this version has been told;
+5. the app's `insert`, `update` or `transaction` returns. For a device's batch, the actor takes
    its next message.
 
-- **So the app knows what it is told of.** A field set before a write and put back after it
-  holds while `changed` runs. What `changed` broadcasts reaches a device after the change itself.
+- **What `changed` writes itself is the exception.** That write returns at once, before it
+  is told. It is told when the call under way has returned, so calls never overlap and keep
+  the order of the versions. The first write, outside `changed`, returns when all of
+  them have been told. A `changed` that always writes never ends.
 - **Once for a transaction.** Writes inside `mofu.transaction` are told together, when
   the whole has committed, and not at all if it throws. A transaction begun on the storage itself is not known to Mofu, so
   Mofu's writes are not put inside one.
-- **One call at a time, in the order of the versions.** `changed` may write. That is another
-  transaction, and is told once this call has returned. A `changed` that always writes never ends.
-- **What it throws is logged.** The write stands, the caller is not told that it failed, and it is not
-  called again for it.
-- **An actor that stopped before it returned calls it again as it next starts**, before the first
-  request. So it may be told of a change twice, and is told of it at least once. Work that takes longer, such as a call to another
-  actor, is begun in it and given to `waitUntil`; whether that succeeded is the app's to note.
+- **An actor that stopped between 1 and 4 calls it again as it next starts**, before the first
+  request, for each transaction not noted.
+
+What can be relied on, and what is the app's to make sure of:
+
+| | |
+| --- | --- |
+| `changed` is called for every transaction that committed, in order | Mofu's. At least once: twice, where the actor stopped before the note |
+| What it broadcasts follows the change on a device's socket | Mofu's. A broadcast itself is not kept for who is away |
+| It is called once and no more | no one's: what it does must bear being done twice |
+| It did its work, where it threw | the app's. Mofu logs the error, notes the version as told and does not call again: the write stands, and a mistake in the code would be called for ever |
+| What it began and did not wait for succeeded: a push notification, a call to another actor | the app's. `waitUntil` keeps the actor up, and tries nothing again |
+
+**So what must happen is written down in `changed`, and done from there.** It puts a row in a table of the app's that is not synced,
+under a key made of the version and whom it is for, so that a second call adds no second row. The work is then
+begun from the row, which is deleted when it has succeeded, and tried again while it is there. The other end may still be told
+twice, and knows it by the same key. Where the other end is a sync actor there is less to do: it remembers how far it has taken, and
+asks ([From one sync actor to another](/docs/architecture/actor-to-actor)).
 
 **What was deleted stays in the kept changes for their period**, where no
 device is sent it. Nor does catch-up reach what has already left: a device

@@ -49,6 +49,7 @@ function takeSome(mofu: Mofu<typeof schema, string>) {
 
 export async function takeOldChat(ctx: DurableObjectState, mofu: Mofu<typeof schema, string>) {
   while (takeSome(mofu)) await ctx.storage.sync() // Stored, before the next.
+  ctx.storage.kv.put('oldChatCopied', true) // From here on, what changes is news.
 }
 ```
 
@@ -99,10 +100,11 @@ What to watch for:
   at a time took 33.
 - **All the parts together have 30 seconds**, which is what a Durable Object has to start. Past that it is reset. Whether it then goes on from the
   parts already stored has [not been tried on Cloudflare](/docs/project/open-questions).
-- **Old messages are not news.** `changed` is told of every row copied. Where it notifies people, the actor has a
-  field, `copying = true`, that is set to false after the copy, in the same `blockConcurrencyWhile`; while it is true `changed` notifies no one.
-  It begins true at every start, so a part told again after the actor stopped is quiet too. A change
-  made just before the actor stopped may then go without its notification, though never without being synced.
+- **Old messages are not news.** `changed` is told of every row copied. Where it notifies people, it first asks
+  `ctx.storage.kv.get('oldChatCopied')`, and notifies no one until that is there. Nothing but the copy can change the
+  actor before then, since no request is answered, so no news is lost.
+- **That it is done is stored, not kept in a field.** `changed` is called again for what the actor had not finished
+  telling when it stopped. A field that begins true at every start would silence that too, long after the copy.
 - **What was taken back is not brought back.** Where a device may still send such a row again, the server
   keeps its id, in a table of its own or as a row that says so, and the check refuses it.
 - **Old files stay where they are.** A column of attachments names only files Mofu has stored.

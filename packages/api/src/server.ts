@@ -148,10 +148,11 @@ export type Options<S extends Schema, I> = {
    * Called after each transaction that changed synced tables, the app's own
    * writes and those of devices alike: once it has committed and its changes are on
    * their way to the devices, and before the call that wrote returns. One call
-   * at a time, in the order of their versions: what it writes itself is told
-   * when it has returned. What it throws is logged, and undoes nothing.
-   * Where the actor stopped before it returned, it is called again as the
-   * actor next starts.
+   * at a time, in the order of their versions: so a write made in it returns
+   * first, and is told when it has returned. It is called at least once for each:
+   * again as the actor next starts, where the actor stopped before it
+   * returned. What it throws is logged, undoes nothing and is not tried again, and what
+   * it began and did not wait for is the app's to make sure of.
    */
   changed?(changes: Changes<S>): void
   /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */

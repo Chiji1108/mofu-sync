@@ -30,4 +30,5 @@ function takeSome(mofu: Mofu<typeof schema, string>) {
 
 export async function takeOldChat(ctx: DurableObjectState, mofu: Mofu<typeof schema, string>) {
   while (takeSome(mofu)) await ctx.storage.sync() // Stored, before the next.
+  ctx.storage.kv.put('oldChatCopied', true) // From here on, what changes is news.
 }
