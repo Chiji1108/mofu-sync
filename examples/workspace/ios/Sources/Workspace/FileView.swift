@@ -17,7 +17,7 @@ func sendPhoto(_ photo: URL, size: CGSize) async throws {
   @Dependency(\.defaultDatabase) var database
   @Dependency(\.defaultMofu) var mofu
   let workspace = try await mofu.open("workspaces/design-team")
-  // Copied into this device's store and hashed. Nothing waits for the server.
+  // Copied into this device's store. Nothing waits for the server.
   let file = try await workspace.attachments.create(
     from: photo,
     type: "image/jpeg",

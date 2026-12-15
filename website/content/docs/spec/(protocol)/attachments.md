@@ -21,7 +21,6 @@ the column may be null, or one reference: a JSON object of at most
 | Member | Meaning |
 | --- | --- |
 | `id` | the attachment id: 16 random bytes the device made, as 32 lowercase hex digits |
-| `hash` | `sha256-8m:` and 64 lowercase hex digits ([The hash](#the-hash)) |
 | `size` | the number of bytes: an integer from 1 to 83,886,080,000 |
 | `type` | the media type, as the device said it. Not checked |
 | `name` | a file name, or absent. Not checked, and not a path |
@@ -32,20 +31,8 @@ text, takes a column version, and is resolved as a value column is, by
 *last*, *reject* or *server*. An attachment never changes, so a column
 is given another file by writing another reference.
 
-## The hash
-
-A file is cut into parts of 8,388,608 bytes, the last one whatever is
-left. Each part's hash is its SHA-256. The attachment's hash is the
-SHA-256 of the parts' hashes, 32 bytes each, in order. A file of one
-part is hashed the same way: the SHA-256 of its SHA-256.
-
-A device that has read an attachment whole checks it against the
-reference's hash and size before it gives it to the app as that
-attachment. Bytes that differ are not it.
-
-The server checks the same thing on the way in, a part at a time
-([Sending a part](#sending-a-part)): an attachment is stored only once
-its parts are the ones its hash says.
+Nothing here says what the bytes are. An app that must know that a file
+is the one it meant keeps a checksum of its own in `app`, and compares.
 
 ## attach
 
@@ -55,7 +42,7 @@ been told is stored.
 | Field | Meaning |
 | --- | --- |
 | id | the attachment id |
-| hash, size, type | as the reference has them |
+| size, type | as the reference has them |
 
 ## What the actor does with it
 
@@ -65,18 +52,14 @@ The actor keeps a table of attachments
 
 1. If the size is more than the app allows, or more than a reference may
    say: `attached`, refused as *too large*.
-2. If the actor has the id, for another identity or with another hash or
-   size: `attached`, refused as *taken*.
+2. If the actor has the id, for another identity or with another size:
+   `attached`, refused as *taken*.
 3. If the actor has the id and it is stored: `attached`, stored.
-4. If the actor does not have the id, it begins an upload in storage
-   under a name it makes at random, and keeps the attachment as granted:
-   the hash, the size and the type, the socket's identity, the name, and
-   the parts taken so far, which are none. The name is not the id and is
-   never sent.
-5. `attached`, with the parts still to send. If none is, the actor
-   stopped after the last one: it goes on as it does when the last part
-   is taken ([When every part is there](#when-every-part-is-there)), and
-   answers with what came of it.
+4. If the actor does not have the id, it begins a multipart upload in
+   storage, under a name it makes at random, and keeps the attachment as
+   granted: the size and the type, the socket's identity, and the upload.
+   The name is the **upload id**. It is never used for another upload.
+5. `attached`, with the upload id.
 
 An actor whose app takes no attachments refuses every `attach` as *too
 large*.
@@ -87,7 +70,7 @@ large*.
 | --- | --- |
 | id | the attachment id |
 | stored | the bytes are in storage |
-| missing | in place of stored: the numbers of the parts still to send, as ranges |
+| upload | in place of stored: the id of the upload to send the parts to |
 | refused | in place of both: *too large* or *taken* |
 
 ## Over HTTP
@@ -102,73 +85,91 @@ A request says who is calling in the way the request that opens the
 socket does, and the app's server settles it in the same way: what
 reaches Mofu is the identity. Every request is judged by itself. Before
 anything else the actor asks the app whether the identity may connect,
-as it does of a socket, and for a part, whether it may write; where it
-may not, the answer is 403.
+as it does of a socket, and for a part or completing, whether it may
+write; where it may not, the answer is 403.
 
-The request and its bytes are handled beside the actor, not in it. The
-actor is asked before and told after, and no byte passes through it.
+The bytes are handled beside the actor, not in it. The actor is asked
+first, and no byte passes through it.
 
 ### Sending a part
 
 ```text
-PUT {the attachment}/{part}
+PUT {the attachment}/{upload id}/{part}
 ```
 
-Parts are numbered from 1 and are the parts of [the hash](#the-hash).
-The server:
+A file is cut into parts of 8,388,608 bytes, the last one whatever is
+left. Parts are numbered from 1. The server:
 
-1. asks the actor whether the identity may send this part. It may where
-   the attachment is granted to that identity and the part has not been
-   taken; the actor answers with the name the upload has in storage;
+1. asks the actor whether the identity may send to this upload. It may
+   where the attachment is granted to that identity and this is the
+   upload it has now;
 2. refuses a body that is not as long as that part is;
-3. passes the bytes to storage, working out their SHA-256 as they go by;
-4. tells the actor the part, the name it was given in step 1, the
-   SHA-256, and what storage answered.
+3. passes the bytes to storage, and answers with storage's mark for the
+   part (an ETag). If storage has no such upload, it
+   [tells the actor](#an-upload-that-is-gone).
 
-The actor passes over what it is told under a name that is not the one
-the attachment has now. Otherwise it keeps the part as taken, with its
-SHA-256 and storage's mark for it (an ETag). If storage had no such
-upload, the actor begins [anew](#begun-anew).
+The actor is not told of a part, and does not keep which have been sent.
+The device does.
 
 | Answer | Meaning |
 | --- | --- |
-| 204 | the part is taken, now or before |
+| 204 | storage has the part. The mark is in the `ETag` header |
 | 400 | the body is not as long as the part |
 | 404 | nothing is granted to this identity under this id |
-| 409 | the upload was begun anew, or is not the one this part was sent to |
+| 409 | this upload takes no parts: the attachment is stored, or has another upload |
 
-After a 404 or a 409 the device sends `attach` again, and sends what it
-is told is missing.
+A part can be sent again. Storage keeps the one that came last, and the
+same bytes have the same mark.
 
-### When every part is there
+### Completing
 
-Once it has kept the last part, or when `attach` finds none missing,
-the actor:
+```text
+POST {the attachment}/{upload id}
+```
 
-1. works out the hash from the parts' hashes. If it is not the one the
-   attachment was granted with, the actor begins anew;
-2. asks storage to complete the upload from exactly the parts it has
-   kept, by their marks. If storage will not, the actor begins anew;
-3. keeps the attachment as stored, with the time, and says so with
-   [`stored`](#stored).
+The body is a JSON array of the marks, one for each part, in order. The
+actor:
+
+1. judges it as it does a part, with the same answers: 404, and 409;
+2. answers 400 unless there are as many marks as the size has parts;
+3. asks storage to complete the upload from those parts. If storage
+   refuses, the upload [is gone](#an-upload-that-is-gone);
+4. keeps the attachment as stored, with the time, says so with
+   [`stored`](#stored), and answers 204.
+
+**Stored** means that the attachment has been kept in object storage and
+is as many bytes long as was declared. It does not mean that anyone has
+compared the bytes with the file on the device.
 
 Only the actor completes an upload, and a completed upload takes no
-more parts: once stored, the bytes under that name do not change, and
-they are what the hash says.
+more parts: once stored, the bytes do not change.
 
 Storage answers after a time, and the actor does one thing at a time
-with an attachment's upload: an `attach`, a report of a part or the
-actor's own clearing up that meets an upload being completed waits for
-the outcome.
+with an attachment's upload: what else it is asked about that attachment
+meanwhile waits for the outcome.
 
-### Begun anew
+### An upload that is gone
 
-The upload cannot be completed: storage ended it for being open too
-long, its parts are wrong, or storage completed it just before the actor
-stopped or was restored. The actor does not ask which. It ends the
-upload, adds its name to the released objects
-([Releasing and deleting](#releasing-and-deleting)), and begins another
-under another name, with no part taken. The attachment stays granted.
+Storage has ended the upload for being open too long, will not complete
+it from the marks given, or completed it just before the actor stopped or
+was restored. If this is the upload the attachment has now, and the
+attachment is not stored, the actor asks storage for an object under the
+upload's name:
+
+- there, and of the attachment's size: the upload had been completed. The
+  actor keeps the attachment as stored, as above;
+- otherwise it ends the upload, adds its name to the released objects
+  ([Releasing and deleting](#releasing-and-deleting)), and begins another
+  under another name. The attachment stays granted.
+
+The request that found it is answered 204 where it was to complete and
+the attachment is now stored, and 409 otherwise.
+
+Storage that cannot be reached, or does not answer, has refused nothing:
+the actor changes nothing, the answer is 503, and the device asks again.
+
+After a 404 or a 409 the device sends `attach` again, and does what it is
+told.
 
 ### Reading
 
@@ -197,7 +198,7 @@ site. So an answer with bytes has these headers:
 | --- | --- |
 | `Content-Type`: the type of the reference, and `X-Content-Type-Options: nosniff` | a browser takes it for that and for nothing else |
 | `Content-Security-Policy: sandbox; default-src 'none'` | opened as a page, it runs nothing in the app's name |
-| `ETag`: the hash, and `Cache-Control: private, no-cache` | a copy is kept and used again, and only once the server has been asked whether this person still may |
+| `ETag`: storage's, and `Cache-Control: private, no-cache` | a copy is kept and used again, and only once the server has been asked whether this person still may |
 | `Cross-Origin-Resource-Policy: same-site` | a page that is cross-origin isolated can show it |
 
 ## stored
@@ -221,8 +222,8 @@ a change that leaves a reference in an attachment column is *rejected*
 unless all of these hold:
 
 - the value is a reference as [above](#a-reference);
-- the actor has the id, granted or stored, with the hash and the size
-  the reference says;
+- the actor has the id, granted or stored, with the size the reference
+  says;
 - the attachment was granted to the sender's identity, or some row
   visible to that identity already references it.
 
@@ -240,7 +241,7 @@ without sending anything: that is one attachment with two rows.
 Identical bytes sent under another id are another attachment.
 
 A write of the app's on the server may leave any reference whose
-attachment the actor has with that hash and size.
+attachment the actor has with that size.
 
 A device therefore sends `attach` before the row: it does not send a
 batch while an operation in it references an attachment the device made
@@ -253,7 +254,7 @@ each way, and not the upload.
 On its own, from time to time, the actor:
 
 1. ends every grant that no row references and for which no part has been
-   taken for the period in step 2: it ends the upload in storage, adds
+   asked about for the period in step 2: it ends the upload in storage, adds
    its name to the released objects, and no longer has the id;
 2. **releases** each stored attachment that no row has referenced for a
    period the app sets: it no longer has the id, and it adds the object's
@@ -270,8 +271,8 @@ On its own, from time to time, the actor:
 Nothing brings a released object back. An actor restored to a time when
 an attachment was stored has it as stored again, and step 3 has kept
 its bytes. Restored to a time when it was only granted, the actor has
-it as granted, and the bytes are sent again by its device, if that still
-has them.
+it as granted. Its device, if it still has the bytes, sends `attach` and
+then a part, and the upload is found to have been completed.
 
 A grant a row references does not end.
 
@@ -306,26 +307,25 @@ app's to say, from the time the row was written.
 
 Beside its database a device keeps a **store** of bytes by attachment
 id, and in its database, for each attachment it made and has not been
-told is stored: the id, the hash, the size and the type. Which parts
-have been taken is the actor's to say.
+told is stored: the id, the size and the type, the upload id it was last
+told, and the mark of each part it has sent to that upload.
 
 - An attachment is made without the actor: the device copies the file
-  into its store, hashes it, and makes the id. The app writes the
-  reference into a row as it writes any value.
+  into its store, and makes the id. The app writes the reference into a
+  row as it writes any value.
 - For each attachment it made and has not been told is stored, it sends
-  `attach`, and then the parts it is told are missing. `stored` says it
-  is done. Its operations do not wait for that: a batch waits only for
-  the `attached` that answers the `attach`, whatever it says. Refused as
+  `attach`. Told an upload id that is not the one it has, it drops its
+  marks: they are of another upload. It sends the parts it has no mark
+  of, keeps each mark as it comes, and completes the upload once it has
+  them all. `stored`, or a 204 to that, says it is done.
+- Its operations do not wait for any of this: a batch waits only for the
+  `attached` that answers the `attach`, whatever it says. Refused as
   *too large* or *taken*, the operation is sent, and comes back
   *rejected*.
-- Told that a part is missing which it was told was taken, it hashes its
-  copy again before it sends. If the copy is no longer what the hash
-  says, it stops: the bytes are lost, and the attachment is as one whose
-  device never comes back.
 - A socket lost changes nothing it keeps. Welcomed again, it sends
-  `attach`, and is told what is still missing. A part on its way
-  meanwhile need not be stopped: it is taken, or it is answered 404 or
-  409.
+  `attach`, and goes on. A part on its way meanwhile need not be stopped.
+- A device that has read an attachment whole checks that it is as long
+  as the reference says before it gives it to the app.
 - Found to be speaking to another actor ([Reset](/docs/spec/connecting#reset)),
   it takes every attachment it made, and still has in its store, as not
   stored.

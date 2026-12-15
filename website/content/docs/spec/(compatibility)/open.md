@@ -88,9 +88,8 @@ title: Open questions
   is.
 - How long a device may go on sending the parts of one attachment at
   once, and how many at a time.
-- Storage is taken to refuse to complete an upload from a part whose mark
-  is not the one it gave. Cloudflare's pages say so of R2; it has not
-  been tried.
+- Storage is taken to refuse a part sent to an upload that is complete.
+  Cloudflare's pages say so of R2; it has not been tried.
 - How the app's code on the server stores an attachment of its own.
 - Whether a reference should take members a later version adds, where
   this draft *rejects* any it does not know.

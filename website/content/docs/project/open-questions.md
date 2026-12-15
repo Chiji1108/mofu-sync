@@ -168,9 +168,7 @@ title: Open questions
 - Attachments are a design, a page of the specification, a model of
   their own, and a proposed API the example compiles against. What is not yet known of them is on
   [their page](/docs/architecture/attachments#not-yet-known). First to
-  settle: whether R2 refuses to complete an upload whose part was
-  replaced, and how a video plays on an iPhone from a URL that needs a
-  header.
+  settle: what asking the actor at each request costs a video.
 - The limits on what is synced are decided ([Limits](/docs/architecture/tables#limits));
   the largest message, page and change-log entry that follow from them
   are not yet numbers ([the specification's open points](/docs/spec/open)).

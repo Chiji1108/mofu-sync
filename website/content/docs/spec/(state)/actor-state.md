@@ -35,10 +35,9 @@ implementation's: nothing below is sent as it is stored.
   A row deleted
   with its parent is not among them: the parent's absence answers for it.
 - **attachments**: for each attachment granted or stored, its id, which
-  of the two it is and since when, its hash, size and media type, the
-  identity it was granted to, the object's name in storage, and for a
-  grant, the upload in storage and each part taken, with its SHA-256 and
-  storage's mark for it
+  of the two it is and since when, its size and media type, the
+  identity it was granted to, its upload id, which is the object's name in
+  storage, and for a grant, what storage calls the upload
   ([Attachments](/docs/spec/attachments)).
 - **references**: which rows reference which attachment. It follows
   from the rows, and is kept so that it need not be worked out.

@@ -80,14 +80,15 @@ deleted.
 
 | What happens | What Mofu does |
 | --- | --- |
-| A device stops part way through an upload | The actor says which parts are missing, for as long as storage keeps the others; after that all of them are |
-| The bytes are not what the hash says | They are not stored, and the upload is begun again |
+| A device stops part way through an upload | It goes on with the parts it has not sent, for as long as storage keeps the others; after that it sends them all |
+| The actor stops just after storage completed an upload | The device asks again, and the object is found. Nothing is sent again |
+| A file is damaged on its device before it is sent | It is sent as it is. Mofu does not compare the bytes with anything |
 | A grant is never finished | Where no row references it, it ends once nothing has been sent for a while. Where one does, it stays, and readers are told *not yet* |
 | A change references an attachment the actor does not have | *rejected* |
 | A device was away when an attachment was stored | It asks again when it is back |
 | The actor stops between dropping an attachment and deleting its object | The object stays, named by nothing |
 | An actor is restored | Every attachment its rows reference still has its bytes: nothing is deleted until it has been unreferenced for the whole restore period, counted again from the restore |
-| An actor is restored to before an upload was complete | The attachment is granted again, and its device sends the bytes again, if it still has them |
+| An actor is restored to before an upload was complete | The attachment is granted again. Once its device sends a part, the object is found and the attachment is stored. A device that no longer has the file sends nothing, and it stays *not yet* |
 | An actor is restored to before an upload | The object stays, named by nothing; the device is reset and uploads again |
 | A browser clears an attachment that was not yet uploaded | The row stays, and its bytes never come. The app decides when to say so |
 

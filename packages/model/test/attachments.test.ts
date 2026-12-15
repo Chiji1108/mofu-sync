@@ -15,19 +15,25 @@ const rarely = <T,>(arb: fc.Arbitrary<T>) => fc.oneof({ weight: 9, arbitrary: fc
 
 const part = fc.nat(PARTS - 1)
 const which = fc.nat(2)
-// A part sent, taken and reported with nothing in between: most of them.
-const whole = (attachment: number, part: number, stops?: boolean): Step[] => [{ do: 'send', device: World.owner(attachment), attachment, part }, { do: 'put', which: 0 }, { do: 'report', which: 0, stops }]
+// A part sent, taken and answered with nothing in between.
+const whole = (attachment: number, part: number): Step[] => [{ do: 'send', device: World.owner(attachment), attachment, part }, { do: 'put', which: 0 }, { do: 'report', which: 0 }]
+const parts = (a: number, size = PARTS): Step[] => Array.from({ length: size }, (_, part) => whole(a, part)).flat()
+const ask = (a: number): Step => ({ do: 'ask', device: World.owner(a), attachment: a })
+const complete = (a: number, stops?: boolean): Step => ({ do: 'complete', attachment: a, stops })
+const upload = (a: number): Step[] => [ask(a), ...parts(a), complete(a)]
 
 const step: fc.Arbitrary<Step[]> = fc.oneof(
   { weight: 4, arbitrary: fc.record({ do: fc.constant('pass' as const), time }).map((s) => [s]) },
-  // A device asks for its own attachment, and now and then for another's, or with a hash that is not the file's.
+  // A device asks for its own attachment, and now and then for another's, or with a size that is not the file's.
   { weight: 5, arbitrary: fc.tuple(attachment, rarely(device), rarely(fc.constant(true))).map(([a, d, liar]) => [{ do: 'ask' as const, device: d ?? World.owner(a), attachment: a, liar }]) },
-  { weight: 8, arbitrary: fc.tuple(attachment, part, rarely(fc.constant(true))).map(([a, p, stops]) => whole(a, p, stops)) },
+  { weight: 6, arbitrary: fc.tuple(attachment, part).map(([a, p]) => whole(a, p)) },
+  { weight: 4, arbitrary: attachment.map(upload) },
+  { weight: 5, arbitrary: fc.record({ do: fc.constant('complete' as const), attachment, early: rarely(fc.constant(true)), stops: rarely(fc.constant(true)) }).map((s) => [s]) },
   { weight: 3, arbitrary: fc.tuple(attachment, part, rarely(device), rarely(fc.constant(7))).map(([a, p, d, content]) => [{ do: 'send' as const, device: d ?? World.owner(a), attachment: a, part: p, content }]) },
   { weight: 3, arbitrary: which.map((which) => [{ do: 'put' as const, which }]) },
-  { weight: 4, arbitrary: fc.record({ do: fc.constant('report' as const), which, lost: rarely(fc.constant(true)), stops: rarely(fc.constant(true)) }).map((s) => [s]) },
+  { weight: 4, arbitrary: fc.record({ do: fc.constant('report' as const), which, lost: rarely(fc.constant(true)) }).map((s) => [s]) },
   { weight: 1, arbitrary: attachment.map((attachment) => [{ do: 'end' as const, attachment }]) },
-  { weight: 6, arbitrary: fc.record({ do: fc.constant('write' as const), device, key, attachment, visibleTo: fc.subarray([0, 1, 2]), hash: rarely(fc.constant(true)) }).map((s) => [s]) },
+  { weight: 6, arbitrary: fc.record({ do: fc.constant('write' as const), device, key, attachment, visibleTo: fc.subarray([0, 1, 2]), liar: rarely(fc.constant(true)) }).map((s) => [s]) },
   { weight: 3, arbitrary: key.map((key) => [{ do: 'delete' as const, key }]) },
   { weight: 6, arbitrary: fc.record({ do: fc.constant('read' as const), device, attachment, slow: fc.boolean() }).map((s) => [s]) },
   { weight: 2, arbitrary: which.map((which) => [{ do: 'answer' as const, which }]) },
@@ -47,7 +53,7 @@ const run = (list: Step[]) => {
   }
   return w
 }
-/** Every attachment a row is waiting for can still be stored, by the one it was granted to, unless they lied about its hash. */
+/** Every attachment a row is waiting for can still be stored, by the one it was granted to. */
 const completes = (w: World) => {
   // What was on its way is lost.
   w.sending = []
@@ -55,12 +61,11 @@ const completes = (w: World) => {
   for (const [key, row] of [...w.actor.rows]) {
     const id = row.reference.id
     const held = w.actor.attachments.get(id)!
-    if (held.state === 'stored' || held.hash !== World.hash(id)) continue
-    // Twice: the first may find that the upload is gone, or that a part sent before was wrong.
-    for (let i = 0; i < 2; i++) {
-      const missing = w.actor.ask(held.grantedTo, id, held.hash, w.now)
-      assert.notEqual(missing, 'refused')
-      for (const part of missing as number[]) for (const s of whole(id, part)) w.step({ ...s, ...(s.do === 'send' && { device: held.grantedTo }) } as Step)
+    const device = held.grantedTo
+    // Twice: the first may find that the upload is gone.
+    for (let i = 0; i < 2 && held.state !== 'stored'; i++) {
+      w.step({ do: 'ask', device, attachment: id, liar: held.size !== PARTS })
+      for (const s of [...parts(id, held.size), complete(id)]) w.step(s.do === 'send' ? { ...s, device } : s)
     }
     assert.equal(w.actor.attachments.get(id)?.state, 'stored', `the attachment row ${key} waits for could not be stored`)
     assert.deepEqual(w.check(), [])
@@ -71,8 +76,6 @@ const holds = (numRuns = runs) => fc.assert(fc.property(history, (list) => compl
 test('whatever happens: a row references only what the actor has, what is stored has its bytes unchanged, a read needs a row, no one connected waits for what is stored, and what a row waits for can still be stored', () => holds())
 
 // Fixed histories. Device 0 made attachment 0, device 1 attachment 1.
-const parts = (a: number): Step[] => Array.from({ length: PARTS }, (_, part) => whole(a, part)).flat()
-const upload = (a: number): Step[] => [{ do: 'ask', device: World.owner(a), attachment: a }, ...parts(a)]
 const pass = (time: number): Step => ({ do: 'pass', time })
 const alarm: Step = { do: 'alarm' }
 
@@ -93,7 +96,7 @@ fixed('a row is written before its bytes are there, and whoever it is shown to i
   assert.deepEqual([w.lastRead?.name, w.lastRead?.pending], [null, false])
   assert.deepEqual([...w.waiting.get(1)!], [0])
   // Told, with nothing asked: the wait is over.
-  for (const s of parts(0)) w.step(s)
+  for (const s of [...parts(0), complete(0)]) w.step(s)
   assert.equal(w.waiting.get(1)!.size, 0)
   w.step({ do: 'read', device: 1, attachment: 0 })
   assert.notEqual(w.lastRead?.name, null)
@@ -108,61 +111,61 @@ fixed('a grant no row references ends; one a row waits for stays, and is begun a
   ])
   assert.deepEqual([...w.actor.attachments.keys()], [0])
   const before = w.actor.attachments.get(0)!.name
-  // The device comes back, and only one part is left to send. Storage no longer has the upload.
-  assert.deepEqual(w.actor.ask(0, 0, World.hash(0), w.now), [1])
-  for (const s of [{ do: 'end', attachment: 0 }, ...whole(0, 1)] as Step[]) w.step(s)
-  assert.deepEqual(w.actor.ask(0, 0, World.hash(0), w.now), [0, 1])
-  for (const s of parts(0)) w.step(s)
-  assert.equal(w.actor.attachments.get(0)?.state, 'stored')
+  // The device comes back, and has one part left to send. Storage no longer has the upload.
+  for (const s of [ask(0), { do: 'end', attachment: 0 }, ...whole(0, 1)] as Step[]) w.step(s)
   assert.notEqual(w.actor.attachments.get(0)?.name, before)
+  for (const s of upload(0)) w.step(s)
+  assert.equal(w.actor.attachments.get(0)?.state, 'stored')
   // The row gone, it is released like any other.
   for (const s of [{ do: 'delete', key: 'k' }, pass(2), alarm] as Step[]) w.step(s)
   assert.equal(w.actor.attachments.size, 0)
 })
 
-fixed('bytes that are not what the hash says are never stored, and the true ones can still be sent', () => {
-  const w = run([{ do: 'ask', device: 0, attachment: 0 }, ...whole(0, 0), { do: 'send', device: 0, attachment: 0, part: 1, content: 7 }, { do: 'put', which: 0 }, { do: 'report', which: 0 }])
+fixed('an upload is not completed of fewer parts than its size, and the others can still be sent', () => {
+  const w = run([ask(0), ...whole(0, 0), { do: 'complete', attachment: 0, early: true }])
   assert.equal(w.actor.attachments.get(0)?.state, 'granted')
   assert.equal(w.storage.objects.size, 0)
-  for (const s of upload(0)) w.step(s)
+  for (const s of [...whole(0, 1), complete(0)]) w.step(s)
   assert.equal(w.actor.attachments.get(0)?.state, 'stored')
 })
 
-fixed('a part sent twice with different bytes, and reported in the other order, is not stored as either', () => {
-  const w = run([
-    { do: 'ask', device: 0, attachment: 0 },
-    { do: 'send', device: 0, attachment: 0, part: 0 }, { do: 'send', device: 0, attachment: 0, part: 0, content: 7 },
-    { do: 'put', which: 0 }, { do: 'put', which: 0 },
-    // The actor has noted the true part, and storage holds the other.
-    { do: 'report', which: 0 }, { do: 'report', which: 0 }, ...whole(0, 1),
-  ])
+fixed('a part whose answer was lost is sent again, and the upload is completed with it', () => {
+  const w = run([ask(0), ...whole(0, 0).slice(0, 2), { do: 'report', which: 0, lost: true }, ...parts(0), complete(0)])
+  assert.equal(w.actor.attachments.get(0)?.state, 'stored')
+})
+
+fixed('an upload completed just before the actor stopped is found, and no part is sent again', () => {
+  const w = run([ask(0), ...parts(0), complete(0, true)])
   assert.equal(w.actor.attachments.get(0)?.state, 'granted')
-  for (const s of parts(0)) w.step(s)
+  for (const s of [ask(0), complete(0)]) w.step(s)
   assert.equal(w.actor.attachments.get(0)?.state, 'stored')
+  assert.equal(w.actor.released.length, 0)
 })
 
-fixed('the actor stopped after the last part stores it when it is next asked', () => {
-  const list = upload(0)
-  const w = run([...list.slice(0, -1), { do: 'report', which: 0, stops: true }])
-  assert.equal(w.actor.attachments.get(0)?.state, 'granted')
-  w.step({ do: 'ask', device: 0, attachment: 0 })
+fixed('an upload completed in a history the actor was restored out of is found by the first part sent to it', () => {
+  const w = run([ask(0), { do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [1] }, ...parts(0), complete(0)])
+  w.actor.restore(w.history.findLast((h) => h.state.attachments.get(0)?.state === 'granted')!.state)
+  w.restoredAt = w.now
+  for (const s of [ask(0), ...whole(0, 0)]) w.step(s)
   assert.equal(w.actor.attachments.get(0)?.state, 'stored')
+  assert.deepEqual(w.check(), [])
 })
 
-fixed('a part sent under a name that has been given up since is not taken for the new one', () => {
+fixed('that an upload given up is gone says nothing of the one begun since', () => {
   const w = run([
-    { do: 'ask', device: 0, attachment: 0 },
-    // Taken by storage, and the report is slow. Meanwhile the upload is begun again.
-    { do: 'send', device: 0, attachment: 0, part: 0 }, { do: 'put', which: 0 },
-    { do: 'end', attachment: 0 }, { do: 'send', device: 0, attachment: 0, part: 1 }, { do: 'put', which: 0 }, { do: 'report', which: 1 },
-    { do: 'report', which: 0 },
+    ask(0),
+    // Both parts find the upload gone, and the answer to one is slow.
+    { do: 'send', device: 0, attachment: 0, part: 0 }, { do: 'send', device: 0, attachment: 0, part: 1 },
+    { do: 'end', attachment: 0 }, { do: 'put', which: 0 }, { do: 'put', which: 0 }, { do: 'report', which: 0 },
   ])
-  assert.deepEqual(w.actor.attachments.get(0)?.parts, [null, null])
+  const { name } = w.actor.attachments.get(0)!
+  w.step({ do: 'report', which: 0 })
+  assert.equal(w.actor.attachments.get(0)!.name, name)
 })
 
 fixed('a device away when an attachment was stored asks again when it is back, and one told while it was asking does not wait', () => {
   const shown: Step[] = [{ do: 'ask', device: 0, attachment: 0 }, { do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [1, 2] }]
-  const w = run([...shown, { do: 'read', device: 1, attachment: 0 }, { do: 'disconnect', device: 1 }, { do: 'read', device: 2, attachment: 0, slow: true }, ...parts(0), { do: 'answer', which: 0 }])
+  const w = run([...shown, { do: 'read', device: 1, attachment: 0 }, { do: 'disconnect', device: 1 }, { do: 'read', device: 2, attachment: 0, slow: true }, ...parts(0), complete(0), { do: 'answer', which: 0 }])
   assert.deepEqual([...w.waiting.get(1)!], [0])
   assert.equal(w.waiting.get(2)!.size, 0)
   w.step({ do: 'connect', device: 1 })
@@ -256,10 +259,9 @@ fixed('a delete that lands late does not remove an upload made since under the s
 })
 
 fixed('a part that lands after the upload is complete changes nothing', () => {
-  const list = upload(0)
-  const w = run([list[0]!, { do: 'send', device: 0, attachment: 0, part: 0, content: 7 }, ...parts(0).map((s) => (s.do === 'put' ? { ...s, which: 1 } : s)), { do: 'put', which: 0 }, { do: 'report', which: 0 }])
+  const w = run([ask(0), { do: 'send', device: 0, attachment: 0, part: 0, content: 7 }, ...parts(0).map((s) => (s.do === 'put' ? { ...s, which: 1 } : s)), complete(0), { do: 'put', which: 0 }, { do: 'report', which: 0 }])
   assert.equal(w.actor.attachments.get(0)?.state, 'stored')
-  assert.deepEqual([...w.storage.objects.values()], [World.hash(0)])
+  assert.deepEqual([...w.storage.objects.values()], [[World.content(0, 0), World.content(0, 1)]])
 })
 
 test('each rule, broken on purpose, is noticed', () => {
