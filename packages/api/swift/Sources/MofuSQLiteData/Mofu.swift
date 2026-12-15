@@ -98,8 +98,8 @@ public struct Reference: Codable, Hashable, Sendable {
 public enum Located: Sendable {
   /// Here, whole, and checked against the reference's hash.
   case device(URL)
-  /// A URL to show or play from, for a few minutes.
-  case server(URL, until: Date)
+  /// On the server, at a URL that does not change. The request carries what says who is asking.
+  case server(URLRequest)
   /// The device that made it has not sent its bytes yet.
   case pending
   /// Released, or not this person's to read.
@@ -210,16 +210,16 @@ public final class Mofu: Sendable {
   public final class Attachments: Sendable {
     /// Make an attachment from a file. The file is copied into this device's store and hashed,
     /// and sending goes on in the background, through relaunches of the app. What comes back is
-    /// written into a row like any value. The row is sent at once, and the reference when the
-    /// bytes are stored.
+    /// written into a row like any value. The row does not wait for the bytes, nor the bytes for
+    /// the row.
     public func create(
       from file: URL,
       type: String,
       name: String? = nil,
       app: (any Encodable & Sendable)? = nil
     ) async throws -> Reference { fatalError() }
-    /// Where the bytes are. Nothing is fetched.
-    public func locate(_ reference: Reference) async -> Located { fatalError() }
+    /// Where the bytes are, from now on: once it is known, and on each change. No bytes are fetched.
+    public func locate(_ reference: Reference) -> AsyncStream<Located> { fatalError() }
     /// Bring the bytes to this device, check them against the hash, and keep them while there is room.
     public func download(_ reference: Reference) async throws -> URL { fatalError() }
     /// The attachments on their way.

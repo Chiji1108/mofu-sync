@@ -126,8 +126,8 @@ data class Reference(
 sealed interface Located {
     /** Here, whole, and checked against the reference's hash. */
     data class OnDevice(val file: File) : Located
-    /** A URL to show or play from, until a time in milliseconds since 1970. */
-    data class OnServer(val url: String, val until: Long) : Located
+    /** On the server, at a URL that does not change. The headers say who is asking. */
+    data class OnServer(val url: String, val headers: Map<String, String>) : Located
     /** The device that made it has not sent its bytes yet. */
     data object Pending : Located
     /** Released, or not this person's to read. */
@@ -221,12 +221,12 @@ class Mofu private constructor() {
          * Make an attachment from a file. The file is copied into this
          * device's store and hashed, and sending goes on in the background,
          * through restarts of the app. What comes back is written into a
-         * row like any value. The row is sent at once, and the reference
-         * when the bytes are stored.
+         * row like any value. The row does not wait for the bytes, nor the
+         * bytes for the row.
          */
         suspend fun create(file: File, type: String, name: String? = null, app: String? = null): Reference = TODO()
-        /** Where the bytes are. Nothing is fetched. */
-        suspend fun locate(reference: Reference): Located = TODO()
+        /** Where the bytes are, from now on: once it is known, and on each change. No bytes are fetched. */
+        fun locate(reference: Reference): Flow<Located> = TODO()
         /** Bring the bytes to this device, check them against the hash, and keep them while there is room. */
         suspend fun download(reference: Reference): File = TODO()
         /** The attachments on their way. */

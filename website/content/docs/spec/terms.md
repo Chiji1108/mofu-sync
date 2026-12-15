@@ -299,7 +299,7 @@ What an actor keeps besides the app's rows
   the actor's clock; or never. After the same period it may drop a batch
   result, which is when an operation can be told *removed*.
 - **Released object**: the bytes of an attachment an actor has released,
-  or of a grant that ended, by their name in storage, until they are
+  or of an upload given up, by their name in storage, until they are
   deleted.
 - **Restore**: an actor's database is as it was at an earlier time, by
   the host's point-in-time restore. The actor takes a new actor id and

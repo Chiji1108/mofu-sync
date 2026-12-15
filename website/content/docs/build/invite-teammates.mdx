@@ -51,6 +51,15 @@ The identity is the user's id, and to Mofu it is only a string:
 // Signing up, in and out: Better Auth's own routes.
 app.on(['GET', 'POST'], '/api/auth/*', (c) => auth(c.env).handler(c.req.raw))
 
+// A browser sends this site's cookie whichever page asks, and lets any page
+// open a socket. So what comes from a page must come from one of this site's.
+// A native client says no origin, and sends no cookie.
+app.use(async (c, next) => {
+  const origin = c.req.header('origin')
+  if (origin && origin !== new URL(c.req.url).origin) return c.body(null, 403)
+  await next()
+})
+
 // Everything else is for someone signed in. Who they are is their user id,
 // and to Mofu it is only a string.
 app.use(async (c, next) => {
@@ -126,13 +135,17 @@ export const me = localStorage.getItem('me') || null
 </Step>
 <Step>
 
-**Mofu is told how to say so** when it connects:
+**Mofu need not be told how to say so.** The app and its Worker are one
+site, so the browser sends the session's cookie with the socket, as with
+any request there:
 
-```diff title="web/src/sync.ts"
-   server: 'https://workspace.example/sync',
--  token: sessionToken,
-+  token: token(authClient),
+```ts title="web/src/sync.ts"
+  // The app's own site: the browser sends the session's cookie there by itself.
+  server: 'https://workspace.example/sync',
 ```
+
+A native app has no cookie. It gives Mofu the session's token
+([chapter 14](/docs/build/native-apps)), and the Worker takes either.
 
 </Step>
 <Step>
@@ -158,9 +171,9 @@ export async function removeMember(workspace: string, userId: string) {
 No figure here either: the model takes an identity as given. In order,
 when a device opens a workspace:
 
-1. The device asks the app for a token and opens a socket to the Worker
-   with it.
-2. The Worker turns the token into an identity, or answers 401.
+1. The device opens a socket to the Worker, with the browser's cookie or
+   the token a native app gives.
+2. The Worker turns that into an identity, or answers 401.
 3. The Worker reads the workspace's row in the control plane and sends
    the request on, with the identity.
 4. The sync actor calls `connect`. A member is welcomed; anyone else is

@@ -390,26 +390,37 @@ model of their own, `packages/model/src/attachments.ts`):
 - a reference copied from a visible row into another row: *applied*,
   with nothing sent to storage;
 - `attach` for an id another identity has: refused as *taken*; over the
-  app's limit: refused as *too large*; again for a grant: URLs that end
-  when the first ones do;
-- `complete` twice; `complete` after the actor stopped between storage's
-  answer and its own; `complete` for an object of another size;
-- a part sent after `complete`: the object is as it was;
-- `fetch` by the one it was granted to, by one shown it by a row, and
-  by one with the id alone, of an attachment stored and of one only
-  granted;
-- a grant whose time has come: with no row, the id is gone; with a row,
-  it is kept, and `attach` begins another upload under another grant
-  id;
+  app's limit: refused as *too large*; again for a grant with some parts
+  taken: the ones still missing;
+- a part sent by an identity the attachment is not granted to: 404; one
+  of another length: 400; one already taken: 204, and the bytes are as
+  they were; any part or read by an identity that may not connect: 403;
+- parts whose hashes are not the ones the hash says: not stored, and
+  every part is missing again;
+- the same part sent twice at once with different bytes, and reported in
+  the other order: not stored as either;
+- the actor stopped after it took the last part: `attach` is answered
+  stored;
+- an upload storage has ended: the next part is answered 409, and
+  `attach` has every part missing;
+- a part reported under a name given up since: passed over;
+- a part sent after the attachment is stored: the object is as it was;
+- a read by the one it was granted to, by one shown it by a row, and by
+  one with the id alone, of an attachment stored and of one only granted:
+  the bytes, 409 or 404;
+- `stored` to every socket whose identity may read it and to no other; a
+  device away at the time asks when it is back; one told `stored` while
+  it was asking, and answered 409, asks again;
+- a grant left alone for the app's period: with no row, the id is gone;
+  with a row, it is kept with the parts it has;
 - an attachment released: a change that references it is *rejected*, and
   `attach` for its id begins another upload under another name;
 - an actor restored to before a release has the attachment as stored and
   its bytes; one restored twice deletes nothing until the whole period
   has gone by since the second;
-- a device that loses its socket between two parts sends only what
-  storage has not taken; one answered with another grant id forgets its
-  receipts and begins again from part 1;
+- a device that loses its socket between two parts sends only what it is
+  told is missing;
 - a device does not push while an attachment of the batch has had no
-  `attached` on the socket, and pushes once it has: granted, with the
+  `attached` on the socket, and pushes once it has: parts missing, with the
   bytes not sent; refused as *too large*, and the operation comes back
   *rejected*.

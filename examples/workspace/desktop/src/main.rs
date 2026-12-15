@@ -73,8 +73,8 @@ async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
 }
 
 // A message with a document. The rows are written at once, as any rows are,
-// and are with everyone in a moment. The bytes follow: the reference is
-// sent when they are stored, and until then this machine alone has it.
+// and are with everyone in a moment. The bytes follow, and until they
+// reach the server this machine alone has them.
 async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let workspace = sync.open("workspaces/design-team").await?;
     // Copied into this machine's store and hashed. Nothing waits for the server.
@@ -108,11 +108,13 @@ async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Res
 async fn open_file(sync: &Mofu, row: &file::Model) -> Result<Option<std::path::PathBuf>, Box<dyn std::error::Error>> {
     let reference = Reference::parse(&row.file)?;
     let workspace = sync.open(&row.workspace).await?;
-    Ok(match workspace.attachments().locate(&reference).await {
-        Located::Device(path) => Some(path),
-        Located::Server { .. } => Some(workspace.attachments().download(&reference).await?),
+    let mut located = workspace.attachments().locate(&reference);
+    let located = located.wait_for(Option::is_some).await?.clone();
+    Ok(match located {
+        Some(Located::Device(path)) => Some(path),
+        Some(Located::Server { .. }) => Some(workspace.attachments().download(&reference).await?),
         // The row is here before its bytes are.
-        Located::Pending | Located::Nowhere => None,
+        _ => None,
     })
 }
 

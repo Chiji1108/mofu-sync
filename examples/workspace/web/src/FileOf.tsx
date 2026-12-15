@@ -3,30 +3,21 @@ import { useEffect, useState } from 'react'
 import type { files } from './schema.ts'
 import { useWorkspace, type Workspace } from './workspace.ts'
 
-// Where to show a reference from: a file in this browser's store, or a URL
-// the server gives for a few minutes. Null while that is not known, or
-// where there is nothing to show.
+// Where to show a reference from: a file in this browser's store, or its
+// URL on the server. Null while that is not known, or where there is
+// nothing to show.
 function useSource(actor: Workspace, reference: Reference<unknown> | null) {
   const [source, setSource] = useState<string | null>(null)
   useEffect(() => {
     if (!reference) return setSource(null)
     let made: string | undefined
-    let again: ReturnType<typeof setTimeout> | undefined
-    let left = false
-    const look = () =>
-      void actor.attachments.locate(reference).then((located) => {
-        if (left) return
-        if (located.at === 'device') return setSource((made = URL.createObjectURL(located.file)))
-        setSource(located.at === 'server' ? located.url : null)
-        // The server's URL lasts a few minutes: ask for another as it ends.
-        if (located.at === 'server') again = setTimeout(look, located.until.getTime() - Date.now())
-        // The bytes are still with the device that made them: look again in a while.
-        if (located.at === 'pending') again = setTimeout(look, 5_000)
-      })
-    look()
+    // Called again when the bytes reach the server: nothing here asks twice.
+    const stop = actor.attachments.locate(reference, (located) => {
+      if (located.at === 'device') return setSource((made ??= URL.createObjectURL(located.file)))
+      setSource(located.at === 'server' ? located.url : null)
+    })
     return () => {
-      left = true
-      clearTimeout(again)
+      stop()
       if (made) URL.revokeObjectURL(made)
     }
     // An attachment never changes: its id says all of it.

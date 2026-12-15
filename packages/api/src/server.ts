@@ -200,10 +200,15 @@ export declare function d1(database: D1Database): ControlPlane
  * Send a device's request on to its sync actor. Reads the actor's row in
  * the control plane (making it if this is the first time), and tells the
  * actor its epoch and who is asking.
+ *
+ * A request for an attachment is answered here, in the Worker: the actor
+ * says whether this identity may, and the bytes go between the device and
+ * `files` without passing through the actor. `files` is the store the
+ * actor was given.
  */
 export declare function toActor<I = string>(
   request: Request,
-  to: { actors: DurableObjectNamespace; name: string; control: ControlPlane; identity: I },
+  to: { actors: DurableObjectNamespace; name: string; control: ControlPlane; identity: I; files?: AttachmentStore },
 ): Promise<Response>
 
 type Actor = { actors: DurableObjectNamespace; name: string; control: ControlPlane }
@@ -232,16 +237,11 @@ export declare function r2(options: { bucket: R2Bucket }): Layer
 /** Where an actor keeps the bytes of attachments. */
 export type AttachmentStore = { [brand]: 'attachments' }
 /**
- * Attachments in an R2 bucket. A device sends bytes to the bucket and
- * reads them from it, at URLs the actor signs and no one else can make.
- * `sign` is what a URL is signed with: the account, the bucket's name, and
- * the key of an R2 API token that may read and write that bucket. The
- * bucket takes a browser's requests only once its CORS rules allow them.
+ * Attachments in an R2 bucket, by its binding. The Worker writes to the
+ * bucket and reads from it, and no one else needs to: it has no public
+ * address, no CORS rules and no API token.
  */
-export declare function attachments(options: {
-  bucket: R2Bucket
-  sign: { accountId: string; bucket: string; accessKeyId: string; secretAccessKey: string }
-}): AttachmentStore
+export declare function attachments(options: { bucket: R2Bucket }): AttachmentStore
 
 /** A stream. K2 has no type in workers-types yet. */
 export type Stream = { [brand]: 'stream' }

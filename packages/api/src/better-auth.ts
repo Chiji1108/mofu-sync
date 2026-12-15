@@ -9,9 +9,14 @@ type AuthClient = { getSession(): Promise<{ data: { session: { token: string } }
 
 /**
  * Who is asking: the id of the user whose session the request carries, or
- * null. A device's request carries the session as `token` gave it.
+ * null. A browser's request carries it as a cookie, and a native client's
+ * as the token it was given.
  */
 export declare function identityOf(auth: Auth, request: Request): Promise<string | null>
 
-/** For a client's `token`: the session this person is signed in with. */
+/**
+ * For a client's `token`: the session this person is signed in with. For a
+ * browser whose app is not on the same site as its Worker, and so sends no
+ * cookie there.
+ */
 export declare function token(client: AuthClient): () => Promise<string | null>

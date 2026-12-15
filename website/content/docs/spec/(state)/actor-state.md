@@ -37,12 +37,13 @@ implementation's: nothing below is sent as it is stored.
 - **attachments**: for each attachment granted or stored, its id, which
   of the two it is and since when, its hash, size and media type, the
   identity it was granted to, the object's name in storage, and for a
-  grant, its grant id, the upload in storage and when the grant ends
+  grant, the upload in storage and each part taken, with its SHA-256 and
+  storage's mark for it
   ([Attachments](/docs/spec/attachments)).
 - **references**: which rows reference which attachment. It follows
   from the rows, and is kept so that it need not be worked out.
 - **released objects**: the name in storage of each attachment released
-  and of each grant ended, not yet deleted, and since when.
+  and of each upload given up, not yet deleted, and since when.
 - **with each open socket**, kept by the host and not in the database:
   its client id, its identity, the contract digest of its hello, a number
   that names the socket while it is open, and the presences said on it
