@@ -109,7 +109,7 @@ title: Open questions
     element or a key's value may be, and how two JSON texts of one value
     are known to be equal, is not written. A map is not in the model;
   - `any()`, `all()`, `min()` and `server()` are in the API; the model
-    runs *last*, *reject*, *max* and *min*;
+    runs *overwrite*, *reject*, *latest edit*, *max* and *min*;
   - what a device may show before the server answers. It shows what its
     app wrote. Telling it the resolution as a hint, for a closer
     forecast, would not change the contract, and is not designed;

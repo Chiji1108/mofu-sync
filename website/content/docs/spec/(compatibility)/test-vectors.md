@@ -35,6 +35,17 @@ When two changes meet:
 Column strategies:
 
 - under each resolution, an edit that is in conflict and one that is not;
+- the value a column holds written to it again: the device records nothing;
+- under *latest edit*, the edit made last arrives first, and the other is
+  *rejected*; two made at one time, and the one that arrives last stands;
+- the value held written again, later, by a device that had not seen it, and
+  an edit made between the two by one that had: the first stands;
+- an edit made knowing of another, on a device whose clock is behind: it
+  stands, and one made before both does not;
+- an edit time ahead of the actor's clock;
+- two inserts of one key, a write of the app's on the server and a column
+  restart, each under *latest edit*;
+- a column whose resolution becomes *latest edit* while it holds a value;
 - under *max*, two writes of one column in one batch, the greater first:
   the greater stands;
 - a write that is resolved to the value held: *applied*, no version, no

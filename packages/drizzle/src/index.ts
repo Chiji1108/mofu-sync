@@ -17,14 +17,21 @@ export type Schema = Record<string, SQLiteTable>
 type ColumnOf<T extends SQLiteTable> = T['_']['columns'][keyof T['_']['columns']]
 
 /**
- * How the actor resolves a write to a value column. `last`: what arrives
- * last stands. `reject`: a value written on an older one is refused.
+ * What becomes of a value written without sight of the one held.
+ * `overwrite`: it is written over the one held. `reject`: it is refused.
+ * `latestEdit`: the one edited later stands, by the clocks of the devices
+ * that wrote them. A device whose clock is wrong may win or lose where it
+ * should not, so it is not a promise of the true order.
+ */
+export type OnConflict = 'overwrite' | 'reject' | 'latestEdit'
+/**
+ * How the actor resolves a write to a value column: as `OnConflict` says, or
  * `server`: a function of the server's policy gives the value
  * (`policy.resolve`). `max`, `min`: the greater or the lesser stands.
  * `any`, `all`: true once any write says so, or only while every write
  * does. No device is told: it is no part of the contract.
  */
-export type Resolution = 'last' | 'reject' | 'server' | 'max' | 'min' | 'any' | 'all'
+export type Resolution = OnConflict | 'server' | 'max' | 'min' | 'any' | 'all'
 
 /**
  * How one column is synced: how a write is represented, which every
@@ -43,10 +50,10 @@ const value = <V>(resolution: Resolution): ValueStrategy<V> => ({ representation
 
 /**
  * A value: each write is sent, and the actor resolves it. Nothing said,
- * what arrives last stands; `reject` refuses a value written on an older
- * one. It is what a column is with nothing said of it.
+ * one that arrives is written over the one held (`overwrite`). It is what
+ * a column is with nothing said of it.
  */
-export const replace = (options: { onConflict?: 'last' | 'reject' } = {}): ValueStrategy<any> => value(options.onConflict ?? 'last')
+export const replace = (options: { onConflict?: OnConflict } = {}): ValueStrategy<any> => value(options.onConflict ?? 'overwrite')
 /**
  * A reference to an attachment, in a text column
  * (`text({ mode: 'json' }).$type<Reference>()`). The row is sent in its
@@ -54,7 +61,7 @@ export const replace = (options: { onConflict?: 'last' | 'reject' } = {}): Value
  * before the file. The actor takes a reference only to an attachment it
  * was told of, from someone who may read it.
  */
-export const attachment = (options: { onConflict?: 'last' | 'reject' } = {}): ValueStrategy<Reference<any>> & { readonly attachment: true } => ({ ...value(options.onConflict ?? 'last'), attachment: true })
+export const attachment = (options: { onConflict?: OnConflict } = {}): ValueStrategy<Reference<any>> & { readonly attachment: true } => ({ ...value(options.onConflict ?? 'overwrite'), attachment: true })
 /**
  * A value the server's own function resolves, on every write
  * (`policy.resolve`). A device shows what its app wrote until the actor
@@ -105,7 +112,7 @@ export type TableOptions<S extends Schema, K extends keyof S> = {
  * A definition where it is written. `S` is the type of the tables it was
  * made from; the server is given this. Beside the contract it holds what
  * is the server's alone: how each value column is resolved, where that is
- * not `last`, by the table's and the column's names; and the formats of
+ * not `overwrite`, by the table's and the column's names; and the formats of
  * its payload columns, which the manifest names.
  */
 export type Defined<S extends Schema> = Definition & {
@@ -177,7 +184,7 @@ export function define<S extends Schema>(definition: {
         const { resolution } = strategy
         if (resolution === 'max' || resolution === 'min') is(`resolved by ${resolution}, so it is a number that is never null`, (type === 'integer' || type === 'real') && c.notNull)
         if (resolution === 'any' || resolution === 'all') is(`resolved by ${resolution}, so it is an integer that is never null`, type === 'integer' && c.notNull)
-        if (resolution !== 'last') (resolutions[config.name] ??= {})[c.name] = resolution
+        if (resolution !== 'overwrite') (resolutions[config.name] ??= {})[c.name] = resolution
         if (!('attachment' in strategy)) return { ...at, representation: 'value' }
         is('an attachment, so it is text', type === 'text')
         return { ...at, representation: 'value', attachment: true }

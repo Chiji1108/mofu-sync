@@ -6,7 +6,7 @@ The server decides, column by column, in the order it took the changes.
 
 - **Per column, the change the server took later stays**, unless the app
   has said otherwise for that column ([Column strategies](/docs/architecture/conflicts#column-strategies)). The device's clock is
-  not used. A change made offline at 10:00 and delivered at 12:00 wins over
+  not used unless the app asks for it. A change made offline at 10:00 and delivered at 12:00 wins over
   one made and delivered at 11:00. That is the rule, not an accident of it.
 - **Columns are independent.** Two devices changing different columns of one
   row both keep their change.
@@ -62,7 +62,7 @@ device sends:
 
 | Kind | A device sends | Strategies | What every client needs |
 | --- | --- | --- | --- |
-| **Value** | the value written, and the version it was written on | `replace()`, `max()`, `min()`, `any()`, `all()`, `server()` | nothing of the strategy: a value is a value |
+| **Value** | the value written, the version it was written on, and when | `replace()`, `max()`, `min()`, `any()`, `all()`, `server()` | nothing of the strategy: a value is a value |
 | **Operation** | what the write did | `counter()`, `set()`, `map()` | Mofu's own code for it, which every client has |
 | **Payload** | a part of a document, in a library's format | `yjs()`, a format of the app's own (`custom()`) | the library, in its language |
 
@@ -94,8 +94,9 @@ a **conflict**.
 
 | Strategy | The server writes | For |
 | --- | --- | --- |
-| `replace()` (the default) | the arriving value | most columns |
+| `replace()` (the default), or in full `replace({ onConflict: 'overwrite' })` | the arriving value | most columns |
 | `replace({ onConflict: 'reject' })` | the arriving value, unless there is a conflict: then the value held stays, and the device is told | who a task is assigned to; a slot being booked |
+| `replace({ onConflict: 'latestEdit' })` | the arriving value, unless there is a conflict and the value held was edited later: then that stays, and the device is told | what several people, or one person's devices, set while offline, where the last to touch it should stand |
 | `max()`, `min()` | the greater, or the lesser, of the value held and the value arriving | how far someone has read; the earliest time seen |
 | `any()`, `all()` | true if either is; true only if both are | done, once done; allowed, while no one objects |
 | `server()` | what the app's function returns | anything else the app can say as a function of two values |
@@ -135,12 +136,39 @@ a **conflict**.
 - **The device keeps the versions; that is Mofu's work, not the app's.**
   They sit in Mofu's own table beside the app's and are written with every
   value received. They are the server's numbers, so no device clock is
-  involved, and they make the test exact whenever the edit was made, even
+  involved in saying whether there is a conflict, and they make the test exact whenever the edit was made, even
   halfway through catching up.
 - **Mofu does not implement a text CRDT.** A column can hold one that a
   library implements ([Columns that merge](#columns-that-merge)).
 - **A rule about what the row holds is a check**, not one of these: "no more
   than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/architecture/access)) reads the tables and rejects. These are only about one column's values.
+
+### The edit made last
+
+By default the change that arrives last stands. `latestEdit` asks for the one
+*made* last, for a column where people work offline for long.
+
+- **The clock is looked at only in a conflict.** An edit made knowing of the
+  one held stands, whatever its device's clock says. Between two made
+  without sight of each other, nothing but a clock can say which was later.
+- **It does not promise the true order.** A device whose clock is behind
+  loses conflicts it should have won, and one whose clock is ahead wins some
+  it should have lost. Where that must not be, `reject` asks the person.
+- **No edit is of the future.** The server takes none to be later than the
+  moment it arrives. So an edit from a clock that is far ahead counts, at
+  worst, as it would by default: as made when it arrived.
+- **The same value written again counts.** Bob sets the shift to *day* at 12,
+  not knowing that Alice did at 10. The value is as it was and the
+  edit is later, so Dave's *night* of 11 does not stand.
+  A device that already shows *day* and writes *day* has changed nothing,
+  and nothing is sent.
+- **The time goes to the server and no further.** Every write of a value is
+  sent with its time, whatever the column's strategy, so a column can be
+  given this one with no client released. The server keeps it only for
+  columns that ask for it, and sends it to no device.
+- **It is not a hybrid logical clock.** Those let devices with no server
+  order what they have seen of each other. The versions above
+  already say that, exactly.
 
 ### Sets and maps
 

@@ -117,8 +117,11 @@ from a copy.
 
 - **How soon.** A change reaches other devices when the server and they
   are connected. There is no bound.
-- **A device's clock deciding anything.** Order is the server's
-  ([Conflict resolution](/docs/architecture/conflicts)).
+- **The order in which people made their edits.** Order is the server's, and
+  no device's clock decides anything, but between two edits in conflict of a
+  column that asks for it
+  ([The edit made last](/docs/architecture/conflicts#the-edit-made-last)).
+  There it is as right as the clocks are.
 - **Anything of what is relayed**: that a presence or a broadcast
   arrives, in what order, or how soon
   ([Presence and broadcast](/docs/architecture/presence-and-broadcast)). What must not

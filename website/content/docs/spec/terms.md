@@ -97,7 +97,7 @@ reach another** ([Lifecycles](/docs/architecture/lifecycles)).
     it sends them. It follows from the representation, and loses
     nothing: a value column's writes are not joined.
   - **Resolution**: what the actor makes of a write to a value column:
-    *last*, *reject*, *max*, *min*, *any*, *all*, or *server*, a function
+    *overwrite*, *reject*, *latest edit*, *max*, *min*, *any*, *all*, or *server*, a function
     of the app's. The actor's alone.
 - **Sync definition**: what the app writes: the synced tables, and a
   strategy for each column. **Sync contract**: the part of it a device
@@ -240,8 +240,12 @@ through it, and says what an insert recorded meanwhile knew of.
 ## Conflicts and outcomes
 
 - **Conflict**: an update of a value column whose base version is not the
-  version the actor holds for it. Under *reject* the write is refused; a
+  version the actor holds for it. Under *reject* the write is refused;
+  under *latest edit* the edit times say which of the two stands; a
   *server* function is told of it.
+- **Edit time**: when a value was written, by the clock of the device that
+  wrote it. It is sent with every value, and looked at only in conflict,
+  and only under *latest edit*.
 - **Change result**, or **result**: what an actor did with one row change
   of a batch.
   - **applied**: the actor resolved the change. It says nothing of

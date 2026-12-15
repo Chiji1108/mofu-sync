@@ -19,6 +19,11 @@ implementation's: nothing below is sent as it is stored.
   identities it excludes or the only ones it is visible to, and the list.
 - **column versions**: for each column of each row, the version of the
   change that last set it.
+- **edit times**: for each column resolved by *latest edit*, when the value
+  it holds was written, as the actor judged it. No device is sent it. A
+  value written while the column was resolved otherwise has none. A column
+  restart leaves it as it is: a write made before that does not reach the
+  column, and one made after is not in conflict with it.
 - **column generations**: for each column of a row that was restarted,
   the version at which it last was.
 - **the change log**: for each transaction that changed synced tables (a

@@ -43,7 +43,7 @@ exactly these.
 | A browser clears a site's database | The database comes back empty and takes its sync actors whole, as a new device. Changes it had not sent are lost, and nothing says so afterwards: the app asks the browser to keep the database, and is told whether it will ([On the device](/docs/architecture/device#in-a-browser)) | no |
 | Several tabs, or an app and its widget, have one database open | They are one device. Each writes; one sends and receives | not yet |
 | A database connects as another identity | It takes the sync actor whole | yes |
-| The device's clock is wrong, or goes back | Nothing reads it | by construction |
+| The device's clock is wrong, or goes back | It is read only for a column resolved by `latestEdit`, and only between two edits in conflict: the wrong one of the two may stand, and every device ends with it. An edit made knowing of the other stands ([The edit made last](/docs/architecture/conflicts#the-edit-made-last)) | yes |
 | Devices of an older and a newer build share a sync actor | Columns a side does not have are passed over. A build whose contract the server does not take is told *incompatible*: it keeps its changes, sends nothing, and tries again ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)) | yes |
 | The server is deployed with another contract while sockets are open, or goes back to an older one | A socket the actor would not welcome now is closed before anything is read from it or sent to it. A newer app waits, with its changes, for a server that takes it | yes |
 | The app is updated to a contract under which its unsent changes would mean something else (a column made a counter) | The device is reset for that actor: the changes are handed to the app, not sent | yes |

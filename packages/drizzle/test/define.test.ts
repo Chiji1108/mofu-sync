@@ -103,7 +103,7 @@ test('how a value is resolved is no part of the contract: changing it leaves the
   const with_ = (...columns: object[]) =>
     define({ actor: 'a', schema, tables: { tasks: { columns: columns.map((s, i) => column([tasks.progress, tasks.done][i]!, s as never)) } } })
   const plain = define({ actor: 'a', schema, tables: { tasks: {} } })
-  for (const d of [with_(max()), with_(min()), with_(server()), with_(replace({ onConflict: 'reject' })), with_(replace(), any()), with_(replace(), all())]) {
+  for (const d of [with_(max()), with_(min()), with_(server()), with_(replace({ onConflict: 'reject' })), with_(replace({ onConflict: 'latestEdit' })), with_(replace({ onConflict: 'overwrite' })), with_(replace(), any()), with_(replace(), all())]) {
     assert.equal(d.digest, plain.digest)
     assert.deepEqual(d.manifest, plain.manifest)
   }
