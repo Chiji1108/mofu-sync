@@ -189,6 +189,47 @@ closeVoting(taskId: string) {
 
 A row is named by its key's columns. A counter is added to, never set.
 
+## The order rows arrived in
+
+A chat is shown in the order its messages reached the server, and what someone
+has read is a place in that order. Mofu has numbered the rows already,
+to cut pages by, and `arrival` gives the app that number inside a query
+of its own:
+
+```ts title="server/workspace.ts"
+unread(channelId: string, reader: Identity, readTo: number) {
+  const { db } = this.mofu
+  return db.select({ unread: count() }).from(messages).where(and(
+    eq(messages.channelId, channelId),
+    gt(arrival(messages), readTo),
+    ne(messages.author, reader),
+    notInArray(messages.author, blockedBy(db, reader)),
+  )).get()!.unread
+}
+```
+
+It is an expression of Drizzle's, so it is selected, ordered by and compared
+like a column.
+
+- **Each row has a number of its own**, greater than that of every row
+  that came before, and it never changes. A row deleted and made again is a new row,
+  with a new number.
+- **Numbers are not consecutive.** Every change takes one, not only an insert.
+  So unread messages are counted, and not found by subtraction.
+- **It is the order of arrival, not of writing.** A message written offline
+  arrives when its device is back, after what others sent meanwhile.
+- **How far someone has read** is a column of a table of the app's, resolved by
+  [`max()`](/docs/architecture/conflicts#column-strategies): reports from
+  several devices, late or repeated, never move it back.
+- **The numbers are one actor's, and are not compared across a restore.** A
+  read mark kept in the same actor goes back with its messages, and needs no care. One kept
+  outside, in another actor say, may be ahead of the restored actor, and would
+  then count new messages as read.
+- **It does not say who a row is sent to.** The app's queries see every row, those that
+  exclude the reader too. The count above leaves out whom they block now, which
+  may differ from whom they blocked when a message was made
+  ([Open questions](/docs/project/open-questions)).
+
 ## What Mofu does there
 
 - **Orders.** Each applied change gets the sync actor's next version.
