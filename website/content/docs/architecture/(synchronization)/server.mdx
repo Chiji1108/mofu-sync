@@ -88,7 +88,7 @@ export class WorkspaceActor extends DurableObject<Env> {
     changeLogRetention: days(30),
     tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },
-    // After each commit.
+    // For each entry of the change log, after the commit.
     changed: (changes) => {
       this.tellAssignees(changes)
       this.celebrate(changes)
@@ -347,8 +347,8 @@ to a synced table on the server would reach no device.
 **The app is told, and can ask.** Two more things are open to the app's
 code in a sync actor, both needed for [From one sync actor to another](/docs/architecture/actor-to-actor):
 
-- after a transaction has committed, Mofu calls a function of the app's with what
-  changed ([When `changed` is called](#when-changed-is-called));
+- after a transaction has committed, Mofu calls a function of the app's with each entry of the change log it
+  made ([When `changed` is called](#when-changed-is-called));
 - the app can ask Mofu for everything changed after a version, in tables it
   names. It is read from the kept changes, so it costs nothing more to
   keep.
@@ -359,9 +359,9 @@ The change log is written with the change, in one transaction. `changed` is give
 [a destination downstream](/docs/architecture/downstream#delivering-entries-downstream) is, and Mofu keeps a number for it: the version it was
 *told through*. It follows the write in the same turn, and nothing is awaited between:
 
-1. the transaction commits, the entry with it;
+1. the transaction commits, its entry with it (several, where it is large);
 2. its changes are given to the sockets of the devices that are to have them;
-3. in a second transaction `changed` is called, and the number is moved;
+3. for each of its entries, in a transaction of its own, `changed` is called and the number is moved;
 4. the app's `insert`, `update` or `transaction` returns. For a device's batch, the actor takes
    its next message.
 
@@ -373,12 +373,13 @@ The change log is written with the change, in one transaction. `changed` is give
   code therefore stops the telling, and not the syncing, until it is mended; an app that would rather go on catches the error itself.
 - **Where the actor stopped in between**, it is told as the actor next starts, before the first request.
 - **What it writes to synced tables is the exception to the order above.** Such a write returns before it is told. It reaches the devices, as
-  what `changed` broadcasts does, when the second transaction has committed, and is an entry that is told next. Calls
+  what `changed` broadcasts does, when that call's transaction has committed, and is an entry that is told next. Calls
   never overlap. A `changed` that always writes never ends.
-- **Once for a transaction.** Writes inside `mofu.transaction` are told together, when
-  the whole has committed, and not at all if it throws. One whose changes come to more than 1 MB is several
-  entries of the change log ([why](/docs/spec/actor-state#trimming-the-change-log)), and is told in as many calls, so that no call holds more than the actor has
-  memory for. A transaction begun on the storage itself is not known to Mofu, so
+- **It is called for an entry of the change log, not for a transaction.** The two are the same, but for a transaction that
+  changed more than 1 MB: that is several entries ([why](/docs/spec/actor-state#trimming-the-change-log)), and so several calls, each in a transaction of its
+  own, so that none holds more than the actor has memory for. Where the actor stops or `changed` throws between two, it goes on from the one
+  that was not told. So `changed` does not take one call for the whole of what a write did.
+- **Writes inside `mofu.transaction` are told when the whole has committed**, and not at all if it throws. A transaction begun on the storage itself is not known to Mofu, so
   Mofu's writes are not put inside one.
 - **Trimming waits for it**, as for a destination that must not skip: an entry it was not told stays in the change log. A `changed` that is
   added to an app later begins with what changes from then on.

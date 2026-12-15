@@ -34,7 +34,7 @@ export class WorkspaceActor extends DurableObject<Env> {
     changeLogRetention: days(30),
     tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },
-    // After each commit.
+    // For each entry of the change log, after the commit.
     changed: (changes) => {
       this.tellAssignees(changes)
       this.celebrate(changes)

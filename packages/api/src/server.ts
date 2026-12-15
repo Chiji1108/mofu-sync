@@ -145,8 +145,9 @@ export type Options<S extends Schema, I> = {
    */
   attachments?: { store: AttachmentStore; maxBytes: number; releaseAfter: Duration }
   /**
-   * Called after each transaction that changed synced tables, the app's own
-   * writes and those of devices alike: once it has committed and its changes are on
+   * Called for each entry of the change log, the app's own writes and those of
+   * devices alike. A transaction is one entry, or several where it changed more than
+   * 1 MB: then it is called several times, each in a transaction of its own. It is called once the transaction has committed and its changes are on
    * their way to the devices, and before the call that wrote returns. One call
    * at a time, in the order of their versions: so a write made in it returns
    * first, and is told when it has returned. What it writes to the actor's
