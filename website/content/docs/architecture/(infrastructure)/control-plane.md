@@ -62,7 +62,9 @@ state).
   an actor that was restored has none.
 - **A write of the app's on the server needs no epoch.** It is applied to
   the tables as they are. What matters is that the actor knows its epoch
-  before anyone outside hears of the write.
+  before anyone outside hears of the write. So whatever reads an actor to
+  keep something of it outside, another actor included, reaches it through
+  `actor()`, and `since` refuses where the actor was not told.
 
 ## The registry
 

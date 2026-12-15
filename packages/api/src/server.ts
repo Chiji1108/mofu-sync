@@ -185,9 +185,12 @@ export type Mofu<S extends Schema, I> = {
   delete<T extends S[keyof S]>(table: T, key: Partial<Row<T>>): void
 
   /**
-   * Everything changed after a moment, in the tables named. The tables whole
-   * where nothing follows on from it: it is null, it is of another epoch,
-   * or the change log does not go back so far.
+   * What the rows of the tables named have come to since a moment. A row made
+   * and deleted since is not in it, so it is for a receiver that stands at that
+   * moment, and no other. The tables whole where nothing follows on from it:
+   * it is null, it is of another epoch, or the change log does not go back so
+   * far. An actor not told its epoch since it last started refuses: it is
+   * reached through `actor()`.
    */
   since(after: ActorVersion | null, options: { tables: S[keyof S][] }): Since<S>
   /** Revoke an identity's access: its sockets are closed, and its devices stop syncing this actor. */

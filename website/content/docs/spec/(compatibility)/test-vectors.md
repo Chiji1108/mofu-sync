@@ -373,8 +373,9 @@ The change log and tombstone expiry:
   and the socket closes;
 - `since` answered with the whole: the receiver removes what it no longer
   holds;
-- `since` asked from a moment of another epoch is answered with the whole, and an
-  answer of a lesser epoch than the receiver holds is left out;
+- `since` asked from a moment of another epoch is answered with the whole;
+- two answers of `since` asked from one moment, a row made in the first and deleted
+  by the second: the second is not taken, and the row is not left behind;
 - a tombstone expires by age alone;
 - an update to a row whose tombstone has expired is *gone*;
 - an insert of a tombstone made without knowing of the delete is

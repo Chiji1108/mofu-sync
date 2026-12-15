@@ -10,9 +10,7 @@ import type { WorkspaceActor } from './workspace.ts'
 
 type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor>; CONTROL: D1Database }
 
-// A restored workspace goes on from an earlier version, under a greater epoch.
-const later = (a: ActorVersion, b: ActorVersion | null) =>
-  !b || a.epoch > b.epoch || (a.epoch === b.epoch && a.version > b.version)
+const same = (a: ActorVersion | null, b: ActorVersion | null) => a?.epoch === b?.epoch && a?.version === b?.version
 
 export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
@@ -40,13 +38,14 @@ export class PersonActor extends DurableObject<Env> {
   }
 
   // Called by a workspace when a task of this person's changed.
-  async pull(workspace: string) {
+  async pull(workspace: string): Promise<void> {
     // Reached this way it is told its epoch, and so knows if it was restored.
     const source = await actor({ actors: this.env.WORKSPACES, name: workspace, control: d1(this.env.CONTROL) })
-    const news = await source.tasksSince(this.taken(workspace))
+    const from = this.taken(workspace)
+    const news = await source.tasksSince(from)
+    // Another pull came first. What this one says follows on from where that began, not from where it ended.
+    if (!same(from, this.taken(workspace))) return this.pull(workspace)
     this.mofu.transaction(() => {
-      // Two pulls may overlap; the one that finishes last may be the older.
-      if (!later(news, this.taken(workspace))) return
       // The whole, not what follows: what it does not hold is gone.
       if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
       for (const c of news.changes) {

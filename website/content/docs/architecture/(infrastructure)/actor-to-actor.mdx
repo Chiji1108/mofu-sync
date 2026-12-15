@@ -53,20 +53,15 @@ tasksSince(after: ActorVersion | null) {
 ```
 
 ```ts title="server/person.ts"
-// A restored workspace goes on from an earlier version, under a greater epoch.
-const later = (a: ActorVersion, b: ActorVersion | null) =>
-  !b || a.epoch > b.epoch || (a.epoch === b.epoch && a.version > b.version)
-```
-
-```ts title="server/person.ts"
 // Called by a workspace when a task of this person's changed.
-async pull(workspace: string) {
+async pull(workspace: string): Promise<void> {
   // Reached this way it is told its epoch, and so knows if it was restored.
   const source = await actor({ actors: this.env.WORKSPACES, name: workspace, control: d1(this.env.CONTROL) })
-  const news = await source.tasksSince(this.taken(workspace))
+  const from = this.taken(workspace)
+  const news = await source.tasksSince(from)
+  // Another pull came first. What this one says follows on from where that began, not from where it ended.
+  if (!same(from, this.taken(workspace))) return this.pull(workspace)
   this.mofu.transaction(() => {
-    // Two pulls may overlap; the one that finishes last may be the older.
-    if (!later(news, this.taken(workspace))) return
     // The whole, not what follows: what it does not hold is gone.
     if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
     for (const c of news.changes) {
@@ -86,11 +81,17 @@ async pull(workspace: string) {
 ```
 
 Nothing is lost if a step fails: the group asks again from the moment it
-holds, and taking the same changes twice writes the same rows. Nor is anything
-passed over when answers come back in another order: each was asked for from a
-moment the group had reached, so none begins after where it stands. An app that
-sends the changes themselves, and does not wait to be asked, has no such
-promise, and takes only those whose `after` is where it stands.
+holds.
+
+**An answer is taken only by a receiver that still stands where it asked
+from.** `since` says what the rows have come to, as catch-up does
+([Catch-up](/docs/spec/connecting#catch-up)), so a row made and deleted in
+between is not in it. Say two calls overlap, both asked from 100. The first
+answer, up to 110, holds a new row. The second, up to 120, does not say that the row is
+gone, because at 100 there was none. Taken one after the other they would leave the
+row there for good. So the second is dropped, and asked for again from 110. That check
+also drops an answer from before a restore. An app that sends what changed, and does not
+wait to be asked, makes the same check.
 
 **Some moments have nothing that follows on from them**, and the answer is
 everything, as it would be for a device:
@@ -99,7 +100,8 @@ everything, as it would be for a device:
   ([Conflict resolution](/docs/architecture/conflicts));
 - one of another epoch: the person's sync actor was restored
   ([The epoch](/docs/architecture/control-plane#the-epoch)), and its versions were begun again from
-  an earlier one. So the group reaches it through `actor()`, which tells it its epoch first.
+  an earlier one. So the group reaches it through `actor()`, which tells it its epoch first;
+  reached in another way, it refuses.
 
 Such an answer says
 so (`full_resync`) and carries no deletes: the group removes every row it took

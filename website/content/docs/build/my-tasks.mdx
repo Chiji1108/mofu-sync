@@ -95,19 +95,14 @@ tasksSince(after: ActorVersion | null) {
 ```
 
 ```ts title="server/person.ts"
-// A restored workspace goes on from an earlier version, under a greater epoch.
-const later = (a: ActorVersion, b: ActorVersion | null) =>
-  !b || a.epoch > b.epoch || (a.epoch === b.epoch && a.version > b.version)
-```
-
-```ts title="server/person.ts"
-async pull(workspace: string) {
+async pull(workspace: string): Promise<void> {
   // Reached this way it is told its epoch, and so knows if it was restored.
   const source = await actor({ actors: this.env.WORKSPACES, name: workspace, control: d1(this.env.CONTROL) })
-  const news = await source.tasksSince(this.taken(workspace))
+  const from = this.taken(workspace)
+  const news = await source.tasksSince(from)
+  // Another pull came first. What this one says follows on from where that began, not from where it ended.
+  if (!same(from, this.taken(workspace))) return this.pull(workspace)
   this.mofu.transaction(() => {
-    // Two pulls may overlap; the one that finishes last may be the older.
-    if (!later(news, this.taken(workspace))) return
     // The whole, not what follows: what it does not hold is gone.
     if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
     for (const c of news.changes) {
@@ -231,9 +226,9 @@ minds asks on a timer as well.
 </Accordion>
 <Accordion title="Two calls overlap.">
 
-The one that finishes last may carry the older
-answer. It sees that the version it holds is not behind what it was
-given, and writes nothing.
+Both ask from the same moment, and one answer is taken first. The other no
+longer follows on from where the list stands: a task made and deleted in between would be in
+the first and not be mentioned in the second. So it is dropped, and asked for again.
 
 </Accordion>
 <Accordion title="The person's actor was away for longer than the workspace keeps its change log.">
@@ -246,8 +241,8 @@ workspace that is no longer there.
 
 Its versions go back, and its epoch rises. The next call is answered with
 the tasks whole, under the greater epoch, and the list is made again from them.
-An answer from before the restore that arrives late is of a lesser epoch, and is
-left out. Until that next call the list is as it was.
+An answer from before the restore that arrives late was asked from where the list no
+longer stands, and is dropped. Until that next call the list is as it was.
 
 </Accordion>
 <Accordion title="The task is assigned to someone else.">
