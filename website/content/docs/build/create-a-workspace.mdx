@@ -73,12 +73,14 @@ name is in the address, and the route puts it together again:
 ```ts title="server/worker.ts"
 // A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
 // actor named workspaces/3f9c…. The request goes on to it, with who is asking.
-app.all('/sync/workspaces/:id', (c) =>
+// Its files are under the same address, and their bytes stop here.
+app.all('/sync/workspaces/:id/*', (c) =>
   toActor(c.req.raw, {
     actors: c.env.WORKSPACES,
     name: `workspaces/${c.req.param('id')}`,
     control: d1(c.env.CONTROL),
     identity: c.get('identity'),
+    // ...
   }),
 )
 ```
@@ -106,12 +108,8 @@ loader: async ({ params }) => {
 
 ```ts title="web/src/workspaces.ts"
 export async function createWorkspace() {
-  const session = await authClient.getSession()
-  if (!session.data) throw new Error('sign in to make a workspace')
-  const response = await fetch('https://workspace.example/workspaces', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${session.data.session.token}` },
-  })
+  const response = await fetch('https://workspace.example/workspaces', { method: 'POST' })
+  if (response.status === 401) throw new Error('sign in to make a workspace')
   if (!response.ok) throw new Error(`the workspace was not made: ${response.status}`)
   const { name } = (await response.json()) as { name: string }
   return idOf(name)

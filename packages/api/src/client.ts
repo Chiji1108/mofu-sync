@@ -81,8 +81,12 @@ export type Options<S, P = never, E = never> = {
   attachments?: { files: Files; maxBytes?: number }
   /** Where the app's Worker is. A sync actor's name is added to it. */
   server: string
-  /** Asked for before each connection: what the app's Worker knows the person by. */
-  token(): Promise<string | null>
+  /**
+   * What the app's Worker knows the person by, asked for before each
+   * connection and each request. Left out, a browser sends the cookies it
+   * has for `server`, as it does with any request to the app's own site.
+   */
+  token?(): Promise<string | null>
 }
 
 type Row<S, K extends keyof S> = S[K] extends { $inferSelect: infer R } ? R : Record<string, unknown>
@@ -148,9 +152,9 @@ export type Broadcast<E> = {
 }
 
 /** Where the bytes of a reference are, for this device. */
-export type Located =
+export type AttachmentLocation =
   | { at: 'device'; file: Blob } // here, whole, and checked against the reference's hash
-  | { at: 'server'; url: string; until: Date } // a URL to show or play from, for a few minutes
+  | { at: 'server'; url: string } // on the server, at a URL that does not change. Each request says who is asking
   | { at: 'pending' } // the device that made it has not sent its bytes yet
   | { at: 'nowhere' } // released, or not this person's to read
 
@@ -170,12 +174,18 @@ export type Attachments = {
   /**
    * Make an attachment from a file. The file is copied into this device's
    * store and hashed, and sending begins when there is a connection. What
-   * comes back is written into a row like any value. The row is sent at
-   * once, and the reference when the bytes are stored.
+   * comes back is written into a row like any value. The row does not wait
+   * for the bytes, nor the bytes for the row.
    */
   create<A = undefined>(file: Blob, about?: { name?: string; type?: string; app?: A }): Promise<Reference<A>>
-  /** Where the bytes are. Nothing is fetched. */
-  locate(reference: Reference<unknown>): Promise<Located>
+  /**
+   * Where the bytes are, from now on. No bytes are fetched. The listener is
+   * called once it is known, on each change (the bytes reached the server,
+   * or were brought to this device), and again when the device is back
+   * online, so what failed meanwhile can be tried again. The function
+   * returned stops it.
+   */
+  location(reference: Reference<unknown>, listener: (location: AttachmentLocation) => void): () => void
   /** Bring the bytes to this device, check them against the hash, and keep them while there is room. */
   download(reference: Reference<unknown>): Promise<Blob>
   /** The attachments on their way. The listener is called now and on each change; the function returned stops it. */

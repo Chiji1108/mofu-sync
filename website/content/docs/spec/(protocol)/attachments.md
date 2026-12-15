@@ -4,9 +4,9 @@ title: Attachments
 
 Bytes too large for a row are kept in object storage, and a row holds a
 **reference** to them ([the design](/docs/architecture/attachments)).
-Five messages on the socket say who may send bytes and who may read
-them. The bytes themselves never cross the socket: a device sends them
-to storage, and reads them from it, by HTTP, at URLs the actor makes.
+Three messages on the socket say who may send bytes and when they are
+there. The bytes themselves never cross the socket: a device sends them
+to the server, and reads them from it, by HTTP.
 
 A device whose contract has no attachment column sends none of these
 messages.
@@ -43,9 +43,9 @@ A device that has read an attachment whole checks it against the
 reference's hash and size before it gives it to the app as that
 attachment. Bytes that differ are not it.
 
-Nothing in this draft checks the bytes on their way in: neither the
-actor nor storage is said to compare what was sent with the hash
-([What is not yet settled](/docs/spec/open)).
+The server checks the same thing on the way in, a part at a time
+([Sending a part](#sending-a-part)): an attachment is stored only once
+its parts are the ones its hash says.
 
 ## attach
 
@@ -56,7 +56,6 @@ been told is stored.
 | --- | --- |
 | id | the attachment id |
 | hash, size, type | as the reference has them |
-| from | the first part it wants a URL for. 1 where it has sent none |
 
 ## What the actor does with it
 
@@ -71,53 +70,16 @@ The actor keeps a table of attachments
 3. If the actor has the id and it is stored: `attached`, stored.
 4. If the actor does not have the id, it begins an upload in storage
    under a name it makes at random, and keeps the attachment as granted:
-   the hash, the size and the type, the socket's identity, the name, a
-   **grant id** of 16 random bytes, and a time the grant ends. The name
-   is not the id and is never sent.
-5. `attached`, granted, with a URL for each part from `from` on, up to
-   the most the actor sends at once, and whether there are more. Every
-   URL takes one HTTP `PUT` of that part and ends when the grant does. A
-   device that asks again for a granted attachment before that time is
-   given URLs of the same grant: the time it ends does not move.
+   the hash, the size and the type, the socket's identity, the name, and
+   the parts taken so far, which are none. The name is not the id and is
+   never sent.
+5. `attached`, with the parts still to send. If none is, the actor
+   stopped after the last one: it goes on as it does when the last part
+   is taken ([When every part is there](#when-every-part-is-there)), and
+   answers with what came of it.
 
-To **end** a grant, the actor ends the upload in storage and adds its
-name to the released objects
-([Releasing and deleting](#releasing-and-deleting)). A part sent after
-that is not kept. When a grant's time has come, what happens depends on
-the rows:
-
-- no row references the attachment: the actor ends the grant, and no
-  longer has the id;
-- a row references it: the attachment stays granted, though its URLs
-  have ended. The next `attach` for it ends the grant and makes
-  another, under another name and another grant id, as in step 4.
-
-## complete
-
-Sent by a device when storage has taken every part.
-
-| Field | Meaning |
-| --- | --- |
-| id | the attachment id |
-| receipts | for each part, in order: what storage answered the `PUT` with (its `ETag` header) |
-
-The actor, for an attachment it has as granted to the socket's identity:
-
-1. asks storage to complete the upload from those receipts. If storage
-   will not, the grant stands as it was: `attached`, refused as
-   *incomplete*;
-2. if the object is not of the size the grant has, takes the grant's
-   time as come: `attached`, refused as *incomplete*;
-3. keeps the attachment as stored, with the time: `attached`, stored.
-
-Only the actor completes an upload, and a completed upload takes no
-more parts: once stored, the bytes under that name do not change.
-
-A `complete` for an upload storage has already completed (the actor
-stopped before step 3) is answered by the object: there and of that
-size, the attachment is stored. A `complete` for an id the actor does
-not have, or has for another identity, is refused as *taken*; for one
-already stored, it is answered stored.
+An actor whose app takes no attachments refuses every `attach` as *too
+large*.
 
 ## attached
 
@@ -125,8 +87,132 @@ already stored, it is answered stored.
 | --- | --- |
 | id | the attachment id |
 | stored | the bytes are in storage |
-| granted | in place of stored: the grant id, when the grant ends, a URL for each of some parts with the part's number, and whether there are parts after them |
-| refused | in place of both: *too large*, *taken* or *incomplete* |
+| missing | in place of stored: the numbers of the parts still to send, as ranges |
+| refused | in place of both: *too large* or *taken* |
+
+## Over HTTP
+
+The bytes of an attachment are at a URL that does not change:
+
+```text
+{the URL of the actor's socket, as https}/attachments/{id}
+```
+
+A request says who is calling in the way the request that opens the
+socket does, and the app's server settles it in the same way: what
+reaches Mofu is the identity. Every request is judged by itself. Before
+anything else the actor asks the app whether the identity may connect,
+as it does of a socket, and for a part, whether it may write; where it
+may not, the answer is 403.
+
+The request and its bytes are handled beside the actor, not in it. The
+actor is asked before and told after, and no byte passes through it.
+
+### Sending a part
+
+```text
+PUT {the attachment}/{part}
+```
+
+Parts are numbered from 1 and are the parts of [the hash](#the-hash).
+The server:
+
+1. asks the actor whether the identity may send this part. It may where
+   the attachment is granted to that identity and the part has not been
+   taken; the actor answers with the name the upload has in storage;
+2. refuses a body that is not as long as that part is;
+3. passes the bytes to storage, working out their SHA-256 as they go by;
+4. tells the actor the part, the name it was given in step 1, the
+   SHA-256, and what storage answered.
+
+The actor passes over what it is told under a name that is not the one
+the attachment has now. Otherwise it keeps the part as taken, with its
+SHA-256 and storage's mark for it (an ETag). If storage had no such
+upload, the actor begins [anew](#begun-anew).
+
+| Answer | Meaning |
+| --- | --- |
+| 204 | the part is taken, now or before |
+| 400 | the body is not as long as the part |
+| 404 | nothing is granted to this identity under this id |
+| 409 | the upload was begun anew, or is not the one this part was sent to |
+
+After a 404 or a 409 the device sends `attach` again, and sends what it
+is told is missing.
+
+### When every part is there
+
+Once it has kept the last part, or when `attach` finds none missing,
+the actor:
+
+1. works out the hash from the parts' hashes. If it is not the one the
+   attachment was granted with, the actor begins anew;
+2. asks storage to complete the upload from exactly the parts it has
+   kept, by their marks. If storage will not, the actor begins anew;
+3. keeps the attachment as stored, with the time, and says so with
+   [`stored`](#stored).
+
+Only the actor completes an upload, and a completed upload takes no
+more parts: once stored, the bytes under that name do not change, and
+they are what the hash says.
+
+Storage answers after a time, and the actor does one thing at a time
+with an attachment's upload: an `attach`, a report of a part or the
+actor's own clearing up that meets an upload being completed waits for
+the outcome.
+
+### Begun anew
+
+The upload cannot be completed: storage ended it for being open too
+long, its parts are wrong, or storage completed it just before the actor
+stopped or was restored. The actor does not ask which. It ends the
+upload, adds its name to the released objects
+([Releasing and deleting](#releasing-and-deleting)), and begins another
+under another name, with no part taken. The attachment stays granted.
+
+### Reading
+
+```text
+GET {the attachment}
+```
+
+The whole, or a range of it. The server asks the actor, which answers
+where it has the attachment and either a row visible to the identity
+references it, or it was granted to that identity.
+
+| Answer | Meaning |
+| --- | --- |
+| 200, 206 | the bytes |
+| 304 | the caller has them |
+| 404 | not this identity's to read, or the actor does not have it. Which of the two is not said |
+| 409 | granted, and not stored yet |
+
+A `HEAD` is answered the same way without the bytes. An id alone reads
+nothing, and learns nothing.
+
+An attachment holds whatever a device sent, and comes from the app's own
+site. So an answer with bytes has these headers:
+
+| Header | Why |
+| --- | --- |
+| `Content-Type`: the type of the reference, and `X-Content-Type-Options: nosniff` | a browser takes it for that and for nothing else |
+| `Content-Security-Policy: sandbox; default-src 'none'` | opened as a page, it runs nothing in the app's name |
+| `ETag`: the hash, and `Cache-Control: private, no-cache` | a copy is kept and used again, and only once the server has been asked whether this person still may |
+| `Cross-Origin-Resource-Policy: same-site` | a page that is cross-origin isolated can show it |
+
+## stored
+
+Sent by the actor when it has kept an attachment as stored, to every
+socket it has welcomed whose identity may read it: the one it is granted
+to, and whoever a row shows it to.
+
+| Field | Meaning |
+| --- | --- |
+| id | the attachment id |
+
+It is said once. It is not in the change log, has no version, and is not
+said again to a device that was away: such a device asks
+([A reference before its bytes](#a-reference-before-its-bytes)).
 
 ## A reference in a row
 
@@ -162,45 +248,20 @@ and has had no `attached` for on this socket
 ([What the device does](#what-the-device-does)). That is one message
 each way, and not the upload.
 
-## fetch and fetched
-
-`fetch`, from a device once welcomed:
-
-| Field | Meaning |
-| --- | --- |
-| id | the attachment id |
-
-`fetched`, the answer:
-
-| Field | Meaning |
-| --- | --- |
-| id | the attachment id |
-| url | a URL that an HTTP `GET`, of the whole or of a range, reads the bytes from |
-| until | when the URL ends |
-| granted | in place of both: the bytes are not stored yet |
-
-The actor answers where it has the attachment and either a row visible
-to the socket's identity references it, or it was granted to that
-identity: with a URL where it is stored, and as granted where it is
-not. Otherwise the answer has none of the three, and does not say which
-of the reasons it was. An id alone reads nothing, and learns nothing.
-
-A URL that was given keeps working until it ends, whatever happens to
-the row or to the identity meanwhile.
-
 ## Releasing and deleting
 
 On its own, from time to time, the actor:
 
-1. ends every grant whose time has come and whose attachment no row
-   references, as above;
+1. ends every grant that no row references and for which no part has been
+   taken for the period in step 2: it ends the upload in storage, adds
+   its name to the released objects, and no longer has the id;
 2. **releases** each stored attachment that no row has referenced for a
    period the app sets: it no longer has the id, and it adds the object's
    name, with the time, to a list of **released objects**. A change that
    references the id from then on is *rejected*; an `attach` for it
    begins anew, under another name;
-3. takes from that list each name, of a released attachment or of a
-   grant ended, that has been on it for longer than
+3. takes from that list each name, of a released attachment or of an
+   upload given up, that has been on it for longer than
    the host can restore over, counted from the later of when it was
    added and when the actor was last restored
    ([Restore](/docs/spec/actor-state#restore)). It removes the name in
@@ -208,10 +269,14 @@ On its own, from time to time, the actor:
 
 Nothing brings a released object back. An actor restored to a time when
 an attachment was stored has it as stored again, and step 3 has kept
-its bytes.
+its bytes. Restored to a time when it was only granted, the actor has
+it as granted, and the bytes are sent again by its device, if that still
+has them.
+
+A grant a row references does not end.
 
 No message says an attachment was released or deleted. A device learns
-it as a `fetched` with no URL, or a change *rejected*.
+it as a 404, or a change *rejected*.
 
 ## A reference before its bytes
 
@@ -221,9 +286,16 @@ outbox, whether or not the bytes are stored; the bytes are sent beside
 it, and may arrive long after, or never.
 
 So a device can be sent a row whose reference is to an attachment that
-is only granted. It asks with `fetch` and is answered *granted*: the
-bytes are not there yet. Nothing in this draft tells it when they
-are; it asks again ([What is not yet settled](/docs/spec/open)).
+is only granted. It asks, is answered 409, and **waits** for the
+attachment for as long as it holds a row that references it:
+
+- `stored` with that id ends the wait;
+- a `stored` that arrives while the device is asking is the later word.
+  If the answer is then 409, the device asks again;
+- welcomed on a new socket, it asks again for everything it waits for.
+
+Connected, then, a device does not wait for what is stored, and it need
+not ask from time to time.
 
 The actor does not say that an attachment will never arrive. A grant a
 row references has no end, and its device may come back with the bytes
@@ -234,28 +306,29 @@ app's to say, from the time the row was written.
 
 Beside its database a device keeps a **store** of bytes by attachment
 id, and in its database, for each attachment it made and has not been
-told is stored: the id, the hash, the size, the type, the grant id it
-was last given, and the receipts of the parts storage has taken under
-that grant.
+told is stored: the id, the hash, the size and the type. Which parts
+have been taken is the actor's to say.
 
 - An attachment is made without the actor: the device copies the file
   into its store, hashes it, and makes the id. The app writes the
   reference into a row as it writes any value.
 - For each attachment it made and has not been told is stored, it sends
-  `attach`, sends the parts, and sends `complete`. Its operations do not
-  wait for that: a batch waits only for the `attached` that answers the
-  `attach`, granted, stored or refused. Refused as *too large* or
-  *taken*, the operation is sent, and comes back *rejected*.
-- Refused as *incomplete*, it begins again with `attach`.
+  `attach`, and then the parts it is told are missing. `stored` says it
+  is done. Its operations do not wait for that: a batch waits only for
+  the `attached` that answers the `attach`, whatever it says. Refused as
+  *too large* or *taken*, the operation is sent, and comes back
+  *rejected*.
+- Told that a part is missing which it was told was taken, it hashes its
+  copy again before it sends. If the copy is no longer what the hash
+  says, it stops: the bytes are lost, and the attachment is as one whose
+  device never comes back.
 - A socket lost changes nothing it keeps. Welcomed again, it sends
-  `attach` with the first part it has no receipt for.
-- Receipts are of one grant. Whenever `attached` names a grant id that
-  is not the one the device kept, it keeps the new one, forgets its
-  receipts, and sends `attach` again from part 1: the grant it had
-  ended, and what it sent under it is gone.
+  `attach`, and is told what is still missing. A part on its way
+  meanwhile need not be stopped: it is taken, or it is answered 404 or
+  409.
 - Found to be speaking to another actor ([Reset](/docs/spec/connecting#reset)),
   it takes every attachment it made, and still has in its store, as not
   stored.
 - It does not remove from its store an attachment it has not been told
   is stored, nor one an operation in its outbox references. The rest it
-  may remove at any time, and read again with `fetch`.
+  may remove at any time, and read again.

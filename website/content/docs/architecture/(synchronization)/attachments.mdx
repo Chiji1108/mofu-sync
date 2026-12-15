@@ -79,7 +79,6 @@ own, one row for each:
 | **granted** | a device may upload it. Rows may reference it already |
 | **stored** | the bytes are in object storage |
 
-
 When no row has referenced a stored attachment for a while, it is
 **released**: its row is gone from this table, its id means nothing any
 more, and what is left is the object's name in a list of objects to
@@ -88,18 +87,19 @@ still wants the file uploads it again, and it is stored under another
 name.
 
 With the state it keeps the hash and the size the device said, the
-identity it was granted to, the name of the object in storage, and when
-it entered the state. It also keeps which rows reference which
-attachment, written in the transaction that writes the row.
+identity it was granted to, the name of the object in storage, when it
+entered the state, and for a grant the parts that have been taken. It
+also keeps which rows reference which attachment, written in the
+transaction that writes the row.
 
 Because this is in the actor's SQLite, whether a row may reference an
 attachment is decided inside the transaction that applies the row
 change. Object storage is never asked during sync.
 
-The object's name in storage is made by the actor at each grant, at
-random. It is not the attachment id, and no device learns it. So a name
-is written once, and a delete is only ever of a name nothing will be
-written to again.
+The object's name in storage is made by the actor for each upload it
+begins, at random. It is not the attachment id, and no device learns it.
+So a name is written once, and a delete is only ever of a name nothing
+will be written to again.
 
 ## Three rules
 
@@ -124,31 +124,38 @@ been told of every attachment the batch references, which is steps 1
 and 2:
 
 1. The device asks to upload: id, hash, size, media type.
-2. The actor refuses a size over what the app allows
-   (`attachment({ maxBytes })`), and an id it already has for someone
-   else. Otherwise it begins a multipart upload in storage, records the
-   attachment as *granted*, and answers with a signed URL for each part.
-   The batch can be sent.
-3. The device sends the parts straight to object storage. They do not
-   pass through the actor or the socket.
-4. The device says it is done. The actor completes the upload itself,
-   sees that the object has the size it was told, and marks it *stored*.
+2. The actor refuses a size over what the app allows (`maxBytes`), and
+   an id it already has for someone else. Otherwise it begins a multipart upload in storage, records the
+   attachment as *granted*, and answers with the parts still to send,
+   which are all of them. The batch can be sent.
+3. The device sends each part to the app's Worker. The Worker asks the
+   actor whether this person may, passes the bytes to object storage,
+   hashes them on the way, and tells the actor what it passed. The bytes
+   do not go through the actor or the socket.
+4. With the last part, the actor works the attachment's hash out from the
+   parts' hashes. If it is the one the device said, the actor completes
+   the upload and marks the attachment *stored*.
 
-Only the actor can complete an upload, and a part's URL is of no use
-once it has. That is what makes the bytes fixed: a signed URL can be
-used again until it expires, so an object sent by a plain signed `PUT`
-could be written over after rows already referenced it.
+So **stored means checked**. A device that sends other bytes than it said
+has sent nothing, and no reader finds out later.
+
+Only the actor can complete an upload, and nothing can be sent to one
+that is complete. That is what makes the bytes fixed.
 
 A device that asks again is answered by what the actor holds: *stored*
-needs nothing more; *granted* is given the grant's URLs again; an id the
+needs nothing more; *granted* is told which parts are missing; an id the
 actor does not have is granted, whether it is new or was released.
 
-A grant that is not finished and that no row references ends when its
-URLs expire: its upload is aborted, and the id means nothing again. A
-part sent late then has nowhere to go. A grant a row references does
-not end. Its URLs do, and a device that asks again is given a new
-grant, under another name; what was sent under the old one is deleted
-as a released object is.
+A grant that no row references and that nothing is being sent for ends:
+its upload is aborted, and the id means nothing again. A grant a row
+references does not end.
+
+An upload that cannot be completed is **begun again**, under another
+name: storage ended it, its parts are not what the hash says, or it was
+completed an instant before the actor stopped. The actor does not work
+out which. The device is told that every part is missing, and it still has
+them all. Storage completing an upload as the actor stops is rare, and the
+price is sending that file again.
 
 ## One way to hash, one way to send
 
@@ -160,32 +167,81 @@ another can be added later without touching ids.
 Every attachment is sent the same way too: a multipart upload, with one
 part of the upload for each part of the hash. A small file is an upload
 of one part, which storage lets be as small as it is. A part that failed
-is sent again alone, and the device keeps which parts are done, in a
-table that is not synced. 10,000 parts of 8 MiB is 78 GiB, the largest
-attachment.
+is sent again alone, and the actor keeps which parts are done. 10,000
+parts of 8 MiB is 78 GiB, the largest attachment.
 
 It costs a small file three calls to storage where a plain `PUT` is
 one.
 
-Hashing by parts also suits a browser, which has no way to hash a large
-file without holding it in memory at once.
+Hashing by parts also suits both ends. A browser has no way to hash a
+large file without holding it in memory at once. And a Worker sees one
+part in one request: it can hash that part as it goes by, and the actor
+can work out the whole from the parts. A hash of the file as one piece
+would mean reading it back from storage once it was there.
+
+A part is far below what one request to a Worker may carry (100 MB on the
+smaller plans), so how large a file may be does not depend on the plan.
 
 A device can pick an upload up where it stopped for as long as storage
 keeps the unfinished upload (7 days in R2). After that it begins again.
 
 ## Reading
 
-A device asks for an attachment by id. The actor checks rule 2 and
-answers with a signed URL that lasts minutes. The client downloads to a
-place of its own, in ranges so that it can go on after a break, checks
-the size and the hash, and only then moves the file into its store.
+An attachment has one URL, for good: the sync actor's address, then
+`/attachments/` and the id. A request for it goes to the app's Worker,
+which settles who is asking as it does for a socket. The actor checks
+rule 2, and the Worker passes the bytes on from storage.
 
-A player (a browser's `<video>`, AVPlayer, ExoPlayer) is given the URL
-itself and asks for the ranges it wants. So a video plays while online
-without being held on the device at all.
+So there is nothing to sign and nothing to renew, and what may be read is
+decided at each request and not for some minutes ahead. Someone who may
+no longer see a row gets no more of its files. What their device already
+has it has, as with the row itself.
 
-A URL already given works until it expires, also for someone whose
-access has since been revoked.
+The client downloads to a place of its own, in ranges so that it can go
+on after a break, checks the size and the hash, and only then moves the
+file into its store. A player is given the URL itself and asks for the
+ranges it wants, so a video plays while online without being held on the
+device at all.
+
+### Who is asking
+
+> The app says who it is. Mofu says what they may have.
+
+The Worker turns a request into an identity with whatever sign-in the app
+has, for a file as for a socket ([Access control](/docs/architecture/access)).
+Mofu makes no token of its own. What differs is what each platform can
+put on a request:
+
+| | How a request says who is asking | Shown straight from the URL |
+| --- | --- | --- |
+| A browser, the app and its Worker on one site | the session's cookie, which the browser sends by itself | yes |
+| A browser that signs in with a token | a header, which an `<img>` cannot send | no: `download` brings the file first |
+| Native | a header, which `location` gives with the URL | where the loader or player takes headers |
+
+An app in the second row that must play long videos can put a short token
+of its own in the URL and read it in its Worker. Mofu does not do this
+for it: that would be a second sign-in, with keys, times and renewals,
+beside the one the app has.
+
+**With cookies, the Worker checks where a request comes from.** A browser
+sends a site's cookie whichever page asked, and a WebSocket may be opened
+from any page. So the Worker refuses a socket, or a request that writes,
+whose `Origin` is not the app's. [The example](#on-the-server) does.
+
+**A file is someone else's bytes on the app's own site.** Opened as a
+page, an HTML file would run there with the reader's session. Mofu answers with the
+headers that stop it ([Reading](/docs/spec/attachments#reading)).
+
+### Told when it is there
+
+A row can arrive before its file. A device that asks is told *not yet*,
+and then it need not ask again: when the attachment is stored the actor
+says so, once, on the socket of everyone who may read it.
+
+The message is a hint, like [a presence](/docs/architecture/presence-and-broadcast):
+not kept, not in the change log, with no version. A device that was away
+asks for what it still waits for when it is back. What is true is always
+what the actor answers; the hint only says when to ask.
 
 ## Deleting
 
@@ -222,9 +278,11 @@ it is not set back with the actor.
 | A row that was applied references an attachment the actor has | promised |
 | The bytes of a referenced attachment arrive | not promised: its device may never send them |
 | Once stored, a referenced attachment's bytes stay | promised |
-| An attachment's bytes never change | promised |
+| An attachment's bytes never change, and are what its hash says | promised |
+| A file a connected device waits for is found once it is there | promised: it is told, or it asks when it connects |
 | Deleting never removes an upload made since | promised |
 | After a restore, every stored attachment in the restored rows has its bytes | promised |
+| One only granted at the moment restored to, and stored since, has them too | not promised: its device sends them again, if it still has them |
 | No object is ever left that nothing names | not promised |
 | A file deleted in object storage by anything but Mofu | not recovered: outside what Mofu promises |
 | A reference copied to another row uploads nothing | promised |
@@ -243,6 +301,7 @@ Where each of these comes from:
 | A row references what is not there | one transaction: the reference and the registration are checked and written together |
 | The actor stops part way through deleting | state is in the database; deleting an object twice is deleting it once |
 | A restore brings back a row whose bytes were deleted | rule 3 |
+| The actor stops between the last part and storing | the parts are in the database; the next time the device asks, it goes on |
 | A file is read by someone who learned its id | rule 2, which is [visibility](/docs/architecture/placement#rows-that-exclude-someone) |
 
 ## A row and its file are independent
@@ -298,10 +357,10 @@ change is handed back to the app, as with anything else that happens to
 a device's storage outside Mofu
 ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 
-The app asks for an attachment and is told one of three things: it is
-here (a file, or a URL to it); it is on the server (a URL to play, or
-fetch it); it cannot be had. A row can arrive long before its bytes, and
-the screen shows what the reference's *app* part holds meanwhile.
+The app asks where an attachment is and goes on being told: it is here (a
+file, or a URL to it); it is on the server (its URL); it is not there
+yet; it cannot be had. A row can arrive long before its bytes, and the
+screen shows what the reference's *app* part holds meanwhile.
 
 ### Beside an image loader
 
@@ -310,17 +369,13 @@ library for it (Nuke on iOS, Coil on Android, the browser's own `<img>`),
 with a cache of decoded and resized pictures, and Mofu does not make
 another. The client gives such a library what it needs and no more:
 
-- **A key that does not change**: the attachment id. A signed URL is
-  different each time it is made, so a loader that keys its cache by URL
-  would fetch the same picture again and again. An attachment never
-  changes, so what a loader has under its id is good for ever.
-- **A source**: the file in the store where it is there, and otherwise a
-  URL made when the loader asks.
+- **A key that does not change**: the URL, or the attachment id. An
+  attachment never changes, so what a loader has under its key is good for
+  ever.
+- **A source**: the file in the store where it is there, and otherwise
+  the URL with the headers that say who is asking.
 
-Both libraries can be given a loader of the app's for a kind of request,
-so this is a few lines in the app. The example does less: it gives the
-platform's own view a file or a URL. Two caches
-then stand side by side and answer for different things:
+Two caches then stand side by side and answer for different things:
 
 | | Holds | May be cleared |
 | --- | --- | --- |
@@ -374,9 +429,7 @@ files: {
 ```
 
 `attachment()` is a [column strategy](/docs/architecture/conflicts#column-strategies):
-a value, resolved as `replace()` resolves one, in a text column that may
-be null. A definition whose attachment column may not be null is an
-error when the file is loaded.
+a value, resolved as `replace()` resolves one, in a text column.
 
 ### On the server
 
@@ -385,22 +438,42 @@ and how long a file stays that no row references. With nothing said it
 takes no attachment.
 
 ```ts title="server/workspace.ts"
-// Photos, videos and documents: the bytes go to R2 and come from it, and never through this actor.
+// Photos, videos and documents: the Worker passes the bytes to R2 and from it, and never through this actor.
 attachments: {
-  store: attachments({
-    bucket: this.env.FILES,
-    sign: { accountId: this.env.R2_ACCOUNT_ID, bucket: 'workspace-files', accessKeyId: this.env.R2_ACCESS_KEY_ID, secretAccessKey: this.env.R2_SECRET_ACCESS_KEY },
-  }),
+  store: attachments({ bucket: this.env.FILES }),
   maxBytes: 2 * 1024 ** 3,
   // A file no row references for an hour is released, and its bytes deleted once no restore could need them.
   releaseAfter: hours(1),
 },
 ```
 
-- **The key is of an R2 API token** that may read and write the one
-  bucket. The binding cannot sign a URL, so the actor needs both.
-- **The bucket's CORS rules** must allow the app's origin to `PUT` and
-  `GET`, and to read the `ETag` header of an answer.
+The Worker is given the same bucket, and a browser's requests are
+checked for where they come from:
+
+```ts title="server/worker.ts"
+// A browser sends this site's cookie whichever page asks, and lets any page
+// open a socket. So what comes from a page must come from one of this site's.
+// A native client says no origin, and sends no cookie.
+app.use(async (c, next) => {
+  const origin = c.req.header('origin')
+  if (origin && origin !== new URL(c.req.url).origin) return c.body(null, 403)
+  await next()
+})
+// ...
+// Its files are under the same address, and their bytes stop here.
+app.all('/sync/workspaces/:id/*', (c) =>
+  toActor(c.req.raw, {
+    actors: c.env.WORKSPACES,
+    name: `workspaces/${c.req.param('id')}`,
+    control: d1(c.env.CONTROL),
+    identity: c.get('identity'),
+    files: attachments({ bucket: c.env.FILES }),
+  }),
+)
+```
+
+- **The bucket is private and has no settings.** It is used through its
+  binding: no API token, no CORS rules, no public address.
 - **Who may attach is not asked here.** Anyone who may write may be
   granted an upload, and [the three rules](#three-rules) decide what a
   row may reference. The app's own check is the check on the row, as for
@@ -547,11 +620,12 @@ The entity's column is text, and holds the reference as JSON.
 </Tab>
 </Tabs>
 
-Showing one is the platform's work. The app asks where the bytes are and
-is told one of four things: a file on this device, a URL of the
-server's that lasts a few minutes, that the device which made it has
-not sent the bytes yet, or nowhere. It gives the first two to whatever
-shows pictures and plays video.
+Showing one is the platform's work. The app asks where the bytes are with
+`location`, and is told again when that changes: a file on this device, a
+URL on the server, that the device which made it has not sent the bytes
+yet, or nowhere. It is told again too when the device is back online, so a
+download that failed is tried again. It gives the first two to whatever shows pictures and
+plays video. Nothing in the app asks twice.
 
 <Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -568,47 +642,46 @@ if (row.kind === 'video') return <video src={source} poster={poster ?? undefined
 if (row.kind === 'audio') return <audio src={source} controls />
 ```
 
-`source` is from `locate`:
+`source` is from `location`:
 
 ```tsx title="web/src/FileOf.tsx"
-const look = () =>
-  void actor.attachments.locate(reference).then((located) => {
-    if (left) return
-    if (located.at === 'device') return setSource((made = URL.createObjectURL(located.file)))
-    setSource(located.at === 'server' ? located.url : null)
-    // The server's URL lasts a few minutes: ask for another as it ends.
-    if (located.at === 'server') again = setTimeout(look, located.until.getTime() - Date.now())
-    // The bytes are still with the device that made them: look again in a while.
-    if (located.at === 'pending') again = setTimeout(look, 5_000)
-  })
+// Called again when the bytes reach the server: nothing here asks twice.
+const stop = actor.attachments.location(reference, (location) => {
+  if (location.at === 'device') return setSource((made ??= URL.createObjectURL(location.file)))
+  setSource(location.at === 'server' ? location.url : null)
+})
 ```
 
 </Tab>
 <Tab value="iPhone">
 
 ```swift title="ios/Sources/Workspace/FileView.swift"
-if let source, row.kind == "image" {
-  // The platform's own loader, or the app's: Mofu says where the bytes are, and shows nothing.
-  AsyncImage(url: source) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
-} else if let source, row.kind == "video" {
-  // The player reads from the URL as it plays, a range at a time.
-  VideoPlayer(player: AVPlayer(url: source))
-} else {
-  // The row is here before its bytes are.
-  Text("A file on its way…")
+// Goes on until the view is gone: the bytes may reach the server while it is on screen.
+for await location in workspace.attachments.location(row.file) {
+  switch location {
+  case .device(let url): source = url
+  // `AsyncImage` takes a URL and no headers, so the file is brought here. `location` says when it is.
+  // Where that fails, `location` says again where it is once the device is back online.
+  case .server: _ = try? await workspace.attachments.download(row.file)
+  case .pending, .nowhere: source = nil
+  }
 }
 ```
+
+A loader that takes a `URLRequest` is given the one that comes with
+`.server`.
 
 </Tab>
 <Tab value="Android">
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
-suspend fun source(mofu: Mofu, row: FileEntity): Any? {
+suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
     val reference = Reference.parse(row.file)
-    return when (val located = mofu.open(row.workspace).attachments.locate(reference)) {
-        is Located.OnDevice -> located.file
-        is Located.OnServer -> located.url
-        Located.Pending, Located.Nowhere -> null
+    return mofu.open(row.workspace).attachments.location(reference).map { location ->
+        when (location) {
+            is AttachmentLocation.OnDevice, is AttachmentLocation.OnServer -> location
+            AttachmentLocation.Pending, AttachmentLocation.Nowhere -> null
+        }
     }
 }
 ```
@@ -617,11 +690,13 @@ suspend fun source(mofu: Mofu, row: FileEntity): Any? {
 <Tab value="Desktop">
 
 ```rust title="desktop/src/main.rs"
-Ok(match workspace.attachments().locate(&reference).await {
-    Located::Device(path) => Some(path),
-    Located::Server { .. } => Some(workspace.attachments().download(&reference).await?),
+let mut location = workspace.attachments().location(&reference);
+let location = location.wait_for(Option::is_some).await?.clone();
+Ok(match location {
+    Some(AttachmentLocation::Device(path)) => Some(path),
+    Some(AttachmentLocation::Server { .. }) => Some(workspace.attachments().download(&reference).await?),
     // The row is here before its bytes are.
-    Located::Pending | Located::Nowhere => None,
+    _ => None,
 })
 ```
 
@@ -638,7 +713,7 @@ the screen. The whole of it is in the reference
 | | Knows | Does not know |
 | --- | --- | --- |
 | **The core** | a column that holds a reference; the actor's table; the three rules | what the bytes are |
-| **Attachments** (in each client, with a package for where a browser keeps files; `@mofu-sync/r2` on the server) | sending, parts, going on after a break, the device's store, checking the hash, URLs | what kind of file it is |
+| **Attachments** (in each client, with a package for where a browser keeps files; `@mofu-sync/r2` on the server) | sending, parts, going on after a break, the device's store, checking the hash, answering a read | what kind of file it is |
 | **The app** | pictures, video, sound | |
 
 Mofu has no package for media in version 1. A thumbnail, a ThumbHash, a
@@ -664,47 +739,40 @@ file and its poster.
 ## What Cloudflare gives, as read in December 2026
 
 - R2 takes up to 10,000 parts in a multipart upload, each at least
-  5 MiB and all but the last of one size. An upload that was completed
-  or aborted is no longer there to send parts to.
-- A signed URL can be used again and again until it expires.
+  5 MiB and all but the last of one size. A part sent to a Worker's
+  binding is answered with its ETag, and an upload is completed from a
+  list of parts with their ETags. R2 checks no SHA-256 of a part; a
+  Worker can work one out as the bytes go by (`crypto.DigestStream`).
 - An unfinished multipart upload is aborted after 7 days unless the
   bucket says otherwise.
-- A signed URL is for one operation on one object (`GET`, `HEAD`, `PUT`,
-  `DELETE`), lasts from a second to 7 days, and is made without calling
-  R2. Headers that were signed must be sent as signed. It works on R2's
-  own domain only, and a browser needs the bucket's CORS rules to allow
-  it.
+- A request to a Worker carries 100 MB at most on the Free and Pro plans,
+  and 200 MB on Business. What it passes out is not charged by the byte.
+  Its CPU time is: 10 ms for a request on the Free plan, and 30 seconds
+  unless set otherwise on the Paid.
 - A Durable Object's SQLite can be restored to any moment of the last 30
   days. A restore gives back a bookmark of the moment before it, so a
   restore can be undone.
 
 ## Not yet known
 
-- Whether a signed URL can bind the SHA-256 of what is sent, for an
-  object and for a part. R2's pages show a content type bound this way
-  and say nothing of a checksum. Without it, storage checks the size and
-  not the content, and a device that lies can store other bytes under
-  its own attachment: every reader's check of the hash would then fail.
-  Whether the actor should check the hash itself, and what that costs
-  for a large file.
-- Signed URLs need R2's S3 credentials in the Worker, beside the
-  binding. Whether sending through the Worker would do for small files.
-- Whether a part can still be written between the actor's call to
-  complete an upload and storage's answer, and what the object then
-  holds.
+- Whether R2 refuses to complete an upload whose part was replaced after
+  its ETag was given, as its pages say. It has not been tried.
+- What hashing a part of 8 MiB takes of a Worker's CPU time, and whether
+  it fits the Free plan's 10 ms.
+- What asking the actor at each request costs a video, which a player
+  reads in many ranges. The Worker could keep an answer for some seconds,
+  at the price of as many seconds in which someone removed still reads.
 - An iPhone uploads in the background only from a file to a URL. Whether
-  each part must then be a file of its own.
+  each part must then be a file of its own, and what is sent for a
+  session that has ended meanwhile.
+- Whether AVPlayer can be given a header by a way Apple documents. The
+  iPhone example brings a video to the device before it plays it.
 - How the actor finds whether a visible row references an attachment
   without reading many rows, and what its table of references costs
   beside a row written.
-- How a device that was told the bytes are not there yet learns that
-  they are, other than by asking again.
 - Whether the actor should ever end a grant a row references, and what
   the reference is then.
-- Nuke and Coil are each said to take a loader of the app's for a kind
-  of request. Not yet tried with an attachment id as the key: the
-  example gives a view a file or a URL, so a picture shown from a URL is
-  fetched again when the URL changes.
+- Nuke and Coil are each said to take headers with a URL. Not tried.
 - The native examples make no poster and send one kind of file each.
   What an iPhone and an Android phone are asked to do in the background
   is declared and not tried.
@@ -718,38 +786,45 @@ file and its poster.
 `packages/model/src/attachments.ts` is these rules as a small program of
 their own, beside the model of sync
 ([How it is checked](/docs/architecture/confirmed-and-pending#how-it-is-checked)):
-an actor's table and its rows, object storage, and time. fast-check
-takes steps in any order: a grant, bytes sent (also late, also to a URL
-used again), a row written or deleted, a read, the actor's alarm, a
-delete that lands late or never, and the actor restored to any moment of
-the restore period, including one of a history it had left.
+an actor's table and its rows, object storage, a Worker between them, the
+devices' sockets, and time. fast-check takes steps in any order: a grant,
+a part sent, taken and reported (each late, lost, twice, or with other
+bytes), the actor stopped after it took a part, an upload storage has
+ended, a row written or deleted, a read whose answer is slow, a socket
+closed and opened, the actor's alarm, a delete that lands late or never,
+and the actor restored to any moment of the restore period, including one
+of a history it had left.
 
 After every step:
 
 - a row references only an attachment the actor has, with the hash the
   row says;
-- a stored attachment has its bytes, and they are the bytes it had when
-  it was stored;
+- a stored attachment has its bytes, they are what its hash says, and
+  they are the bytes it had when it was stored;
 - a reference is taken only from someone granted the attachment or shown
   it by a row, and a read is answered only for them, also where the
-  answer is that the bytes are not there yet.
+  answer is that the bytes are not there yet;
+- nobody who is connected waits for an attachment that is stored.
 
 And at the end of every history, each attachment a row is waiting for
-can still be stored by the one it was granted to.
+can still be stored by the one it was granted to, unless they lied about
+its hash.
 
-Each rule is also broken on purpose, and the tests notice every one:
-rule 3 counted without the restore; an object named by its id; a row
-that references what the actor does not have, or with another hash, or
-unseen; a grant ended while a row references it; a grant not made again
-once its URLs have ended; a name given up and never deleted; a read by
-id alone; a plain signed `PUT`. Random histories alone find eight of
-the ten in 20,000 runs. Rule 3 without the restore takes about 100,000,
-and the name never deleted is found by a fixed history only: nothing
-checks after every step that storage holds no object the actor has
-forgotten.
+Each rule is also broken on purpose, sixteen ways, and the tests notice
+every one. Random histories alone find thirteen in 20,000 runs. The other
+three are found by a history written for each: rule 3 counted without the
+restore, a report taken for an upload it is not of, and a name given up
+and never deleted.
 
-What it leaves out: parts (an upload is one part), any check of what was
-sent against its hash, a device's own store, and everything of sync but
-a row with a reference and a visibility. That a write to the row and the
-check are one transaction is how the model is written, not something it
-tests.
+Two things came of it. Telling only those a row shows the attachment to
+that it is stored left a device waiting: one that had asked about its own
+attachment before its row was there. So everyone who may read it is told.
+And looking for an upload that had been completed just before the actor
+stopped turned out to protect nothing while the device still has the
+bytes, so the actor does not look: it begins again.
+
+What it leaves out: ranges of a read, a device's own store (the model's
+devices always still have their bytes), the time storage takes to
+complete an upload, and everything of sync but a row with a reference and a visibility. That a
+write to the row and the check are one transaction is how the model is
+written, not something it tests.

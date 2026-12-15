@@ -133,19 +133,21 @@ app.use(async (c, next) => {
 // ...
 // A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
 // actor named workspaces/3f9c…. The request goes on to it, with who is asking.
-app.all('/sync/workspaces/:id', (c) =>
+// Its files are under the same address, and their bytes stop here.
+app.all('/sync/workspaces/:id/*', (c) =>
   toActor(c.req.raw, {
     actors: c.env.WORKSPACES,
     name: `workspaces/${c.req.param('id')}`,
     control: d1(c.env.CONTROL),
     identity: c.get('identity'),
+    // ...
   }),
 )
 ```
 
 `toActor` is Mofu's: it sends the request on to the Durable Object of
-that name. Until chapter 6, read `identityOf` as returning the same name for
-everyone, and `token` in the app as giving nothing.
+that name. What is left out there is where files are kept. Until
+chapter 6, read `identityOf` as returning the same name for everyone.
 
 </Step>
 <Step>
@@ -165,8 +167,8 @@ export const sync = await mofu({
     // ...
   ]),
   // ...
+  // The app's own site: the browser sends the session's cookie there by itself.
   server: 'https://workspace.example/sync',
-  token: token(authClient),
 })
 ```
 

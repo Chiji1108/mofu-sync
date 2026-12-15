@@ -82,22 +82,15 @@ title: Open questions
   was coalesced. Whether the device should then ask for the row by its key.
 - Whether a full resync, which sends every row of every table held whole,
   should be lighter ([Reserved for later](/docs/spec/reserved)).
-- Nothing checks an attachment's bytes against its hash on the way in.
-  Whether storage can be made to (a checksum bound into a signed URL),
-  or the actor must read what was sent, and what that costs for a large
-  file. Until then a device that lies stores bytes no reader will accept
-  under its own attachment, and harms nothing else.
-- A device answered *granted* by `fetched` is not told when the bytes
-  are stored: it asks again. Whether the actor should say so, and to
-  which sockets.
 - A grant a row references has no end, so an attachment whose device
   never comes back is granted for as long as the row is there. Whether
   the actor should end it after a time, and what a reference to it then
   is.
-- Whether a receipt is the right thing for a device to report, or the
-  actor should ask storage which parts it has.
-- The most URLs in one `attached`, how long a grant lasts, and whether
-  either is the app's to set.
+- How long a device may go on sending the parts of one attachment at
+  once, and how many at a time.
+- Storage is taken to refuse to complete an upload from a part whose mark
+  is not the one it gave. Cloudflare's pages say so of R2; it has not
+  been tried.
 - How the app's code on the server stores an attachment of its own.
 - Whether a reference should take members a later version adds, where
   this draft *rejects* any it does not know.

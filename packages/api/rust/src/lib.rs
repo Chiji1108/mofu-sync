@@ -5,7 +5,6 @@
 use std::future::Future;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use sea_orm::{DatabaseConnection, DbErr, EntityTrait, PrimaryKeyTrait, Value};
 use tokio::sync::{broadcast, watch};
@@ -178,11 +177,11 @@ impl Reference {
 
 /// Where the bytes of a reference are, for this device.
 #[derive(Clone, Debug)]
-pub enum Located {
+pub enum AttachmentLocation {
     /// Here, whole, and checked against the reference's hash.
     Device(PathBuf),
-    /// A URL to show or play from, for a few minutes.
-    Server { url: String, until: SystemTime },
+    /// On the server, at a URL that does not change. The headers say who is asking.
+    Server { url: String, headers: Vec<(String, String)> },
     /// The device that made it has not sent its bytes yet.
     Pending,
     /// Released, or not this person's to read.
@@ -215,12 +214,13 @@ pub struct Attachments<'a>(PhantomData<&'a Mofu>);
 impl Attachments<'_> {
     /// Make an attachment from a file. The file is copied into this device's store and hashed,
     /// and sending begins when there is a connection. What comes back is written into a row
-    /// like any value. The row is sent at once, and the reference when the bytes are stored.
+    /// like any value. The row does not wait for the bytes, nor the bytes for the row.
     pub async fn create(&self, _file: &Path, _media_type: &str, _about: About<'_>) -> Result<Reference, Error> {
         todo!()
     }
-    /// Where the bytes are. Nothing is fetched.
-    pub async fn locate(&self, _reference: &Reference) -> Located {
+    /// Where the bytes are, from now on: `None` until it is known, then each change, and again when
+    /// the device is back online. No bytes are fetched.
+    pub fn location(&self, _reference: &Reference) -> watch::Receiver<Option<AttachmentLocation>> {
         todo!()
     }
     /// Bring the bytes to this device, check them against the hash, and keep them while there is room.

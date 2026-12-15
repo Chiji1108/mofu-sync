@@ -1,6 +1,7 @@
 import { identityOf } from '@mofu-sync/better-auth'
 import { d1 } from '@mofu-sync/d1'
 import { actor, toActor } from '@mofu-sync/durable-objects'
+import { attachments } from '@mofu-sync/r2'
 import { Hono } from 'hono'
 import { auth } from './auth.ts'
 import type { PersonActor } from './person.ts'
@@ -17,12 +18,22 @@ type Env = {
   AUTH: D1Database
   AUTH_SECRET: string
   SEARCH: D1Database
+  FILES: R2Bucket
 }
 
 const app = new Hono<{ Bindings: Env; Variables: { identity: string } }>()
 
 // Signing up, in and out: Better Auth's own routes.
 app.on(['GET', 'POST'], '/api/auth/*', (c) => auth(c.env).handler(c.req.raw))
+
+// A browser sends this site's cookie whichever page asks, and lets any page
+// open a socket. So what comes from a page must come from one of this site's.
+// A native client says no origin, and sends no cookie.
+app.use(async (c, next) => {
+  const origin = c.req.header('origin')
+  if (origin && origin !== new URL(c.req.url).origin) return c.body(null, 403)
+  await next()
+})
 
 // Everything else is for someone signed in. Who they are is their user id,
 // and to Mofu it is only a string.
@@ -46,12 +57,14 @@ app.get('/search', async (c) => c.json(await search(c.env.SEARCH, c.get('identit
 
 // A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
 // actor named workspaces/3f9c…. The request goes on to it, with who is asking.
-app.all('/sync/workspaces/:id', (c) =>
+// Its files are under the same address, and their bytes stop here.
+app.all('/sync/workspaces/:id/*', (c) =>
   toActor(c.req.raw, {
     actors: c.env.WORKSPACES,
     name: `workspaces/${c.req.param('id')}`,
     control: d1(c.env.CONTROL),
     identity: c.get('identity'),
+    files: attachments({ bucket: c.env.FILES }),
   }),
 )
 

@@ -20,11 +20,7 @@ type Env = {
   COPIES: R2Bucket
   CHANGES: Stream
   PEOPLE: DurableObjectNamespace<PersonActor>
-  // Where files are kept, and the key of an R2 API token: a URL to send to or read from is signed with it.
   FILES: R2Bucket
-  R2_ACCOUNT_ID: string
-  R2_ACCESS_KEY_ID: string
-  R2_SECRET_ACCESS_KEY: string
 }
 
 export class WorkspaceActor extends DurableObject<Env> {
@@ -40,12 +36,9 @@ export class WorkspaceActor extends DurableObject<Env> {
       this.celebrate(changes)
     },
     use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
-    // Photos, videos and documents: the bytes go to R2 and come from it, and never through this actor.
+    // Photos, videos and documents: the Worker passes the bytes to R2 and from it, and never through this actor.
     attachments: {
-      store: attachments({
-        bucket: this.env.FILES,
-        sign: { accountId: this.env.R2_ACCOUNT_ID, bucket: 'workspace-files', accessKeyId: this.env.R2_ACCESS_KEY_ID, secretAccessKey: this.env.R2_SECRET_ACCESS_KEY },
-      }),
+      store: attachments({ bucket: this.env.FILES }),
       maxBytes: 2 * 1024 ** 3,
       // A file no row references for an hour is released, and its bytes deleted once no restore could need them.
       releaseAfter: hours(1),

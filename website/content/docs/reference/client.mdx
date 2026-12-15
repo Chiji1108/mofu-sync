@@ -24,7 +24,7 @@ the app runs on, and one for the library its tables are declared in
 | `tables(schema, holds)` | `@mofu-sync/drizzle` | the `tables` option: the device's Drizzle tables, and the generated definitions they hold |
 | `opfs()` | `@mofu-sync/opfs` | for the `attachments` option: the browser's own file system, as where the bytes of attachments are kept |
 | `yjs()` | `@mofu-sync/yjs` | for the `formats` option: the library for columns that merge as Yjs documents |
-| `token(authClient)` | `@mofu-sync/better-auth` | the `token` option, from a Better Auth client |
+| `token(authClient)` | `@mofu-sync/better-auth` | the `token` option, from a Better Auth client, for a browser whose app is not on its Worker's site |
 
 ## `mofu(options)`
 
@@ -64,12 +64,12 @@ Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the
 
 <auto-type-table path="../../../../packages/definition/src/index.ts" name="Reference" />
 
-`locate` answers with where the bytes are:
+`location` says where the bytes are, and again when that changes or the device is back online:
 
 | `at` | With | Meaning |
 | --- | --- | --- |
 | `device` | `file` | here, whole, and checked against the reference's hash |
-| `server` | `url`, `until` | a URL to show or play from, for a few minutes |
+| `server` | `url` | on the server, at a URL that does not change. Each request to it says who is asking ([Who is asking](/docs/architecture/attachments#who-is-asking)) |
 | `pending` | | the device that made it has not sent its bytes yet |
 | `nowhere` | | released, or not this person's to read |
 

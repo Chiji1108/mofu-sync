@@ -2,11 +2,9 @@ import { mofu, passedOn } from '@mofu-sync/client'
 import { tables } from '@mofu-sync/drizzle'
 import { opfs } from '@mofu-sync/opfs'
 import { sqlocal } from '@mofu-sync/sqlocal'
-import { token } from '@mofu-sync/better-auth'
 import { yjs } from '@mofu-sync/yjs'
 import { client } from './db.ts'
 import type { Here, Moment } from './presence.ts'
-import { authClient } from './session.ts'
 import * as schema from './schema.ts'
 import { person, workspace } from './sync.gen.ts'
 
@@ -28,6 +26,6 @@ export const sync = await mofu({
   attachments: { files: opfs(), maxBytes: 1024 ** 3 },
   // What is relayed and not stored: where each person is, and a moment to share.
   passedOn: passedOn<Here, Moment>(),
+  // The app's own site: the browser sends the session's cookie there by itself.
   server: 'https://workspace.example/sync',
-  token: token(authClient),
 })

@@ -40,7 +40,7 @@ func sendPhoto(_ photo: URL, size: CGSize) async throws {
 struct FileView: View {
   let row: File
   @Dependency(\.defaultMofu) var mofu
-  // A file in this device's store, or a URL the server gives for a few minutes.
+  // The file in this device's store, once it is there.
   @State var source: URL?
 
   var body: some View {
@@ -49,7 +49,6 @@ struct FileView: View {
         // The platform's own loader, or the app's: Mofu says where the bytes are, and shows nothing.
         AsyncImage(url: source) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
       } else if let source, row.kind == "video" {
-        // The player reads from the URL as it plays, a range at a time.
         VideoPlayer(player: AVPlayer(url: source))
       } else {
         // The row is here before its bytes are.
@@ -57,19 +56,19 @@ struct FileView: View {
       }
     }
     // An attachment never changes: its id says all of it.
-    .task(id: row.file.id) { await locate() }
+    .task(id: row.file.id) { await follow() }
   }
 
-  func locate() async {
+  func follow() async {
     guard let workspace = try? await mofu.open(row.workspace) else { return }
-    // The task ends with the view, and the wait with it. (`Task` alone is the app's table.)
-    while !_Concurrency.Task.isCancelled {
-      switch await workspace.attachments.locate(row.file) {
-      case .device(let url): return source = url
-      case .server(let url, _): return source = url
-      case .nowhere: return source = nil
-      // The bytes are still with the device that made them: look again in a while.
-      case .pending: try? await _Concurrency.Task.sleep(for: .seconds(5))
+    // Goes on until the view is gone: the bytes may reach the server while it is on screen.
+    for await location in workspace.attachments.location(row.file) {
+      switch location {
+      case .device(let url): source = url
+      // `AsyncImage` takes a URL and no headers, so the file is brought here. `location` says when it is.
+      // Where that fails, `location` says again where it is once the device is back online.
+      case .server: _ = try? await workspace.attachments.download(row.file)
+      case .pending, .nowhere: source = nil
       }
     }
   }

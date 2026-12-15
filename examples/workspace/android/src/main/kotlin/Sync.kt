@@ -3,12 +3,14 @@ package dev.mofusync.example.workspace
 import android.content.Context
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import dev.mofusync.room.Located
+import dev.mofusync.room.AttachmentLocation
 import dev.mofusync.room.Mofu
 import dev.mofusync.room.Outcome
 import dev.mofusync.room.Reference
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 suspend fun sessionToken(): String? = null
 
@@ -65,8 +67,8 @@ suspend fun send(db: AppDatabase, body: String) {
 }
 
 // A message with a photo. The rows are written at once, as any rows are,
-// and are with everyone in a moment. The bytes follow: the reference is
-// sent when they are stored, and until then this device alone has it.
+// and are with everyone in a moment. The bytes follow, and until they
+// reach the server this device alone has them.
 suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
     val workspace = mofu.open("workspaces/design-team")
     // Copied into this device's store and hashed. Nothing waits for the server.
@@ -79,14 +81,16 @@ suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
 }
 
 // What an image loader or a player is given: a file on this device, or a
-// URL the server gives for a few minutes. Coil and Media3 take either.
-// Null while the row is here and its bytes are not.
-suspend fun source(mofu: Mofu, row: FileEntity): Any? {
+// URL on the server with the headers that say who is asking. Coil and
+// Media3 take either. Null while the row is here and its bytes are not;
+// the flow goes on, and says when they are.
+suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
     val reference = Reference.parse(row.file)
-    return when (val located = mofu.open(row.workspace).attachments.locate(reference)) {
-        is Located.OnDevice -> located.file
-        is Located.OnServer -> located.url
-        Located.Pending, Located.Nowhere -> null
+    return mofu.open(row.workspace).attachments.location(reference).map { location ->
+        when (location) {
+            is AttachmentLocation.OnDevice, is AttachmentLocation.OnServer -> location
+            AttachmentLocation.Pending, AttachmentLocation.Nowhere -> null
+        }
     }
 }
 

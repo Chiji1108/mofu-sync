@@ -73,20 +73,23 @@ are among its steps.
 | A copy is written to R2 and the actor stops before noting it | The actor names a copy only after noting it, so the object is unused, and written over by the next |
 | The control plane cannot be reached | New connections wait; open sockets go on ([The control plane](/docs/architecture/control-plane#what-can-go-wrong-here)) |
 
-For [attachments](/docs/architecture/attachments), which are designed
-and in neither the protocol nor the model. One sentence decides each
+For [attachments](/docs/architecture/attachments), which have a page of
+the specification and a model of their own. One sentence decides each
 case: bytes nobody needs may stay, and bytes somebody needs are not
 deleted.
 
 | What happens | What Mofu does |
 | --- | --- |
-| A device stops part way through an upload | It goes on from the parts it has sent, for as long as storage keeps them; after that it begins again |
-| A grant is never finished | It ends when its URLs have expired, so nothing can arrive for it afterwards |
-| A change references an attachment that is not stored | *rejected* |
+| A device stops part way through an upload | The actor says which parts are missing, for as long as storage keeps the others; after that all of them are |
+| The bytes are not what the hash says | They are not stored, and the upload is begun again |
+| A grant is never finished | Where no row references it, it ends once nothing has been sent for a while. Where one does, it stays, and readers are told *not yet* |
+| A change references an attachment the actor does not have | *rejected* |
+| A device was away when an attachment was stored | It asks again when it is back |
 | The actor stops between dropping an attachment and deleting its object | The object stays, named by nothing |
 | An actor is restored | Every attachment its rows reference still has its bytes: nothing is deleted until it has been unreferenced for the whole restore period, counted again from the restore |
+| An actor is restored to before an upload was complete | The attachment is granted again, and its device sends the bytes again, if it still has them |
 | An actor is restored to before an upload | The object stays, named by nothing; the device is reset and uploads again |
-| A browser clears an attachment that was not yet uploaded | Its change cannot be sent, and is handed back to the app |
+| A browser clears an attachment that was not yet uploaded | The row stays, and its bytes never come. The app decides when to say so |
 
 ## Not defended against
 
