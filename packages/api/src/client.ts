@@ -175,7 +175,8 @@ export type Attachments = {
    * Make an attachment from a file. The file is copied into this device's
    * store, and sending begins when there is a connection. What
    * comes back is written into a row like any value. The row does not wait
-   * for the bytes, nor the bytes for the row.
+   * for the bytes, nor the bytes for the row. Fails where the file is
+   * empty, or this device has no room for it.
    */
   create<A = undefined>(file: Blob, about?: { name?: string; type?: string; app?: A }): Promise<Reference<A>>
   /**

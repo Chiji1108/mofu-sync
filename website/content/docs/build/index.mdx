@@ -69,30 +69,31 @@ model of the protocol, not Mofu Sync.
 | 8 | [Load older messages](/docs/build/older-messages) | pages |
 | 9 | [Add reactions](/docs/build/reactions) | a composite primary key, rows that follow a parent |
 | 10 | [Block a user](/docs/build/block-someone) | a row's visibility |
+| 11 | [Send photos and files](/docs/build/photos-and-files) | attachments: bytes kept outside the rows |
 
 **Part III: Real-time and cross-actor sync**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 11 | [Show who is typing](/docs/build/who-is-typing) | presence and broadcast |
-| 12 | [Write notes together](/docs/build/notes-together) | a merging column, Yjs |
-| 13 | [Collect my tasks across workspaces](/docs/build/my-tasks) | from one sync actor to another |
+| 12 | [Show who is typing](/docs/build/who-is-typing) | presence and broadcast |
+| 13 | [Write notes together](/docs/build/notes-together) | a merging column, Yjs |
+| 14 | [Collect my tasks across workspaces](/docs/build/my-tasks) | from one sync actor to another |
 
 **Part IV: Beyond the browser**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 14 | [Add iPhone, Android and desktop apps](/docs/build/native-apps) | the native clients |
-| 15 | Add a widget (planned) | one database, more than one process. Not written before it is tried on a device |
+| 15 | [Add iPhone, Android and desktop apps](/docs/build/native-apps) | the native clients |
+| 16 | Add a widget (planned) | one database, more than one process. Not written before it is tried on a device |
 
 **Part V: In production**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 16 | [Restore a workspace](/docs/build/restore-a-workspace) | the control plane, the epoch, a Durable Object's point-in-time restore |
-| 17 | [Stream changes downstream](/docs/build/stream-changes-downstream) | the change log delivered to a stream in K2, and what may be skipped |
-| 18 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
-| 19 | [Keep a history of changes](/docs/build/history) | Basin, and its tables in R2 |
+| 17 | [Restore a workspace](/docs/build/restore-a-workspace) | the control plane, the epoch, a Durable Object's point-in-time restore |
+| 18 | [Stream changes downstream](/docs/build/stream-changes-downstream) | the change log delivered to a stream in K2, and what may be skipped |
+| 19 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
+| 20 | [Keep a history of changes](/docs/build/history) | Basin, and its tables in R2 |
 
 ## Architecture overview
 
@@ -124,13 +125,14 @@ Mofu sits inside what an app already uses. This app uses:
 | Server framework | Hono, on Cloudflare Workers | 2 |
 | Data plane: the sync actors | Durable Objects, Drizzle | 2 |
 | Sync definition and generated code | `@mofu-sync/drizzle`, `mofu generate` | 2 |
-| Control plane | D1 | 2, and explained in 16 |
+| Control plane | D1 | 2, and explained in 17 |
 | Authentication | Better Auth | 6 |
-| Text written together | Yjs | 12 |
-| Native apps | SQLiteData, Room, SeaORM | 14 |
-| A stream of changes | K2 | 17 |
-| Search across workspaces | D1 | 18 |
-| History | Basin, which keeps its tables in R2 | 19 |
+| Photos, videos and documents | R2; the browser's own file system | 11 |
+| Text written together | Yjs | 13 |
+| Native apps | SQLiteData, Room, SeaORM | 15 |
+| A stream of changes | K2 | 18 |
+| Search across workspaces | D1 | 19 |
+| History | Basin, which keeps its tables in R2 | 20 |
 | **Synchronization** | **Mofu Sync** | 2 |
 
 Every row but the last is the app's own choice, made as it would be
@@ -143,7 +145,7 @@ The app's main state is in one of three places, and only one is synced.
 
 <Cards>
   <Card title="SQLite, synced by Mofu">
-    Tasks, messages, reactions, members, channels, blocks. Whatever must
+    Tasks, messages, reactions, files, members, channels, blocks. Whatever must
     be the same on every device.
   </Card>
   <Card title="Zustand, on this screen only">
@@ -165,6 +167,7 @@ One sync actor for each workspace, and one for each person.
 | `channels` | the workspace | a small table held whole |
 | `messages` | the workspace | partitioned by channel, loaded a page at a time |
 | `reactions` | the workspace | rows that follow a message; a composite primary key of three columns |
+| `files` | the workspace | rows that follow a message, each with references to bytes kept in R2 |
 | `tasks` | the workspace | a strategy for each column: a counter, and notes that merge (a Yjs document) |
 | `blocks` | the workspace | who has blocked whom: what the server reads to decide whom a message excludes |
 | `my_tasks` | the person | the tasks assigned to them, from every workspace, written by the server |
@@ -200,7 +203,7 @@ brought back, and nothing was dropped without her app hearing of it
 - **A channel only some members may read.** Everyone who may connect to
   a workspace is sent every channel. A private channel is a sync actor
   of its own, as a workspace is.
-- **Chapter 15 is not written**, and will not be before a widget is
+- **Chapter 16 is not written**, and will not be before a widget is
   tried on a device.
 
 <Accordions>
@@ -216,6 +219,7 @@ brought back, and nothing was dropped without her app hearing of it
 | [Conflict resolution](/docs/architecture/conflicts) | two people edit one task; votes are counted; notes typed by two people merge | the server and the browser |
 | [On the device](/docs/architecture/device) | the four apps set up, a message written, a change that was not applied | the four devices |
 | [On the server](/docs/architecture/server) | the workspace's actor, and the Worker in front of it | the server |
+| [Attachments](/docs/architecture/attachments) | a message with a photo, a video or a document | the server and the four devices |
 | [From one sync actor to another](/docs/architecture/actor-to-actor) | a person's own actor holds the tasks that are theirs | the server |
 | [The control plane](/docs/architecture/control-plane) | a workspace restored, ended, listed | the server |
 | [Downstream](/docs/architecture/downstream) | copies, search across workspaces, a history of changes | the server |

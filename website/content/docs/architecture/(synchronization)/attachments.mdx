@@ -418,7 +418,7 @@ against types in `packages/api`, nothing behind it is built, and it may
 change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
-In [the example app](/docs/build) a message can have files: a photo, a
+In [the example app](/docs/build/photos-and-files) a message can have files: a photo, a
 video, a recording, a document. A file is a row of its own that
 [follows](/docs/architecture/partial-sync) its message, so it is held
 where the message is, sent to whom the message is, and deleted with it.
@@ -549,7 +549,8 @@ attachments(File(context.filesDir, "files"))
 </Tabs>
 
 Sending a file is one call of Mofu's and then ordinary writes. `create`
-copies the file into the store and gives back a reference; it does not wait for the server. The app writes the reference like any
+copies the file into the store and gives back a reference; it does not wait for the server. It fails where
+the file is empty or the device has no room for it. The app writes the reference like any
 value. The rows are sent in their turn and the bytes beside them
 ([A row and its file are independent](#a-row-and-its-file-are-independent)).
 
@@ -559,6 +560,7 @@ value. The rows are sent in their turn and the bytes beside them
 ```ts title="web/src/files.ts"
 export async function sendFile(actor: Workspace, workspace: string, channelId: string, picked: File) {
   if (!me) return
+  if (picked.size === 0 || picked.size > largest) return say('A file is sent up to 2 GB, and not empty')
   const { kind, media, poster } = await describe(picked)
   // Copied into this browser's store. Nothing waits for the server.
   const file = await actor.attachments.create(picked, { name: picked.name, type: picked.type, app: media })

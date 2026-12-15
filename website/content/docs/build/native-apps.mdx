@@ -1,5 +1,5 @@
 ---
-title: "14. Add iPhone, Android and desktop apps"
+title: "15. Add iPhone, Android and desktop apps"
 description: "The same workspace in SQLiteData, Room and SeaORM."
 ---
 
@@ -167,6 +167,11 @@ async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
 
 </Tab>
 </Tabs>
+
+**A file is sent and shown as in [chapter 11](/docs/build/photos-and-files).**
+Each client keeps the bytes in a directory of the app's, and `create`
+and `location` are the same two calls. The code is in
+[Attachments](/docs/architecture/attachments#in-the-app).
 
 **And reading is the library's own.** `@FetchAll` in SwiftUI, a `Flow`
 from a Room DAO, a SeaORM query: whatever Mofu writes into the tables,

@@ -1,3 +1,4 @@
+import type { Upload } from '@mofu-sync/client'
 import type { Reference } from '@mofu-sync/drizzle'
 import { useEffect, useState } from 'react'
 import type { files } from './schema.ts'
@@ -25,7 +26,24 @@ function useSource(actor: Workspace, reference: Reference<unknown> | null) {
   return source
 }
 
+// How far a file has got, on the device that sends it. Nothing on any other.
+function Sending({ id }: { id: string }) {
+  const { actor } = useWorkspace()
+  const [upload, setUpload] = useState<Upload>()
+  useEffect(() => actor.attachments.uploads((all) => setUpload(all.find((one) => one.id === id))), [actor, id])
+  return upload && <progress value={upload.sent} max={upload.size} aria-label="Sending" className="block w-40" />
+}
+
 export function FileOf({ row }: { row: typeof files.$inferSelect }) {
+  return (
+    <>
+      <Shown row={row} />
+      <Sending id={row.file.id} />
+    </>
+  )
+}
+
+function Shown({ row }: { row: typeof files.$inferSelect }) {
   const { actor } = useWorkspace()
   const source = useSource(actor, row.file)
   const poster = useSource(actor, row.poster)
