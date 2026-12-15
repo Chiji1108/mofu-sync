@@ -39,6 +39,9 @@ export type Step =
   | { do: 'release' }
   // The server deployed with other resolutions. No device is told: a resolution is no part of what they agree on.
   | { do: 'rules'; rules: Rules }
+  // Time passes; and a device's clock is set so far ahead of the server's, or behind it.
+  | { do: 'pass'; time: number }
+  | { do: 'clock'; d: number; ahead: number }
   // A push read a second time; the actor delivering its entries downstream; a reader reading one record of those waiting.
   | { do: 'replay'; d: number }
   | { do: 'deliverDownstream'; outcome: 'stored' | 'lost' | 'unknown' }
@@ -67,6 +70,8 @@ export class World {
   /** The cursor each device had, and for which actor and identity, to see that it does not go back. */
   private last: ({ actor: number; identity: number; cursor: number } | undefined)[] = []
   problems: string[] = []
+  /** How far each device's clock is ahead of the server's. */
+  private ahead: number[] = []
   /** Sockets a device has left that the actor has not yet found closed, oldest first; and those among them that a later hello of the device has been read after. */
   private earlier: Socket[][] = []
   private superseded = new Set<Socket>()
@@ -100,6 +105,7 @@ export class World {
   }
 
   private run(s: Step) {
+    for (const [d, dev] of this.devices.entries()) dev.now = this.actor.now + (this.ahead[d] ?? 0)
     switch (s.do) {
       case 'serverInsert': return this.actor.serverWrite({ ...s, kind: 'insert' })
       case 'serverSet': return this.actor.serverWrite({ ...s, kind: 'set' })
@@ -109,6 +115,8 @@ export class World {
       case 'serverDelete': return this.actor.serverWrite({ ...s, kind: 'delete' })
       case 'trim': return this.actor.trim()
       case 'rules': return void (this.actor.rules = s.rules)
+      case 'pass': return void (this.actor.now += s.time)
+      case 'clock': return void (this.ahead[s.d] = s.ahead)
       case 'release': return void (this.release = this.actor.contract)
       case 'deploy':
         this.previous = this.actor.contract
@@ -134,7 +142,7 @@ export class World {
         // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all.
         this.epoch++
         // The resolutions and the contract are the server's code, not the actor's storage: a restore leaves them.
-        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules, contract: this.actor.contract })
+        Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules, contract: this.actor.contract, now: this.actor.now })
         this.actorRestored = true
         this.devices.forEach((_, d) => (this.drop(d), this.close(d)))
         return

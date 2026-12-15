@@ -1,5 +1,5 @@
 {
-  "name": "the same value written again takes no version",
+  "name": "the value a column holds written to it again is not an edit: the device records nothing",
   "devices": 1,
   "steps": [
     {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
@@ -19,10 +19,6 @@
     {"do":"read","i":0},
     {"do":"set","d":0,"table":"t","key":"k","col":"a","value":1,"bad":false},
     {"do":"release"},
-    {"do":"push","d":0},
-    {"do":"actorReads","d":0},
-    {"do":"deviceReads","d":0},
-    {"do":"push","d":0},
     {"do":"push","d":0},
     {"do":"deliverDownstream","outcome":"stored"}
   ],
@@ -48,8 +44,7 @@
         },
         "outbox": 0,
         "told": [
-          {"seq":1,"outcome":"applied"},
-          {"seq":2,"outcome":"applied"}
+          {"seq":1,"outcome":"applied"}
         ],
         "handedBack": 0
       }

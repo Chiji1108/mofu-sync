@@ -11,7 +11,7 @@ and every device hold when they are done.
 {
   "name": "under min, the lower value stands whichever arrives last",
   "devices": 2,
-  "steps": [{ "do": "rules", "rules": { "a": "min", "b": "last" } }, …],
+  "steps": [{ "do": "rules", "rules": { "a": "min", "b": "overwrite" } }, …],
   "expect": { "actor": { … }, "devices": [{ … }, { … }] }
 }
 ```
@@ -78,6 +78,7 @@ What the server and its operator do:
 | --- | --- |
 | `serverInsert`, `serverSet`, `serverAdd`, `serverMerge`, `serverRestart`, `serverDelete`, `serverShout` | a write of the app's own on the server (`serverRestart` restarts a column), and a broadcast from it |
 | `rules` | the server is deployed with other resolutions |
+| `pass`, `clock` | so much `time` passes; device `d`'s clock is set `ahead` of the server's, or behind it |
 | `deploy`, `rollback`, `release` | the server takes another contract (`breaking` or one that only adds), goes back to the one before, and the newest build of the app becomes one for the contract the server has |
 | `trim`, `forget` | the change log is trimmed, tombstones expire |
 | `actorBackup`, `actorRestore` | the actor is copied, and put back as the copy |

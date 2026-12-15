@@ -4,7 +4,7 @@
   "steps": [
     {
       "do": "rules",
-      "rules": {"a":"last","b":"reject"}
+      "rules": {"a":"overwrite","b":"reject"}
     },
     {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
     {"do":"connect","d":0},
