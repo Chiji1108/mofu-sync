@@ -135,7 +135,7 @@ For an *update*:
      greater. An arriving edit time greater than the actor's clock is taken
      to be the actor's clock, before anything else. A value held with no
      edit time is earlier than any;
-   - *max*, *min*, *any*, *all*: the value is what the resolution makes
+   - *first*, *max*, *min*, *any*, *all*: the value is what the resolution makes
      of the value held and the value arriving;
    - *server*: the value is what the app's function returns, given the
      value held, the value arriving and whether the column is in

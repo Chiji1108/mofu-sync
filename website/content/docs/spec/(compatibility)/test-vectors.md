@@ -51,6 +51,10 @@ Column strategies:
 - a write that is resolved to the value held: *applied*, no version, no
   entry in the change log, nothing sent to another socket, and the batch
   confirmed;
+- under *first*, two devices that write an empty column while apart, the second to
+  arrive, and one that writes it knowing of the value held: all are *applied*,
+  and the first to arrive stands. A null written to it changes nothing. A column that
+  is never null holds what its row was made with;
 - a write of the app's on the server to a *max* column, lower than the
   value held: it stands;
 - a set written by two devices while apart: what each put in is in, and

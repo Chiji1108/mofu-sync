@@ -6,9 +6,11 @@ import type { Step } from '../src/world.ts'
 const key = fc.constantFrom('k', 'j')
 const val = fc.integer({ min: 0, max: 3 })
 const amount = fc.integer({ min: 1, max: 3 })
-const col = fc.constantFrom('a' as const, 'b' as const)
-const resolution = fc.constantFrom('overwrite' as const, 'reject' as const, 'latestEdit' as const, 'max' as const, 'min' as const)
-export const rules = fc.record({ a: resolution, b: resolution })
+// `b` may be null, and `a` may not.
+const maybe = fc.option(val, { nil: null, freq: 4 })
+const write = fc.oneof(fc.record({ col: fc.constant('a' as const), value: val }), fc.record({ col: fc.constant('b' as const), value: maybe }))
+const anyValue = ['overwrite', 'reject', 'latestEdit', 'first'] as const
+export const rules = fc.record({ a: fc.constantFrom(...anyValue, 'max' as const, 'min' as const), b: fc.constantFrom(...anyValue) })
 // A partition of a document: a few of six things it may hold.
 const docPart = fc.subarray([1, 2, 3, 4, 5, 6], { maxLength: 2 })
 const partition = fc.constantFrom('x', 'y')
@@ -17,7 +19,7 @@ const identity = fc.constantFrom(1, 2, 3)
 // The app's check refuses about one change in ten.
 const bad = fc.integer({ min: 0, max: 9 }).map((i) => i === 0)
 const exclude = fc.subarray([1, 2]).filter((k) => k.length < 2)
-const row = { a: val, b: val, n: val, doc: docPart, partition, parentKey: key }
+const row = { a: val, b: maybe, n: val, doc: docPart, partition, parentKey: key }
 // What the check says of who is sent a row: most often everyone. Some of these leave the writer out, which is refused.
 const who = fc.oneof(
   { weight: 6, arbitrary: fc.constant({ exclude: [] as number[] }) },
@@ -32,7 +34,7 @@ export const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
   const one = <T extends Step['do']>(name: T, rest: object = {}) => fc.record({ do: fc.constant(name), ...rest })
   return fc.oneof(
     { weight: 6, arbitrary: sentTo(one('insert', { d, table, key, bad, ...row })) },
-    { weight: 5, arbitrary: one('set', { d, table, key, col, value: val, bad }) },
+    { weight: 5, arbitrary: fc.tuple(one('set', { d, table, key, bad }), write).map(([s, w]) => ({ ...s, ...w })) },
     { weight: 3, arbitrary: one('add', { d, table, key, amount, bad }) },
     { weight: 4, arbitrary: one('merge', { d, table, key, payload: docPart.filter((p) => p.length > 0), bad }) },
     { weight: 3, arbitrary: one('elements', { d, table, key, value: fc.subarray([1, 2, 3, 4]), bad }) },
@@ -54,7 +56,7 @@ export const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 2, arbitrary: one('shout', { d, exclude, bad }) },
     { weight: 1, arbitrary: one('serverShout') },
     { weight: 2, arbitrary: sentTo(one('serverInsert', { table, key, ...row })) },
-    { weight: 1, arbitrary: one('serverSet', { table, key, col, value: val }) },
+    { weight: 1, arbitrary: fc.tuple(one('serverSet', { table, key }), write).map(([s, w]) => ({ ...s, ...w })) },
     { weight: 1, arbitrary: one('serverAdd', { table, key, amount }) },
     { weight: 1, arbitrary: one('serverMerge', { table, key, payload: docPart.filter((p) => p.length > 0) }) },
     { weight: 2, arbitrary: one('serverRestart', { table, key, col: fc.constantFrom('a' as const, 'b' as const, 'n' as const, 's' as const, 'doc' as const), value: val }) },

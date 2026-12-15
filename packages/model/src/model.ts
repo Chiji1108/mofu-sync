@@ -17,7 +17,7 @@
 //
 // Every table has two value columns (`a` and `b`), one counter (`n`), one
 // set (`s`) and one column that merges (`doc`). How a value column's writes are resolved
-// is the actor's alone (`Actor.rules`: *overwrite*, *reject*, *latestEdit*, *max* or *min*);
+// is the actor's alone (`Actor.rules`: *overwrite*, *reject*, *latestEdit*, *first*, and for `a`, which is never null as `b` may be, *max* or *min*);
 // a device does not know it, and shows what its app wrote until the actor
 // answers. A write that changes nothing takes no version, and under
 // *latestEdit* what a column holds is its value and the time of its edit. The
@@ -42,12 +42,14 @@ export type Col = 'a' | 'b'
 /** Every column of a row: two value columns, a counter, a set and a merging document. */
 export type Column = Col | 'n' | 's' | 'doc'
 /** How the actor resolves a write to a value column. */
-export type Resolution = 'overwrite' | 'reject' | 'latestEdit' | 'max' | 'min'
+export type Resolution = 'overwrite' | 'reject' | 'latestEdit' | 'first' | 'max' | 'min'
 export type Rules = Record<Col, Resolution>
 /** How many rows the actor sends in a page. */
 export const PAGE = 2
 
-type Versioned = { value: number; ver: number }
+/** What a value column holds. Only `b` may be null. */
+export type Value = number | null
+type Versioned = { value: Value; ver: number }
 
 /**
  * Who is sent a row: everyone, everyone but some identities, or some
@@ -96,16 +98,16 @@ export type Db = Record<Table, Rows>
  * `at` is when it was made, by the device's clock. `knew` is not sent: it is for the checks, the device's cursor then, where it held the row as confirmed.
  */
 export type Op = { seq: number; table: Table; key: string; gen: number; bad?: boolean; made?: number } & (
-  | { kind: 'insert'; a: number; b: number; n: number; s?: number[]; doc: number[]; at: number; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[]; include?: number[] }
+  | { kind: 'insert'; a: number; b: Value; n: number; s?: number[]; doc: number[]; at: number; after?: number; seen: number; partition?: string; parent?: Parent; exclude: number[]; include?: number[] }
   /** `on`, here and below, is the generation of the column the write was made on: none, where the device knew of none. */
-  | { kind: 'set'; col: Col; value: number; at: number; knew?: number; base: number; on?: number }
+  | { kind: 'set'; col: Col; value: Value; at: number; knew?: number; base: number; on?: number }
   | { kind: 'add'; amount: number; on?: number }
   /** What a write of a set did to it: the elements it put in, and those it took out. */
   | { kind: 'elements'; added: number[]; removed: number[]; on?: number }
   /** What the app's document holds that the confirmed one does not. In a device's outbox it is empty: it is worked out when it is sent. */
   | { kind: 'merge'; payload: number[]; on?: number }
   /** The server's alone: the column holds this value, and a new generation of it begins. A set or a document holds the value alone. */
-  | { kind: 'restart'; col: Column; value: number }
+  | { kind: 'restart'; col: Column; value: Value }
   | { kind: 'delete' }
 )
 
@@ -167,7 +169,7 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
   // A row the sender is not sent is, for the sender, a row that is not there.
   const hidden = (r: { visibility: Visibility }) => !!actor && actor.identity !== null && !sees(r.visibility, actor.identity)
   /** A value written to a column: refused, taken, or resolved to what the column holds already. */
-  const write = (r: Row, col: Col, value: number, base: number, at: number): 'rejected' | 'changed' | 'same' => {
+  const write = (r: Row, col: Col, value: Value, base: number, at: number): 'rejected' | 'changed' | 'same' => {
     // A device shows what its app wrote: the resolution is the actor's alone.
     if (!actor) {
       r[col] = { value, ver: r[col].ver }
@@ -191,7 +193,8 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
       r[col] = { value, ver: actor.ver }
       return 'changed'
     }
-    const next = rule === 'max' ? Math.max(r[col].value, value) : rule === 'min' ? Math.min(r[col].value, value) : value
+    const held = r[col].value
+    const next = rule === 'first' ? held ?? value : rule === 'max' ? Math.max(held!, value!) : rule === 'min' ? Math.min(held!, value!) : value
     if (next === r[col].value) return 'same'
     delete r.edited[col]
     r[col] = { value: next, ver: actor.ver }
@@ -257,8 +260,8 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
     const change: Extract<Change, { kind: 'update' }> = { ...at, gen, kind: 'update', restarted: { col: op.col, gen: actor.ver } }
     // Its time is left as it is: a write made before the column was restarted does not reach the column, and one made after knows of it.
     if (op.col === 'a' || op.col === 'b') change[op.col] = row[op.col] = { value: op.value, ver: actor.ver }
-    else if (op.col === 'n') change.n = row.n = op.value
-    else change[op.col] = row[op.col] = [op.value]
+    else if (op.col === 'n') change.n = row.n = op.value!
+    else change[op.col] = row[op.col] = [op.value!]
     return { result: 'applied', change: structuredClone(change) }
   }
   if (op.kind === 'set') {
@@ -354,11 +357,11 @@ export type Entry = { after: number; version: number; changes: { change: Change;
 type Client = Batch & { results: [number, ChangeResult][] }
 
 export type ServerWrite = { table: Table; key: string } & (
-  | { kind: 'insert'; a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
-  | { kind: 'set'; col: Col; value: number }
+  | { kind: 'insert'; a: number; b: Value; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
+  | { kind: 'set'; col: Col; value: Value }
   | { kind: 'add'; amount: number }
   | { kind: 'merge'; payload: number[] }
-  | { kind: 'restart'; col: Column; value: number }
+  | { kind: 'restart'; col: Column; value: Value }
   | { kind: 'delete' }
 )
 
@@ -429,7 +432,7 @@ export class Actor {
    * at which the column last took one; kept apart from the rows. `outdated` is said where the column holds another,
    * which is wrong if every clock is right; `unheeded` where an edit made knowing of the one held did not stand, which is wrong whatever the clocks say.
    */
-  lastEdits = new Map<string, { value: number; at: number; taken: number }>()
+  lastEdits = new Map<string, { value: Value; at: number; taken: number }>()
   outdated: string[] = []
   unheeded: string[] = []
 
@@ -864,7 +867,7 @@ export class Device {
     return ++this.lastSeq
   }
 
-  insert(table: Table, key: string, v: { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[]; bad?: boolean }) {
+  insert(table: Table, key: string, v: { a: number; b: Value; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[]; bad?: boolean }) {
     const db = this.visible()
     if (db[table].has(key)) return
     const p = table === 'c' ? db.m.get(v.parentKey) : undefined
@@ -877,7 +880,7 @@ export class Device {
     })
   }
 
-  set(table: Table, key: string, col: Col, value: number, bad?: boolean) {
+  set(table: Table, key: string, col: Col, value: Value, bad?: boolean) {
     const row = this.visible()[table].get(key)
     // A write that leaves the value as it was is not an edit: a library may write the whole row for one column.
     if (!row || row[col].value === value) return
