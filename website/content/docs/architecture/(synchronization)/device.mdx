@@ -353,6 +353,107 @@ while let Ok(t) = outcomes.recv().await {
 - For a paged table ([Partial sync](/docs/architecture/partial-sync)) the device also keeps which stretches of
   it are whole. A received change to a row it does not have is passed over.
 
+## The order rows arrived in
+
+A chat is shown in the order its messages reached the server, not by a time
+some device wrote on them. `arrival` gives a query of the app's that order, as it does
+[on the server](/docs/architecture/server#the-order-rows-arrived-in):
+
+<Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
+<Tab value="Browser">
+
+```ts title="web/src/channel.ts"
+const arrived = arrival(messages, messages.workspace)
+client
+  .reactiveQuery(
+    db.select().from(messages)
+      .where(eq(messages.channelId, 'development'))
+      .orderBy(sql`${arrived} nulls last`),
+  )
+  .subscribe(show)
+```
+
+</Tab>
+<Tab value="iPhone">
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+@FetchAll(
+  Message
+    .where { $0.channelID.eq("development") }
+    .order { $0.arrival(in: $0.workspace).asc(nulls: .last) }
+) var messages
+```
+
+</Tab>
+<Tab value="Android">
+
+```kotlin title="android/src/main/kotlin/Entities.kt"
+// In the order they reached the server, and last what it has not confirmed.
+@Query(
+    """
+    SELECT m.* FROM messages m
+    LEFT JOIN mofu_arrival a
+      ON a.actor = m.workspace AND a."table" = 'messages' AND a."key" = quote(m.id)
+    WHERE m.channelId = :channel
+    ORDER BY a.arrival NULLS LAST
+    """
+)
+fun inChannel(channel: String): Flow<List<MessageEntity>>
+```
+
+Room checks a query against the tables it knows, so the app names Mofu's
+table among its own, and Room makes it:
+
+```kotlin title="android/src/main/kotlin/Entities.kt"
+@Database(
+    // The app's own, and the one table of Mofu's that its queries read.
+    entities = [TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class, MofuArrival::class],
+    version = 1,
+)
+```
+
+</Tab>
+<Tab value="Desktop">
+
+```rust title="desktop/src/main.rs"
+let _messages = message::Entity::find()
+    .filter(message::Column::ChannelId.eq("development"))
+    .order_by_with_nulls(arrival(message::Entity, message::Column::Workspace), Order::Asc, NullOrdering::Last)
+    .all(db)
+    .await?;
+```
+
+</Tab>
+</Tabs>
+
+- **A row the server has not confirmed has none.** It is null, and the app
+  says where such rows go: last, in a chat. Several of them are in no order
+  of Mofu's, so an app that minds adds one of its own, such as the time of
+  writing. Once confirmed, a row takes its place, which may be above rows
+  that others sent meanwhile.
+- **A row made again is another row.** Deleted and made again under one key,
+  it has no arrival until the server confirms the new one.
+- **The screen follows**, though nothing in the app's row changed: the query
+  reads a table of Mofu's as well, and the app's library watches both.
+- **Only for tables that are paged or partitioned.** Of any other a device is
+  not told the order, and `arrival` is null for every row. To order those, the
+  app has a column of its own.
+- **During a full resync the order may be mixed**, and is right once
+  the device has caught up. After the actor was restored, numbers of before and
+  after are not comparable.
+- **It costs a lookup for each row ordered.** All the rows a device holds of
+  the channel are looked up, even to show the newest few. With Room on a Mac,
+  50,000 rows took about 45 ms, and the newest 50 of them 20 ms.
+
+Where it is kept is a table of Mofu's, `mofu_arrival`: the actor, the table,
+the key and the number. Of Mofu's tables it is the only one an app may read, and
+none is the app's to write. In Room its shape is promised, since the
+app's own migrations make it. In the other three only `arrival` is promised,
+and a query that has it runs once Mofu has started, which makes the table.
+A key is kept as SQLite's `quote` writes it, which takes text, numbers and
+blobs (a UUID, say); of several columns, each is quoted and joined with a comma, without
+the actor's column, which is beside it.
+
 ## Holding many, connected to some
 
 A device may hold many sync actors and be connected to few: every group
@@ -548,13 +649,15 @@ Triggers make sure nothing is missed. They do not tell anyone.
 
 - **The screen.** Mofu writes through the app's own database, so the app's
   library notices as it would any write. With SQLiteData that database is the
-  GRDB writer `@FetchAll` already watches. With Room (3.0 and later, which is all Mofu supports) it must be checked
-  that writes made this way reach a `Flow`; if they do not, Mofu tells Room
-  which tables changed (`InvalidationTracker.refreshAsync`).
+  GRDB writer `@FetchAll` already watches. With Room (3.0 and later, which is all Mofu supports) Mofu writes through
+  `useWriterConnection`, and a `Flow` that reads the tables written runs again
+  (tried with Room 3.0.3 on a Mac, not yet on a phone).
 - **Mofu itself.** A commit on the app's connection wakes the sender. How
   that hooks into a connection the app owns differs by library and is part of
   each client's work: GRDB and sqlx can tell of every commit; Room cannot,
-  and there Mofu watches its outbox through Room's `InvalidationTracker`.
+  and there Mofu watches the app's synced tables through Room's
+  `InvalidationTracker`, and then looks in its outbox. The outbox itself cannot be
+  watched: the tracker refuses a table that is no entity of the database.
 - **Other processes** (a widget, an app extension) write through their own
   connection, which Mofu does not hear. Their operations are in the outbox all the
   same; Mofu sends them when it next looks (on coming to the front, on a

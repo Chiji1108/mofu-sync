@@ -1,4 +1,5 @@
-import { eq } from 'drizzle-orm'
+import { arrival } from '@mofu-sync/drizzle'
+import { eq, sql } from 'drizzle-orm'
 import { useEffect, useMemo, useState } from 'react'
 import { useReactiveQuery } from 'sqlocal/react'
 import { Button } from '@/components/ui/button'
@@ -39,8 +40,13 @@ export function Channel({ id }: { id: string }) {
     }
   }, [actor, id])
 
-  // Reading is the app's own: whatever of the channel is in the table.
-  const { data: rows } = useReactiveQuery(client, db.select().from(messages).where(eq(messages.channelId, id)))
+  // Reading is the app's own: whatever of the channel is in the table, in the
+  // order it reached the server, and last what the server has not confirmed.
+  const arrived = arrival(messages, messages.workspace)
+  const { data: rows } = useReactiveQuery(
+    client,
+    db.select().from(messages).where(eq(messages.channelId, id)).orderBy(sql`${arrived} nulls last`),
+  )
   const { data: marks } = useReactiveQuery(client, db.select().from(reactions))
   const { data: sent } = useReactiveQuery(client, db.select().from(files))
 

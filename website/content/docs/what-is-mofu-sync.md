@@ -22,7 +22,7 @@ own. It sits inside the one the app chose.
   like one ([What the server must be](/docs/architecture/server#what-the-server-must-be)). Mofu runs inside them, puts changes in order and
   relays them to every connected device.
 - On a device, Mofu adds no column to the app's tables and asks for no
-  change to the app's schema. Everything it
+  change to them. Everything it
   keeps (versions, an outbox of unsent changes, cursors) is in tables of its own, prefixed
   `mofu_`, and they are the same few however many tables the app syncs. The
   app's models need no field for sync. On the server, where every write

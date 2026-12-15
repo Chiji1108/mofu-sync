@@ -113,6 +113,14 @@ operation's value as written. It knows
 nothing of tombstones or of rows that exclude it. Where the actor then
 decides otherwise, the confirmed row says so when it arrives.
 
+The app can also read a row's arrival version, for a table that is paged or
+partitioned. It is the confirmed row's, where the row the app sees is of a
+generation the confirmed row lists, and there is none otherwise: for a row
+the app made that is not confirmed, and for one the app deleted and made again.
+It changes in the transaction that changes what the app sees: a trigger takes it
+away when the app deletes the row, and it returns with the row if the
+delete is refused.
+
 Whenever a confirmed row changes or an operation leaves the outbox, the
 device works out again the rows the outbox names, and writes them with its
 triggers told to record nothing. Columns of the app's table that are not

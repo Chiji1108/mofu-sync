@@ -23,7 +23,11 @@ title: Open questions
   removing them writes less.
 - How a composite primary key is kept as one value in Mofu's own tables.
   It must come out the same on the device, where a trigger writes it in
-  SQL, and on the actor, for every value a key column may hold.
+  SQL, and on the actor, for every value a key column may hold. On the
+  device the table an app orders by writes it with SQLite's `quote`
+  ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)).
+  Whether the actor does the same, and what becomes of a text that holds a NUL,
+  is not settled.
 - Whether the app's check may set a column the change did not carry (a
   time of last edit, set by the server).
 - Whether a batch can ask to be applied all or nothing. That alone would

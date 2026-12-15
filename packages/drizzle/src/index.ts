@@ -1,9 +1,11 @@
 // The package that reads the app's tables from Drizzle. It makes a sync
 // definition from the actor's Drizzle tables, and on a device says which
-// of the device's tables hold it. `define` and the column strategies are
-// built; `tables`, the device's side, is the proposed API as a declaration.
+// of the device's tables hold it, and gives the order their rows arrived in.
+// `define`, the column strategies and `arrival` are built; `tables` is the
+// proposed API as a declaration.
 
 import { digest, type ColumnDefinition, type Definition, type Reference, type TableDefinition } from '@mofu-sync/definition'
+import { getTableName, sql, type SQL } from 'drizzle-orm'
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Tables } from '../../api/src/client.ts'
 import type { Merged, Payload } from '../../api/src/merge.ts'
@@ -161,7 +163,7 @@ export function define<S extends Schema>(definition: {
 
     // SQLite on the server takes 100 columns in a table, and two of them are Mofu's.
     if (config.columns.length > maxColumns) no(`a synced table has at most ${maxColumns} columns, and this one has ${config.columns.length}`)
-    const key = config.primaryKeys[0]?.columns.map((c) => c.name) ?? config.columns.filter((c) => c.primary).map((c) => c.name)
+    const key = keyOf(table)
     if (key.length === 0) no('a synced table has a primary key')
     keys.set(table, key)
 
@@ -223,6 +225,12 @@ export function define<S extends Schema>(definition: {
   return { format: 1, digest: digest(manifest), manifest, schema, resolutions, formats: [...formats.values()] }
 }
 
+/** The names of a table's key columns, in the key's order. */
+function keyOf(table: SQLiteTable): string[] {
+  const { columns, primaryKeys } = getTableConfig(table)
+  return (primaryKeys[0]?.columns ?? columns.filter((c) => c.primary)).map((c) => c.name)
+}
+
 /** One kind of sync actor a device holds, and where its rows are in the device's tables. */
 export type Holds<S extends Schema> = {
   /** The generated definition. */
@@ -243,3 +251,21 @@ export type Holds<S extends Schema> = {
  * against the database when it is opened. Not built.
  */
 export declare function tables<S extends Schema>(schema: S, holds: Holds<S>[]): Tables<S>
+
+/**
+ * The order in which rows reached the sync actor, for a query of the app's on
+ * a device: to select, to order by, or to compare. `actor` is the column that
+ * holds the name of the row's sync actor. Null where the actor has not
+ * confirmed the row yet. For tables that are paged or partitioned: of any
+ * other a device is not told it, and this is null for every row. It is for
+ * reading.
+ */
+export function arrival<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQL<number | null> {
+  // In a query of one table Drizzle leaves the table's name off a column, and one called `key` would be Mofu's.
+  const own = (name: string) => sql`${sql.identifier(getTableName(table))}.${sql.identifier(name)}`
+  // As Mofu writes it: the key's columns but for the actor's, each as SQLite quotes it.
+  const key = sql.join(keyOf(table).filter((name) => name !== actor.name).map((name) => sql`quote(${own(name)})`), sql` || ',' || `)
+  // Its name in the database, where the query calls it by another.
+  const held = (table as unknown as Record<symbol, string>)[Symbol.for('drizzle:OriginalName')]!
+  return sql<number | null>`(select "mofu_arrival"."arrival" from "mofu_arrival" where "mofu_arrival"."actor" = ${own(actor.name)} and "mofu_arrival"."table" = ${sql.raw(`'${held.replaceAll("'", "''")}'`)} and "mofu_arrival"."key" = ${key})`
+}

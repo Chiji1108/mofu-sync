@@ -3,8 +3,13 @@ import SQLiteData
 import SwiftUI
 
 struct ChannelView: View {
-  // Reading is the app's own, through SQLiteData, as before.
-  @FetchAll(Message.where { $0.channelID.eq("development") }) var messages
+  // Reading is the app's own, through SQLiteData, as before: in the order the
+  // messages reached the server, and last what it has not confirmed.
+  @FetchAll(
+    Message
+      .where { $0.channelID.eq("development") }
+      .order { $0.arrival(in: $0.workspace).asc(nulls: .last) }
+  ) var messages
   @FetchAll(File.all) var files
   @Dependency(\.defaultDatabase) var database
   @Dependency(\.defaultMofu) var mofu

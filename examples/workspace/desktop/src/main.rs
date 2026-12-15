@@ -4,8 +4,11 @@ mod sync_gen;
 use std::path::Path;
 
 use entities::{file, message, reaction, task};
-use mofu_seaorm::{About, Holds, AttachmentLocation, Mofu, Outcome, Reference, Status};
-use sea_orm::{ActiveModelTrait, ActiveValue::Set, Database, DatabaseConnection, EntityTrait, TransactionTrait};
+use mofu_seaorm::{arrival, About, Holds, AttachmentLocation, Mofu, Outcome, Reference, Status};
+use sea_orm::{
+    sea_query::NullOrdering, ActiveModelTrait, ActiveValue::Set, ColumnTrait, Database, DatabaseConnection, EntityTrait,
+    Order, QueryFilter, QueryOrder, TransactionTrait,
+};
 
 async fn session_token() -> Option<String> {
     None
@@ -47,8 +50,13 @@ async fn open_channel(sync: &Mofu, db: &DatabaseConnection) -> Result<(), Box<dy
         // Nothing older to ask for: the app shows the start of the channel.
     }
 
-    // Reading is the app's own, through SeaORM, as before.
-    let _messages = message::Entity::find().all(db).await?;
+    // Reading is the app's own, through SeaORM, as before: in the order the
+    // messages reached the server, and last what it has not confirmed.
+    let _messages = message::Entity::find()
+        .filter(message::Column::ChannelId.eq("development"))
+        .order_by_with_nulls(arrival(message::Entity, message::Column::Workspace), Order::Asc, NullOrdering::Last)
+        .all(db)
+        .await?;
 
     // A search of the app's own server gave a key: bring that message in.
     workspace.fetch(message::Entity, ["m-8d2f".to_owned()]).await?;

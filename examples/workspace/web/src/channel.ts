@@ -1,4 +1,5 @@
-import { eq } from 'drizzle-orm'
+import { arrival } from '@mofu-sync/drizzle'
+import { eq, sql } from 'drizzle-orm'
 import { messages } from './schema.ts'
 import { client, db } from './db.ts'
 import { sync } from './sync.ts'
@@ -19,9 +20,15 @@ export async function openChannel(show: (rows: (typeof messages.$inferSelect)[])
   }
 
   // Reading is the app's own, through SQLocal: the query runs again when
-  // a message arrives, or is written in this tab or another.
+  // a message arrives, or is written in this tab or another. In the order the
+  // messages reached the server, and last what it has not confirmed.
+  const arrived = arrival(messages, messages.workspace)
   client
-    .reactiveQuery(db.select().from(messages).where(eq(messages.channelId, 'development')))
+    .reactiveQuery(
+      db.select().from(messages)
+        .where(eq(messages.channelId, 'development'))
+        .orderBy(sql`${arrived} nulls last`),
+    )
     .subscribe(show)
 
   // A search of the app's own server gave a key: bring that message in.

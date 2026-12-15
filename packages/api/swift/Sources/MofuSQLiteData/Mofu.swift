@@ -4,6 +4,7 @@
 
 import Foundation
 import SQLiteData
+import StructuredQueriesCore
 
 /// One column of a synced table, and what is sent of a write to it.
 public struct ColumnDefinition: Sendable {
@@ -241,6 +242,24 @@ public final class Mofu: Sendable {
     @discardableResult public func older() async throws -> Held { fatalError() }
     /// Stop receiving it, and remove its rows from this device. What was written to them is still sent.
     public func letGo() async throws { fatalError() }
+  }
+}
+
+extension PrimaryKeyedTableDefinition {
+  /// The order in which rows reached the sync actor, for a query of the app's: to select, to order by, or
+  /// to compare. `actor` is the column that holds the name of the row's sync actor. Null where the actor
+  /// has not confirmed the row yet. For tables that are paged or partitioned: of any other a device is not
+  /// told it, and this is null for every row. It is for reading.
+  public func arrival(in actor: some QueryExpression<String>) -> some QueryExpression<Int?> {
+    SQLQueryExpression("", as: Int?.self)
+  }
+}
+
+extension StructuredQueriesCore.TableDefinition {
+  /// The same, of a table whose key SQLiteData does not know: its columns, in the key's order, without the
+  /// actor's.
+  public func arrival(in actor: some QueryExpression<String>, key: any QueryExpression...) -> some QueryExpression<Int?> {
+    SQLQueryExpression("", as: Int?.self)
   }
 }
 

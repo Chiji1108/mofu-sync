@@ -225,8 +225,6 @@ export type Actor<S, P = never, E = never> = {
   partition<K extends keyof S>(table: K, value: string): Partition
   /** Rows by their keys, brought in over the socket and held from then on. */
   fetch<K extends keyof S>(table: K, keys: Partial<Row<S, K>>[]): Promise<void>
-  /** Where a row stands in the order rows reached the server. Null until the server has confirmed it. */
-  arrival<K extends keyof S>(table: K, key: Partial<Row<S, K>>): Promise<number | null>
 }
 
 /** What `mofu()` gives back. */

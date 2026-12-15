@@ -22,6 +22,7 @@ the app runs on, and one for the library its tables are declared in
 | `passedOn<Presence, Event>()` | `@mofu-sync/client` | the shapes of what the app relays and does not store |
 | `sqlocal(client)` | `@mofu-sync/sqlocal` | the `database` option, from a SQLocal client |
 | `tables(schema, holds)` | `@mofu-sync/drizzle` | the `tables` option: the device's Drizzle tables, and the generated definitions they hold |
+| `arrival(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
 | `opfs()` | `@mofu-sync/opfs` | for the `attachments` option: the browser's own file system, as where the bytes of attachments are kept |
 | `yjs()` | `@mofu-sync/yjs` | for the `formats` option: the library for columns that merge as Yjs documents |
 | `token(authClient)` | `@mofu-sync/better-auth` | the `token` option, from a Better Auth client, for a browser whose app is not on its Worker's site |
