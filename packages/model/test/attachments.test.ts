@@ -292,6 +292,60 @@ fixed('a part that lands after the upload is complete changes nothing', () => {
   return w
 })
 
+/** What was said to the devices, without when. */
+const said = (w: World) => w.said.map((s) => [s.to, s.said])
+
+fixed('an id another identity has, or has with another size, is taken', () => {
+  const w = run([ask(0), { do: 'ask', device: 1, attachment: 0 }, { do: 'ask', device: 0, attachment: 0, size: PARTS + 1 }, ask(0)])
+  assert.deepEqual(said(w), [[0, 'n0'], [1, 'taken'], [0, 'taken'], [0, 'n0']])
+  for (const s of [...parts(0), complete(0), { do: 'ask', device: 1, attachment: 0 }] as Step[]) w.step(s)
+  assert.deepEqual(said(w).at(-1), [1, 'taken'])
+  return w
+})
+
+fixed('only the one an attachment is granted to can send its parts or complete it', () => {
+  const w = run([ask(0), { do: 'send', device: 1, attachment: 0, part: 0, content: 7 }, ...parts(0), { do: 'complete', device: 1, attachment: 0 }])
+  assert.deepEqual(said(w), [[0, 'n0'], [1, 404], [0, 204], [0, 204], [1, 404]])
+  assert.equal(w.actor.attachments.get(0)?.state, 'granted')
+  w.step(complete(0))
+  assert.deepEqual([...w.storage.objects.values()], [[World.content(0, 0), World.content(0, 1)]])
+  return w
+})
+
+fixed('a mark that is not of the part storage has completes nothing, and the upload is begun again', () => {
+  const w = run([
+    ask(0), ...parts(0),
+    // Sent again with other bytes, and the answer is lost: the mark the device has is of what was there before.
+    { do: 'send', device: 0, attachment: 0, part: 0, content: 7 }, { do: 'put', which: 0 }, { do: 'report', which: 0, lost: true },
+    complete(0), ask(0),
+  ])
+  assert.deepEqual(said(w).slice(-2), [[0, 409], [0, 'n1']])
+  assert.equal(w.storage.objects.size, 0)
+  for (const s of [...parts(0), complete(0)]) w.step(s)
+  assert.equal(w.actor.attachments.get(0)?.state, 'stored')
+  return w
+})
+
+fixed('a reference with another size, or to an attachment its writer was never shown, is rejected', () => {
+  const w = run([
+    ask(0),
+    { do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [], size: PARTS + 1 },
+    { do: 'write', device: 1, key: 'j', attachment: 0, visibleTo: [] },
+    { do: 'write', device: 0, key: 'k', attachment: 0, visibleTo: [1] },
+    // Shown it now, device 1 may reference it, though no byte of it is there.
+    { do: 'write', device: 1, key: 'j', attachment: 0, visibleTo: [] },
+  ])
+  assert.deepEqual(said(w), [[0, 'n0'], [0, 'rejected'], [1, 'rejected'], [0, 'applied'], [1, 'applied']])
+  return w
+})
+
+fixed('what is stored is asked for no more, and takes no part and no completing', () => {
+  const w = run([...upload(0), ask(0), { do: 'send', device: 0, attachment: 0, part: 0, content: 7 }, complete(0)])
+  assert.deepEqual(said(w).slice(-3), [[0, 'stored'], [0, 409], [0, 409]])
+  assert.deepEqual([...w.storage.objects.values()], [[World.content(0, 0), World.content(0, 1)]])
+  return w
+})
+
 test('every file in /vectors/attachments is a vector the model makes', () => strays())
 
 test('each rule, broken on purpose, is noticed', () => {
