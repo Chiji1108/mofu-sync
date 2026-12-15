@@ -22,7 +22,9 @@ exactly these.
   breaks this, and so does a file copied from one machine to another.
   The server could take new operations for ones it has applied, and drop
   them. A device stops before syncing where it can tell. It can for one
-  database set back, and the model covers that; for a database copied and
+  database set back, and the model covers that, with
+  [one case](/docs/spec/connecting#a-database-set-back) where the app has by then
+  been told that a change was never sent; for a database copied and
   used in two places it mostly can. What was not sent is not recovered
   ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)).
 

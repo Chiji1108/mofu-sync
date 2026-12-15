@@ -202,7 +202,7 @@ export class World {
         // The app starts again as the newest build.
         this.close(s.d)
         if (!additive(dev.contract, this.release)) this.resetByUpdate = true
-        return dev.update(this.release)
+        return this.updated(s.d, this.release)
       case 'deviceBackup': return void (this.deviceCopies[s.d] = structuredClone(dev))
       case 'deviceRestore': {
         const copy = this.deviceCopies[s.d]
@@ -216,15 +216,15 @@ export class World {
           this.socks[s.d] = closed()
         } else this.close(s.d)
         if (copy.id !== dev.id) this.drop(s.d)
+        this.setBack.add(s.d)
         // What is not in the database stays: who is signed in, the build, the clock, and what the app was told and says.
         const { identity, contract, now, told, discarded, heard, mine } = dev
         Object.assign(dev, structuredClone(copy), { identity, now, told, discarded, heard, mine, caughtUp: false, welcomed: false, others: {}, incompatible: false, unconfirmed: false })
         if (!additive(dev.contract, contract)) this.resetByUpdate = true
-        dev.update(contract)
+        this.updated(s.d, contract)
         // A seq given since the copy will be given again, to another operation.
         for (const id of this.madeUnder.keys()) if (id.startsWith(`${dev.id}:`) && Number(id.split(':')[1]) > dev.lastSeq) this.madeUnder.delete(id)
         this.last[s.d] = undefined
-        this.setBack.add(s.d)
         return
       }
       case 'startAsNewClient':
@@ -320,6 +320,20 @@ export class World {
         }
         return
       }
+    }
+  }
+
+  /**
+   * A device's app is another build. What a reset says was never sent the
+   * actor has not applied, but where the database was set back: the device is
+   * reset before it can ask. That is a stated limit.
+   */
+  private updated(d: number, contract: Contract) {
+    const dev = this.devices[d]!
+    const told = dev.told.length
+    dev.update(contract)
+    for (const [seq, result] of dev.told.slice(told)) {
+      if (result === 'reset' && !this.setBack.has(d) && this.actor.outcomes.has(`${dev.id}:${seq}`)) this.problems.push(`device ${dev.id} was told that operation ${seq} was never sent, and the actor applied it`)
     }
   }
 

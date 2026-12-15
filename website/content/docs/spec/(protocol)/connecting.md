@@ -194,6 +194,10 @@ What this finds, and what it does not:
   is not greater, every operation the actor has applied from this client
   was already in the database at the moment it was set back to, under the same
   seq. The device goes on, and nothing is taken for another.
+- **One set back and then opened by a build whose contract cannot read its
+  outbox** is found too, but after the device was reset
+  ([Contracts that differ](#contracts-that-differ)). An operation may then
+  have been told *reset* though the database, as it was, had sent it.
 - **A database copied and used in two places** is found by the one that
   connects after the other's batch was applied, with one exception: where
   it has itself sent a batch, not applied, of that number or a greater one.

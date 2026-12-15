@@ -417,7 +417,8 @@ the other database has sent nothing yet.
 | Desktop | a file beside the database. It catches little: a folder copied or restored takes the file with it |
 | Browser | none. A browser has nowhere that outlives the database |
 
-The marker is looked at when Mofu starts, before anything is sent or received:
+The marker is looked at when Mofu starts, before anything is sent or
+received, and before a device is reset because the app's contract changed:
 
 | Client id in the database | Marker | What Mofu does |
 | --- | --- | --- |
@@ -452,8 +453,9 @@ Stopped after the first step, Mofu finds a marker that differs and
 waits for the call again.
 
 This is a safeguard, not a promise. One database set back on the same device,
-where the marker still agrees, is caught by the server's number. What
-neither catches is a database copied together with its marker, or with none, as
+where the marker still agrees, is caught by the server's number. If the app
+was also updated to a contract that cannot read the outbox, that is after the
+app was told its changes were never sent. What neither catches is a database copied together with its marker, or with none, as
 on a desktop, where both send before either has heard of the other's batch:
 changes of one can be taken for the other's and dropped.
 
