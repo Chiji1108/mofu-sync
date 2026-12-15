@@ -25,6 +25,7 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | `yjs()`, `custom(format)` | `column` | a document, and the format it merges by |
 | `attachment()` | `column` | a reference to bytes kept outside the row, in a text column |
 | `config(config)` | `mofu.config.ts` (`@mofu-sync/cli`) | what `mofu generate` writes, and where |
+| `migrate(db)`, `started(mofu)` | the options | the app's migrations, and what it does before anything is answered: take in the rows it had before Mofu ([On the server](/docs/guides/existing-data#on-the-server)) |
 | `arrival(table)` | a query of the app's, in a Durable Object | the order in which rows reached the actor ([The order rows arrived in](/docs/architecture/server#the-order-rows-arrived-in)) |
 | `visibleTo(table, identity)` | a query of the app's, in a Durable Object | whether the actor sends a row to this identity ([Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to)) |
 | `reject(reason)` | a check | refuses a change, with the reason the person is told |

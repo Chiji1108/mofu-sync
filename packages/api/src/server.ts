@@ -56,17 +56,22 @@ export type Resolving<V> = {
 }
 
 /**
+ * Whom a row is sent to, said where it is made: `exclude` names the
+ * identities it is never sent to, `include` the only identities it is sent
+ * to. Neither is everyone.
+ */
+export type Visibility<I> = { exclude?: I[]; include?: undefined } | { include: I[]; exclude?: undefined }
+
+/**
  * What a check answers. Nothing accepts the change as it is. `values` sets
  * columns the change carries. A row's visibility is said only where the
- * row is made, and is one of two: `exclude` names the identities the row is
- * never sent to, `include` the only identities it is sent to. Neither is
- * everyone. The writer must be among those the row is sent to: a check that
+ * row is made. The writer must be among those the row is sent to: a check that
  * leaves the writer out is refused, and Mofu does not add them.
  */
 export type Answer<T extends SQLiteTable, I> =
   | void
   | Rejected
-  | ({ values?: Partial<Row<T>> } & ({ exclude?: I[]; include?: undefined } | { include: I[]; exclude?: undefined }))
+  | ({ values?: Partial<Row<T>> } & Visibility<I>)
 export declare function reject(reason: string): Rejected
 
 /**
@@ -115,6 +120,19 @@ export type Options<S extends Schema, I> = {
   takes?: Manifest[]
   /** What only the server decides. */
   policy: Policy<S, I>
+  /**
+   * The app's own migrations. Called at every start, before Mofu sets its
+   * tables up.
+   */
+  migrate?(db: Db<S>): void | Promise<void>
+  /**
+   * Called at every start, once Mofu's tables are there and before anything is
+   * answered, in one transaction. It is where rows the app had before Mofu are
+   * taken in, from a table that is not synced. Where it throws, nothing it
+   * wrote is kept and the actor does not start. `changed` is not told of what
+   * it writes.
+   */
+  started?(mofu: Mofu<S, I>): void
   /** The most rows of one page, by table. */
   pageSize?: { [K in keyof S]?: number }
   /**
@@ -139,7 +157,7 @@ export type Options<S extends Schema, I> = {
    * no attachment, and a reference in a row is refused.
    */
   attachments?: { store: AttachmentStore; maxBytes: number; releaseAfter: Duration }
-  /** Called after each transaction that changed synced tables. */
+  /** Called after each transaction that changed synced tables, but that of `started`. */
   changed?(changes: Changes<S>): void
   /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */
   use?: Layer[]
@@ -177,8 +195,12 @@ export type Mofu<S extends Schema, I> = {
   /** Called from the Durable Object's handler of the same name. */
   alarm(): Promise<void>
 
-  /** The app's own writes. Each is given a version and relayed like a device's. */
-  insert<T extends S[keyof S]>(table: T, row: InferInsertModel<T>): void
+  /**
+   * The app's own writes. Each is given a version and relayed like a device's.
+   * No check is asked, so whom a new row is sent to is said here: nothing said,
+   * it is everyone.
+   */
+  insert<T extends S[keyof S]>(table: T, row: InferInsertModel<T>, visibility?: Visibility<I>): void
   /** Set columns of a row, named by its key's columns. */
   update<T extends S[keyof S]>(table: T, key: Partial<Row<T>>, values: Partial<Row<T>>): void
   /** Add to a row's counters. A counter is added to, never set. */
