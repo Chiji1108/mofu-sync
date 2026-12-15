@@ -13,8 +13,8 @@ sends:
 | batch | the in-flight batch's number |
 | changes | the batch's operations as row changes, in their order ([How operations combine](/docs/spec/device-state#how-operations-combine)), each with the seq of its last operation |
 
-Each value column of an update carries its base version, as its operation holds
-it. Each column of an update, of whatever representation, carries the
+Each value column of an update carries its base version and its edit time, as its operation holds
+them, and an insert carries its edit time. They are sent whatever the column's resolution, which the device does not know. Each column of an update, of whatever representation, carries the
 column generation its operation was made on, where there is one. Each merging column carries a merge payload, worked out as the message is
 made ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 
@@ -72,7 +72,7 @@ For an *insert*:
      sent to the same identities. The sender sees the row, so this tells
      it nothing it could not read.
    - Otherwise the change is treated as an *update* of that row's
-     columns: each value column with base version 0, each counter's value as an
+     columns: each value column with base version 0 and the insert's edit time, each counter's value as an
      amount, each set's elements and each map's keys as put in, each merging column's document as a merge payload. The row keeps its generation and its placement, and adds the
      insert's generation to those it lists. That is a change even where no
      column's value changes. A column of the row that has a column
@@ -126,8 +126,15 @@ For an *update*:
    column this batch has itself written is not in conflict, whatever its
    base version. Each value column is then **resolved**, in conflict or
    not, by the column's resolution ([Column strategies](/docs/spec/definition#column-strategies)):
-   - *last*: the arriving value stands;
+   - *overwrite*: the arriving value stands;
    - *reject*: in conflict, the column is taken out of the change;
+   - *latest edit*: in conflict, if the edit time held is greater than the
+     arriving one, the column is taken out of the change, as refused where
+     the two values differ. Otherwise the arriving value stands, and
+     with it an edit time: the arriving one, or the one held if that is
+     greater. An arriving edit time greater than the actor's clock is taken
+     to be the actor's clock, before anything else. A value held with no
+     edit time is earlier than any;
    - *max*, *min*, *any*, *all*: the value is what the resolution makes
      of the value held and the value arriving;
    - *server*: the value is what the app's function returns, given the
@@ -136,7 +143,10 @@ For an *update*:
      the change.
 
    A column whose value comes out as the value the actor holds is taken
-   out of the change: there is nothing to write. Counters, sets, maps and
+   out of the change: there is nothing to write. Under *latest edit* it is
+   taken out only if the edit time comes out as the one held too: the same
+   value written later is a later edit, and one made between the two must
+   find it in conflict. Counters, sets, maps and
    merging columns are never in conflict: nothing is weighed against a
    base version.
 6. If no column is left, nothing changes. The result is *rejected* if a
@@ -152,14 +162,15 @@ For an *update*:
    row would be over 2 MB, an attachment column written would hold a
    reference the sender may not leave there, or a merge payload
    is not one the column's format reads, the result is *rejected*.
-9. If a column now holds another value than it did, the actor's version
+9. If a column now holds another value than it did, or under *latest edit*
+   another edit time, the actor's version
    goes up by one and the columns that changed take it. If none does
    (zero added, an element put in that was there, a payload that holds
    nothing new), nothing changes and the result is *applied*.
 
 ## A batch that changes nothing
 
-A batch may be applied and change nothing: no value, no generation a
+A batch may be applied and change nothing: no value, no edit time the actor keeps, no generation a
 row lists, no tombstone, nothing of who a row excludes or where it is
 placed. Then the actor's version does not go up, no entry is made in the
 change log, and nothing is sent to any other socket. The batch is
@@ -186,7 +197,7 @@ The app's code in an actor changes a synced table through Mofu
 ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
 Such a write is applied as a row change of a batch is, with three
 differences: there is no check; no column is in conflict and none is
-resolved, so the value written stands whatever the column's resolution (a
+resolved, so the value written stands whatever the column's resolution, under *latest edit* with the actor's clock as its edit time (a
 merging column is given a merge payload, which is merged in); an insert of a key among the tombstones makes the row
 and takes the key from among them. The actor makes the generation of a
 row it inserts, and an update or a delete is of the row there is. It may **restart** a column: the column holds the

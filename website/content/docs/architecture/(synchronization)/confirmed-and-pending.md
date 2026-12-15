@@ -190,6 +190,9 @@ By a program, before it is written as rules.
   the other it reads every change it missed, one by one. They must not be
   told apart from outside at any step, the pushes after it and what
   became of them included. Of six breaks of its rules, all are noticed.
+- `latestEdit` is checked with every clock right, where the edit made last
+  must stand in whatever order edits arrive, and with clocks that are
+  wrong, where one made knowing of another must.
 - A history that breaks one of these is cut down by fast-check to the
   shortest that still does, and that history becomes a
   [vector](/docs/spec/test-vectors).

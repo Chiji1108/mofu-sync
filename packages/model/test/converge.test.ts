@@ -339,7 +339,7 @@ vector('a document changed twice while a device was away: it is sent the documen
 
 vector('an edit waits while the batch before it is confirmed in catch-up and another has written the column since: it is in conflict, as for a device that was never away', 2, (w) => {
   const assign = (d: number, value: number): Step => ({ do: 'set', d, table: 't', key: 'k', col: 'b', value, bad: false })
-  w.actor.rules = { a: 'last', b: 'reject' }
+  w.actor.rules = { a: 'overwrite', b: 'reject' }
   w.step({ do: 'rules', rules: w.actor.rules })
   w.step(make(0, 't', 'k'))
   sync(w, 0)
@@ -355,6 +355,178 @@ vector('an edit waits while the batch before it is confirmed in catch-up and ano
   ends(w)
   assert.equal(w.actor.db.t.get('k')!.b.value, 0)
   assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['applied', 'rejected'])
+})
+
+// Under *latestEdit*. Every row begins with 0 in `a`; a device that is away writes by its own clock.
+const byEdit: Step = { do: 'rules', rules: { a: 'latestEdit', b: 'overwrite' } }
+const pass = (time: number): Step => ({ do: 'pass', time })
+const edit = (d: number, value: number): Step => ({ do: 'set', d, table: 't', key: 'k', col: 'a', value, bad: false })
+/** All three devices hold the row and none is connected. */
+const apart = (w: World) => {
+  w.step(byEdit)
+  w.step(make(0, 't', 'k', { a: 0 }))
+  for (const d of [0, 1, 2, 0]) sync(w, d)
+  for (const d of [0, 1, 2]) w.step({ do: 'disconnect', d })
+}
+const held = (w: World, value: number) => {
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.equal(w.actor.db.t.get('k')!.a.value, value)
+}
+
+vector('under latest edit, the edit made last stands though it arrives first, and the other is told it was rejected', 3, (w) => {
+  apart(w)
+  w.step(pass(1))
+  w.step(edit(0, 1))
+  w.step(pass(1))
+  w.step(edit(1, 2))
+  sync(w, 1)
+  sync(w, 0)
+  held(w, 2)
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'rejected'])
+})
+
+vector('under latest edit, the value held written again is a later edit of it, and one made between the two does not stand', 3, (w) => {
+  apart(w)
+  // Device 0 writes 1, which device 2 alone hears of; device 2 then writes 2, and device 1 writes 1 after it.
+  w.step(pass(1))
+  w.step(edit(0, 1))
+  sync(w, 0)
+  sync(w, 2)
+  w.step({ do: 'disconnect', d: 2 })
+  w.step(pass(1))
+  w.step(edit(2, 2))
+  w.step(pass(1))
+  w.step(edit(1, 1))
+  sync(w, 1)
+  sync(w, 2)
+  held(w, 1)
+})
+
+vector('under latest edit, an edit made knowing of another stands, though its device\'s clock is behind', 3, (w) => {
+  apart(w)
+  w.step(pass(5))
+  w.step(edit(0, 1))
+  sync(w, 0)
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'clock', d: 1, ahead: -9 })
+  w.step(edit(1, 2))
+  sync(w, 1)
+  held(w, 2)
+})
+
+vector('under latest edit, an edit made knowing of another is no earlier than it: one made before both does not stand', 3, (w) => {
+  apart(w)
+  w.step(pass(3))
+  w.step(edit(2, 3))
+  w.step(pass(3))
+  w.step(edit(0, 1))
+  sync(w, 0)
+  sync(w, 1)
+  w.step({ do: 'clock', d: 1, ahead: -9 })
+  w.step(edit(1, 2))
+  sync(w, 1)
+  sync(w, 2)
+  held(w, 2)
+})
+
+vector('under latest edit, a clock that is ahead counts as the time of arrival, and an edit made after that stands', 3, (w) => {
+  apart(w)
+  w.step({ do: 'clock', d: 0, ahead: 100 })
+  w.step(edit(0, 1))
+  sync(w, 0)
+  w.step(pass(1))
+  w.step(edit(1, 2))
+  sync(w, 1)
+  held(w, 2)
+})
+
+vector('under latest edit, two edits made at one time: the one that arrives last stands', 3, (w) => {
+  apart(w)
+  w.step(pass(1))
+  w.step(edit(0, 1))
+  w.step(edit(1, 2))
+  sync(w, 1)
+  sync(w, 0)
+  held(w, 1)
+})
+
+vector('under latest edit, two inserts of one key: each column holds the value of the one made last', 2, (w) => {
+  w.step(byEdit)
+  w.step(make(0, 't', 'k', { a: 1 }))
+  w.step(pass(1))
+  w.step(make(1, 't', 'k', { a: 2 }))
+  sync(w, 1)
+  sync(w, 0)
+  held(w, 2)
+})
+
+vector('under latest edit, the server\'s own write is an edit made when it is written; once a column is restarted only edits made since are weighed', 3, (w) => {
+  apart(w)
+  w.step(pass(1))
+  w.step(edit(0, 1))
+  w.step(pass(1))
+  w.step({ do: 'serverSet', table: 't', key: 'k', col: 'a', value: 3 })
+  sync(w, 0)
+  assert.equal(w.actor.db.t.get('k')!.a.value, 3)
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'a', value: 0 })
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'clock', d: 2, ahead: -1 })
+  sync(w, 2)
+  w.step({ do: 'disconnect', d: 2 })
+  w.step(pass(1))
+  // Both know that the column was restarted. Device 2's edit is said to be made earlier than device 1's, and arrives after it.
+  w.step(edit(1, 1))
+  w.step(edit(2, 2))
+  sync(w, 1)
+  sync(w, 2)
+  held(w, 1)
+})
+
+vector('a column that comes to be resolved by latest edit holds a value with no time: what arrives stands', 3, (w) => {
+  w.step(make(0, 't', 'k', { a: 0 }))
+  for (const d of [0, 1]) sync(w, d)
+  for (const d of [0, 1]) w.step({ do: 'disconnect', d })
+  w.step(pass(1))
+  w.step(edit(1, 2))
+  w.step(pass(1))
+  w.step(edit(0, 1))
+  sync(w, 0)
+  w.step(byEdit)
+  sync(w, 1)
+  held(w, 2)
+})
+
+vector('a value written while a column was resolved otherwise has no time, though one before it had: what arrives stands', 3, (w) => {
+  apart(w)
+  w.step(pass(1))
+  w.step(edit(1, 3))
+  w.step(pass(4))
+  w.step(edit(0, 1))
+  sync(w, 0)
+  w.step({ do: 'rules', rules: { a: 'overwrite', b: 'overwrite' } })
+  w.step({ do: 'serverSet', table: 't', key: 'k', col: 'a', value: 2 })
+  w.step(byEdit)
+  sync(w, 1)
+  held(w, 3)
+})
+
+vector('a write that changed nothing while a column was resolved otherwise leaves the time of the value held', 3, (w) => {
+  apart(w)
+  w.step(pass(1))
+  w.step(edit(1, 2))
+  w.step(edit(2, 1))
+  w.step(pass(1))
+  w.step(edit(0, 3))
+  sync(w, 0)
+  w.step({ do: 'rules', rules: { a: 'max', b: 'overwrite' } })
+  sync(w, 2)
+  w.step(byEdit)
+  sync(w, 1)
+  held(w, 3)
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected'])
 })
 
 vector('an earlier socket is closed when its client says hello again, though that hello is answered incompatible', 2, (w) => {
@@ -688,7 +860,7 @@ vector('a document refused while a later write of it waits goes again with that 
 const set = (d: number, value: number, col: 'a' | 'b' = 'a'): Step => ({ do: 'set', d, table: 't', key: 'k', col, value, bad: false })
 
 vector('under max, a lower value is applied and changes nothing: no version, no entry, nothing sent to the others', 2, (w) => {
-  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
+  w.step({ do: 'rules', rules: { a: 'max', b: 'overwrite' } })
   w.step(make(0, 't', 'k', { a: 2 }))
   w.settle()
   const { version } = w.actor
@@ -709,7 +881,7 @@ vector('under max, a lower value is applied and changes nothing: no version, no 
 })
 
 vector('under max, every write made offline counts, not only the last', 1, (w) => {
-  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
+  w.step({ do: 'rules', rules: { a: 'max', b: 'overwrite' } })
   w.step(make(0, 't', 'k', { a: 1 }))
   w.settle()
   w.step({ do: 'disconnect', d: 0 })
@@ -721,7 +893,7 @@ vector('under max, every write made offline counts, not only the last', 1, (w) =
 })
 
 vector('a write of the app\'s on the server is not resolved: it sets the value, and a write made before it is resolved against it', 1, (w) => {
-  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
+  w.step({ do: 'rules', rules: { a: 'max', b: 'overwrite' } })
   w.step(make(0, 't', 'k', { a: 3 }))
   w.settle()
   w.step({ do: 'disconnect', d: 0 })
@@ -734,11 +906,27 @@ vector('a write of the app\'s on the server is not resolved: it sets the value, 
   assert.deepEqual(values(w.actor.db.t), [['k', 2, 1, 0]])
 })
 
-vector('the same value written again takes no version', 1, (w) => {
+vector('two devices write the same value apart: the second is applied and takes no version', 2, (w) => {
+  w.step(make(0, 't', 'k', { a: 1 }))
+  w.settle()
+  for (const d of [0, 1]) w.step({ do: 'disconnect', d })
+  w.step(set(0, 2))
+  w.step(set(1, 2))
+  sync(w, 0)
+  const { version } = w.actor
+  sync(w, 1)
+  assert.equal(w.actor.version, version)
+  assert.deepEqual(w.devices[1]!.told.slice(-1).map(([, v]) => v), ['applied'])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('the value a column holds written to it again is not an edit: the device records nothing', 1, (w) => {
   w.step(make(0, 't', 'k', { a: 1 }))
   w.settle()
   const { version } = w.actor
   w.step(set(0, 1))
+  assert.equal(w.devices[0]!.outbox.length, 0)
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.equal(w.actor.version, version)
@@ -752,14 +940,14 @@ vector('a resolution changed on the server needs nothing of a device with writes
   w.step(set(1, 3))
   w.step(set(1, 1))
   // Deployed while the device was away, with its writes recorded under the old resolution.
-  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
+  w.step({ do: 'rules', rules: { a: 'max', b: 'overwrite' } })
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(values(w.actor.db.t), [['k', 3, 1, 0]])
 })
 
 vector('under min, the lower value stands whichever arrives last', 1, (w) => {
-  w.step({ do: 'rules', rules: { a: 'min', b: 'last' } })
+  w.step({ do: 'rules', rules: { a: 'min', b: 'overwrite' } })
   w.step(make(0, 't', 'k', { a: 2 }))
   w.settle()
   w.step({ do: 'disconnect', d: 0 })
@@ -909,7 +1097,7 @@ vector('a counter restarted by the server is not reached by an add made before i
 })
 
 vector('a highest value restarted by the server begins again: a higher one written before does not come back', 2, (w) => {
-  w.step({ do: 'rules', rules: { a: 'max', b: 'last' } })
+  w.step({ do: 'rules', rules: { a: 'max', b: 'overwrite' } })
   w.step(make(0, 't', 'k', { a: 5 }))
   w.settle()
   w.step({ do: 'disconnect', d: 1 })

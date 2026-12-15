@@ -28,7 +28,7 @@ the column may be null, or one reference: a JSON object of at most
 
 A reference is a value like any other: it is sent in row changes as
 text, takes a column version, and is resolved as a value column is, by
-*last*, *reject* or *server*. An attachment never changes, so a column
+*overwrite*, *reject*, *latest edit* or *server*. An attachment never changes, so a column
 is given another file by writing another reference.
 
 Nothing here says what the bytes are. An app that must know that a file

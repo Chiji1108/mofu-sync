@@ -73,7 +73,7 @@ its outbox over the confirmed rows.
 
 | Representation | A device records and sends | Joined before sending | The actor |
 | --- | --- | --- | --- |
-| *value* | the value written, with its base version | never: every write is sent, in order | resolves each write by the column's resolution |
+| *value* | the value written, with its base version and its edit time | never: every write is sent, in order | resolves each write by the column's resolution |
 | *counter* | the amount added | the amounts add up | adds it |
 | *set* | the elements the write put in, and those it took out | by element: the last write of each stands | puts in and takes out, in the order the writes arrive |
 | *map* | the keys the write set, with their values, and those it removed | by key: the last write of each stands | sets and removes, in the order the writes arrive |
@@ -88,11 +88,22 @@ The **resolutions** of a value column:
 
 | Resolution | The actor writes |
 | --- | --- |
-| *last* | the arriving value |
+| *overwrite* | the arriving value |
 | *reject* | the arriving value, unless the column is in conflict: then the write is refused |
+| *latest edit* | the arriving value, unless the column is in conflict and the value held was edited later: then the write is refused |
 | *max*, *min* | the greater, or the lesser, of the value held and the value arriving |
 | *any*, *all* | true if either is true; true only if both are |
 | *server* | what the app's function gives, or it refuses the write. The function is given the value held, the value arriving, and whether the column is in conflict |
+
+Where nothing is said of a column its resolution is *overwrite*.
+
+Under *latest edit* a column holds two things, a value and the time of its
+edit, and a change of either is a change
+([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
+The times are of the devices' clocks. Where every clock is right, the edit
+made last stands, in whatever order the edits arrive. Where one is
+wrong, nothing is promised of two edits in conflict but that one of them
+stands, and that every device ends with it.
 
 A resolution is asked for every write of the column a device sends, in
 conflict or not. It is not asked where a row is made, nor for a write of

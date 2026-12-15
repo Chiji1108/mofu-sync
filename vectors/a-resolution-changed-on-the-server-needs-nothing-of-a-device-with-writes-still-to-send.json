@@ -32,7 +32,7 @@
     {"do":"set","d":1,"table":"t","key":"k","col":"a","value":1,"bad":false},
     {
       "do": "rules",
-      "rules": {"a":"max","b":"last"}
+      "rules": {"a":"max","b":"overwrite"}
     },
     {"do":"release"},
     {"do":"push","d":0},

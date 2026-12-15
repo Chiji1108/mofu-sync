@@ -43,13 +43,20 @@ In the app's database, for each actor it syncs:
   - for an insert, the value of every synced column that is not a
     merging column; the generation it
     was made *after*, which is that of the last delete of the key still in
-    the outbox, if there is one; *seen-through version* as it stood; and for a row
-    that follows a parent, the parent's generation;
+    the outbox, if there is one; *seen-through version* as it stood; for a row
+    that follows a parent, the parent's generation; and its edit time;
   - for an update, each value column it changed with the new value and
     its **base version**, the version the device held for that column in the row
-    the app saw; each counter it changed with the amount added; and each
+    the app saw, and its edit time; each counter it changed with the amount added; and each
     merging column it changed, with nothing more
     ([A column that merges](#a-column-that-merges)).
+
+  An **edit time** is when the write was made, by the device's clock.
+
+  An update changed a column where the column holds another value after it
+  than before. A column written with the value it held is not among the
+  operation's, and an update that changes no synced column is no
+  operation. (A library may write a whole row for one column.)
 - **in-flight batch**: the operations of the outbox up to one seq, from
   the moment they are sent until a message from the actor says they were
   applied. That seq is the batch's **number**. At most one batch is in
@@ -154,7 +161,7 @@ Writes to a column made on different column generations are never
 joined: one of them may be answered *reset* and the other not.
 
 - a value column set more than once is **not** joined: each write is
-  sent, in order, with its own base version. What the actor makes of two
+  sent, in order, with its own base version and edit time. What the actor makes of two
   writes is its resolution's to say, and a device does not know it: the
   greater of 70 and 30 is not the last of them;
 - the amounts added to a counter add up;

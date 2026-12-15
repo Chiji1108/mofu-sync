@@ -7,7 +7,7 @@ const key = fc.constantFrom('k', 'j')
 const val = fc.integer({ min: 0, max: 3 })
 const amount = fc.integer({ min: 1, max: 3 })
 const col = fc.constantFrom('a' as const, 'b' as const)
-const resolution = fc.constantFrom('last' as const, 'reject' as const, 'max' as const, 'min' as const)
+const resolution = fc.constantFrom('overwrite' as const, 'reject' as const, 'latestEdit' as const, 'max' as const, 'min' as const)
 export const rules = fc.record({ a: resolution, b: resolution })
 // A partition of a document: a few of six things it may hold.
 const docPart = fc.subarray([1, 2, 3, 4, 5, 6], { maxLength: 2 })
@@ -61,6 +61,8 @@ export const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
     { weight: 1, arbitrary: one('serverDelete', { table, key }) },
     { weight: 1, arbitrary: one('trim') },
     { weight: 1, arbitrary: one('rules', { rules }) },
+    { weight: 5, arbitrary: one('pass', { time: fc.integer({ min: 1, max: 3 }) }) },
+    { weight: 1, arbitrary: one('clock', { d, ahead: fc.integer({ min: -6, max: 6 }) }) },
     { weight: 1, arbitrary: one('forget') },
     { weight: 1, arbitrary: one('actorBackup') },
     { weight: 1, arbitrary: one('actorRestore') },

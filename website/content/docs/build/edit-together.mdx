@@ -147,7 +147,9 @@ top of.
 | `votes` | add 1 | 7 | counters never meet: 8 |
 
 The versions are the server's own numbers. No device's clock is
-involved, so a device with a wrong clock changes nothing.
+involved, so a device with a wrong clock changes nothing. (A column may ask
+for the edit made last, and then a clock is looked at, in a conflict alone:
+[The edit made last](/docs/architecture/conflicts#the-edit-made-last).)
 
 Both offline, Alice and Bob each assign the task to themself and vote:
 
@@ -192,7 +194,7 @@ than that makes the task again.
 
 <Quiz
   questions={[
-    {"question": "Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?", "options": ["Alice: she clicked first.", "Bob: his change reached the sync actor first.", "No one: both are refused."], "correct": 1, "explanation": "The order is the order in which changes reach the sync actor. No clock on a device is trusted.", "related": "/docs/architecture/conflicts#column-strategies"},
+    {"question": "Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?", "options": ["Alice: she clicked first.", "Bob: his change reached the sync actor first.", "No one: both are refused."], "correct": 1, "explanation": "The order is the order in which changes reach the sync actor. No device's clock is looked at unless the column asks for it.", "related": "/docs/architecture/conflicts#column-strategies"},
     {"question": "Bob's assignment is refused, and his vote was in the same batch. What happens to the vote?", "options": ["It is refused too: a batch is all or nothing.", "It is added. Each change is judged alone.", "It is held back until he assigns again."], "correct": 1, "explanation": "The assignment is refused and the vote is added. The last step of the first figure."},
     {"question": "Bob reconnects and receives Alice's assignment, but his table still shows himself until the server answers his own. Why?", "options": ["His device has not applied what it received.", "His device does not know how the server resolves the column, so it shows what he wrote over what is confirmed.", "Alice's change is held back until his is answered."], "correct": 1, "explanation": "How a value is resolved is the server's alone, and can change without the app being released. The device shows his write as a forecast; the answer says it was not applied, and Alice's stays.", "related": "/docs/architecture/conflicts#column-strategies"},
     {"question": "Alice renames a task that Bob has deleted. Does her rename bring it back?", "options": ["No. A change to a row that is gone does nothing, and she is told.", "Yes. The newer change wins.", "Yes, as a new task with her title."], "correct": 0, "explanation": "The second figure."},
