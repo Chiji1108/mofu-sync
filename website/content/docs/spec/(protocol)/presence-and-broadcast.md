@@ -3,8 +3,8 @@ title: Presence and broadcast
 ---
 
 Two messages carry what is relayed and not stored
-([the design](/docs/architecture/presence-and-broadcast)). Neither takes a version,
-enters the change log or is written to a table, and nothing in the rest
+([the design](/docs/architecture/presence-and-broadcast)). Neither takes a version
+or is written to a table, and nothing in the rest
 of the protocol depends on them. A client need not implement them: one
 that never sends `say` and passes over `said` conforms.
 

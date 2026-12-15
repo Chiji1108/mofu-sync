@@ -91,7 +91,7 @@ model of the protocol, not Mofu Sync.
 | | Chapter | What it teaches |
 | --- | --- | --- |
 | 17 | [Restore a workspace](/docs/build/restore-a-workspace) | the control plane, the epoch, a Durable Object's point-in-time restore |
-| 18 | [Stream changes downstream](/docs/build/stream-changes-downstream) | the change log delivered to a stream in K2, and what may be skipped |
+| 18 | [Stream changes downstream](/docs/build/stream-changes-downstream) | each change delivered to a stream in K2, and what may be skipped |
 | 19 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
 | 20 | [Keep a history of changes](/docs/build/history) | Basin, and its tables in R2 |
 
@@ -101,7 +101,7 @@ One sync actor for each workspace and one for each person, each a
 Durable Object with its own SQLite. A device holds the parts of them it
 has asked for, in its own SQLite, and the app reads and writes that
 database with its own ORM. Beside the actors, one row in D1 for each
-(the control plane), and whatever reads the change log downstream.
+(the control plane), and whatever follows the changes downstream.
 
 The **sync definition** is what the server and every client agree on:
 which tables are synced, how they are partitioned, the kind and rule of

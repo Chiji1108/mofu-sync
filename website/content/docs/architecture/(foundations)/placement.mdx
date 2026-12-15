@@ -219,7 +219,7 @@ nor do the reactions to it.
   each insert into a table that is partitioned and paged
   ([Cost](/docs/architecture/cost)).
 - What it costs to catch up a device that was away for long. It is sent
-  every row changed since that the change log names, for partitions it does not hold too,
+  every row changed since, for partitions it does not hold too,
   or it starts over. The sync actor does not skip ahead to the newest
   page of a busy partition: that took a rule of its own, and was left out.
 - The largest page, now that a page carries the rows that follow its

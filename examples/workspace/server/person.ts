@@ -16,7 +16,6 @@ export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
     definition: person,
     control: d1(this.env.CONTROL),
-    changeLogRetention: days(30),
     tombstoneRetention: days(90),
     policy: {
       // Named people/<user id>: only that person connects, and only to read.
@@ -49,7 +48,7 @@ export class PersonActor extends DurableObject<Env> {
       if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
       for (const c of news.changes) {
         if (c.table !== 'tasks') continue
-        const key = { workspace, taskId: c.row.id }
+        const key = { workspace, taskId: c.row.id! }
         const mine = c.kind !== 'delete' && `people/${c.row.assignee}` === this.ctx.id.name
         if (this.has(key)) {
           if (mine) this.mofu.update(myTasks, key, { title: c.row.title, done: c.row.done })

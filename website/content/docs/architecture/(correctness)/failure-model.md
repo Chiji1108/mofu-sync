@@ -35,10 +35,9 @@ exactly these.
 | A socket closes at any moment, and whatever was on its way in either direction is lost | The device reconnects and says where it is; the server sends from there. A batch not applied is sent again; one applied is not applied again | yes |
 | The app is killed between any two transactions | Everything Mofu needs is in the database: the outbox, the in-flight batch, the cursor | yes (state survives a closed socket) |
 | A device says hello again while an older socket of its own is open | The older socket is closed, whatever the hello is answered, and nothing read from it is applied ([Lifecycles](/docs/architecture/lifecycles)) | yes |
-| A device is away longer than the change log reaches | It takes the sync actor whole; its own unanswered changes stay | yes |
-| A device is away longer than deletes are remembered | Its old inserts may make rows again. That is the stated limit | yes |
+| A device is away longer than deletes are remembered | It takes the sync actor whole; its own unanswered changes stay. Its old inserts may make rows again: that is the stated limit | yes |
 | The actor is put to sleep or moved | Its state is in its storage; nothing is kept only in memory | by construction |
-| A tombstone expires, or the server trims its change log | See the two rows above | yes |
+| A tombstone expires | See the row on a device away for longer | yes |
 | A write of the app's on the server lands between a device's changes | It takes its place in the server's order like any batch | yes |
 | The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | yes (the check; not a constraint) |
 | The actor is restored | It raised its epoch outside itself first; as it starts it reads that, and takes a new id. Every device is reset: it takes the actor whole, and what it had not sent is handed to its app, not sent ([Reset](/docs/spec/connecting#reset), [The control plane](/docs/architecture/control-plane)) | yes |
@@ -49,7 +48,8 @@ exactly these.
 | Devices of an older and a newer build share a sync actor | Columns a side does not have are passed over. A build whose contract the server does not take is told *incompatible*: it keeps its changes, sends nothing, and tries again ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)) | yes |
 | The server is deployed with another contract while sockets are open, or goes back to an older one | A socket the actor would not welcome now is closed before anything is read from it or sent to it. A newer app waits, with its changes, for a server that takes it | yes |
 | The app is updated to a contract under which its unsent changes would mean something else (a column made a counter) | The device is reset for that actor: the changes are handed to the app, not sent | yes |
-| A transaction of more than 1 MB (a migration that writes every row) | It is logged in parts, in that transaction. Devices and `changed` are told all of it | not yet |
+| A transaction of more than 1 MB (a migration that writes every row) | `changed` is told it in several calls, in that transaction. Devices are told all of it at once | not yet |
+| `changed` throws, once or for days | The change stands, and the event log keeps it and what follows until `changed` takes them, in order. Sync goes on ([When `changed` is called](/docs/architecture/server#when-changed-is-called)) | not yet |
 | The app deletes the alarm | Nothing is lost. Mofu's work waits for the next access ([The one alarm](/docs/architecture/server#the-one-alarm)) | not yet |
 
 ## Outside the actor, and what is done
@@ -64,7 +64,7 @@ are among its steps.
 | What happens | What Mofu does |
 | --- | --- |
 | The stream cannot be reached | The actor tries again at its next alarm. Sync goes on |
-| It cannot be reached for longer than the change log is kept | Where the destination may be skipped, the actor trims and says what it skipped. Where it must not be, the outbox grows and the app is told |
+| It cannot be reached for longer than an entry waits for it | The actor drops the entry and says what it skipped. Where none may be dropped, the event log grows and the app is told |
 | A call to deliver entries downstream ends without saying whether it worked | It is made again; records carry their versions, so a reader applies each once |
 | Records of one actor arrive out of order, or twice | A reader applies a record only when it follows where the reader stands |
 | A reader is away for longer than the stream keeps records | A projection takes every actor whole. A history has a gap, on record |
@@ -72,7 +72,7 @@ are among its steps.
 | An actor is restored | It is born again under a new id; a reader drops what it held under the old one |
 | An actor is deleted | It says so first; a reader removes its rows |
 | A reader meets a format it does not know | It stops |
-| A copy in R2 is missing or older than the change log reaches | The actor sends its rows itself, as without copies |
+| A copy in R2 is missing or older than the tombstones reach | The actor sends its rows itself, as without copies |
 | A copy is written to R2 and the actor stops before noting it | The actor names a copy only after noting it, so the object is unused, and written over by the next |
 | The control plane cannot be reached | An actor that runs goes on; one that sleeps does not start, and its devices wait ([The control plane](/docs/architecture/control-plane#what-can-go-wrong-here)) |
 

@@ -1,5 +1,5 @@
 {
-  "name": "the change log is trimmed after the actor has sent a device what it missed, and the socket closes before it is read: the device takes the actor whole",
+  "name": "the tombstones expire after the actor has sent a device what it missed, and the socket closes before it is read: the device takes the actor whole",
   "devices": 2,
   "steps": [
     {"do":"release"},
@@ -209,7 +209,7 @@
     {"do":"connect","d":1},
     {"do":"actorReads","d":1},
     {"do":"deviceReads","d":1},
-    {"do":"trim"},
+    {"do":"forget"},
     {"do":"disconnect","d":1},
     {"do":"release"},
     {"do":"push","d":0},
@@ -222,12 +222,13 @@
     {"do":"push","d":0},
     {"do":"push","d":1},
     {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
     {"do":"read","i":0}
   ],
   "expect": {
     "actor": {
       "version": 3,
-      "changeLog": 0,
       "t": [
         {"key":"j","a":1,"b":1,"n":0,"s":[],"doc":[]},
         {"key":"k","a":1,"b":1,"n":0,"s":[],"doc":[]},

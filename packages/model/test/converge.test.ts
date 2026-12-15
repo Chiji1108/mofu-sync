@@ -264,7 +264,7 @@ vector('a push read from an earlier socket before the device says hello again is
   assert.deepEqual(w.devices[0]!.told.slice(-1).map(([, v]) => v), ['applied'])
 })
 
-vector('the change log is trimmed after the actor has sent a device what it missed, and the socket closes before it is read: the device takes the actor whole', 2, (w) => {
+vector('the tombstones expire after the actor has sent a device what it missed, and the socket closes before it is read: the device takes the actor whole', 2, (w) => {
   w.settle()
   w.step({ do: 'disconnect', d: 1 })
   for (const k of ['k', 'l', 'j']) {
@@ -275,7 +275,7 @@ vector('the change log is trimmed after the actor has sent a device what it miss
   w.step({ do: 'actorReads', d: 1 })
   w.step({ do: 'deviceReads', d: 1 })
   assert.equal(w.devices[1]!.confirmed.t.size, 0)
-  w.step({ do: 'trim' })
+  w.step({ do: 'forget' })
   w.step({ do: 'disconnect', d: 1 })
   w.settle()
   assert.deepEqual(w.differences(), [])
@@ -699,9 +699,11 @@ vector('after a reset the app\'s document is the confirmed one: what was taken o
   w.step({ do: 'disconnect', d: 0 })
   w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [2], bad: false })
   w.step({ do: 'actorRestore' })
-  // The welcome is read, and the app writes before the actor's rows arrive.
+  // The welcome is read, and then the actor's rows: the device is reset as they replace what it held.
   w.step({ do: 'connect', d: 0 })
   w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'deviceReads', d: 0 })
+  assert.deepEqual(w.devices[0]!.told.at(-1)?.[1], 'applied')
   w.step({ do: 'deviceReads', d: 0 })
   assert.deepEqual(w.devices[0]!.told.at(-1)?.[1], 'reset')
   // What the app is handed says what it wrote.
@@ -1016,7 +1018,7 @@ vector('under max, a lower value is applied and changes nothing: no version, no 
   w.step(make(0, 't', 'k', { a: 2 }))
   w.settle()
   const { version } = w.actor
-  const entries = w.actor.changeLog.length
+  const entries = w.actor.eventLog.length
   const heard = w.socks[1]!.down.length
   w.step(set(0, 1))
   // The device shows what its app wrote: it does not know the resolution.
@@ -1024,7 +1026,7 @@ vector('under max, a lower value is applied and changes nothing: no version, no 
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.equal(w.actor.version, version)
-  assert.equal(w.actor.changeLog.length, entries)
+  assert.equal(w.actor.eventLog.length, entries)
   assert.equal(w.socks[1]!.down.length, heard)
   // The batch is answered all the same: the outbox is empty, and the app sees the confirmed value.
   assert.equal(w.devices[0]!.outbox.length, 0)
@@ -1431,6 +1433,37 @@ vector('an insert that meets a row does not reach a column the server restarted'
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(values(w.actor.db.t), [['k', 4, 1, 0]])
+})
+
+vector('a write made after a device learned the actor was restored, on the rows it still holds of the one before, is not sent to the actor that was restored', 2, (w) => {
+  w.step({ do: 'serverInsert', table: 't', key: 'k', a: 1, b: 1, n: 0, doc: [], partition: 'x', parentKey: 'k', exclude: [] })
+  w.step({ do: 'actorBackup' })
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'a', value: 2 })
+  sync(w, 0)
+  w.step({ do: 'actorRestore' })
+  w.step({ do: 'connect', d: 0 })
+  w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'deviceReads', d: 0 })
+  // Welcomed by the actor that was restored, and with the rows of the one before.
+  w.step(set(0, 3))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['reset'])
+  assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind), ['set'])
+})
+
+vector('a row deleted, made again and deleted again while a device is away: it is told of the life it had', 2, (w) => {
+  w.step(make(0, 't', 'k'))
+  w.settle()
+  const held = w.devices[1]!.confirmed.t.get('k')!.gens[0]!
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'serverDelete', table: 't', key: 'k' })
+  w.step({ do: 'serverInsert', table: 't', key: 'k', a: 2, b: 2, n: 0, doc: [], partition: 'x', parentKey: 'k', exclude: [1] })
+  w.step({ do: 'serverDelete', table: 't', key: 'k' })
+  assert.deepEqual(missed(w, 1).map((c) => [c.kind, c.gen]), [['delete', held]])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
 })
 
 test('every file in /vectors is a vector the model makes', () => {

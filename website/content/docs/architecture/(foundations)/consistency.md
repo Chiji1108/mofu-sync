@@ -27,7 +27,7 @@ says which of its ideals Mofu meets and which it does not.
 | | Holds | Decides |
 | --- | --- | --- |
 | **A device** | its confirmed copy of each actor it syncs; its outbox | what its app sees meanwhile: the confirmed rows with its own pending changes on top |
-| **A sync actor** | the shared rows, their versions, a change log of a recent period | the order of changes; what each comes to; who may connect and write |
+| **A sync actor** | the shared rows, their versions, the tombstones of a period | the order of changes; what each comes to; who may connect and write |
 | **The control plane** | that an actor exists, which life of it this is, whether it has ended | nothing about data ([The control plane](/docs/architecture/control-plane)) |
 
 A device is not a cache. Its outbox is a record the server cannot make

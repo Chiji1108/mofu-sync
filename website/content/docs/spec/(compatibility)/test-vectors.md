@@ -49,7 +49,7 @@ Column strategies:
 - under *max*, two writes of one column in one batch, the greater first:
   the greater stands;
 - a write that is resolved to the value held: *applied*, no version, no
-  entry in the change log, nothing sent to another socket, and the batch
+  one told of a change, nothing sent to another socket, and the batch
   confirmed;
 - under *first*, two devices that write an empty column while apart, the second to
   arrive, and one that writes it knowing of the value held: all are *applied*,
@@ -127,7 +127,7 @@ Arriving once:
 - the app stops just after sending a batch;
 - the actor applies a batch and the socket closes before the device reads
   what it did: catch-up brings it, with its batch result;
-- the same, where the change log no longer reaches back: a full resync names
+- the same, where the tombstones no longer reach back: a full resync names
   the batch, with its batch result;
 - the same, where the batch changed nothing;
 - the device stops between two messages;
@@ -374,9 +374,9 @@ Generations:
 - an insert recorded under an actor since restored does not
   count as knowing of a delete made after the copy.
 
-The change log and tombstone expiry:
+Catch-up and tombstone expiry:
 
-- a device catches up from the change log and ends as one that was
+- a device catches up and ends as one that was
   connected all along: edits, inserts, deletes, and a row made and deleted
   while it was away, of which it is sent nothing;
 - a value written twice while a device was away: the last alone is sent;
@@ -391,19 +391,19 @@ The change log and tombstone expiry:
 - catch-up cut off before it is read: the device's rows and cursor are as
   they were, and a row made before the cut and deleted after it is not on
   the device;
-- a device with a cursor before *change log start* is resynced, and keeps its outbox;
-- entries are removed by age, and by room; *change log start* moves;
-- a transaction of more than 1 MB: several entries, and as many messages with
+- a row deleted, made again and deleted again while a device was away: it is told of the life it had, and of no other;
+- a device with a cursor before *expired through* is resynced, and keeps its outbox;
+- a transaction of more than one message holds: several messages with
   *more* on all but the last; a device applies them at once, and nothing of them
-  where its socket closes before the last; undone, it leaves no entry;
-- a write of the app's on the server is logged like a batch; one that
+  where its socket closes before the last;
+- a write of the app's on the server is sent like a batch's; one that
   inserts a tombstone makes the row;
 - a push read from a socket after the same client has said hello on
   another is not applied; read before, it is applied, and not again
   when it is sent on the next;
 - an earlier socket is closed though the new hello is answered
   *incompatible*, and who was present on it is gone for the others;
-- the change log is trimmed after catch-up was sent and before it is read,
+- tombstones expire after catch-up was sent and before it is read,
   and the socket closes;
 - `since` answered with the whole: the receiver removes what it no longer
   holds;
@@ -454,7 +454,7 @@ Presence and broadcast:
 - a `say` the check refuses reaches no one;
 - an event of the app's on the server reaches every socket, with no
   identity;
-- nothing said changes the actor's version, its change log or a table.
+- nothing said changes the actor's version or a table.
 
 Attachments (a first twenty-one are in `vectors/attachments/`, written by a
 model of their own, `packages/model/src/attachments.ts`. Not every case

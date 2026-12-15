@@ -14,7 +14,7 @@ An app that syncs says three things, and each has one owner.
 | --- | --- | --- | --- |
 | **The tables** | columns, keys, defaults | the app's, in each library it uses: Drizzle, SQLiteData, Room, SeaORM | on every platform, in that platform's own words |
 | **The sync definition** | which tables are synced and how: partitions, what follows what, a strategy for each column | Mofu's shape, the app's content | written once beside the server's tables; the part a device needs is generated for every device |
-| **The policy** | who may connect, what each may write, what a column's function makes of a write | the server's alone | in the sync actor, as code |
+| **The policy** | who may connect, what each may write | the server's alone | in the sync actor, as code |
 
 They are kept apart on purpose. The tables stay the app's: nothing is
 generated into them. The policy stays on the server: no device can read
@@ -50,9 +50,8 @@ no client released.
 
 What it does not hold:
 
-- **Anything that is code.** A check, a function that resolves a value,
-  who may connect. A column whose strategy is `server()` says only
-  that: the function is in the policy (`resolve`).
+- **The app's checks, and who may connect.** Those are the policy. A function that resolves a value
+  (`resolve`) is written here, with the column, and is no part of the contract: no generated file has it.
 - **How large a page is.** The server says it; nothing a device does
   depends on it.
 - **The column a device keeps a row's sync actor in**, and columns only

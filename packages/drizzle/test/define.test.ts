@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blob, integer, numeric, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { digest } from '@mofu-sync/definition'
-import { all, any, attachment, column, counter, define, first, type Reference, map, max, min, replace, server, set } from '../src/index.ts'
+import { all, any, attachment, column, counter, define, first, type Reference, map, max, min, reject, Rejected, replace, resolve, set } from '../src/index.ts'
 
 const messages = sqliteTable('messages', { id: text().primaryKey(), channelId: text().notNull(), body: text().notNull() })
 const reactions = sqliteTable(
@@ -35,7 +35,7 @@ test('a definition is read from the tables: names, keys, types, and the strategi
       tasks: {
         columns: [
           column(tasks.assignee, replace({ onConflict: 'reject' })),
-          column(tasks.done, server()),
+          column(tasks.done, resolve(({ current, incoming, conflict }) => (conflict ? current || incoming : incoming))),
           column(tasks.notes, doc),
           column(tasks.votes, counter()),
           column(tasks.progress, max()),
@@ -96,14 +96,14 @@ test('a definition is read from the tables: names, keys, types, and the strategi
   assert.deepEqual(d.formats, [doc])
   assert.equal(d.schema, schema)
   // What is the server's alone is beside the contract, not in it.
-  assert.deepEqual(d.resolutions, { tasks: { assignee: 'reject', done: 'server', progress: 'max' } })
+  assert.deepEqual(Object.keys(d.resolutions.tasks!).sort(), ['assignee', 'done', 'progress'])
 })
 
 test('how a value is resolved is no part of the contract: changing it leaves the digest as it was', () => {
   const with_ = (...columns: object[]) =>
     define({ actor: 'a', schema, tables: { tasks: { columns: columns.map((s, i) => column([tasks.progress, tasks.done][i]!, s as never)) } } })
   const plain = define({ actor: 'a', schema, tables: { tasks: {} } })
-  for (const d of [with_(max()), with_(min()), with_(first()), with_(replace(), first()), with_(server()), with_(replace({ onConflict: 'reject' })), with_(replace({ onConflict: 'latestEdit' })), with_(replace({ onConflict: 'overwrite' })), with_(replace(), any()), with_(replace(), all())]) {
+  for (const d of [with_(max()), with_(min()), with_(first()), with_(replace(), first()), with_(resolve(() => 1)), with_(replace({ onConflict: 'reject' })), with_(replace({ onConflict: 'latestEdit' })), with_(replace({ onConflict: 'overwrite' })), with_(replace(), any()), with_(replace(), all())]) {
     assert.equal(d.digest, plain.digest)
     assert.deepEqual(d.manifest, plain.manifest)
   }
@@ -114,14 +114,28 @@ test('how a value is resolved is no part of the contract: changing it leaves the
 test('the first value may be asked to stand in a column of any type, null or not', () => {
   const claims = sqliteTable('claims', { id: text().primaryKey(), by: text(), madeBy: text().notNull(), at: real(), photo: blob() })
   const d = define({ actor: 'a', schema: { claims }, tables: { claims: { columns: [column(claims.by, first()), column(claims.madeBy, first()), column(claims.at, first()), column(claims.photo, first())] } } })
-  assert.deepEqual(d.resolutions, { claims: { by: 'first', madeBy: 'first', at: 'first', photo: 'first' } })
+  assert.deepEqual(Object.keys(d.resolutions.claims!), ['by', 'madeBy', 'at', 'photo'])
+})
+
+test('a resolution is a function of what is held and what arrives', () => {
+  const to = (strategy: { resolution: unknown }, current: unknown, incoming: unknown, conflict = true) => (strategy.resolution as (w: object) => unknown)({ current, incoming, conflict })
+  assert.equal(to(replace(), 1, 2), 2)
+  assert.equal(to(replace({ onConflict: 'reject' }), 1, 2, false), 2)
+  assert.ok(to(replace({ onConflict: 'reject' }), 1, 2) instanceof Rejected)
+  assert.deepEqual([to(first(), null, 2), to(first(), 0, 2)], [2, 0])
+  assert.deepEqual([to(max(), 1, 2), to(max(), 2, 1), to(min(), 1, 2)], [2, 2, 1])
+  assert.deepEqual([to(any(), true, false), to(any(), false, false), to(all(), true, false), to(all(), true, true)], [true, false, false, true])
+  const taken = resolve<string | null>(({ current, incoming }) => (current === null ? incoming : reject('someone has taken it')))
+  assert.deepEqual([to(taken, null, 'a'), to(taken, 'b', 'a')], ['a', reject('someone has taken it')])
+  // The one that needs the time of an edit is the actor's own to work out.
+  assert.equal(replace({ onConflict: 'latestEdit' }).resolution, 'latestEdit')
 })
 
 test('an attachment column is marked in the contract, and is text', () => {
   const files = sqliteTable('files', { id: text().primaryKey(), file: text({ mode: 'json' }).$type<Reference>(), kept: text({ mode: 'json' }).$type<Reference>().notNull(), size: integer() })
   const made = define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.file, attachment({ onConflict: 'reject' }))] } } })
   assert.deepEqual(made.manifest.tables[0]!.columns.find((c) => c.name === 'file'), { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true })
-  assert.deepEqual(made.resolutions, { files: { file: 'reject' } })
+  assert.deepEqual(Object.keys(made.resolutions.files!), ['file'])
   const kept = define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.kept, attachment())] } } })
   assert.deepEqual(kept.manifest.tables[0]!.columns.find((c) => c.name === 'kept'), { name: 'kept', type: 'text', nullable: false, representation: 'value', attachment: true })
   // @ts-expect-error a reference is not a number
@@ -140,8 +154,8 @@ test('what cannot be synced is refused when the definition is made', () => {
   more({ noKey }, { noKey: {} }, /primary key/)
   more({ odd }, { odd: {} }, /stored as numeric/)
   const wide = (n: number) => sqliteTable(`wide${n}`, { id: text().primaryKey(), ...Object.fromEntries(Array.from({ length: n - 1 }, (_, i) => [`c${i}`, text()])) })
-  more({ wide: wide(98) }, { wide: {} }, /at most 97 columns, and this one has 98/)
-  define({ actor: 'a', schema: { wide: wide(97) }, tables: { wide: {} } })
+  more({ wide: wide(97) }, { wide: {} }, /at most 96 columns, and this one has 97/)
+  define({ actor: 'a', schema: { wide: wide(96) }, tables: { wide: {} } })
   bad({ messages: { partitionBy: tasks.id } }, /a column of another table/)
   bad({ tasks: { columns: [column(messages.body, replace({ onConflict: 'reject' }))] } }, /a column of another table/)
   bad({ tasks: { columns: [column(tasks.title, replace({ onConflict: 'reject' })), column(tasks.title, replace())] } }, /two strategies/)

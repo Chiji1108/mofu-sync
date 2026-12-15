@@ -230,8 +230,8 @@ write.
 The device writes more this way than it would by only noting which columns
 changed, and holds an edited row twice. That is its own SQLite, on the
 person's own machine. What is paid for is the server, and the device's
-outbox adds nothing there. The server holds the latest state and a short change log
-of its own ([What Mofu does there](/docs/architecture/server#what-mofu-does-there),
+outbox adds nothing there. The server holds the latest state and its versions
+([What Mofu does there](/docs/architecture/server#what-mofu-does-there),
 [Cost](/docs/architecture/cost)).
 
 When Mofu itself writes (applying what the server sent), a flag in its own

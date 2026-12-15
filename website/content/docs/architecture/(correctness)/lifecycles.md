@@ -25,7 +25,7 @@ that something that begins and ends has no name yet.
 | A row's life | row generation | the row is deleted | is answered *gone* |
 | A column's value | column generation | the column is restarted | is answered *reset* ([Restarting a column](/docs/architecture/conflicts#restarting-a-column)) |
 | A batch in the outbox | its number | its result arrives | sent again, it is applied once and answered as it was |
-| What a device holds | cursor, and the ranges it holds | the change log no longer reaches it | the device takes the actor whole, and keeps its outbox |
+| What a device holds | cursor, and the ranges it holds | the actor's tombstones no longer reach back to it | the device takes the actor whole, and keeps its outbox |
 | A connection | the socket, in the order hellos were read | the same client says hello again | the socket is closed, and nothing read from it is applied |
 | An attachment (a design: [Attachments](/docs/architecture/attachments)) | attachment id; in storage, a name the actor makes for each upload | it is released: no row has referenced it for a while | a delete is of a name that is never written again |
 | An upload | the grant, and storage's upload id | it is finished, or its URLs expire | begins again; parts sent for a grant that ended are aborted |
@@ -63,7 +63,8 @@ otherwise.
 | A connection replaced, and someone was present on the old one | The others are told they are gone, and hear them again from the new socket |
 | A batch applied, and its answer lost | Sent again, it is answered from what the actor kept, and changes nothing |
 | Catch-up cut off before it has arrived whole | Nothing of it was written. The device, connecting again, is sent what its rows have come to by then |
-| The change log trimmed in between | The device is before the change log's start: it takes the actor whole and ends as the actor is |
+| Tombstones expire in between | The device is from before they reach: it takes the actor whole and ends as the actor is |
+| The app writes after the device was welcomed by an actor that was restored, and before that actor's rows have come | It wrote on the rows of the actor before. The write is handed back with the rest of the outbox, as those rows are replaced |
 | A full resync cut off part way | The device gave up its cursor when it began; it begins again |
 | A device away longer than deletes are remembered | Its old inserts may make rows again: the stated limit ([What can go wrong](/docs/architecture/failure-model)) |
 | The actor restored while a batch is in flight | The batch is told *removed*, what was never sent is told *reset*, and nothing is made twice |

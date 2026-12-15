@@ -80,7 +80,7 @@ What the server and its operator do:
 | `rules` | the server is deployed with other resolutions |
 | `pass`, `clock` | so much `time` passes; device `d`'s clock is set `ahead` of the server's, or behind it |
 | `deploy`, `rollback`, `release` | the server takes another contract (`breaking` or one that only adds), goes back to the one before, and the newest build of the app becomes one for the contract the server has |
-| `trim`, `forget` | the change log is trimmed, tombstones expire |
+| `trim`, `forget` | the event log is trimmed, which no device notices; tombstones expire |
 | `actorBackup`, `actorRestore` | the actor is copied, and put back as the copy: it raises its epoch, goes back and starts |
 | `raiseEpoch` | the first part of a restore alone: the actor raises its epoch and goes on. An `actorRestore` that follows finishes it, and does not raise the epoch again unless the actor started in between |
 | `actorStarts` | the actor stops and starts, and reads its epoch; its sockets stay open, unless it finds that it is another |
@@ -89,8 +89,7 @@ What the server and its operator do:
 
 ## What is expected
 
-- **`actor`**: its version, how many entries its change log holds, and
-  its rows.
+- **`actor`**: its version and its rows.
 - **`devices`**, in order. For each: the rows it holds as `confirmed`,
   the rows its app `sees` (the confirmed rows with the outbox on top),
   how many operations are in its `outbox`, what the app was `told` of

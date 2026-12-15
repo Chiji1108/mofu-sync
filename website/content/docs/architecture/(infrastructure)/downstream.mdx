@@ -2,7 +2,7 @@
 title: Downstream
 ---
 
-What can be built on a sync actor's change log, outside the actor: a copy
+What can be built on a sync actor's changes, outside the actor: a copy
 to start over from, a stream of changes, tables to query across actors,
 and a history. This page is a design. None of it is in
 [the protocol](/docs/spec) yet, and none of it is needed for sync.
@@ -18,10 +18,10 @@ tells what is downstream afterwards, and nothing a device relies on
 waits for that.
 
 So the truth stays where it is: the app's tables in the actor, and the
-versions beside them. The change log is not the truth. It is what the
-actor already keeps to catch devices up, and each of its entries is
-already what an event would be: one transaction, with its place in the
-actor's order.
+versions beside them. The [event log](/docs/architecture/server#the-event-log) is not the truth. It is a transactional
+outbox: each of its entries is one transaction, with its place in the
+actor's order, written with the change and removed once delivered. An actor that delivers to no one has none,
+and devices never read it.
 
 What was weighed and left is making the log the truth (event sourcing in
 full: the tables rebuilt from the events). It would mean an app's own
@@ -57,7 +57,7 @@ from R2 and not sent by a woken actor. The stream is not on by default,
 because a stream nobody reads is paid for on every change and gives
 nothing.
 
-Copies and the stream are things the actor does with its own change log, so the
+Copies and the stream are things the actor does with its own state and changes, so the
 app names them where it sets the actor up. A projection reads the stream
 from a Worker of its own, and the actor does not know of it.
 
@@ -68,7 +68,7 @@ the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
 ```ts title="server/workspace.ts"
-use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES, undeliveredRetention: days(7) })],
 ```
 
 ```ts title="server/reader.ts"
@@ -95,7 +95,9 @@ applied.
 
 ## Delivering entries downstream
 
-The change log is the actor's transactional outbox.
+What needs each change is delivered the entries of the event log. K2 does not take its place: a write to a stream cannot join the actor's
+transaction, so without an entry kept in the actor a change could be committed and never sent. What K2 takes on is what comes
+after: keeping records for days, and letting several readers follow at their own pace.
 
 - **For each destination it delivers entries to, the actor keeps a number:
   *delivered through***, the version up to which that destination has them. Two
@@ -117,8 +119,8 @@ There are four kinds of record:
 
 | Record | Says |
 | --- | --- |
-| **entry** | one entry of the change log: the row changes of one transaction, or of a part of one that changed more than 1 MB, rows that exclude an identity among them, with whom each excludes |
-| **skipped** | the entries from `before` to the version were trimmed before they could be delivered downstream |
+| **entry** | one entry of the event log: the row changes of one transaction, or of a part of one that changed more than 1 MB, rows that exclude an identity among them, with whom each excludes |
+| **skipped** | the entries from `before` to the version were dropped before they could be delivered downstream |
 | **born** | this actor exists: the name the app reaches it by, and its id |
 | **ended** | this actor was deleted |
 
@@ -135,17 +137,16 @@ versions, not by the stream.
 
 ### When the destination cannot be reached
 
-The actor's change log is trimmed by age and by room
-([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)).
-What happens to entries not yet delivered downstream is chosen for each destination:
+An entry stays in the event log until every destination has it. How long one waits for a destination that cannot be reached is
+said for each, as `undeliveredRetention`:
 
-- **May skip** (the default). Trimming does not wait. The alarm that
-  trims delivers a *skipped* record downstream for what it removed, so the gap is
+- **For a period** (`days(7)`). An older entry is dropped. The alarm that
+  drops it delivers a *skipped* record downstream in its place, so the gap is
   said by the actor itself and not left to be inferred from the next
   entry, which for a quiet actor might never come. The actor's size stays
   bounded whatever happens downstream.
-- **Must not skip.** Trimming waits for this destination. Nothing is lost, and
-  the actor's change log grows for as long as the destination cannot be reached; the
+- **`'never'` dropped.** Nothing is lost, and
+  the event log grows for as long as the destination cannot be reached; the
   app is told when it passes a size the app sets. A Durable Object holds
   10 GB, so this is a choice to make knowingly.
 
@@ -195,6 +196,8 @@ A projection and a history look alike and promise different things.
   for longer than the stream keeps records, which it knows from its own
   clock. That is `since`, as one actor asks another
   ([Sync actor to sync actor](/docs/architecture/actor-to-actor)).
+- **It needs the latest rows, not each change.** So it could be told what the rows have come to since it was last told, as a
+  device is, with no event log ([Not yet known](#not-yet-known)).
 - **A new projection starts from the actors, not from the stream.**
 - **This is where questions across actors are answered**: a search over
   every channel, a count for an admin page. Until now that was the app's
@@ -203,14 +206,14 @@ A projection and a history look alike and promise different things.
 ## Copies
 
 A copy is the rows of an actor's tables held whole, as they were at some
-version, written to R2. Welcome names it; the device takes it, then the
-change log from that version on
+version, written to R2. Welcome names it; the device takes it, then catches up
+from that version on
 ([Reserved for later](/docs/spec/reserved)).
 
 - **It holds only rows that exclude no one.** The actor sends the rest
   itself, to those who may have them.
 - **It is made by the actor's alarm**, when enough has changed since the
-  last, and is of use while the change log still reaches back to it. The
+  last, and is of use until a tombstone made since has expired. The
   object is written first and noted in the actor after, so the actor
   never names a copy that is not there.
 - **It is fetched through the app's Worker**, which has already decided
@@ -230,11 +233,11 @@ record in tables that are only added to.
   latest state, not the changes that led to it. So a history is one of
   two things, and the app says which:
   - **A history that may have gaps.** Fed from the stream, or by the
-    actor where it may skip. Each gap is in the history as a *skipped*
+    actor where an entry may be dropped. Each gap is in the history as a *skipped*
     record, so what is missing is known. This is not an audit log, and
     must not be called one.
   - **A whole history.** The actor hands its entries to the history
-    itself, as a destination that must not be skipped. It does not go by way of
+    itself, as a destination for which none is dropped. It does not go by way of
     the stream, which forgets after a time and from which a reader that
     falls behind loses records.
 - **Even a whole history starts when it is turned on.** What an actor did
@@ -242,7 +245,7 @@ record in tables that are only added to.
 - **Removing someone's data** from a history is the app's to plan before
   it turns one on. Whether rows can be removed from the tables Basin
   keeps is not yet known to us.
-- **It is not for catch-up.** A device behind the change log takes the actor
+- **It is not for catch-up.** A device the tombstones no longer reach takes the actor
   whole.
 
 ## What Cloudflare gives, as read in December 2026
@@ -255,7 +258,7 @@ Read from Cloudflare's pages, not tried.
 | K2 | 20 streams an account | One stream for an app, not one for an actor |
 | K2 | Records are kept 7 days by default, 30 at most | It is a stream, not a history; a new reader starts from the actors |
 | K2 | Delivered at least once; nothing is deduplicated; order across readers that share a subscription is not kept | Records carry their actor and versions, and the reader puts them right |
-| K2 | A record is 1 MB at most, a call 5 MB; a stream takes 30 MB a second | An entry of the change log is 1 MB at most too, but for one row change that is larger alone. What becomes of that one is not designed |
+| K2 | A record is 1 MB at most, a call 5 MB; a stream takes 30 MB a second | An entry of the event log is 1 MB at most too, but for one row change that is larger alone. What becomes of that one is not designed |
 | K2 | Read by asking (a lease, then an acknowledgement); each subscription reads the whole stream | A reader is a Worker on a timer, or an actor with an alarm |
 | Basin | Takes events over HTTP or a Worker's binding, and writes Iceberg tables in R2; K2 is not named as a source | A history is fed by a reader of the stream, or by the actor itself |
 | Basin | Whether rows can be deleted is not said on the pages read | Open |
@@ -263,9 +266,12 @@ Read from Cloudflare's pages, not tried.
 ## Not yet known
 
 - What the stream costs for a busy actor, once K2 is billed.
+- Whether a projection is told states rather than entries. In a trial with the model a reader told what the rows had come to since the last
+  telling held what the actor held, and several transactions were one telling. What to send again where it is not known whether the
+  last was stored is not settled: the rows may have moved on since.
 - Whether an entry should be cut where it is larger than a record.
 - How long a reader holds a record that came ahead of its turn before it
   takes the actor whole.
 - Whether Workflows have a place: for work that spans many actors and
   must finish (removing one person from every actor, building a
-  projection anew). Trimming and tombstone expiry stay with the actor's alarm.
+  projection anew). The event log and tombstone expiry stay with the actor's alarm.

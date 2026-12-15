@@ -7,7 +7,7 @@ description: The few choices the rest of the design follows from.
    models and the queries stay the app's, in the library it chose. On a
    device Mofu adds tables of its own and triggers, and never asks for a
    change to the app's tables. On the server, where every write already
-   goes through Mofu, it keeps three columns of its own on each synced
+   goes through Mofu, it keeps four columns of its own on each synced
    table ([What Mofu does there](/docs/architecture/server#what-mofu-does-there))
    ([Tables](/docs/architecture/tables),
    [Packages](/docs/ecosystem/packages)). What a client takes on is

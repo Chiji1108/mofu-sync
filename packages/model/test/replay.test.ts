@@ -1,14 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { Actor, Device, type Change, type Down, type Hello, type Socket } from '../src/model.ts'
+import { Device, type Change, type Down, type Hello, type Socket } from '../src/model.ts'
 import { World, type Step } from '../src/world.ts'
 import { expectOf } from '../src/vectors.ts'
+import { LoggingActor } from './log.ts'
 import { rules, runs, history, steps } from './steps.ts'
 
 // Catch-up sends what the rows have come to, not each change on the way. Two
 // worlds are given the same steps: in one a device that connects is sent what
-// its rows have come to, in the other it reads every entry of the change log in turn,
+// its rows have come to, in the other it reads every change in turn,
 // as if it had never been away. From outside the two must not be told apart,
 // at any step: not only once caught up, but in what is pushed, judged and
 // confirmed after.
@@ -16,13 +17,13 @@ import { rules, runs, history, steps } from './steps.ts'
 /** A catch-up message that brings, beside itself, the entries it stands for. */
 type Replayed = Down & { entries?: Down[] }
 
-class ReplayingActor extends Actor {
+class ReplayingActor extends LoggingActor {
   override hello(sock: Socket, h: Hello): undefined {
     const from = sock.down.length
     super.hello(sock, h)
     const last = sock.down.at(-1) as Replayed | undefined
     if (sock.down.length === from || last?.type !== 'line' || last.after === undefined) return
-    last.entries = [...this.changeLog.filter((e) => e.version > h.cursor!).map((e) => this.message(e, h.client, sock)), { ...last, changes: [], after: this.version }]
+    last.entries = [...this.every.filter((e) => e.version > h.cursor!).map((e) => this.message(e, h.client, sock)), { ...last, changes: [], after: this.version }]
   }
 }
 class ReplayingDevice extends Device {

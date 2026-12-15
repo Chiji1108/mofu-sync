@@ -9,7 +9,7 @@ type RowOut = { key: string; a: Value; b: Value; n: number; s: number[]; doc: nu
 type Tables = { t?: RowOut[]; m?: RowOut[]; c?: RowOut[] }
 
 export type Expect = {
-  actor: { version: number; changeLog: number } & Tables
+  actor: { version: number } & Tables
   devices: {
     confirmed: Tables
     sees: Tables
@@ -57,7 +57,7 @@ const present = (others: Record<string, { identity: number; value: number }>) =>
 
 /** What a world holds, as a vector says it. */
 export const expectOf = (w: World): Expect => ({
-  actor: { version: w.actor.version, changeLog: w.actor.changeLog.length, ...tables(w.actor.db) },
+  actor: { version: w.actor.version, ...tables(w.actor.db) },
   devices: w.devices.map((dev) => ({
     confirmed: tables(dev.confirmed),
     sees: tables(dev.visible()),

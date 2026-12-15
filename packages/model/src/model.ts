@@ -27,7 +27,7 @@
 // Also modelled: generations; a column restarted by the server, which starts a generation of the column that writes made before it do not reach; rows with a visibility (all, all but some, or only some identities); the app's check
 // refusing a change; batches and the outcome of each operation; connecting,
 // catch-up and full resync; pages; tombstones and their expiry;
-// trimming the change log; writes of the app's on the server; a device and
+// an event log beside the sync, which is trimmed; writes of the app's on the server; a device and
 // an actor restored, the actor's epoch being kept outside it, and the device
 // going on as a new client where it finds that it was; a
 // database that connects as someone else; the actor delivering its entries downstream,
@@ -41,8 +41,19 @@ export type Table = 't' | 'm' | 'c'
 export type Col = 'a' | 'b'
 /** Every column of a row: two value columns, a counter, a set and a merging document. */
 export type Column = Col | 'n' | 's' | 'doc'
-/** How the actor resolves a write to a value column. */
-export type Resolution = 'overwrite' | 'reject' | 'latestEdit' | 'first' | 'max' | 'min'
+/** One write of a value column, as its resolution is given it. */
+type Resolving = { current: Value; incoming: Value; conflict: boolean }
+const refused = Symbol('refused')
+/** How the actor resolves a write to a value column: a function of what is held and what arrives, which gives the value to hold or refuses the write. */
+const resolutions = {
+  overwrite: ({ incoming }: Resolving) => incoming,
+  reject: ({ incoming, conflict }: Resolving) => (conflict ? refused : incoming),
+  first: ({ current, incoming }: Resolving) => current ?? incoming,
+  max: ({ current, incoming }: Resolving) => Math.max(current!, incoming!),
+  min: ({ current, incoming }: Resolving) => Math.min(current!, incoming!),
+}
+/** `latestEdit` is no such function: it needs the time of each edit, which the actor keeps for it. */
+export type Resolution = keyof typeof resolutions | 'latestEdit'
 export type Rules = Record<Col, Resolution>
 /** How many rows the actor sends in a page. */
 export const PAGE = 2
@@ -80,7 +91,12 @@ type Parent = { key: string; gen: number }
  * `arrival`, `part`, `parent` and `kept` are its place, and never change.
  * `kept` is the actor's alone; a device never sees it.
  */
-export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; s: number[]; doc: number[]; arrival: number; partition?: string; parent?: Parent; visibility: Visibility; restarted: ColumnGenerations; edited: EditTimes }
+export type Row = { gens: number[]; a: Versioned; b: Versioned; n: number; s: number[]; doc: number[]; arrival: number; partition?: string; parent?: Parent; visibility: Visibility; restarted: ColumnGenerations; edited: EditTimes; wrote: Wrote }
+/**
+ * The versions at which each column that is no value was last written, and at which each generation after the first
+ * was coalesced into the row. A value has its version beside it. The actor's alone: it is what catch-up reads.
+ */
+export type Wrote = { columns: Partial<Record<Exclude<Column, Col>, number>>; gens: number[] }
 /** When the value each column holds was written, by its writer's clock. The actor's alone, and only of columns resolved by it. */
 export type EditTimes = Partial<Record<Col, number>>
 /**
@@ -136,18 +152,24 @@ export type Change = { table: Table; key: string; gen: number } & (
 export type ChangeResult = 'applied' | 'rejected' | 'gone' | 'reset'
 type Judged = { result: ChangeResult; change?: Change }
 
-type Tombstone = { gens: number[]; version: number }
+/**
+ * One life of a row that was deleted: kept though the key is used again, since a device that was away may hold that
+ * life still. `arrival` and `visibility` say who was sent it.
+ */
+type Tombstone = { gens: number[]; arrival: number; version: number; visibility: Visibility }
+/** By key, the lives deleted, oldest first. */
+export type Tombstones = Record<Table, Map<string, Tombstone[]>>
 
 /** What only the actor has. `identity` is null for a write of the app's on the server. */
-type Authority = { now: number; ver: number; start: number; identity: number | null; tombstones: Record<Table, Map<string, Tombstone>>; rules: Rules }
+type Authority = { now: number; ver: number; start: number; identity: number | null; tombstones: Tombstones; rules: Rules }
 
 let nextGen = 1
 /** Stands for 8 random bytes: never the same twice. */
 export const newGeneration = () => nextGen++
 
 export const emptyDb = (): Db => ({ t: new Map(), m: new Map(), c: new Map() })
-/** A row as it is sent: its visibility and the times of its edits are the actor's alone. */
-const wire = (r: Row): Row => ({ ...structuredClone(r), visibility: everyone, edited: {} })
+/** A row as it is sent: its visibility, the times of its edits and when it was written are the actor's alone. */
+const wire = (r: Row): Row => ({ ...structuredClone(r), visibility: everyone, edited: {}, wrote: { columns: {}, gens: [] } })
 export const show = (rows: Rows) =>
   JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition ?? null, r.parent ?? null, columns.map((c) => r.restarted[c] ?? 0)]))
 
@@ -175,17 +197,16 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
       r[col] = { value, ver: r[col].ver }
       return 'changed'
     }
-    // A write of the app's on the server is not resolved: it sets the value.
-    const rule = actor.identity === null ? 'overwrite' : actor.rules[col]
+    const rule = actor.rules[col]
+    const server = actor.identity === null
     // Changed after what the device had seen, and not by this batch.
     const conflict = r[col].ver > base && !(r[col].ver > actor.start)
-    if (rule === 'reject' && conflict) return 'rejected'
     const heldAt = r.edited[col]
-    if (actor.rules[col] === 'latestEdit') {
+    if (rule === 'latestEdit') {
       // A clock that runs fast says no more than that the edit was made now.
       const edited = Math.min(at, actor.now)
       // A value with no time was written under another resolution: what arrives stands.
-      if (rule === 'latestEdit' && conflict && heldAt !== undefined && edited < heldAt) return value === r[col].value ? 'same' : 'rejected'
+      if (!server && conflict && heldAt !== undefined && edited < heldAt) return value === r[col].value ? 'same' : 'rejected'
       // An edit made having seen another is later than it, whatever the clock says.
       const next = Math.max(edited, heldAt ?? edited)
       if (value === r[col].value && next === heldAt) return 'same'
@@ -193,8 +214,9 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
       r[col] = { value, ver: actor.ver }
       return 'changed'
     }
-    const held = r[col].value
-    const next = rule === 'first' ? held ?? value : rule === 'max' ? Math.max(held!, value!) : rule === 'min' ? Math.min(held!, value!) : value
+    // A write of the app's on the server is not resolved: it sets the value.
+    const next = server ? value : resolutions[rule]({ current: r[col].value, incoming: value, conflict })
+    if (next === refused) return 'rejected'
     if (next === r[col].value) return 'same'
     delete r.edited[col]
     r[col] = { value: next, ver: actor.ver }
@@ -235,15 +257,14 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
       return changed ? { result: 'applied', change } : { result: 'applied' }
     }
     if (actor) {
-      const d = actor.tombstones[op.table].get(op.key)
+      const d = actor.tombstones[op.table].get(op.key)?.at(-1)
       // Made without knowing of the delete.
       if (d && !(op.after !== undefined && d.gens.includes(op.after)) && op.seen < d.version) return { result: 'gone' }
       if (op.bad || unseen) return { result: 'rejected' }
-      actor.tombstones[op.table].delete(op.key)
     }
     const ver = actor ? actor.ver : 0
     const visibility = actor ? wanted : everyone
-    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, s: merge([], op.s ?? []), doc: merge([], op.doc), arrival: ver, partition: op.partition, parent: op.parent && { ...op.parent }, visibility, restarted: {}, edited: actor ? editedAt(actor, op.at) : {} }
+    const made: Row = { gens: [op.gen], a: { value: op.a, ver }, b: { value: op.b, ver }, n: op.n, s: merge([], op.s ?? []), doc: merge([], op.doc), arrival: ver, partition: op.partition, parent: op.parent && { ...op.parent }, visibility, restarted: {}, edited: actor ? editedAt(actor, op.at) : {}, wrote: { columns: {}, gens: [] } }
     rows.set(op.key, made)
     return { result: 'applied', change: { ...at, gen: op.gen, kind: 'insert', row: wire(made) } }
   }
@@ -293,7 +314,10 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
   rows.delete(op.key)
   // The rows that follow it follow it.
   if (op.table === 'm') for (const [k, c] of db.c) if (c.parent!.key === op.key) db.c.delete(k)
-  actor?.tombstones[op.table].set(op.key, { gens: row.gens, version: actor.ver })
+  if (actor) {
+    const lives = actor.tombstones[op.table]
+    lives.set(op.key, [...(lives.get(op.key) ?? []), { gens: row.gens, arrival: row.arrival, version: actor.ver, visibility: row.visibility }])
+  }
   return { result: 'applied', change: { ...at, gen, kind: 'delete' } }
 }
 
@@ -381,21 +405,26 @@ export class Actor {
   id = 1
   /** Kept outside the actor, where it is raised when the actor is restored. The actor reads it as it starts, and not again. */
   epoch = 0
-  /** The id last said to be born, and the version up to which entries have been delivered downstream. */
-  bornAs: number | null = null
-  handed = 0
   version = 0
   db: Db = emptyDb()
   /** How writes to each value column are resolved. No device is told. */
   rules: Rules = { a: 'overwrite', b: 'reject' }
   /** The server's clock. */
   now = 0
-  tombstones: Record<Table, Map<string, Tombstone>> = { t: new Map(), m: new Map(), c: new Map() }
+  tombstones: Tombstones = { t: new Map(), m: new Map(), c: new Map() }
+  /** The version up to which tombstones have expired: a device behind it may have missed a delete, and takes the actor whole. */
+  expiredThrough = 0
   clients = new Map<number, Client>()
-  changeLog: Entry[] = []
-  changeLogStart = 0
   sockets = new Map<number, Socket>()
   nextConn = 1
+
+  // The event log: an extension. It is written in the transaction of the change and the sync never reads it, so an actor
+  // that tells no one of every change has none.
+  eventLog: Entry[] = []
+  eventLogStart = 0
+  /** The id last said to be born, and the version up to which entries have been delivered downstream. */
+  bornAs: number | null = null
+  handed = 0
 
   // Not protocol state: what the checks are made against.
   /** What the actor held at each version. */
@@ -447,7 +476,7 @@ export class Actor {
     sock.down.push(m)
   }
 
-  private visible(identity: number) {
+  protected visible(identity: number) {
     return (r: { visibility: Visibility }) => sees(r.visibility, identity)
   }
 
@@ -475,11 +504,11 @@ export class Actor {
     if (this.bornAs !== this.id) records.push({ ...at, kind: 'born', before: this.handed, version: this.handed })
     let from = this.handed
     // Entries trimmed before they were delivered downstream: the actor says so itself.
-    if (this.changeLogStart > from) {
-      records.push({ ...at, kind: 'skipped', before: from, version: this.changeLogStart })
-      from = this.changeLogStart
+    if (this.eventLogStart > from) {
+      records.push({ ...at, kind: 'skipped', before: from, version: this.eventLogStart })
+      from = this.eventLogStart
     }
-    for (const e of this.changeLog) if (e.version > from) records.push({ ...at, kind: 'entry', before: e.after, version: e.version, changes: structuredClone(e.changes) })
+    for (const e of this.eventLog) if (e.version > from) records.push({ ...at, kind: 'entry', before: e.after, version: e.version, changes: structuredClone(e.changes) })
     return { records, to: this.version }
   }
 
@@ -501,7 +530,7 @@ export class Actor {
     if (!additive(h.contract, this.contract)) return void sock.down.push({ type: 'incompatible' })
     const c = this.clients.get(h.client) ?? { number: 0, after: 0, version: 0, results: [] }
     // What the device holds was sent to someone else: rows may have excluded one of the two.
-    const fullResync = h.cursor === null || h.actor !== this.id || h.cursor < this.changeLogStart || h.syncedIdentity !== h.identity
+    const fullResync = h.cursor === null || h.actor !== this.id || h.cursor < this.expiredThrough || h.syncedIdentity !== h.identity
     this.clients.set(h.client, c)
     this.sockets.set(h.client, sock)
     sock.identity = h.identity
@@ -526,47 +555,38 @@ export class Actor {
   }
 
   /**
-   * What an identity's rows have come to since a version: the change log says
-   * which rows changed, and the rows say what they hold now. A value written
-   * and then written over, or a row made and then deleted, is not among it.
+   * What an identity's rows have come to since a version: the rows say what was written since, and the tombstones what
+   * was deleted. A value written and then written over, or a row made and then deleted, is not among it.
    */
   protected changedSince(cursor: number, identity: number): Change[] {
     const see = this.visible(identity)
-    const byRow = new Map<string, Change[]>()
-    // Whom a change excludes is of the life it was made on: the row under the key now may be another.
-    for (const e of this.changeLog) {
-      if (e.version <= cursor) continue
-      for (const c of e.changes) if (see(c)) byRow.set(`${c.change.table}/${c.change.key}`, [...(byRow.get(`${c.change.table}/${c.change.key}`) ?? []), c.change])
-    }
     const deleted: Change[] = []
-    const inserted: Change[] = []
     const updated: Change[] = []
-    for (const changes of byRow.values()) {
-      const first = changes[0]!
-      const at = { table: first.table, key: first.key }
-      const held = this.db[first.table].get(first.key)
-      const now = held && see(held) ? held : undefined
-      // The life this identity had at the cursor, if it had one: the first change since is then not an insert.
-      const before = first.kind === 'insert' ? undefined : first.gen
-      const lives = now !== undefined && now.gens[0] === before
-      if (before !== undefined && !lives) deleted.push({ ...at, gen: before, kind: 'delete' })
-      if (now && !lives) inserted.push({ ...at, gen: now.gens[0]!, kind: 'insert', row: wire(now) })
-      if (!now || !lives) continue
-      const update = { ...at, gen: now.gens[0]!, kind: 'update' as const }
-      const written = new Set<Column>()
-      for (const c of changes) {
-        if (c.kind !== 'update') continue
-        if (c.coalesced !== undefined) updated.push({ ...update, coalesced: c.coalesced })
-        for (const col of columns) if (c[col] !== undefined) written.add(col)
+    const inserted: Change[] = []
+    for (const table of ['t', 'm', 'c'] as const) {
+      // A life that began after the cursor was never sent. One of a row that followed its parent is told by the parent's.
+      for (const [key, lives] of this.tombstones[table]) {
+        for (const d of lives) if (d.version > cursor && d.arrival <= cursor && see(d)) deleted.push({ table, key, gen: d.gens[0]!, kind: 'delete' })
       }
-      for (const col of written) {
-        const gen = now.restarted[col]
-        // A document is sent as it is held, not as the payloads that made it.
-        updated.push({ ...update, [col]: structuredClone(now[col]), ...(gen !== undefined && gen > cursor && { restarted: { col, gen } }) })
+      for (const [key, r] of this.db[table]) {
+        if (!see(r)) continue
+        const at = { table, key, gen: r.gens[0]! }
+        // A row comes after the one it follows, and after the update that says by what generations that one is known: it may name any of them.
+        if (r.arrival > cursor) {
+          inserted.push({ ...at, kind: 'insert', row: wire(r) })
+          continue
+        }
+        r.wrote.gens.forEach((version, i) => {
+          if (version > cursor) updated.push({ ...at, kind: 'update', coalesced: r.gens[i + 1]! })
+        })
+        for (const col of columns) {
+          if ((col === 'a' || col === 'b' ? r[col].ver : (r.wrote.columns[col] ?? 0)) <= cursor) continue
+          const gen = r.restarted[col]
+          // A document is sent as it is held, not as the payloads that made it.
+          updated.push({ ...at, kind: 'update', [col]: structuredClone(r[col]), ...(gen !== undefined && gen > cursor && { restarted: { col, gen } }) })
+        }
       }
     }
-    // A row comes after the one it follows, and after the update that says by what generations that one is known: it may name any of them.
-    inserted.sort((x, y) => Number(x.table === 'c') - Number(y.table === 'c'))
     return [...deleted, ...updated, ...inserted]
   }
 
@@ -582,7 +602,7 @@ export class Actor {
     return [...this.sockets.values()].filter((s) => s !== sock && s.open && s.welcomed)
   }
 
-  /** What a socket says is relayed to the others and not stored: no version, no entry in the change log. */
+  /** What a socket says is relayed to the others and not stored: it takes no version. */
   say(sock: Socket, m: Say) {
     if (m.bad) return
     if ('event' in m) {
@@ -684,6 +704,11 @@ export class Actor {
       return { result, changes: [] }
     }
     this.version++
+    const held = this.db[op.table].get(op.key)
+    if (change.kind === 'update' && held) {
+      for (const c of ['n', 's', 'doc'] as const) if (change[c] !== undefined) held.wrote.columns[c] = this.version
+      if (change.coalesced !== undefined) held.wrote.gens.push(this.version)
+    }
     this.history.set(this.version, structuredClone(this.db))
     if (change.kind === 'insert') {
       this.born.set(id, this.version)
@@ -728,9 +753,9 @@ export class Actor {
     }
   }
 
-  /** One transaction: an entry in the change log, and a message down every line. */
-  private record(e: Entry) {
-    if (e.version > e.after) this.changeLog.push(e)
+  /** One transaction: a message down every line, and an entry for whoever is told of every change. */
+  protected record(e: Entry) {
+    if (e.version > e.after) this.eventLog.push(e)
     for (const [client, sock] of this.sockets) {
       if (!sock.open || !sock.welcomed) continue
       // A batch that changed nothing is still told to the device that sent it.
@@ -763,15 +788,16 @@ export class Actor {
     this.send(sock, { type: 'page', which: q.which, rows, ranges, version: this.version })
   }
 
-  /** Trimming the change log. */
+  /** Trimming the event log. */
   trim() {
-    this.changeLog = []
-    this.changeLogStart = this.version
+    this.eventLog = []
+    this.eventLogStart = this.version
   }
 
   /** Tombstone expiry. */
   expire() {
     for (const d of Object.values(this.tombstones)) d.clear()
+    this.expiredThrough = this.version
   }
 }
 
@@ -823,6 +849,8 @@ export class Device {
   others: Record<string, { identity: number; value: number }> = {}
   heard: { identity: number | null; event: number }[] = []
   welcomed = false
+  /** The actor that welcomed this socket. The device holds the rows of `actorId` until this one's have come. */
+  welcomedBy: number | null = null
   /** The device's clock, which may be wrong. */
   now = 0
 
@@ -1056,12 +1084,7 @@ export class Device {
       this.welcomed = true
       // A presence is said again on each connection: the actor excluded it only with the socket that closed.
       for (const [speaker, p] of Object.entries(this.mine)) sock?.up.push({ type: 'say', speaker: Number(speaker), presence: p.value, exclude: p.exclude, bad: p.bad })
-      // Another actor than the one synced with: what was made on the old one is not sent to the new.
-      if (this.actorId !== null && m.actor !== this.actorId) {
-        this.reset()
-        this.seen = 0
-      }
-      this.actorId = m.actor
+      this.welcomedBy = m.actor
       // A device told to fullResync has nothing to continue from. It keeps its rows until the actor's arrive.
       if (m.fullResync) this.cursor = null
       return
@@ -1075,6 +1098,12 @@ export class Device {
     }
     // Rule 3: one line. A socket keeps its order, so each message follows the last.
     if (m.after === undefined) {
+      // Another actor than the one synced with: what was made on the rows of the old is not sent to the new, whatever was written before the new rows came.
+      if (this.actorId !== null && this.welcomedBy !== this.actorId) {
+        this.reset()
+        this.seen = 0
+      }
+      this.actorId = this.welcomedBy
       // The actor as it stands: what the device held is replaced.
       this.confirmed = emptyDb()
       this.ranges = new Map()

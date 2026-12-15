@@ -86,9 +86,9 @@ Besides the app's rows and Mofu's record of each:
 | What | Grows with | Bound |
 | --- | --- | --- |
 | A client's last batch number | databases that have ever pushed | never dropped; a few bytes each. The batch result is dropped after the period |
-| A tombstone | deletes, within the period deletes are remembered for | dropped after it; kept for good only where the app says never to forget |
+| A tombstone | deletes, each life of a key for itself, within the period deletes are remembered for | dropped after it; kept for good only where the app says never to forget |
 | The generations a row lists | inserts coalesced into the row | 8 bytes for each; a row made once on one device lists one |
-| The change log | changes within the period | trimmed by age and by room |
+| The event log, where there is one | changes while `changed` throws, or while a destination cannot be reached | empty once all are told; a destination may say how long an entry waits |
 | A column that merges ([Columns that merge](/docs/architecture/conflicts#columns-that-merge)) | the edits made to that document, where the format keeps a trace of them | the format's own; the app chose it. A row's largest size on the server bounds it |
 | A device's outbox | writes made while it cannot reach the server | none on the device: it is the person's own disk, and the changes are theirs |
 
@@ -107,7 +107,7 @@ from a copy.
 | | What holds |
 | --- | --- |
 | 19 | **Sync does not wait for what is downstream.** Nothing above depends on a copy, a stream, a projection or a history having been written. It rests on the actor and [the control plane](/docs/architecture/control-plane). |
-| 20 | **The actor stays bounded**, whatever happens downstream, unless the app has named a destination that must not be skipped. |
+| 20 | **The actor stays bounded**, whatever happens downstream, unless the app has named a destination for which no entry is dropped, or its `changed` keeps throwing. |
 | 21 | **A projection ends as the actors are.** Once it has read everything delivered downstream, it holds each actor's rows as the actor does, whatever was delivered downstream twice, out of order or not at all. |
 | 22 | **No gap is silent.** Entries that were not delivered downstream are said to be missing, by the actor, without waiting for a later change. |
 | 23 | **A whole history misses nothing from when it was turned on.** A history that may have gaps holds each gap on record. |

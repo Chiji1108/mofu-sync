@@ -98,8 +98,8 @@ For an *insert*:
    may not leave there ([A reference in a row](/docs/spec/attachments#a-reference-in-a-row)),
    the result is *rejected*.
 7. The actor's version goes up by one; the row and every column take it.
-   The row has the generation the insert carried, and its key is no
-   longer among the tombstones. The row's visibility is what the check
+   The row has the generation the insert carried. A tombstone of the key
+   stays until it expires. The row's visibility is what the check
    gave, or *all*; if it follows a parent, it is visible to an identity
    only where its parent is too.
 
@@ -135,12 +135,10 @@ For an *update*:
      greater. An arriving edit time greater than the actor's clock is taken
      to be the actor's clock, before anything else. A value held with no
      edit time is earlier than any;
-   - *first*, *max*, *min*, *any*, *all*: the value is what the resolution makes
-     of the value held and the value arriving;
-   - *server*: the value is what the app's function returns, given the
+   - any other: the value is what the resolution's function returns, given the
      value held, the value arriving and whether the column is in
      conflict; or the function refuses, and the column is taken out of
-     the change.
+     the change. *Overwrite* and *reject* are such functions too.
 
    A column whose value comes out as the value the actor holds is taken
    out of the change: there is nothing to write. Under *latest edit* it is
@@ -172,8 +170,7 @@ For an *update*:
 
 A batch may be applied and change nothing: no value, no edit time the actor keeps, no generation a
 row lists, no tombstone, nothing of who a row excludes or where it is
-placed. Then the actor's version does not go up, no entry is made in the
-change log, and nothing is sent to any other socket. The batch is
+placed. Then the actor's version does not go up, no one is told of a change, and nothing is sent to any other socket. The batch is
 answered all the same: its result is kept for the client, in the same
 transaction, and sent down the client's line with the actor's version
 as it stands ([Batch result](#batch-result)). That an actor's version
@@ -205,8 +202,7 @@ value given (a set, a map or a document holds what is given and nothing
 else), the column's generation is the actor's new version, and the change
 is one even where the value is the one held. An insert may give the row's
 visibility, as a check may, and has no writer that it must be visible to. A reference it writes
-need only be to an attachment the actor has, with that size. It takes versions, is entered in the
-change log and is sent to every socket like any other.
+need only be to an attachment the actor has, with that size. It takes versions and is sent to every socket like any other.
 
 ## Batch result
 

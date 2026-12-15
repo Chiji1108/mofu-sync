@@ -26,22 +26,13 @@ implementation's: nothing below is sent as it is stored.
   column, and one made after is not in conflict with it.
 - **column generations**: for each column of a row that was restarted,
   the version at which it last was.
-- **the change log**: for each transaction that changed synced tables (a
-  batch applied, or a write of the app's on the server), one entry, or
-  several where it is large ([Trimming the change log](#trimming-the-change-log)): the
-  version the entry ends at, when it was made, the **changes**
-  message the actor sent for it ([changes](/docs/spec/receiving#changes)),
-  which of its row changes exclude whom, and for a batch, the
-  client and the batch's number. Where the app is told of changes, also each row as it
-  then was and what it held before: told again later
-  ([When `changed` is called](/docs/architecture/server#when-changed-is-called)), it is told the same.
-- **change log start**: the version before the oldest entry kept. 0 while nothing
-  has been removed.
-- **tombstones**: for each deleted row, its table, key, the generation
-  that was deleted with those it listed, the version of the delete and
-  when it was made, until it expires or the row is made again.
+- **tombstones**: for each life of a row that was deleted, its table, key, the generation
+  that was deleted with those it listed, its arrival version, its visibility, the version of the delete and
+  when it was made, until it expires. One stays though the row is made again: a device that was away may hold
+  the life before.
   A row deleted
   with its parent is not among them: the parent's absence answers for it.
+- **expired through**: the greatest version of a tombstone that has expired. 0 while none has.
 - **attachments**: for each attachment granted or stored, its id, which
   of the two it is and since when, its size and media type, the
   identity it was granted to, its upload id, which is the object's name in
@@ -81,38 +72,27 @@ actor that is not the one it last spoke to, and is reset
 actor reads it is between it and its host, and is not a message of this
 protocol.
 
-The actor holds the latest state and judges every batch against it. The
-change log is only how the actor knows which rows a device that was away
-has missed something of
-([Catch-up](/docs/spec/connecting#catch-up)).
-
-## Trimming the change log
-
-The app sets how long an entry is kept, and may set how much room the change log
-may take. The actor removes entries oldest first, and *change log start* moves to
-the version of the last one removed. An entry the app has not been told of
-([When `changed` is called](/docs/architecture/server#when-changed-is-called)), or that a destination
-which must not skip has not had, is not removed.
-
-A device whose cursor is before *change log start* is sent the whole actor
-([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)), so every
-device ends in the same state wherever *change log start* is.
-
-**Every transaction is logged.** One whose row changes come to more than 1 MB is
-several entries, cut between row changes, stored in that same transaction: all are kept or none. Each follows on from
-the version the one before ended at. A single row change is never cut: one larger than
-1 MB is an entry alone, and fits, since a row is 2 MB at most.
+The actor holds the latest state and judges every batch against it. What a device that was away has missed is
+read from the same state: the rows and columns whose version is greater than its cursor, and the tombstones
+([Catch-up](/docs/spec/connecting#catch-up)). No record of each change is kept for it. An actor that must tell
+someone of every change keeps one beside, which is no part of this protocol
+([The event log](/docs/architecture/server#the-event-log)).
 
 ## Tombstone expiry
 
-Devices learn of a delete from the change log. The tombstones are kept
-for one thing: to answer *gone* to an insert made without knowing of the
-delete ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
-An insert made knowing of it is a new generation of the row, and is
-applied.
+The tombstones are kept for two things:
+
+- to tell a device that was away of a delete ([Catch-up](/docs/spec/connecting#catch-up));
+- to answer *gone* to an insert made without knowing of the
+  delete ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
+  An insert made knowing of it is a new generation of the row, and is
+  applied. Where a key was deleted more than once, the last delete is the one asked of.
 
 The app sets a period, or says never. A tombstone expires when
-the delete is older than the period.
+the delete is older than the period, and *expired through* moves to its version. A device whose cursor is
+before that may hold a row it would not be told is gone. It is sent the whole actor
+([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)), so every
+device ends in the same state whatever has expired.
 
 What expiry changes:
 
