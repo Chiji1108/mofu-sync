@@ -5,13 +5,14 @@ title: Receiving changes
 Everything the actor sends a device about its rows comes down one line of
 **changes** messages, in the order the actor applied it: what other
 devices did, what the app did on the server, and what the device's own
-batches did.
+batches did. A device that was away is brought up to date by one message
+for all of it ([Catch-up](/docs/spec/connecting#catch-up)).
 
 ## changes
 
 | Field | Meaning |
 | --- | --- |
-| changes | row changes, each with its row's generation and the values the actor holds, each value column with its version. A merging column of an update comes as the merge payload the actor merged in, not as the document it holds |
+| changes | row changes, each with its row's generation and the values the actor holds, each value column with its version. A merging column of an update comes as the merge payload the actor merged in, not as the document it holds; in catch-up, as the document |
 | after | the actor's version before these were applied. Not in a message of a full resync |
 | version | the actor's version once these are applied |
 | caught up | set on the last message of catch-up |
@@ -19,7 +20,7 @@ batches did.
 | results | with `batch`, where the actor still keeps it: the change result of each row change of that batch ([Batch result](/docs/spec/sending#batch-result)) |
 
 `batch` is set on the message that carries a batch's changes, when it goes
-to the client that sent the batch, live or while continuing; and on the
+to the client that sent the batch; and on the
 last message of catch-up, where it names the last batch applied from
 the client, or 0.
 

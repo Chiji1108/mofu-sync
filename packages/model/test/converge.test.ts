@@ -4,6 +4,7 @@ import fc from 'fast-check'
 import { World, type Step } from '../src/world.ts'
 import { expectOf, replay, vectorOf } from '../src/vectors.ts'
 import { keeper } from './keep.ts'
+import { history, rules, runs, steps } from './steps.ts'
 import type { Rows } from '../src/model.ts'
 
 /** The values of rows, without their versions. */
@@ -12,79 +13,6 @@ const values = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).ma
 const sets = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.s])
 /** The document of each row. */
 const docs = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.doc])
-
-const key = fc.constantFrom('k', 'j')
-const val = fc.integer({ min: 0, max: 3 })
-const amount = fc.integer({ min: 1, max: 3 })
-const col = fc.constantFrom('a' as const, 'b' as const)
-const resolution = fc.constantFrom('last' as const, 'reject' as const, 'max' as const, 'min' as const)
-const rules = fc.record({ a: resolution, b: resolution })
-// A partition of a document: a few of six things it may hold.
-const docPart = fc.subarray([1, 2, 3, 4, 5, 6], { maxLength: 2 })
-const partition = fc.constantFrom('x', 'y')
-// A third identity has no device of its own: someone who signs in later.
-const identity = fc.constantFrom(1, 2, 3)
-// The app's check refuses about one change in ten.
-const bad = fc.integer({ min: 0, max: 9 }).map((i) => i === 0)
-const exclude = fc.subarray([1, 2]).filter((k) => k.length < 2)
-const row = { a: val, b: val, n: val, doc: docPart, partition, parentKey: key }
-// What the check says of who is sent a row: most often everyone. Some of these leave the writer out, which is refused.
-const who = fc.oneof(
-  { weight: 6, arbitrary: fc.constant({ exclude: [] as number[] }) },
-  { weight: 2, arbitrary: fc.constantFrom({ exclude: [1] }, { exclude: [2] }) },
-  { weight: 3, arbitrary: fc.constantFrom({ exclude: [], include: [1] }, { exclude: [], include: [2] }, { exclude: [], include: [1, 2] }) },
-)
-const sentTo = <T,>(arb: fc.Arbitrary<T>) => fc.tuple(arb, who).map(([x, v]) => ({ ...x, ...v }))
-
-const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
-  const d = fc.integer({ min: 0, max: devices - 1 })
-  const table = fc.constantFrom(...tables)
-  const one = <T extends Step['do']>(name: T, rest: object = {}) => fc.record({ do: fc.constant(name), ...rest })
-  return fc.oneof(
-    { weight: 6, arbitrary: sentTo(one('insert', { d, table, key, bad, ...row })) },
-    { weight: 5, arbitrary: one('set', { d, table, key, col, value: val, bad }) },
-    { weight: 3, arbitrary: one('add', { d, table, key, amount, bad }) },
-    { weight: 4, arbitrary: one('merge', { d, table, key, payload: docPart.filter((p) => p.length > 0), bad }) },
-    { weight: 3, arbitrary: one('elements', { d, table, key, value: fc.subarray([1, 2, 3, 4]), bad }) },
-    { weight: 4, arbitrary: one('delete', { d, table, key, bad }) },
-    { weight: 3, arbitrary: one('connect', { d }) },
-    { weight: 1, arbitrary: one('disconnect', { d }) },
-    { weight: 1, arbitrary: one('reopen', { d }) },
-    { weight: 3, arbitrary: one('actorReadsEarlier', { d }) },
-    { weight: 5, arbitrary: one('push', { d }) },
-    { weight: 10, arbitrary: one('actorReads', { d }) },
-    { weight: 10, arbitrary: one('deviceReads', { d }) },
-    { weight: 3, arbitrary: one('want', { d, partition }) },
-    { weight: 1, arbitrary: one('unwant', { d, partition }) },
-    { weight: 1, arbitrary: one('letGo', { d, partition }) },
-    { weight: 2, arbitrary: one('older', { d, partition }) },
-    { weight: 1, arbitrary: one('fetch', { d, key }) },
-    { weight: 1, arbitrary: one('identity', { d, identity }) },
-    { weight: 4, arbitrary: one('present', { d, speaker: fc.constantFrom(0, 1), value: fc.option(val, { nil: null, freq: 4 }), exclude, bad }) },
-    { weight: 2, arbitrary: one('shout', { d, exclude, bad }) },
-    { weight: 1, arbitrary: one('serverShout') },
-    { weight: 2, arbitrary: sentTo(one('serverInsert', { table, key, ...row })) },
-    { weight: 1, arbitrary: one('serverSet', { table, key, col, value: val }) },
-    { weight: 1, arbitrary: one('serverAdd', { table, key, amount }) },
-    { weight: 1, arbitrary: one('serverMerge', { table, key, payload: docPart.filter((p) => p.length > 0) }) },
-    { weight: 2, arbitrary: one('serverRestart', { table, key, col: fc.constantFrom('a' as const, 'b' as const, 'n' as const, 's' as const, 'doc' as const), value: val }) },
-    { weight: 1, arbitrary: one('serverDelete', { table, key }) },
-    { weight: 1, arbitrary: one('trim') },
-    { weight: 1, arbitrary: one('rules', { rules }) },
-    { weight: 1, arbitrary: one('forget') },
-    { weight: 1, arbitrary: one('actorBackup') },
-    { weight: 1, arbitrary: one('actorRestore') },
-    { weight: 1, arbitrary: one('deploy', { breaking: fc.boolean() }) },
-    { weight: 1, arbitrary: one('rollback') },
-    { weight: 1, arbitrary: one('update', { d }) },
-    { weight: 1, arbitrary: one('replay', { d }) },
-    { weight: 2, arbitrary: one('deliverDownstream', { outcome: fc.constantFrom('stored', 'stored', 'lost', 'unknown') }) },
-    { weight: 3, arbitrary: one('read', { i: fc.nat(20) }) },
-  ) as fc.Arbitrary<Step>
-}
-
-const runs = Number(process.env.RUNS ?? 20000)
-const history = (step: fc.Arbitrary<Step>) => fc.array(step, { maxLength: 120, size: 'max' })
 
 const holds = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
   fc.assert(
@@ -301,24 +229,132 @@ vector('a push read from an earlier socket before the device says hello again is
   assert.deepEqual(w.devices[0]!.told.slice(-1).map(([, v]) => v), ['applied'])
 })
 
-vector('the change log is trimmed while a device is part way through catching up: it takes the actor whole and ends as the actor is', 2, (w) => {
+vector('the change log is trimmed after the actor has sent a device what it missed, and the socket closes before it is read: the device takes the actor whole', 2, (w) => {
   w.settle()
   w.step({ do: 'disconnect', d: 1 })
   for (const k of ['k', 'l', 'j']) {
     w.step(make(0, 't', k))
     sync(w, 0)
   }
-  // Catch-up is three messages. The device reads the welcome and the first of them, and the change log is trimmed.
   w.step({ do: 'connect', d: 1 })
   w.step({ do: 'actorReads', d: 1 })
   w.step({ do: 'deviceReads', d: 1 })
-  w.step({ do: 'deviceReads', d: 1 })
-  assert.equal(w.devices[1]!.confirmed.t.size, 1)
+  assert.equal(w.devices[1]!.confirmed.t.size, 0)
   w.step({ do: 'trim' })
   w.step({ do: 'disconnect', d: 1 })
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.equal(w.devices[1]!.confirmed.t.size, 3)
+})
+
+/** What the actor has sent a device that has just connected, of its rows. The device has read the welcome and nothing more. */
+const missed = (w: World, d: number) => {
+  w.step({ do: 'connect', d })
+  w.step({ do: 'actorReads', d })
+  w.step({ do: 'deviceReads', d })
+  const sent = w.socks[d]!.down.flatMap((m) => (m.type === 'line' ? [m] : []))
+  assert.equal(sent.length, 1, 'catch-up is one message')
+  return sent[0]!.changes
+}
+/** Device 0 writes, with device `d` away, and what `d` is sent on its return. */
+const away = (w: World, d: number, before: Step[], during: Step[][]) => {
+  for (const s of before) w.step(s)
+  sync(w, 0)
+  sync(w, d)
+  w.step({ do: 'disconnect', d })
+  for (const steps of during) {
+    for (const s of steps) w.step(s)
+    sync(w, 0)
+  }
+  return missed(w, d)
+}
+const ends = (w: World) => {
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+}
+const write = (value: number): Step => ({ do: 'set', d: 0, table: 't', key: 'k', col: 'a', value, bad: false })
+const remove: Step = { do: 'delete', d: 0, table: 't', key: 'k', bad: false }
+
+vector('a row made, changed and deleted while a device was away: the device is sent nothing of it', 2, (w) => {
+  assert.deepEqual(away(w, 1, [], [[make(0, 't', 'k', { a: 3 })], [write(2)], [remove]]), [])
+  ends(w)
+})
+
+vector('a value written over while a device was away: the device is sent the last alone', 2, (w) => {
+  const sent = away(w, 1, [make(0, 't', 'k')], [[write(3)], [write(2)]])
+  assert.deepEqual(sent.map((c) => c.kind === 'update' && c.a?.value), [2])
+  ends(w)
+})
+
+vector('catch-up cut off before it is read changes nothing, and a row made before the cut and deleted after it is not left on the device', 2, (w) => {
+  const sent = away(w, 1, [], [[make(0, 't', 'k')]])
+  assert.deepEqual(sent.map((c) => c.kind), ['insert'])
+  w.step({ do: 'disconnect', d: 1 })
+  w.step(remove)
+  sync(w, 0)
+  assert.deepEqual(missed(w, 1), [])
+  ends(w)
+  assert.equal(w.devices[1]!.confirmed.t.size, 0)
+})
+
+// Whom a row excludes is said for each of its lives. Device 2 is the second identity's.
+for (const [name, before, after, kinds] of [
+  ['a row deleted and made again while a device was away, hidden from it now: the device is sent the delete alone', [], [2], ['delete']],
+  ['a row deleted and made again while a device was away, hidden from it before: the device is sent the insert alone', [2], [], ['insert']],
+  ['a row deleted and made again while a device was away, hidden from it before and now: the device is sent nothing', [2], [2], []],
+  ['a row deleted and made again while a device was away, hidden from no one: the device is sent the delete and then the insert', [], [], ['delete', 'insert']],
+] as [string, number[], number[], string[]][]) {
+  vector(name, 3, (w) => {
+    const sent = away(w, 2, [make(0, 't', 'k', { exclude: before })], [[remove, make(0, 't', 'k', { a: 2, exclude: after })]])
+    assert.deepEqual(sent.map((c) => c.kind), kinds)
+    ends(w)
+    assert.equal(w.devices[2]!.confirmed.t.size, after.length === 0 ? 1 : 0)
+  })
+}
+
+vector('a row that follows one by a generation coalesced while a device was away: the device hears of the generation first, and holds the row', 2, (w) => {
+  w.step({ do: 'want', d: 0, partition: 'x' })
+  w.step(make(0, 'm', 'j'))
+  sync(w, 0)
+  w.step({ do: 'disconnect', d: 0 })
+  // Made apart under the same key, and followed by a row that names this one.
+  w.step(make(1, 'm', 'j'))
+  w.step(make(1, 'c', 'k', { parentKey: 'j' }))
+  sync(w, 1)
+  assert.deepEqual(missed(w, 0).map((c) => [c.table, c.kind]), [['m', 'update'], ['c', 'insert']])
+  ends(w)
+  assert.equal(w.devices[0]!.confirmed.c.size, 1)
+})
+
+vector('a document changed twice while a device was away: it is sent the document as held, and what the device wrote since is on top', 2, (w) => {
+  const merge = (d: number, payload: number[]): Step => ({ do: 'merge', d, table: 't', key: 'k', payload, bad: false })
+  const sent = away(w, 1, [make(0, 't', 'k', { doc: [1] })], [[merge(0, [2])], [merge(0, [3])]])
+  assert.deepEqual(sent.map((c) => c.kind === 'update' && c.doc), [[1, 2, 3]])
+  w.step(merge(1, [4]))
+  w.step({ do: 'deviceReads', d: 1 })
+  assert.deepEqual(w.devices[1]!.visible().t.get('k')!.doc, [1, 2, 3, 4])
+  ends(w)
+  assert.deepEqual(w.actor.db.t.get('k')!.doc, [1, 2, 3, 4])
+})
+
+vector('an edit waits while the batch before it is confirmed in catch-up and another has written the column since: it is in conflict, as for a device that was never away', 2, (w) => {
+  const assign = (d: number, value: number): Step => ({ do: 'set', d, table: 't', key: 'k', col: 'b', value, bad: false })
+  w.actor.rules = { a: 'last', b: 'reject' }
+  w.step({ do: 'rules', rules: w.actor.rules })
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  sync(w, 1)
+  w.step(assign(1, 2))
+  w.step({ do: 'push', d: 1 })
+  w.step({ do: 'actorReads', d: 1 })
+  w.step(assign(1, 3))
+  w.step({ do: 'disconnect', d: 1 })
+  sync(w, 0)
+  w.step(assign(0, 0))
+  sync(w, 0)
+  ends(w)
+  assert.equal(w.actor.db.t.get('k')!.b.value, 0)
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['applied', 'rejected'])
 })
 
 vector('an earlier socket is closed when its client says hello again, though that hello is answered incompatible', 2, (w) => {

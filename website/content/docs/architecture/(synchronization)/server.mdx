@@ -206,10 +206,23 @@ A row is named by its key's columns. A counter is added to, never set.
 
 **State, and a short change log beside it.** The sync actor holds the latest
 state and judges every change against it. For each transaction it also
-keeps, for a period, the message it sent to the connected devices. To
-answer "everything after cursor N" it sends those messages again; a device
-that was away for longer than they are kept is sent the state whole. So
-what a reconnect reads grows with what changed, not with the tables, and
+keeps, for a period, the message it sent to the connected devices. There
+are three ways a device hears:
+
+| | Sends |
+| --- | --- |
+| **Live** | each change, as it is made |
+| **Catch-up**, after time away | what the rows have come to since the device's cursor |
+| **Full resync**, after longer than changes are kept | the state whole |
+
+Catch-up looks in the kept changes for which rows changed, and reads what
+those rows hold now. A message taken back while a phone was off is never
+sent to that phone, and neither is a value that was written over
+([Catch-up](/docs/spec/connecting#catch-up)). It is one message, taken in
+whole or not at all; where it would be too large, the device takes the
+state whole.
+
+So what a reconnect reads grows with what changed, not with the tables, and
 nothing is kept for good that grows with the number of edits
 ([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)).
 
@@ -253,8 +266,14 @@ code in a sync actor, both needed for [From one sync actor to another](/docs/arc
 - after a batch has committed, Mofu calls a function of the app's with what
   changed;
 - the app can ask Mofu for everything changed after a version, in tables it
-  names. It is the reading a device catches up from, so it costs nothing
-  more to keep.
+  names. It is read from the kept changes, so it costs nothing more to
+  keep.
+
+**What was deleted stays in the kept changes for their period**, where no
+device is sent it. Nor does catch-up reach what has already left: a device
+that had the row and is offline, a copy in R2, a stream, a backup. Each
+forgets in its own time. A document that merges may keep in itself what
+was deleted from it; that is its format's.
 
 ## When the tables change
 

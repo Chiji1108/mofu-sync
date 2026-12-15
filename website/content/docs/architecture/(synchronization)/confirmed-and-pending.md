@@ -61,7 +61,7 @@ message was lost.
 | --- | --- |
 | A waiting column is not written over | Written to the confirmed state; the row is worked out again |
 | The answer and the changes may arrive in either order | There is one line |
-| A lost answer is read from the welcome | Catch-up brings the same line again |
+| A lost answer is read from the welcome | Catch-up names the last batch, and brings what the rows have come to |
 | A counter is the received value plus what is unanswered | Rule 1 |
 | A rejected change, a row found gone, a refused delete undone | The operation is dropped; the row is the confirmed one again |
 | A full resync keeps waiting rows and asks for them by key | The confirmed state is replaced; the rows are worked out again |
@@ -120,7 +120,14 @@ Three things the rules left open, decided by what held when run.
 - **Starting over sends only the tables held whole.** Of the others a
   device asks for what it wants, as it does the first time. And a device
   away for long is not skipped ahead to the newest page: it is sent what
-  the change log holds, or it starts over.
+  changed, or it starts over.
+- **Catch-up sends what the rows have come to, in one message.** It sent
+  every kept change again, so a message taken back was sent to a phone
+  that had never had it, and then deleted there. Sent in parts, what has
+  come so far would be neither what the device had nor what the actor
+  has: a row taken in before the cut and deleted after it would stay,
+  since at the cursor it was not there. So it is one message, or a full
+  resync ([Catch-up](/docs/spec/connecting#catch-up)).
 - **An operation needs no row on the device.** A row let go, or not
   taken again after starting over, is not kept for the operations that
   name it. They are sent as they are.
@@ -178,6 +185,11 @@ By a program, before it is written as rules.
   in the end: a reader that is not told the actor's epoch when it takes
   the actor whole, and a reader that waits for *born* where it could go by
   the epoch alone. Each is put right by the *born* record that follows.
+- Catch-up is also checked against the plainer way. Two worlds are given
+  the same steps: in one a device is sent what its rows have come to, in
+  the other it reads every change it missed, one by one. They must not be
+  told apart from outside at any step, the pushes after it and what
+  became of them included. Of six breaks of its rules, all are noticed.
 - A history that breaks one of these is cut down by fast-check to the
   shortest that still does, and that history becomes a
   [vector](/docs/spec/test-vectors).

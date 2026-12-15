@@ -141,7 +141,7 @@ time. A row's visibility is a boundary that does not.
   was kept while they were blocked. That is what "fixed when it is made"
   means here, and it is what makes it cheap.
 - **Everything the sync actor sends goes through one filter**: changes as
-  they happen, the change log sent again, the whole on starting over,
+  they happen, what a device missed, the whole on starting over,
   pages, and rows asked for by key (which are answered *gone*). There is
   one place in the core where a row is handed to a socket, and the filter
   is there. A row that excludes someone that slips past is a leak, so each of
@@ -166,9 +166,9 @@ time. A row's visibility is a boundary that does not.
   back what was sent.
 - **To the identity it excludes, the row is not there.** A change to
   its key from that identity is answered as a change to a missing row.
-- **It costs only where it is used.** An entry of the change log is sent
-  as it was stored unless one of its rows excludes someone; only then
-  is it made again for that identity.
+- **It costs only where it is used.** A change is sent to every socket as
+  one message unless one of its rows excludes someone; only then is it
+  made again for that identity.
 - **A database is one identity's at a time.** It says on connecting whose
   rows it holds, and one that connects as someone else takes the sync
   actor whole again: what it held was sent to another reader.
@@ -219,7 +219,7 @@ nor do the reactions to it.
   each insert into a table that is partitioned and paged
   ([Cost](/docs/architecture/cost)).
 - What it costs to catch up a device that was away for long. It is sent
-  every change the change log holds since, for partitions it does not hold too,
+  every row changed since that the change log names, for partitions it does not hold too,
   or it starts over. The sync actor does not skip ahead to the newest
   page of a busy partition: that took a rule of its own, and was left out.
 - The largest page, now that a page carries the rows that follow its

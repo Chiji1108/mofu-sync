@@ -49,8 +49,8 @@ one. Who was present on it is gone for the others.
   two;
 - the device's cursor is before *change log start* (the actor no longer keeps
   what the device missed);
-- the actor chooses to: the change log after the cursor is more than it
-  will send.
+- the actor chooses to: what it would send to continue is more than one
+  message holds, or than it will send.
 
 A device that is welcomed with `full_resync` gives up its cursor in the same
 transaction in which it acts on the welcome, and has one again when it has
@@ -62,9 +62,9 @@ before it does anything else with the welcome ([Reset](#reset)).
 
 ## Catch-up
 
-After welcome the actor sends, as one or more **changes** messages
-([Receiving changes](/docs/spec/receiving)), everything between the
-device's cursor and welcome's `version`. All of it comes from one reading
+After welcome the actor sends, in **changes** messages
+([Receiving changes](/docs/spec/receiving)), what brings the device from
+its cursor to welcome's `version`. All of it comes from one reading
 of the actor, taken before the actor reads the device's next message, and
 the last message is marked `caught up`. Changes the actor applies
 afterwards are sent afterwards.
@@ -72,11 +72,46 @@ afterwards are sent afterwards.
 The last message always says the last batch applied from this client
 ([The in-flight batch](#the-in-flight-batch)).
 
-**Continuing**, the actor sends the entries of its change log after the
-cursor, oldest first, each as the message it was, less what excludes
-the socket's identity. The device takes them as it takes changes that
-arrive live. An entry made by a batch of this client's says so, as it did
-when it was first sent.
+**Continuing**, the actor sends one message: what the rows have come to
+since the cursor, not each change on the way. Its `after` is the device's
+cursor and its `version` is welcome's. The change log says which rows
+changed and which of their columns were written; the values are those the
+rows hold at that reading.
+
+A row is looked at by its lives. *Before* is the generation the
+identity was sent as of the cursor, *now* the generation it may be sent at
+the reading, and either may be none: no row was there, or the row
+excluded the identity.
+
+| Before | Now | Sent |
+| --- | --- | --- |
+| a generation | the same | an *update*: each column written since, with the value held and its version, and the generations of inserts coalesced into the row since |
+| a generation | none | a *delete* of the one before |
+| none | a generation | an *insert* of the row as it is |
+| a generation | another | a *delete* of the one before, and an *insert* of the one now |
+| none | none | nothing |
+
+- A row deleted with its parent is told by the parent's *delete*.
+- Whom a row excludes is of its life. A delete is left out or sent by
+  whom the deleted row excluded, whatever the row now under its key says.
+- A merging column is sent as the document the actor holds, as the payload
+  to merge in, and not as the payloads that made it. A column
+  restarted since carries its new generation, and is put in place of what
+  was held.
+- The *deletes* come first, then the *updates*, then the *inserts*, a row
+  after the one it follows. An *insert* may name its parent by a
+  generation that was coalesced into it since, which an *update* in the
+  same message tells.
+
+So what was written and then written over, or made and then deleted, while
+a device was away is not sent to it. That is said of the reading: what was
+sent before it, or is on its way, is not called back.
+
+The message is written in one transaction, as every changes message is,
+so a socket that closes before it has arrived whole leaves the device's
+rows and its cursor as they were. It is never sent in parts. Where it
+would be larger than a message may be, the actor does not continue, and
+welcomes the device with `full_resync`.
 
 **In a full resync**, the actor sends its state as *inserts*, in messages that
 carry no `after`:
@@ -120,9 +155,9 @@ is sent again.
 This one rule covers every case:
 
 - **The message was lost** (the socket closed after the actor applied the
-  batch). Catch-up brings the entry again, or the last message names
-  the batch, or a full resync does. The values the batch wrote come by the
-  same road.
+  batch). The last message of catch-up names the batch, continuing or in
+  a full resync. The values the batch wrote come by the same road, where
+  nothing has been written over them since.
 - **The actor is not the one the device last spoke to**. The device was
   reset on reading the welcome: its outbox is empty and it has no
   in-flight batch.

@@ -72,7 +72,8 @@ actor is told is between it and its host, and is not a message of this
 protocol.
 
 The actor holds the latest state and judges every batch against it. The
-change log is only how a device that was away is told what it missed
+change log is only how the actor knows which rows a device that was away
+has missed something of
 ([Catch-up](/docs/spec/connecting#catch-up)).
 
 ## Trimming the change log
