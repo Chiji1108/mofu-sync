@@ -221,8 +221,9 @@ title: Open questions
     *rejected*.
   - Whether an index is billed as rows written, which changes how much
     is saved and not whether.
-  - How the app reads a row's arrival on the server, to order a chat by
-    it, without naming Mofu's column.
+  - How the app's own query on the server leaves out rows that exclude
+    someone, to count what one person has not read. A row's visibility is
+    packed with the rest of its record, where a query cannot look.
 - **Reset and contracts.** What a client's API hands the app of an
   operation taken out at a reset beyond its values, and whether a client
   should offer to write them again. How often a device told

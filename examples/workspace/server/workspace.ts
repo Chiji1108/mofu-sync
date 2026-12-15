@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
-import { eq } from 'drizzle-orm'
-import { days, hours, mofu, reject, type ActorVersion, type Changes, type Db } from '@mofu-sync/durable-objects'
+import { and, count, eq, gt, ne, notInArray } from 'drizzle-orm'
+import { arrival, days, hours, mofu, reject, type ActorVersion, type Changes, type Db } from '@mofu-sync/durable-objects'
 import { k2, type Stream } from '@mofu-sync/k2'
 import { attachments, r2 } from '@mofu-sync/r2'
 import * as schema from './schema.ts'
@@ -134,6 +134,18 @@ export class WorkspaceActor extends DurableObject<Env> {
   // Called by a person's actor: the tasks changed after a moment.
   tasksSince(after: ActorVersion | null) {
     return this.mofu.since(after, { tables: [tasks] })
+  }
+
+  // How many messages of a channel came after the one this person has read to,
+  // for the badge of a notification.
+  unread(channelId: string, reader: Identity, readTo: number) {
+    const { db } = this.mofu
+    return db.select({ unread: count() }).from(messages).where(and(
+      eq(messages.channelId, channelId),
+      gt(arrival(messages), readTo),
+      ne(messages.author, reader),
+      notInArray(messages.author, blockedBy(db, reader)),
+    )).get()!.unread
   }
 
   // The app's own write: called by a scheduled job, or by another actor.

@@ -2,7 +2,7 @@
 // it is here so that the code on the site is checked by a compiler, and so
 // that what cannot be said in types shows.
 
-import type { InferInsertModel, InferSelectModel } from 'drizzle-orm'
+import type { InferInsertModel, InferSelectModel, SQL } from 'drizzle-orm'
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Manifest } from './definition.ts'
@@ -202,6 +202,15 @@ export type Mofu<S extends Schema, I> = {
 }
 
 export declare function mofu<S extends Schema, I = string>(ctx: DurableObjectState, options: Options<S, I>): Mofu<S, I>
+
+/**
+ * The order in which rows reached the actor, for a query of the app's: to
+ * select, to order by, or to compare. Each row of a synced table has a number
+ * of its own, greater than that of every row before it, and keeps it. The
+ * numbers are not consecutive, so rows are counted and not subtracted. It is
+ * for reading, and for tables that are synced.
+ */
+export declare function arrival(table: SQLiteTable): SQL<number>
 
 // -------------------------------------------------------------- worker
 

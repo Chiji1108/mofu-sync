@@ -25,6 +25,7 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | `yjs()`, `custom(format)` | `column` | a document, and the format it merges by |
 | `attachment()` | `column` | a reference to bytes kept outside the row, in a text column |
 | `config(config)` | `mofu.config.ts` (`@mofu-sync/cli`) | what `mofu generate` writes, and where |
+| `arrival(table)` | a query of the app's, in a Durable Object | the order in which rows reached the actor ([The order rows arrived in](/docs/architecture/server#the-order-rows-arrived-in)) |
 | `reject(reason)` | a check | refuses a change, with the reason the person is told |
 | `days(n)`, `hours(n)` | the options | a length of time |
 | `toActor(request, to)` | a Worker | sends a device's request on to its sync actor, and answers one for an attachment |
