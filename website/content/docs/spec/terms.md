@@ -49,7 +49,7 @@ has been restored. A restore changes both.
   no longer has the id, and the bytes are deleted later
   ([Attachments](/docs/spec/attachments)).
 - **Reference**: the value of an **attachment column**: an attachment's
-  id, hash and size, with its media type, a name, and a part that is the
+  id and size, with its media type, a name, and a part that is the
   app's.
 - **Primary key**, or **key**: the values of a table's primary key columns,
   in the order the table declares them: one value, or several (a

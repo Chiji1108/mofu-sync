@@ -379,31 +379,30 @@ Presence and broadcast:
 Attachments (none of these is written yet; the rules are held by a
 model of their own, `packages/model/src/attachments.ts`):
 
-- the hash of a file of one part, of exactly two parts, and of two parts
+- the parts of a file of one byte, of exactly two parts, and of two parts
   and one byte;
 - a reference with a member too many, an id that is not 32 hex digits,
   a size of 0, and one of 4,097 bytes: each *rejected*;
 - a change that references an attachment the actor does not have, one
-  with another hash, one with another size, and one the sender was
+  with another size, and one the sender was
   neither granted nor shown: each *rejected*; one that references an
   attachment only granted: *applied*;
 - a reference copied from a visible row into another row: *applied*,
   with nothing sent to storage;
 - `attach` for an id another identity has: refused as *taken*; over the
-  app's limit: refused as *too large*; again for a grant with some parts
-  taken: the ones still missing;
+  app's limit: refused as *too large*; again for a grant: the same upload
+  id;
 - a part sent by an identity the attachment is not granted to: 404; one
-  of another length: 400; one already taken: 204, and the bytes are as
-  they were; any part or read by an identity that may not connect: 403;
-- parts whose hashes are not the ones the hash says: not stored, and
-  every part is missing again;
-- the same part sent twice at once with different bytes, and reported in
-  the other order: not stored as either;
-- the actor stopped after it took the last part: `attach` is answered
-  stored;
+  of another length: 400; one sent twice: 204 and the same mark; any part
+  or read by an identity that may not connect: 403;
+- completed with a mark too few: 400, and the upload is still open; with
+  a mark storage did not give: 409, and `attach` has another upload id;
+- the actor stopped after storage completed the upload: completed again,
+  204, and no part is sent again;
 - an upload storage has ended: the next part is answered 409, and
-  `attach` has every part missing;
-- a part reported under a name given up since: passed over;
+  `attach` has another upload id;
+- an upload given up found gone once more: the one begun since stays;
+- storage that does not answer: 503, and the upload is as it was;
 - a part sent after the attachment is stored: the object is as it was;
 - a read by the one it was granted to, by one shown it by a row, and by
   one with the id alone, of an attachment stored and of one only granted:
@@ -412,15 +411,16 @@ model of their own, `packages/model/src/attachments.ts`):
   device away at the time asks when it is back; one told `stored` while
   it was asking, and answered 409, asks again;
 - a grant left alone for the app's period: with no row, the id is gone;
-  with a row, it is kept with the parts it has;
+  with a row, it is kept with its upload;
 - an attachment released: a change that references it is *rejected*, and
   `attach` for its id begins another upload under another name;
 - an actor restored to before a release has the attachment as stored and
-  its bytes; one restored twice deletes nothing until the whole period
+  its bytes; one restored to before its upload was completed finds it
+  at the first part sent; one restored twice deletes nothing until the whole period
   has gone by since the second;
-- a device that loses its socket between two parts sends only what it is
-  told is missing;
+- a device that loses its socket between two parts sends only those it
+  has no mark of; one told another upload id sends them all;
 - a device does not push while an attachment of the batch has had no
-  `attached` on the socket, and pushes once it has: parts missing, with the
+  `attached` on the socket, and pushes once it has: an upload id, with the
   bytes not sent; refused as *too large*, and the operation comes back
   *rejected*.

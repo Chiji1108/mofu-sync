@@ -8,26 +8,27 @@
 // the actor in one step; outboxes, batches and generations are not here.
 //
 // Modelled: an attachment granted, referenced by rows before its bytes are
-// there, sent in parts through a Worker that asks the actor first and
-// reports to it after, stored once its parts are what its hash says,
-// released and deleted (released, its id is free and its object only waits
-// to be deleted); a part that lands late, twice, or on an upload that is
-// gone, and a report that is late or lost; the actor stopped between the
-// last part and storing; an upload storage has ended; a name in storage
-// made anew at each upload, and deleted like a released one when it is given
-// up; a reader told to wait, and told when the wait is over, whatever its
+// there, sent in parts through a Worker that asks the actor first, completed
+// by the actor from the marks its device kept of the parts, released and
+// deleted (released, its id is free and its object only waits to be deleted);
+// a part that lands late, twice, or on an upload that is gone, and an answer
+// that is late or lost; the actor stopped between completing an upload and
+// keeping that it did; an upload storage has ended; a name in storage made
+// anew at each upload, and deleted like a released one when it is given up; a
+// reader told to wait, and told when the wait is over, whatever its
 // connection does meanwhile; a delete that lands late or never; the actor
 // restored to any moment of the restore period, also one of a history it had
-// left, and a restore undone; a device that lies about a hash, sends other
-// bytes, or names an attachment it was never shown.
+// left, and a restore undone; a device that lies about a size, sends other
+// bytes, leaves parts out, or names an attachment it was never shown.
 //
-// Not modelled: ranges of a read, a device's own store, a reset.
+// Not modelled: that the bytes are the ones the device meant (nothing checks
+// it), ranges of a read, a device's own store, a reset.
 
 /** The longest the actor can be restored over. */
 export const RESTORE = 5
 /** How long an attachment no row references stays stored, or granted. */
 export const IDLE = 1
-/** How many parts every attachment here has. */
+/** How many parts every attachment here has. A size here is a number of parts. */
 export const PARTS = 2
 
 /** Ways the rules can be broken on purpose, to see that the tests notice. */
@@ -40,20 +41,20 @@ export const broken = {
   referenceUnregistered: false,
   /** A grant ends whether or not a row references the attachment. */
   expireReferenced: false,
-  /** An upload that is gone, or whose parts are wrong, is not begun again. */
+  /** An upload that is gone is not begun again. */
   notAgain: false,
-  /** The actor stopped after the last part does not go on when it is asked. */
-  notResumed: false,
-  /** Stored without comparing the parts with the hash. */
+  /** An upload that is gone is begun again without looking whether it was completed. */
+  notLooked: false,
+  /** Stored without comparing what storage has with the size. */
   unchecked: false,
-  /** Storage completes whatever parts it has, and not the ones reported. */
-  anyParts: false,
-  /** A report is taken for the attachment, whichever upload it is of. */
-  anyReport: false,
+  /** Storage takes parts for an upload that is complete. */
+  stillOpen: false,
+  /** That an upload is gone is believed of the attachment, whichever upload it was. */
+  anyUpload: false,
   /** A name given up is only aborted, and not deleted later. */
   forgetAbandoned: false,
-  /** A row may reference an attachment whatever hash it says. */
-  anyHash: false,
+  /** A row may reference an attachment whatever size it says. */
+  anySize: false,
   /** A row may reference an attachment its writer was never shown. */
   referenceUnseen: false,
   /** Reading by id alone. */
@@ -68,29 +69,33 @@ export const broken = {
 
 /** Object storage. Nothing here is set back when the actor is restored. */
 export class Storage {
-  objects = new Map<string, string>()
+  /** What each object is made of, in order. */
+  objects = new Map<string, number[]>()
   /** Uploads begun and not completed, with the parts sent so far. */
-  uploads = new Map<string, (number | null)[]>()
+  uploads = new Map<string, Map<number, number>>()
   /** Deletes the actor has asked for that have not arrived. */
   deletes: string[] = []
 
   begin(name: string) {
-    this.uploads.set(name, Array(PARTS).fill(null))
+    this.uploads.set(name, new Map())
   }
 
-  /** A part, in place of one sent before under its number. Storage answers with a mark of what it took, or that there is no such upload. */
+  /** A part, in place of one sent before under its number. Storage answers with a mark of what it took (the same for the same bytes), or that there is no such upload. */
   put(name: string, part: number, content: number): number | 'gone' {
     const upload = this.uploads.get(name)
-    if (!upload) return 'gone'
-    upload[part] = content
+    if (!upload) {
+      if (broken.stillOpen && this.objects.has(name)) this.objects.get(name)![part] = content
+      return 'gone'
+    }
+    upload.set(part, content)
     return content
   }
 
   /** Made whole of the parts named by their marks, or not at all. After it there is no upload to send parts to. */
-  complete(name: string, parts: (number | null)[]): boolean {
+  complete(name: string, marks: number[]): boolean {
     const upload = this.uploads.get(name)
-    if (!upload || (!broken.anyParts && upload.some((p, i) => p !== parts[i]))) return false
-    this.objects.set(name, hashOf(upload))
+    if (!upload || marks.some((mark, part) => upload.get(part) !== mark)) return false
+    this.objects.set(name, [...marks])
     this.uploads.delete(name)
     return true
   }
@@ -106,11 +111,8 @@ export class Storage {
   }
 }
 
-/** The hash of an attachment is of its parts, so whoever has seen each part can say it. Here it is the parts themselves. */
-export const hashOf = (parts: (number | null)[]) => parts.join('-')
-
-export type Reference = { id: number; hash: string }
-export type Registered = { state: 'granted' | 'stored'; hash: string; grantedTo: number; name: string; parts: (number | null)[]; at: number }
+export type Reference = { id: number; size: number }
+export type Registered = { state: 'granted' | 'stored'; size: number; grantedTo: number; name: string; at: number }
 /** An object no attachment names any more, and since when. It is never named again. */
 export type Released = { name: string; at: number }
 export type Row = { reference: Reference; visibleTo: number[] }
@@ -137,7 +139,7 @@ export class Actor {
   private begin(id: number) {
     const name = broken.nameById ? `id${id}` : `n${nextName++}`
     this.storage.begin(name)
-    return { name, parts: Array<number | null>(PARTS).fill(null) }
+    return { name }
   }
 
   /** A name the actor will not complete. What may be under it is deleted as a released object is. */
@@ -146,56 +148,55 @@ export class Actor {
     if (!broken.forgetAbandoned) this.released.push({ name, at: now })
   }
 
-  /** A device asks to upload. It is told which parts are still to send; none, where it is stored; or it is refused. */
-  ask(identity: number, id: number, hash: string, now: number): number[] | 'refused' {
+  /** A device asks to upload. It is told which upload to send to, or that the attachment is stored, or it is refused. */
+  ask(identity: number, id: number, size: number, now: number): { upload: string } | 'stored' | 'refused' {
     const held = this.attachments.get(id)
-    if (!held) {
-      this.attachments.set(id, { state: 'granted', hash, grantedTo: identity, at: now, ...this.begin(id) })
-    } else {
-      if (held.grantedTo !== identity || held.hash !== hash) return 'refused'
-      // Stopped after the last part: go on.
-      if (held.state === 'granted' && !broken.notResumed) this.finish(id, held, now)
-    }
-    const { state, parts } = this.attachments.get(id)!
-    return state === 'stored' ? [] : parts.flatMap((p, i) => (p === null ? [i] : []))
+    if (!held) this.attachments.set(id, { state: 'granted', size, grantedTo: identity, at: now, ...this.begin(id) })
+    else if (held.grantedTo !== identity || held.size !== size) return 'refused'
+    const { state, name } = this.attachments.get(id)!
+    return state === 'stored' ? 'stored' : { upload: name }
   }
 
-  /** The Worker asks, before it passes a part on: under which name, if this identity may send it at all. */
-  may(identity: number, id: number, part: number): string | null {
+  /** What a device sends is for the upload its attachment has now, and from the one it was granted to. */
+  private open(identity: number, id: number, upload: string) {
     const held = this.attachments.get(id)
-    return held?.state === 'granted' && held.grantedTo === identity && held.parts[part] === null ? held.name : null
+    return held?.state === 'granted' && held.grantedTo === identity && held.name === upload ? held : undefined
   }
 
-  /** The Worker reports what storage answered. `stops`: the actor stops once it has noted the part. */
-  took(id: number, name: string, part: number, answer: number | 'gone', now: number, stops = false) {
-    const held = this.attachments.get(id)
-    if (held?.state !== 'granted' || (held.name !== name && !broken.anyReport)) return
-    if (answer === 'gone') return this.again(id, held, now)
-    if (held.parts[part] !== null) return
-    held.parts[part] = answer
-    // An upload still going is not one that was left.
-    held.at = now
-    if (!stops) this.finish(id, held, now)
+  /** The Worker asks, before it passes a part on. An upload still going is not one that was left. */
+  may(identity: number, id: number, upload: string, now: number): boolean {
+    const held = this.open(identity, id, upload)
+    if (held) held.at = now
+    return held !== undefined
   }
 
-  /** With every part there: compare them with the hash, and complete the upload. */
-  private finish(id: number, held: Registered, now: number) {
-    if (held.parts.includes(null)) return
-    if (hashOf(held.parts) !== held.hash && !broken.unchecked) return this.again(id, held, now)
-    if (!this.storage.complete(held.name, held.parts)) return this.again(id, held, now)
-    Object.assign(held, { state: 'stored', at: now })
-    this.tell(id)
+  /** The device has a mark for every part. `stops`: the actor stops as soon as storage has answered. */
+  complete(identity: number, id: number, upload: string, marks: number[], now: number, stops = false) {
+    const held = this.open(identity, id, upload)
+    if (!held) return
+    const whole = marks.length === held.size || broken.unchecked
+    if (whole && this.storage.complete(upload, marks)) {
+      if (!stops) this.keep(id, held, now)
+    } else if (whole) this.gone(id, upload, now)
   }
 
   /**
-   * The upload cannot be completed: storage has ended it, its parts are
-   * wrong, or it was completed before the actor stopped or was restored.
-   * Whichever it was, it is begun anew.
+   * Storage has no such upload, or will not complete it. Either it was
+   * completed before the actor stopped or was restored, and the object is
+   * there; or it is begun anew.
    */
-  private again(id: number, held: Registered, now: number) {
+  gone(id: number, upload: string, now: number) {
+    const held = this.attachments.get(id)
+    if (held?.state !== 'granted' || (held.name !== upload && !broken.anyUpload)) return
+    if (this.storage.objects.get(held.name)?.length === held.size && !broken.notLooked) return this.keep(id, held, now)
     if (broken.notAgain) return
     this.abandon(held.name, now)
     Object.assign(held, this.begin(id))
+  }
+
+  private keep(id: number, held: Registered, now: number) {
+    Object.assign(held, { state: 'stored', at: now })
+    this.tell(id)
   }
 
   shown(identity: number, id: number) {
@@ -212,7 +213,7 @@ export class Actor {
     if (!held) {
       if (!broken.referenceUnregistered) return false
     } else {
-      if (held.hash !== reference.hash && !broken.anyHash) return false
+      if (held.size !== reference.size && !broken.anySize) return false
       if (held.grantedTo !== identity && !this.shown(identity, reference.id) && !broken.referenceUnseen) return false
     }
     const before = this.rows.get(key)?.reference.id
@@ -287,11 +288,13 @@ export type Step =
   | { do: 'send'; device: number; attachment: number; part: number; content?: number }
   /** A part reaches storage. */
   | { do: 'put'; which: number }
-  /** What storage answered reaches the actor, or is lost with the Worker. */
-  | { do: 'report'; which: number; lost?: boolean; stops?: boolean }
+  /** What storage answered reaches the device, and the actor where the upload is gone; or is lost with the Worker. */
+  | { do: 'report'; which: number; lost?: boolean }
+  /** A device gives the marks it has, in order. An honest one waits until it has them all. */
+  | { do: 'complete'; attachment: number; early?: boolean; stops?: boolean }
   /** Storage ends an upload that has been open too long. */
   | { do: 'end'; attachment: number }
-  | { do: 'write'; device: number; key: string; attachment: number; visibleTo: number[]; hash?: boolean }
+  | { do: 'write'; device: number; key: string; attachment: number; visibleTo: number[]; liar?: boolean }
   | { do: 'delete'; key: string }
   /** A device asks for the bytes. `slow`: the answer is made now and arrives later. */
   | { do: 'read'; device: number; attachment: number; slow?: boolean }
@@ -313,17 +316,19 @@ export class World {
   restoredAt = 0
   /** Every state the actor has been in, with when. What a restore chooses from. */
   history: { at: number; state: State }[] = [{ at: 0, state: this.actor.snapshot() }]
-  /** Parts between a Worker and storage, under the name the actor gave when it was asked. */
-  sending: { attachment: number; name: string; part: number; content: number }[] = []
-  /** Storage's answers, between a Worker and the actor. */
-  reports: { attachment: number; name: string; part: number; answer: number | 'gone' }[] = []
+  /** What each attachment's device keeps of its upload: which one it is, and the marks of the parts. */
+  kept = new Map<number, { upload: string; marks: (number | undefined)[] }>()
+  /** Parts between a Worker and storage. */
+  sending: { attachment: number; upload: string; part: number; content: number }[] = []
+  /** Storage's answers, on their way back. */
+  reports: { attachment: number; upload: string; part: number; answer: number | 'gone' }[] = []
   /** Answers to a read, on their way to the device. */
   answers: Asked[] = []
   connected = new Set([0, 1, 2])
   /** The attachments each device shows as on their way. */
   waiting = new Map<number, Set<number>>([0, 1, 2].map((d) => [d, new Set()]))
   /** What each object held when its attachment was first stored. */
-  first = new Map<string, string>()
+  first = new Map<string, number[]>()
   /** What a read gave, for the test to judge. */
   lastRead: { device: number; attachment: number; name: string | null; pending: boolean } | undefined
   /** A write that was taken from someone who could not have known the attachment. */
@@ -333,10 +338,9 @@ export class World {
     resetNames()
   }
 
-  /** The device that made an attachment, and its bytes. Both follow from its number. */
+  /** The device that made an attachment, and what is in a part of it. Both follow from its number. */
   static owner = (attachment: number) => attachment % 3
-  static content = (attachment: number) => Array.from({ length: PARTS }, (_, part) => 100 * (part + 1) + attachment)
-  static hash = (attachment: number) => hashOf(World.content(attachment))
+  static content = (attachment: number, part: number) => 100 * (part + 1) + attachment
 
   /** The actor says an attachment is stored, to each open socket whose identity may read it. Said once, and not kept. */
   private tell(id: number) {
@@ -369,22 +373,38 @@ export class World {
       case 'pass':
         this.now += s.time
         return
-      case 'ask':
-        this.actor.ask(s.device, s.attachment, s.liar ? 'lie' : World.hash(s.attachment), this.now)
+      case 'ask': {
+        const answer = this.actor.ask(s.device, s.attachment, s.liar ? PARTS + 1 : PARTS, this.now)
+        // Marks are of one upload. Told of another, the device has none.
+        if (typeof answer === 'object' && this.kept.get(s.attachment)?.upload !== answer.upload) this.kept.set(s.attachment, { upload: answer.upload, marks: [] })
         break
+      }
       case 'send': {
-        const name = this.actor.may(s.device, s.attachment, s.part)
-        if (name !== null) this.sending.push({ attachment: s.attachment, name, part: s.part, content: s.content ?? World.content(s.attachment)[s.part]! })
-        return
+        const upload = this.kept.get(s.attachment)?.upload
+        if (upload !== undefined && this.actor.may(s.device, s.attachment, upload, this.now))
+          this.sending.push({ attachment: s.attachment, upload, part: s.part, content: s.content ?? World.content(s.attachment, s.part) })
+        break
       }
       case 'put': {
         const [sent] = this.sending.splice(s.which, 1)
-        if (sent) this.reports.push({ ...sent, answer: this.storage.put(sent.name, sent.part, sent.content) })
-        return
+        if (sent) this.reports.push({ ...sent, answer: this.storage.put(sent.upload, sent.part, sent.content) })
+        break
       }
       case 'report': {
         const [report] = this.reports.splice(s.which, 1)
-        if (report && !s.lost) this.actor.took(report.attachment, report.name, report.part, report.answer, this.now, s.stops)
+        if (!report || s.lost) return
+        const kept = this.kept.get(report.attachment)
+        if (report.answer === 'gone') this.actor.gone(report.attachment, report.upload, this.now)
+        else if (kept?.upload === report.upload) kept.marks[report.part] = report.answer
+        break
+      }
+      case 'complete': {
+        const kept = this.kept.get(s.attachment)
+        const held = this.actor.attachments.get(s.attachment)
+        if (!kept || !held) return
+        const marks = Array.from(kept.marks).filter((mark) => mark !== undefined)
+        if (marks.length < held.size && !s.early) return
+        this.actor.complete(held.grantedTo, s.attachment, kept.upload, marks, this.now, s.stops)
         break
       }
       case 'end': {
@@ -394,7 +414,7 @@ export class World {
       }
       case 'write': {
         const mayName = this.actor.attachments.get(s.attachment)?.grantedTo === s.device || this.actor.shown(s.device, s.attachment)
-        const taken = this.actor.write(s.device, s.key, { id: s.attachment, hash: s.hash ? 'lie' : World.hash(s.attachment) }, s.visibleTo, this.now)
+        const taken = this.actor.write(s.device, s.key, { id: s.attachment, size: s.liar ? PARTS + 2 : (this.actor.attachments.get(s.attachment)?.size ?? PARTS) }, s.visibleTo, this.now)
         if (taken && !mayName) this.unseen = `device ${s.device} referenced attachment ${s.attachment}, which it was neither granted nor shown`
         break
       }
@@ -440,7 +460,7 @@ export class World {
     for (const [device, ids] of this.waiting) for (const id of ids) if (!this.actor.mayRead(device, id)) ids.delete(id)
     this.answers = this.answers.filter((a) => a.answer === null || this.actor.mayRead(a.device, a.attachment))
     for (const [, held] of this.actor.attachments)
-      if (held.state === 'stored' && !this.first.has(held.name) && this.storage.objects.has(held.name)) this.first.set(held.name, this.storage.objects.get(held.name)!)
+      if (held.state === 'stored' && !this.first.has(held.name) && this.storage.objects.has(held.name)) this.first.set(held.name, [...this.storage.objects.get(held.name)!])
     this.history.push({ at: this.now, state: this.actor.snapshot() })
   }
 
@@ -458,14 +478,14 @@ export class World {
     for (const [key, row] of rows) {
       const held = attachments.get(row.reference.id)
       if (!held) wrong.push(`row ${key} references attachment ${row.reference.id}, which is not there`)
-      else if (held.hash !== row.reference.hash) wrong.push(`row ${key} says hash ${row.reference.hash} of an attachment registered with ${held.hash}`)
+      else if (held.size !== row.reference.size) wrong.push(`row ${key} says size ${row.reference.size} of an attachment registered with ${held.size}`)
     }
     for (const [id, held] of attachments) {
       if (held.state === 'granted') continue
       const bytes = this.storage.objects.get(held.name)
       if (bytes === undefined) wrong.push(`attachment ${id} is stored and its bytes are gone`)
-      else if (bytes !== held.hash) wrong.push(`attachment ${id} is stored with bytes that are not what its hash says`)
-      else if (this.first.has(held.name) && bytes !== this.first.get(held.name)) wrong.push(`attachment ${id}'s bytes changed after it was stored`)
+      else if (bytes.length !== held.size) wrong.push(`attachment ${id} is stored with ${bytes.length} parts and not ${held.size}`)
+      else if (this.first.has(held.name) && bytes.join() !== this.first.get(held.name)!.join()) wrong.push(`attachment ${id}'s bytes changed after it was stored`)
     }
     for (const device of this.connected)
       for (const id of this.waiting.get(device)!)

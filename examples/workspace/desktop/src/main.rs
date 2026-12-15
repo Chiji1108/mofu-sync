@@ -77,7 +77,7 @@ async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
 // reach the server this machine alone has them.
 async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let workspace = sync.open("workspaces/design-team").await?;
-    // Copied into this machine's store and hashed. Nothing waits for the server.
+    // Copied into this machine's store. Nothing waits for the server.
     let about = About { name: document.file_name().and_then(|name| name.to_str()), ..Default::default() };
     let reference = workspace.attachments().create(document, "application/pdf", about).await?;
     let tx = db.begin().await?;

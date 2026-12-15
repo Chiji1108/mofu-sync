@@ -71,7 +71,7 @@ suspend fun send(db: AppDatabase, body: String) {
 // reach the server this device alone has them.
 suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
     val workspace = mofu.open("workspaces/design-team")
-    // Copied into this device's store and hashed. Nothing waits for the server.
+    // Copied into this device's store. Nothing waits for the server.
     val file = workspace.attachments.create(photo, type = "image/jpeg", name = photo.name)
     val messageId = UUID.randomUUID().toString()
     db.files().insert(

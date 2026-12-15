@@ -81,8 +81,6 @@ public struct Holds: Sendable {
 public struct Reference: Codable, Hashable, Sendable {
   /// The attachment id: 32 hex digits, made on the device.
   public var id: String
-  /// `sha256-8m:` and the hash of the bytes.
-  public var hash: String
   /// The number of bytes.
   public var size: Int64
   /// The media type, as the device said it.
@@ -96,7 +94,7 @@ public struct Reference: Codable, Hashable, Sendable {
 
 /// Where the bytes of a reference are, for this device.
 public enum AttachmentLocation: Sendable {
-  /// Here, whole, and checked against the reference's hash.
+  /// Here, and whole.
   case device(URL)
   /// On the server, at a URL that does not change. The request carries what says who is asking.
   case server(URLRequest)
@@ -221,7 +219,7 @@ public final class Mofu: Sendable {
     /// Where the bytes are, from now on: once it is known, on each change, and again when the device
     /// is back online. No bytes are fetched.
     public func location(_ reference: Reference) -> AsyncStream<AttachmentLocation> { fatalError() }
-    /// Bring the bytes to this device, check them against the hash, and keep them while there is room.
+    /// Bring the bytes to this device, and keep them while there is room.
     public func download(_ reference: Reference) async throws -> URL { fatalError() }
     /// The attachments on their way.
     public var uploads: AsyncStream<[Upload]> { fatalError() }

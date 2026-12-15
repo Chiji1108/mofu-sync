@@ -154,8 +154,6 @@ pub enum Error {
 pub struct Reference {
     /// The attachment id: 32 hex digits, made on the device.
     pub id: String,
-    /// `sha256-8m:` and the hash of the bytes.
-    pub hash: String,
     /// The number of bytes.
     pub size: u64,
     /// The media type, as the device said it.
@@ -178,7 +176,7 @@ impl Reference {
 /// Where the bytes of a reference are, for this device.
 #[derive(Clone, Debug)]
 pub enum AttachmentLocation {
-    /// Here, whole, and checked against the reference's hash.
+    /// Here, and whole.
     Device(PathBuf),
     /// On the server, at a URL that does not change. The headers say who is asking.
     Server { url: String, headers: Vec<(String, String)> },
@@ -223,7 +221,7 @@ impl Attachments<'_> {
     pub fn location(&self, _reference: &Reference) -> watch::Receiver<Option<AttachmentLocation>> {
         todo!()
     }
-    /// Bring the bytes to this device, check them against the hash, and keep them while there is room.
+    /// Bring the bytes to this device, and keep them while there is room.
     pub async fn download(&self, _reference: &Reference) -> Result<PathBuf, Error> {
         todo!()
     }

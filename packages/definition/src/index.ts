@@ -45,8 +45,6 @@ export type ColumnDefinition = {
 export type Reference<A = undefined> = {
   /** The attachment id: 32 hex digits, made on the device. */
   id: string
-  /** `sha256-8m:` and the hash of the bytes. */
-  hash: string
   /** The number of bytes. */
   size: number
   /** The media type, as the device said it. */

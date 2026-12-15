@@ -104,8 +104,6 @@ class Config {
 data class Reference(
     /** The attachment id: 32 hex digits, made on the device. */
     val id: String,
-    /** `sha256-8m:` and the hash of the bytes. */
-    val hash: String,
     /** The number of bytes. */
     val size: Long,
     /** The media type, as the device said it. */
@@ -124,7 +122,7 @@ data class Reference(
 
 /** Where the bytes of a reference are, for this device. */
 sealed interface AttachmentLocation {
-    /** Here, whole, and checked against the reference's hash. */
+    /** Here, and whole. */
     data class OnDevice(val file: File) : AttachmentLocation
     /** On the server, at a URL that does not change. The headers say who is asking. */
     data class OnServer(val url: String, val headers: Map<String, String>) : AttachmentLocation
@@ -219,7 +217,7 @@ class Mofu private constructor() {
     class Attachments {
         /**
          * Make an attachment from a file. The file is copied into this
-         * device's store and hashed, and sending goes on in the background,
+         * device's store, and sending goes on in the background,
          * through restarts of the app. What comes back is written into a
          * row like any value. The row does not wait for the bytes, nor the
          * bytes for the row.
@@ -230,7 +228,7 @@ class Mofu private constructor() {
          * and again when the device is back online. No bytes are fetched.
          */
         fun location(reference: Reference): Flow<AttachmentLocation> = TODO()
-        /** Bring the bytes to this device, check them against the hash, and keep them while there is room. */
+        /** Bring the bytes to this device, and keep them while there is room. */
         suspend fun download(reference: Reference): File = TODO()
         /** The attachments on their way. */
         val uploads: Flow<List<Upload>> get() = TODO()

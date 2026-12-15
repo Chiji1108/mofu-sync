@@ -153,7 +153,7 @@ export type Broadcast<E> = {
 
 /** Where the bytes of a reference are, for this device. */
 export type AttachmentLocation =
-  | { at: 'device'; file: Blob } // here, whole, and checked against the reference's hash
+  | { at: 'device'; file: Blob } // here, and whole
   | { at: 'server'; url: string } // on the server, at a URL that does not change. Each request says who is asking
   | { at: 'pending' } // the device that made it has not sent its bytes yet
   | { at: 'nowhere' } // released, or not this person's to read
@@ -173,7 +173,7 @@ export type Upload = {
 export type Attachments = {
   /**
    * Make an attachment from a file. The file is copied into this device's
-   * store and hashed, and sending begins when there is a connection. What
+   * store, and sending begins when there is a connection. What
    * comes back is written into a row like any value. The row does not wait
    * for the bytes, nor the bytes for the row.
    */
@@ -186,7 +186,7 @@ export type Attachments = {
    * returned stops it.
    */
   location(reference: Reference<unknown>, listener: (location: AttachmentLocation) => void): () => void
-  /** Bring the bytes to this device, check them against the hash, and keep them while there is room. */
+  /** Bring the bytes to this device, and keep them while there is room. */
   download(reference: Reference<unknown>): Promise<Blob>
   /** The attachments on their way. The listener is called now and on each change; the function returned stops it. */
   uploads(listener: (uploads: Upload[]) => void): () => void
