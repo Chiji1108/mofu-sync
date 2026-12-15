@@ -22,7 +22,8 @@ batches did. A device that was away is brought up to date by what its rows have 
 `batch` is set on the message that carries a batch's changes, when it goes
 to the client that sent the batch; and on the
 last message of catch-up, where it names the last batch applied from
-the client, or 0.
+the client, or 0. Its versions are those the batch's own operations took, wherever it is named: what the app's server wrote in the same
+transaction comes after them, and is in conflict with what the device has not yet sent, as another's write is.
 
 A transaction whose row changes are more than a message may hold is sent [in parts](/docs/spec/connecting#in-parts), as catch-up is, with
 `batch` on the last alone. The device applies

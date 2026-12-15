@@ -263,3 +263,15 @@ test('an asynchronous transaction or `changed` is refused, and the change `chang
   core.insert('tasks', { id: 't', title: 'One' }, 'g')
   assert.deepEqual([count('tasks'), count('mofu_events')], [1, 1])
 })
+
+test('a batch is said to have taken the versions of its own operations, at once and after a reconnect, and not those of `changed`', () => {
+  const { core } = make({}, (e, core) => {
+    for (const c of e.changes) if (c.kind === 'insert') core.update('tasks', [c.row.id!], { title: 'From the server' })
+  })
+  const a = connect(core, 'a')
+  a.read()
+  core.push(a.line, { type: 'push', batch: 1, ops: [insert(1, 't', { title: 'One' })] })
+  const [live] = a.read()
+  assert.deepEqual([live!.version, live!.batch], [2, { number: 1, after: 0, version: 1 }])
+  assert.deepEqual(connect(core, 'a', 0).read()[0]!.batch, live!.batch)
+})

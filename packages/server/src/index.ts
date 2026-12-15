@@ -183,14 +183,17 @@ export class Core {
     if (this.connected.get(from.client) !== from) return
     if (push.batch <= this.client(from.client).number) return
     const after = this.version
+    const batch: Batch = { number: push.batch, after, version: after }
     const results: Result[] = []
     this.transaction(() => {
       for (const op of push.ops) {
         const { result, reason } = this.apply(op, after, from.identity)
         results.push(reason === undefined ? [op.seq, result] : [op.seq, result, reason])
       }
-      this.sql.run('insert or replace into mofu_clients values (?, ?, ?, ?, ?, ?)', from.client, push.batch, after, this.version, JSON.stringify(results), this.options.now())
-    }, { from, batch: push.batch, results })
+      // What an extension writes after it is no part of the batch: the device has not seen that.
+      batch.version = this.version
+      this.sql.run('insert or replace into mofu_clients values (?, ?, ?, ?, ?, ?)', from.client, batch.number, after, batch.version, JSON.stringify(results), this.options.now())
+    }, { from, batch, results })
   }
 
   private client(client: string): Batch & { results?: Result[] } {
@@ -249,7 +252,7 @@ export class Core {
    * Several writes as one transaction: where `body` throws, none is kept. One inside another joins it. The extension is
    * told at its end, and the devices once it has committed.
    */
-  transaction<T>(body: () => T, push?: { from: Connection; batch: number; results: Result[] }): T {
+  transaction<T>(body: () => T, push?: { from: Connection; batch: Batch; results: Result[] }): T {
     if (this.open) return body()
     const after = this.version
     this.open = true
@@ -273,7 +276,7 @@ export class Core {
     const others = [...this.connected.values()].filter((c) => c !== from && !c.place)
     if (this.version > after) this.send(others, after, after)
     // A batch that changed nothing is still answered.
-    if (from && !from.place) this.send([from], after, after, { batch: { number: batch!, after, version: this.version }, results })
+    if (from && !from.place) this.send([from], after, after, { batch, results })
     return made
   }
 
