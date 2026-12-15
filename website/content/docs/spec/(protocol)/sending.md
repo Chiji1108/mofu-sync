@@ -195,8 +195,8 @@ The app's code in an actor changes a synced table through Mofu
 Such a write is applied as a row change of a batch is, with three
 differences: there is no check; no column is in conflict and none is
 resolved, so the value written stands whatever the column's resolution, under *latest edit* with the actor's clock as its edit time (a
-merging column is given a merge payload, which is merged in); an insert of a key among the tombstones makes the row
-and takes the key from among them. The actor makes the generation of a
+merging column is given a merge payload, which is merged in); an insert of a key among the tombstones makes the row,
+whatever the server knew, and the tombstone stays as after a device's insert. The actor makes the generation of a
 row it inserts, and an update or a delete is of the row there is. It may **restart** a column: the column holds the
 value given (a set, a map or a document holds what is given and nothing
 else), the column's generation is the actor's new version, and the change

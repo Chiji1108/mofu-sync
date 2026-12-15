@@ -274,7 +274,12 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
   // A write reaches the generation of the column it was made on, and no other: one made before the column was restarted is taken out, before the app's check is asked.
   const col = columnOf(op)
   if (col && row.restarted[col] !== ('on' in op ? op.on : undefined)) return { result: 'reset' }
-  if (actor && op.bad) return { result: 'rejected' }
+  if (actor && op.bad) {
+    // The check is asked of what would change: a write that comes to nothing is answered without it.
+    if (op.kind === 'delete' || op.kind === 'restart') return { result: 'rejected' }
+    const tried = apply({ ...db, [op.table]: new Map([[op.key, structuredClone(row)]]) }, { ...op, bad: false }, actor)
+    return tried.change ? { result: 'rejected' } : tried
+  }
   if (op.kind === 'restart') {
     if (!actor) return { result: 'applied' }
     row.restarted[op.col] = actor.ver
