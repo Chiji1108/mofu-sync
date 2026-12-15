@@ -336,7 +336,7 @@ impl Actor<'_> {
     }
     /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
     /// not confirmed comes through `outcomes`: `Reset` where it was never sent, and `Removed` where it was
-    /// and may have been applied. To have it all sent, `flush` first.
+    /// and may have been applied. To have it all sent, `wait_for_pending_writes` first.
     pub async fn let_go(&self) -> Result<(), Error> {
         todo!()
     }
@@ -344,7 +344,7 @@ impl Actor<'_> {
     /// after is not waited for. Answered is not accepted: what was refused comes through `outcomes`. It sends
     /// nothing that would not be sent without it: where the device is not connected it waits, and dropping the
     /// future ends the wait. Bytes of files are not waited for (`uploads`).
-    pub async fn flush(&self) -> Result<(), Error> {
+    pub async fn wait_for_pending_writes(&self) -> Result<(), Error> {
         todo!()
     }
     pub fn status(&self) -> watch::Receiver<Status> {

@@ -248,7 +248,7 @@ class Mofu private constructor() {
          * Stop holding it. Its rows are removed from this device; nothing is
          * deleted on the server. What was not confirmed comes through
          * `outcomes`: Reset where it was never sent, and Removed where it was
-         * and may have been applied. To have it all sent, `flush` first.
+         * and may have been applied. To have it all sent, `waitForPendingWrites` first.
          */
         suspend fun letGo(): Unit = TODO()
         /**
@@ -257,7 +257,7 @@ class Mofu private constructor() {
          * `outcomes`. It sends nothing that would not be sent without it: where the device is not connected
          * it waits, until the coroutine is cancelled. Bytes of files are not waited for ([Attachments.uploads]).
          */
-        suspend fun flush(): Unit = TODO()
+        suspend fun waitForPendingWrites(): Unit = TODO()
         val status: StateFlow<Status> get() = TODO()
         /** Bytes kept outside the rows: photos, videos, documents. */
         val attachments: Attachments get() = TODO()

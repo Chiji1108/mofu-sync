@@ -207,13 +207,13 @@ public final class Mofu: Sendable {
     public func disconnect() async throws { fatalError() }
     /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
     /// not confirmed comes through `outcomes`: `reset` where it was never sent, and `removed` where it was
-    /// and may have been applied. To have it all sent, `flush` first.
+    /// and may have been applied. To have it all sent, `waitForPendingWrites` first.
     public func letGo() async throws { fatalError() }
     /// Wait until the actor has answered everything written on this device up to the call. What is written
     /// after is not waited for. Answered is not accepted: what was refused comes through `outcomes`. It sends
     /// nothing that would not be sent without it: where the device is not connected it waits, until the task
     /// is cancelled and it throws. Bytes of files are not waited for (`uploads`).
-    public func flush() async throws { fatalError() }
+    public func waitForPendingWrites() async throws { fatalError() }
     public var status: AsyncStream<Status> { fatalError() }
     /// Bytes kept outside the rows: photos, videos, documents.
     public var attachments: Attachments { fatalError() }
