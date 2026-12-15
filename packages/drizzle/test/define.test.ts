@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blob, integer, numeric, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { digest } from '@mofu-sync/definition'
-import { all, any, attachment, column, counter, define, type Reference, map, max, min, replace, server, set } from '../src/index.ts'
+import { all, any, attachment, column, counter, define, first, type Reference, map, max, min, replace, server, set } from '../src/index.ts'
 
 const messages = sqliteTable('messages', { id: text().primaryKey(), channelId: text().notNull(), body: text().notNull() })
 const reactions = sqliteTable(
@@ -103,12 +103,18 @@ test('how a value is resolved is no part of the contract: changing it leaves the
   const with_ = (...columns: object[]) =>
     define({ actor: 'a', schema, tables: { tasks: { columns: columns.map((s, i) => column([tasks.progress, tasks.done][i]!, s as never)) } } })
   const plain = define({ actor: 'a', schema, tables: { tasks: {} } })
-  for (const d of [with_(max()), with_(min()), with_(server()), with_(replace({ onConflict: 'reject' })), with_(replace({ onConflict: 'latestEdit' })), with_(replace({ onConflict: 'overwrite' })), with_(replace(), any()), with_(replace(), all())]) {
+  for (const d of [with_(max()), with_(min()), with_(first()), with_(replace(), first()), with_(server()), with_(replace({ onConflict: 'reject' })), with_(replace({ onConflict: 'latestEdit' })), with_(replace({ onConflict: 'overwrite' })), with_(replace(), any()), with_(replace(), all())]) {
     assert.equal(d.digest, plain.digest)
     assert.deepEqual(d.manifest, plain.manifest)
   }
   // How a write is represented is: a counter is another contract.
   assert.notEqual(define({ actor: 'a', schema, tables: { tasks: { columns: [column(tasks.votes, counter())] } } }).digest, plain.digest)
+})
+
+test('the first value may be asked to stand in a column of any type, null or not', () => {
+  const claims = sqliteTable('claims', { id: text().primaryKey(), by: text(), madeBy: text().notNull(), at: real(), photo: blob() })
+  const d = define({ actor: 'a', schema: { claims }, tables: { claims: { columns: [column(claims.by, first()), column(claims.madeBy, first()), column(claims.at, first()), column(claims.photo, first())] } } })
+  assert.deepEqual(d.resolutions, { claims: { by: 'first', madeBy: 'first', at: 'first', photo: 'first' } })
 })
 
 test('an attachment column is marked in the contract, and is text', () => {

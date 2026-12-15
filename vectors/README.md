@@ -41,7 +41,7 @@ A vector is in the model's terms, which are small on purpose.
   the rest another's (2).
 - **Three tables.** `t` is held whole. `m` is partitioned and paged, two
   rows to a page. `c` follows a row of `m` (`parent`).
-- **A row** has two value columns `a` and `b`, a counter `n`, a set `s`,
+- **A row** has two value columns `a` and `b`, of which only `b` may be null, a counter `n`, a set `s`,
   and a column that merges, `doc`, whose payload is a set of numbers and
   whose merge is their union. A row of `m` or `c` may exclude identities.
 - **The actor resolves** `a` as *overwrite* and `b` as *reject* until a

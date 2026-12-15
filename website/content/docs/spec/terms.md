@@ -99,7 +99,7 @@ reach another** ([Lifecycles](/docs/architecture/lifecycles)).
     it sends them. It follows from the representation, and loses
     nothing: a value column's writes are not joined.
   - **Resolution**: what the actor makes of a write to a value column:
-    *overwrite*, *reject*, *latest edit*, *max*, *min*, *any*, *all*, or *server*, a function
+    *overwrite*, *reject*, *latest edit*, *first*, *max*, *min*, *any*, *all*, or *server*, a function
     of the app's. The actor's alone.
 - **Sync definition**: what the app writes: the synced tables, and a
   strategy for each column. **Sync contract**: the part of it a device

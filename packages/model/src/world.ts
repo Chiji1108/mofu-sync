@@ -2,14 +2,14 @@
 // and steps that fast-check chooses the order of. It also holds what the
 // checks are made against, which is no partition of the protocol.
 
-import { Actor, Device, Reader, additive, emptyDb, sees, show, type Visibility, type Col, type Column, type Contract, type Db, type Rec, type Rules, type Say, type Socket, type Table } from './model.ts'
+import { Actor, Device, Reader, additive, emptyDb, sees, show, type Visibility, type Col, type Column, type Contract, type Db, type Rec, type Rules, type Say, type Socket, type Table, type Value } from './model.ts'
 
 // `exclude` and `include` stand for what the app's check says of who is sent the row: everyone but some, or some only.
-type Values = { a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
+type Values = { a: number; b: Value; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
 
 export type Step =
   | ({ do: 'insert'; d: number; table: Table; key: string; bad: boolean } & Values)
-  | { do: 'set'; d: number; table: Table; key: string; col: Col; value: number; bad: boolean }
+  | { do: 'set'; d: number; table: Table; key: string; col: Col; value: Value; bad: boolean }
   | { do: 'add'; d: number; table: Table; key: string; amount: number; bad: boolean }
   | { do: 'merge'; d: number; table: Table; key: string; payload: number[]; bad: boolean }
   | { do: 'elements'; d: number; table: Table; key: string; value: number[]; bad: boolean }
@@ -25,10 +25,10 @@ export type Step =
   | { do: 'shout'; d: number; exclude: number[]; bad: boolean }
   | { do: 'serverShout' }
   | ({ do: 'serverInsert'; table: Table; key: string } & Values)
-  | { do: 'serverSet'; table: Table; key: string; col: Col; value: number }
+  | { do: 'serverSet'; table: Table; key: string; col: Col; value: Value }
   | { do: 'serverAdd'; table: Table; key: string; amount: number }
   | { do: 'serverMerge'; table: Table; key: string; payload: number[] }
-  | { do: 'serverRestart'; table: Table; key: string; col: Column; value: number }
+  | { do: 'serverRestart'; table: Table; key: string; col: Column; value: Value }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
   // The actor is stopped and starts again, its sockets kept open by the host; a restore raises the epoch, and has not yet taken the actor back.

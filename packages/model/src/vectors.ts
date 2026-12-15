@@ -2,10 +2,10 @@
 // written so that an implementation in any language can be given the steps
 // and compared. The fixed tests of the model write them (test/converge.test.ts).
 
-import type { ColumnGenerations, Db, Rows, Visibility } from './model.ts'
+import type { ColumnGenerations, Db, Rows, Value, Visibility } from './model.ts'
 import { World, type Step } from './world.ts'
 
-type RowOut = { key: string; a: number; b: number; n: number; s: number[]; doc: number[]; partition?: string; parent?: string; visibility?: Visibility; restarted?: ColumnGenerations }
+type RowOut = { key: string; a: Value; b: Value; n: number; s: number[]; doc: number[]; partition?: string; parent?: string; visibility?: Visibility; restarted?: ColumnGenerations }
 type Tables = { t?: RowOut[]; m?: RowOut[]; c?: RowOut[] }
 
 export type Expect = {

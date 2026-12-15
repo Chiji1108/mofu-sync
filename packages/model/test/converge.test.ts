@@ -5,7 +5,7 @@ import { World, type Step } from '../src/world.ts'
 import { expectOf, replay, vectorOf } from '../src/vectors.ts'
 import { keeper } from './keep.ts'
 import { history, rules, runs, steps } from './steps.ts'
-import type { Rows } from '../src/model.ts'
+import type { Rows, Value } from '../src/model.ts'
 
 /** The values of rows, without their versions. */
 const values = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.a.value, r.b.value, r.n])
@@ -34,6 +34,41 @@ const holds = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
 test('what a device holds as confirmed is what the actor held for it: a table held whole', holds(2, ['t']))
 test('what a device holds as confirmed is what the actor held for it: every table, two identities', holds(3, ['t', 'm', 'c']))
 test('what a device holds as confirmed is what the actor held for it: partitions and pages', holds(2, ['m', 'c']))
+
+test('under first, a value once held stays, whatever the devices write, until the server writes or restarts the column', () => {
+  const without: Step['do'][] = ['rules', 'serverSet', 'serverRestart', 'actorRestore']
+  let filled = 0
+  let kept = 0
+  fc.assert(
+    fc.property(history(steps(3, ['t', 'm', 'c']).filter((s) => !without.includes(s.do))), (list) => {
+      const w = new World(3)
+      w.actor.rules = { a: 'first', b: 'first' }
+      const held = new Map<string, Value>()
+      const look = () => {
+        for (const [table, rows] of Object.entries(w.actor.db)) for (const [key, r] of rows) for (const col of ['a', 'b'] as const) {
+          const at = `${table}/${key}/${r.gens[0]}/${col}`
+          const was = held.get(at)
+          if (was === null && r[col].value !== null) filled++
+          if (was !== undefined && was !== null) assert.equal(r[col].value, was, at)
+          held.set(at, r[col].value)
+        }
+      }
+      for (const s of list) {
+        w.step(s)
+        look()
+        assert.deepEqual(w.check(), [])
+      }
+      const wrote = w.devices.flatMap((d) => d.outbox).filter((op) => op.kind === 'set').length
+      w.settle()
+      look()
+      assert.deepEqual(w.differences(), [])
+      kept += wrote
+    }),
+    { numRuns: runs },
+  )
+  // The histories hold what this is about: empty columns that were given a value, and writes of one.
+  assert.ok(filled > 0 && kept > 0)
+})
 
 const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
 
@@ -81,7 +116,7 @@ const sync = (w: World, d: number) => {
     w.step({ do: 'push', d })
   }
 }
-const make = (d: number, table: 't' | 'm' | 'c', k: string, v: Partial<{ a: number; b: number; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include: number[]; bad: boolean }> = {}): Step =>
+const make = (d: number, table: 't' | 'm' | 'c', k: string, v: Partial<{ a: number; b: Value; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include: number[]; bad: boolean }> = {}): Step =>
   ({ do: 'insert', d, table, key: k, bad: false, a: 1, b: 1, n: 0, doc: [], partition: 'x', parentKey: 'k', exclude: [], ...v })
 
 vector('an insert made without knowing of a delete does not bring the row back', 2, (w) => {
@@ -974,7 +1009,7 @@ vector('a document refused while a later write of it waits goes again with that 
 
 // ---- resolutions: how the actor resolves a write to a value column ----
 
-const set = (d: number, value: number, col: 'a' | 'b' = 'a'): Step => ({ do: 'set', d, table: 't', key: 'k', col, value, bad: false })
+const set = (d: number, value: Value, col: 'a' | 'b' = 'a'): Step => ({ do: 'set', d, table: 't', key: 'k', col, value, bad: false })
 
 vector('under max, a lower value is applied and changes nothing: no version, no entry, nothing sent to the others', 2, (w) => {
   w.step({ do: 'rules', rules: { a: 'max', b: 'overwrite' } })
@@ -1073,6 +1108,71 @@ vector('under min, the lower value stands whichever arrives last', 1, (w) => {
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.deepEqual(values(w.actor.db.t), [['k', 1, 1, 0]])
+})
+
+const first: Step = { do: 'rules', rules: { a: 'first', b: 'first' } }
+
+vector('under first, the value that arrives first stands, and a later one is applied and changes nothing, made knowing of it or not', 3, (w) => {
+  w.step(first)
+  w.step(make(0, 't', 'k', { b: null }))
+  w.settle()
+  for (const d of [0, 1]) w.step({ do: 'disconnect', d })
+  // Both take it while apart. Bob's reaches the actor first, though he wrote last.
+  w.step(set(0, 1, 'b'))
+  w.step(set(1, 2, 'b'))
+  sync(w, 1)
+  sync(w, 0)
+  const { version } = w.actor
+  // And one that has seen who has it.
+  w.step(set(2, 3, 'b'))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 2, 0]])
+  assert.equal(w.actor.version, version)
+  assert.deepEqual(w.devices.map((d) => d.told.at(-1)![1]), ['applied', 'applied', 'applied'])
+})
+
+vector('under first, null is no value: one takes its place, and it takes the place of none', 1, (w) => {
+  w.step(first)
+  w.step(make(0, 't', 'k', { b: null }))
+  w.step(set(0, 2, 'b'))
+  w.step(set(0, null, 'b'))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 2, 0]])
+})
+
+vector('under first, a column that is never null holds what its row was made with, also where a second insert meets the row', 2, (w) => {
+  w.step(first)
+  for (const d of [0, 1]) w.step({ do: 'disconnect', d })
+  w.step(make(0, 't', 'k', { a: 1, b: null }))
+  w.step(make(1, 't', 'k', { a: 2, b: 3 }))
+  sync(w, 0)
+  sync(w, 1)
+  w.step(set(1, 3))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  // What the first insert left empty, the second fills.
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 3, 0]])
+})
+
+vector('under first, the server\'s own write stands, and a column it restarts takes the first value written since', 2, (w) => {
+  w.step(first)
+  w.step(make(0, 't', 'k', { a: 1 }))
+  w.settle()
+  w.step({ do: 'serverSet', table: 't', key: 'k', col: 'b', value: 2 })
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 2, 0]])
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step(set(1, 1, 'b'))
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'b', value: null })
+  w.settle()
+  // Written before the column was restarted: it does not reach it.
+  assert.deepEqual(w.devices[1]!.told.at(-1)![1], 'reset')
+  w.step(set(0, 3, 'b'))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(values(w.actor.db.t), [['k', 1, 3, 0]])
 })
 
 vector('a document written with nothing new, and nothing added to a counter, take no version', 1, (w) => {

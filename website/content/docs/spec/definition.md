@@ -91,6 +91,7 @@ The **resolutions** of a value column:
 | *overwrite* | the arriving value |
 | *reject* | the arriving value, unless the column is in conflict: then the write is refused |
 | *latest edit* | the arriving value, unless the column is in conflict and the value held was edited later: then the write is refused |
+| *first* | the arriving value where the value held is null; the value held otherwise |
 | *max*, *min* | the greater, or the lesser, of the value held and the value arriving |
 | *any*, *all* | true if either is true; true only if both are |
 | *server* | what the app's function gives, or it refuses the write. The function is given the value held, the value arriving, and whether the column is in conflict |
