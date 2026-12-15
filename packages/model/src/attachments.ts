@@ -149,35 +149,38 @@ export class Actor {
   }
 
   /** A device asks to upload. It is told which upload to send to, or that the attachment is stored, or it is refused. */
-  ask(identity: number, id: number, size: number, now: number): { upload: string } | 'stored' | 'refused' {
+  ask(identity: number, id: number, size: number, now: number): { upload: string } | 'stored' | 'taken' {
     const held = this.attachments.get(id)
     if (!held) this.attachments.set(id, { state: 'granted', size, grantedTo: identity, at: now, ...this.begin(id) })
-    else if (held.grantedTo !== identity || held.size !== size) return 'refused'
+    else if (held.grantedTo !== identity || held.size !== size) return 'taken'
     const { state, name } = this.attachments.get(id)!
     return state === 'stored' ? 'stored' : { upload: name }
   }
 
-  /** What a device sends is for the upload its attachment has now, and from the one it was granted to. */
-  private open(identity: number, id: number, upload: string) {
+  /** What a device sends is for the upload its attachment has now, and from the one it was granted to. Otherwise, what it is answered. */
+  private open(identity: number, id: number, upload: string): Registered | 404 | 409 {
     const held = this.attachments.get(id)
-    return held?.state === 'granted' && held.grantedTo === identity && held.name === upload ? held : undefined
+    if (held?.grantedTo !== identity) return 404
+    return held.state === 'granted' && held.name === upload ? held : 409
   }
 
   /** The Worker asks, before it passes a part on. An upload still going is not one that was left. */
-  may(identity: number, id: number, upload: string, now: number): boolean {
+  may(identity: number, id: number, upload: string, now: number): true | 404 | 409 {
     const held = this.open(identity, id, upload)
-    if (held) held.at = now
-    return held !== undefined
+    if (typeof held === 'number') return held
+    held.at = now
+    return true
   }
 
-  /** The device has a mark for every part. `stops`: the actor stops as soon as storage has answered. */
-  complete(identity: number, id: number, upload: string, marks: number[], now: number, stops = false) {
+  /** The device has a mark for every part. `stops`: the actor stops as soon as storage has answered, and answers nothing. */
+  complete(identity: number, id: number, upload: string, marks: number[], now: number, stops = false): 204 | 400 | 404 | 409 | undefined {
     const held = this.open(identity, id, upload)
-    if (!held) return
-    const whole = marks.length === held.size || broken.unchecked
-    if (whole && this.storage.complete(upload, marks)) {
-      if (!stops) this.keep(id, held, now)
-    } else if (whole) this.gone(id, upload, now)
+    if (typeof held === 'number') return held
+    if (marks.length !== held.size && !broken.unchecked) return 400
+    if (!this.storage.complete(upload, marks)) this.gone(id, upload, now)
+    else if (stops) return undefined
+    else this.keep(id, held, now)
+    return held.state === 'stored' ? 204 : 409
   }
 
   /**
@@ -283,18 +286,19 @@ export class Actor {
 
 export type Step =
   | { do: 'pass'; time: number }
-  | { do: 'ask'; device: number; attachment: number; liar?: boolean }
+  /** `size` is what the device says, where that is not how long the file is. */
+  | { do: 'ask'; device: number; attachment: number; size?: number }
   /** A part on its way: the Worker has asked the actor, and has the bytes. */
   | { do: 'send'; device: number; attachment: number; part: number; content?: number }
   /** A part reaches storage. */
   | { do: 'put'; which: number }
   /** What storage answered reaches the device, and the actor where the upload is gone; or is lost with the Worker. */
   | { do: 'report'; which: number; lost?: boolean }
-  /** A device gives the marks it has, in order. An honest one waits until it has them all. */
-  | { do: 'complete'; attachment: number; early?: boolean; stops?: boolean }
+  /** A device gives the marks it has, in order. It waits until it has them all, unless it is `early`. */
+  | { do: 'complete'; device: number; attachment: number; early?: boolean; stops?: boolean }
   /** Storage ends an upload that has been open too long. */
   | { do: 'end'; attachment: number }
-  | { do: 'write'; device: number; key: string; attachment: number; visibleTo: number[]; liar?: boolean }
+  | { do: 'write'; device: number; key: string; attachment: number; visibleTo: number[]; size?: number }
   | { do: 'delete'; key: string }
   /** A device asks for the bytes. `slow`: the answer is made now and arrives later. */
   | { do: 'read'; device: number; attachment: number; slow?: boolean }
@@ -303,7 +307,11 @@ export type Step =
   | { do: 'disconnect'; device: number }
   | { do: 'alarm' }
   | { do: 'land'; which: number; lost: boolean }
+  /** The actor is as it was so many steps before, at most as many as the restore period holds. */
   | { do: 'restore'; back: number }
+
+/** What a device was answered, or told on its socket. `step` counts from 0. */
+export type Said = { step: number; to: number; attachment: number; said: number | string }
 
 type Asked = { device: number; attachment: number; answer: string | 'pending' | null; told: boolean }
 
@@ -314,14 +322,17 @@ export class World {
   now = 0
   /** Kept by the control plane, outside the actor. */
   restoredAt = 0
-  /** Every state the actor has been in, with when. What a restore chooses from. */
+  /** The state the actor was in at first and after each step, with when. What a restore chooses from. */
   history: { at: number; state: State }[] = [{ at: 0, state: this.actor.snapshot() }]
+  steps: Step[] = []
+  /** Everything the devices were answered and told, in order. */
+  said: Said[] = []
   /** What each attachment's device keeps of its upload: which one it is, and the marks of the parts. */
-  kept = new Map<number, { upload: string; marks: (number | undefined)[] }>()
+  kept = new Map<number, { upload: string; size: number; marks: (number | undefined)[] }>()
   /** Parts between a Worker and storage. */
-  sending: { attachment: number; upload: string; part: number; content: number }[] = []
+  sending: { device: number; attachment: number; upload: string; part: number; content: number }[] = []
   /** Storage's answers, on their way back. */
-  reports: { attachment: number; upload: string; part: number; answer: number | 'gone' }[] = []
+  reports: { device: number; attachment: number; upload: string; part: number; answer: number | 'gone' }[] = []
   /** Answers to a read, on their way to the device. */
   answers: Asked[] = []
   connected = new Set([0, 1, 2])
@@ -342,11 +353,16 @@ export class World {
   static owner = (attachment: number) => attachment % 3
   static content = (attachment: number, part: number) => 100 * (part + 1) + attachment
 
+  private say(to: number, attachment: number, said: number | string | undefined) {
+    if (said !== undefined) this.said.push({ step: this.steps.length - 1, to, attachment, said })
+  }
+
   /** The actor says an attachment is stored, to each open socket whose identity may read it. Said once, and not kept. */
   private tell(id: number) {
     if (broken.untold) return
-    for (const device of this.connected) {
+    for (const device of [...this.connected].sort()) {
       if (!this.actor.mayRead(device, id)) continue
+      this.say(device, id, 'stored')
       this.waiting.get(device)!.delete(id)
       for (const asked of this.answers) if (asked.device === device && asked.attachment === id) asked.told = true
     }
@@ -361,6 +377,7 @@ export class World {
   }
 
   private answered({ device, attachment, answer, told }: Asked) {
+    this.say(device, attachment, answer === null ? 404 : answer === 'pending' ? 409 : 200)
     // Told since it asked, the device asks again.
     if (told && !broken.lateAnswer) this.ask(device, attachment)
     else if (answer === 'pending') this.waiting.get(device)!.add(attachment)
@@ -368,21 +385,33 @@ export class World {
   }
 
   step(s: Step) {
+    this.steps.push(s)
+    this.take(s)
+    this.history.push({ at: this.now, state: this.actor.snapshot() })
+  }
+
+  private take(s: Step) {
     this.lastRead = undefined
     switch (s.do) {
       case 'pass':
         this.now += s.time
         return
       case 'ask': {
-        const answer = this.actor.ask(s.device, s.attachment, s.liar ? PARTS + 1 : PARTS, this.now)
+        // On the socket, as a write is.
+        if (!this.connected.has(s.device)) return
+        const size = s.size ?? PARTS
+        const answer = this.actor.ask(s.device, s.attachment, size, this.now)
+        this.say(s.device, s.attachment, typeof answer === 'object' ? answer.upload : answer)
         // Marks are of one upload. Told of another, the device has none.
-        if (typeof answer === 'object' && this.kept.get(s.attachment)?.upload !== answer.upload) this.kept.set(s.attachment, { upload: answer.upload, marks: [] })
+        if (typeof answer === 'object' && this.kept.get(s.attachment)?.upload !== answer.upload) this.kept.set(s.attachment, { upload: answer.upload, size, marks: [] })
         break
       }
       case 'send': {
         const upload = this.kept.get(s.attachment)?.upload
-        if (upload !== undefined && this.actor.may(s.device, s.attachment, upload, this.now))
-          this.sending.push({ attachment: s.attachment, upload, part: s.part, content: s.content ?? World.content(s.attachment, s.part) })
+        if (upload === undefined) return
+        const may = this.actor.may(s.device, s.attachment, upload, this.now)
+        if (may === true) this.sending.push({ device: s.device, attachment: s.attachment, upload, part: s.part, content: s.content ?? World.content(s.attachment, s.part) })
+        else this.say(s.device, s.attachment, may)
         break
       }
       case 'put': {
@@ -394,17 +423,17 @@ export class World {
         const [report] = this.reports.splice(s.which, 1)
         if (!report || s.lost) return
         const kept = this.kept.get(report.attachment)
+        this.say(report.device, report.attachment, report.answer === 'gone' ? 409 : 204)
         if (report.answer === 'gone') this.actor.gone(report.attachment, report.upload, this.now)
         else if (kept?.upload === report.upload) kept.marks[report.part] = report.answer
         break
       }
       case 'complete': {
         const kept = this.kept.get(s.attachment)
-        const held = this.actor.attachments.get(s.attachment)
-        if (!kept || !held) return
+        if (!kept) return
         const marks = Array.from(kept.marks).filter((mark) => mark !== undefined)
-        if (marks.length < held.size && !s.early) return
-        this.actor.complete(held.grantedTo, s.attachment, kept.upload, marks, this.now, s.stops)
+        if (marks.length < kept.size && !s.early) return
+        this.say(s.device, s.attachment, this.actor.complete(s.device, s.attachment, kept.upload, marks, this.now, s.stops))
         break
       }
       case 'end': {
@@ -413,8 +442,10 @@ export class World {
         return
       }
       case 'write': {
+        if (!this.connected.has(s.device)) return
         const mayName = this.actor.attachments.get(s.attachment)?.grantedTo === s.device || this.actor.shown(s.device, s.attachment)
-        const taken = this.actor.write(s.device, s.key, { id: s.attachment, size: s.liar ? PARTS + 2 : (this.actor.attachments.get(s.attachment)?.size ?? PARTS) }, s.visibleTo, this.now)
+        const taken = this.actor.write(s.device, s.key, { id: s.attachment, size: s.size ?? (this.actor.attachments.get(s.attachment)?.size ?? PARTS) }, s.visibleTo, this.now)
+        this.say(s.device, s.attachment, taken ? 'applied' : 'rejected')
         if (taken && !mayName) this.unseen = `device ${s.device} referenced attachment ${s.attachment}, which it was neither granted nor shown`
         break
       }
@@ -449,7 +480,7 @@ export class World {
         const from = this.now - RESTORE
         const last = this.history.findLastIndex((h) => h.at <= from)
         const moments = this.history.slice(Math.max(last, 0))
-        this.actor.restore(moments[s.back % moments.length]!.state)
+        this.actor.restore(moments.at(-1 - (s.back % moments.length))!.state)
         this.restoredAt = this.now
         // A restore closes every socket.
         for (const device of [0, 1, 2]) this.disconnect(device)
@@ -461,7 +492,6 @@ export class World {
     this.answers = this.answers.filter((a) => a.answer === null || this.actor.mayRead(a.device, a.attachment))
     for (const [, held] of this.actor.attachments)
       if (held.state === 'stored' && !this.first.has(held.name) && this.storage.objects.has(held.name)) this.first.set(held.name, [...this.storage.objects.get(held.name)!])
-    this.history.push({ at: this.now, state: this.actor.snapshot() })
   }
 
   /** The socket is gone, and what was being asked with it. What was asked is still wanted. */

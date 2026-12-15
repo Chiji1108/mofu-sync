@@ -1,0 +1,54 @@
+{
+  "name": "a device away when an attachment was stored asks again when it is back, and one told while it was asking does not wait",
+  "steps": [
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"write","device":0,"key":"k","attachment":0,"visibleTo":[1,2]},
+    {"do":"read","device":1,"attachment":0},
+    {"do":"disconnect","device":1},
+    {"do":"read","device":2,"attachment":0,"slow":true},
+    {"do":"send","device":0,"attachment":0,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"send","device":0,"attachment":0,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"complete","device":0,"attachment":0},
+    {"do":"answer","which":0},
+    {"do":"connect","device":1}
+  ],
+  "expect": {
+    "actor": {
+      "attachments": [
+        {"id":0,"state":"stored","size":2,"grantedTo":0,"upload":"n0"}
+      ],
+      "rows": [
+        {"key":"k","attachment":0,"visibleTo":[0,1,2]}
+      ],
+      "released": []
+    },
+    "storage": {
+      "objects": [
+        {"name":"n0","parts":[100,200]}
+      ],
+      "uploads": []
+    },
+    "waiting": [
+      [],
+      [],
+      []
+    ],
+    "said": [
+      {"step":0,"to":0,"attachment":0,"said":"n0"},
+      {"step":1,"to":0,"attachment":0,"said":"applied"},
+      {"step":2,"to":1,"attachment":0,"said":409},
+      {"step":7,"to":0,"attachment":0,"said":204},
+      {"step":10,"to":0,"attachment":0,"said":204},
+      {"step":11,"to":0,"attachment":0,"said":"stored"},
+      {"step":11,"to":2,"attachment":0,"said":"stored"},
+      {"step":11,"to":0,"attachment":0,"said":204},
+      {"step":12,"to":2,"attachment":0,"said":409},
+      {"step":12,"to":2,"attachment":0,"said":200},
+      {"step":13,"to":1,"attachment":0,"said":200}
+    ]
+  }
+}

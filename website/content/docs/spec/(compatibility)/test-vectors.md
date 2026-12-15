@@ -16,7 +16,8 @@ What a step is, and what a file holds, is in `vectors/README.md`.
 
 The files there are a first set and not every case below. They are in the
 model's terms: a step says that a message was read, not what its bytes
-were, and a file holds the state at the end of a history only. Vectors of
+were, and a file holds the state at the end of a history only
+(for attachments, also what each device was answered). Vectors of
 encoded messages come with the first implementation.
 
 When two changes meet:
@@ -376,8 +377,11 @@ Presence and broadcast:
   identity;
 - nothing said changes the actor's version, its change log or a table.
 
-Attachments (none of these is written yet; the rules are held by a
-model of their own, `packages/model/src/attachments.ts`):
+Attachments (a model of their own, `packages/model/src/attachments.ts`,
+writes these, into `vectors/attachments/`. It has no identity that may not
+connect, no limit on a size, no length of a part, no storage that fails to
+answer, no outbox, and no text of a reference, so nothing of those is
+written yet):
 
 - the parts of a file of one byte, of exactly two parts, and of two parts
   and one byte;

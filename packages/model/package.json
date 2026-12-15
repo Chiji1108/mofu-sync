@@ -5,7 +5,7 @@
   "description": "The protocol as a small program, to check its rules against each other",
   "scripts": {
     "test": "node --test 'test/*.test.ts'",
-    "vectors": "VECTORS=write node --test test/converge.test.ts",
+    "vectors": "VECTORS=write node --test test/converge.test.ts test/attachments.test.ts",
     "check": "tsc --noEmit"
   },
   "devDependencies": {

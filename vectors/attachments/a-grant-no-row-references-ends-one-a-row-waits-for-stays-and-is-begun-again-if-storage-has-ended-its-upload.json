@@ -1,0 +1,64 @@
+{
+  "name": "a grant no row references ends; one a row waits for stays, and is begun again if storage has ended its upload",
+  "steps": [
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"ask","device":1,"attachment":1},
+    {"do":"write","device":0,"key":"k","attachment":0,"visibleTo":[]},
+    {"do":"send","device":0,"attachment":0,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"pass","time":15},
+    {"do":"alarm"},
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"end","attachment":0},
+    {"do":"send","device":0,"attachment":0,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"send","device":0,"attachment":0,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"send","device":0,"attachment":0,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"complete","device":0,"attachment":0},
+    {"do":"delete","key":"k"},
+    {"do":"pass","time":2},
+    {"do":"alarm"}
+  ],
+  "expect": {
+    "actor": {
+      "attachments": [],
+      "rows": [],
+      "released": [
+        {"upload":"n1","since":15},
+        {"upload":"n0","since":15},
+        {"upload":"n2","since":17}
+      ]
+    },
+    "storage": {
+      "objects": [
+        {"name":"n2","parts":[100,200]}
+      ],
+      "uploads": []
+    },
+    "waiting": [
+      [],
+      [],
+      []
+    ],
+    "said": [
+      {"step":0,"to":0,"attachment":0,"said":"n0"},
+      {"step":1,"to":1,"attachment":1,"said":"n1"},
+      {"step":2,"to":0,"attachment":0,"said":"applied"},
+      {"step":5,"to":0,"attachment":0,"said":204},
+      {"step":8,"to":0,"attachment":0,"said":"n0"},
+      {"step":12,"to":0,"attachment":0,"said":409},
+      {"step":13,"to":0,"attachment":0,"said":"n2"},
+      {"step":16,"to":0,"attachment":0,"said":204},
+      {"step":19,"to":0,"attachment":0,"said":204},
+      {"step":20,"to":0,"attachment":0,"said":"stored"},
+      {"step":20,"to":0,"attachment":0,"said":204}
+    ]
+  }
+}

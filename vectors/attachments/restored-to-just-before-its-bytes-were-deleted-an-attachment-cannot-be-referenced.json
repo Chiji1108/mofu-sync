@@ -1,0 +1,44 @@
+{
+  "name": "restored to just before its bytes were deleted, an attachment cannot be referenced",
+  "steps": [
+    {"do":"ask","device":1,"attachment":1},
+    {"do":"send","device":1,"attachment":1,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"send","device":1,"attachment":1,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"complete","device":1,"attachment":1},
+    {"do":"pass","time":2},
+    {"do":"alarm"},
+    {"do":"pass","time":6},
+    {"do":"alarm"},
+    {"do":"land","which":0,"lost":false},
+    {"do":"restore","back":3},
+    {"do":"connect","device":1},
+    {"do":"write","device":1,"key":"k","attachment":1,"visibleTo":[]}
+  ],
+  "expect": {
+    "actor": {
+      "attachments": [],
+      "rows": [],
+      "released": [
+        {"upload":"n0","since":2}
+      ]
+    },
+    "storage": {"objects":[],"uploads":[]},
+    "waiting": [
+      [],
+      [],
+      []
+    ],
+    "said": [
+      {"step":0,"to":1,"attachment":1,"said":"n0"},
+      {"step":3,"to":1,"attachment":1,"said":204},
+      {"step":6,"to":1,"attachment":1,"said":204},
+      {"step":7,"to":1,"attachment":1,"said":"stored"},
+      {"step":7,"to":1,"attachment":1,"said":204},
+      {"step":15,"to":1,"attachment":1,"said":"rejected"}
+    ]
+  }
+}

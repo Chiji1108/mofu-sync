@@ -86,7 +86,7 @@ const checked: { title: string; body: string; to: string }[] = [
   },
   {
     title: 'Test vectors',
-    body: 'Listed for every client to pass. The vectors themselves are not written yet.',
+    body: 'Histories every client must end the same way, written by the model.',
     to: 'spec/test-vectors',
   },
 ];

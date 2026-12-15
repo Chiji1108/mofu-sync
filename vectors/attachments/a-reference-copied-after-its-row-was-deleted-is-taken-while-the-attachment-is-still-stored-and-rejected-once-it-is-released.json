@@ -1,0 +1,72 @@
+{
+  "name": "a reference copied after its row was deleted is taken while the attachment is still stored, and rejected once it is released",
+  "steps": [
+    {"do":"ask","device":1,"attachment":1},
+    {"do":"send","device":1,"attachment":1,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"send","device":1,"attachment":1,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"complete","device":1,"attachment":1},
+    {"do":"write","device":1,"key":"k","attachment":1,"visibleTo":[]},
+    {"do":"delete","key":"k"},
+    {"do":"pass","time":1},
+    {"do":"alarm"},
+    {"do":"write","device":1,"key":"j","attachment":1,"visibleTo":[]},
+    {"do":"delete","key":"j"},
+    {"do":"pass","time":2},
+    {"do":"alarm"},
+    {"do":"write","device":1,"key":"i","attachment":1,"visibleTo":[]},
+    {"do":"ask","device":1,"attachment":1},
+    {"do":"send","device":1,"attachment":1,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"send","device":1,"attachment":1,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"complete","device":1,"attachment":1},
+    {"do":"write","device":1,"key":"i","attachment":1,"visibleTo":[]}
+  ],
+  "expect": {
+    "actor": {
+      "attachments": [
+        {"id":1,"state":"stored","size":2,"grantedTo":1,"upload":"n1"}
+      ],
+      "rows": [
+        {"key":"i","attachment":1,"visibleTo":[1]}
+      ],
+      "released": [
+        {"upload":"n0","since":3}
+      ]
+    },
+    "storage": {
+      "objects": [
+        {"name":"n0","parts":[101,201]},
+        {"name":"n1","parts":[101,201]}
+      ],
+      "uploads": []
+    },
+    "waiting": [
+      [],
+      [],
+      []
+    ],
+    "said": [
+      {"step":0,"to":1,"attachment":1,"said":"n0"},
+      {"step":3,"to":1,"attachment":1,"said":204},
+      {"step":6,"to":1,"attachment":1,"said":204},
+      {"step":7,"to":1,"attachment":1,"said":"stored"},
+      {"step":7,"to":1,"attachment":1,"said":204},
+      {"step":8,"to":1,"attachment":1,"said":"applied"},
+      {"step":12,"to":1,"attachment":1,"said":"applied"},
+      {"step":16,"to":1,"attachment":1,"said":"rejected"},
+      {"step":17,"to":1,"attachment":1,"said":"n1"},
+      {"step":20,"to":1,"attachment":1,"said":204},
+      {"step":23,"to":1,"attachment":1,"said":204},
+      {"step":24,"to":1,"attachment":1,"said":"stored"},
+      {"step":24,"to":1,"attachment":1,"said":204},
+      {"step":25,"to":1,"attachment":1,"said":"applied"}
+    ]
+  }
+}

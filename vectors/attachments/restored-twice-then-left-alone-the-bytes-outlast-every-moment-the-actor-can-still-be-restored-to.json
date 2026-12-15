@@ -1,0 +1,58 @@
+{
+  "name": "restored twice, then left alone: the bytes outlast every moment the actor can still be restored to",
+  "steps": [
+    {"do":"pass","time":1},
+    {"do":"ask","device":0,"attachment":0},
+    {"do":"send","device":0,"attachment":0,"part":0},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"send","device":0,"attachment":0,"part":1},
+    {"do":"put","which":0},
+    {"do":"report","which":0},
+    {"do":"complete","device":0,"attachment":0},
+    {"do":"write","device":0,"key":"k","attachment":0,"visibleTo":[]},
+    {"do":"pass","time":1},
+    {"do":"delete","key":"k"},
+    {"do":"pass","time":2},
+    {"do":"alarm"},
+    {"do":"pass","time":2},
+    {"do":"restore","back":4},
+    {"do":"pass","time":1},
+    {"do":"restore","back":2},
+    {"do":"alarm"},
+    {"do":"pass","time":1},
+    {"do":"alarm"},
+    {"do":"pass","time":1},
+    {"do":"alarm"},
+    {"do":"pass","time":1},
+    {"do":"alarm"},
+    {"do":"pass","time":1},
+    {"do":"alarm"},
+    {"do":"pass","time":1},
+    {"do":"alarm"},
+    {"do":"pass","time":1},
+    {"do":"alarm"}
+  ],
+  "expect": {
+    "actor": {"attachments":[],"rows":[],"released":[]},
+    "storage": {
+      "objects": [
+        {"name":"n0","parts":[100,200]}
+      ],
+      "uploads": []
+    },
+    "waiting": [
+      [],
+      [],
+      []
+    ],
+    "said": [
+      {"step":1,"to":0,"attachment":0,"said":"n0"},
+      {"step":4,"to":0,"attachment":0,"said":204},
+      {"step":7,"to":0,"attachment":0,"said":204},
+      {"step":8,"to":0,"attachment":0,"said":"stored"},
+      {"step":8,"to":0,"attachment":0,"said":204},
+      {"step":9,"to":0,"attachment":0,"said":"applied"}
+    ]
+  }
+}
