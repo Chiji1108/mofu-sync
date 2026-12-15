@@ -513,6 +513,22 @@ vector('a value written while a column was resolved otherwise has no time, thoug
   held(w, 3)
 })
 
+vector('a write that changed nothing while a column was resolved otherwise leaves the time of the value held', 3, (w) => {
+  apart(w)
+  w.step(pass(1))
+  w.step(edit(1, 2))
+  w.step(edit(2, 1))
+  w.step(pass(1))
+  w.step(edit(0, 3))
+  sync(w, 0)
+  w.step({ do: 'rules', rules: { a: 'max', b: 'overwrite' } })
+  sync(w, 2)
+  w.step(byEdit)
+  sync(w, 1)
+  held(w, 3)
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected'])
+})
+
 vector('an earlier socket is closed when its client says hello again, though that hello is answered incompatible', 2, (w) => {
   w.step({ do: 'connect', d: 1 })
   w.step({ do: 'deploy', breaking: false })

@@ -189,9 +189,9 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
       r[col] = { value, ver: actor.ver }
       return 'changed'
     }
-    delete r.edited[col]
     const next = rule === 'max' ? Math.max(r[col].value, value) : rule === 'min' ? Math.min(r[col].value, value) : value
     if (next === r[col].value) return 'same'
+    delete r.edited[col]
     r[col] = { value: next, ver: actor.ver }
     return 'changed'
   }
