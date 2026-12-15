@@ -247,9 +247,9 @@ public final class Mofu: Sendable {
 
 extension PrimaryKeyedTableDefinition {
   /// The order in which rows reached the sync actor, for a query of the app's: to select, to order by, or
-  /// to compare. `actor` is the column that holds the name of the row's sync actor. Null where the actor
-  /// has not confirmed the row yet. For tables that are paged or partitioned: of any other a device is not
-  /// told it, and this is null for every row. It is for reading.
+  /// to compare. `actor` is the column that holds the name of the row's sync actor, as it was named to
+  /// `holds`. Null where the actor has not confirmed the row yet. It is for reading, and for tables that
+  /// are synced.
   public func arrival(in actor: some QueryExpression<String>) -> some QueryExpression<Int?> {
     SQLQueryExpression("", as: Int?.self)
   }

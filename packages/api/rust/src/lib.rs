@@ -351,9 +351,8 @@ impl Actor<'_> {
 }
 
 /// The order in which rows reached the sync actor, for a query of the app's: to select, to order by, or to
-/// compare. `actor` is the column that holds the name of the row's sync actor. NULL where the actor has not
-/// confirmed the row yet. For tables that are paged or partitioned: of any other a device is not told it, and
-/// this is NULL for every row. It is for reading.
+/// compare. `actor` is the column that holds the name of the row's sync actor, as it was named to `Holds`. NULL
+/// where the actor has not confirmed the row yet. It is for reading, and for tables that are synced.
 pub fn arrival<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
     todo!()
 }

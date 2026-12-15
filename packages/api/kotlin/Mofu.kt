@@ -179,20 +179,22 @@ data class Held(
 )
 
 /**
- * The order in which rows reached their sync actor, for a query of the app's.
- * The app names this among its database's entities, and Room makes the table;
- * Mofu alone writes it. A row the actor has not confirmed yet has none here.
- * It is for tables that are paged or partitioned: of any other a device is not
- * told it.
+ * What Mofu keeps of each row the sync actor has confirmed. The app names this
+ * among its database's entities, and Room makes the table; Mofu alone writes it.
+ * An app's query reads [arrival], the order in which rows reached the actor, and
+ * finds it by the other three.
  */
-@Entity(tableName = "mofu_arrival", primaryKeys = ["actor", "table", "key"])
-data class MofuArrival(
+@Entity(tableName = "mofu_rows", primaryKeys = ["actor", "table", "key"])
+class MofuRow(
     /** The sync actor's name, as the app's own column holds it. */
     val actor: String,
     val table: String,
     /** `quote(id)`; of a key of several columns `quote(a) || ',' || quote(b)`, in the key's order, without the actor's column. */
     val key: String,
-    val arrival: Long,
+    /** Null where the row the app sees is not the one confirmed: deleted and made again, say. */
+    val arrival: Long?,
+    /** Mofu's own: what it holds may change with any version. */
+    val record: ByteArray,
 )
 
 class Mofu private constructor() {
@@ -201,7 +203,7 @@ class Mofu private constructor() {
          * The database is the app's own, already built and migrated. The
          * app's tables are read as SQLite reports them and compared with
          * the definitions; this throws with what differs, and where
-         * [MofuArrival] is not among its entities. Then Mofu's other
+         * [MofuRow] is not among its entities. Then Mofu's other
          * tables and its triggers are made to match.
          */
         suspend fun start(database: RoomDatabase, config: Config.() -> Unit): Mofu = TODO()

@@ -8,7 +8,7 @@ import androidx.room3.Insert
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
 import androidx.room3.RoomDatabase
-import dev.mofusync.room.MofuArrival
+import dev.mofusync.room.MofuRow
 import kotlinx.coroutines.flow.Flow
 
 // The same tables as the server's, as Room entities. Each has one column
@@ -71,10 +71,10 @@ interface MessageDao {
     @Query(
         """
         SELECT m.* FROM messages m
-        LEFT JOIN mofu_arrival a
-          ON a.actor = m.workspace AND a."table" = 'messages' AND a."key" = quote(m.id)
+        LEFT JOIN mofu_rows r
+          ON r.actor = m.workspace AND r."table" = 'messages' AND r."key" = quote(m.id)
         WHERE m.channelId = :channel
-        ORDER BY a.arrival NULLS LAST
+        ORDER BY r.arrival NULLS LAST
         """
     )
     fun inChannel(channel: String): Flow<List<MessageEntity>>
@@ -82,7 +82,7 @@ interface MessageDao {
 
 @Database(
     // The app's own, and the one table of Mofu's that its queries read.
-    entities = [TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class, MofuArrival::class],
+    entities = [TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class, MofuRow::class],
     version = 1,
 )
 abstract class AppDatabase : RoomDatabase() {

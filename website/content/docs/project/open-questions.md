@@ -173,8 +173,12 @@ title: Open questions
   are not yet numbers ([the specification's open points](/docs/spec/open)).
 - Whether Room on a phone sees Mofu's writes as Room on a Mac does, where it was
   tried ([Noticing](/docs/architecture/device#noticing)).
-- What ordering by arrival costs on a phone for a channel held a long way
-  back ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)).
+- What ordering by arrival costs on a phone, in time and battery: a channel
+  held a long way back, and a channel open while other tables change often, each
+  change running its query again
+  ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)).
+  To be measured before the first release, since the table it reads is in the
+  schema of every app that uses Room.
 - Hearing a commit on the sqlx connections SeaORM hands out
   ([Noticing](/docs/architecture/device#noticing)). sqlx has a commit hook
   for a connection and a call made for every new connection of a pool, and

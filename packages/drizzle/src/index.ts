@@ -255,10 +255,9 @@ export declare function tables<S extends Schema>(schema: S, holds: Holds<S>[]): 
 /**
  * The order in which rows reached the sync actor, for a query of the app's on
  * a device: to select, to order by, or to compare. `actor` is the column that
- * holds the name of the row's sync actor. Null where the actor has not
- * confirmed the row yet. For tables that are paged or partitioned: of any
- * other a device is not told it, and this is null for every row. It is for
- * reading.
+ * holds the name of the row's sync actor, as it was named to `tables`. Null
+ * where the actor has not confirmed the row yet. It is for reading, and for
+ * tables that are synced.
  */
 export function arrival<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQL<number | null> {
   // Drizzle leaves the table's name off a column it finds in what a query of one table selects, and one
@@ -268,5 +267,5 @@ export function arrival<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQ
   const key = sql.join(keyOf(table).filter((c) => c.name !== actor.name).map((c) => sql`quote(${own(c)})`), sql` || ',' || `)
   // Its name in the database, where the query calls it by another.
   const held = (table as unknown as Record<symbol, string>)[Symbol.for('drizzle:OriginalName')]!
-  return sql<number | null>`(select "mofu_arrival"."arrival" from "mofu_arrival" where "mofu_arrival"."actor" = ${own(actor)} and "mofu_arrival"."table" = ${sql.raw(`'${held.replaceAll("'", "''")}'`)} and "mofu_arrival"."key" = ${key})`
+  return sql<number | null>`(select "mofu_rows"."arrival" from "mofu_rows" where "mofu_rows"."actor" = ${own(actor)} and "mofu_rows"."table" = ${sql.raw(`'${held.replaceAll("'", "''")}'`)} and "mofu_rows"."key" = ${key})`
 }

@@ -392,10 +392,10 @@ client
 @Query(
     """
     SELECT m.* FROM messages m
-    LEFT JOIN mofu_arrival a
-      ON a.actor = m.workspace AND a."table" = 'messages' AND a."key" = quote(m.id)
+    LEFT JOIN mofu_rows r
+      ON r.actor = m.workspace AND r."table" = 'messages' AND r."key" = quote(m.id)
     WHERE m.channelId = :channel
-    ORDER BY a.arrival NULLS LAST
+    ORDER BY r.arrival NULLS LAST
     """
 )
 fun inChannel(channel: String): Flow<List<MessageEntity>>
@@ -407,7 +407,7 @@ table among its own, and Room makes it:
 ```kotlin title="android/src/main/kotlin/Entities.kt"
 @Database(
     // The app's own, and the one table of Mofu's that its queries read.
-    entities = [TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class, MofuArrival::class],
+    entities = [TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class, MofuRow::class],
     version = 1,
 )
 ```
@@ -435,21 +435,31 @@ let _messages = message::Entity::find()
   it has no arrival until the server confirms the new one.
 - **The screen follows**, though nothing in the app's row changed: the query
   reads a table of Mofu's as well, and the app's library watches both.
-- **Only for tables that are paged or partitioned.** Of any other a device is
-  not told the order, and `arrival` is null for every row. To order those, the
-  app has a column of its own.
+- **Every synced table has it**, whether a device holds the table whole or in part.
+- **The actor's column must be the one Mofu was told of.** Given another column
+  of the table, `arrival` finds nothing and is null for every row.
 - **During a full resync the order may be mixed**, and is right once
   the device has caught up. After the actor was restored, numbers of before and
   after are not comparable.
 - **It costs a lookup for each row ordered.** All the rows a device holds of
   the channel are looked up, even to show the newest few. With Room on a Mac,
-  50,000 rows took about 45 ms, and the newest 50 of them 20 ms.
+  1,000 rows took 3.5 ms where 2.4 ms went without the order, and 50,000 about 45 ms.
+- **The query runs again more often than the order changes.** Room and SQLocal
+  watch whole tables, and Mofu's holds the records of all the app's synced
+  tables, so a member's new role runs the channel's query too. What Mofu writes of one
+  message from the server is one transaction, and runs it once, however many rows it
+  holds (counted with Room). An app that draws only when the result differs
+  (`distinctUntilChanged`) is spared the drawing, not the query. To be measured on
+  a phone before the first release
+  ([Open questions](/docs/project/open-questions)).
 
-Where it is kept is a table of Mofu's, `mofu_arrival`: the actor, the table,
-the key and the number. Of Mofu's tables it is the only one an app may read, and
-none is the app's to write. In Room its shape is promised, since the
-app's own migrations make it. In the other three only `arrival` is promised,
-and a query that has it runs once Mofu has started, which makes the table.
+It is kept in the record Mofu has of each confirmed row, in one table,
+`mofu_rows`: the actor, the table, the key, the arrival, and one column with the rest, which is
+Mofu's own. Of Mofu's tables it is the only one an app may read, of that column it
+may not, and none is the app's to write. In Room the shape is promised, since the
+app's own migrations make the table, and what may change later is inside Mofu's
+column. In the other three only `arrival` is promised, and a query that has it
+runs once Mofu has started, which makes the table.
 A key is kept as SQLite's `quote` writes it, which takes text, numbers and
 blobs (a UUID, say); of several columns, each is quoted and joined with a comma, without
 the actor's column, which is beside it.

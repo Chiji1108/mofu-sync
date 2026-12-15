@@ -335,7 +335,7 @@ Generations:
   flight for the old generation is *gone*;
 - a row made again has a new arrival version, a new placement and none of the rows
   that followed the old one;
-- what the app reads as a row's arrival version, in a paged table: none for an
+- what the app reads as a row's arrival version, in a paged table and in one held whole: none for an
   insert not confirmed; the actor's once it is, though no column of the row
   changed; none again once the app deletes the row and makes it again, and
   the new one's when that is confirmed; as it was, where a delete is
