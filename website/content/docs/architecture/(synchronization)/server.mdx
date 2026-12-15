@@ -221,8 +221,10 @@ like a column.
 - **How far someone has read** is a column of a table of the app's, resolved by
   [`max()`](/docs/architecture/conflicts#column-strategies): reports from
   several devices, late or repeated, never move it back.
-- **The numbers are one actor's.** One kept outside the actor may
-  be ahead of it once the actor has been restored to an earlier state.
+- **The numbers are one actor's, and are not compared across a restore.** A
+  read mark kept in the same actor goes back with its messages, and needs no care. One kept
+  outside, in another actor say, may be ahead of the restored actor, and would
+  then count new messages as read.
 - **It does not say who a row is sent to.** The app's queries see every row, those that
   exclude the reader too. The count above leaves out whom they block now, which
   may differ from whom they blocked when a message was made
