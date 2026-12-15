@@ -30,11 +30,12 @@ export type OnConflict = 'overwrite' | 'reject' | 'latestEdit'
 /**
  * How the actor resolves a write to a value column: as `OnConflict` says, or
  * `server`: a function of the server's policy gives the value
- * (`policy.resolve`). `max`, `min`: the greater or the lesser stands.
+ * (`policy.resolve`). `first`: the value held stands, unless it is null.
+ * `max`, `min`: the greater or the lesser stands.
  * `any`, `all`: true once any write says so, or only while every write
  * does. No device is told: it is no part of the contract.
  */
-export type Resolution = OnConflict | 'server' | 'max' | 'min' | 'any' | 'all'
+export type Resolution = OnConflict | 'server' | 'first' | 'max' | 'min' | 'any' | 'all'
 
 /**
  * How one column is synced: how a write is represented, which every
@@ -71,6 +72,11 @@ export const attachment = (options: { onConflict?: OnConflict } = {}): ValueStra
  * answers.
  */
 export const server = (): ValueStrategy<any> => value('server')
+/**
+ * The first value the actor is given stands: one that arrives is written only where
+ * the column holds null. A column that is never null keeps what its row was made with.
+ */
+export const first = (): ValueStrategy<any> => value('first')
 /** A number that only rises: the greater of what is held and what arrives. */
 export const max = (): ValueStrategy<number> => value('max')
 /** A number that only falls: the lesser of what is held and what arrives. */

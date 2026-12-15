@@ -46,7 +46,7 @@ const tables = (db: Db): Table[] => [
     name: 'tasks',
     rows: [...db.t].map(([k, row]) => ({
       key: k,
-      values: { title: titles[row.a.value]!, assignee: people[row.b.value]!, votes: row.n, notes: row.doc.map((x) => notes[x]!) },
+      values: { title: titles[row.a.value!]!, assignee: people[row.b.value!]!, votes: row.n, notes: row.doc.map((x) => notes[x]!) },
     })),
   },
   {
@@ -64,7 +64,7 @@ const words = (op: Op): string => {
   if (op.table === 'c') return op.kind === 'insert' ? `insert a reaction to message ${number(op.parent!.key)}` : `${op.kind} a reaction`
   switch (op.kind) {
     case 'insert': return `insert "${titles[op.a]}"`
-    case 'set': return op.col === 'a' ? `set title to "${titles[op.value]}", made on version ${op.base}` : `assign to ${people[op.value]}, made on version ${op.base}`
+    case 'set': return op.col === 'a' ? `set title to "${titles[op.value!]}", made on version ${op.base}` : `assign to ${people[op.value!]}, made on version ${op.base}`
     case 'add': return `add ${op.amount} to votes`
     case 'elements': return `put in ${op.added.length}, take out ${op.removed.length}`
     case 'merge': return `add to the notes: ${op.payload.map((x) => notes[x]).join(', ')}`

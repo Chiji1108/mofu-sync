@@ -62,7 +62,7 @@ device sends:
 
 | Kind | A device sends | Strategies | What every client needs |
 | --- | --- | --- | --- |
-| **Value** | the value written, the version it was written on, and when | `replace()`, `max()`, `min()`, `any()`, `all()`, `server()` | nothing of the strategy: a value is a value |
+| **Value** | the value written, the version it was written on, and when | `replace()`, `first()`, `max()`, `min()`, `any()`, `all()`, `server()` | nothing of the strategy: a value is a value |
 | **Operation** | what the write did | `counter()`, `set()`, `map()` | Mofu's own code for it, which every client has |
 | **Payload** | a part of a document, in a library's format | `yjs()`, a format of the app's own (`custom()`) | the library, in its language |
 
@@ -97,6 +97,7 @@ a **conflict**.
 | `replace()` (the default), or in full `replace({ onConflict: 'overwrite' })` | the arriving value | most columns |
 | `replace({ onConflict: 'reject' })` | the arriving value, unless there is a conflict: then the value held stays, and the device is told | who a task is assigned to; a slot being booked |
 | `replace({ onConflict: 'latestEdit' })` | the arriving value, unless there is a conflict and the value held was edited later: then that stays, and the device is told | what several people, or one person's devices, set while offline, where the last to touch it should stand |
+| `first()` | the arriving value, only where the column holds null | who took a request; when an invitation was accepted; who a message is from |
 | `max()`, `min()` | the greater, or the lesser, of the value held and the value arriving | how far someone has read; the earliest time seen |
 | `any()`, `all()` | true if either is; true only if both are | done, once done; allowed, while no one objects |
 | `server()` | what the app's function returns | anything else the app can say as a function of two values |
@@ -142,6 +143,33 @@ a **conflict**.
   library implements ([Columns that merge](#columns-that-merge)).
 - **A rule about what the row holds is a check**, not one of these: "no more
   than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/architecture/access)) reads the tables and rejects. These are only about one column's values.
+
+### The value given first
+
+Under `first()` a column is filled once. What the devices write after that changes nothing.
+
+```ts
+column(requests.takenBy, first()) // null until someone takes it
+column(messages.author, first()) // never null: whoever made the row
+```
+
+- **First is first to reach the server**, as *last* is under `replace()`. For the
+  earliest by a clock, `min()` of a time.
+- **Null is no value.** It is what the column holds until it is filled, and a device that writes null
+  to a filled column empties nothing. Any other value is one, 0 and the empty text too.
+- **So a column that is never null is as its row was made.** No device changes it, and there is no strategy
+  of another name for that.
+- **It is not `reject`.** That refuses a write made without sight of the one held, and takes one
+  made knowing of it. `first()` takes neither.
+- **The device that came second is answered *applied***, as under `max()`, and shows the value
+  that stands. Where the app must be told that the write was refused, the rule is a check for the row, or
+  `server()` for the column:
+
+  ```ts
+  takenBy: ({ current, incoming }) => (current === null ? incoming : reject('someone has taken it'))
+  ```
+- **The server may still change it**, as it may any column: a request is given back by a write of the
+  server's, or the column restarted.
 
 ### The edit made last
 
