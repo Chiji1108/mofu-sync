@@ -174,7 +174,7 @@ export type RowChange<S extends Schema> = {
  * the greater epoch, and within one epoch the one of the greater version.
  */
 export type ActorVersion = { epoch: number; version: number }
-/** What one transaction changed: the moment after it, and the version before it, of the same epoch. */
+/** What one entry of the change log holds, which is a transaction, or a part of one that changed more than 1 MB: the moment after it, and the version before it, of the same epoch. */
 export type Changes<S extends Schema> = ActorVersion & { after: number; changes: RowChange<S>[] }
 /** `fullResync` says the changes are the tables whole, not what follows `after`. */
 export type Since<S extends Schema> = Changes<S> & { fullResync: boolean }
@@ -189,7 +189,10 @@ export type Mofu<S extends Schema, I> = {
   webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): void
   /** Called from the Durable Object's handler of the same name. */
   webSocketClose(ws: WebSocket): void
-  /** Called from the Durable Object's handler of the same name. */
+  /**
+   * Called from the Durable Object's handler of the same name, before the app's own work there. It does what is due of Mofu's
+   * and sets the alarm for what is next, where none is set or only a later one. It does not throw.
+   */
   alarm(): Promise<void>
 
   /**

@@ -49,7 +49,8 @@ exactly these.
 | Devices of an older and a newer build share a sync actor | Columns a side does not have are passed over. A build whose contract the server does not take is told *incompatible*: it keeps its changes, sends nothing, and tries again ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)) | yes |
 | The server is deployed with another contract while sockets are open, or goes back to an older one | A socket the actor would not welcome now is closed before anything is read from it or sent to it. A newer app waits, with its changes, for a server that takes it | yes |
 | The app is updated to a contract under which its unsent changes would mean something else (a column made a counter) | The device is reset for that actor: the changes are handed to the app, not sent | yes |
-| A transaction too large to log (a migration that writes every row) | The change log is emptied and every device takes the actor whole | not yet |
+| A transaction of more than 1 MB (a migration that writes every row) | It is logged in parts, in that transaction. Devices and `changed` are told all of it | not yet |
+| The app deletes the alarm | Nothing is lost. Mofu's work waits for the next access ([The one alarm](/docs/architecture/server#the-one-alarm)) | not yet |
 
 ## Outside the actor, and what is done
 

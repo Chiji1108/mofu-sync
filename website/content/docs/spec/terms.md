@@ -292,7 +292,7 @@ What an actor keeps besides the app's rows
 - **Version**: a counter in an actor. Every row change the actor applies
   takes the next number.
 - **Change log**: one entry for each transaction that changed synced
-  tables, by which catch-up knows what changed. It is kept for a period, not for
+  tables, or several for a large one, by which catch-up knows what changed. It is kept for a period, not for
   ever: the **change log start version**, or **change log start**, is the
   version before the oldest entry. The app sets the period
   (`changeLogRetention`), counted from when an entry's transaction was

@@ -117,7 +117,7 @@ There are four kinds of record:
 
 | Record | Says |
 | --- | --- |
-| **entry** | one entry of the change log: the row changes of one transaction, rows that exclude an identity among them, with whom each excludes |
+| **entry** | one entry of the change log: the row changes of one transaction, or of a part of one that changed more than 1 MB, rows that exclude an identity among them, with whom each excludes |
 | **skipped** | the entries from `before` to the version were trimmed before they could be delivered downstream |
 | **born** | this actor exists: the name the app reaches it by, and its id |
 | **ended** | this actor was deleted |
@@ -255,7 +255,7 @@ Read from Cloudflare's pages, not tried.
 | K2 | 20 streams an account | One stream for an app, not one for an actor |
 | K2 | Records are kept 7 days by default, 30 at most | It is a stream, not a history; a new reader starts from the actors |
 | K2 | Delivered at least once; nothing is deduplicated; order across readers that share a subscription is not kept | Records carry their actor and versions, and the reader puts them right |
-| K2 | A record is 1 MB at most, a call 5 MB; a stream takes 30 MB a second | An entry of the change log must fit a record |
+| K2 | A record is 1 MB at most, a call 5 MB; a stream takes 30 MB a second | An entry of the change log is 1 MB at most too, but for one row change that is larger alone. What becomes of that one is not designed |
 | K2 | Read by asking (a lease, then an acknowledgement); each subscription reads the whole stream | A reader is a Worker on a timer, or an actor with an alarm |
 | Basin | Takes events over HTTP or a Worker's binding, and writes Iceberg tables in R2; K2 is not named as a source | A history is fed by a reader of the stream, or by the actor itself |
 | Basin | Whether rows can be deleted is not said on the pages read | Open |

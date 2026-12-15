@@ -213,12 +213,6 @@ title: Open questions
   app should be told of the tombstone's period: it is also how long a
   batch result is kept, so it decides when an operation can come back
   *removed*.
-- **A transaction too large for the change log** empties it
-  ([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)). What `changed`, and a destination that must not skip, are told
-  of it and of what they had not had is not said.
-- **One alarm for two.** A Durable Object has a single alarm, and Mofu sets it for its own work. An app that tries
-  something again later ([When `changed` is called](/docs/architecture/server#when-changed-is-called)) needs it too. How the two
-  share it is not designed.
 - **Data from before Mofu** ([Turn sync on where there is already data](/docs/guides/existing-data)).
   - The 30 seconds an actor has to start are for the whole copy, however small its parts. To be tried on
     Cloudflare: how many rows fit, and whether the parts stored before it was stopped are kept, so that the

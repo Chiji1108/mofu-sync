@@ -376,7 +376,9 @@ The change log is written with the change, in one transaction. `changed` is give
   what `changed` broadcasts does, when the second transaction has committed, and is an entry that is told next. Calls
   never overlap. A `changed` that always writes never ends.
 - **Once for a transaction.** Writes inside `mofu.transaction` are told together, when
-  the whole has committed, and not at all if it throws. A transaction begun on the storage itself is not known to Mofu, so
+  the whole has committed, and not at all if it throws. One whose changes come to more than 1 MB is several
+  entries of the change log ([why](/docs/spec/actor-state#trimming-the-change-log)), and is told in as many calls, so that no call holds more than the actor has
+  memory for. A transaction begun on the storage itself is not known to Mofu, so
   Mofu's writes are not put inside one.
 - **Trimming waits for it**, as for a destination that must not skip: an entry it was not told stays in the change log. A `changed` that is
   added to an app later begins with what changes from then on.
@@ -388,7 +390,7 @@ A push notification, or a call to another actor, cannot be in a transaction. It 
 and Mofu does not try it again. So where it must happen, `changed` writes down that it is to be done:
 
 1. `changed` puts a row in a table of the app's that is not synced. It is kept with the number, so it is not lost;
-2. the work is begun from the row, after `changed` and at each alarm while the row is there;
+2. the work is begun from the row, after `changed` and at each alarm while the row is there ([The one alarm](#the-one-alarm));
 3. the row is deleted when the work has succeeded.
 
 The work may be done twice: the actor may stop between 2 and 3. So the other end is given a key to know it by, and drops what it has had:
@@ -409,6 +411,49 @@ How this compares with a transactional outbox of the app's own:
 
 In none is the row lost. The second is for what devices write too: a person's edit is
 not refused because a notification of it could not be written down.
+
+### The one alarm
+
+A Durable Object has one alarm. Mofu sets it for its own work, and the app may use it as well, with Cloudflare's own
+`setAlarm`. Mofu schedules nothing for the app. The two share it by one rule: **the alarm is only ever brought forward, and
+whoever is woken looks at what is due.**
+
+```ts
+async alarm() {
+  await this.mofu.alarm() // Does what is due of Mofu's, and sets the alarm for what is next.
+  await this.sendDue() // The app's, in the same way: from its own rows, which say when.
+}
+
+async wakeBy(at: number) {
+  const set = await this.ctx.storage.getAlarm()
+  if (set === null || at < set) await this.ctx.storage.setAlarm(at)
+}
+```
+
+- **Mofu keeps to it.** It sets the alarm only where there is none or its own work is due sooner, never deletes it, and looks in a
+  task of its own, so that an alarm the app sets in the same turn is seen.
+- **The app may be woken early**, for Mofu's work. So a wake says nothing of whose it is. The app keeps in its storage when each thing is
+  due, as Cloudflare [shows for several events](https://developers.cloudflare.com/durable-objects/api/alarms/).
+- **Mofu goes first in `alarm`.** Its next alarm is then set before the app's code runs, and stands though that throws.
+  Mofu catches what fails in its own work, and tries again later: Cloudflare gives up on a handler that throws after six more tries.
+
+What is promised, of the data and of the work:
+
+| | |
+| --- | --- |
+| **Nothing is lost** | Always, whatever becomes of the alarm. What is owed is in the actor's database: the entries a destination or `changed` has not had, which are not trimmed for one that must not skip, and objects to delete |
+| **What is owed is done in time** | While the app forwards `alarm` and only brings the alarm forward. Then no request is needed |
+| **What is owed is done at the next access** | Otherwise. Any request, write or start sets the alarm again |
+
+With no access, then, the work of Mofu's waits without end where:
+
+- the app deleted the alarm. One put off to later is only late, since Mofu works at that wake too;
+- the actor stopped in the moment between a write and the alarm for it;
+- the actor was woken and could not start, as where the control plane was out of reach, for as long as Cloudflare tries.
+
+What waits is delivery downstream, a `changed` that threw, trimming, tombstones and objects to delete. Sync does not:
+a device that connects is an access. An app that must have an end to it calls its actors from a Cron Trigger, by
+[the registry](/docs/architecture/control-plane#the-registry). Mofu does not, since it would wake every actor there is for the few that wait.
 
 **What was deleted stays in the kept changes for their period**, where no
 device is sent it. Nor does catch-up reach what has already left: a device

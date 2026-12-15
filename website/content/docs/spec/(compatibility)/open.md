@@ -2,7 +2,7 @@
 title: Open questions
 ---
 
-- The largest message, page and change-log entry, in bytes. A row is
+- The largest message and page, in bytes. A row is
   2 MB at most ([Terms](/docs/spec/terms#data-model)), a host takes a
   message of 32 MiB, and the numbers follow from how many rows a batch,
   a page and a transaction may hold. A page also carries the rows that
@@ -18,7 +18,8 @@ title: Open questions
   that they stay.
 - Whether an entry of the change log need hold values at all. Catch-up reads
   from it only which rows and columns changed, whom each change excluded, and
-  the generations; what is delivered downstream still needs the values.
+  the generations; what is delivered downstream still needs the values, and
+  `changed`, told again, needs the row as it was before and after. How much larger that makes the change log is not measured.
 - Whether several entries of the change log may share a row so that
   removing them writes less.
 - How a composite primary key is kept as one value in Mofu's own tables.

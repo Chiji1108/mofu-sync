@@ -16,6 +16,7 @@ for all of it ([Catch-up](/docs/spec/connecting#catch-up)).
 | after | the actor's version before these were applied. Not in a message of a full resync |
 | version | the actor's version once these are applied |
 | caught up | set on the last message of catch-up |
+| more | set where the transaction these are of goes on in the next message |
 | batch | where the message names a batch of this client's: its number, and the actor's version before it and after it |
 | results | with `batch`, where the actor still keeps it: the change result of each row change of that batch ([Batch result](/docs/spec/sending#batch-result)) |
 
@@ -23,6 +24,12 @@ for all of it ([Catch-up](/docs/spec/connecting#catch-up)).
 to the client that sent the batch; and on the
 last message of catch-up, where it names the last batch applied from
 the client, or 0.
+
+A transaction logged as several entries
+([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)) is sent as several messages,
+one after another, `more` on each but the last, and `batch` on the last alone. The device applies
+them in one transaction of its own, and its cursor moves once. So no app sees half of it. Where the socket closes before the last,
+it keeps nothing of them, and catches up.
 
 A message may carry no row change at all: a batch that changed nothing is
 still told to its sender, and a message all of whose changes are kept

@@ -27,11 +27,14 @@ implementation's: nothing below is sent as it is stored.
 - **column generations**: for each column of a row that was restarted,
   the version at which it last was.
 - **the change log**: for each transaction that changed synced tables (a
-  batch applied, or a write of the app's on the server), one entry: the
-  version the transaction ended at, when it was made, the **changes**
+  batch applied, or a write of the app's on the server), one entry, or
+  several where it is large ([Trimming the change log](#trimming-the-change-log)): the
+  version the entry ends at, when it was made, the **changes**
   message the actor sent for it ([changes](/docs/spec/receiving#changes)),
   which of its row changes exclude whom, and for a batch, the
-  client and the batch's number.
+  client and the batch's number. Where the app is told of changes, also each row as it
+  then was and what it held before: told again later
+  ([When `changed` is called](/docs/architecture/server#when-changed-is-called)), it is told the same.
 - **change log start**: the version before the oldest entry kept. 0 while nothing
   has been removed.
 - **tombstones**: for each deleted row, its table, key, the generation
@@ -95,10 +98,10 @@ A device whose cursor is before *change log start* is sent the whole actor
 ([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)), so every
 device ends in the same state wherever *change log start* is.
 
-A transaction the actor does not log (one too large for an entry: a
-migration of the app's that writes every row) empties the change log. *Change log start*
-becomes the version it ended at, and the actor closes every socket, so
-that each device reconnects and takes the actor whole.
+**Every transaction is logged.** One whose row changes come to more than 1 MB is
+several entries, cut between row changes, stored in that same transaction: all are kept or none. Each follows on from
+the version the one before ended at. A single row change is never cut: one larger than
+1 MB is an entry alone, and fits, since a row is 2 MB at most.
 
 ## Tombstone expiry
 
