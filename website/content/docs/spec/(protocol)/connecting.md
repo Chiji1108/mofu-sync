@@ -250,6 +250,9 @@ to hold it no more. In one transaction it:
 - removes the actor's rows, and all else it keeps for that actor
   ([Device state](/docs/spec/device-state)).
 
+Letting go of a partition is another thing: the actor is still held, and what
+the outbox holds is sent ([Device state](/docs/spec/device-state)).
+
 The actor is told nothing. A device that takes it up again begins as one
 that never held it, with the client id and the *last seq* it has.
 

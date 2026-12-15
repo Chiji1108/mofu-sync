@@ -30,7 +30,8 @@ struct ChannelView: View {
   func open() async {
     do {
       // Hold a workspace: its tasks arrive whole, its messages by the channel.
-      let workspace = try await mofu.open("workspaces/design-team")
+      let workspace = mofu.actor("workspaces/design-team")
+      try await workspace.connect()
       let channel = workspace.partition(Message.self, "development")
       // The newest page now, and every new message from here on.
       atTheStart = try await channel.want().fromTheFirst

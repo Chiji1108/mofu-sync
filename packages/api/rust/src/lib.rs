@@ -286,18 +286,8 @@ impl Mofu {
     pub fn builder(_db: DatabaseConnection) -> Builder {
         todo!()
     }
-    /// Connect to a sync actor, and hold it from then on. Its rows arrive in the app's tables.
-    pub async fn open(&self, _actor: &str) -> Result<Actor<'_>, Error> {
-        todo!()
-    }
-    /// Disconnect from it. Its rows stay, and what the app writes to them is recorded and sent when it
-    /// is next opened.
-    pub async fn close(&self, _actor: &str) -> Result<(), Error> {
-        todo!()
-    }
-    /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
-    /// not confirmed is not sent, and comes through `outcomes`: to have it sent, wait for `Synced` first.
-    pub async fn let_go(&self, _actor: &str) -> Result<(), Error> {
+    /// A sync actor, by its name. This alone connects to nothing and stores nothing.
+    pub fn actor(&self, _name: &str) -> Actor<'_> {
         todo!()
     }
     /// The outcomes of operations that were not applied. The rows are already as the server has them.
@@ -321,10 +311,26 @@ impl Mofu {
     }
 }
 
-/// One sync actor this device holds.
+/// One sync actor, as this device has it.
 pub struct Actor<'a>(PhantomData<&'a Mofu>);
 
 impl Actor<'_> {
+    /// Hold it, and stay connected to it: its rows arrive in the app's tables, and what the app writes
+    /// there is sent. Connects again by itself after a connection is lost. It does not wait to be
+    /// connected: `status` says.
+    pub async fn connect(&self) -> Result<(), Error> {
+        todo!()
+    }
+    /// Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent
+    /// once connected again.
+    pub async fn disconnect(&self) -> Result<(), Error> {
+        todo!()
+    }
+    /// Stop holding it. Its rows are removed from this device; nothing is deleted on the server. What was
+    /// not confirmed is not sent, and comes through `outcomes`: to have it sent, wait for `Synced` first.
+    pub async fn let_go(&self) -> Result<(), Error> {
+        todo!()
+    }
     pub fn status(&self) -> watch::Receiver<Status> {
         todo!()
     }
@@ -363,7 +369,7 @@ impl<E: EntityTrait> Partition<'_, E> {
     pub async fn older(&self) -> Result<Held, Error> {
         todo!()
     }
-    /// Stop receiving it, and remove its rows from this device.
+    /// Stop receiving it, and remove its rows from this device. What was written to them is still sent.
     pub async fn let_go(&self) -> Result<(), Error> {
         todo!()
     }

@@ -36,7 +36,8 @@ suspend fun start(context: Context): Pair<AppDatabase, Mofu> {
 
 suspend fun openChannel(mofu: Mofu) {
     // Hold a workspace: its tasks arrive whole, its messages by the channel.
-    val workspace = mofu.open("workspaces/design-team")
+    val workspace = mofu.actor("workspaces/design-team")
+    workspace.connect()
     val channel = workspace.partition(MessageEntity::class, "development")
 
     // The newest page now, and every new message from here on.
@@ -70,7 +71,7 @@ suspend fun send(db: AppDatabase, body: String) {
 // and are with everyone in a moment. The bytes follow, and until they
 // reach the server this device alone has them.
 suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
-    val workspace = mofu.open("workspaces/design-team")
+    val workspace = mofu.actor("workspaces/design-team")
     // Copied into this device's store. Nothing waits for the server.
     val file = workspace.attachments.create(photo, type = "image/jpeg", name = photo.name)
     val messageId = UUID.randomUUID().toString()
@@ -86,7 +87,7 @@ suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
 // the flow goes on, and says when they are.
 suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
     val reference = Reference.parse(row.file)
-    return mofu.open(row.workspace).attachments.location(reference).map { location ->
+    return mofu.actor(row.workspace).attachments.location(reference).map { location ->
         when (location) {
             is AttachmentLocation.OnDevice, is AttachmentLocation.OnServer -> location
             AttachmentLocation.Pending, AttachmentLocation.Nowhere -> null

@@ -299,7 +299,7 @@ function Home() {
               <span className="rounded-md border border-[#e8913a] px-2.5 py-1">SQLite in a Durable Object</span>
             </p>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              Mofu is called to set up and to open a workspace. Reading and writing rows is your
+              Mofu is called to set up and to connect to a workspace. Reading and writing rows is your
               ORM’s. Mofu Sync is not built yet; this code compiles against each ORM as it is today.
             </p>
           </div>

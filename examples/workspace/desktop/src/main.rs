@@ -34,7 +34,8 @@ async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
 
 async fn open_channel(sync: &Mofu, db: &DatabaseConnection) -> Result<(), Box<dyn std::error::Error>> {
     // Hold a workspace: its tasks arrive whole, its messages by the channel.
-    let workspace = sync.open("workspaces/design-team").await?;
+    let workspace = sync.actor("workspaces/design-team");
+    workspace.connect().await?;
     let channel = workspace.partition(message::Entity, "development");
 
     // The newest page now, and every new message from here on.
@@ -76,7 +77,7 @@ async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
 // and are with everyone in a moment. The bytes follow, and until they
 // reach the server this machine alone has them.
 async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let workspace = sync.open("workspaces/design-team").await?;
+    let workspace = sync.actor("workspaces/design-team");
     // Copied into this machine's store. Nothing waits for the server.
     let about = About { name: document.file_name().and_then(|name| name.to_str()), ..Default::default() };
     let reference = workspace.attachments().create(document, "application/pdf", about).await?;
@@ -107,7 +108,7 @@ async fn send_file(sync: &Mofu, db: &DatabaseConnection, document: &Path) -> Res
 // To open a file it must be on this machine: bring it, and get its path.
 async fn open_file(sync: &Mofu, row: &file::Model) -> Result<Option<std::path::PathBuf>, Box<dyn std::error::Error>> {
     let reference = Reference::parse(&row.file)?;
-    let workspace = sync.open(&row.workspace).await?;
+    let workspace = sync.actor(&row.workspace);
     let mut location = workspace.attachments().location(&reference);
     let location = location.wait_for(Option::is_some).await?.clone();
     Ok(match location {
@@ -134,7 +135,7 @@ async fn listen(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn badge(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
-    let workspace = sync.open("workspaces/design-team").await?;
+    let workspace = sync.actor("workspaces/design-team");
     let mut status = workspace.status();
     // The status as it is now, then each change: a receiver does not wait for a value it already holds.
     loop {

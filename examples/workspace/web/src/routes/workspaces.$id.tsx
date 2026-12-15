@@ -15,7 +15,9 @@ export const Route = createFileRoute('/workspaces/$id')({
   // the app writes there is sent.
   loader: async ({ params }) => {
     const name = `workspaces/${params.id}`
-    return { name, actor: await sync.open(name) }
+    const actor = sync.actor(name)
+    await actor.connect()
+    return { name, actor }
   },
   component: Workspace,
 })

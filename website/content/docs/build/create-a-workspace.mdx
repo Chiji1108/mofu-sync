@@ -97,7 +97,9 @@ Nothing changes there: any workspace's address now works, and not only
 // the app writes there is sent.
 loader: async ({ params }) => {
   const name = `workspaces/${params.id}`
-  return { name, actor: await sync.open(name) }
+  const actor = sync.actor(name)
+  await actor.connect()
+  return { name, actor }
 },
 ```
 

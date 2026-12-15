@@ -47,7 +47,7 @@ title: Open questions
     example declares none, leaving it to where the table is created. A
     row's key is passed to Mofu as text in two of the three sketches,
     which is not enough for such a key;
-  - the name a device opens a sync actor by, the value of the column
+  - the name a device knows a sync actor by, the value of the column
     that holds a row's sync actor, and what the app's Worker routes by
     are one string in the example. Nothing yet says they must be, or
     checks that they are;
