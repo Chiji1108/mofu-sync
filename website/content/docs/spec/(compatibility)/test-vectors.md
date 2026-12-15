@@ -393,8 +393,9 @@ The change log and tombstone expiry:
   the device;
 - a device with a cursor before *change log start* is resynced, and keeps its outbox;
 - entries are removed by age, and by room; *change log start* moves;
-- a transaction that is not logged: every socket is closed and every
-  device is resynced;
+- a transaction of more than 1 MB: several entries, and as many messages with
+  *more* on all but the last; a device applies them at once, and nothing of them
+  where its socket closes before the last; undone, it leaves no entry;
 - a write of the app's on the server is logged like a batch; one that
   inserts a tombstone makes the row;
 - a push read from a socket after the same client has said hello on

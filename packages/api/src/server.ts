@@ -144,8 +144,19 @@ export type Options<S extends Schema, I> = {
    * no attachment, and a reference in a row is refused.
    */
   attachments?: { store: AttachmentStore; maxBytes: number; releaseAfter: Duration }
-  /** Called after each transaction that changed synced tables. */
-  changed?(changes: Changes<S>): void
+  /**
+   * Called for each entry of the change log, the app's own writes and those of
+   * devices alike. A transaction is one entry, or several where it changed more than
+   * 1 MB: then it is called several times, each in a transaction of its own. It is called once the transaction has committed and its changes are on
+   * their way to the devices, and before the call that wrote returns. One call
+   * at a time, in the order of their versions: so a write made in it returns
+   * first, and is told when it has returned. What it writes to the actor's
+   * database is kept together with the note that it was told. Where it
+   * throws, or the actor stops, none of that is kept, the change stands, and
+   * it is called again: later changes wait, and so does the trimming of the change log. What it begins outside the actor
+   * is the app's to make sure of.
+   */
+  changed?(changes: Changes<S>): void | undefined
   /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */
   use?: Layer[]
 }
@@ -164,7 +175,7 @@ export type RowChange<S extends Schema> = {
  * the greater epoch, and within one epoch the one of the greater version.
  */
 export type ActorVersion = { epoch: number; version: number }
-/** What one transaction changed: the moment after it, and the version before it, of the same epoch. */
+/** What one entry of the change log holds, which is a transaction, or a part of one that changed more than 1 MB: the moment after it, and the version before it, of the same epoch. */
 export type Changes<S extends Schema> = ActorVersion & { after: number; changes: RowChange<S>[] }
 /** `fullResync` says the changes are the tables whole, not what follows `after`. */
 export type Since<S extends Schema> = Changes<S> & { fullResync: boolean }
@@ -179,7 +190,10 @@ export type Mofu<S extends Schema, I> = {
   webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): void
   /** Called from the Durable Object's handler of the same name. */
   webSocketClose(ws: WebSocket): void
-  /** Called from the Durable Object's handler of the same name. */
+  /**
+   * Called from the Durable Object's handler of the same name, before the app's own work there. It does what is due of Mofu's
+   * and sets the alarm for what is next, where none is set or only a later one. It does not throw.
+   */
   alarm(): Promise<void>
 
   /**
