@@ -48,13 +48,8 @@ export class Events {
   }
 
   private tell(entry: Entry): boolean {
-    return this.core().attemptInside(() => {
-      try {
-        this.changed(entry)
-      } catch (e) {
-        this.failed(e)
-        throw e
-      }
-    })
+    const undone = this.core().attemptInside(() => this.changed(entry))
+    if (undone) this.failed(undone.error)
+    return !undone
   }
 }

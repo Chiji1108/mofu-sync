@@ -257,7 +257,7 @@ export class Core {
     let made: T
     try {
       made = this.sql.transaction(() => {
-        const made = body()
+        const made = synchronous(body())
         // What the extension writes to synced tables joins the transaction, and is told next.
         while (this.telling.changes.length > 0) this.tell()
         return made
@@ -430,17 +430,16 @@ export class Core {
       this.inExtension = false
     }
   }
-  /** For an extension: what `body` does is undone where it throws, its versions too, and the transaction goes on. */
-  attemptInside(body: () => void): boolean {
+  /** For an extension: what `body` does is undone where it throws, its versions too, and the transaction goes on. Gives what was thrown. */
+  attemptInside(body: () => unknown): { error: unknown } | undefined {
     const { version } = this
     const telling = { ...this.telling, changes: [...this.telling.changes], sizes: [...this.telling.sizes] }
     try {
-      this.sql.transaction(body)
-      return true
-    } catch {
+      this.sql.transaction(() => synchronous(body()))
+    } catch (error) {
       this.version = version
       this.telling = telling
-      return false
+      return { error }
     }
   }
 
@@ -539,6 +538,14 @@ function fits(column: ColumnDefinition, value: Value): boolean {
   if (value === null) return column.nullable
   if (column.type === 'text') return typeof value === 'string'
   return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
+}
+/** A transaction ends where its function returns, so one that goes on afterwards is refused. */
+function synchronous<T>(made: T): T {
+  if (made instanceof Promise) {
+    made.catch(() => {})
+    throw new Error('a transaction, and `changed`, cannot be asynchronous')
+  }
+  return made
 }
 const sum = (before: Value, amount: Value) => {
   const n = (before as number) + (amount as number)

@@ -255,3 +255,11 @@ test('a device still being sent parts when deletes it was to hear of are forgott
   core.next(a.line)
   assert.deepEqual([closed, a.read().length], [true, 1])
 })
+
+test('an asynchronous transaction or `changed` is refused, and the change `changed` was to be told of stands', () => {
+  const { core, count } = make({}, async () => {})
+  assert.throws(() => core.transaction(async () => core.insert('tasks', { id: 't', title: 'One' }, 'g')), /asynchronous/)
+  assert.equal(count('tasks'), 0)
+  core.insert('tasks', { id: 't', title: 'One' }, 'g')
+  assert.deepEqual([count('tasks'), count('mofu_events')], [1, 1])
+})
