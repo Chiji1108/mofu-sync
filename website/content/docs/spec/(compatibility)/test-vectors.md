@@ -377,11 +377,11 @@ Presence and broadcast:
   identity;
 - nothing said changes the actor's version, its change log or a table.
 
-Attachments (a model of their own, `packages/model/src/attachments.ts`,
-writes these, into `vectors/attachments/`. It has no identity that may not
-connect, no limit on a size, no length of a part, no storage that fails to
-answer, no outbox, and no text of a reference, so nothing of those is
-written yet):
+Attachments (a first sixteen are in `vectors/attachments/`, written by a
+model of their own, `packages/model/src/attachments.ts`. Not every case
+here is among them. The model has no identity that may not connect, no
+limit on a size, no length of a part, no storage that fails to answer, no
+outbox, and no text of a reference, so it cannot write those as it is):
 
 - the parts of a file of one byte, of exactly two parts, and of two parts
   and one byte;
