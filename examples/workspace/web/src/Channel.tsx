@@ -8,6 +8,7 @@ import { useDrafts } from './drafts.ts'
 import { FileOf } from './FileOf.tsx'
 import { sendFile } from './files.ts'
 import { react, send } from './messages.ts'
+import { say } from './notices.ts'
 import { here, typingIn } from './presence.ts'
 import { files, messages, reactions } from './schema.ts'
 import { useWorkspace } from './workspace.ts'
@@ -92,7 +93,7 @@ export function Channel({ id }: { id: string }) {
           type="file"
           onChange={(event) => {
             const picked = event.target.files?.[0]
-            if (picked) void sendFile(actor, name, id, picked)
+            if (picked) sendFile(actor, name, id, picked).catch(() => say('The file was not sent: this browser could not keep it'))
             event.target.value = ''
           }}
         />
