@@ -31,6 +31,8 @@ export type Step =
   | { do: 'serverRestart'; table: Table; key: string; col: Column; value: number }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
+  // The actor is stopped and starts again, its sockets kept open by the host; a restore raises the epoch, and has not yet taken the actor back.
+  | { do: 'actorStarts' | 'raiseEpoch' }
   // The device's database is copied, and put back as the copy with the app started again; the app goes on as a new client, where it was found to be set back.
   | { do: 'deviceBackup' | 'deviceRestore' | 'startAsNewClient'; d: number }
   // The server is deployed with another contract, one that only adds or one that does not; it goes back to the one before; a device's app is updated to the newest build.
@@ -55,14 +57,19 @@ export class World {
   actor = new Actor()
   devices: Device[]
   socks: Socket[]
-  /** The actor's epoch, excluded outside it. */
+  /** The actor's epoch, kept outside it. */
   epoch = 0
   /** What the actor has delivered downstream and no reader has read, and one reader. */
   stream: Rec[] = []
   reader = new Reader()
   /** A copy of the actor, to restore it from. */
   actorCopy?: { version: number }
-  private actorRestored = false
+  /** The running actor has raised its epoch to be restored, and was not stopped since. */
+  private restoring = false
+  /** The actor was ever another than the one before. */
+  private actorChanged = false
+  /** The highest version reached under each epoch. */
+  private reached = new Map<number, number>()
   /** A copy of each device's database, to set it back to; which were ever set back; and the number of the next client. */
   private deviceCopies: (Device | undefined)[] = []
   private setBack = new Set<number>()
@@ -100,6 +107,10 @@ export class World {
   step(s: Step) {
     this.history.push(s)
     this.run(s)
+    // One epoch has one history: under it the actor's version does not go back.
+    const was = this.reached.get(this.actor.epoch) ?? 0
+    if (this.actor.version < was) this.problems.push(`under epoch ${this.actor.epoch} the actor went back from ${was} to ${this.actor.version}`)
+    this.reached.set(this.actor.epoch, Math.max(was, this.actor.version))
     for (const dev of this.devices) for (const o of dev.outbox) o.made ??= this.nextMade++
     for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeUnder.has(`${dev.id}:${o.seq}`)) this.madeUnder.set(`${dev.id}:${o.seq}`, dev.contract)
   }
@@ -111,6 +122,16 @@ export class World {
       if (sock.open && sock.contract && !additive(sock.contract, contract)) this.close(d)
       if ((this.earlier[d] ?? []).some((e) => e.contract && !additive(e.contract, contract))) this.drop(d)
     })
+  }
+
+  /** The actor starts, and reads its epoch. Where it is another, the sockets the host kept are closed. */
+  private starts() {
+    this.restoring = false
+    const id = this.actor.id
+    this.actor.start(this.epoch)
+    if (this.actor.id === id) return
+    this.actorChanged = true
+    this.devices.forEach((_, d) => (this.drop(d), this.close(d)))
   }
 
   private run(s: Step) {
@@ -148,16 +169,20 @@ export class World {
       }
       case 'actorRestore': {
         if (!this.actorCopy) return
-        // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all.
-        this.epoch++
+        // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all, and starts.
+        if (!this.restoring) this.epoch++
         // The resolutions and the contract are the server's code, not the actor's storage: a restore leaves them.
         Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules, contract: this.actor.contract, now: this.actor.now })
-        this.actorRestored = true
-        this.devices.forEach((_, d) => (this.drop(d), this.close(d)))
-        return
+        return this.starts()
       }
+      case 'raiseEpoch':
+        // The actor goes on until it goes back. Stopped before that, it starts under an epoch raised for nothing, and a restore tried again raises it again.
+        if (!this.actorCopy) return
+        this.epoch++
+        this.restoring = true
+        return
+      case 'actorStarts': return this.starts()
       case 'deliverDownstream': {
-        this.actor.wake(this.epoch)
         const { records, to } = this.actor.deliverDownstream()
         // A call may fail, or store everything and not say so.
         if (s.outcome !== 'lost') this.stream.push(...records)
@@ -168,10 +193,7 @@ export class World {
         if (this.stream.length === 0) return
         // Records are read in no order.
         const [r] = this.stream.splice(s.i % this.stream.length, 1)
-        return this.reader.read(r!, () => {
-          this.actor.wake(this.epoch)
-          return this.actor
-        })
+        return this.reader.read(r!, () => this.actor)
       }
     }
     const dev = this.devices[s.d]!
@@ -270,8 +292,6 @@ export class World {
         const m = sock.open ? sock.up.shift() : undefined
         if (!m) return
         if (m.type === 'hello') {
-          // The app's Worker tells the actor its epoch with every connection.
-          this.actor.wake(this.epoch)
           this.actor.hello(sock, m)
           for (const e of this.earlier[s.d] ?? []) {
             this.superseded.add(e)
@@ -315,7 +335,7 @@ export class World {
           const did = this.actor.outcomes.get(`${dev.id}:${seq}`)
           if (result !== 'removed' && did !== undefined && this.actor.applied.get(`${dev.id}:${seq}`) !== made.get(seq)) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}, and the actor applied another of that seq`)
           // A reset is told of what the actor answered so, a write to a column restarted since; or, after an actor was restored, only of what the actor as it now is never applied.
-          const lost = this.actorRestored || this.resetByUpdate
+          const lost = this.actorChanged || this.resetByUpdate
           if (result === 'reset' ? did !== 'reset' && (!lost || did !== undefined) : result === 'removed' ? !lost : result !== did) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}; the actor did ${did}`)
         }
         return
@@ -419,8 +439,8 @@ export class World {
   check(): string[] {
     const out = [...this.problems, ...this.actor.twice, ...this.actor.astray, ...this.actor.leaks, ...this.actor.lost, ...this.actor.stale]
     this.devices.forEach((dev, d) => {
-      // A device that last spoke to another actor, or is restarting, holds what it held until the actor's rows arrive.
-      if (dev.cursor === null || dev.actorId !== this.actor.id || this.actor.epoch !== this.epoch) return
+      // A device that last spoke to another actor holds what it held until the actor's rows arrive.
+      if (dev.cursor === null || dev.actorId !== this.actor.id) return
       const want = this.expected(dev)
       for (const t of ['t', 'm', 'c'] as const) {
         if (show(want[t]) !== show(dev.confirmed[t])) out.push(`device ${dev.id} at ${dev.cursor}, table ${t}: actor had ${show(want[t])}, device holds ${show(dev.confirmed[t])}`)

@@ -486,7 +486,6 @@ app.all('/sync/workspaces/:id/*', (c) =>
   toActor(c.req.raw, {
     actors: c.env.WORKSPACES,
     name: `workspaces/${c.req.param('id')}`,
-    control: d1(c.env.CONTROL),
     identity: c.get('identity'),
     files: attachments({ bucket: c.env.FILES }),
   }),

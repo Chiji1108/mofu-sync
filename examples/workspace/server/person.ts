@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { and, eq } from 'drizzle-orm'
 import { d1 } from '@mofu-sync/d1'
-import { actor, days, mofu, type ActorVersion } from '@mofu-sync/durable-objects'
+import { days, mofu, type ActorVersion } from '@mofu-sync/durable-objects'
 import { myTasks, takenFrom } from './person-schema.ts'
 import { person } from './sync.ts'
 import type { WorkspaceActor } from './workspace.ts'
@@ -15,6 +15,7 @@ const same = (a: ActorVersion | null, b: ActorVersion | null) => a?.epoch === b?
 export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
     definition: person,
+    control: d1(this.env.CONTROL),
     changeLogRetention: days(30),
     tombstoneRetention: days(90),
     policy: {
@@ -39,10 +40,8 @@ export class PersonActor extends DurableObject<Env> {
 
   // Called by a workspace when a task of this person's changed.
   async pull(workspace: string): Promise<void> {
-    // Reached this way it is told its epoch, and so knows if it was restored.
-    const source = await actor({ actors: this.env.WORKSPACES, name: workspace, control: d1(this.env.CONTROL) })
     const from = this.taken(workspace)
-    const news = await source.tasksSince(from)
+    const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
     // Another pull came first. What this one says follows on from where that began, not from where it ended.
     if (!same(from, this.taken(workspace))) return this.pull(workspace)
     this.mofu.transaction(() => {

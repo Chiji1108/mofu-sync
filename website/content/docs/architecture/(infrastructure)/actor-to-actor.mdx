@@ -55,10 +55,8 @@ tasksSince(after: ActorVersion | null) {
 ```ts title="server/person.ts"
 // Called by a workspace when a task of this person's changed.
 async pull(workspace: string): Promise<void> {
-  // Reached this way it is told its epoch, and so knows if it was restored.
-  const source = await actor({ actors: this.env.WORKSPACES, name: workspace, control: d1(this.env.CONTROL) })
   const from = this.taken(workspace)
-  const news = await source.tasksSince(from)
+  const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
   // Another pull came first. What this one says follows on from where that began, not from where it ended.
   if (!same(from, this.taken(workspace))) return this.pull(workspace)
   this.mofu.transaction(() => {
@@ -91,7 +89,8 @@ answer, up to 110, holds a new row. The second, up to 120, does not say that the
 gone, because at 100 there was none. Taken one after the other they would leave the
 row there for good. So the second is dropped, and asked for again from 110. That check
 also drops an answer from before a restore. An app that sends what changed, and does not
-wait to be asked, makes the same check.
+wait to be asked, makes the same check. Between the check and the transaction nothing is
+awaited, so no other call comes between them.
 
 **Some moments have nothing that follows on from them**, and the answer is
 everything, as it would be for a device:
@@ -100,8 +99,7 @@ everything, as it would be for a device:
   ([Conflict resolution](/docs/architecture/conflicts));
 - one of another epoch: the person's sync actor was restored
   ([The epoch](/docs/architecture/control-plane#the-epoch)), and its versions were begun again from
-  an earlier one. So the group reaches it through `actor()`, which tells it its epoch first;
-  reached in another way, it refuses.
+  an earlier one.
 
 Such an answer says
 so (`full_resync`) and carries no deletes: the group removes every row it took

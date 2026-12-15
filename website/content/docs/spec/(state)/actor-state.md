@@ -9,8 +9,8 @@ implementation's: nothing below is sent as it is stored.
 - **actor id**: 16 random bytes, made when the actor's tables are first
   created, and made anew when the actor learns it was restored:
   it is no longer the actor its devices last spoke to.
-- **epoch**: the number of times the actor has been restored, as it was
-  last told. 0 in a new actor.
+- **epoch**: a number raised each time the actor is restored, as the actor
+  read it when it last started. 0 in a new actor.
 - **version**: a counter, 0 in a new actor. Every row change the actor
   applies takes the next number.
 - **row versions**: for each row, the version at which it was inserted,
@@ -64,16 +64,18 @@ it, and the actor is not told. So the epoch is also kept outside the
 actor, where it is raised before the actor is restored
 ([The control plane](/docs/architecture/control-plane)).
 
-Before it welcomes a device, and before it sends anything else out of
-itself, the actor is told the epoch kept outside, and when it was last
+Each time it starts, before it reads a message or sends anything out of
+itself, the actor reads the epoch kept outside, and when it was last
 raised: the time the actor was **last restored**, which is not in its
 database and so is not set back with it
 ([Releasing and deleting](/docs/spec/attachments#releasing-and-deleting)).
 If the epoch is greater than
-its own, it keeps it and makes a new actor id. A device then finds an
+its own, it keeps it, makes a new actor id, and closes every socket that was open. It does
+not read the epoch again while it runs, so under one epoch its version
+never goes back. A device then finds an
 actor that is not the one it last spoke to, and is reset
 ([Reset](/docs/spec/connecting#reset)). How the
-actor is told is between it and its host, and is not a message of this
+actor reads it is between it and its host, and is not a message of this
 protocol.
 
 The actor holds the latest state and judges every batch against it. The

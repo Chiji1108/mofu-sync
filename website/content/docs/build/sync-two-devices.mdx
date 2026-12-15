@@ -90,6 +90,8 @@ export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     // What this actor and its devices agree on (sync.ts).
     definition: workspace,
+    // What is known of it outside it: that it exists, and which life this is.
+    control: d1(this.env.CONTROL),
     // ...
   })
 
@@ -108,6 +110,9 @@ export class WorkspaceActor extends DurableObject<Env> {
   // ...
 }
 ```
+
+`control` is a small D1 database beside the sync actors, with a row for
+each; chapter 17 says what it is for.
 
 What is left out there is said in later chapters: who may connect
 (chapter 6), the rest of the tables, and more. For this chapter, read
@@ -138,7 +143,6 @@ app.all('/sync/workspaces/:id/*', (c) =>
   toActor(c.req.raw, {
     actors: c.env.WORKSPACES,
     name: `workspaces/${c.req.param('id')}`,
-    control: d1(c.env.CONTROL),
     identity: c.get('identity'),
     // ...
   }),

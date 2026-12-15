@@ -52,6 +52,7 @@ export const person = define({
 ```ts title="server/person.ts"
 mofu = mofu(this.ctx, {
   definition: person,
+  control: d1(this.env.CONTROL),
   changeLogRetention: days(30),
   tombstoneRetention: days(90),
   policy: {
@@ -96,10 +97,8 @@ tasksSince(after: ActorVersion | null) {
 
 ```ts title="server/person.ts"
 async pull(workspace: string): Promise<void> {
-  // Reached this way it is told its epoch, and so knows if it was restored.
-  const source = await actor({ actors: this.env.WORKSPACES, name: workspace, control: d1(this.env.CONTROL) })
   const from = this.taken(workspace)
-  const news = await source.tasksSince(from)
+  const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
   // Another pull came first. What this one says follows on from where that began, not from where it ended.
   if (!same(from, this.taken(workspace))) return this.pull(workspace)
   this.mofu.transaction(() => {
@@ -135,7 +134,6 @@ app.all('/sync/people/:id', (c) =>
   toActor(c.req.raw, {
     actors: c.env.PEOPLE,
     name: `people/${c.req.param('id')}`,
-    control: d1(c.env.CONTROL),
     identity: c.get('identity'),
   }),
 )
