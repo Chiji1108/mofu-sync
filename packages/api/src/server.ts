@@ -149,12 +149,13 @@ export type Options<S extends Schema, I> = {
    * writes and those of devices alike: once it has committed and its changes are on
    * their way to the devices, and before the call that wrote returns. One call
    * at a time, in the order of their versions: so a write made in it returns
-   * first, and is told when it has returned. It is called at least once for each:
-   * again as the actor next starts, where the actor stopped before it
-   * returned. What it throws is logged, undoes nothing and is not tried again, and what
-   * it began and did not wait for is the app's to make sure of.
+   * first, and is told when it has returned. What it writes to the actor's
+   * database is kept together with the note that it was told. Where it
+   * throws, or the actor stops, none of that is kept, the change stands, and
+   * it is called again: later changes wait, and so does the trimming of the change log. What it begins outside the actor
+   * is the app's to make sure of.
    */
-  changed?(changes: Changes<S>): void
+  changed?(changes: Changes<S>): void | undefined
   /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */
   use?: Layer[]
 }

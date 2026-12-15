@@ -9,13 +9,11 @@ problem as syncing a device, and the same answer serves: the receiver
 remembers how far it has taken, and asks for what came after.
 
 1. A change commits in the person's sync actor. Mofu tells the app's
-   function at once ([When `changed` is called](/docs/architecture/server#when-changed-is-called)), and then notes the version it has told. The note is what
-   makes the telling sure: when the sync actor next wakes and its version
-   is past the note, Mofu tells again. So the function may be called twice
-   for one change, and never not at all.
-2. The app tells each group's sync actor concerned that there is news,
-   and notes in a table of its own which of them it has yet to reach. An
-   alarm tries those again.
+   function at once, and again if the function fails or the sync actor stops before it is done
+   ([When `changed` is called](/docs/architecture/server#when-changed-is-called)).
+2. In that function the app notes, in a table of its own, which groups' sync actors are to hear that there is news. The
+   note is kept with the telling, so none is forgotten. It then tells them, and takes each off once
+   it has heard. An alarm tries those that are left.
 3. The group's sync actor asks the person's for everything after the
    moment it last took: an epoch and a version.
 4. The app makes of it what the group should hold and writes that through

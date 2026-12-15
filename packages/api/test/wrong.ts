@@ -50,6 +50,8 @@ mofu(ctx, { ...rest, policy: { connect: () => null } }).insert(tasks, { id: 'a',
 // @ts-expect-error
 mofu(ctx, { ...rest, policy: { connect: () => null } }).transaction(async () => {})
 // @ts-expect-error
+mofu(ctx, { ...rest, policy: { connect: () => null }, changed: async () => {} })
+// @ts-expect-error
 mofu(ctx, { ...rest, policy: { connect: () => null, write: { tasks: async () => {} } } })
 
 // What the types do not refuse, and making the definition must:

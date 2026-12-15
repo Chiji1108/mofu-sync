@@ -87,7 +87,9 @@ has missed something of
 
 The app sets how long an entry is kept, and may set how much room the change log
 may take. The actor removes entries oldest first, and *change log start* moves to
-the version of the last one removed.
+the version of the last one removed. An entry the app has not been told of
+([When `changed` is called](/docs/architecture/server#when-changed-is-called)), or that a destination
+which must not skip has not had, is not removed.
 
 A device whose cursor is before *change log start* is sent the whole actor
 ([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)), so every
