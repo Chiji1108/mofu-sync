@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { and, eq } from 'drizzle-orm'
 import { d1 } from '@mofu-sync/d1'
-import { days, mofu } from '@mofu-sync/durable-objects'
+import { days, mofu, type ActorVersion } from '@mofu-sync/durable-objects'
 import { myTasks, takenFrom } from './person-schema.ts'
 import { person } from './sync.ts'
 import type { WorkspaceActor } from './workspace.ts'
@@ -9,6 +9,8 @@ import type { WorkspaceActor } from './workspace.ts'
 // A person's own sync actor: what is theirs, across every workspace.
 
 type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor>; CONTROL: D1Database }
+
+const same = (a: ActorVersion | null, b: ActorVersion | null) => a?.epoch === b?.epoch && a?.version === b?.version
 
 export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
@@ -37,12 +39,12 @@ export class PersonActor extends DurableObject<Env> {
   }
 
   // Called by a workspace when a task of this person's changed.
-  async pull(workspace: string) {
+  async pull(workspace: string): Promise<void> {
     const from = this.taken(workspace)
     const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
+    // Another pull came first. What this one says follows on from where that began, not from where it ended.
+    if (!same(from, this.taken(workspace))) return this.pull(workspace)
     this.mofu.transaction(() => {
-      // Two pulls may overlap; the one that finishes last may be the older.
-      if (news.version <= this.taken(workspace)) return
       // The whole, not what follows: what it does not hold is gone.
       if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
       for (const c of news.changes) {
@@ -54,14 +56,16 @@ export class PersonActor extends DurableObject<Env> {
           else this.mofu.delete(myTasks, key)
         } else if (mine) this.mofu.insert(myTasks, { ...key, title: c.row.title, done: c.row.done })
       }
-      this.db.insert(takenFrom).values({ workspace, version: news.version })
-        .onConflictDoUpdate({ target: takenFrom.workspace, set: { version: news.version } }).run()
+      const at = { epoch: news.epoch, version: news.version }
+      this.db.insert(takenFrom).values({ workspace, ...at })
+        .onConflictDoUpdate({ target: takenFrom.workspace, set: at }).run()
     })
   }
 
   private db = this.mofu.db
   private taken = (workspace: string) =>
-    this.db.select().from(takenFrom).where(eq(takenFrom.workspace, workspace)).get()?.version ?? 0
+    this.db.select({ epoch: takenFrom.epoch, version: takenFrom.version }).from(takenFrom)
+      .where(eq(takenFrom.workspace, workspace)).get() ?? null
   private held = (workspace: string) =>
     this.db.select({ workspace: myTasks.workspace, taskId: myTasks.taskId }).from(myTasks).where(eq(myTasks.workspace, workspace)).all()
   private has = (key: { workspace: string; taskId: string }) =>

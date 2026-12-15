@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { and, count, eq, gt, ne, notInArray } from 'drizzle-orm'
 import { d1 } from '@mofu-sync/d1'
-import { arrival, days, hours, mofu, reject, type Changes, type Db } from '@mofu-sync/durable-objects'
+import { arrival, days, hours, mofu, reject, type ActorVersion, type Changes, type Db } from '@mofu-sync/durable-objects'
 import { k2, type Stream } from '@mofu-sync/k2'
 import { attachments, r2 } from '@mofu-sync/r2'
 import * as schema from './schema.ts'
@@ -135,9 +135,9 @@ export class WorkspaceActor extends DurableObject<Env> {
     }
   }
 
-  // Called by a person's actor: the tasks changed after a version.
-  tasksSince(version: number) {
-    return this.mofu.since(version, { tables: [tasks] })
+  // Called by a person's actor: the tasks changed after a moment.
+  tasksSince(after: ActorVersion | null) {
+    return this.mofu.since(after, { tables: [tasks] })
   }
 
   // How many messages of a channel came after the one this person has read to,

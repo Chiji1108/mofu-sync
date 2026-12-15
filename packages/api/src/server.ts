@@ -153,8 +153,14 @@ export type RowChange<S extends Schema> = {
     | { table: K; kind: 'delete'; row: Row<S[K]> }
 }[keyof S]
 
-/** What one transaction changed, and the versions before and after it. */
-export type Changes<S extends Schema> = { after: number; version: number; changes: RowChange<S>[] }
+/**
+ * A moment of an actor's history. A restored actor goes on from an earlier
+ * version, under a greater epoch: so of two moments the later is the one of
+ * the greater epoch, and within one epoch the one of the greater version.
+ */
+export type ActorVersion = { epoch: number; version: number }
+/** What one transaction changed: the moment after it, and the version before it, of the same epoch. */
+export type Changes<S extends Schema> = ActorVersion & { after: number; changes: RowChange<S>[] }
 /** `fullResync` says the changes are the tables whole, not what follows `after`. */
 export type Since<S extends Schema> = Changes<S> & { fullResync: boolean }
 
@@ -185,8 +191,14 @@ export type Mofu<S extends Schema, I> = {
   /** Delete a row, named by its key's columns. */
   delete<T extends S[keyof S]>(table: T, key: Partial<Row<T>>): void
 
-  /** Everything changed after a version, in the tables named. */
-  since(version: number, options: { tables: S[keyof S][] }): Since<S>
+  /**
+   * What the rows of the tables named have come to since a moment. A row made
+   * and deleted since is not in it, so it is for a receiver that stands at that
+   * moment, and no other. The tables whole where nothing follows on from it:
+   * it is null, it is of another epoch, or the change log does not go back so
+   * far.
+   */
+  since(after: ActorVersion | null, options: { tables: S[keyof S][] }): Since<S>
   /** Revoke an identity's access: its sockets are closed, and its devices stop syncing this actor. */
   revoke(identity: I): void
   /** Say something once to whoever is connected now. It is not stored. */

@@ -17,9 +17,9 @@ remembers how far it has taken, and asks for what came after.
    and notes in a table of its own which of them it has yet to reach. An
    alarm tries those again.
 3. The group's sync actor asks the person's for everything after the
-   version it last took.
+   moment it last took: an epoch and a version.
 4. The app makes of it what the group should hold and writes that through
-   Mofu, together with the new version it has taken, in one transaction.
+   Mofu, together with the moment it has now taken, in one transaction.
    The group's devices receive it like any change.
 
 In [the example app](/docs/build) it runs from a workspace
@@ -46,20 +46,20 @@ tellAssignees(changes: Changes<typeof schema>) {
   }
 }
 
-// Called by a person's actor: the tasks changed after a version.
-tasksSince(version: number) {
-  return this.mofu.since(version, { tables: [tasks] })
+// Called by a person's actor: the tasks changed after a moment.
+tasksSince(after: ActorVersion | null) {
+  return this.mofu.since(after, { tables: [tasks] })
 }
 ```
 
 ```ts title="server/person.ts"
 // Called by a workspace when a task of this person's changed.
-async pull(workspace: string) {
+async pull(workspace: string): Promise<void> {
   const from = this.taken(workspace)
   const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
+  // Another pull came first. What this one says follows on from where that began, not from where it ended.
+  if (!same(from, this.taken(workspace))) return this.pull(workspace)
   this.mofu.transaction(() => {
-    // Two pulls may overlap; the one that finishes last may be the older.
-    if (news.version <= this.taken(workspace)) return
     // The whole, not what follows: what it does not hold is gone.
     if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
     for (const c of news.changes) {
@@ -71,16 +71,37 @@ async pull(workspace: string) {
         else this.mofu.delete(myTasks, key)
       } else if (mine) this.mofu.insert(myTasks, { ...key, title: c.row.title, done: c.row.done })
     }
-    this.db.insert(takenFrom).values({ workspace, version: news.version })
-      .onConflictDoUpdate({ target: takenFrom.workspace, set: { version: news.version } }).run()
+    const at = { epoch: news.epoch, version: news.version }
+    this.db.insert(takenFrom).values({ workspace, ...at })
+      .onConflictDoUpdate({ target: takenFrom.workspace, set: at }).run()
   })
 }
 ```
 
-Nothing is lost if a step fails: the group asks again from the version it
-holds, and taking the same changes twice writes the same rows. A version
-older than the changes the person's sync actor still keeps
-([Conflict resolution](/docs/architecture/conflicts)) is answered with everything, as a device would be. Such an answer says
+Nothing is lost if a step fails: the group asks again from the moment it
+holds.
+
+**An answer is taken only by a receiver that still stands where it asked
+from.** `since` says what the rows have come to, as catch-up does
+([Catch-up](/docs/spec/connecting#catch-up)), so a row made and deleted in
+between is not in it. Say two calls overlap, both asked from 100. The first
+answer, up to 110, holds a new row. The second, up to 120, does not say that the row is
+gone, because at 100 there was none. Taken one after the other they would leave the
+row there for good. So the second is dropped, and asked for again from 110. That check
+also drops an answer from before a restore. An app that sends what changed, and does not
+wait to be asked, makes the same check. Between the check and the transaction nothing is
+awaited, so no other call comes between them.
+
+**Some moments have nothing that follows on from them**, and the answer is
+everything, as it would be for a device:
+
+- one older than the changes the person's sync actor still keeps
+  ([Conflict resolution](/docs/architecture/conflicts));
+- one of another epoch: the person's sync actor was restored
+  ([The epoch](/docs/architecture/control-plane#the-epoch)), and its versions were begun again from
+  an earlier one.
+
+Such an answer says
 so (`full_resync`) and carries no deletes: the group removes every row it took
 from that person which the answer does not hold, in the same transaction.
 
