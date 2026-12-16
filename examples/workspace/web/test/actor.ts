@@ -16,6 +16,7 @@ export class TestActor extends WorkspaceActor {
     if (what === 'say') return this.mofu.transaction(() => {
       for (let i = 0; i < a.rows; i++) this.mofu.insert(messages, { id: `${a.channelId}-${a.from + i}`, channelId: a.channelId, author: a.who, body: `line ${a.from + i}` })
     })
+    if (what === 'delete') return this.mofu.delete(messages, { id: `${a.channelId}-${a.from}` })
     if (what === 'messages') return db.select().from(messages).where(eq(messages.channelId, a.channelId)).all()
     if (what === 'reads') return db.select().from(reads).all()
     throw new Error(`there is no ${what}`)

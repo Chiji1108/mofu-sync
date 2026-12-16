@@ -76,7 +76,11 @@ export function Channel({ id }: { id: string }) {
   // of it. The browser says nothing of a tab that is not being looked at.
   const end = useRef<HTMLLIElement>(null)
   const last = rows.findLast((message) => message.arrival !== null)?.arrival
-  const shown = firstNew === null || rows.some((message) => message.id === firstNew)
+  // Nothing is read before the channel is shown from where the new messages begin.
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    if (firstNew === null || rows.some((message) => message.id === firstNew)) setShown(true)
+  }, [firstNew, rows])
   useEffect(() => {
     if (!last || !shown) return
     const looking = new IntersectionObserver(([it]) => {

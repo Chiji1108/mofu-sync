@@ -100,6 +100,7 @@ async function workspace() {
     channelId, tell,
     device: (name: string) => new Device(`${id}-${name}`, id),
     say: (from: number, rows: number, who = 'bob') => tell('say', { channelId, who, from, rows }),
+    delete: (line: number) => tell('delete', { channelId, from: line }),
     messages: (): Promise<{ id: string; author: string; body: string }[]> => tell('messages', { channelId }),
     reads: (): Promise<{ userId: string; readTo: number }[]> => tell('reads'),
   }
@@ -147,6 +148,12 @@ const tests: Record<string, () => Promise<void>> = {
     laptop.toEnd()
     await until('the phone shows none', () => phone.unread === 0)
     is(laptop.lines.includes('New'), true, 'the line')
+
+    // The message it was drawn above is deleted, and what comes after is read all the same.
+    await w.delete(120)
+    await until('it is gone', () => !laptop.line('line 120'))
+    await w.say(320, 1)
+    await until('the next is read', async () => laptop.line('line 320') && (await w.reads())[0]!.readTo > readTo + 201)
     for (const d of [laptop, phone]) await d.close()
   },
   async 'a read mark never moves back, and is nobody else\'s to see'() {

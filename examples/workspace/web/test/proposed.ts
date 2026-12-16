@@ -55,6 +55,7 @@ export function mofu(ctx: DurableObjectState, options: Options) {
     webSocketMessage: (ws: WebSocket, message: ArrayBuffer | string) => actor.webSocketMessage(ws, message),
     webSocketClose: (ws: WebSocket) => actor.webSocketClose(ws),
     alarm: () => actor.alarm(),
+    delete: (table: SQLiteTable, key: Values) => actor.delete(getTableName(table), Object.values(key)),
     transaction: (writes: () => void) => actor.transaction(writes),
     insert: (table: SQLiteTable, row: Values, visibility?: { exclude?: string[]; include?: string[] }) =>
       actor.insert(getTableName(table), Object.fromEntries(Object.keys(getTableColumns(table)).map((c) => [c, row[c] ?? null])), visibility),
