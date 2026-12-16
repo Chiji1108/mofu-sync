@@ -125,6 +125,20 @@ second. One run of each (`pnpm measure several` in `packages/durable-objects`).
 - The process took 91 to 213 MB more, the most with 20 devices. That is all of workerd with what was not yet collected, and not what Cloudflare counts against the 128 MB a
   Durable Object has. It is the first thing to be measured there.
 
+## On Cloudflare
+
+The actor was deployed on 16 December 2026 and run once for each line, from one machine. New devices ask together for 50,000 rows of 200 bytes
+while the app writes 100 rows at a time.
+
+| New devices at once | First view | Rows changed meanwhile | Rows written for each | Copies at most | Slowest write |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 1.6 s | 1,500 | 2.8 | 0.1 MB | 122 ms |
+| 5 | 1.9 to 2.1 s | 1,900 | 3.0 | 0.2 MB | 128 ms |
+| 20 | 4.7 to 5.9 s | 1,900 | 2.9 | 0.2 MB | 363 ms |
+
+The actor was not stopped in any of them, as one over 128 MB is, and closed no device. The writes are asked for over the internet, and their time has the way there and back in it.
+These devices read as fast as they are sent: slow ones, and a database larger than 14 MB, were not tried there. How much memory it took is not known from this.
+
 ## Against files in R2
 
 SurrealDB Earth gives many readers one moment of a large database in another way

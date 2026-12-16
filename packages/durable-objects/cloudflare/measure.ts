@@ -1,4 +1,4 @@
-// New devices take 50,000 rows of 200 bytes at once while the app writes over 1,000 of them a second, on a deployed
+// New devices take 50,000 rows of 200 bytes at once while the app writes 100 of them at a time, on a deployed
 // actor. Cloudflare says nothing of an object's memory to the object: what is looked at is whether it lives, since one
 // over 128 MB is stopped. Its own figures are in the dashboard. `MEASURE_URL` and `MEASURE_KEY` say where it is.
 

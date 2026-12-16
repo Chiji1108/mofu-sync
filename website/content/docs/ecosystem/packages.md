@@ -101,7 +101,7 @@ How it is checked:
   sends and what it tells the app must be the model's. It is then run against the core, with both sides writing between the parts of a difference, and over
   real sockets against the actor in workerd, which is killed as they write.
 - **In a Chrome with no window**, the client runs on SQLocal: two devices, two tabs of one file, and a first view of 20,000 rows written to as it comes.
-- Nothing has run on Cloudflare itself.
+- **On Cloudflare itself** the actor was run briefly, with up to 20 new devices at once ([what was seen](/docs/project/catch-up-compared#on-cloudflare)). The client has not been.
 
 ## The three parts of a client
 
