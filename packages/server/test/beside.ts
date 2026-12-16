@@ -18,6 +18,7 @@ export const manifest: Manifest = {
   tables: [
     { name: 't', key: ['id'], columns, paged: false },
     { name: 'm', key: ['id'], columns: [...columns, text('part')], partitionBy: 'part', paged: true },
+    { name: 'c', key: ['id'], columns: [...columns, text('parent')], follows: { table: 'm', by: ['parent'] }, paged: false },
   ],
 }
 
@@ -32,7 +33,6 @@ const resolutions: Record<string, Resolution> = {
 /** Whether the core has what a step needs. What is delivered downstream is the model's alone here, and no part of what is compared. */
 export const has = (s: Step) =>
   !['merge', 'elements', 'serverMerge', 'present', 'shout', 'serverShout'].includes(s.do) &&
-  (!('table' in s) || s.table !== 'c') &&
   (!('doc' in s) || s.doc.length === 0) &&
   (!('col' in s) || ['a', 'b', 'n'].includes(s.col)) &&
   (s.do !== 'rules' || (s.rules.a !== 'latestEdit' && s.rules.b !== 'latestEdit'))
@@ -42,7 +42,7 @@ const seen = (v: Visibility): Seen => (v.type === 'all' ? null : v.type === 'inc
 
 const operation = (op: Op): Operation => {
   const at = { seq: op.seq, table: op.table, key: [op.key], gen: String(op.gen) }
-  if (op.kind === 'insert') return { ...at, kind: 'insert', values: { id: op.key, a: op.a, b: op.b, n: op.n, ...(op.partition !== undefined && { part: op.partition }) }, after: op.after === undefined ? undefined : String(op.after), seen: op.seen }
+  if (op.kind === 'insert') return { ...at, kind: 'insert', values: { id: op.key, a: op.a, b: op.b, n: op.n, ...(op.partition !== undefined && { part: op.partition }), ...(op.parent && { parent: op.parent.key }) }, parent: op.parent && String(op.parent.gen), after: op.after === undefined ? undefined : String(op.after), seen: op.seen }
   if (op.kind === 'set') return { ...at, kind: 'update', values: { [op.col]: { value: op.value, base: op.base, on: op.on } } }
   if (op.kind === 'add') return { ...at, kind: 'update', amounts: { n: { amount: op.amount, on: op.on } } }
   if (op.kind === 'delete') return { ...at, kind: 'delete' }
@@ -51,11 +51,11 @@ const operation = (op: Op): Operation => {
 
 /** What the core sent, as the model's device reads it. */
 const changes = (c: Sent): Change[] => {
-  const at = { table: c.table as 't' | 'm', key: c.key[0] as string, gen: Number(c.gen) }
+  const at = { table: c.table as 't' | 'm' | 'c', key: c.key[0] as string, gen: Number(c.gen) }
   if (c.kind === 'delete') return [{ ...at, kind: 'delete' }]
   if (c.kind === 'insert') {
     const held = (col: 'a' | 'b') => ({ value: c.values[col] as number, ver: c.versions?.[col] ?? c.arrival })
-    const row: Row = { gens: [at.gen, ...(c.gens ?? []).map(Number)], a: held('a'), b: held('b'), n: c.values.n as number, s: [], doc: [], arrival: c.arrival, partition: c.values.part as string | undefined, parent: undefined, visibility: everyone, restarted: c.restarted ?? {}, edited: {}, wrote: { columns: {}, gens: [] } }
+    const row: Row = { gens: [at.gen, ...(c.gens ?? []).map(Number)], a: held('a'), b: held('b'), n: c.values.n as number, s: [], doc: [], arrival: c.arrival, partition: c.values.part as string | undefined, parent: typeof c.values.parent === 'string' ? { key: c.values.parent, gen: 0 } : undefined, visibility: everyone, restarted: c.restarted ?? {}, edited: {}, wrote: { columns: {}, gens: [] } }
     return [{ ...at, kind: 'insert', row }]
   }
   return [
@@ -93,12 +93,15 @@ class Line implements Connection {
       if (m.type === 'welcome') out.push({ type: 'welcome', actor: Number(m.actor), fullResync: m.fullResync, lastBatch: m.lastBatch })
       else if (m.type === 'incompatible') out.push(m)
       else if (m.type === 'page') {
-        const rows = m.rows.map((r) => ({ table: 'm' as const, key: r.key[0] as string, row: (changes(r)[0] as Extract<Change, { kind: 'insert' }>).row }))
+        const rows = m.rows.map((r) => ({ table: r.table as 'm' | 'c', key: r.key[0] as string, row: (changes(r)[0] as Extract<Change, { kind: 'insert' }>).row }))
         out.push({ type: 'page', which: this.asked[m.request]!, rows, ranges: m.ranges.map((r) => ({ partition: r.partition as string, after: r.after, through: r.through ?? null })), version: m.version, gone: (m.gone ?? []).map((k) => k[0] as string) })
       }
       else {
         part.push(...m.changes.flatMap(changes))
         if (m.more) continue
+        // They come in the order of their versions. The device takes the deletes first and the inserts last, a row after the one it follows.
+        const order = (c: Change) => ['delete', 'update', 'insert'].indexOf(c.kind) * 2 + Number(c.table === 'c')
+        part.sort((x, y) => order(x) - order(y))
         out.push({ type: 'line', changes: part, after: m.after, version: m.version, batch: m.batch, results: m.results?.map(([seq, result]) => [seq, result]), caughtUp: m.caughtUp ?? false })
         part = []
       }
@@ -121,7 +124,7 @@ export class BothActor extends Actor {
   constructor(partBytes: number) {
     super()
     this.#partBytes = partBytes
-    this.#db.exec('create table t (id text primary key not null, a integer not null, b integer, n integer not null); create table m (id text primary key not null, a integer not null, b integer, n integer not null, part text not null)')
+    this.#db.exec('create table t (id text primary key not null, a integer not null, b integer, n integer not null); create table m (id text primary key not null, a integer not null, b integer, n integer not null, part text not null); create table c (id text primary key not null, a integer not null, b integer, n integer not null, parent text not null)')
     this.#wake()
   }
 
@@ -130,7 +133,7 @@ export class BothActor extends Actor {
     const rule = (col: 'a' | 'b'): Resolution => (write) => resolutions[this.rules[col]]!(write)
     this.#core = new Core({
       sql: nodeSql(this.#db), manifest, partBytes: this.#partBytes, pageSize: { m: PAGE }, newActorId: () => String(this.id), now: () => this.now,
-      resolutions: { t: { a: rule('a'), b: rule('b') }, m: { a: rule('a'), b: rule('b') } },
+      resolutions: { t: { a: rule('a'), b: rule('b') }, m: { a: rule('a'), b: rule('b') }, c: { a: rule('a'), b: rule('b') } },
       check: () => (this.#op!.bad ? new Rejected('the check') : names(this.#op!)),
       takes: (contract) => additive(JSON.parse(contract), this.contract),
     })
@@ -166,9 +169,9 @@ export class BothActor extends Actor {
     // Since the beginning, and not all there is: that is of the tables held whole alone.
     const held = [...core.changes(0)].map(({ change: c, visibility }) => {
       const r = (changes(c)[0] as Extract<Change, { kind: 'insert' }>).row
-      return [c.table + c.key[0], r.gens, r.a, r.b, r.n, r.arrival, r.partition, r.restarted, visibility]
+      return [c.table + c.key[0], r.gens, r.a, r.b, r.n, r.arrival, r.partition, r.parent?.key, r.restarted, visibility]
     })
-    const model = (['t', 'm'] as const).flatMap((t) => [...this.db[t]].map(([key, r]) => [t + key, r.gens, r.a, r.b, r.n, r.arrival, r.partition, r.restarted, seen(r.visibility)]))
+    const model = (['t', 'm', 'c'] as const).flatMap((t) => [...this.db[t]].map(([key, r]) => [t + key, r.gens, r.a, r.b, r.n, r.arrival, r.partition, r.parent?.key, r.restarted, seen(r.visibility)]))
     const sorted = (rows: unknown[][]) => rows.sort((x, y) => (x[0]! < y[0]! ? -1 : 1))
     assert.deepEqual(sorted(held), sorted(model))
   }
@@ -207,13 +210,15 @@ export class BothActor extends Actor {
   override serverWrite(w: ServerWrite) {
     const key = [w.key]
     const there = this.db[w.table].has(w.key)
-    if ((w.kind === 'insert') !== there) {
+    if (w.kind === 'insert' && w.table === 'c' && !there && !this.db.m.has(w.parentKey)) {
+      assert.throws(() => this.#core.insert('c', { id: w.key, a: w.a, b: w.b, n: w.n, parent: w.parentKey }, '0'), /was gone/)
+    } else if ((w.kind === 'insert') !== there) {
       // The model counts its generations, so the core's is the next it will make.
       if (w.kind === 'insert') {
         return this.#instead(() => {
           super.serverWrite(w)
           const gen = String(this.db[w.table].get(w.key)!.gens[0])
-          this.#core.insert(w.table, { id: w.key, a: w.a, b: w.b, n: w.n, ...(w.table === 'm' && { part: w.partition }) }, gen, names(w))
+          this.#core.insert(w.table, { id: w.key, a: w.a, b: w.b, n: w.n, ...(w.table === 'm' && { part: w.partition }), ...(w.table === 'c' && { parent: w.parentKey }) }, gen, names(w))
         })
       }
       if (w.kind === 'set') this.#core.update(w.table, key, { [w.col]: w.value })

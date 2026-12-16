@@ -24,6 +24,7 @@ async function tab(file: string, as: string) {
   is((await client.getDatabaseInfo()).storageType, file === ':memory:' ? 'memory' : 'opfs', 'where it is kept')
   await client.sql`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`
   await client.sql`create table if not exists lines (id text primary key not null, room text not null, body text not null, workspace text)`
+  await client.sql`create table if not exists marks (line text not null, who text not null, workspace text, primary key (line, who))`
   const sync: Mofu = await mofu({
     account: as,
     database: sqlocal(client),

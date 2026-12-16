@@ -24,13 +24,13 @@ for (const partBytes of [1_000_000, 1]) {
 
 test('the vectors run are those of what the core has', () => {
   console.log(`${ours.length} of ${vectors.length} vectors`)
-  assert.ok(ours.length >= 66)
+  assert.ok(ours.length >= 70)
 })
 
 const runs = Number(process.env.RUNS ?? 1500)
-for (const tables of [['t'], ['m']] as const) for (const partBytes of [1_000_000, 1]) {
+for (const tables of [['t'], ['m'], ['m', 'c']] as const) for (const partBytes of [1_000_000, 1]) {
   test(`random histories of ${tables}: the core and the model are the same at every step${partBytes === 1 ? ', in many messages' : ''}`, () => {
-    const step = steps(3, [...tables], tables[0] === 'm' ? many : undefined).map((s) => ('doc' in s ? { ...s, doc: [] } : s) as Step).filter(has)
+    const step = steps(3, [...tables], tables.length === 1 && tables[0] === 'm' ? many : undefined).map((s) => ('doc' in s ? { ...s, doc: [] } : s) as Step).filter(has)
     const plain = rules.filter((r) => r.a !== 'latestEdit' && r.b !== 'latestEdit')
     fc.assert(
       fc.property(plain, history(step), (start, list) => {

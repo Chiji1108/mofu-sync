@@ -358,7 +358,7 @@ test('what was written to a table the next build no longer syncs is handed back 
   await a.synced()
   await a.one.disconnect()
   a.write(`insert into lines values ('l', 'a', 'written away', 'one')`)
-  await a.open({ ...manifest, tables: manifest.tables.filter((t) => t.name !== 'lines') })
+  await a.open({ ...manifest, tables: manifest.tables.filter((t) => t.name !== 'lines' && t.follows?.table !== 'lines') })
   await until('it is told', () => a.outcomes.length === 1)
   const [{ id, ...told }] = a.outcomes as [OperationOutcome]
   assert.deepEqual(told, { actor: 'one', table: 'lines', key: { id: 'l' }, change: 'insert', values: { id: 'l', room: 'a', body: 'written away' }, outcome: { kind: 'reset' } })

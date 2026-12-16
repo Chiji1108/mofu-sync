@@ -32,7 +32,7 @@ class Twin {
 
   constructor(client: number) {
     this.client = client
-    this.db.exec('create table t (id text primary key not null, a integer not null, b integer, n integer not null, workspace text, draft text) without rowid; create table m (id text primary key not null, a integer not null, b integer, n integer not null, part text not null, workspace text)')
+    this.db.exec('create table t (id text primary key not null, a integer not null, b integer, n integer not null, workspace text, draft text) without rowid; create table m (id text primary key not null, a integer not null, b integer, n integer not null, part text not null, workspace text); create table c (id text primary key not null, a integer not null, b integer, n integer not null, parent text not null, workspace text)')
   }
   async start() {
     this.session = undefined
@@ -60,7 +60,7 @@ class Twin {
   op(o: Operation): object {
     const at = { seq: o.seq, table: o.table, key: o.key[0], gen: this.back(o.gen) }
     if (o.kind === 'delete') return { ...at, kind: 'delete' }
-    if (o.kind === 'insert') return { ...at, kind: 'insert', a: o.values.a, b: o.values.b, n: o.values.n, partition: o.values.part, after: o.after && this.back(o.after), seen: o.seen }
+    if (o.kind === 'insert') return { ...at, kind: 'insert', a: o.values.a, b: o.values.b, n: o.values.n, partition: o.values.part, parent: o.parent && [o.values.parent, this.back(o.parent)], after: o.after && this.back(o.after), seen: o.seen }
     const [[col, w] = []] = Object.entries(o.values ?? {})
     if (w) return { ...at, kind: 'set', col, value: w.value, base: w.base, on: w.on }
     return { ...at, kind: 'add', amount: o.amounts!.n!.amount, on: o.amounts!.n!.on }
@@ -68,7 +68,7 @@ class Twin {
 }
 const modelOp = ({ seq, table, key, gen, ...o }: Op): object => {
   const at = { seq, table, key, gen, kind: o.kind }
-  if (o.kind === 'insert') return { ...at, a: o.a, b: o.b, n: o.n, partition: o.partition, after: o.after, seen: o.seen }
+  if (o.kind === 'insert') return { ...at, a: o.a, b: o.b, n: o.n, partition: o.partition, parent: o.parent && [o.parent.key, o.parent.gen], after: o.after, seen: o.seen }
   if (o.kind === 'set') return { ...at, col: o.col, value: o.value, base: o.base, on: o.on }
   return o.kind === 'add' ? { ...at, amount: o.amount, on: o.on } : at
 }
@@ -80,7 +80,7 @@ const wire = (c: Change, gen: (g: number) => string): Sent => {
   if (c.kind === 'insert') {
     const { row: r } = c
     const versions = Object.fromEntries((['a', 'b'] as const).filter((x) => r[x].ver !== r.arrival).map((x) => [x, r[x].ver]))
-    return { ...at, kind: 'insert', arrival: r.arrival, gens: r.gens.slice(1).map(gen), values: { id: c.key, a: r.a.value, b: r.b.value, n: r.n, ...(c.table === 'm' && { part: r.partition! }) }, versions, restarted: r.restarted as Record<string, number> }
+    return { ...at, kind: 'insert', arrival: r.arrival, gens: r.gens.slice(1).map(gen), values: { id: c.key, a: r.a.value, b: r.b.value, n: r.n, ...(c.table === 'm' && { part: r.partition! }), ...(c.table === 'c' && { parent: r.parent!.key }) }, versions, restarted: r.restarted as Record<string, number> }
   }
   const values: Record<string, number | null> = {}
   const versions: Record<string, number> = {}
@@ -118,6 +118,12 @@ export class ClientWorld {
     const sentNow = (type: string) => sock.up.findLast((m) => m.type === type)
     switch (s.do) {
       case 'insert':
+        if (s.table === 'c') {
+          const make = () => db.prepare(`insert into c select ?, ?, ?, ?, ?, ? where not exists (select 1 from c where id = ?)`).run(s.key, s.a, s.b, s.n, s.parentKey, ACTOR, s.key)
+          if (db.prepare('select 1 from m where id = ?').get(s.parentKey) || db.prepare('select 1 from c where id = ?').get(s.key)) make()
+          else assert.throws(make, /follows is not here/)
+          break
+        }
         db.prepare(`insert into ${s.table} (id, a, b, n, workspace${s.table === 'm' ? ', part' : ''}) select ?, ?, ?, ?, ?${s.table === 'm' ? ', ?' : ''} where not exists (select 1 from ${s.table} where id = ?)`).run(s.key, s.a, s.b, s.n, ACTOR, ...(s.table === 'm' ? [s.partition] : []), s.key)
         break
       case 'set':
@@ -255,25 +261,26 @@ export class ClientWorld {
     }
   }
 
-  private sameRows(twin: Twin, dev: Model, t: 't' | 'm') {
+  private sameRows(twin: Twin, dev: Model, t: 't' | 'm' | 'c') {
     const { db } = twin
-    const columns = `id, a, b, n${t === 'm' ? ', part' : ''}`
+    const columns = `id, a, b, n${t === 'm' ? ', part' : t === 'c' ? ', parent' : ''}`
     const sees = [...dev.visible()[t]].sort(([x], [y]) => (x < y ? -1 : 1))
-    assert.deepEqual(plain(db.prepare(`select ${columns} from ${t} order by id`).all()), plain(sees.map(([id, r]) => ({ id, a: r.a.value, b: r.b.value, n: r.n, part: r.partition }))), 'what the app sees')
+    assert.deepEqual(plain(db.prepare(`select ${columns} from ${t} order by id`).all()), plain(sees.map(([id, r]) => ({ id, a: r.a.value, b: r.b.value, n: r.n, part: r.partition, parent: r.parent?.key }))), 'what the app sees')
     const kept = new Map(db.prepare('select json_extract(\'["\' || replace("key", \'\'\'\', \'\') || \'"]\', \'$[0]\') as id, arrival, pending, mofu from mofu_rows where "table" = ?').all(t).map((r) => [r.id as string, r]))
-    const meta = (r: { gens: string[]; arrival: number | null; versions: Record<string, number>; restarted: object }, values: Record<string, unknown>) => [r.gens.map((g) => twin.back(g)), r.arrival, ...(['a', 'b'] as const).flatMap((c) => [values[c], r.versions[c] ?? r.arrival]), values.n, values.part ?? null, r.restarted]
+    const meta = (r: { gens: string[]; arrival: number | null; versions: Record<string, number>; restarted: object }, values: Record<string, unknown>) => [r.gens.map((g) => twin.back(g)), r.arrival, ...(['a', 'b'] as const).flatMap((c) => [values[c], r.versions[c] ?? r.arrival]), values.n, values.part ?? values.parent ?? null, r.restarted]
     const confirmed = [...kept].flatMap(([id, r]) => {
       const m = JSON.parse(r.mofu as string)
       const was = r.pending ? m.was : { ...m, arrival: r.arrival, values: db.prepare(`select ${columns} from ${t} where id = ?`).get(id) }
       return was ? [[id, ...meta(was, was.values)]] : []
     })
-    const theirs = [...dev.confirmed[t]].map(([id, r]: [string, ModelRow]) => [id, r.gens, r.arrival, r.a.value, r.a.ver, r.b.value, r.b.ver, r.n, r.partition ?? null, r.restarted])
+    const theirs = [...dev.confirmed[t]].map(([id, r]: [string, ModelRow]) => [id, r.gens, r.arrival, r.a.value, r.a.ver, r.b.value, r.b.ver, r.n, r.partition ?? r.parent?.key ?? null, r.restarted])
     const byId = (x: unknown[], y: unknown[]) => (x[0]! < y[0]! ? -1 : 1)
     assert.deepEqual(plain(confirmed.sort(byId)), plain(theirs.sort(byId)), 'what is confirmed')
     const pending = new Set(dev.outbox.filter((o) => o.table === t).map((o) => o.key))
     for (const [id, r] of kept) {
-      assert.equal(!!r.pending, pending.has(id), `${id} is pending`)
       const [seen, was] = [dev.visible()[t].get(id), dev.confirmed[t].get(id)]
+      // One deleted as the row it follows was has no operation of its own.
+      assert.equal(!!r.pending, pending.has(id) || !seen, `${id} is pending`)
       assert.equal(r.arrival, seen && was && was.gens.includes(seen.gens[0]!) ? was.arrival : null, `the arrival of ${id}`)
     }
   }
@@ -287,7 +294,7 @@ export class ClientWorld {
     })
     const clean = (x: unknown) => JSON.parse(JSON.stringify(x), (_, v) => (v === null ? undefined : v))
     assert.deepEqual(clean(ops), clean(dev.logged().map(modelOp)), 'the outbox')
-    for (const t of ['t', 'm'] as const) this.sameRows(twin, dev, t)
+    for (const t of ['t', 'm', 'c'] as const) this.sameRows(twin, dev, t)
     const parts = db.prepare('select * from mofu_partitions order by "partition"').all()
     const ranges = (of: [string, unknown][]) => of.filter(([, r]) => (r as unknown[]).length > 0).sort(([x], [y]) => (x < y ? -1 : 1))
     assert.deepEqual(ranges(parts.map((p) => [JSON.parse(p.partition as string), JSON.parse(p.ranges as string)])), ranges([...dev.ranges].map(([p, rs]) => [p, rs.map((r) => [r.after, r.through])])), 'the ranges held')

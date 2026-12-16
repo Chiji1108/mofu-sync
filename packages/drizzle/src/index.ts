@@ -255,6 +255,15 @@ export function define<S extends Schema>(definition: {
     if (!parent) throw new Error(`${child}: the table it follows, ${getTableConfig(options.follows.table).name}, is not synced`)
     if (parent.length !== options.follows.by.length) throw new Error(`${child}: the parent's key has ${parent.length} column(s), and \`by\` names ${options.follows.by.length}`)
   }
+  // Every chain ends at a row that follows none, which says where all of it is held.
+  const follows = new Map(tables.map((t) => [t.name, t.follows?.table]))
+  for (const { name } of tables) {
+    const seen = new Set<string>()
+    for (let of: string | undefined = name; of; of = follows.get(of)) {
+      if (seen.has(of)) throw new Error(`${name}: it follows itself, or what follows it`)
+      seen.add(of)
+    }
+  }
 
   const manifest = { actor, tables }
   return { format: 1, digest: digest(manifest), manifest, schema, resolutions, formats: [...formats.values()] }

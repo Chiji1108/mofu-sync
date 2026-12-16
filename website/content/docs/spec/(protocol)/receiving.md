@@ -51,7 +51,9 @@ writes the message into its confirmed rows
     insert carries. A new row arrives after the cursor, and so in the
     head;
   - a row that follows a parent: when the device has the parent as
-    confirmed, under the generation the insert names.
+    confirmed, once the rest of the message, or of the parts, is taken in.
+    The insert names no generation of the parent: the device then has what the
+    actor had, so the parent under that key is the one the row was made on.
 
   Otherwise it is passed over;
 - an *update* is written to the confirmed row that is of the generation

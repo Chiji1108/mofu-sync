@@ -9,7 +9,7 @@ import { client, db } from './db.ts'
 import { useDrafts } from './drafts.ts'
 import { FileOf } from './FileOf.tsx'
 import { sendFile } from './files.ts'
-import { edit, react, send, unsend } from './messages.ts'
+import { edit, react, send, unreact, unsend } from './messages.ts'
 import { say } from './notices.ts'
 import { here, typingIn } from './presence.ts'
 import { markRead, openAt, openChannel } from './reading.ts'
@@ -77,6 +77,7 @@ export function Channel({ id, at }: { id: string; at?: number }) {
       .orderBy(sql`${arrived} nulls last`),
   )
   const { data: marks } = useReactiveQuery(client, db.select().from(reactions))
+  const liked = new Set(marks.filter((mark) => mark.userId === me && mark.emoji === '👍').map((mark) => mark.messageId))
   const { data: sent } = useReactiveQuery(client, db.select().from(files))
   const { data: copies } = useReactiveQuery(client, db.select().from(unsaved))
 
@@ -151,8 +152,8 @@ export function Channel({ id, at }: { id: string; at?: number }) {
                   <FileOf key={file.id} row={file} />
                 ))}
                 {marks.filter((mark) => mark.messageId === message.id).map((mark) => mark.emoji)}
-                <Button variant="ghost" size="sm" onClick={() => void react(name, message.id, '👍')}>
-                  👍
+                <Button variant="ghost" size="sm" onClick={() => void (liked.has(message.id) ? unreact : react)(name, message.id, '👍')}>
+                  {liked.has(message.id) ? 'Take 👍 back' : '👍'}
                 </Button>
                 {message.author === me && (
                   <>

@@ -2,13 +2,13 @@
 // one it is given. Its rules are the protocol's (website/content/docs/spec); the model in packages/model is run beside it.
 //
 // Built: tables held whole, by the partition and by the page, values and counters, rows that exclude someone, catch-up, full resync,
-// tombstones and their expiry, restore. Not built: a check that corrects values, rows that follow others, sets, maps and documents, `latestEdit`,
+// tombstones and their expiry, restore. Not built: a check that corrects values, sets, maps and documents, `latestEdit`,
 // attachments, presence and broadcast.
 
 import type { Manifest } from '@mofu-sync/definition'
 import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Page, Push, Range, Refused, Result, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
-import { Table, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
+import { Table, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
 
 export type * from './messages.ts'
@@ -119,8 +119,12 @@ export class Core {
     this.copies = new Copies(this.sql)
     this.tables = new Map(options.manifest.tables.map((t) => [t.name, new Table(this.sql, t)]))
     for (const t of options.manifest.tables) {
-      const not = t.follows || t.columns.some((c) => (c.representation !== 'value' && c.representation !== 'counter') || c.type === 'blob' || c.attachment)
+      const not = t.columns.some((c) => (c.representation !== 'value' && c.representation !== 'counter') || c.type === 'blob' || c.attachment)
       if (not) throw new Error(`"${t.name}" is synced in a way this server does not have yet`)
+      if (!t.follows) continue
+      const child = this.table(t.name)
+      child.parent = this.table(t.follows.table)
+      child.parent.followed.push(child)
     }
   }
 
@@ -276,16 +280,18 @@ export class Core {
   ask(from: Connection, ask: Ask): void {
     if (!this.still(from)) return
     const t = this.table(ask.table)
-    if (t.whole) throw new Error(`"${t.name}" is held whole, and is not asked for`)
-    const page: Page = { type: 'page', request: ask.request, rows: [], ranges: [], version: this.version }
-    let bytes = 0
-    /** Puts a row in the page, where the device may see it and there is room. The first always has room. */
+    if (t.whole || t.parent) throw new Error(`"${t.name}" is ${t.parent ? 'sent with the rows it follows' : 'held whole'}, and is not asked for`)
+    const page: Omit<Page, 'rows'> = { type: 'page', request: ask.request, ranges: [], version: this.version }
+    /** The rows as JSON, each written once and not held beside it: many may follow one. */
+    let rows = ''
+    /** Puts a row in the page with all that follow it, where the device may see it and there is room. The first always has room. */
     const put = (row: Row): boolean => {
-      if (!sees(row.visibility, from.identity)) return true
-      const sent = inserted(t, row)
-      bytes += JSON.stringify(sent).length
-      if (page.rows.length > 0 && bytes > this.partBytes) return false
-      page.rows.push(sent)
+      let more = rows
+      for (const [of, r] of this.family(t, row, from.identity)) {
+        more += (more && ',') + JSON.stringify(inserted(of, r))
+        if (rows && more.length > this.partBytes) return false
+      }
+      rows = more
       return true
     }
     if ('keys' in ask) {
@@ -311,7 +317,27 @@ export class Core {
       }
       page.ranges.push(range)
     }
-    from.send(JSON.stringify(page))
+    from.send(`{"rows":[${rows}],${JSON.stringify(page).slice(1)}`)
+  }
+
+  /** A row and those that follow it, each after the one it follows: of them what an identity is sent. */
+  private *family(t: Table, row: Row, identity: string): Iterable<[Table, Row]> {
+    if (!sees(row.visibility, identity)) return
+    yield [t, row]
+    for (const child of t.followed) for (const r of child.following(row.key)) yield* this.family(child, r, identity)
+  }
+  /** The rows that follow one go as it does, at the version of its delete, which is all that is remembered of them. */
+  private deleteFollowing(t: Table, key: Key, ver: number) {
+    for (const child of t.followed) {
+      // Each is read only where there is something to do with it.
+      if (child.followed.length > 0 || this.copies.readers.size > 0) {
+        for (const row of child.following(key)) {
+          this.copies.keep(child, row, ver)
+          this.deleteFollowing(child, row.key, ver)
+        }
+      }
+      child.deleteFollowing(key)
+    }
   }
 
   // ---- the app's own writes ----
@@ -417,8 +443,12 @@ export class Core {
       if (!given.every(([c, v]) => t.columns.has(c) && fits(t.columns.get(c)!, v)) || t.key.some((c, i) => c in op.values && op.values[c] !== op.key[i])) return rejected('not values of this table')
       const values: Values = { ...op.values, ...Object.fromEntries(t.key.map((c, i) => [c, op.key[i]!])) }
       if (hidden) return gone
+      const parent = t.parent && t.parentOf(values)
+      if (t.parent && (!parent || (identity !== null && !(sees(parent.visibility, identity) && parent.gens.includes(op.parent!))))) return gone
+      /** Whom the row is for: those the check says, and of them who is sent the one it follows. */
+      const of = (answer: Answer) => both(visibilityOf((answer as Exclude<Answer, Rejected>) ?? {}), parent?.visibility ?? null)
       if (row) {
-        if (t.partitionOf({ ...row.values, ...op.values }) !== t.partitionOf(row.values)) return rejected('the row is there, in another partition')
+        if (given.some(([c, v]) => t.places(c) && v !== row.values[c])) return rejected('the row is there, in another place')
         // Two devices made one row: this insert is coalesced into it. It was made knowing of no row, so of no generation
         // of a column: it does not reach one the server has restarted.
         const next: Row = { ...row, values: { ...row.values }, gens: [...row.gens], joined: [...row.joined], wrote: { ...row.wrote } }
@@ -435,7 +465,7 @@ export class Core {
         const answer = check(next.values)
         if (answer instanceof Rejected) return rejected(answer.reason)
         // Two inserts are one row only where they are sent to the same identities.
-        if (JSON.stringify(visibilityOf(answer ?? {})) !== JSON.stringify(row.visibility)) return rejected('the row is there, for others')
+        if (JSON.stringify(of(answer)) !== JSON.stringify(row.visibility)) return rejected('the row is there, for others')
         if (!row.gens.includes(op.gen)) {
           next.gens.push(op.gen)
           next.joined.push(ver)
@@ -447,7 +477,7 @@ export class Core {
       if (deleted && identity !== null && !(op.after !== undefined && (JSON.parse(deleted.gens as string) as string[]).includes(op.after)) && op.seen < (deleted.version as number)) return gone
       const answer = check(values)
       if (answer instanceof Rejected) return rejected(answer.reason)
-      const visibility = visibilityOf(answer ?? {})
+      const visibility = of(answer)
       // A writer is always sent its own row: a check that says otherwise is refused, not mended.
       if (identity !== null && !sees(visibility, identity)) return rejected('the check leaves the writer out')
       const made: Row = { key: op.key, values, arrival: ver, version: ver, visibility, gens: [op.gen], joined: [], wrote: {}, restarted: {} }
@@ -459,8 +489,15 @@ export class Core {
     if (op.kind === 'delete') {
       const answer = check(null)
       if (answer instanceof Rejected) return rejected(answer.reason)
-      const failed = this.attempt(() => t.delete(row.key))
-      if (failed) return failed
+      const { bytes } = this.copies
+      const failed = this.attempt(() => this.sql.transaction(() => {
+        this.deleteFollowing(t, row.key, ver)
+        t.delete(row.key)
+      }))
+      if (failed) {
+        this.copies.bytes = bytes
+        return failed
+      }
       this.copies.keep(t, row, ver)
       this.sql.run('insert into mofu_tombstones values (?, ?, ?, ?, ?, ?, ?)', ver, t.name, JSON.stringify(row.key), JSON.stringify(row.gens), row.arrival, row.visibility && JSON.stringify(row.visibility), this.options.now())
       this.oldestDelete ??= this.options.now()
@@ -476,8 +513,8 @@ export class Core {
       const column = t.columns.get(c)
       const counter = 'amount' in w
       if (!column || t.key.includes(c) || (column.representation === 'counter') !== counter || !(counter ? Number.isSafeInteger(w.amount) : fits(column, w.value!))) return rejected('not a value of this column')
-      if (c === t.partitionBy) {
-        if (w.value !== row.values[c]) return rejected('a row stays in its partition')
+      if (t.places(c)) {
+        if (w.value !== row.values[c]) return rejected('a row stays where it was made')
         continue
       }
       // Written before the column was restarted: it does not reach it.

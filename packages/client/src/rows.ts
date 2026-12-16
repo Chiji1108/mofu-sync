@@ -43,22 +43,38 @@ export function confirm(row: Row | null, c: Change): Row | null {
 /** What was received does not follow on from what is here. The device gives up its cursor and connects again. */
 export class OutOfStep extends Error {}
 
+/** What a row was as the outbox goes by: its generations from a seq on, none where it was not there. */
+export type Lives = { seq: number; gens: string[] }[]
+const at = (lives: Lives | undefined, seq: number) => lives?.findLast((l) => l.seq < seq)?.gens ?? []
+
 /**
  * What the app sees: the confirmed row with the app's own operations on it, in order, by the rule the actor applies them by
  * (website/content/docs/spec/(state)/device-state.md, "What the app sees"). How the actor resolves a value is not known
- * here: each is taken as written.
+ * here: each is taken as written. `parents` has the lives of the rows it follows, or would: it goes when that one does.
  */
-export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 'counters' | 'partitionOf'>): Row | null {
+export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 'counters' | 'placed' | 'parent' | 'parentOf'>, parents?: Map<string, { lives: Lives }>): { row: Row | null; lives: Lives } {
   let row = confirmed && structuredClone(confirmed)
+  const lives: Lives = [{ seq: 0, gens: confirmed?.gens ?? [] }]
+  const livesOf = (values: Values) => parents?.get(mapKey(t.parentOf(values)))?.lives
+  /** The row it follows may have been deleted since it was last looked at. */
+  const until = (seq: number) => {
+    const ended = row && t.parent && livesOf(row.values)?.find((l) => l.gens.length === 0 && l.seq > lives.at(-1)!.seq && l.seq < seq)
+    if (!ended) return
+    row = null
+    lives.push(ended)
+  }
   for (const op of ops) {
+    until(op.seq)
     if (op.kind === 'insert') {
+      if (t.parent && !at(livesOf(op.values), op.seq).includes(op.parent!)) continue
       if (!row) {
         row = { gens: [op.gen], arrival: null, versions: {}, restarted: {}, values: { ...op.values } }
+        lives.push({ seq: op.seq, gens: [op.gen] })
         continue
       }
-      // A row stays in its partition, so this is no write to it, and is refused.
-      if (t.partitionOf({ ...row.values, ...op.values }) !== t.partitionOf(row.values)) continue
-      if (!row.gens.includes(op.gen)) row.gens.push(op.gen)
+      // A row stays where it was made, so this is no write to it, and is refused.
+      if (t.placed.some((c) => c in op.values && op.values[c] !== row!.values[c])) continue
+      if (!row.gens.includes(op.gen)) lives.push({ seq: op.seq, gens: (row.gens = [...row.gens, op.gen]) })
       // It was made knowing of no row, so of no generation of a column.
       for (const [c, v] of Object.entries(op.values)) if (row.restarted[c] === undefined) row.values[c] = t.counters.has(c) ? add(row.values[c]!, v) : v
       continue
@@ -66,11 +82,13 @@ export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 
     if (!row?.gens.includes(op.gen)) continue
     if (op.kind === 'delete') {
       row = null
+      lives.push({ seq: op.seq, gens: [] })
       continue
     }
     for (const [c, w] of Object.entries(op.values ?? {})) if (row.restarted[c] === w.on) row.values[c] = w.value
     for (const [c, w] of Object.entries(op.amounts ?? {})) if (row.restarted[c] === w.on) row.values[c] = add(row.values[c]!, w.amount)
   }
-  return row
+  until(Infinity)
+  return { row, lives }
 }
 const add = (was: Value, amount: Value) => (was as number) + (amount as number)

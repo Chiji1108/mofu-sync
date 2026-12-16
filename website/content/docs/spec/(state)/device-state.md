@@ -40,7 +40,8 @@ In the app's database, for each actor it syncs:
   the row as it was before the app's first unanswered write (taken by the
   trigger in that write's transaction), brought up to date by what
   arrives. Where the app made the row, what is kept is that the actor has
-  sent none.
+  sent none. A row that followed one the app deleted is kept beside too, though the outbox
+  names only the row that was deleted: where the actor refuses the delete, all of them are seen again.
 - **the outbox**: what the app has changed and the actor has not yet
   confirmed, as one **operation** for each row a write of the app's
   changed, in the order the writes were made. An operation holds:
@@ -64,6 +65,10 @@ In the app's database, for each actor it syncs:
   than before. A column written with the value it held is not among the
   operation's, and an update that changes no synced column is no
   operation. (A library may write a whole row for one column.)
+
+  A delete of a row that others follow is one operation. Those that followed it leave the app's
+  tables in the same transaction, and nothing is recorded of them. A row cannot be
+  inserted whose parent is not in the app's table.
 - **in-flight batch**: the operations of the outbox up to one seq, from
   the moment they are sent until a message from the actor says they were
   applied. That seq is the batch's **number**. At most one batch is in

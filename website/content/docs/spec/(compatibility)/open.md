@@ -6,9 +6,11 @@ title: Open questions
   2 MB at most ([Terms](/docs/spec/terms#data-model)), a host takes a
   message of 32 MiB, and the numbers follow from how many rows a batch,
   a page and a transaction may hold. A page also carries the rows that
-  follow its rows.
-- [Parts](/docs/spec/connecting#in-parts) of tables whose rows follow others, or that are paged: a parent written last comes in a later part than
-  its child, and what a device holds of a partition bears on what it keeps. Parts are built and tried for tables held whole.
+  follow its rows, all of them, so one row with very many has a page as large as they are
+  ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
+- **An update sent before its row has come.** A device that starts over keeps its outbox and not the rows of a paged table. An update made on its own
+  insert, confirmed meanwhile, gets its base version when the page with the row comes. Sent before that, it is
+  judged as made on nothing, and a column that rejects conflicts may reject the person's own edit.
 - **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
   tables. To be measured on phones and in browsers, with what a device does where there is
   no room: it must keep its rows and its outbox, and tell the app.

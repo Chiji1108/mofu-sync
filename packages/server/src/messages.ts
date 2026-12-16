@@ -9,8 +9,11 @@ export type Key = Value[]
 
 /** One operation of a device's. `on` names the generation of the column it was made on: none, where the device knew of none. */
 export type Operation = { seq: number; table: string; key: Key; gen: string } & (
-  /** `after`: the generation the device itself had deleted under this key. `seen`: its seen-through version. */
-  | { kind: 'insert'; values: Values; after?: string; seen: number }
+  /**
+   * `after`: the generation the device itself had deleted under this key. `seen`: its seen-through version. `parent`: the
+   * generation of the row it follows, in a table whose rows follow others.
+   */
+  | { kind: 'insert'; values: Values; after?: string; seen: number; parent?: string }
   | { kind: 'update'; values?: Record<string, { value: Value; base: number; on?: number }>; amounts?: Record<string, { amount: number; on?: number }> }
   | { kind: 'delete' }
 )

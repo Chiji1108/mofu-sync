@@ -197,7 +197,41 @@ const several = async (devices: number, apart: number, limits: { partTimeout?: n
   return out
 }
 
+/** A page of one line with so many marks that follow it, and what they cost beside that. */
+const following = async (marks: number) => {
+  const w = await open()
+  await w.tell('lines', { room: 'a', rows: 1 })
+  for (let from = 0; from < marks; from += 10_000) await w.tell('marks', { key: ['a0'], from, rows: Math.min(10_000, marks - from) })
+  await w.stop(), await w.start()
+  const c = new Client(w, 'c', 'alice')
+  await c.settle()
+  await wait(500)
+  const before = memory(w)
+  let peak = before
+  const watch = setInterval(() => (peak = Math.max(peak, memory(w))), 5)
+  const out: Record<string, unknown> = { marks }
+  const counting = async <T>(body: () => Promise<T>) => {
+    await w.tell('count')
+    const began = performance.now()
+    const made = await body()
+    return { made, ms: Math.round(performance.now() - began), ...((await w.tell('count')) as { read: number; written: number }) }
+  }
+  const page = await counting(() => Promise.race([c.ask({ type: 'ask', request: 0, table: 'lines', partition: 'a' }), wait(20_000).then(() => undefined)]))
+  clearInterval(watch)
+  Object.assign(out, { rows: page.made?.rows.length ?? 'no answer', pageMB: MB(JSON.stringify(page.made ?? '').length), pageMs: page.ms, pageRead: page.read, peakMB: MB(peak - before), open: c.open })
+  const one = await counting(() => w.tell('marks', { key: ['a0'], from: marks, rows: 1 }))
+  const gone = await counting(() => w.tell('remove', { key: ['a0'] }))
+  Object.assign(out, { insertRead: one.read, insertWritten: one.written, deleteMs: gone.made.ms, deleteRead: gone.read, deleteWritten: gone.written, left: gone.made.marks })
+  await close(w)
+  return out
+}
+
 const only = process.argv[2]
+if (!only || only === 'following') {
+  const out = []
+  for (const marks of [10, 1000, 10_000, 50_000, 100_000, 200_000]) out.push(await following(marks))
+  console.table(out)
+}
 if (!only || only === 'rows') console.table((await rows()).map((r) => ({ ...r, ...('rows' in r && { rows: JSON.stringify(r.rows) }) })))
 if (!only || only === 'large') {
   const out = []

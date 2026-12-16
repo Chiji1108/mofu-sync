@@ -171,6 +171,8 @@ test('what cannot be synced is refused when the definition is made', () => {
   bad({ tasks: { columns: [column(tasks.assignee as never, map())] } }, /a map, so it is text/)
   bad({ reactions: { follows: { table: messages, by: [reactions.messageId] } } }, /is not synced/)
   bad({ messages: {}, reactions: { follows: { table: messages, by: [reactions.messageId, reactions.userId] } } }, /key has 1 column/)
+  bad({ messages: { follows: { table: messages, by: [messages.channelId] } } }, /messages: it follows itself/)
+  bad({ tasks: { follows: { table: messages, by: [tasks.title] } }, messages: { follows: { table: tasks, by: [messages.channelId] } } }, /it follows itself, or what follows it/)
   bad({ messages: {}, reactions: { paged: true, follows: { table: messages, by: [reactions.messageId] } } }, /neither partitioned nor paged/)
   bad({ messages: {}, reactions: { follows: { table: messages, by: [messages.id] } } }, /a column of another table/)
   bad({ tasks: { columns: [column(tasks.notes, doc), column(tasks.title as never, { representation: 'payload', format: 'doc', merge: (a: never) => a })] } }, /two formats/)

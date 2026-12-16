@@ -9,16 +9,21 @@ import { nodeDatabase } from './node.ts'
 
 // Partitions and pages, between the client and the server's core. Messages wait in both directions, and what is changed is
 // sent in parts, so a request may find the actor sending them, and the page comes ahead of them. Whenever a device takes something in, it holds of each table
-// what the actor held at that version within the ranges it says it has, and of its identity.
+// what the actor held at that version within the ranges it says it has, and of its identity; and of the tables whose rows follow others
+// (`part` has the key of the one followed), those that follow a row it holds.
 
 const value = (name: string, type: 'text' | 'integer') => ({ name, type, nullable: false, representation: 'value' as const })
 const columns = [value('id', 'text'), value('a', 'integer'), value('part', 'text')]
 const tables = [
-  { name: 'both', key: ['id'], columns, partitionBy: 'part', paged: true },
+  { name: 'both', key: ['id'], columns, partitionBy: 'part', paged: true, follows: undefined },
   { name: 'parts', key: ['id'], columns, partitionBy: 'part', paged: false },
   { name: 'pages', key: ['id'], columns, paged: true },
   { name: 'whole', key: ['id'], columns, paged: false },
+  { name: 'grandchildren', key: ['id'], columns, paged: false, follows: { table: 'children', by: ['part'] } },
+  { name: 'children', key: ['id'], columns, paged: false, follows: { table: 'both', by: ['part'] } },
+  { name: 'notes', key: ['id'], columns, paged: false, follows: { table: 'whole', by: ['part'] } },
 ]
+const followed = (t: string) => tables.find((x) => x.name === t)!.follows?.table
 const names = tables.map((t) => t.name)
 const manifest = { actor: 'w', tables }
 const create = (more = '') => names.map((t) => `create table ${t} (id text primary key not null, a integer not null, part text not null${more});`).join('')
@@ -79,7 +84,13 @@ class Phone {
     }).sort((x, y) => (x[0] < y[0] ? -1 : 1))
   }
   /** What it should hold, of what the actor held. */
-  expected(table: string, rows: Held[]) {
+  expected(table: string, all: Record<string, Held[]>): (string | number)[][] {
+    const rows = all[table]!
+    const parent = followed(table)
+    if (parent) {
+      const there = new Set(this.expected(parent, all).map(([id]) => id))
+      return rows.filter((r) => (r.forAll || this.identity === 'x') && there.has(r.part)).map((r) => [r.id, r.a, r.part, r.arrival])
+    }
     const { partitionBy, paged } = tables.find((t) => t.name === table)! as { partitionBy?: string; paged: boolean }
     const ranges = this.ranges(table)
     const held = (r: Held) => (!partitionBy && !paged) || ranges.some((p) => p.partition === (partitionBy ? r.part : null) && p.ranges.some(([after, through]) => r.arrival > after && (through === null || r.arrival <= through)))
@@ -87,11 +98,13 @@ class Phone {
   }
 }
 
-const table = fc.constantFrom(...names, 'both')
+const table = fc.constantFrom(...names, 'both', 'both', 'children', 'children', 'grandchildren')
 const part = fc.constantFrom('x', 'y')
-const id = fc.constantFrom(...'abcdefghijkl')
+// The first few more often: they are the ones that are followed.
+const id = fc.constantFrom(...'abcdefghijkl', ...'abcabc')
 const a = fc.integer({ min: 0, max: 99 })
-const write = fc.record({ what: fc.constantFrom('insert', 'insert', 'update', 'delete'), table, id, a, part, forAll: fc.integer({ min: 0, max: 3 }).map((n) => n > 0) })
+const write = fc.record({ what: fc.constantFrom('insert', 'insert', 'insert', 'update', 'delete', 'again'), table, id, a, part, of: fc.constantFrom(...'abc'), forAll: fc.integer({ min: 0, max: 3 }).map((n) => n > 0) })
+  .map(({ of, ...w }) => ({ ...w, part: followed(w.table) ? of : w.part }))
 const d = fc.nat(1)
 const one = <T extends string>(name: T, weight: number, rest: object = {}) => ({ weight, arbitrary: fc.record({ do: fc.constant(name), ...rest }) })
 const step = fc.oneof(
@@ -104,7 +117,7 @@ const step = fc.oneof(
 const runs = Number(process.env.RUNS ?? 1000)
 
 for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions and pages is what the actor had there, in parts of ${partBytes}`, async () => {
-  const seen = { pages: 0, ahead: 0, meanwhile: 0, taken: 0, gaps: 0, fetched: 0 }
+  const seen = { pages: 0, ahead: 0, meanwhile: 0, taken: 0, gaps: 0, fetched: 0, followed: 0, deep: 0 }
   await fc.assert(
     fc.asyncProperty(fc.array(step, { maxLength: 120, size: 'max' }), async (list) => {
       const actor = new DatabaseSync(':memory:')
@@ -132,8 +145,10 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
         seen[what === 'page' ? 'pages' : 'taken']++
         if (what === 'page' && p.session.pages.length > 0) seen.ahead++
         const { cursor } = p
-        for (const t of names) assert.deepEqual(p.confirmed(t), p.expected(t, at.get(cursor!)![t]!), `${t} at ${cursor}`)
+        for (const t of names) assert.deepEqual(p.confirmed(t), p.expected(t, at.get(cursor!)!), `${t} at ${cursor}`)
         if (p.ranges('both').some((x) => x.ranges.length > 1)) seen.gaps++
+        if (p.confirmed('children').length > 0) seen.followed++
+        if (p.confirmed('grandchildren').length > 0) seen.deep++
       }
       const serve = (p: Phone) => {
         const m = p.line && p.up.shift()
@@ -157,20 +172,30 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
             for (const w of s.writes) {
               const there = actor.prepare(`select 1 from ${w.table} where id = ?`).get(w.id)
               if (w.what === 'insert' ? there : !there) continue
+              const parent = followed(w.table)
+              if (w.what === 'insert' && parent && !actor.prepare(`select 1 from ${parent} where id = ?`).get(w.part)) continue
               if (w.what === 'insert') core.insert(w.table, { id: w.id, a: w.a, part: w.part }, `s${made++}`, w.forAll ? {} : { include: ['x'] })
               else if (w.what === 'delete') core.delete(w.table, [w.id])
+              // Deleted, and made again under its key where it was.
+              else if (w.what === 'again') {
+                const { part } = actor.prepare(`select part from ${w.table} where id = ?`).get(w.id) as { part: string }
+                core.delete(w.table, [w.id])
+                core.insert(w.table, { id: w.id, a: w.a, part }, `s${made++}`, w.forAll ? {} : { include: ['x'] })
+              }
               else core.update(w.table, [w.id], { a: w.a })
             }
           }))
         } else if (s.do === 'app') {
           for (const w of s.writes) {
+            const parent = followed(w.table)
+            if (w.what === 'insert' && parent && !p.db.prepare(`select 1 from ${parent} where id = ?`).get(w.part)) continue
             if (w.what === 'insert') p.db.prepare(`insert into ${w.table} values (?, ?, ?, 'w') on conflict (id) do update set a = excluded.a`).run(w.id, w.a, w.part)
             else if (w.what === 'delete') p.db.prepare(`delete from ${w.table} where id = ?`).run(w.id)
             else p.db.prepare(`update ${w.table} set a = ? where id = ?`).run(w.a, w.id)
           }
-        } else if (s.do === 'fetch') await p.device.fetch('w', s.table, [[s.id], [`${s.id}${s.id}`]])
+        } else if (s.do === 'fetch') followed(s.table) || (await p.device.fetch('w', s.table, [[s.id], [`${s.id}${s.id}`]]))
         else if (['want', 'older', 'around'].includes(s.do)) {
-          if (s.table === 'whole') continue
+          if (s.table === 'whole' || followed(s.table)) continue
           if (s.do !== 'older') await p.device.want(of(s))
           if (s.do !== 'want') await p.device.read(of(s), s.do === 'around' ? [{ before: s.at }, { after: s.at }] : undefined)
         }

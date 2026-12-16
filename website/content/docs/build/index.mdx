@@ -203,7 +203,7 @@ brought back, and nothing was dropped without her app hearing of it
 ## Scope and limitations
 
 - **It does not run on its own yet.** Mofu's packages are declarations, and `vite` stops where the app first
-  calls Mofu. What is built ([Built](/docs/ecosystem/packages#built)) is enough for its channels and messages: a test opens
+  calls Mofu. What is built ([Built](/docs/ecosystem/packages#built)) is enough for its channels, messages and reactions: a test opens
   several devices of the browser app side by side in a real browser, against its own actor in workerd, with the rest left out
   (`examples/workspace/web/test`). To look at it there: `pnpm open`.
 - **A channel only some members may read.** Everyone who may connect to

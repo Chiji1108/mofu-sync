@@ -171,7 +171,7 @@ export const emptyDb = (): Db => ({ t: new Map(), m: new Map(), c: new Map() })
 /** A row as it is sent: its visibility, the times of its edits and when it was written are the actor's alone. */
 const wire = (r: Row): Row => ({ ...structuredClone(r), visibility: everyone, edited: {}, wrote: { columns: {}, gens: [] } })
 export const show = (rows: Rows) =>
-  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition ?? null, r.parent ?? null, columns.map((c) => r.restarted[c] ?? 0)]))
+  JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition ?? null, r.parent?.key ?? null, columns.map((c) => r.restarted[c] ?? 0)]))
 
 /** The times of a row's edits where it is made, for the columns resolved by them. */
 const editedAt = (actor: Authority, at: number): EditTimes =>
@@ -1206,8 +1206,7 @@ export class Device {
     const row = rows.get(c.key)
     if (c.kind === 'insert') {
       if (row) throw new Error(`an insert of ${c.table}/${c.key} reached a device that has the row`)
-      const p = c.row.parent && this.confirmed.m.get(c.row.parent.key)
-      if (c.table === 't' || (c.table === 'm' && this.head(c.row.partition!)) || (c.table === 'c' && p?.gens.includes(c.row.parent!.gen))) rows.set(c.key, c.row)
+      if (c.table === 't' || (c.table === 'm' && this.head(c.row.partition!)) || (c.table === 'c' && this.confirmed.m.has(c.row.parent!.key))) rows.set(c.key, c.row)
       return
     }
     if (!row || !row.gens.includes(c.gen)) {
