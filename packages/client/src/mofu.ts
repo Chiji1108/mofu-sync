@@ -2,8 +2,8 @@
 // (device.ts); here are its sockets, and who is told what.
 
 import { adds, type Definition, type Manifest } from '@mofu-sync/definition'
-import type { Ask, Changes, Incompatible, Next, Operation, Page, Push, Value, Welcome } from '@mofu-sync/server'
-import { ClientUnconfirmed, Device, type Outcome, type Part, type Session, type Transactions } from './device.ts'
+import type { Ask, Changes, Incompatible, Next, Page, Push, Value, Welcome } from '@mofu-sync/server'
+import { ClientUnconfirmed, Device, type OperationOutcome, type Part, type Session, type Transactions } from './device.ts'
 import { OutOfStep } from './rows.ts'
 
 /** What is needed of the SQLite the app runs on. A package for one gives this. */
@@ -30,19 +30,6 @@ export type Status =
   | 'synced' // nothing to send, and everything received
   | 'incompatible' // the server does not take this app's sync contract. Changes are kept, and Mofu tries again
   | 'clientUnconfirmed' // the database was set back, or is not the only one with its client id, until `startAsNewClient()`
-
-/** An operation of the app's that was not applied. The row is already as the server has it. */
-export type OperationOutcome = {
-  actor: string
-  table: string
-  key: Record<string, Value>
-  outcome:
-    | { kind: 'rejected'; reason?: string }
-    | { kind: 'gone' }
-    | { kind: 'removed' }
-    /** `values` is what it wrote, by column, and for a counter what it added; null for a delete. */
-    | { kind: 'reset'; values: Record<string, Value> | null }
-}
 
 /** How much of a partition this device holds. */
 export type Held = {
@@ -79,8 +66,8 @@ export async function mofu(options: Options): Promise<Mofu> {
     contract: definition.digest,
     manifest: JSON.stringify(definition.manifest),
   })
-  const told = await device.start(crypto.randomUUID(), (was) => adds(JSON.parse(was) as Manifest, definition.manifest))
-  return new Mofu(device, options, told)
+  await device.start(crypto.randomUUID(), (was) => adds(JSON.parse(was) as Manifest, definition.manifest))
+  return new Mofu(device, options)
 }
 
 export class Mofu {
@@ -91,15 +78,17 @@ export class Mofu {
   private actors = new Map<string, Actor>()
   private waiting = new Set<() => Promise<void>>()
   private names = new Watched<string[]>()
-  private listeners = new Set<(outcome: OperationOutcome) => void>()
-  /** What nobody listened for yet. */
-  private untold: OperationOutcome[] = []
+  private listeners = new Set<(outcome: OperationOutcome) => unknown>()
+  private telling = false
+  private tellAgain = false
+  /** Those a listener failed on. They are told again to one that listens anew, or when the app is next opened. */
+  private failed = new Set<number>()
   private looking = false
   private again = false
   private stop: (() => void)[] = []
 
   /** @internal */
-  constructor(device: Device, options: Options, told: Outcome[]) {
+  constructor(device: Device, options: Options) {
     this.device = device
     this.options = options
     this.stop.push(options.database.committed(() => this.look()))
@@ -113,9 +102,9 @@ export class Mofu {
       if (over) return
       this.sends = true
       this.reconnect()
+      void this.tell()
       await closed
     })
-    this.tell(told)
     this.look()
   }
 
@@ -126,11 +115,15 @@ export class Mofu {
     return actor
   }
 
-  /** The outcomes of operations that were not applied. What came before anyone listened is told to the first who does. */
-  outcomes(listener: (outcome: OperationOutcome) => void): () => void {
+  /**
+   * The outcomes of operations that were not applied, one at a time. Each is kept in the database until the listener has returned,
+   * or the promise it gave has ended: closed before, the app is told again. Of several tabs, the one that sends is told.
+   */
+  outcomes(listener: (outcome: OperationOutcome) => unknown): () => void {
     const own = (o: OperationOutcome) => listener(o)
     this.listeners.add(own)
-    for (const o of this.untold.splice(0)) own(o)
+    this.failed.clear()
+    void this.tell()
     return () => void this.listeners.delete(own)
   }
 
@@ -142,7 +135,7 @@ export class Mofu {
   /** Goes on as a new client, where the status is `clientUnconfirmed`. */
   async startAsNewClient(): Promise<void> {
     if (!this.unconfirmed) return
-    this.tell(await this.device.startAsNewClient(crypto.randomUUID()))
+    await this.device.startAsNewClient(crypto.randomUUID())
     this.unconfirmed = false
     for (const a of this.actors.values()) a.drop()
     this.reconnect()
@@ -156,17 +149,31 @@ export class Mofu {
     for (const stop of this.stop.splice(0)) stop()
   }
 
-  /** @internal */
-  tell(outcomes: Outcome[]) {
-    for (const { actor, op, result, reason } of outcomes) {
-      if (result === 'applied') continue
-      const table = this.device.table(op.table)
-      const o: OperationOutcome = {
-        actor, table: op.table, key: Object.fromEntries(table.key.map((c, i) => [c, op.key[i]!])),
-        outcome: result === 'rejected' ? { kind: result, ...(reason !== undefined && { reason }) } : result === 'reset' ? { kind: result, values: written(op) } : { kind: result },
+  /** Tells what has not been told, for as long as there is any. */
+  private async tell() {
+    this.tellAgain = true
+    if (this.telling) return
+    this.telling = true
+    try {
+      while (this.tellAgain) {
+        this.tellAgain = false
+        // Looked at each time, for those who listened may have left meanwhile.
+        if (!this.sends || this.listeners.size === 0) continue
+        const next = (await this.device.outcomes()).find((o) => !this.failed.has(o.id))
+        if (!next) continue
+        this.tellAgain = true
+        try {
+          await Promise.all([...this.listeners].map(async (l) => l(next)))
+          await this.device.dealtWith(next.id)
+        } catch (e) {
+          this.failed.add(next.id)
+          report(e)
+        }
       }
-      if (this.listeners.size === 0) this.untold.push(o)
-      for (const l of [...this.listeners]) l(o)
+    } catch (e) {
+      report(e)
+    } finally {
+      this.telling = false
     }
   }
   /** @internal The database was found to be another's, or an earlier one. Nothing is sent or received. */
@@ -190,6 +197,7 @@ export class Mofu {
         this.names.set([...pending.keys()])
         for (const w of [...this.waiting]) await w()
         for (const [name, a] of this.actors) a.look(pending.has(name))
+        void this.tell()
       }
       // In one step with finding that nobody asked again.
       this.looking = false
@@ -233,8 +241,6 @@ export class Mofu {
   }
 }
 
-const written = (op: Operation): Record<string, Value> | null =>
-  op.kind === 'delete' ? null : op.kind === 'insert' ? op.values : { ...Object.fromEntries(Object.entries(op.values ?? {}).map(([c, w]) => [c, w.value])), ...Object.fromEntries(Object.entries(op.amounts ?? {}).map(([c, w]) => [c, w.amount])) }
 const report = (e: unknown) => console.error('mofu:', e)
 
 /** One sync actor, as this device has it. */
@@ -270,14 +276,11 @@ export class Actor {
   }
   /** Its rows are removed from this device; nothing is deleted on the server. */
   async letGo({ discard = false } = {}): Promise<void> {
-    const outcomes = await this.turn(async () => {
-      const outcomes = await this.mofu.device.letGo(this.name, discard)
-      if (!outcomes) throw new PendingChangesError(`"${this.name}" has not answered every change made here`)
+    await this.turn(async () => {
+      if (!(await this.mofu.device.letGo(this.name, discard))) throw new PendingChangesError(`"${this.name}" has not answered every change made here`)
       this.wanted = false
       this.drop()
-      return outcomes
     })
-    this.mofu.tell(outcomes)
     this.mofu.look()
   }
   /** Waits until the actor has answered everything written on this device up to the call. Answered is not accepted. */
@@ -351,10 +354,8 @@ export class Actor {
       await device.page(session, m)
       return this.mofu.look()
     }
-    const taken = await device.receive(session, m)
-    if (!taken) return this.say(ws, { type: 'next' })
+    if (!(await device.receive(session, m))) return this.say(ws, { type: 'next' })
     if (session.caughtUp) this.tries = 0
-    this.mofu.tell(taken.outcomes)
     this.mofu.look()
   }
   private say(ws: WebSocket, m: Push | Next | Ask) {

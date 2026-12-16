@@ -145,7 +145,20 @@ data class Upload(
 )
 
 /** The outcome of an operation of the app's, where it was not applied. */
-data class OperationOutcome(val actor: String, val table: String, val outcome: Outcome)
+data class OperationOutcome(
+    /** Of this database alone, and never given again: of two that name one row, the greater is of the later write. */
+    val id: Long,
+    val actor: String,
+    val table: String,
+    /** The row's key, by column. */
+    val key: Map<String, Any>,
+    val change: Change,
+    /** What it wrote, by column, and for a counter of an update what it added: to write again, or not. Null for a delete. */
+    val values: Map<String, Any?>?,
+    val outcome: Outcome,
+)
+
+enum class Change { Insert, Update, Delete }
 
 sealed interface Outcome {
     /** The app's check on the server refused it, with its reason; or a column's resolution did. */
@@ -156,9 +169,9 @@ sealed interface Outcome {
     data object Removed : Outcome
     /**
      * Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed what the
-     * operation means. [values] is what it wrote, by column, to write again or not; null for a delete.
+     * operation means.
      */
-    data class Reset(val values: Map<String, Any?>?) : Outcome
+    data object Reset : Outcome
 }
 
 enum class Status {
@@ -225,7 +238,10 @@ class Mofu private constructor() {
 
     /** A sync actor, by its name. This alone connects to nothing and stores nothing. */
     fun actor(name: String): Actor = TODO()
-    /** The outcomes of operations that were not applied. The rows are already as the server has them. */
+    /**
+     * The outcomes of operations that were not applied. The rows are already as the server has them. Each is kept in the
+     * database until `collect` has returned from it: where the app is closed before, it is told again.
+     */
     val outcomes: Flow<OperationOutcome> get() = TODO()
     /**
      * The sync actors with a change of the app's they have not answered, by name: those not connected too,

@@ -133,11 +133,19 @@ public struct OperationOutcome: Sendable {
     /// No result will come (after a restore, say); whether it was applied is not known.
     case removed
     /// Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed what
-    /// the operation means. The values are what it wrote, by column, to write again or not; nil for a delete.
-    case reset([String: any Sendable]?)
+    /// the operation means.
+    case reset
   }
+  public enum Change: Sendable { case insert, update, delete }
+  /// Of this database alone, and never given again: of two that name one row, the greater is of the later write.
+  public var id: Int64
   public var actor: String
   public var table: String
+  /// The row's key, by column.
+  public var key: [String: any Sendable]
+  public var change: Change
+  /// What it wrote, by column, and for a counter of an update what it added: to write again, or not. Nil for a delete.
+  public var values: [String: any Sendable]?
   public var outcome: Outcome
 }
 
@@ -189,7 +197,8 @@ public final class Mofu: Sendable {
 
   /// A sync actor, by its name. This alone connects to nothing and stores nothing.
   public func actor(_ name: String) -> Actor { fatalError() }
-  /// The outcomes of operations that were not applied. The rows are already as the server has them.
+  /// The outcomes of operations that were not applied. The rows are already as the server has them. Each is kept in the
+  /// database until the next is asked for, as the end of a loop's body does: where the app is closed before, it is told again.
   public var outcomes: AsyncStream<OperationOutcome> { fatalError() }
   /// The sync actors with a change of the app's they have not answered, by name: those not connected too,
   /// and a row deleted or let go of as well. Empty, nothing is lost by signing out, but for files still on

@@ -272,7 +272,7 @@ app's can run under the flag.
   A device notices the commonest ways it happens, and stops
   ([A database that came from elsewhere](#a-database-that-came-from-elsewhere)).
 
-A change that was not applied is handed to the app, for telling the person.
+A change that was not applied is handed to the app, with what it wrote, for telling the person or for writing it again.
 There is nothing to undo: the row is already as the server has it.
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
@@ -316,7 +316,7 @@ mofu.outcomes.collect { op ->
         is Outcome.Rejected -> println("${op.table} was not saved: ${outcome.reason}")
         Outcome.Gone -> println("${op.table} was deleted before your change arrived")
         Outcome.Removed -> println("a change to ${op.table} may not have been saved")
-        is Outcome.Reset -> println("a change to ${op.table} was not sent, and will not be")
+        Outcome.Reset -> println("a change to ${op.table} was not sent, and will not be")
     }
 }
 ```
@@ -326,18 +326,27 @@ mofu.outcomes.collect { op ->
 
 ```rust title="desktop/src/main.rs"
 let mut outcomes = sync.outcomes();
-while let Ok(t) = outcomes.recv().await {
+while let Ok(t) = outcomes.next().await {
     match t.outcome {
         Outcome::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
         Outcome::Gone => eprintln!("{} was deleted before your change arrived", t.table),
         Outcome::Removed => eprintln!("a change to {} may not have been saved", t.table),
-        Outcome::Reset(_) => eprintln!("a change to {} was not sent, and will not be", t.table),
+        Outcome::Reset => eprintln!("a change to {} was not sent, and will not be", t.table),
     }
 }
 ```
 
 </Tab>
 </Tabs>
+
+- **It is kept until the app has dealt with it.** The outcome is written in the transaction that takes the change out of
+  the outbox, and goes once the listener has ended. An app that is killed in between, or opened a week later, is told then.
+- **So it may be told twice**: where the app was killed after dealing with it and before Mofu had noted that. What the app
+  writes in answer should be the same written twice, as a row under the key of the one refused is.
+- **A listener that fails is not told again at once.** The outcome stays, and is told to one who listens anew, or when the app is
+  next opened.
+- **Mofu writes nothing again by itself.** A change the server never heard is sent until it is answered, however often the
+  connection is lost. One the server refused would be refused again, so whether to write it again, and how, is the person's to say.
 
 ## Receiving
 

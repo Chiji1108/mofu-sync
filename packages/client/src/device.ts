@@ -4,6 +4,7 @@
 // Built: tables held whole, by the partition and by the page, values and counters, many sync actors. Not built: rows that follow others,
 // sets, maps and documents, attachments, presence and broadcast.
 
+import type { Manifest, TableDefinition } from '@mofu-sync/definition'
 import type { Ask, Change, ChangeResult, Changes, Hello, Key, Operation, Page, Push, Value, Welcome } from '@mofu-sync/server'
 import { OutOfStep, confirm, join, mapKey, visible, type Ranges, type Row } from './rows.ts'
 import { Table, type SyncedTable } from './table.ts'
@@ -14,8 +15,22 @@ export type Transactions = {
   transaction<T>(body: (sql: Run) => Promise<T>): Promise<T>
 }
 
-/** What came of an operation. `removed`: no result will come, and it may have been applied. `reset`, with no answer: it was never sent. */
-export type Outcome = { actor: string; op: Operation; result: ChangeResult | 'removed'; reason?: string }
+/** What came of an operation of the app's that was not applied. The row is already as the server has it. */
+export type OperationOutcome = {
+  /** Of this database alone, and never given again: of two that name one row, the greater is of the later write. */
+  id: number
+  actor: string
+  table: string
+  key: Values
+  change: Operation['kind']
+  /** What it wrote, by column, and for a counter of an update what it added; null for a delete. */
+  values: Values | null
+  outcome:
+    | { kind: 'rejected'; reason?: string }
+    | { kind: 'gone' }
+    | { kind: 'removed' } // no result will come, and it may have been applied
+    | { kind: 'reset' } // it was never sent, and will not be
+}
 
 /** One connection to an actor. What is in it is gone when the connection is. */
 export type Session = {
@@ -75,7 +90,7 @@ export class Device {
    * Makes Mofu's tables, and the triggers as the app's tables now are. `adds` says whether this build's contract only adds to
    * the one the outbox was written under: where it does not, what is in the outbox would mean something else, and is handed back.
    */
-  start(newClient: string, adds: (manifest: string) => boolean): Promise<Outcome[]> {
+  start(newClient: string, adds: (manifest: string) => boolean): Promise<void> {
     return this.db.transaction(async (sql) => {
       await sql('create table if not exists mofu_client (one integer primary key check (one = 1), client text not null, seq integer not null, quiet integer not null, manifest text not null)')
       await sql('create table if not exists mofu_actors (name text primary key not null, id text, cursor integer, seen integer not null default 0, synced_identity text, sent integer, last_batch integer not null)')
@@ -85,6 +100,7 @@ export class Device {
       await sql('create index if not exists mofu_outbox_key on mofu_outbox (actor, "table", "key")')
       await sql('create table if not exists mofu_partitions (actor text not null, "table" text not null, "partition" text not null, wanted integer not null, older integer, ranges text not null, primary key (actor, "table", "partition"))')
       await sql('create table if not exists mofu_asked (actor text not null, "table" text not null, "key" text not null, primary key (actor, "table", "key"))')
+      await sql('create table if not exists mofu_outcomes (id integer primary key, outcome text not null)')
       await sql('insert into mofu_client select 1, ?, 0, 0, ? where not exists (select 1 from mofu_client)', [newClient, this.manifest])
       const [here] = (await sql('select client, manifest from mofu_client')) as { client: string; manifest: string }[]
       this.client = here!.client
@@ -101,10 +117,10 @@ export class Device {
         }
       }
       for (const name of there.keys()) await sql(`drop trigger "${name.replaceAll('"', '""')}"`)
-      const told: Outcome[] = []
       if (here!.manifest !== this.manifest) {
         if (!adds(here!.manifest)) await hush(sql, async () => {
-          for (const a of (await sql('select * from mofu_actors')) as State[]) told.push(...(await this.reset(sql, a)))
+          const before = JSON.parse(here!.manifest) as Partial<Manifest>
+          for (const a of (await sql('select * from mofu_actors')) as State[]) await this.reset(sql, a, false, before.tables)
           // A table that began or ceased to be partitioned has no partition it had.
           for (const t of this.tables.values()) await sql(`delete from mofu_partitions where "table" = ? and ("partition" = 'null') = ?`, [t.def.name, t.def.partitionBy ? 1 : 0])
         })
@@ -112,7 +128,6 @@ export class Device {
         await sql('update mofu_actors set cursor = null')
         await sql('update mofu_client set manifest = ?', [this.manifest])
       }
-      return told
     })
   }
 
@@ -163,30 +178,29 @@ export class Device {
     session.welcome = m
   }
 
-  /** What has changed. It is taken in whole with its last part. Gives nothing for a part that is not the last, which is to be answered with `next`. */
-  async receive(session: Session, m: Changes): Promise<{ outcomes: Outcome[] } | undefined> {
+  /** What has changed. It is taken in whole with its last part. It was not for a part that is not the last, which is to be answered with `next`. */
+  async receive(session: Session, m: Changes): Promise<boolean> {
     for (const c of m.changes) session.aside.push(c)
     if (m.more) {
       session.inParts = true
-      return undefined
+      return false
     }
     const changes = session.aside
     session.aside = []
     // What was asked for and has not come may have found the actor sending parts. It is asked for again, and an answer to the first is passed over.
     if (session.inParts) session.asked.clear()
     session.inParts = false
-    const outcomes = await this.quietly((sql) => this.take(sql, session, changes, m))
+    await this.quietly((sql) => this.take(sql, session, changes, m))
     if (m.caughtUp) session.caughtUp = true
-    return { outcomes }
+    return true
   }
-  private async take(sql: Run, session: Session, changes: Change[], m: Changes): Promise<Outcome[]> {
+  private async take(sql: Run, session: Session, changes: Change[], m: Changes): Promise<void> {
     const a = await this.state(sql, session.actor)
-    const outcomes: Outcome[] = []
     const whole = m.after === undefined
     if (whole) {
       // Another actor than the one synced with: what was made on the rows of the old is not sent to the new.
       if (a.id !== null && a.id !== session.welcome!.actor) {
-        outcomes.push(...(await this.reset(sql, a)))
+        await this.reset(sql, a)
         a.seen = 0
       }
       a.id = session.welcome!.actor
@@ -196,7 +210,7 @@ export class Device {
     const through = m.batch?.number ?? 0
     const leaving = m.batch ? (await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, through])).map(operation) : []
     const results = new Map((m.results ?? []).map(([seq, result, reason]) => [seq, { result, reason }]))
-    for (const op of leaving) outcomes.push({ actor: a.name, op, result: 'removed', ...results.get(op.seq) })
+    await this.keep(sql, a.name, leaving, (op) => results.get(op.seq) ?? { result: 'removed' })
     if (leaving.length > 0) await sql('delete from mofu_outbox where actor = ? and seq <= ?', [a.name, through])
     if (a.sent !== null && a.sent <= through) a.sent = null
 
@@ -228,7 +242,6 @@ export class Device {
       }, m.batch)
     }
     await sql('update mofu_actors set id = ?, cursor = ?, seen = ?, synced_identity = ?, sent = ? where name = ?', [a.id, m.version, Math.max(a.seen, m.version), a.synced_identity, a.sent, a.name])
-    return outcomes
   }
 
   /**
@@ -403,44 +416,56 @@ export class Device {
   // ---- what ends ----
 
   /** Continuity with the actor is lost: the outbox is emptied and handed back. What was in flight may have been applied; the rest was never sent. */
-  private async reset(sql: Run, a: State, all = false): Promise<Outcome[]> {
+  private async reset(sql: Run, a: State, all = false, before: TableDefinition[] = []): Promise<void> {
     const ops = (await sql('select seq, "table", op from mofu_outbox where actor = ? order by seq', [a.name])).map(operation)
     await sql('delete from mofu_outbox where actor = ?', [a.name])
     for (const t of this.tables.values()) {
       const keys = new Map(ops.filter((o) => o.table === t.def.name).map((o) => [mapKey(o.key), o.key]))
       await this.work(sql, a.name, t, [...keys.values()], () => {})
     }
-    const outcomes = ops.map((op): Outcome => ({ actor: a.name, op, result: all || (a.sent !== null && op.seq <= a.sent) ? 'removed' : 'reset' }))
+    await this.keep(sql, a.name, ops, (op) => ({ result: all || (a.sent !== null && op.seq <= a.sent) ? 'removed' : 'reset' }), before)
     a.sent = null
     await sql('update mofu_actors set sent = null where name = ?', [a.name])
-    return outcomes
+  }
+  /**
+   * The outcomes of operations are kept for the app in the transaction that takes them out of the outbox, so that neither is without the other.
+   * It is written as the app will be told it: by then its tables may be others. `before` has those of the build before.
+   */
+  private async keep(sql: Run, actor: string, ops: Operation[], of: (op: Operation) => { result: ChangeResult | 'removed' | 'reset'; reason?: string }, before: TableDefinition[] = []) {
+    for (const op of ops) {
+      const { result, reason } = of(op)
+      if (result === 'applied') continue
+      const names = (this.tables.get(op.table)?.def ?? before.find((t) => t.name === op.table))!.key
+      const outcome: Omit<OperationOutcome, 'id'> = {
+        actor, table: op.table, key: Object.fromEntries(names.map((c, i) => [c, op.key[i]!])), change: op.kind, values: written(op),
+        outcome: result === 'rejected' ? { kind: result, ...(reason !== undefined && { reason }) } : { kind: result },
+      }
+      await sql('insert into mofu_outcomes values (?, ?)', [op.seq, JSON.stringify(outcome)])
+    }
   }
 
   /** The database goes on as a new client. What was not confirmed may have been sent by the database it came from, so none is sent again. */
-  async startAsNewClient(client: string): Promise<Outcome[]> {
-    const told = await this.quietly(async (sql) => {
-      const told: Outcome[] = []
-      for (const a of (await sql('select * from mofu_actors')) as State[]) told.push(...(await this.reset(sql, a, true)))
+  async startAsNewClient(client: string): Promise<void> {
+    await this.quietly(async (sql) => {
+      for (const a of (await sql('select * from mofu_actors')) as State[]) await this.reset(sql, a, true)
       await sql('update mofu_actors set cursor = null')
       await sql('update mofu_client set client = ?', [client])
-      return told
     })
     this.client = client
-    return told
   }
 
-  /** The rows of an actor leave the device. Where something has not been answered it gives nothing and changes nothing, but with `discard`. */
-  letGo(actor: string, discard: boolean): Promise<Outcome[] | undefined> {
+  /** The rows of an actor leave the device. Where something has not been answered it says no and changes nothing, but with `discard`. */
+  letGo(actor: string, discard: boolean): Promise<boolean> {
     return this.quietly(async (sql) => {
       const [a] = (await sql('select * from mofu_actors where name = ?', [actor])) as State[]
-      if (!a) return []
+      if (!a) return true
       const [waiting] = await sql('select 1 from mofu_outbox where actor = ? limit 1', [actor])
-      if (waiting && !discard) return undefined
-      const outcomes = await this.reset(sql, a)
+      if (waiting && !discard) return false
+      await this.reset(sql, a)
       for (const t of this.tables.values()) await sql(`delete from "${t.def.name.replaceAll('"', '""')}" where "${t.def.actor.replaceAll('"', '""')}" = ?`, [actor])
       for (const kept of ['mofu_rows', 'mofu_partitions', 'mofu_asked']) await sql(`delete from ${kept} where actor = ?`, [actor])
       await sql('delete from mofu_actors where name = ?', [actor])
-      return outcomes
+      return true
     })
   }
 
@@ -453,6 +478,15 @@ export class Device {
 
   table(name: string): SyncedTable {
     return this.tables.get(name)!.def
+  }
+
+  /** The outcomes of operations that were not applied, which the app has not yet dealt with, in the order it made them. */
+  outcomes(): Promise<OperationOutcome[]> {
+    return this.db.transaction(async (sql) => (await sql('select id, outcome from mofu_outcomes order by id')).map((r) => ({ id: r.id as number, ...(JSON.parse(r.outcome as string) as Omit<OperationOutcome, 'id'>) })))
+  }
+  /** The app has dealt with it. */
+  async dealtWith(id: number): Promise<void> {
+    await this.db.transaction((sql) => sql('delete from mofu_outcomes where id = ?', [id]))
   }
 
   /** The actors with something not answered, and the last seq of each. */
@@ -483,6 +517,8 @@ async function hush<T>(sql: Run, body: () => Promise<T>): Promise<T> {
 }
 
 type Values = Record<string, Value>
+const written = (op: Operation): Values | null =>
+  op.kind === 'delete' ? null : op.kind === 'insert' ? op.values : { ...Object.fromEntries(Object.entries(op.values ?? {}).map(([c, w]) => [c, w.value])), ...Object.fromEntries(Object.entries(op.amounts ?? {}).map(([c, w]) => [c, w.amount])) }
 /** What `mofu_rows` has in its last column. `was` is the confirmed row of one the outbox names, with its values. */
 type Kept = Pick<Row, 'gens' | 'versions' | 'restarted'> & { was?: Row | null }
 

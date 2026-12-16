@@ -169,8 +169,8 @@ in the transaction that writes its changes, the device:
 - removes from its outbox every operation whose seq is that number or less;
 - has no in-flight batch any more, if the in-flight batch's number is that number or
   less;
-- tells the app the outcome of each operation removed, where the message
-  says ([Batch result](/docs/spec/sending#batch-result)),
+- keeps for the app the outcome of each operation removed that was not applied ([Kept outcomes](/docs/spec/device-state#kept-outcomes)),
+  as the message says ([Batch result](/docs/spec/sending#batch-result)),
   and otherwise that it was **removed**;
 - raises the base version of what is left in the outbox
   ([When a batch is confirmed](/docs/spec/sending#when-a-batch-is-confirmed)).
@@ -245,8 +245,7 @@ can no longer be sent to it:
 
 In one transaction the device:
 
-- tells the app the outcome of every operation in that actor's outbox,
-  with what the operation wrote: **removed** for one of the in-flight
+- keeps for the app the outcome of every operation in that actor's outbox ([Kept outcomes](/docs/spec/device-state#kept-outcomes)): **removed** for one of the in-flight
   batch, which may have been applied; **reset** for every other, which
   was never sent;
 - empties that actor's outbox, and has no in-flight batch for it;
@@ -278,9 +277,9 @@ the two, and nothing changes.
 
 Otherwise, in one transaction with that check, it:
 
-- is reset for that actor ([Reset](#reset)), and so tells the app the outcome of
+- is reset for that actor ([Reset](#reset)), and so keeps for the app the outcome of
   every operation in its outbox;
-- removes the actor's rows, and all else it keeps for that actor, what it knows of its attachments
+- removes the actor's rows, and all else it keeps for that actor but those outcomes, what it knows of its attachments
   with it ([Device state](/docs/spec/device-state)).
 
 The bytes of the actor's attachments are outside the database. They are removed from the store once the

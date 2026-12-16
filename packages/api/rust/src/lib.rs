@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use sea_orm::sea_query::SimpleExpr;
 use sea_orm::{DatabaseConnection, DbErr, EntityTrait, PrimaryKeyTrait, Value};
-use tokio::sync::{broadcast, watch};
+use tokio::sync::watch;
 
 type Key<E> = <<E as EntityTrait>::PrimaryKey as PrimaryKeyTrait>::ValueType;
 
@@ -251,10 +251,22 @@ impl std::error::Error for Error {}
 /// The outcome of an operation of the app's, where it was not applied.
 #[derive(Clone, Debug)]
 pub struct OperationOutcome {
+    /// Of this database alone, and never given again: of two that name one row, the greater is of the later write.
+    pub id: i64,
     pub actor: String,
     pub table: String,
     pub key: Vec<Value>,
+    pub change: Change,
+    /// What it wrote, by column, and for a counter of an update what it added: to write again, or not. `None` for a delete.
+    pub values: Option<Vec<(String, Value)>>,
     pub outcome: Outcome,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Change {
+    Insert,
+    Update,
+    Delete,
 }
 
 #[derive(Clone, Debug)]
@@ -266,8 +278,8 @@ pub enum Outcome {
     /// No result will come (after a restore, say); whether it was applied is not known.
     Removed,
     /// Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed what
-    /// the operation means. The values are what it wrote, by column, to write again or not; `None` for a delete.
-    Reset(Option<Vec<(String, Value)>>),
+    /// the operation means.
+    Reset,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -289,6 +301,16 @@ pub enum Status {
     ClientUnconfirmed,
 }
 
+/// What `outcomes` gives.
+pub struct Outcomes<'a>(std::marker::PhantomData<&'a ()>);
+
+impl Outcomes<'_> {
+    /// Waits for the next. The one before is kept in the database until then: where the app is closed before, it is told again.
+    pub async fn next(&mut self) -> Result<OperationOutcome, Error> {
+        todo!()
+    }
+}
+
 pub struct Mofu;
 
 impl Mofu {
@@ -301,7 +323,7 @@ impl Mofu {
         todo!()
     }
     /// The outcomes of operations that were not applied. The rows are already as the server has them.
-    pub fn outcomes(&self) -> broadcast::Receiver<OperationOutcome> {
+    pub fn outcomes(&self) -> Outcomes<'_> {
         todo!()
     }
     /// The sync actors with a change of the app's they have not answered, by name: those not connected too,

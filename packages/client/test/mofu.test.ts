@@ -44,7 +44,7 @@ class App {
     this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text, draft integer); create table lines (id text primary key not null, room text not null, body text not null, workspace text)`)
     running.push({ stop: () => this.sync?.close() })
   }
-  async open(of: Manifest = manifest) {
+  async open(of: Manifest = manifest, deaf = false) {
     this.sync?.close()
     this.sync = await mofu({
       database: { ...nodeDatabase(() => this.db), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
@@ -57,7 +57,7 @@ class App {
         return ws
       },
     })
-    this.sync.outcomes((o) => this.outcomes.push(o))
+    if (!deaf) this.sync.outcomes((o) => this.outcomes.push(o))
     this.sync.pending((p) => (this.pending = p))
     this.one.status((s) => this.status.push(s))
     return this
@@ -74,6 +74,10 @@ class App {
   }
   make(id: string, title = id) {
     this.write(`insert into tasks (id, title, workspace) values (?, ?, 'one')`, id, title)
+  }
+  /** Outcomes the app has not dealt with. */
+  get kept() {
+    return this.db.prepare('select count(*) as n from mofu_outcomes').get()!.n as number
   }
   get now() {
     return this.status.at(-1)
@@ -162,7 +166,10 @@ test('a write the server refuses is told with its reason, and the row is as the 
   await b.one.connect()
   await b.one.waitForPendingWrites()
   assert.equal(b.rows[0]!.state, 'done')
-  assert.deepEqual(b.outcomes, [{ actor: 'one', table: 'tasks', key: { id: 't' }, outcome: { kind: 'rejected', reason: 'changed meanwhile' } }])
+  await until('it is told', () => b.outcomes.length === 1)
+  const [{ id, ...told }] = b.outcomes as [OperationOutcome]
+  assert.deepEqual(told, { actor: 'one', table: 'tasks', key: { id: 't' }, change: 'update', values: { state: 'doing' }, outcome: { kind: 'rejected', reason: 'changed meanwhile' } })
+  await until('it is kept no longer', () => b.kept === 0)
 })
 
 test('letting go removes the rows, and fails where something was not answered unless it is discarded', async () => {
@@ -176,7 +183,8 @@ test('letting go removes the rows, and fails where something was not answered un
   await assert.rejects(a.one.letGo(), PendingChangesError)
   assert.equal(a.rows.length, 2)
   await a.one.letGo({ discard: true })
-  assert.deepEqual([a.rows, a.outcomes.map((o) => o.outcome)], [[], [{ kind: 'reset', values: { id: 'u', title: 'u', state: 'open', votes: 0 } }]])
+  await until('it is told', () => a.outcomes.length === 1)
+  assert.deepEqual([a.rows, a.outcomes.map((o) => [o.change, o.values, o.outcome])], [[], [['insert', { id: 'u', title: 'u', state: 'open', votes: 0 }, { kind: 'reset' }]]])
   await until('nothing is pending', () => a.pending.length === 0)
   await a.one.connect()
   await until('the rows are back', () => a.rows.length === 1)
@@ -325,4 +333,83 @@ test('the server is killed again and again, and writes between its parts, while 
   assert.ok(pages >= 20, `${pages} pages`)
   await until('it is synced', () => a.now === 'synced', 40_000)
   assert.deepEqual(a.rows, (await h.tell('state')).rows)
+})
+
+/** A device whose edit of a task the server has refused, and nobody has been told. */
+const refused = async () => {
+  const h = await host()
+  const [a, b] = [await new App(h, 'alice').open(), await new App(h, 'bob').open(manifest, true)]
+  a.make('t')
+  for (const x of [a, b]) await x.one.connect()
+  await until('both have it', () => b.rows.length === 1)
+  await a.synced()
+  await b.one.disconnect()
+  a.write(`update tasks set state = 'done'`)
+  await a.one.waitForPendingWrites()
+  b.write(`update tasks set state = 'doing'`)
+  return b
+}
+
+test('what was refused is kept with what was written until the app has dealt with it, whenever it is closed', async () => {
+  const b = await refused()
+  await b.one.connect()
+  await b.one.waitForPendingWrites()
+  assert.deepEqual([b.kept, b.outcomes], [1, []])
+  // Closed before anyone listened; and then as the one who listens has not ended.
+  await b.open(manifest, true)
+  const heard: unknown[] = []
+  let begun = () => {}
+  const waits = new Promise<void>((done) => (begun = done))
+  b.sync.outcomes((o) => (heard.push(o.values), begun(), new Promise(() => {})))
+  await waits
+  assert.equal(b.kept, 1)
+  await b.open(manifest, true)
+  // One that fails is not told again by itself, and another who listens is.
+  const said = console.error
+  let errors = 0
+  console.error = () => errors++
+  const stop = b.sync.outcomes((o) => (heard.push(o.values), Promise.reject(new Error('the disk is full'))))
+  await until('it failed', () => errors === 1)
+  b.write(`update tasks set draft = 1`)
+  await new Promise((r) => setTimeout(r, 20))
+  console.error = said
+  stop()
+  assert.deepEqual([b.kept, heard.length], [1, 2])
+  b.sync.outcomes((o) => heard.push(o.values))
+  await until('it is dealt with', () => b.kept === 0)
+  assert.deepEqual(heard, Array(3).fill({ state: 'doing' }))
+  await b.open()
+  await new Promise((r) => setTimeout(r, 20))
+  assert.deepEqual(b.outcomes, [])
+})
+
+test('an operation is in the outbox or its outcome is kept: never both, and never neither', async () => {
+  const b = await refused()
+  b.db.exec(`create trigger cut before insert on mofu_outcomes begin select raise(abort, 'the power is cut'); end`)
+  const said = console.error
+  let errors = 0
+  console.error = () => errors++
+  await b.one.connect()
+  await until('it could not be taken in', () => errors > 0)
+  await b.one.disconnect()
+  console.error = said
+  assert.deepEqual([b.kept, b.db.prepare('select count(*) as n from mofu_outbox').get()!.n, b.rows[0]!.state], [0, 1, 'doing'])
+  b.db.exec('drop trigger cut')
+  await b.open()
+  await b.one.connect()
+  await until('it is told once', () => b.outcomes.length === 1 && b.kept === 0)
+  assert.deepEqual([b.outcomes[0]!.outcome.kind, b.rows[0]!.state], ['rejected', 'done'])
+})
+
+test('what was written to a table the next build no longer syncs is handed back as it was', async () => {
+  const h = await host()
+  const a = await new App(h, 'alice').open()
+  await a.one.connect()
+  await a.synced()
+  await a.one.disconnect()
+  a.write(`insert into lines values ('l', 'a', 'written away', 'one')`)
+  await a.open({ ...manifest, tables: manifest.tables.filter((t) => t.name !== 'lines') })
+  await until('it is told', () => a.outcomes.length === 1)
+  const [{ id, ...told }] = a.outcomes as [OperationOutcome]
+  assert.deepEqual(told, { actor: 'one', table: 'lines', key: { id: 'l' }, change: 'insert', values: { id: 'l', room: 'a', body: 'written away' }, outcome: { kind: 'reset' } })
 })
