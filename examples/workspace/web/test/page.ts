@@ -134,6 +134,13 @@ const tests: Record<string, () => Promise<void>> = {
     await new Promise((r) => setTimeout(r, 300))
     is((await w.reads())[0]!.readTo, readTo, 'the mark of what is not yet read')
 
+    // A device that has never been used opens there too: the mark is another's, and comes before the channel is shown from it.
+    const tablet = await w.device('alice-tablet').open(w.channelId)
+    await until('the tablet shows the newest', () => tablet.line('line 319'))
+    await new Promise((r) => setTimeout(r, 500))
+    is([tablet.lines[tablet.lines.indexOf('New') + 1]?.includes('line 120'), (await w.reads())[0]!.readTo], [true, readTo], 'where the tablet opens, and the mark')
+    await tablet.close()
+
     // What is missing is filled in, and then there is no gap.
     // The rows and the ranges are told apart, so for a moment the button is an old one: pressed then, it asks for nothing.
     const numbers = () => laptop.lines.flatMap((l) => /line (\d+)/.exec(l)?.[1] ?? []).map(Number)

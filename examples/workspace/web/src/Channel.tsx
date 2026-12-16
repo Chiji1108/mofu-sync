@@ -45,7 +45,12 @@ export function Channel({ id }: { id: string }) {
 
   // Where the new messages begin, as it was when the channel was opened: it
   // does not move as they are read.
-  useEffect(() => void openChannel(channel, id).then(setFirstNew), [channel, id])
+  useEffect(() => {
+    let open = true
+    void openChannel(channel, id).then((first) => open && setFirstNew(first))
+    // Left before it had come, it says nothing of where reading stopped.
+    return () => void (open = false)
+  }, [channel, id])
 
   // Where this tab is, and who is typing here. Neither is stored.
   useEffect(() => {

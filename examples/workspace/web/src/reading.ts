@@ -22,12 +22,12 @@ export async function markRead(workspace: string, channelId: string, readTo: num
  */
 export async function openChannel(channel: ReturnType<Workspace['partition']>, channelId: string) {
   if (!me) return null
+  // A page is asked for once this device has caught up, so by then it has the
+  // mark another device made.
+  await channel.want()
   const [mark] = await db.select().from(reads).where(and(eq(reads.channelId, channelId), eq(reads.userId, me)))
   // Someone who has never been here begins at the newest.
-  if (!mark) {
-    await channel.want()
-    return null
-  }
+  if (!mark) return null
   await channel.around(mark.readTo)
   const arrived = arrival(messages, messages.workspace)
   const [first] = await db
