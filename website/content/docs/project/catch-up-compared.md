@@ -137,7 +137,10 @@ while the app writes 100 rows at a time.
 | 20 | 4.7 to 5.9 s | 1,900 | 2.9 | 0.2 MB | 363 ms |
 
 The actor was not stopped in any of them, as one over 128 MB is, and closed no device. The writes are asked for over the internet, and their time has the way there and back in it.
-These devices read as fast as they are sent: slow ones, and a database larger than 14 MB, were not tried there. How much memory it took is not known from this.
+These devices read as fast as they are sent: slow ones, and a database larger than 14 MB, were not tried there.
+
+Cloudflare's own figures for the same minutes: 466,000 rows written, which is what the runs come to, and memory of 27 MB at the most it sampled, where an idle actor had 4.7 MB. The
+samples are few and do not say when they were taken, so the memory while 20 devices were sent to may have been more. It stayed under 128 MB, since nothing was stopped.
 
 ## Against files in R2
 
