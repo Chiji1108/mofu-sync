@@ -14,9 +14,6 @@
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
     {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"merge","d":0,"table":"t","key":"k","payload":[1],"bad":false},
     {"do":"add","d":0,"table":"t","key":"k","amount":0,"bad":false},
     {"do":"release"},
@@ -24,8 +21,7 @@
     {"do":"actorReads","d":0},
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
-    {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"}
+    {"do":"push","d":0}
   ],
   "expect": {
     "actor": {

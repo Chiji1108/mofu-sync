@@ -130,7 +130,7 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
         // Every fourth row a device makes is for the first identity alone.
         check: ({ identity, before, after }) => (!before && identity === 'x' && (after!.a as number) % 4 === 0 ? { include: ['x'] } : undefined),
       })
-      core.start(0)
+      core.start()
       const at = new Map<number, Record<string, Held[]>>()
       const acts = (body: () => void) => {
         body()
@@ -242,7 +242,7 @@ const pair = async () => {
   actor.exec(create())
   let now = 0
   const core = new Core({ sql: nodeSql(actor), manifest, now: () => now, newActorId: () => 'a1', pageSize: { both: 2 } })
-  core.start(0)
+  core.start()
   for (const id of 'abcdef') core.insert('both', { id, a: 1, part: 'x' }, `g${id}`)
   const p = new Phone('1', 'x')
   await p.start()
@@ -313,7 +313,7 @@ test('edits of a row in a partition that is not held are not refused as made on 
   actor.exec(create())
   const refuse = { a: ({ incoming, conflict }: { incoming: unknown; conflict: boolean }) => (conflict ? new Rejected('changed meanwhile') : incoming) as never }
   const core = new Core({ sql: nodeSql(actor), manifest, now: () => 0, newActorId: () => 'a1', resolutions: { both: refuse } })
-  core.start(0)
+  core.start()
   const p = new Phone('1', 'x')
   await p.start()
   await p.connect(core)

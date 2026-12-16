@@ -237,7 +237,7 @@ A device is **reset** for one actor when what it recorded for that actor
 can no longer be sent to it:
 
 - a full resync from an actor whose id is not the one the device holds is complete: the
-  actor was restored ([Restore](/docs/spec/actor-state#restore)), and the
+  actor is another ([An actor set back](/docs/spec/actor-state#an-actor-set-back)), and the
   outbox was made on rows and versions that actor does not have. It is done then, and not when the welcome is
   read, since the app may write in between, on the rows of the actor before: such a write names versions of that actor
   too;

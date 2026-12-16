@@ -82,11 +82,13 @@ of a library, and needs them in every language the app has a client in
 | The sync actor | Another host of actors (Rivet Actors) | Community | If it can give what the server uses ([On the server](/docs/architecture/server)) |
 | Who is asking | Better Auth | Planned | `@mofu-sync/better-auth` |
 | Who is asking | Clerk, Auth0 | Community | Mofu takes an opaque identity from any sign-in; a package is only the wiring |
-| The control plane | D1 | Planned | `@mofu-sync/d1` ([The control plane](/docs/architecture/control-plane)) |
-| Copies to start over from | R2 | Planned | `@mofu-sync/r2` ([Downstream](/docs/architecture/downstream)). Not an archive: a copy is replaced by the next |
-| The actors' changes, as a stream | K2 | Planned | `@mofu-sync/k2` |
+| Files | R2 | Planned | `@mofu-sync/r2` ([Attachments](/docs/architecture/attachments)) |
+| The actors' rows, as a stream | K2 | Planned | `@mofu-sync/k2` ([Downstream](/docs/architecture/downstream)) |
+| The same | Queues, Kafka | Community | What is told may come twice and in any order, so little is asked of a stream |
 | Tables to query across actors | D1 | Planned | `@mofu-sync/d1` |
-| Every change kept, to ask about later | Basin | Planned | `@mofu-sync/basin` |
+| The same | Postgres | Community | The rule a record is written by is a few conditions on versions |
+| Search by meaning | Vectorize and Workers AI | The app's own code | Shown in [the example](/docs/build/search-by-meaning) |
+| A copy to start from; a history of every change | R2; Basin | After version 1 | [Roadmap](/docs/project/roadmap) |
 
 Workflows and Queues are not here: they are things the app or Mofu might
 use, not things Mofu sits inside.

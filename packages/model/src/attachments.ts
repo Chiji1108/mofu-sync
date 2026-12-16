@@ -320,7 +320,7 @@ export class World {
   storage = new Storage()
   actor = new Actor(this.storage, (id) => this.tell(id))
   now = 0
-  /** Kept by the control plane, outside the actor. */
+  /** Kept outside the actor. Version 1 has no restore, and no such place. */
   restoredAt = 0
   /** The state the actor was in at first and after each step, with when. What a restore chooses from. */
   history: { at: number; state: State }[] = [{ at: 0, state: this.actor.snapshot() }]

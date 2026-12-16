@@ -17,8 +17,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
     {"do":"present","d":0,"speaker":0,"value":1,"exclude":[],"bad":false},
     {"do":"release"},
     {"do":"actorReads","d":0},
@@ -29,7 +27,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
     {"do":"reopen","d":0},
     {"do":"actorReads","d":0},
     {"do":"release"},
@@ -45,8 +42,7 @@
     {"do":"deviceReads","d":1},
     {"do":"push","d":1},
     {"do":"push","d":0},
-    {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"}
+    {"do":"push","d":1}
   ],
   "expect": {
     "actor": {"version":0},

@@ -15,18 +15,13 @@
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
     {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"merge","d":0,"table":"t","key":"k","payload":[3],"bad":false},
     {"do":"release"},
     {"do":"push","d":0},
     {"do":"actorReads","d":0},
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
-    {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0}
+    {"do":"push","d":0}
   ],
   "expect": {
     "actor": {

@@ -13,8 +13,6 @@ const IDENTITY = 'mofu-identity'
 
 export type ActorOptions = Pick<Options, 'resolutions' | 'connect' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
   manifest: Manifest
-  /** The actor's epoch, kept outside it. It is read as the actor starts, and not again. */
-  epoch: () => Promise<number>
   /** How long a delete is remembered, in milliseconds. */
   tombstoneRetention: number
   /** Told what each transaction changed, as its last part. */
@@ -103,18 +101,16 @@ export class SyncActor {
       ...options, sql, extension: this.events?.told,
       newActorId: () => crypto.randomUUID(), now: () => Date.now(),
     })
-    // Nothing is delivered to the actor until it knows which life of it this is.
+    // Nothing is delivered to the actor until it has started.
     void ctx.blockConcurrencyWhile(async () => {
-      const epoch = await options.epoch()
-      const another = this.core.start(epoch)
+      this.core.start()
       this.events?.start()
       const kept: Socket[] = []
       for (const ws of ctx.getWebSockets()) {
         // One the actor closed is among them until the other end has answered.
         if (ws.readyState !== WebSocket.OPEN) continue
         const { identity, client, as, place = null } = ws.deserializeAttachment() as Attached
-        if (another) ws.close(1012, 'restored')
-        else if (client !== undefined && as) kept.push(this.socket(ws, client, identity, { as, place }))
+        if (client !== undefined && as) kept.push(this.socket(ws, client, identity, { as, place }))
       }
       this.core.resume(kept)
       this.alarmAt = (await ctx.storage.getAlarm()) ?? Infinity
@@ -218,9 +214,9 @@ export class SyncActor {
     this.core.transaction(body)
     if (!inside) this.ctx.waitUntil(this.after())
   }
-  /** The moment the actor is at. */
+  /** The version the actor is at. */
   get version() {
-    return { epoch: this.core.epoch, version: this.core.version }
+    return this.core.version
   }
 }
 

@@ -151,8 +151,7 @@ meanwhile waits for the outcome.
 ### An upload that is gone
 
 Storage has ended the upload for being open too long, will not complete
-it from the marks given, or completed it just before the actor stopped or
-was restored. If this is the upload the attachment has now, and the
+it from the marks given, or completed it just before the actor stopped. If this is the upload the attachment has now, and the
 attachment is not stored, the actor asks storage for an object under the
 upload's name:
 
@@ -263,14 +262,13 @@ On its own, from time to time, the actor:
    begins anew, under another name;
 3. takes from that list each name, of a released attachment or of an
    upload given up, that has been on it for longer than
-   the host can restore over, counted from the later of when it was
-   added and when the actor was last restored
-   ([Restore](/docs/spec/actor-state#restore)). It removes the name in
+   30 days. An actor that was set back in time counts from then
+   ([An actor set back](/docs/spec/actor-state#an-actor-set-back)). It removes the name in
    a transaction, and only then deletes the object.
 
-Nothing brings a released object back. An actor restored to a time when
+Nothing brings a released object back. An actor set back to a time when
 an attachment was stored has it as stored again, and step 3 has kept
-its bytes. Restored to a time when it was only granted, the actor has
+its bytes. Set back to a time when it was only granted, the actor has
 it as granted. Its device, if it still has the bytes, sends `attach` and
 then a part, and the upload is found to have been completed.
 

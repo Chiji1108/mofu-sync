@@ -10,11 +10,10 @@ title: Packages
 | npm | `@mofu-sync/cli` | the `mofu` command: `generate` writes the sync definition for every client, `check` and `breaking` compare ([Generating it](/docs/architecture/definition#generating-it)) |
 | npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | npm | `@mofu-sync/yjs` | Yjs: a column that holds a document and merges, on the server and in a JavaScript client |
-| npm | `@mofu-sync/r2` | R2: copies of an actor to start over from ([Downstream](/docs/architecture/downstream)), and where an actor keeps files ([Attachments](/docs/architecture/attachments#in-the-app)) |
+| npm | `@mofu-sync/r2` | R2: where an actor keeps files ([Attachments](/docs/architecture/attachments#in-the-app)) |
 | npm | `@mofu-sync/opfs` | a browser's own file system: where a JavaScript client keeps the bytes of attachments. The native clients keep them in a directory |
-| npm | `@mofu-sync/k2` | K2: the actors' changes, for anything outside them to follow |
-| npm | `@mofu-sync/d1` | D1: [the control plane](/docs/architecture/control-plane), and tables to query across sync actors |
-| npm | `@mofu-sync/basin` | Basin: every change kept |
+| npm | `@mofu-sync/k2` | K2: the stream an actor tells of its rows, and the reader of it |
+| npm | `@mofu-sync/d1` | D1: tables to query across sync actors |
 | npm | `@mofu-sync/client` | nothing: the core of a JavaScript client |
 | npm | `@mofu-sync/sqlocal` | SQLocal: SQLite in a browser |
 | npm | `@mofu-sync/drizzle` | Drizzle: the sync definition, written from the server's tables, and a device's tables for a generated one |
@@ -28,10 +27,8 @@ app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
 for apps that use GRDB alone can be cut out of it when someone needs one.
 `mofu-seaorm` stands the same way to sqlx, which SeaORM sits on.
 
-Sync needs `@mofu-sync/server`, `@mofu-sync/durable-objects` and
-`@mofu-sync/d1`: the actors, and
-[the control plane](/docs/architecture/control-plane) beside them. `@mofu-sync/r2`, `k2`, `d1` and `basin` are layers on the change
-log, each optional
+Sync needs `@mofu-sync/server` and `@mofu-sync/durable-objects` on the server, and nothing else. `@mofu-sync/r2` is
+for an app with files, `k2` and `d1` for one that asks across its actors
 ([Downstream](/docs/architecture/downstream)).
 
 `@mofu-sync/better-auth` is optional and uses only what any app can use.
@@ -79,13 +76,13 @@ In `packages/`, with tests. None is published.
 | `drizzle` | `define`, the column strategies, a device's `arrival` and `pending` |
 | `yjs` | the Yjs format |
 | `cli` | `mofu generate` |
-| `server` | the core: tables held whole, by the partition and by the page, rows that follow a row, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts, a restore; who may connect and write, asked again where the app says, and memberships; the event log and `changed` |
+| `server` | the core: tables held whole, by the partition and by the page, rows that follow a row, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts; who may connect and write, asked again where the app says, and memberships; the event log and `changed` |
 | `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
 | `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes kept until the app has dealt with them, pending; a database of one account, and the statuses that say why it may not connect. Tables held whole, by the partition (`want`, `letGo`) and by the page (`older`, `newer`, `around`, `ranges`), rows that follow a row, and rows by their key (`fetch`). Values and counters, one definition |
 | `sqlocal` | the core on SQLocal: one of the tabs of a file connects, the others write and see what arrives |
 
 Not there yet in the server: sets, maps and documents, `latestEdit`, attachments, presence and
-broadcast, a check that corrects values, the control plane, the layers downstream, and the wire format: messages are JSON.
+broadcast, a check that corrects values, telling what is downstream, ending an actor, and the wire format: messages are JSON.
 
 Not there yet in the client: the same parts of the protocol; rows that were there before sync (`existing`); more than one definition; `migrate` and
 `kept`; the `tables` of the Drizzle part; and an actor connected at the wish of a tab that is not the one that connects.
@@ -93,10 +90,9 @@ Not there yet in the client: the same parts of the protocol; rows that were ther
 How it is checked:
 
 - **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
-  to the model's devices. The two must hold the same after every step: in the 75 [vectors](/docs/spec/test-vectors) of 105 that
+  to the model's devices. The two must hold the same after every step: in the 73 [vectors](/docs/spec/test-vectors) of 103 that
   use only what is built, and in random histories of three devices.
-- **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put back to an
-  earlier copy, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a
+- **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a
   transaction that fails.
 - **The example app runs in a browser**, as far as what is built goes: its own screens, queries and checks, with several devices side by side, used
   by its buttons and boxes. It is unread messages, gaps, reactions, and messages that wait, are edited or are refused.

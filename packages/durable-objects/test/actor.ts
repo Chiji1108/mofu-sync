@@ -4,7 +4,7 @@ import { manifest } from './manifest.ts'
 
 // The actor the tests run in workerd. What it is told at /do/... is the test's to say: to write, to fail, to stop.
 
-type Env = { ACTORS: DurableObjectNamespace<TestActor>; EPOCH: string }
+type Env = { ACTORS: DurableObjectNamespace<TestActor> }
 type Mode = 'well' | 'throws' | 'stops' | 'none'
 
 export class TestActor extends DurableObject<Env> {
@@ -23,7 +23,6 @@ export class TestActor extends DurableObject<Env> {
     this.mode = ctx.storage.kv.get<Mode>('mode') ?? 'none'
     this.mofu = new SyncActor(ctx, {
       manifest,
-      epoch: async () => Number(env.EPOCH),
       tombstoneRetention: 90 * 24 * 60 * 60 * 1000,
       ...ctx.storage.kv.get<object>('limits'),
       resolutions: { tasks: { state: ({ incoming, conflict }) => (conflict ? new Rejected('changed meanwhile') : incoming) } },
@@ -136,13 +135,13 @@ export class TestActor extends DurableObject<Env> {
     })
     if (what === 'rewrite') {
       const began = Date.now()
-      const { version } = this.mofu.version
+      const { version } = this.mofu
       this.mofu.transaction(() => {
         for (let i = 0; i < a.rows!; i++) this.mofu.update('tasks', [`r${((a.from! + i) * 7919) % a.times!}`], { title: `${version}.${i}`.padEnd(a.size!, 'y') })
       })
       // Every one of them is a change, and they are not in the order they are sent in.
-      if (this.mofu.version.version !== version + a.rows!) throw new Error('not every row was changed')
-      return { ...this.mofu.version, ms: Date.now() - began }
+      if (this.mofu.version !== version + a.rows!) throw new Error('not every row was changed')
+      return { version: this.mofu.version, ms: Date.now() - began }
     }
     if (what === 'sizes') {
       const of = (table: string, column: string) => (sql.exec('select 1 from sqlite_master where name = ?', table).toArray().length ? sql.exec(`select count(*) as rows, coalesce(sum(length(cast(${column} as blob))), 0) as bytes from ${table}`).one() : { rows: 0, bytes: 0 })
@@ -157,7 +156,7 @@ export class TestActor extends DurableObject<Env> {
     }
     if (what === 'state') {
       return {
-        ...this.mofu.version,
+        version: this.mofu.version,
         rows: sql.exec('select id, title, state, votes from tasks order by id').toArray(),
         told: sql.exec('select after, version, changes from told order by n').toArray(),
         events: this.mode === 'none' ? 0 : sql.exec('select count(*) as n from mofu_events').one().n,

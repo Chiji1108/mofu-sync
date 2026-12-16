@@ -19,20 +19,12 @@
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
     {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"older","d":0,"partition":"x"},
     {"do":"release"},
     {"do":"actorReads","d":0},
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
     {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
     {"do":"disconnect","d":0},
     {"do":"serverDelete","table":"m","key":"m5"},
     {"do":"forget"},
@@ -45,9 +37,7 @@
     {"do":"actorReads","d":0},
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
-    {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0}
+    {"do":"push","d":0}
   ],
   "expect": {
     "actor": {

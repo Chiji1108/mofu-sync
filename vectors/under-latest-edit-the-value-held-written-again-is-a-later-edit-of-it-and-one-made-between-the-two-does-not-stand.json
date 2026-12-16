@@ -513,12 +513,7 @@
     {"do":"push","d":2},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"push","d":2},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0}
+    {"do":"push","d":2}
   ],
   "expect": {
     "actor": {

@@ -95,7 +95,7 @@ const world = async (ids: string[], check: (w: { table: string; identity: string
     sql: nodeSql(actor), manifest: { actor: 'w', tables }, now: () => 0, newActorId: () => 'a1', check, partBytes, pageSize: { messages: 2 },
     extension: (e) => void told.push(...e.changes.map((c) => `${c.kind} ${c.table}`)),
   })
-  core.start(0)
+  core.start()
   let gen = 0
   const message = (id: string, visibility = {}) => core.insert('messages', { id, channel: 'x', body: id }, `g${gen++}`, visibility)
   const react = (messageId: string, emoji: string, visibility = {}) => core.insert('reactions', { messageId, emoji, by: 'server' }, `g${gen++}`, visibility)

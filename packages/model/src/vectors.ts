@@ -71,7 +71,9 @@ export const expectOf = (w: World): Expect => ({
   })),
 })
 
-export const vectorOf = (name: string, w: World): Vector => ({ name, devices: w.devices.length, steps: w.history, expect: expectOf(w) })
+/** What is told downstream is no part of the protocol, and no vector holds it. */
+const downstream: Step['do'][] = ['deliverDownstream', 'read', 'tellAgain']
+export const vectorOf = (name: string, w: World): Vector => ({ name, devices: w.devices.length, steps: w.history.filter((s) => !downstream.includes(s.do)), expect: expectOf(w) })
 
 /** A vector's steps given to a world made anew. */
 export const replay = (v: Pick<Vector, 'devices' | 'steps'>): World => {

@@ -10,7 +10,7 @@ for (const per of [0, 1000, 2000, 3000, 3500, 4000, 5000, 20000]) {
   const db = new DatabaseSync(':memory:')
   db.exec('create table t (id text primary key not null, v text not null)')
   const core = new Core({ sql: nodeSql(db), manifest, newActorId: () => 'a', now: () => 0 })
-  core.start(1)
+  core.start()
   const text = (n: number) => String(n).padEnd(200, 'x')
   core.transaction(() => { for (let i = 0; i < 20000; i++) core.insert('t', { id: `r${i}`, v: text(0) }, `g${i}`) })
   let parts = 0, bytes = 0, more = false, done = false

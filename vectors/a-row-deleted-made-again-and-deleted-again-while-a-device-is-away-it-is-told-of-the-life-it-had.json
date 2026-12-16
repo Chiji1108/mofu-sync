@@ -24,9 +24,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"disconnect","d":1},
     {"do":"serverDelete","table":"t","key":"k"},
     {"do":"serverInsert","table":"t","key":"k","a":2,"b":2,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[1]},
@@ -46,11 +43,7 @@
     {"do":"deviceReads","d":1},
     {"do":"push","d":1},
     {"do":"push","d":0},
-    {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0}
+    {"do":"push","d":1}
   ],
   "expect": {
     "actor": {"version":4},

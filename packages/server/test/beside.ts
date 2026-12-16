@@ -129,7 +129,7 @@ export class BothActor extends Actor {
   }
 
   /** The core as it starts: with nothing but its database. */
-  #wake() {
+  #wake(another = false) {
     const rule = (col: 'a' | 'b'): Resolution => (write) => resolutions[this.rules[col]]!(write)
     this.#core = new Core({
       sql: nodeSql(this.#db), manifest, partBytes: this.#partBytes, pageSize: { m: PAGE }, newActorId: () => String(this.id), now: () => this.now,
@@ -137,7 +137,7 @@ export class BothActor extends Actor {
       check: () => (this.#op!.bad ? new Rejected('the check') : names(this.#op!)),
       takes: (contract) => additive(JSON.parse(contract), this.contract),
     })
-    this.#core.start(this.epoch)
+    this.#core.start(another)
   }
   backUp() {
     this.#copy = copyOf(this.#db)
@@ -165,7 +165,7 @@ export class BothActor extends Actor {
   }
   #same() {
     const core = this.#core
-    assert.deepEqual([core.id, core.epoch, core.version], [String(this.id), this.epoch, this.version])
+    assert.deepEqual([core.id, core.version], [String(this.id), this.version])
     // Since the beginning, and not all there is: that is of the tables held whole alone.
     const held = [...core.changes(0)].map(({ change: c, visibility }) => {
       const r = (changes(c)[0] as Extract<Change, { kind: 'insert' }>).row
@@ -176,11 +176,10 @@ export class BothActor extends Actor {
     assert.deepEqual(sorted(held), sorted(model))
   }
 
-  override start(epoch: number) {
-    const another = epoch > this.epoch
+  override start(another = false) {
     const sockets = this.sockets
-    super.start(epoch)
-    this.#wake()
+    super.start(another)
+    this.#wake(another)
     if (another) this.#lines.clear()
     else this.#core.resume([...sockets.values()].filter((s) => s.open && this.#lines.has(s)).map((s) => this.#lines.get(s)!))
     this.#same()

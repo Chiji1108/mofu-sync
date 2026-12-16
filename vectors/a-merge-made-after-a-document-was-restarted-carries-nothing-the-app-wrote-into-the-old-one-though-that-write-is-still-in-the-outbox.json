@@ -14,9 +14,6 @@
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
     {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"merge","d":0,"table":"t","key":"k","payload":[2],"bad":false},
     {"do":"serverRestart","table":"t","key":"k","col":"doc","value":7},
     {"do":"deviceReads","d":0},
@@ -26,10 +23,7 @@
     {"do":"actorReads","d":0},
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
-    {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0}
+    {"do":"push","d":0}
   ],
   "expect": {
     "actor": {

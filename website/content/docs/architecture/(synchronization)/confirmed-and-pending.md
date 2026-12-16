@@ -182,7 +182,7 @@ nothing on a device that is online.
 By a program, before it is written as rules.
 
 - `packages/model` holds the protocol as a small program: an actor, a
-  few devices, three tables, a reader downstream, and steps (a write, a message delivered, a
+  few devices, three tables, a stream with a projection, and steps (a write, a message delivered, a
   socket dropped, an answer lost, a full resync, a tombstone expired)
   taken in an order chosen at random by fast-check.
 - What must hold is on [What always holds](/docs/architecture/invariants),
@@ -191,10 +191,9 @@ By a program, before it is written as rules.
   the model covers so far.
 - The rules are also broken on purpose, one at a time (a generation not
   looked at, a device's own versions not looked at, a tombstone ignored), to see that the
-  checks notice. Of seventy such breaks, all but one are noticed, by
-  random histories or by fixed ones. The one that is not changes nothing
-  in the end: a reader that waits for *born* where it could go by
-  the epoch alone. It is put right by the *born* record that follows.
+  checks notice. When it was last done for all of them there were seventy, and all but one were noticed, by
+  random histories or by fixed ones. That one was in the rules of a reader downstream, which have since been replaced. Those
+  that took their place were broken in seven ways, and all are noticed.
 - Catch-up is also checked against the plainer way. Two worlds are given
   the same steps: in one a device is sent what its rows have come to, in
   the other it reads every change it missed, one by one. They must not be
@@ -213,10 +212,9 @@ By a program, before it is written as rules.
 - The model has a table held whole, a table partitioned and paged, and a
   table whose rows follow rows of that one; two identities and rows
   that exclude one; the app's check refusing a change; full resyncs, trimming
-  and tombstone expiry; a device and a server restored, with the
-  server's epoch kept outside it, the server stopped at any point of being restored; a database that connects as someone
-  else; a push read twice; and the actor delivering its entries downstream to one
-  reader, through calls that fail or succeed unsaid, read in any order.
+  and tombstone expiry; a device and a server set back in time, the server being told that it was; a database that connects as someone
+  else; a push read twice; and the actor telling a stream of its rows, through calls that fail or succeed unsaid, read late, again
+  and in any order, with everything asked for again at any moment.
   It holds over 150,000 random histories of each of three mixes. What it leaves out is listed with
   [the protocol's open questions](/docs/spec/open).
 

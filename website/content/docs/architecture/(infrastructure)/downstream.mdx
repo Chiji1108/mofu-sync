@@ -2,64 +2,16 @@
 title: Downstream
 ---
 
-What can be built on a sync actor's changes, outside the actor: a copy
-to start over from, a stream of changes, tables to query across actors,
-and a history. This page is a design. None of it is in
-[the protocol](/docs/spec) yet, and none of it is needed for sync.
+How what is in the sync actors can be followed from outside them: a stream of their rows, tables to query
+across actors, and an index to search by meaning. It is part of version 1, and no app needs it to sync.
+The telling, and what a projection makes of it, are in the
+[model](/docs/architecture/confirmed-and-pending#how-it-is-checked). The rest is a design.
 
-## Told after the fact
+## Sync does not need it
 
-Sync is the actors and [the control plane](/docs/architecture/control-plane),
-and both are always there
-([Three parts](/docs/architecture/server#three-parts-and-what-each-answers-for)).
-What is on this page comes after them. A write to R2 or to a stream
-cannot be part of the actor's transaction, so the actor commits first and
-tells what is downstream afterwards, and nothing a device relies on
-waits for that.
-
-So the truth stays where it is: the app's tables in the actor, and the
-versions beside them. The [event log](/docs/architecture/server#the-event-log) is not the truth. It is a transactional
-outbox: each of its entries is one transaction, with its place in the
-actor's order, written with the change and removed once delivered. An actor that delivers to no one has none,
-and devices never read it.
-
-What was weighed and left is making the log the truth (event sourcing in
-full: the tables rebuilt from the events). It would mean an app's own
-write on the server is no longer a write to a table; that a row cannot be
-removed for good without rewriting a log that is only added to; and that
-every old entry must be read by every later schema.
-
-## The layers
-
-| Layer | Package | Where it runs | What it is for | In the recommended deployment |
-| --- | --- | --- | --- | --- |
-| Sync | `@mofu-sync/server`, `@mofu-sync/durable-objects`, `@mofu-sync/d1` | the actor, and the control plane | Sync | always |
-| Copies | `@mofu-sync/r2` | the actor | A device starts over without the actor sending every row | yes |
-| Stream | `@mofu-sync/k2` | the actor | The actors' changes, for anything outside them to follow | when something reads it |
-| Projections | `@mofu-sync/d1` | a reader of the stream | Tables to query across sync actors | the app's choice |
-| History | `@mofu-sync/basin` | a reader of the stream, or the actor | Every change kept, to be asked about later | the app's choice |
-
-A package is named for what it sits inside, as the others are
-([Packages](/docs/ecosystem/packages)). A projection in another
-database is another package beside `@mofu-sync/d1`.
-
-A projection is the app's choice, and the limit on a row is set as if
-every app had one: a D1 row is 2 MB at most, so a synced row is too
-([Limits](/docs/architecture/tables#limits)). An app that adds a
-projection later then finds no row that does not fit.
-
-Each layer knows the ones above it in this table and none below. The core
-knows of no layer: it is told, when the app sets it up, where to hand its
-entries.
-
-Copies are recommended because they take cost away: a full resync is read
-from R2 and not sent by a woken actor. The stream is not on by default,
-because a stream nobody reads is paid for on every change and gives
-nothing.
-
-Copies and the stream are things the actor does with its own state and changes, so the
-app names them where it sets the actor up. A projection reads the stream
-from a Worker of its own, and the actor does not know of it.
+A sync actor is a Durable Object with its SQLite, and sync is that and the devices. Downstream is added by one
+option, and left out by leaving the option out: then there is no stream, no D1, nothing to deploy beside
+the actors and nothing kept for it.
 
 <Callout title="Proposed API" type="warn">
 This code shows how it is meant to read. It is taken
@@ -68,186 +20,163 @@ the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
 ```ts title="server/workspace.ts"
-use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES, undeliveredRetention: days(7) })],
+// For the search across workspaces. The sync needs none of it.
+downstream: { to: k2(this.env.CHANGES), tables: { members: true, messages: true } },
 ```
+
+| Part | Package | Where it runs | What it is for |
+| --- | --- | --- | --- |
+| Sync | `@mofu-sync/server`, `@mofu-sync/durable-objects` | the actor | Sync |
+| The stream | `@mofu-sync/k2` | the actor | Its rows, for anything outside to follow |
+| A projection | `@mofu-sync/d1` | a Worker on a timer | Tables to query across sync actors |
+| Search by meaning | none: the app's code, shown in [the example](/docs/build/search-by-meaning) | a Worker | Finding what was meant, and not the words |
+
+Each part knows those above it in this table and none below. A stream that cannot be reached, a
+projection that is being built again and a search that is behind are never felt by a device.
+
+## The latest rows, not each change
+
+**What is told is what rows have come to.** A row that changed ten times since the last telling is told once, as it
+is now. That is what a device is sent too, when it catches up
+([Catch-up](/docs/spec/connecting#catch-up)), and the actor has it already: every row has a version, and a
+deleted one leaves a tombstone with a version.
+
+So the actor keeps nothing for downstream but a few numbers:
+
+| | |
+| --- | --- |
+| **told through** | the version up to which the rows have been told |
+| **pass** | how often everything was told from the beginning |
+| **start** | the version at which the present pass began |
+
+1. A change is committed, and the devices are told. If the actor has a downstream, it sets its alarm.
+2. The alarm reads the rows and tombstones after *told through*, in the order of their versions, as many as fit one call
+   (5 MB for K2), and sends them.
+3. The call succeeds, and *told through* moves on. The alarm is set again if there is more.
+
+A call whose outcome is not known is made again. What is sent then may differ from what was sent before, because rows
+have changed since. That is no harm, as the next section shows.
+
+**A stream that cannot be reached makes nothing grow.** There is no queue and nothing to drop. A telling that comes a
+week late tells each row once.
+
+### What it does not give
+
+It is not a history. Who changed what, and what a row was before, is not in it. An app that must act on each change has
+[`changed`](/docs/architecture/server#when-changed-is-called), in the actor and in the transaction.
+
+## The records
+
+Every record has the number of the stream's format, the actor's name, the pass, and a version.
+
+| Record | Says |
+| --- | --- |
+| **row** | the whole row as it is, whom it is for, and the keys of the rows it follows |
+| **gone** | a row was deleted |
+| **large** | a row is there, and does not fit one record |
+| **all** | a pass is complete: whatever is of an earlier pass, and was there when this one began, is gone |
+
+A deleted row is told by its own *gone* only. What followed it is not told one by one, as it is not to a
+device: the reader deletes it.
+
+**Large tables and columns can be left out.** `tables` names what is told, and `{ without: ['notes'] }` leaves
+columns out of it. A column that nobody outside asks for is paid for at every change of its row, and a column nobody outside
+should see does not leave the actor. An actor that starts with another choice than before begins a new pass.
+
+**A row that does not fit.** A record of K2 is 1 MB at most and a synced row may be 2 MB
+([Limits](/docs/architecture/tables#limits)). Such a row is told as *large*, and the projection holds
+none for it and not an old one. Leaving out the column that makes it large lets it be told.
+
+Whatever reads the stream is the app's own server code, and is trusted as the actor is: rows that are not for everyone
+are in it.
+
+## A projection
+
+**It is the app's tables again, in one database**, each row with `actor`, `version`, and whom it is for
+(`excluded`, `included`).
 
 ```ts title="server/reader.ts"
 export default reader<Env>((env) => ({
   stream: env.CHANGES,
-  control: d1(env.CONTROL),
-  into: [
-    // Messages of every workspace in one database, to search across them,
-    // and the members, to say whose they are to read.
-    projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
-    // Every change, to ask about later. It may have gaps, and they are recorded.
-    basin({ pipeline: env.HISTORY }),
-  ],
+  // Messages of every workspace in one database, to search across them,
+  // and the members, to say whose they are to read.
+  into: projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
+  // The first time, and when it was away for too long: every workspace tells of itself again.
+  missed: () => tellAllAgain(env),
 }))
 ```
 
-A history is given to the reader beside the projection where it may have gaps, and
-to the actor in `use` where it must be whole ([History](#history)).
+**Records may come twice, late, and in any order**, and it comes to the same. K2 promises delivery at least once and no
+order between readers. Each record is written by a rule that looks only at versions and passes:
 
-What can be given in `use` is a short, closed list: where to hand
-entries, where to write copies, and who the caller is
-(`@mofu-sync/better-auth`). It is not a way to change how a batch is
-applied.
+- a **row** is written unless the projection knows something newer: the row at a greater version, its *gone*, the *gone* of a
+  row it follows, or the *all* of a later pass that it was not in;
+- a **gone** deletes the row and what follows it, where they are not newer, and is noted;
+- an **all** deletes what its pass did not tell of.
 
-## Delivering entries downstream
+So readers may run side by side and need not wait for each other, and a reader that is stopped halfway reads the same
+records again. The notes of *gone* can be deleted once the stream no longer has a record that old.
 
-What needs each change is delivered the entries of the event log. K2 does not take its place: a write to a stream cannot join the actor's
-transaction, so without an entry kept in the actor a change could be committed and never sent. What K2 takes on is what comes
-after: keeping records for days, and letting several readers follow at their own pace.
+**What it is good for, and what it is not.** It trails the actors by a little, and rows of different actors are not of one
+moment. It is read and never written: a write goes to the actor. And Mofu does not stand in front of
+it: it holds every row, so **whatever answers from it asks whether this person may read the row**
+([Search across workspaces](/docs/build/search-across-workspaces)).
 
-- **For each destination it delivers entries to, the actor keeps a number:
-  *delivered through***, the version up to which that destination has them. Two
-  destinations are two numbers, so one that fails does not hold back or hide
-  the other.
-- **An alarm delivers what is after it downstream**, many records in one call, and
-  moves the number when the call succeeds. Nothing is delivered downstream inside
-  the transaction that applies a batch, so a device never waits for it.
-- **A record may be delivered downstream twice** (a call whose outcome is not known
-  is made again), and records of one actor may arrive out of order.
+## Beginning, recovering and filling again
 
-Every record carries the number of the stream's format, the actor's id
-and epoch ([The control plane](/docs/architecture/control-plane)), the
-version **before** it and the version after it. The format's number
-is the stream's own and moves apart from the protocol's: a reader that
-meets a number it does not know stops, and does not guess.
+These are one operation. **The actor begins a new pass, and tells every row.**
+It is asked for with `mofu.tellAgain()`, returns at once, and is the alarm's work from there.
 
-There are four kinds of record:
-
-| Record | Says |
+| When | Who begins it |
 | --- | --- |
-| **entry** | one entry of the event log: the row changes of one transaction, or of a part of one that changed more than 1 MB, rows that exclude an identity among them, with whom each excludes |
-| **skipped** | the entries from `before` to the version were dropped before they could be delivered downstream |
-| **born** | this actor exists: the name the app reaches it by, and its id |
-| **ended** | this actor was deleted |
+| The projection is new | the app, for each of its actors |
+| The reader was away for longer than the stream keeps records | the app, for each of its actors. The reader notices by its own clock, and calls `missed` |
+| The projection was lost, or set back in time | the app, for each of its actors |
+| The actor was given a downstream, or other tables or columns to tell | the actor, as it starts |
+| Deletes expired in the actor before they were told, because the stream could not be reached for longer than `tombstoneRetention` | the actor |
 
-Whatever reads the stream is the app's own server code, and is trusted as
-the actor is.
+The app goes through [its own list of actors](/docs/architecture/actors#the-app-keeps-the-list). The stream cannot
+name them: an actor that has been quiet for longer than the stream keeps records is not in it.
 
-**A reader applies a record when its `before` is the version the reader
-has reached for that actor**, and then stands at the record's version. A
-record whose version is at or below where the reader stands is dropped.
-One whose `before` is further on is held until what is missing arrives.
+**A pass ends, whatever is written meanwhile.** It goes through the rows in the order of their versions up to the one at which it
+began. A row that changes moves behind that, so what is left only gets less.
 
-One stream carries many actors. Order is kept for each actor by these
-versions, not by the stream.
+**The projection stays in use.** What it holds is replaced row by row, and what is no longer there is deleted at the end
+of the pass. Where it was never complete, it is incomplete until then. An app that would rather not show that fills a new database and
+switches to it when the list is done.
 
-### When the destination cannot be reached
+**An actor that ends** tells an *all* with nothing before it, and everything of it is deleted
+([Ending one](/docs/architecture/actors#ending-one)).
 
-An entry stays in the event log until every destination has it. How long one waits for a destination that cannot be reached is
-said for each, as `undeliveredRetention`:
+### How much it is
 
-- **For a period** (`days(7)`). An older entry is dropped. The alarm that
-  drops it delivers a *skipped* record downstream in its place, so the gap is
-  said by the actor itself and not left to be inferred from the next
-  entry, which for a quiet actor might never come. The actor's size stays
-  bounded whatever happens downstream.
-- **`'never'` dropped.** Nothing is lost, and
-  the event log grows for as long as the destination cannot be reached; the
-  app is told when it passes a size the app sets. A Durable Object holds
-  10 GB, so this is a choice to make knowingly.
+Measured on the server core with Node's SQLite and not on Cloudflare: an actor with 200,000 rows of 1 KB, of which a tenth changed again
+while it was told. The pass ended after 48 calls of about 4 MB each. The longest call held the actor for 0.27
+seconds, and all of them together for 5.2.
 
-### Actors that appear and end
+| | What limits it |
+| --- | --- |
+| One actor | 5 MB a call, and a call at a time, so that devices are answered in between |
+| All of them at once | A stream of K2 takes 30 MB a second. The app asks some at a time |
+| The projection | A D1 database holds 10 GB, and cannot be made larger. An app with more tells fewer columns or keeps several databases, by workspace for instance. Mofu does not divide it |
+| A row | 1 MB in a record of K2, 2 MB in D1 |
 
-- **An actor delivers *born* downstream before its first entry**, and again under a
-  new id and a greater epoch if it is restored. A reader that
-  meets a greater epoch for a name it knows drops what it held and takes
-  the actor whole; a record of a lesser epoch than the reader has is
-  dropped. Under one epoch versions never go back
-  ([The epoch](/docs/architecture/control-plane#the-epoch)).
-- **An actor that the app deletes through Mofu delivers *ended* downstream** first.
-- **A reader keeps, for each actor it has heard from, the epoch and the
-  version reached.**
-- **A reader that is new reads the registry** of
-  [the control plane](/docs/architecture/control-plane#the-registry).
-  Records that are older than the stream keeps cannot tell a new reader
-  of an actor that has been quiet.
+## Search by meaning
 
-## Two kinds of reader
+A vector index is one step further down: it follows the projection, and knows neither actors nor the stream.
+It is the app's code, because which columns have a meaning, which model reads them and how a text is cut are the app's. The
+example has it whole ([Search by meaning](/docs/build/search-by-meaning)), and these are the parts that are easy to get wrong:
 
-Whatever follows the stream does what a device does with the line it
-receives: it keeps, for each actor, the version it has reached, and
-applies entries by the one rule
-([Confirmed and pending](/docs/architecture/confirmed-and-pending)). It
-has no outbox of its own, so it is the simple half of a device.
+- **What is still to do is noted by the database.** Triggers on the projection's table write down each message that was made, edited or
+  deleted. A row that was told again unchanged is not.
+- **What was done is taken off after it was done.** Stopped in between, the same text is embedded again, and the same vector written.
+- **One at a time.** Two workers could write an older text's vector over a newer one's, and Vectorize has no write that asks first. A
+  Durable Object's alarm is one at a time.
+- **The index gives candidates and nothing more.** It trails the rows and knows no permission. The query is limited to the
+  person's workspaces, and then what was found is asked of D1: whether it is still there, and whether this person may
+  read it.
 
-A projection and a history look alike and promise different things.
-
-| | Projection | History |
-| --- | --- | --- |
-| What it must hold | the latest state | every change |
-| A record missed | can be made good | cannot |
-| Made good how | the actor is taken whole | it is not; the gap stays |
-| Delivered downstream twice | applied once, by the versions | stored twice, told apart by the versions when read |
-
-### A projection
-
-- **It is the app's tables again, in one database**, each row with the
-  actor it came from and whom it excludes. It holds every row, so
-  whatever answers from it leaves out what the asker may not read: Mofu
-  does not stand in front of it. It is read, never written: a write goes to the
-  actor. It trails the actors by a little, and rows of different actors
-  are not of one moment.
-- **Whatever it misses, it takes the actor whole**: on a *skipped*
-  record, on first hearing of an actor, and when it has itself been away
-  for longer than the stream keeps records, which it knows from its own
-  clock. That is `since`, as one actor asks another
-  ([Sync actor to sync actor](/docs/architecture/actor-to-actor)).
-- **It deletes what followed a deleted row itself.** Only the row's own delete is told, as it is to a device.
-- **It needs the latest rows, not each change.** So it could be told what the rows have come to since it was last told, as a
-  device is, with no event log ([Not yet known](#not-yet-known)).
-- **A new projection starts from the actors, not from the stream.**
-- **This is where questions across actors are answered**: a search over
-  every channel, a count for an admin page. Until now that was the app's
-  to build from nothing ([Partial sync](/docs/architecture/partial-sync)).
-
-## Copies
-
-A copy is the rows of an actor's tables held whole, as they were at some
-version, written to R2. Welcome names it; the device takes it, then catches up
-from that version on
-([Reserved for later](/docs/spec/reserved)).
-
-- **It holds only rows that exclude no one.** The actor sends the rest
-  itself, to those who may have them.
-- **It is made by the actor's alarm**, when enough has changed since the
-  last, and is of use until a tombstone made since has expired. The
-  object is written first and noted in the actor after, so the actor
-  never names a copy that is not there.
-- **It is fetched through the app's Worker**, which has already decided
-  who may connect.
-- Tables that are paged or partitioned are not in it. A device asks for those
-  ([Where a row belongs](/docs/architecture/placement)).
-
-## History
-
-Mofu keeps no history, and that does not change
-([Cost](/docs/architecture/cost)). An app that wants one keeps every
-record in tables that are only added to.
-
-- **It grows with the edits, for good.** That is the one thing the core
-  refuses to do, so it is a layer the app chooses and pays for.
-- **What was never delivered downstream cannot be had again.** The actor holds the
-  latest state, not the changes that led to it. So a history is one of
-  two things, and the app says which:
-  - **A history that may have gaps.** Fed from the stream, or by the
-    actor where an entry may be dropped. Each gap is in the history as a *skipped*
-    record, so what is missing is known. This is not an audit log, and
-    must not be called one.
-  - **A whole history.** The actor hands its entries to the history
-    itself, as a destination for which none is dropped. It does not go by way of
-    the stream, which forgets after a time and from which a reader that
-    falls behind loses records.
-- **Even a whole history starts when it is turned on.** What an actor did
-  before is not in it, beyond the state it then had.
-- **Removing someone's data** from a history is the app's to plan before
-  it turns one on. Whether rows can be removed from the tables Basin
-  keeps is not yet known to us.
-- **It is not for catch-up.** A device the tombstones no longer reach takes the actor
-  whole.
+**A new index, or another model,** is filled from the projection. No actor is asked for anything, and K2 has no part in it.
 
 ## What Cloudflare gives, as read in December 2026
 
@@ -255,24 +184,19 @@ Read from Cloudflare's pages, not tried.
 
 | | What the pages say | What follows |
 | --- | --- | --- |
-| K2 | Public beta; billing not yet on; 10 GB an account during the beta | Not to be relied on by the core |
+| K2 | Public beta; billing not yet on; 10 GB an account during the beta | It can be left out, and sync never waits for it |
+| K2 | Once billed: $0.04 a GB written, $0.04 a GB read, $0.02 a GB kept for a month | A row is paid for at each telling, and not at each change |
 | K2 | 20 streams an account | One stream for an app, not one for an actor |
-| K2 | Records are kept 7 days by default, 30 at most | It is a stream, not a history; a new reader starts from the actors |
-| K2 | Delivered at least once; nothing is deduplicated; order across readers that share a subscription is not kept | Records carry their actor and versions, and the reader puts them right |
-| K2 | A record is 1 MB at most, a call 5 MB; a stream takes 30 MB a second | An entry of the event log is 1 MB at most too, but for one row change that is larger alone. What becomes of that one is not designed |
-| K2 | Read by asking (a lease, then an acknowledgement); each subscription reads the whole stream | A reader is a Worker on a timer, or an actor with an alarm |
-| Basin | Takes events over HTTP or a Worker's binding, and writes Iceberg tables in R2; K2 is not named as a source | A history is fed by a reader of the stream, or by the actor itself |
-| Basin | Whether rows can be deleted is not said on the pages read | Open |
+| K2 | Records are kept 7 days by default, 30 at most | A new reader starts from the actors |
+| K2 | Delivered at least once; order across readers that share a subscription is not kept | The projection's rules look at versions, not at order |
+| K2 | A record is 1 MB at most, a call 5 MB; a stream takes 30 MB a second | See above |
+| K2 | Read by asking (a lease, then an acknowledgement), over HTTP with a token | A reader is a Worker on a timer, and has that token as a secret |
+| D1 | `batch()` is one transaction | What one read gave is written whole or not at all |
+| Vectorize | A vector's id is 64 bytes at most; a filter 2 KB; 50 results with their metadata; changes show after a while | The id is a hash; a person in many workspaces is asked for in parts |
+| Workers AI | EmbeddingGemma 2 makes 768 numbers of a text, and of images, sound and video too; a text is told it is a query or a document by its first words | One model can serve messages and, later, what is attached to them |
 
 ## Not yet known
 
-- What the stream costs for a busy actor, once K2 is billed.
-- Whether a projection is told states rather than entries. In a trial with the model a reader told what the rows had come to since the last
-  telling held what the actor held, and several transactions were one telling. What to send again where it is not known whether the
-  last was stored is not settled: the rows may have moved on since.
-- Whether an entry should be cut where it is larger than a record.
-- How long a reader holds a record that came ahead of its turn before it
-  takes the actor whole.
-- Whether Workflows have a place: for work that spans many actors and
-  must finish (removing one person from every actor, building a
-  projection anew). The event log and tombstone expiry stay with the actor's alarm.
+- How K2, D1, Vectorize and Workers AI behave together. None of this has run on Cloudflare.
+- What the stream costs for a busy app, once K2 is billed.
+- How long the alarm should wait for more changes before it tells. Longer is cheaper, and the projection trails by more.

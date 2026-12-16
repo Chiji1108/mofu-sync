@@ -27,15 +27,16 @@
 // Also modelled: generations; a column restarted by the server, which starts a generation of the column that writes made before it do not reach; rows with a visibility (all, all but some, or only some identities); the app's check
 // refusing a change; batches and the outcome of each operation; connecting,
 // catch-up and full resync; pages; tombstones and their expiry;
-// an event log beside the sync, which is trimmed; writes of the app's on the server; a device and
-// an actor restored, the actor's epoch being kept outside it, and the device
+// writes of the app's on the server; a device and
+// an actor set back in time and told of it, and the device
 // going on as a new client where it finds that it was; a
-// database that connects as someone else; the actor delivering its entries downstream,
-// and a reader that keeps its rows from them; what is relayed and not
+// database that connects as someone else; the actor telling a stream what its rows have come to,
+// and a projection that keeps its rows from that; what is relayed and not
 // stored, a presence and a broadcast.
 //
 // Not modelled: operations of one row joined in a batch, a fullResync sent in
-// several messages, schemas, an older socket of the same client.
+// several messages, schemas, an older socket of the same client, an actor
+// restored that has told a stream of its rows.
 
 export type Table = 't' | 'm' | 'c'
 export type Col = 'a' | 'b'
@@ -400,21 +401,23 @@ export type ServerWrite = { table: Table; key: string } & (
 )
 
 /**
- * What the actor delivers downstream, outside itself. Every record names the actor
- * and its epoch, and the versions before and after it.
+ * What the actor delivers downstream, outside itself: what a row has come to, as it is held; that a row is gone, the
+ * rows that followed it with it; that it is there and too large for a record; or that a pass has told of all there was at a
+ * version. A pass is once through everything, and an actor that ends tells of one more, with nothing in it.
  */
-export type Rec = { actor: number; epoch: number; before: number; version: number } & (
-  | { kind: 'entry'; changes: { change: Change; visibility: Visibility }[] }
-  | { kind: 'skipped' }
-  | { kind: 'born' }
+export type Rec = { pass: number; version: number } & (
+  | { kind: 'row'; table: Table; key: string; row: Row }
+  | { kind: 'gone'; table: Table; key: string }
+  | { kind: 'large'; table: Table; key: string }
+  | { kind: 'all' }
 )
+/** The version at which a row was last changed. */
+const changedAt = (r: Row) => Math.max(r.arrival, r.a.ver, r.b.ver, ...Object.values(r.wrote.columns), ...r.wrote.gens)
 
 let nextActorId = 2
 
 export class Actor {
   id = 1
-  /** Kept outside the actor, where it is raised when the actor is restored. The actor reads it as it starts, and not again. */
-  epoch = 0
   version = 0
   db: Db = emptyDb()
   /** How writes to each value column are resolved. No device is told. */
@@ -428,13 +431,13 @@ export class Actor {
   sockets = new Map<number, Socket>()
   nextConn = 1
 
-  // The event log: an extension. It is written in the transaction of the change and the sync never reads it, so an actor
-  // that tells no one of every change has none.
-  eventLog: Entry[] = []
-  eventLogStart = 0
-  /** The id last said to be born, and the version up to which entries have been delivered downstream. */
-  bornAs: number | null = null
-  handed = 0
+  /**
+   * All that is kept for what is downstream: which pass through the rows this is, the version the actor was at as it began,
+   * the version up to which it has told, and whether it has said that it told of everything there was.
+   */
+  told = { pass: 1, start: 0, through: 0, all: false }
+  /** A row whose counter holds this stands for one that is larger than a record may be. */
+  large: number | null = null
 
   // Not protocol state: what the checks are made against.
   /** What the actor held at each version. */
@@ -494,37 +497,43 @@ export class Actor {
   contract: Contract = { family: 0, level: 0 }
 
   /**
-   * The actor starts: for the first time, after sleep, or after a restore. Before
-   * anything else it reads its epoch from outside, and keeps it for as long
-   * as it runs. One greater than it remembers means it was restored: it is
-   * another actor from here on, and no socket it finds is its own.
+   * The actor starts: for the first time, after sleep, or after its storage was set back. `another` says that it was, which nothing
+   * in the storage can: it is then another actor from here on, and no socket it finds is its own.
    */
-  start(epoch: number) {
-    if (epoch <= this.epoch) return
-    this.epoch = epoch
+  start(another = false) {
+    if (!another) return
     this.id = nextActorId++
-    this.handed = this.version
+    this.told = { pass: 1, start: this.version, through: 0, all: false }
     this.sockets = new Map()
   }
 
-  /** The records after `handed`. The caller says how far the call got with `handedTo`. */
-  deliverDownstream(): { records: Rec[]; to: number } {
-    const at = { actor: this.id, epoch: this.epoch }
-    const records: Rec[] = []
-    if (this.bornAs !== this.id) records.push({ ...at, kind: 'born', before: this.handed, version: this.handed })
-    let from = this.handed
-    // Entries trimmed before they were delivered downstream: the actor says so itself.
-    if (this.eventLogStart > from) {
-      records.push({ ...at, kind: 'skipped', before: from, version: this.eventLogStart })
-      from = this.eventLogStart
-    }
-    for (const e of this.eventLog) if (e.version > from) records.push({ ...at, kind: 'entry', before: e.after, version: e.version, changes: structuredClone(e.changes) })
-    return { records, to: this.version }
+  /** Everything is told again, from the first row: for a projection made new, or one that was away for longer than the stream keeps records. */
+  tellAgain() {
+    this.told = { pass: this.told.pass + 1, start: this.version, through: 0, all: false }
   }
 
-  handedTo(version: number) {
-    this.bornAs = this.id
-    this.handed = version
+  /** The last of an actor that ends: a pass with nothing in it. No word of the rows before counts after it, in whatever order it is read. */
+  tellEnd(): Rec {
+    return { pass: this.told.pass + 1, version: this.version, kind: 'all' }
+  }
+
+  /** What comes next for the stream, `most` rows of it, and what is kept once it is known to be stored. Until then the same is asked again, as the rows are by then. */
+  deliverDownstream(most = Infinity): { records: Rec[]; told: Actor['told'] } {
+    // A delete was forgotten before it was told, and no pass will say that it told of everything after it: everything, once more.
+    if (this.expiredThrough > Math.max(this.told.through, this.told.start)) this.tellAgain()
+    const { pass, start, through } = this.told
+    const due: Rec[] = []
+    for (const table of ['t', 'm', 'c'] as const) {
+      for (const [key, row] of this.db[table]) due.push(row.n === this.large ? { pass, version: changedAt(row), kind: 'large', table, key } : { pass, version: changedAt(row), kind: 'row', table, key, row: structuredClone(row) })
+      // Of every life, those too that began after the last telling: it is not known whether that was stored.
+      for (const [key, lives] of this.tombstones[table]) for (const d of lives) due.push({ pass, version: d.version, kind: 'gone', table, key })
+    }
+    const records = due.filter((r) => r.version > through).sort((x, y) => x.version - y.version)
+    const to = records.length > most ? records[most - 1]!.version : this.version
+    records.splice(most)
+    const all = this.told.all || to >= start
+    if (all && !this.told.all) records.push({ pass, version: start, kind: 'all' })
+    return { records, told: { pass, start, through: to, all } }
   }
 
   /** Connecting, then catching up. */
@@ -763,10 +772,9 @@ export class Actor {
     }
   }
 
-  /** One transaction: a message down every line, and an entry for whoever is told of every change. */
+  /** One transaction: a message down every line. */
   protected record(e: Entry) {
-    if (e.version > e.after) this.eventLog.push(e)
-    // Whoever is told of every change is told of this too. A device is told what the rows have come to: of one made here and gone by the end, nothing.
+    // A device is told what the rows have come to: of one made here and gone by the end, nothing.
     const life = (c: Change) => `${c.table}/${c.key}/${c.gen}`
     const made = new Set(e.changes.flatMap(({ change: c }) => (c.kind === 'insert' ? [life(c)] : [])))
     const told = { ...e, changes: e.changes.filter(({ change: c }) => !made.has(life(c)) || this.db[c.table].get(c.key)?.gens.includes(c.gen)) }
@@ -808,12 +816,6 @@ export class Actor {
       ...[...this.db.c].filter(([, c]) => c.parent!.key === key && see(c)).map(([k, c]) => ({ table: 'c' as const, key: k, row: wire(c) })),
     ])
     this.send(sock, { type: 'page', which: q.which, rows, ranges, version: this.version, gone })
-  }
-
-  /** Trimming the event log. */
-  trim() {
-    this.eventLog = []
-    this.eventLogStart = this.version
   }
 
   /** Tombstone expiry. */
@@ -1258,48 +1260,54 @@ function join(ranges: Range[]): Range[] {
   return out
 }
 
-// --------------------------------------------------------------- reader
+// ----------------------------------------------------------- projection
 
 /**
- * What follows the records an actor delivers downstream and keeps the actor's rows:
- * a projection. It is a device that holds everything and has no log.
+ * The rows of an actor, held back from what it tells a stream. Records may come in any order and more than once, and to several
+ * of these at a time over one set of tables: each says for itself whether it applies, and leaves the same whatever came before.
  */
-export class Reader {
-  epoch = -1
-  reached = 0
-  db: Db = emptyDb()
-  private held: Rec[] = []
+export class Projection {
+  rows = new Map<string, { table: Table; key: string; row: Row; version: number; pass: number }>()
+  /** The version at which each row was last said to be gone, and at which it was last said to be too large. */
+  gone = new Map<string, number>()
+  large = new Map<string, number>()
+  /** The latest pass that told of everything, and the version up to which it did. */
+  whole = { pass: 0, version: 0 }
+  /** The greatest version heard of: for showing, and nothing is judged by it. */
+  heard = 0
 
-  /** `whole` asks the actor for all it holds, as `since` does. */
-  read(r: Rec, whole: () => { epoch: number; version: number; db: Db }) {
-    if (r.epoch < this.epoch) return
-    if (r.epoch > this.epoch || r.kind === 'born' || (r.kind === 'skipped' && r.version > this.reached)) {
-      // An actor not heard from, one that is another, or entries that will never come.
-      if (r.epoch === this.epoch && r.kind === 'born') return
-      const w = whole()
-      this.epoch = w.epoch
-      this.reached = w.version
-      this.db = structuredClone(w.db)
-      this.held = []
+  read(r: Rec) {
+    this.heard = Math.max(this.heard, r.version)
+    if (r.kind === 'all') {
+      if (r.pass > this.whole.pass) this.whole = { pass: r.pass, version: r.version }
+      // What an earlier pass told of and this one did not is gone, whoever forgot to say so.
+      for (const [id, held] of this.rows) if (held.pass < r.pass && held.version <= r.version) this.rows.delete(id)
       return
     }
-    if (r.kind !== 'entry') return
-    this.held.push(r)
-    for (let next; (next = this.held.find((h) => h.before === this.reached)); ) {
-      for (const { change: c, visibility } of (next as Extract<Rec, { kind: 'entry' }>).changes) {
-        const rows = this.db[c.table]
-        if (c.kind === 'insert') rows.set(c.key, { ...structuredClone(c.row), visibility })
-        else if (c.kind === 'delete') {
-          rows.delete(c.key)
-          if (c.table === 'm') for (const [k, child] of this.db.c) if (child.parent!.key === c.key) this.db.c.delete(k)
-        } else {
-          const row = rows.get(c.key)!
-          put(row, c)
-          if (c.coalesced !== undefined) row.gens.push(c.coalesced)
-        }
-      }
-      this.reached = next.version
+    const id = `${r.table}/${r.key}`
+    if (r.kind === 'gone') {
+      this.gone.set(id, Math.max(this.gone.get(id) ?? 0, r.version))
+      for (const [other, held] of this.rows) if (held.version < r.version && (other === id || (held.row.parent && `m/${held.row.parent.key}` === id))) this.rows.delete(other)
+      return
     }
-    this.held = this.held.filter((h) => h.version > this.reached)
+    if (r.kind === 'large') {
+      // The row is there, and so are those that follow it: only what was kept of itself is out of date.
+      this.large.set(id, Math.max(this.large.get(id) ?? 0, r.version))
+      if ((this.rows.get(id)?.version ?? r.version) < r.version) this.rows.delete(id)
+      return
+    }
+    if ((this.large.get(id) ?? 0) > r.version) return
+    const goneSince = (other: string) => (this.gone.get(other) ?? 0) > r.version
+    if (goneSince(id) || (r.row.parent && goneSince(`m/${r.row.parent.key}`))) return
+    if (this.whole.pass > r.pass && this.whole.version >= r.version) return
+    const held = this.rows.get(id)
+    if (held && (held.version > r.version || (held.version === r.version && held.pass >= r.pass))) return
+    this.rows.set(id, { table: r.table, key: r.key, row: r.row, version: r.version, pass: r.pass })
+  }
+
+  get db(): Db {
+    const db = emptyDb()
+    for (const { table, key, row } of this.rows.values()) db[table].set(key, row)
+    return db
   }
 }

@@ -18,9 +18,6 @@
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
     {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"disconnect","d":0},
     {"do":"set","d":0,"table":"t","key":"k","col":"a","value":1,"bad":false},
     {"do":"set","d":0,"table":"t","key":"k","col":"a","value":3,"bad":false},
@@ -34,9 +31,7 @@
     {"do":"actorReads","d":0},
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
-    {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0}
+    {"do":"push","d":0}
   ],
   "expect": {
     "actor": {

@@ -2,27 +2,23 @@
 title: From one sync actor to another
 ---
 
-Some rows of one sync actor must show in another: a person's shifts in
-their group's table. What to show, and in what form, is the app's rule.
-Getting it there without loss, and without doing it twice, is the same
-problem as syncing a device, and the same answer serves: the receiver
-remembers how far it has taken, and asks for what came after.
+Some rows of one sync actor must show in another: a person's tasks, from
+every workspace, in one list of their own. What to show, and in what form, is the app's rule.
+What is hard is that the two are in different places: a call may be lost, an answer may come late,
+and the two cannot be changed in one transaction.
 
-1. Something changes in the person's sync actor. Mofu tells the app's
+Two things make it safe. **That there is news is stored, not only said**, and **the receiver takes the whole of what
+is its own**, not what changed.
+
+1. Something changes in the workspace's sync actor. Mofu tells the app's
    function in the same transaction, and again if the function fails
    ([When `changed` is called](/docs/architecture/server#when-changed-is-called)).
-2. In that function the app notes, in a table of its own, which groups' sync actors are to hear that there is news. The
-   note is kept with the change, so none is forgotten. It then tells them, and takes each off once
-   it has heard. An alarm tries those that are left.
-3. The group's sync actor asks the person's for everything after the
-   moment it last took: an epoch and a version.
-4. The app makes of it what the group should hold and writes that through
-   Mofu, together with the moment it has now taken, in one transaction.
-   The group's devices receive it like any change.
-
-In [the example app](/docs/build) it runs from a workspace
-to a person: each person's own sync actor holds the tasks that are theirs,
-from every workspace.
+2. In that function the app notes, in a table of its own, which persons' actors are to hear of it. The
+   note is kept with the change, so none is forgotten.
+3. It then tells them, and takes each off once it has answered. An alarm tries those that are left.
+4. The person's sync actor asks the workspace's for all that is theirs there.
+5. In one transaction it makes its rows the same as the answer: what is new is inserted, what differs is updated, what is not
+   in the answer is deleted. Only what differs is written, and sent to the person's devices.
 
 <Callout title="Proposed API" type="warn">
 This code shows how it is meant to read. It is taken
@@ -31,85 +27,91 @@ the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
 ```ts title="server/workspace.ts"
-// Tell each person whose tasks changed that there is something to take.
-tellAssignees(changes: Changes<typeof schema>) {
-  for (const c of changes.changes) {
-    if (c.table !== 'tasks') continue
+// Whose own actor has something to take is noted in the transaction of the change, so none is forgotten.
+noteAssignees({ version, changes }: Changes<typeof schema>) {
+  const { db } = this.mofu
+  const note = (person: string) =>
+    db.insert(tell).values({ person, version }).onConflictDoUpdate({ target: tell.person, set: { version } }).run()
+  for (const c of changes) {
     // Whoever has the task, and whoever had it until this change.
-    for (const name of new Set([c.row.assignee, c.kind === 'update' ? c.was.assignee : null])) {
-      if (!name) continue
-      const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(`people/${name}`))
-      this.ctx.waitUntil(person.pull(this.ctx.id.name!))
-    }
+    if (c.table === 'tasks') for (const p of [c.row.assignee, c.kind === 'update' ? c.was.assignee : null]) if (p) note(p)
+    // Whoever comes or goes.
+    if (c.table === 'members') note(c.row.userId)
   }
+  this.ctx.waitUntil(this.tellPeople())
 }
 
-// Called by a person's actor: the tasks changed after a moment.
-tasksSince(after: ActorVersion | null) {
-  return this.mofu.since(after, { tables: [tasks] })
+// Each takes their tasks whole. What was noted meanwhile is of a later version, and stays noted.
+async tellPeople() {
+  const { db } = this.mofu
+  for (const { person, version } of db.select().from(tell).all()) {
+    try {
+      await this.env.PEOPLE.getByName(`people/${person}`).pull(this.ctx.id.name!)
+      db.delete(tell).where(and(eq(tell.person, person), lte(tell.version, version))).run()
+    } catch {
+      await this.wakeBy(Date.now() + 60_000)
+    }
+  }
 }
 ```
 
 ```ts title="server/person.ts"
-// Called by a workspace when a task of this person's changed.
-async pull(workspace: string): Promise<void> {
-  const from = this.taken(workspace)
-  const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
-  // Another pull came first. What this one says follows on from where that began, not from where it ended.
-  if (!same(from, this.taken(workspace))) return this.pull(workspace)
+// Called by a workspace when a task of this person's changed. One at a time for each, so that no older answer follows a newer.
+pull(workspace: string): Promise<void> {
+  const before = this.pulling.get(workspace) ?? Promise.resolve()
+  const pull = before.catch(() => {}).then(() => this.take(workspace))
+  this.pulling.set(workspace, pull)
+  return pull
+}
+```
+
+```ts title="server/person.ts"
+// What the workspace has takes the place of what is held of it. Only what differs is written, and sent to devices.
+private async take(workspace: string) {
+  const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!.slice('people/'.length))
   this.mofu.transaction(() => {
-    // The whole, not what follows: what it does not hold is gone.
-    if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
-    for (const c of news.changes) {
-      if (c.table !== 'tasks') continue
-      const key = { workspace, taskId: c.row.id! }
-      const mine = c.kind !== 'delete' && `people/${c.row.assignee}` === this.ctx.id.name
-      if (this.has(key)) {
-        if (mine) this.mofu.update(myTasks, key, { title: c.row.title, done: c.row.done })
-        else this.mofu.delete(myTasks, key)
-      } else if (mine) this.mofu.insert(myTasks, { ...key, title: c.row.title, done: c.row.done })
+    const held = new Map(
+      this.mofu.db.select().from(myTasks).where(eq(myTasks.workspace, workspace)).all().map((t) => [t.taskId, t]),
+    )
+    for (const { id: taskId, title, done } of theirs) {
+      const was = held.get(taskId)
+      if (!was) this.mofu.insert(myTasks, { workspace, taskId, title, done })
+      else if (was.title !== title || was.done !== done) this.mofu.update(myTasks, { workspace, taskId }, { title, done })
+      held.delete(taskId)
     }
-    const at = { epoch: news.epoch, version: news.version }
-    this.db.insert(takenFrom).values({ workspace, ...at })
-      .onConflictDoUpdate({ target: takenFrom.workspace, set: at }).run()
+    for (const taskId of held.keys()) this.mofu.delete(myTasks, { workspace, taskId })
   })
 }
 ```
 
-Nothing is lost if a step fails: the group asks again from the moment it
-holds.
+**One at a time.** Two calls that overlap could be answered in one order and arrive in the other, and the
+older answer would then stay. The next begins when the one before is done. An actor that was stopped in
+between begins again with nothing under way.
 
-**An answer is taken only by a receiver that still stands where it asked
-from.** `since` says what the rows have come to, as catch-up does
-([Catch-up](/docs/spec/connecting#catch-up)), so a row made and deleted in
-between is not in it. Say two calls overlap, both asked from 100. The first
-answer, up to 110, holds a new row. The second, up to 120, does not say that the row is
-gone, because at 100 there was none. Taken one after the other they would leave the
-row there for good. So the second is dropped, and asked for again from 110. That check
-also drops an answer from before a restore. An app that sends what changed, and does not
-wait to be asked, makes the same check. Between the check and the transaction nothing is
-awaited, so no other call comes between them.
+**The note has the version of the change.** What was told is taken off only where nothing newer was noted meanwhile, so
+a change that comes during the call is told again.
 
-**Some moments have nothing that follows on from them**, and the answer is
-everything, as it would be for a device:
+These two classes were run from the example as they stand, on Node's SQLite, with calls that were lost on either way and with actors stopped anywhere:
+after 400 random histories each person held what the workspaces had. Without the note, or with it taken off whatever its version, they did not.
 
-- one older than the changes the person's sync actor still keeps
-  ([Conflict resolution](/docs/architecture/conflicts));
-- one of another epoch: the person's sync actor was restored
-  ([The epoch](/docs/architecture/control-plane#the-epoch)), and its versions were begun again from
-  an earlier one.
+## What it costs
 
-Such an answer says
-so (`full_resync`) and carries no deletes: the group removes every row it took
-from that person which the answer does not hold, in the same transaction.
+The whole is read at each change: every task of that person in that workspace, read from a local database and
+sent between two actors, in one answer. For tens or hundreds of rows that is nothing to save. It needs no versions
+of another actor, no rule for deletes that have expired, and no second way for the first time.
+
+For something much larger it would be too much at each change. Then it is better not to copy rows, but to connect the device to
+the actor they are in, or to look for them in a [projection](/docs/architecture/downstream#a-projection). An answer "what came
+after" for such a case was designed and left out of version 1
+([Roadmap](/docs/project/roadmap)).
 
 Mofu does not copy tables between sync actors by itself. A copy that is
 "these rows, for as long as that is shared" is a condition, and conditions
 are the app's ([Partial sync](/docs/architecture/partial-sync)).
 
 Where the device can do it, it may be simpler there. A device is connected
-to the person's sync actor and the group's alike, so the app can write the
-person's row and the group's copy in one local transaction, and Mofu syncs
+to the person's sync actor and the workspace's alike, so the app can write the
+workspace's row and the person's copy in one local transaction, and Mofu syncs
 each to its own sync actor. That works offline and needs no call between
 actors. It does not cover changes made on the server, nor a device running
 an older app.

@@ -29,7 +29,7 @@ const make = (more: Partial<Options> = {}, changed?: (e: Entry, core: Core) => v
     let core!: Core
     const events = changed && new Events({ sql, core: () => core, changed: (e) => changed(e, core), failed: () => {} })
     core = new Core({ sql, manifest: definition, newActorId: () => 'actor', now: () => 0, extension: events?.told, ...more })
-    core.start(1)
+    core.start()
     events?.start()
     return { core, events }
   }
@@ -96,7 +96,7 @@ test('writes of the app are one transaction: where it throws none is kept, and n
 test('a table that had rows before it was synced stops the actor', () => {
   const db = new DatabaseSync(':memory:')
   db.exec("create table tasks (id text primary key not null, title text not null, state text not null, votes integer not null); insert into tasks values ('t', 'One', 'open', 0)")
-  assert.throws(() => new Core({ sql: nodeSql(db), manifest: definition, newActorId: () => 'actor', now: () => 0 }).start(1), /has rows from before/)
+  assert.throws(() => new Core({ sql: nodeSql(db), manifest: definition, newActorId: () => 'actor', now: () => 0 }).start(), /has rows from before/)
 })
 
 test('`changed` is told in the transaction, what it writes is kept with the change, and nothing else is written', () => {
@@ -289,7 +289,7 @@ test('an async function is refused before it begins, as a transaction, inside on
   // @ts-expect-error its type is refused
   const events = new Events({ sql: other.sql, core: () => other.core, changed: async () => void (begun = true), failed: (e) => failed.push(e) })
   events.start()
-  other.core.transaction(() => events.told({ epoch: 1, after: 0, version: 1, changes: [] }))
+  other.core.transaction(() => events.told({ after: 0, version: 1, changes: [] }))
   assert.deepEqual([begun, failed.length, events.waits], [false, 1, true])
 })
 
@@ -362,7 +362,7 @@ const lines = (more: Partial<Options> = {}) => {
   const db = new DatabaseSync(':memory:')
   db.exec('create table lines (id text primary key not null, room text not null, body text not null)')
   const core = new Core({ sql: nodeSql(db), manifest: chat, newActorId: () => 'actor', now: () => 0, ...more })
-  core.start(1)
+  core.start()
   const say = (id: string, room: string, body = '') => core.insert('lines', { id, room, body }, `g${id}`)
   const ask = (c: ReturnType<typeof connect>, what: { partition: string; before?: number } | { keys: string[][] }) => {
     c.sent.splice(0)

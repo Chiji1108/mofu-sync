@@ -88,7 +88,7 @@ test('whatever is written while a device is sent parts, it holds what the actor 
       let now = 0
       let made = 0
       const core = new Core({ sql: nodeSql(actor), manifest, now: () => now, newActorId: () => 'a1', partBytes, partTimeout: 100 })
-      core.start(0)
+      core.start()
       const at = new Map<number, string>()
       /** What the actor does, and what it then held. One push may be read by the device as of any version it makes. */
       const acts = (body: () => void) => (body(), void at.set(core.version, rowsOf(actor)))

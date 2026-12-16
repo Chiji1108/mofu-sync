@@ -17,11 +17,8 @@ a language spells one in its own way (`full_resync` on the wire,
   tables in it and the order of the changes made to them
   ([Sync actors and identities](/docs/architecture/concepts)).
 - **Actor id**: 16 random bytes that name an actor's database, made when
-  its tables are first created, and made anew when the actor learns it was
-  restored.
-- **Epoch**: a number raised each time an actor is restored. It is kept
-  outside the actor as well, which is how an actor learns of a restore
-  ([Actor state](/docs/spec/actor-state)).
+  its tables are first created. An actor whose database was set back in time is
+  another actor, and must have another id.
 - **Device**: one SQLite database of the app, on one machine.
 - **Client id**: 16 random bytes that name a device, made when Mofu's
   tables are first created in it, and made anew only where the app has the
@@ -30,10 +27,6 @@ a language spells one in its own way (`full_resync` on the wire,
 - **Identity**: who a socket speaks for, as the app told the actor when the
   socket was opened ([Connecting](/docs/spec/connecting)). Several devices
   may have one identity.
-
-An actor id and an epoch are not the same thing. The id says *which*
-database a device last spoke to; the epoch says which of two histories
-of that actor is the later. A restore changes both.
 
 ## Data model
 
@@ -114,9 +107,6 @@ reach another** ([Lifecycles](/docs/architecture/lifecycles)).
   document is a merge payload, and
   an empty column is a document that holds nothing. Mofu reads no document
   itself.
-
-A row generation is not an epoch. A generation is one row's; an epoch is a
-whole actor's.
 
 ## Partial synchronization
 
@@ -282,7 +272,7 @@ through it, and says what an insert recorded meanwhile knew of.
     was made on something that has since begun again.
 - **Reset**: a device empties its outbox for one actor and hands its
   operations to the app, because they can no longer be sent to it: the
-  actor was restored, or the app's contract changed what they mean
+  actor is another than before, or the app's contract changed what they mean
   ([Reset](/docs/spec/connecting#reset)). A full resync follows. A full
   resync alone keeps the outbox; a reset does not.
 - **Incompatible**: an actor's answer to a hello whose contract it does
@@ -308,16 +298,14 @@ What an actor keeps besides the app's rows
   result, which is when an operation can be told *removed*.
 - **Expired through**: the greatest version of a tombstone that has expired. A device whose cursor is before it
   takes the actor whole.
-- **Event log**: every change in full, in order, kept in the actor for whoever must be told of each and has not been
-  yet. No part of sync: an app that tells no one of every change has none.
+- **Event log**: every change in full, in order, kept in the actor where the app's `changed` failed, until it has been told.
+  No part of sync.
 - **Released object**: the bytes of an attachment an actor has released,
   or of an upload given up, by their name in storage, until they are
   deleted.
-- **Restore**: an actor's database is as it was at an earlier time, by
-  the host's point-in-time restore. The actor takes a new actor id and
-  the next epoch, and every device is reset. A device's database set
-  back or copied is not a restore: Mofu takes for granted that it does
-  not happen.
+- **Set back**: a database is as it was at an earlier time. Of an actor, version 1 has no way to do it
+  ([An actor set back](/docs/spec/actor-state#an-actor-set-back)). Of a device, Mofu takes for granted that it does
+  not happen, and stops where it finds that it did.
 
 An outbox and an event log are not the same thing. The outbox is a
 device's, and holds what is not yet confirmed. The event log is an
@@ -338,7 +326,7 @@ differs.
 | confirmed row | base row, before-image, server snapshot | It is not fixed at the first write: what arrives keeps changing it. |
 | batch result | acknowledgement | It says the result of each row change, not only that the batch arrived. |
 | tombstone | tombstone | The same. |
-| row generation | incarnation, row epoch | The same as an incarnation. Here an epoch is an actor's, never a row's. |
+| row generation | incarnation, row epoch | The same as an incarnation. |
 | event log | operation log, write-ahead log, changefeed | Nothing is worked out from it: devices catch up from the rows. It is a transactional outbox, empty once all are told. |
 | full resync | snapshot, initial sync | A procedure. A device's first catch-up is one; so is one after the actor's tombstones have expired. |
 | catch-up | initial sync, backfill | It also covers what a device missed while it was away. |

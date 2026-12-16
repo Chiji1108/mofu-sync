@@ -77,7 +77,7 @@ used through its binding.
 attachments: {
   store: attachments({ bucket: this.env.FILES }),
   maxBytes: 2 * 1024 ** 3,
-  // A file no row references for an hour is released, and its bytes deleted once no restore could need them.
+  // A file no row references for an hour is released, and its bytes are deleted 30 days later.
   releaseAfter: hours(1),
 },
 ```
@@ -297,9 +297,8 @@ before it writes anything.
 
 Its file's row is deleted with it, and whoever was shown the file is no
 longer given its bytes. An hour later, with no other row referencing it,
-the attachment is released, and its id means nothing to anyone. The object in R2 is deleted 30 days after that, since until
-then the workspace could be restored to when the message was there
-([chapter 21](/docs/build/restore-a-workspace)).
+the attachment is released, and its id means nothing to anyone. The object in R2 is deleted 30 days after that
+([why so long](/docs/architecture/attachments#deleting)).
 
 </Accordion>
 <Accordion title="Bob forwards the photo to another channel.">
@@ -332,7 +331,7 @@ compares.
     {"question": "Alice sends a large video and then writes \"look at this\". When does Bob get the second message?", "options": ["After the video, since what a device writes is sent in order.", "At once. The video's row is sent in its turn, and its bytes go beside it.", "At once, but the video's message comes after it."], "correct": 1, "explanation": "The order is kept, of rows. A row waits only for the actor to have been told of its file, and not for the bytes.", "related": "/docs/architecture/attachments#a-row-and-its-file-are-independent"},
     {"question": "Alice has blocked Bob and sends a photo. He has somehow learned its id, and asks for it. What is he answered?", "options": ["As for a file that does not exist.", "That he may not read it.", "The photo: an id is random, so whoever has one was given it."], "correct": 0, "explanation": "Reading needs a row he is sent, and the file's row follows a message that excludes him. Telling him apart from a missing file would tell him it is there.", "related": "/docs/architecture/attachments#three-rules"},
     {"question": "Why is a photo's width and height in the reference, and not in two columns beside it?", "options": ["Columns are slower to read.", "A reference is the only thing an app may read before the bytes arrive.", "Columns are resolved one by one: two people who replace the photo could leave one's size beside the other's picture."], "correct": 2, "explanation": "A reference is one value, replaced whole, so what is said of a file is always of that file.", "related": "/docs/architecture/attachments#what-an-attachment-is"},
-    {"question": "The message was deleted an hour ago. Why are its photo's bytes still in R2?", "options": ["They are deleted when every device has been told.", "The workspace can be restored to a time when the message was there, and the photo must be there too.", "R2 deletes objects slowly."], "correct": 1, "explanation": "Bytes are deleted only once no restore could need them. Meanwhile Bob, who has no row that references them, is not given them.", "related": "/docs/architecture/attachments#deleting"},
+    {"question": "The message was deleted an hour ago. Is its photo gone from R2?", "options": ["Yes, with the message.", "No. Its object waits 30 days. Nobody is given it meanwhile, since no row references it.", "No, objects in R2 are never deleted."], "correct": 1, "explanation": "Bytes that were deleted cannot be had again, and waiting costs only the room. Bob, who has no row that references them, is not given them.", "related": "/docs/architecture/attachments#deleting"},
     {"question": "Bob was offline when the photo's bytes reached the server. How does he get it?", "options": ["When he connects, his browser asks again for every file it waits for.", "The actor keeps the news for him until he connects.", "He has to open the channel again."], "correct": 0, "explanation": "That a file is there is said once, to whoever is connected. What is true is always what the actor answers when asked.", "related": "/docs/architecture/attachments#told-when-it-is-there"},
   ]}
 />

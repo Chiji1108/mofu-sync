@@ -28,9 +28,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"set","d":0,"table":"t","key":"k","col":"a","value":1,"bad":false},
     {"do":"release"},
     {"do":"push","d":0},
@@ -40,8 +37,7 @@
     {"do":"push","d":0},
     {"do":"push","d":1},
     {"do":"push","d":0},
-    {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"}
+    {"do":"push","d":1}
   ],
   "expect": {
     "actor": {

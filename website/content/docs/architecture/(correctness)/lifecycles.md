@@ -19,7 +19,7 @@ that something that begins and ends has no name yet.
 
 | | Named by | Ended by | What was made on the one before |
 | --- | --- | --- | --- |
-| A sync actor's history | actor id, and its epoch | the actor is restored | is handed back to the app at a reset, not sent ([The control plane](/docs/architecture/control-plane)) |
+| A sync actor's history | actor id | the actor is another: made anew, or set back by a way that gives it another id. Version 1 has no such way | is handed back to the app at a reset, not sent ([Reset](/docs/spec/connecting#reset)) |
 | A contract | contract digest | the server is deployed, the app is updated | waits where the server does not take it (*incompatible*); is handed back where it would now mean something else ([Connecting](/docs/spec/connecting)) |
 | Someone's time in an actor | identity, and its membership | they are removed; a new one begins as they are let in again | the rows are taken again whole, and what was not sent is handed back to the app, not sent |
 | A database's account | account | never | is another database's: it does not open |
@@ -65,13 +65,13 @@ otherwise.
 | A batch applied, and its answer lost | Sent again, it is answered from what the actor kept, and changes nothing |
 | Catch-up cut off before it has arrived whole | Nothing of it was written. The device, connecting again, is sent what its rows have come to by then |
 | Tombstones expire in between | The device is from before they reach: it takes the actor whole and ends as the actor is |
-| The app writes after the device was welcomed by an actor that was restored, and before that actor's rows have come | It wrote on the rows of the actor before. The write is handed back with the rest of the outbox, as those rows are replaced |
+| The app writes after the device was welcomed by an actor that is another than before, and before that actor's rows have come | It wrote on the rows of the actor before. The write is handed back with the rest of the outbox, as those rows are replaced |
 | Rows change while a device is sent what it missed, in parts | It is sent the rows as they were when the first part was read, and then what has changed since. Each is taken in whole |
 | A device stops asking for parts, or asks too slowly | It is closed after a time, or when too much is kept for it, and begins again from its cursor. Not in the model: the server's tests hold it |
 | The actor stops while a device is between two parts | Asleep, it wakes with the socket and the rows as they were, and goes on. Stopped with its sockets gone, it drops what it kept as it starts. Not in the model |
 | A full resync cut off part way | The device gave up its cursor when it began; it begins again |
 | A device away longer than deletes are remembered | Its old inserts may make rows again: the stated limit ([What can go wrong](/docs/architecture/failure-model)) |
-| The actor restored while a batch is in flight | The batch is told *removed*, what was never sent is told *reset*, and nothing is made twice |
+| The actor is another than before, while a batch is in flight | The batch is told *removed*, what was never sent is told *reset*, and nothing is made twice |
 | A row deleted and made again while a device edits the old one | The edit is *gone*; the new row is untouched |
 | A column restarted while a device's write to it waits | The write is *reset*; the device stops showing it when it hears, and takes nothing out itself |
 | A column restarted, then the row deleted and made again | The new row has no column generations |

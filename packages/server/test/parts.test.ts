@@ -119,7 +119,7 @@ for (const [partBytes, copiesMaxBytes] of [[1, undefined], [250, undefined], [1,
       let now = 0
       const wake = () => {
         const c = new Core({ sql, manifest, partBytes, copiesMaxBytes, partTimeout: 100, newActorId: () => 'a', now: () => now })
-        c.start(1)
+        c.start()
         return c
       }
       let core = wake()

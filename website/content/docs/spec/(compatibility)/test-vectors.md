@@ -149,23 +149,18 @@ Deleting and starting over:
 - a full resync keeps the device's unsynced columns and its outbox, and the app
   sees its rows until the actor's arrive;
 - an actor made anew, with a version above the device's cursor;
-- an actor restored that has since passed the device's
-  cursor: it has read its epoch and has another id, and the device
+- an actor set back, that has since passed the device's
+  cursor: it has another id, and the device
   is reset and resynced;
-- an actor that raised its epoch and goes on until it goes back: what it
-  applies and sends meanwhile is under the epoch before;
-- an actor that raised its epoch and was stopped before it went back: it
-  is another actor with the same rows, its open sockets are closed, and restored after, its
-  epoch is raised again;
 - a client id the actor has not seen;
 - a full resync cut short, after a reset, is begun again;
 
 Reset:
 
-- an actor restored, met with an outbox: every operation is handed to
+- an actor set back, met with an outbox: every operation is handed to
   the app as *reset*, none is sent, and the app sees the actor's rows;
 - the same with an in-flight batch that the actor had applied before the
-  moment it was restored to: its operations are told *removed*, and
+  moment it was set back to: its operations are told *removed*, and
   nothing is applied twice;
 - an insert made after a reset, of a key deleted on the new actor at a
   version lower than the device once saw: *gone*;
@@ -184,7 +179,7 @@ A database set back:
   seen;
 - set back to where the actor has applied nothing of its since: it goes on
   as it was;
-- set back, and the actor restored: it is found before the device is reset.
+- set back, and the actor too: it is found before the device is reset.
 
 Letting go of an actor:
 
@@ -382,7 +377,7 @@ Generations:
   same key: the first device's delete is of the other's row;
 - an addition in flight for a generation deleted and made again elsewhere
   is not added to the new row's counter;
-- an insert recorded under an actor since restored does not
+- an insert recorded under an actor since set back does not
   count as knowing of a delete made after the copy.
 
 Catch-up and tombstone expiry:
@@ -419,11 +414,6 @@ Catch-up and tombstone expiry:
   *incompatible*, and who was present on it is gone for the others;
 - tombstones expire after catch-up was sent and before it is read,
   and the socket closes;
-- `since` answered with the whole: the receiver removes what it no longer
-  holds;
-- `since` asked from a moment of another epoch is answered with the whole;
-- two answers of `since` asked from one moment, a row made in the first and deleted
-  by the second: the second is not taken, and the row is not left behind;
 - a tombstone expires by age alone;
 - an update to a row whose tombstone has expired is *gone*;
 - an insert of a tombstone made without knowing of the delete is
@@ -513,9 +503,9 @@ outbox, and no text of a reference, so it cannot write those as it is):
   with a row, it is kept with its upload;
 - an attachment released: a change that references it is *rejected*, and
   `attach` for its id begins another upload under another name;
-- an actor restored to before a release has the attachment as stored and
-  its bytes; one restored to before its upload was completed finds it
-  at the first part sent; one restored twice deletes nothing until the whole period
+- an actor set back to before a release has the attachment as stored and
+  its bytes; one set back to before its upload was completed finds it
+  at the first part sent; one set back twice deletes nothing until the whole period
   has gone by since the second;
 - a device that loses its socket between two parts sends only those it
   has no mark of; one told another upload id sends them all;

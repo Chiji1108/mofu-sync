@@ -71,7 +71,7 @@ test('under first, a value once held stays, whatever the devices write, until th
   assert.ok(filled > 0 && kept > 0)
 })
 
-const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
+const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads']
 
 test('a device writing alone gets exactly what its app saw', () => {
   // Writes the server would refuse are left out: the app's check refusing, and a check that leaves the writer out of its own row.
@@ -970,43 +970,6 @@ vector('an actor restored keeps the contract of the server\'s build', 1, (w) => 
   assert.equal(w.devices[0]!.caughtUp, true)
 })
 
-vector('an actor whose epoch was raised goes on under the one before until it goes back, and what it said then is not taken for the restored actor\'s', 2, (w) => {
-  w.step(make(0, 't', 'k'))
-  w.settle()
-  w.step({ do: 'actorBackup' })
-  w.step({ do: 'raiseEpoch' })
-  // Still running: devices connect, changes are applied, and a reader is told of them.
-  w.step({ do: 'disconnect', d: 0 })
-  w.step({ do: 'set', d: 1, table: 't', key: 'k', col: 'a', value: 3, bad: false })
-  w.settle()
-  assert.equal(w.actor.epoch, 0)
-  w.step({ do: 'actorRestore' })
-  assert.equal(w.actor.epoch, 1)
-  // The versions it gave before are given again, to another change.
-  w.step(make(1, 't', 'j'))
-  w.settle()
-  assert.deepEqual(w.differences(), [])
-})
-
-vector('an actor whose epoch was raised and that was stopped before it went back is another actor with the same rows; restored after, it is another again', 2, (w) => {
-  w.step(make(0, 't', 'k'))
-  w.settle()
-  w.step({ do: 'actorBackup' })
-  w.step({ do: 'set', d: 1, table: 't', key: 'k', col: 'a', value: 3, bad: false })
-  w.settle()
-  w.step({ do: 'raiseEpoch' })
-  w.step({ do: 'actorStarts' })
-  // The host kept the sockets. They were opened to the actor it was, and are closed.
-  assert.deepEqual(w.socks.map((s) => s.open), [false, false])
-  w.settle()
-  assert.equal(w.devices[0]!.confirmed.t.get('k')!.a.value, 3)
-  w.step({ do: 'actorRestore' })
-  assert.equal(w.actor.epoch, 2)
-  w.settle()
-  assert.deepEqual(w.differences(), [])
-  assert.notEqual(w.devices[0]!.confirmed.t.get('k')!.a.value, 3)
-})
-
 vector('a device that never synced keeps its outbox when it first meets an actor', 1, (w) => {
   w.step(make(0, 't', 'k'))
   w.step({ do: 'actorBackup' })
@@ -1182,7 +1145,6 @@ vector('under max, a lower value is applied and changes nothing: no version, no 
   w.step(make(0, 't', 'k', { a: 2 }))
   w.settle()
   const { version } = w.actor
-  const entries = w.actor.eventLog.length
   const heard = w.socks[1]!.down.length
   w.step(set(0, 1))
   // The device shows what its app wrote: it does not know the resolution.
@@ -1190,7 +1152,6 @@ vector('under max, a lower value is applied and changes nothing: no version, no 
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.equal(w.actor.version, version)
-  assert.equal(w.actor.eventLog.length, entries)
   assert.equal(w.socks[1]!.down.length, heard)
   // The batch is answered all the same: the outbox is empty, and the app sees the confirmed value.
   assert.equal(w.devices[0]!.outbox.length, 0)

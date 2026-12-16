@@ -84,30 +84,6 @@ test('the process ends and another goes on from the same storage', async () => {
   assert.deepEqual([state.version, state.rows[0].votes, a.full], [was.version + 1, 1, 1])
 })
 
-test('put back to an earlier state under a greater epoch, every device takes it whole and is handed what it had not sent', async () => {
-  const w = await world()
-  const [a, b] = [new Client(w, 'a', 'alice'), new Client(w, 'b', 'bob')]
-  await a.settle()
-  a.insert('t', 'One')
-  await same(w, a, b)
-  // The process is stopped for it, so that the copy is of one moment.
-  await w.stop()
-  cpSync(`${w.folder}/do`, `${w.folder}/copy`, { recursive: true })
-  await w.start()
-  a.insert('u', 'Two')
-  await a.settle()
-  await w.stop()
-  rmSync(`${w.folder}/do`, { recursive: true })
-  cpSync(`${w.folder}/copy`, `${w.folder}/do`, { recursive: true })
-  await w.start(1)
-  await until('the sockets of before are closed', () => !a.open && !b.open)
-  a.insert('v', 'Never sent')
-  const state = await same(w, a, b)
-  assert.deepEqual([state.epoch, state.rows.map((r: { id: string }) => r.id), a.lost.map((o) => o.key[0]), a.full, b.full], [1, ['t'], ['v'], 2, 2])
-  a.vote('t')
-  assert.equal((await same(w, a, b)).rows[0].votes, 1)
-})
-
 test('`changed` throws and the sync goes on; mended, it is told everything once and in order', async () => {
   const w = await world()
   await w.tell('mode', { mode: 'throws' })

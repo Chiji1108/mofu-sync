@@ -335,13 +335,6 @@
     {"do":"push","d":0},
     {"do":"push","d":1},
     {"do":"push","d":2},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"older","d":2,"partition":"x"},
     {"do":"release"},
     {"do":"push","d":0},
@@ -352,7 +345,6 @@
     {"do":"push","d":0},
     {"do":"push","d":1},
     {"do":"push","d":2},
-    {"do":"deliverDownstream","outcome":"stored"},
     {"do":"older","d":2,"partition":"x"},
     {"do":"release"},
     {"do":"push","d":0},
@@ -363,13 +355,11 @@
     {"do":"push","d":0},
     {"do":"push","d":1},
     {"do":"push","d":2},
-    {"do":"deliverDownstream","outcome":"stored"},
     {"do":"older","d":2,"partition":"x"},
     {"do":"release"},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"push","d":2},
-    {"do":"deliverDownstream","outcome":"stored"}
+    {"do":"push","d":2}
   ],
   "expect": {
     "actor": {

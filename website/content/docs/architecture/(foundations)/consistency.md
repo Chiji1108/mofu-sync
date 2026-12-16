@@ -28,14 +28,13 @@ says which of its ideals Mofu meets and which it does not.
 | --- | --- | --- |
 | **A device** | its confirmed copy of each actor it syncs; its outbox | what its app sees meanwhile: the confirmed rows with its own pending changes on top |
 | **A sync actor** | the shared rows, their versions, the tombstones of a period | the order of changes; what each comes to; who may connect and write |
-| **The control plane** | that an actor exists, which life of it this is, whether it has ended | nothing about data ([The control plane](/docs/architecture/control-plane)) |
 
 A device is not a cache. Its outbox is a record the server cannot make
 again, and Mofu's promises about it are as firm as those about the
 server's rows ([What always holds](/docs/architecture/invariants)).
 
-The control plane stands beside the actors, not above them. It holds no
-row of the app's and takes no part in a change.
+What else an app may have beside its actors, its list of them or a [projection](/docs/architecture/downstream), holds nothing
+a change waits for.
 
 ## Inside one sync actor
 

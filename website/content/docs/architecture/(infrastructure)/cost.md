@@ -26,9 +26,9 @@ What that decides:
   tombstones and kept answers,
   which are dropped after a period ([Conflict resolution](/docs/architecture/conflicts)).
   What stays is one number for each device that has sent a batch, and the
-  tombstones where the app says never to expire them. An app that wants
-  every change kept adds a history outside the actor, and pays for it
-  there ([Downstream](/docs/architecture/downstream)).
+  tombstones where the app says never to expire them.
+- **What is downstream costs nothing where it is left out**, and where it is there the actor writes one row for
+  each telling, not for each change ([Downstream](/docs/architecture/downstream)). What is read is each row told, once.
 - **A reconnect reads what changed.** Catch-up finds the rows that changed
   by an index on their versions, and does not search the tables.
 - **Not everything sent to everyone.** A paged table sends a page, not the

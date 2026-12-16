@@ -1,0 +1,107 @@
+---
+title: Reach every sync actor, and end one
+---
+
+For whoever operates the app: every workspace is to be asked for something, or one is closed for good.
+
+<Callout title="Proposed API" type="warn">
+Nothing is implemented, so these steps cannot be run
+yet. The code is taken from [the example app](/docs/build) and may change
+before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+</Callout>
+
+Neither Cloudflare nor Mofu has a list of an app's sync actors
+([The app's sync actors](/docs/architecture/actors)). An app that syncs and does nothing more can stop reading here.
+
+## Keep the list
+
+<Steps>
+<Step>
+
+**A table of the app's, with a row for each.** Beside the name it says what is still to be asked of it.
+
+```ts title="server/workspaces.ts"
+export const workspaces = sqliteTable('workspaces', {
+  name: text().primaryKey(),
+  live: integer({ mode: 'boolean' }).notNull().default(true),
+  // What is still to be asked of it. It stays until the workspace has answered.
+  due: text({ enum: ['tellAgain', 'end'] }),
+  // When it was asked for. Who was asked for first goes first, and what was asked for again meanwhile is another time.
+  dueAt: integer().notNull().default(0),
+})
+```
+
+</Step>
+<Step>
+
+**Write the name down before the actor is made.** Make actors in one place, so that none is forgotten.
+
+```ts title="server/workspaces.ts"
+// Listed first: a name with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
+export async function makeWorkspace(env: Env, owner: string) {
+  const name = `workspaces/${crypto.randomUUID()}`
+  await drizzle(env.DB).insert(workspaces).values({ name })
+  await env.WORKSPACES.getByName(name).create(owner)
+  return name
+}
+```
+
+</Step>
+<Step>
+
+**If the app has actors already**, fill the list from what it knows: its table of groups, its users, what it routes by. An actor that is missing
+syncs as ever, and is not reached by what follows.
+
+</Step>
+</Steps>
+
+## Ask something of all of them
+
+Note it first, and let a timer go through the notes. A thousand actors are more than one call can ask, and the timer may be stopped anywhere.
+
+```ts title="server/workspaces.ts"
+// For a projection that is new, or has missed some.
+export async function tellAllAgain(env: Pick<Env, 'DB'>) {
+  await drizzle(env.DB).update(workspaces).set({ due: 'tellAgain', dueAt: Date.now() }).where(eq(workspaces.live, true))
+}
+```
+
+```ts title="server/workspaces.ts"
+// On a timer, some at a time: each is asked, and then taken off. Stopped in between, it is asked twice, which does no harm.
+export async function askWorkspaces(env: Env) {
+  const db = drizzle(env.DB)
+  const next = db.select().from(workspaces).where(isNotNull(workspaces.due)).orderBy(workspaces.dueAt).limit(200)
+  for (const { name, due, dueAt } of await next) {
+    // Only what was asked of it here: something newer stays.
+    const asked = and(eq(workspaces.name, name), eq(workspaces.dueAt, dueAt))
+    try {
+      await env.WORKSPACES.getByName(name)[due!]()
+      await db.update(workspaces).set({ due: null }).where(asked)
+    } catch (error) {
+      console.error(name, error)
+      await db.update(workspaces).set({ dueAt: Date.now() }).where(asked) // To the back, so that it holds up no other.
+    }
+  }
+}
+```
+
+`tellAgain` is what a [projection](/docs/architecture/downstream#a-projection) needs when it is new, was away for too long, was lost, or was
+itself set back in time. The first two the reader notices and calls `missed`. **For a projection that was set back, call it yourself.**
+
+## End one
+
+```ts title="server/workspaces.ts"
+export async function endWorkspace(env: Env, name: string) {
+  await drizzle(env.DB).update(workspaces).set({ live: false, due: 'end', dueAt: Date.now() }).where(eq(workspaces.name, name))
+}
+```
+
+The timer then calls `end` in the workspace. Every device is told *ended*, whatever is downstream is told that nothing is left, and what the
+workspace stored is deleted but for a mark that it ended. It cannot be undone, and the name is not used again.
+
+## What to watch for
+
+- **Do not use Cloudflare's point-in-time recovery on a sync actor.** It is not supported in version 1, and nothing says that it went wrong
+  ([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)).
+- **A projection is full only when the last actor has told everything.** Until then a search finds less. A new database, filled first and then switched to, avoids that.
+- **All at once is too much.** A stream of K2 takes 30 MB a second. The `limit` in the timer sets the pace.

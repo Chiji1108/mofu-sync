@@ -2,7 +2,7 @@
 // and steps that fast-check chooses the order of. It also holds what the
 // checks are made against, which is no partition of the protocol.
 
-import { Actor, Device, Reader, additive, emptyDb, sees, show, type Visibility, type Col, type Column, type Contract, type Db, type Rec, type Rules, type Say, type Socket, type Table, type Value } from './model.ts'
+import { Actor, Device, Projection, additive, emptyDb, sees, show, type Visibility, type Col, type Column, type Contract, type Db, type Rec, type Rows, type Rules, type Say, type Socket, type Table, type Value } from './model.ts'
 
 // `exclude` and `include` stand for what the app's check says of who is sent the row: everyone but some, or some only.
 type Values = { a: number; b: Value; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
@@ -31,9 +31,9 @@ export type Step =
   | { do: 'serverMerge'; table: Table; key: string; payload: number[] }
   | { do: 'serverRestart'; table: Table; key: string; col: Column; value: Value }
   | { do: 'serverDelete'; table: Table; key: string }
-  | { do: 'trim' | 'forget' | 'actorBackup' | 'actorRestore' }
-  // The actor is stopped and starts again, its sockets kept open by the host; a restore raises the epoch, and has not yet taken the actor back.
-  | { do: 'actorStarts' | 'raiseEpoch' }
+  | { do: 'forget' | 'actorBackup' | 'actorRestore' }
+  // The actor is stopped and starts again, its sockets kept open by the host.
+  | { do: 'actorStarts' }
   // The device's database is copied, and put back as the copy with the app started again; the app goes on as a new client, where it was found to be set back.
   | { do: 'deviceBackup' | 'deviceRestore' | 'startAsNewClient'; d: number }
   // The server is deployed with another contract, one that only adds or one that does not; it goes back to the one before; a device's app is updated to the newest build.
@@ -47,10 +47,13 @@ export type Step =
   // Time passes; and a device's clock is set so far ahead of the server's, or behind it.
   | { do: 'pass'; time: number }
   | { do: 'clock'; d: number; ahead: number }
-  // A push read a second time; the actor delivering its entries downstream; a reader reading one record of those waiting.
+  // A push read a second time.
   | { do: 'replay'; d: number }
-  | { do: 'deliverDownstream'; outcome: 'stored' | 'lost' | 'unknown' }
-  | { do: 'read'; i: number }
+  // The actor delivers what its rows have come to downstream, so many at most; a projection reads one record of those waiting, and may be given it again;
+  // the actor is asked for everything once more, after the stream forgot what was waiting or for no reason.
+  | { do: 'deliverDownstream'; outcome: 'stored' | 'lost' | 'unknown'; most?: number }
+  | { do: 'read'; i: number; again?: boolean }
+  | { do: 'tellAgain'; forgotten: boolean }
 
 const closed = (): Socket => ({ open: false, welcomed: false, identity: 0, up: [], down: [], conn: 0, presences: {} })
 
@@ -58,18 +61,14 @@ export class World {
   actor = new Actor()
   devices: Device[]
   socks: Socket[]
-  /** The actor's epoch, kept outside it. */
-  epoch = 0
-  /** What the actor has delivered downstream and no reader has read, and one reader. */
+  /** What the actor has delivered downstream and no one has read, and a projection that reads it. */
   stream: Rec[] = []
-  reader = new Reader()
+  projection = new Projection()
   /** A copy of the actor, to restore it from. */
   actorCopy?: { version: number }
-  /** The running actor has raised its epoch to be restored, and was not stopped since. */
-  private restoring = false
   /** The actor was ever another than the one before. */
   private actorChanged = false
-  /** The highest version reached under each epoch. */
+  /** The highest version reached by each actor. */
   private reached = new Map<number, number>()
   /** A copy of each device's database, to set it back to; which were ever set back; and the number of the next client. */
   private deviceCopies: (Device | undefined)[] = []
@@ -112,10 +111,10 @@ export class World {
   step(s: Step) {
     this.history.push(s)
     this.run(s)
-    // One epoch has one history: under it the actor's version does not go back.
-    const was = this.reached.get(this.actor.epoch) ?? 0
-    if (this.actor.version < was) this.problems.push(`under epoch ${this.actor.epoch} the actor went back from ${was} to ${this.actor.version}`)
-    this.reached.set(this.actor.epoch, Math.max(was, this.actor.version))
+    // One actor's version does not go back.
+    const was = this.reached.get(this.actor.id) ?? 0
+    if (this.actor.version < was) this.problems.push(`actor ${this.actor.id} went back from ${was} to ${this.actor.version}`)
+    this.reached.set(this.actor.id, Math.max(was, this.actor.version))
     for (const dev of this.devices) for (const o of dev.outbox) o.made ??= this.nextMade++
     for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeUnder.has(`${dev.id}:${o.seq}`)) this.madeUnder.set(`${dev.id}:${o.seq}`, dev.contract)
     for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeOn.has(`${dev.id}:${o.seq}`)) this.madeOn.set(`${dev.id}:${o.seq}`, dev.actorId)
@@ -130,13 +129,14 @@ export class World {
     })
   }
 
-  /** The actor starts, and reads its epoch. Where it is another, the sockets the host kept are closed. */
-  private starts() {
-    this.restoring = false
-    const id = this.actor.id
-    this.actor.start(this.epoch)
-    if (this.actor.id === id) return
+  /** The actor starts. Where it is another, the sockets the host kept are closed. */
+  private starts(another = false) {
+    this.actor.start(another)
+    if (!another) return
     this.actorChanged = true
+    // What was told of the actor before is of another. How a projection learns of that is not modelled: version 1 restores none.
+    this.stream = []
+    this.projection = new Projection()
     this.devices.forEach((_, d) => (this.drop(d), this.close(d)))
   }
 
@@ -149,7 +149,6 @@ export class World {
       case 'serverMerge': return this.actor.serverWrite({ ...s, kind: 'merge' })
       case 'serverRestart': return this.actor.serverWrite({ ...s, kind: 'restart' })
       case 'serverDelete': return this.actor.serverWrite({ ...s, kind: 'delete' })
-      case 'trim': return this.actor.trim()
       case 'rules': return void (this.actor.rules = s.rules)
       case 'pass': return void (this.actor.now += s.time)
       case 'clock': return void (this.ahead[s.d] = s.ahead)
@@ -175,31 +174,29 @@ export class World {
       }
       case 'actorRestore': {
         if (!this.actorCopy) return
-        // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all, and starts.
-        if (!this.restoring) this.epoch++
+        // The actor comes back as it was, and is told that it was set back. How it learns of that is its host's, and version 1 has no way.
         // The resolutions and the contract are the server's code, not the actor's storage: a restore leaves them.
         Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules, contract: this.actor.contract, now: this.actor.now })
-        return this.starts()
+        return this.starts(true)
       }
-      case 'raiseEpoch':
-        // The actor goes on until it goes back. Stopped before that, it starts under an epoch raised for nothing, and a restore tried again raises it again.
-        if (!this.actorCopy) return
-        this.epoch++
-        this.restoring = true
-        return
       case 'actorStarts': return this.starts()
       case 'deliverDownstream': {
-        const { records, to } = this.actor.deliverDownstream()
+        const { records, told } = this.actor.deliverDownstream(s.most)
         // A call may fail, or store everything and not say so.
         if (s.outcome !== 'lost') this.stream.push(...records)
-        if (s.outcome === 'stored') this.actor.handedTo(to)
+        if (s.outcome === 'stored') this.actor.told = told
         return
       }
+      case 'tellAgain':
+        if (s.forgotten) this.stream = []
+        return this.actor.tellAgain()
       case 'read': {
         if (this.stream.length === 0) return
-        // Records are read in no order.
-        const [r] = this.stream.splice(s.i % this.stream.length, 1)
-        return this.reader.read(r!, () => this.actor)
+        // Records are read in no order, and one whose reading was not acknowledged is read again.
+        const i = s.i % this.stream.length
+        const r = this.stream[i]!
+        if (!s.again) this.stream.splice(i, 1)
+        return this.projection.read(structuredClone(r))
       }
     }
     const dev = this.devices[s.d]!
@@ -369,14 +366,14 @@ export class World {
 
   /** The actor reads something said. It changes nothing that is stored. */
   private said(d: number, sock: Socket, m: Say) {
-    const before = [this.actor.version, this.actor.eventLog.length]
+    const before = this.actor.version
     if ('event' in m) this.events.get(m.event)!.identity = sock.identity
     else if (!m.bad) {
       if (m.presence === null) delete this.present[d]![m.speaker]
       else this.present[d]![m.speaker] = { value: m.presence, exclude: m.exclude }
     }
     this.actor.say(sock, m)
-    if (before[0] !== this.actor.version || before[1] !== this.actor.eventLog.length) this.problems.push('something said was stored')
+    if (before !== this.actor.version) this.problems.push('something said was stored')
   }
 
   /** The actor finds a device's earlier sockets closed: the first `n` of them, or all. */
@@ -429,7 +426,7 @@ export class World {
       if (quiet) break
       if (round === 59) throw new Error('the world does not settle')
     }
-    this.step({ do: 'deliverDownstream', outcome: 'stored' })
+    while (this.actor.told.through < this.actor.version || !this.actor.told.all) this.step({ do: 'deliverDownstream', outcome: 'stored', most: 3 })
     while (this.stream.length > 0) this.step({ do: 'read', i: 0 })
   }
 
@@ -487,10 +484,12 @@ export class World {
       if (dev.outbox.length > 0) out.push(`device ${dev.id}: ${dev.outbox.length} operations still in the outbox`)
       if (dev.cursor !== this.actor.version || dev.actorId !== this.actor.id || dev.syncedIdentity !== dev.identity) out.push(`device ${dev.id} is not where the actor is`)
     }
-    // A reader that has read everything delivered downstream holds what the actor holds.
-    if (this.reader.reached !== this.actor.version) out.push(`the reader is at ${this.reader.reached}, the actor at ${this.actor.version}`)
+    // A projection that has read everything delivered downstream holds what the actor holds, and for the same identities.
+    const { db } = this.projection
+    const kept = (rows: Rows) => show(rows) + JSON.stringify([...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([, r]) => r.visibility))
     for (const t of ['t', 'm', 'c'] as const) {
-      if (show(this.reader.db[t]) !== show(this.actor.db[t])) out.push(`table ${t}: the actor has ${show(this.actor.db[t])}, the reader ${show(this.reader.db[t])}`)
+      const there = new Map([...this.actor.db[t]].filter(([, r]) => r.n !== this.actor.large))
+      if (kept(db[t]) !== kept(there)) out.push(`table ${t}: the actor has ${kept(there)}, the projection ${kept(db[t])}`)
     }
     return out
   }

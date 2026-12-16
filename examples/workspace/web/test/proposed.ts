@@ -26,8 +26,6 @@ export const visibleTo = (table: SQLiteTable, identity: string): SQL<boolean> =>
     not exists (select 1 from json_each(${said}, '$.exclude') where value = ${identity})))`
 }
 // What the actor is given of other products.
-export const d1 = () => undefined
-export const r2 = () => undefined
 export const k2 = () => undefined
 export const attachments = () => undefined
 
@@ -45,7 +43,6 @@ export function mofu(ctx: DurableObjectState, options: Options) {
     manifest, pageSize, tombstoneRetention,
     takes: (contract) => contract === digest,
     resolutions: definition.resolutions as never,
-    epoch: async () => 0,
     connect: (identity) => policy.connect(identity, db),
     // A check that corrects what was written is not built: only what it refuses, and whom it names, is taken.
     check: ({ table, ...write }) => policy.write[table]?.(write, db),

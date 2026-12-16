@@ -26,7 +26,6 @@ export type Db<S extends Schema> = DrizzleSqliteDODatabase<S>
 
 declare const brand: unique symbol
 export type Duration = { [brand]: 'duration' }
-export type Layer = { [brand]: 'layer' }
 
 export declare function days(n: number): Duration
 export declare function hours(n: number): Duration
@@ -100,13 +99,6 @@ export type Policy<S extends Schema, I> = {
 export type Options<S extends Schema, I> = {
   /** What this actor and its devices agree on: the tables that are synced, and how. */
   definition: Defined<S>
-  /**
-   * Where what is known of this actor outside it is kept. The actor reads its
-   * row each time it starts, before anything else (and makes it the first
-   * time), by the name it was reached by: an actor reached by an id without
-   * a name does not start.
-   */
-  control: ControlPlane
   /** Manifests of earlier builds of the app that may still connect. A device on any other is told to update. */
   takes?: Manifest[]
   /** What only the server decides. */
@@ -138,8 +130,13 @@ export type Options<S extends Schema, I> = {
    * committed. What it begins outside the actor is the app's to make sure of.
    */
   changed?(changes: Changes<S>): void | undefined
-  /** What is done outside the actor: copies in R2, each change delivered to a stream. */
-  use?: Layer[]
+  /**
+   * Where the actor's rows are told of, for whatever is to follow them outside it. Left out, the actor needs nothing but
+   * itself. `tables` names those that are told, each whole or without some columns: large ones, or ones nobody
+   * outside is to see. A table that follows another is named with it. Where an actor starts with another choice than
+   * before, it tells everything again.
+   */
+  downstream?: { to: Destination; tables: { [K in keyof S]?: true | { without: Col<S[K]>[] } } }
 }
 
 /** One row as it changed: the whole row for an insert; for an update the columns set, and what they held before. */
@@ -151,22 +148,10 @@ export type RowChange<S extends Schema> = {
 }[keyof S]
 
 /**
- * A moment of an actor's history. A restored actor goes on from an earlier
- * version, under a greater epoch: so of two moments the later is the one of
- * the greater epoch, and within one epoch the one of the greater version.
+ * What one transaction changed, or a part of one that changed more than 1 MB: the version before it and the version after it.
+ * Versions are one actor's, and say nothing beside another's.
  */
-export type ActorVersion = { epoch: number; version: number }
-/** What one transaction changed, or a part of one that changed more than 1 MB: the moment after it, and the version before it, of the same epoch. */
-export type Changes<S extends Schema> = ActorVersion & { after: number; changes: RowChange<S>[] }
-/** What a row has come to: the whole row where it was made since; the row and the columns written since; or that it is gone, with its key alone. */
-export type RowState<S extends Schema> = {
-  [K in keyof S]:
-    | { table: K; kind: 'insert'; row: Row<S[K]> }
-    | { table: K; kind: 'update'; row: Row<S[K]>; values: Partial<Row<S[K]>> }
-    | { table: K; kind: 'delete'; row: Partial<Row<S[K]>> }
-}[keyof S]
-/** `fullResync` says the changes are the tables whole, not what follows `after`. */
-export type Since<S extends Schema> = ActorVersion & { after: number; changes: RowState<S>[]; fullResync: boolean }
+export type Changes<S extends Schema> = { after: number; version: number; changes: RowChange<S>[] }
 
 /** What `mofu()` gives back in a Durable Object. */
 export type Mofu<S extends Schema, I> = {
@@ -203,13 +188,17 @@ export type Mofu<S extends Schema, I> = {
   delete<T extends S[keyof S]>(table: T, key: Partial<Row<T>>): void
 
   /**
-   * What the rows of the tables named have come to since a moment. A row made
-   * and deleted since is not in it, so it is for a receiver that stands at that
-   * moment, and no other. The tables whole where nothing follows on from it:
-   * it is null, it is of another epoch, or deletes made since it are no longer
-   * remembered.
+   * Tell of every row again, as at first, for a projection that is new or has missed some. It returns at once: the telling is
+   * the alarm's, goes on beside the sync however many rows there are, and is begun anew where it is asked for again.
+   * Without `downstream` it does nothing.
    */
-  since(after: ActorVersion | null, options: { tables: S[keyof S][] }): Since<S>
+  tellAgain(): void
+  /**
+   * End this actor, for good. Every device is told *ended* from here on, whatever is downstream is told that nothing is left,
+   * and then what it stored is deleted but for the mark that it ended: so an actor of this name does not begin again.
+   * It returns once the mark is stored; the rest is the alarm's, and is tried until it is done.
+   */
+  end(): void
   /**
    * Say that what an identity may do has changed. `connect` is asked again for each of its connections, and one that may not stay is told
    * so and closed. Said in the transaction that makes the change, it is done where that commits and only there, before anything
@@ -251,10 +240,6 @@ export declare function visibleTo(table: SQLiteTable, identity: string | number)
 
 // -------------------------------------------------------------- worker
 
-/** Where each actor's epoch, and whether it has ended, is kept. */
-export type ControlPlane = { [brand]: 'control' }
-export declare function d1(database: D1Database): ControlPlane
-
 /**
  * Send a device's request on to its sync actor, and tell the actor who is
  * asking. `identity` is null where nobody is signed in: the device is told
@@ -270,24 +255,7 @@ export declare function toActor<I = string>(
   to: { actors: DurableObjectNamespace; name: string; identity: I | null; files?: AttachmentStore },
 ): Promise<Response>
 
-type Actor = { actors: DurableObjectNamespace; name: string }
-
-/**
- * Restore an actor as it was at a moment. The actor raises its epoch, goes back
- * and starts again; every device then takes it whole. Returns once the actor
- * that started is seen to have gone back, and throws where it is not: it may
- * then be called again.
- */
-export declare function restore(actor: Actor & { to: Date }): Promise<void>
-/** End an actor: marked ended, said downstream, then its storage deleted. */
-export declare function end(actor: Actor): Promise<void>
-/** The actors there are, and those that have ended. */
-export declare function actors(control: ControlPlane): Promise<{ name: string; epoch: number; state: 'live' | 'ended' }[]>
-
 // ---------------------------------------------------------- downstream
-
-/** Copies of the actor in R2, for a device that starts over. */
-export declare function r2(options: { bucket: R2Bucket }): Layer
 
 /** Where an actor keeps the bytes of attachments. */
 export type AttachmentStore = { [brand]: 'attachments' }
@@ -300,26 +268,27 @@ export declare function attachments(options: { bucket: R2Bucket }): AttachmentSt
 
 /** A stream. K2 has no type in workers-types yet. */
 export type Stream = { [brand]: 'stream' }
+/** Where an actor tells of its rows. */
+export type Destination = { [brand]: 'destination' }
 /**
- * How long a change waits for a destination that cannot be reached. An older one
- * is dropped, and the destination is told which versions it was not given. `never`: none is
- * dropped, and the event log grows until the destination is back.
+ * A stream in K2. What is told is what rows have come to, not each change: a row changed ten times between two tellings is told once.
+ * Where the stream cannot be reached nothing is kept for it, and the rows are told as they are once it can.
  */
-export type Undelivered = { undeliveredRetention: Duration | 'never' }
-/** Each change delivered downstream, to a stream. */
-export declare function k2(options: { stream: Stream } & Undelivered): Layer
+export declare function k2(stream: Stream): Destination
 
 /** Where a reader puts what it reads. */
 export type Into = { [brand]: 'into' }
 /**
- * The actors' rows as tables in D1. Each has two columns more: `actor`,
- * the name of the actor a row came from, and the row's visibility:
+ * The actors' rows as tables in D1. Each has columns more: `actor`,
+ * the name of the actor a row came from; `version`, of that actor, which is another whenever the row is; and the row's visibility:
  * `excluded`, a JSON list of the identities it is never sent to, and
  * `included`, a JSON list of the only ones it is sent to, or null.
  */
 export declare function projection<S extends Schema>(options: { database: D1Database; schema: S; tables: (keyof S)[] }): Into
-/** Every change kept, in Basin. */
-export declare function basin(options: { pipeline: { send(records: object[]): Promise<void> } }): Into
 
-/** A Worker that reads the stream on a timer. */
-export declare function reader<Env>(options: (env: Env) => { stream: Stream; control: ControlPlane; into: Into[] }): ExportedHandler<Env>
+/**
+ * A Worker that reads the stream on a timer. Several may run at once.
+ * `missed` is called where the reader may have missed something: the first time it runs, and when it was away for longer
+ * than the stream keeps records. The app then has each of its actors `tellAgain`. Where it throws, it is called again.
+ */
+export declare function reader<Env>(options: (env: Env) => { stream: Stream; into: Into; missed(): Promise<void> }): ExportedHandler<Env>

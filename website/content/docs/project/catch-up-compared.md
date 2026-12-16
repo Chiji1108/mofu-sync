@@ -21,13 +21,11 @@ It did four things at once, and only one of them needed it:
 | --- | --- | --- |
 | which rows changed | a version in each row says it | the rows and tombstones |
 | telling `changed` again after it threw | what it was not told | the event log, written only then |
-| delivering downstream | each change, until it is delivered | the event log, where there is a destination |
+| telling what is downstream | what rows have come to | the rows and tombstones, like a device |
 | catching up in bounded memory, and to an end | one moment that stays while it is sent | open |
 
 The last it did not do either. Catch-up read the values from the rows, and all of it was sent in one turn, which came to an end by holding
 everything in memory. So bringing that one back as it was would not mend what was found.
-
-With a destination downstream an app pays for a log again, in the event log. Only such an app does.
 
 ## Measured
 
