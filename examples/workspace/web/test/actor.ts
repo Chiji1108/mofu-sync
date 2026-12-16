@@ -13,6 +13,7 @@ export class TestActor extends WorkspaceActor {
       this.mofu.insert(members, { userId: 'bob', role: 'member' })
       return db.select().from(channels).get()!.id
     }
+    if (what === 'channel') return this.mofu.insert(channels, { id: a.channelId, name: a.channelId })
     if (what === 'say') return this.mofu.transaction(() => {
       for (let i = 0; i < a.rows; i++) this.mofu.insert(messages, { id: `${a.channelId}-${a.from + i}`, channelId: a.channelId, author: a.who, body: `line ${a.from + i}` })
     })

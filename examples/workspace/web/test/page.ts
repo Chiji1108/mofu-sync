@@ -107,6 +107,26 @@ async function workspace() {
 }
 
 const tests: Record<string, () => Promise<void>> = {
+  async 'from one channel to another and back: each shows its own messages, and what is written goes to the one on the screen'() {
+    const w = await workspace()
+    await w.tell('channel', { channelId: 'random' })
+    await w.say(0, 3)
+    await w.tell('say', { channelId: 'random', who: 'bob', from: 100, rows: 2 })
+    const alice = await w.device('alice-laptop').open(w.channelId)
+    await until('the first channel is shown', () => alice.line('line 2'))
+    const { app } = alice
+    for (const [name, has, not, words] of [['# random', 'line 101', 'line 2', 'in random'], ['# general', 'line 2', 'line 101', 'in general']] as const) {
+      await alice.press(name)
+      await until(`${name} is shown, and not the one before`, () => alice.line(has) && !alice.line(not))
+      await alice.write(words)
+      await until(`what was written in ${name} is sent`, () => alice.line(words) && !alice.doc.querySelector('small'))
+    }
+    is(alice.line('in random'), undefined, 'the other channel\'s message')
+    is(alice.app === app && !!app.sync, true, 'the app is the one that was opened')
+    const said = [w.channelId, 'random'].map(async (channelId) => ((await w.tell('messages', { channelId })) as { author: string; body: string }[]).filter((m) => m.author === 'alice').map((m) => m.body))
+    is(await Promise.all(said), [['in general'], ['in random']], 'what each channel has on the server')
+    await alice.close()
+  },
   async 'unread: the list counts what no device holds, the channel opens where reading stopped, and reading it on one device clears the other'() {
     const w = await workspace()
     await w.say(0, 120)
