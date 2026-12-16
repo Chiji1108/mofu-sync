@@ -1,21 +1,17 @@
 import { DurableObject } from 'cloudflare:workers'
-import { and, eq } from 'drizzle-orm'
-import { d1 } from '@mofu-sync/d1'
-import { days, mofu, type ActorVersion } from '@mofu-sync/durable-objects'
-import { myTasks, takenFrom } from './person-schema.ts'
+import { eq } from 'drizzle-orm'
+import { days, mofu } from '@mofu-sync/durable-objects'
+import { myTasks } from './person-schema.ts'
 import { person } from './sync.ts'
 import type { WorkspaceActor } from './workspace.ts'
 
 // A person's own sync actor: what is theirs, across every workspace.
 
-type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor>; CONTROL: D1Database }
-
-const same = (a: ActorVersion | null, b: ActorVersion | null) => a?.epoch === b?.epoch && a?.version === b?.version
+type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor> }
 
 export class PersonActor extends DurableObject<Env> {
   mofu = mofu(this.ctx, {
     definition: person,
-    control: d1(this.env.CONTROL),
     tombstoneRetention: days(90),
     policy: {
       // Named people/<user id>: only that person connects, and only to read.
@@ -37,36 +33,29 @@ export class PersonActor extends DurableObject<Env> {
     return this.mofu.alarm()
   }
 
-  // Called by a workspace when a task of this person's changed.
-  async pull(workspace: string): Promise<void> {
-    const from = this.taken(workspace)
-    const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
-    // Another pull came first. What this one says follows on from where that began, not from where it ended.
-    if (!same(from, this.taken(workspace))) return this.pull(workspace)
+  // Called by a workspace when a task of this person's changed. One at a time for each, so that no older answer follows a newer.
+  pull(workspace: string): Promise<void> {
+    const before = this.pulling.get(workspace) ?? Promise.resolve()
+    const pull = before.catch(() => {}).then(() => this.take(workspace))
+    this.pulling.set(workspace, pull)
+    return pull
+  }
+  private pulling = new Map<string, Promise<void>>()
+
+  // What the workspace has takes the place of what is held of it. Only what differs is written, and sent to devices.
+  private async take(workspace: string) {
+    const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!.slice('people/'.length))
     this.mofu.transaction(() => {
-      // The whole, not what follows: what it does not hold is gone.
-      if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
-      for (const c of news.changes) {
-        if (c.table !== 'tasks') continue
-        const key = { workspace, taskId: c.row.id! }
-        const mine = c.kind !== 'delete' && `people/${c.row.assignee}` === this.ctx.id.name
-        if (this.has(key)) {
-          if (mine) this.mofu.update(myTasks, key, { title: c.row.title, done: c.row.done })
-          else this.mofu.delete(myTasks, key)
-        } else if (mine) this.mofu.insert(myTasks, { ...key, title: c.row.title, done: c.row.done })
+      const held = new Map(
+        this.mofu.db.select().from(myTasks).where(eq(myTasks.workspace, workspace)).all().map((t) => [t.taskId, t]),
+      )
+      for (const { id: taskId, title, done } of theirs) {
+        const was = held.get(taskId)
+        if (!was) this.mofu.insert(myTasks, { workspace, taskId, title, done })
+        else if (was.title !== title || was.done !== done) this.mofu.update(myTasks, { workspace, taskId }, { title, done })
+        held.delete(taskId)
       }
-      const at = { epoch: news.epoch, version: news.version }
-      this.db.insert(takenFrom).values({ workspace, ...at })
-        .onConflictDoUpdate({ target: takenFrom.workspace, set: at }).run()
+      for (const taskId of held.keys()) this.mofu.delete(myTasks, { workspace, taskId })
     })
   }
-
-  private db = this.mofu.db
-  private taken = (workspace: string) =>
-    this.db.select({ epoch: takenFrom.epoch, version: takenFrom.version }).from(takenFrom)
-      .where(eq(takenFrom.workspace, workspace)).get() ?? null
-  private held = (workspace: string) =>
-    this.db.select({ workspace: myTasks.workspace, taskId: myTasks.taskId }).from(myTasks).where(eq(myTasks.workspace, workspace)).all()
-  private has = (key: { workspace: string; taskId: string }) =>
-    !!this.db.select().from(myTasks).where(and(eq(myTasks.workspace, key.workspace), eq(myTasks.taskId, key.taskId))).get()
 }

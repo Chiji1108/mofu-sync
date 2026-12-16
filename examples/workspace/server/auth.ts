@@ -5,9 +5,9 @@ import { drizzle } from 'drizzle-orm/d1'
 
 // Sign-in is the app's own: here Better Auth, with its tables in D1. Mofu
 // sees none of it. It is given the id of whoever is signed in.
-export const auth = (env: { AUTH: D1Database; AUTH_SECRET: string }) =>
+export const auth = (env: { DB: D1Database; AUTH_SECRET: string }) =>
   betterAuth({
-    database: drizzleAdapter(drizzle(env.AUTH), { provider: 'sqlite' }),
+    database: drizzleAdapter(drizzle(env.DB), { provider: 'sqlite' }),
     secret: env.AUTH_SECRET,
     emailAndPassword: { enabled: true },
     plugins: [bearer()], // a session can be sent as a token, not only as a cookie

@@ -1,11 +1,10 @@
 import { DurableObject } from 'cloudflare:workers'
-import { and, count, desc, eq, gt, ne, sql } from 'drizzle-orm'
-import { d1 } from '@mofu-sync/d1'
-import { arrival, days, hours, mofu, reject, visibleTo, type ActorVersion, type Changes, type Db } from '@mofu-sync/durable-objects'
+import { and, count, desc, eq, gt, lte, ne, sql } from 'drizzle-orm'
+import { arrival, days, hours, mofu, reject, visibleTo, type Changes, type Db } from '@mofu-sync/durable-objects'
 import { k2, type Stream } from '@mofu-sync/k2'
-import { attachments, r2 } from '@mofu-sync/r2'
+import { attachments } from '@mofu-sync/r2'
 import * as schema from './schema.ts'
-import { blocks, channels, members, messages, reads, tasks } from './schema.ts'
+import { blocks, channels, members, messages, reads, tasks, tell } from './schema.ts'
 import type { PersonActor } from './person.ts'
 import { workspace } from './sync.ts'
 
@@ -18,32 +17,29 @@ const roleOf = (db: Db<typeof schema>, identity: Identity) =>
 const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
   db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
 type Env = {
-  COPIES: R2Bucket
   CHANGES: Stream
   PEOPLE: DurableObjectNamespace<PersonActor>
   FILES: R2Bucket
-  CONTROL: D1Database
 }
 
 export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     // What this actor and its devices agree on (sync.ts).
     definition: workspace,
-    // What is known of it outside it: that it exists, and which life this is.
-    control: d1(this.env.CONTROL),
     tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },
     // For each transaction, as its last part.
     changed: (changes) => {
-      this.tellAssignees(changes)
+      this.noteAssignees(changes)
       this.celebrate(changes)
     },
-    use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES, undeliveredRetention: days(7) })],
+    // For the search across workspaces. The sync needs none of it.
+    downstream: { to: k2(this.env.CHANGES), tables: { members: true, messages: true } },
     // Photos, videos and documents: the Worker passes the bytes to R2 and from it, and never through this actor.
     attachments: {
       store: attachments({ bucket: this.env.FILES }),
       maxBytes: 2 * 1024 ** 3,
-      // A file no row references for an hour is released, and its bytes deleted once no restore could need them.
+      // A file no row references for an hour is released, and its bytes are deleted 30 days later.
       releaseAfter: hours(1),
     },
     // What only the server decides.
@@ -107,8 +103,9 @@ export class WorkspaceActor extends DurableObject<Env> {
   webSocketClose(ws: WebSocket) {
     this.mofu.webSocketClose(ws)
   }
-  alarm() {
-    return this.mofu.alarm()
+  async alarm() {
+    await this.mofu.alarm()
+    await this.tellPeople()
   }
 
   // Called by the Worker when a workspace is made: its first member, and a channel to start in.
@@ -149,22 +146,52 @@ export class WorkspaceActor extends DurableObject<Env> {
     }
   }
 
-  // Tell each person whose tasks changed that there is something to take.
-  tellAssignees(changes: Changes<typeof schema>) {
-    for (const c of changes.changes) {
-      if (c.table !== 'tasks') continue
+  // Whose own actor has something to take is noted in the transaction of the change, so none is forgotten.
+  noteAssignees({ version, changes }: Changes<typeof schema>) {
+    const { db } = this.mofu
+    const note = (person: string) =>
+      db.insert(tell).values({ person, version }).onConflictDoUpdate({ target: tell.person, set: { version } }).run()
+    for (const c of changes) {
       // Whoever has the task, and whoever had it until this change.
-      for (const name of new Set([c.row.assignee, c.kind === 'update' ? c.was.assignee : null])) {
-        if (!name) continue
-        const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(`people/${name}`))
-        this.ctx.waitUntil(person.pull(this.ctx.id.name!))
+      if (c.table === 'tasks') for (const p of [c.row.assignee, c.kind === 'update' ? c.was.assignee : null]) if (p) note(p)
+      // Whoever comes or goes.
+      if (c.table === 'members') note(c.row.userId)
+    }
+    this.ctx.waitUntil(this.tellPeople())
+  }
+
+  // Each takes their tasks whole. What was noted meanwhile is of a later version, and stays noted.
+  async tellPeople() {
+    const { db } = this.mofu
+    for (const { person, version } of db.select().from(tell).all()) {
+      try {
+        await this.env.PEOPLE.getByName(`people/${person}`).pull(this.ctx.id.name!)
+        db.delete(tell).where(and(eq(tell.person, person), lte(tell.version, version))).run()
+      } catch {
+        await this.wakeBy(Date.now() + 60_000)
       }
     }
   }
 
-  // Called by a person's actor: the tasks changed after a moment.
-  tasksSince(after: ActorVersion | null) {
-    return this.mofu.since(after, { tables: [tasks] })
+  // The one alarm is Mofu's too: it is only ever brought forward.
+  private async wakeBy(at: number) {
+    const set = await this.ctx.storage.getAlarm()
+    if (set === null || at < set) await this.ctx.storage.setAlarm(at)
+  }
+
+  // Called by a person's actor: the tasks that are theirs, all of them.
+  tasksOf(person: Identity) {
+    const { db } = this.mofu
+    if (!roleOf(db, person)) return []
+    return db.select({ id: tasks.id, title: tasks.title, done: tasks.done }).from(tasks).where(eq(tasks.assignee, person)).all()
+  }
+
+  // Called for the app's own list of workspaces (workspaces.ts).
+  tellAgain() {
+    this.mofu.tellAgain()
+  }
+  end() {
+    this.mofu.end()
   }
 
   // How many messages of a channel came after the one this person has read to,

@@ -4,20 +4,26 @@ import { attachments } from '@mofu-sync/r2'
 import { Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { auth } from './auth.ts'
+import { searchByMeaning, type MeaningIndex } from './meaning.ts'
 import type { PersonActor } from './person.ts'
 import { search } from './search.ts'
 import type { WorkspaceActor } from './workspace.ts'
+import { askWorkspaces, makeWorkspace } from './workspaces.ts'
 
+export { MeaningIndex } from './meaning.ts'
 export { PersonActor } from './person.ts'
 export { WorkspaceActor } from './workspace.ts'
 
 type Env = {
   WORKSPACES: DurableObjectNamespace<WorkspaceActor>
   PEOPLE: DurableObjectNamespace<PersonActor>
-  AUTH: D1Database
+  DB: D1Database // the app's own: who signs in, and the list of workspaces
   AUTH_SECRET: string
   SEARCH: D1Database
   FILES: R2Bucket
+  AI: Ai
+  MEANING: Vectorize
+  MEANING_INDEX: DurableObjectNamespace<MeaningIndex>
 }
 
 const app = new Hono<{ Bindings: Env; Variables: { identity: string | null } }>()
@@ -69,11 +75,7 @@ const signedIn = createMiddleware<{ Bindings: Env; Variables: { identity: string
 })
 
 // A workspace is made: a name no one can guess, and whoever asked as its owner.
-app.post('/workspaces', signedIn, async (c) => {
-  const name = `workspaces/${crypto.randomUUID()}`
-  await c.env.WORKSPACES.getByName(name).create(c.get('identity'))
-  return c.json({ name })
-})
+app.post('/workspaces', signedIn, async (c) => c.json({ name: await makeWorkspace(c.env, c.get('identity')) }))
 
 // Who is in a workspace. The actor says whether whoever asks may.
 app.on(['PUT', 'DELETE'], '/workspaces/:id/members/:user', signedIn, async (c) => {
@@ -98,4 +100,13 @@ app.get('/workspaces/:id/search', signedIn, async (c) => {
 // Messages of every workspace the person is in, from the projection.
 app.get('/search', signedIn, async (c) => c.json(await search(c.env.SEARCH, c.get('identity'), c.req.query('q') ?? '')))
 
-export default app
+// The same, by what is meant.
+app.get('/search/meaning', signedIn, async (c) => c.json(await searchByMeaning(c.env, c.get('identity'), c.req.query('q') ?? '')))
+
+export default {
+  fetch: app.fetch,
+  // On a timer: what is still to be asked of a workspace, and messages the index has not heard of.
+  async scheduled(_, env) {
+    await Promise.all([askWorkspaces(env), env.MEANING_INDEX.getByName('messages').start()])
+  },
+} satisfies ExportedHandler<Env>

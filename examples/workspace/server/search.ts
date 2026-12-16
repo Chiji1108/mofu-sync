@@ -7,17 +7,18 @@
 // the message in from its workspace, which checks who asks as of now.
 export type Found = { workspace: string; channelId: string; id: string }
 
+// Of messages `m`, those this person (?1) may read: of a workspace they are a member of, and not for others only.
+// The projection holds every row, and Mofu does not stand in front of it.
+export const readable = `
+  EXISTS (SELECT 1 FROM members who WHERE who.actor = m.actor AND who.userId = ?1)
+  AND NOT EXISTS (SELECT 1 FROM json_each(m.excluded) WHERE value = ?1)
+  AND (m.included IS NULL OR EXISTS (SELECT 1 FROM json_each(m.included) WHERE value = ?1))`
+
 export async function search(database: D1Database, identity: string, words: string) {
   const { results } = await database
     .prepare(
-      `SELECT m.actor AS workspace, m.channelId, m.id
-       FROM messages m
-       -- Only workspaces this person is a member of.
-       JOIN members who ON who.actor = m.actor AND who.userId = ?1
-       WHERE instr(lower(m.body), lower(?2)) > 0
-       -- The projection holds every row, those not for this person too.
-       AND NOT EXISTS (SELECT 1 FROM json_each(m.excluded) WHERE value = ?1)
-       AND (m.included IS NULL OR EXISTS (SELECT 1 FROM json_each(m.included) WHERE value = ?1))
+      `SELECT m.actor AS workspace, m.channelId, m.id FROM messages m
+       WHERE instr(lower(m.body), lower(?2)) > 0 AND ${readable}
        LIMIT 50`,
     )
     .bind(identity, words)

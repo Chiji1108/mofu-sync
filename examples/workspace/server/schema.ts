@@ -75,3 +75,9 @@ export const files = sqliteTable('files', {
   // A small image to show first. The device that sent the file made it.
   poster: text({ mode: 'json' }).$type<Reference>(),
 })
+
+// Not synced: whose own actor is still to hear that their tasks here changed, and at which version the last of it was.
+export const tell = sqliteTable('tell', {
+  person: text().primaryKey(),
+  version: integer().notNull(),
+})

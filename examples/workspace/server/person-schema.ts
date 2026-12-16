@@ -12,10 +12,3 @@ export const myTasks = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.workspace, t.taskId] })],
 )
-
-// Not synced: how far this actor has taken each workspace's tasks.
-export const takenFrom = sqliteTable('taken_from', {
-  workspace: text().primaryKey(),
-  epoch: integer().notNull(),
-  version: integer().notNull(),
-})

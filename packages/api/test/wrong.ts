@@ -1,7 +1,7 @@
 // What the types refuse. Each line below must fail to compile.
 
 import { column, counter, define, max, replace, resolve, set } from '@mofu-sync/drizzle'
-import { days, mofu, type ControlPlane } from '../src/server.ts'
+import { days, k2, mofu, type Stream } from '../src/server.ts'
 import { yjs } from '@mofu-sync/yjs'
 import * as schema from '../../../examples/workspace/server/schema.ts'
 
@@ -34,8 +34,8 @@ column(tasks.votes, set())
 
 declare const ctx: DurableObjectState
 const definition = define({ actor, schema, tables: { tasks: { columns: [column(tasks.done, resolve(({ current, incoming }) => current || incoming)), column(tasks.votes, counter())] } } })
-declare const control: ControlPlane
-const rest = { definition, control, tombstoneRetention: days(30) } as const
+declare const stream: Stream
+const rest = { definition, tombstoneRetention: days(30) } as const
 
 // A column's function is given the column's own type.
 // @ts-expect-error
@@ -46,6 +46,11 @@ mofu(ctx, { ...rest, policy: { connect: () => null, write: { notes: () => {} } }
 // A row the server makes is for everyone but some, or for some only, not both.
 // @ts-expect-error
 mofu(ctx, { ...rest, policy: { connect: () => null } }).insert(tasks, { id: 'a', title: 'b' }, { exclude: ['a'], include: ['b'] })
+// What is told downstream is of the schema's tables, and their columns.
+// @ts-expect-error
+mofu(ctx, { ...rest, policy: { connect: () => null }, downstream: { to: k2(stream), tables: { notes: true } } })
+// @ts-expect-error
+mofu(ctx, { ...rest, policy: { connect: () => null }, downstream: { to: k2(stream), tables: { tasks: { without: ['body'] } } } })
 // What is written after the first `await` would be outside the transaction.
 // @ts-expect-error
 mofu(ctx, { ...rest, policy: { connect: () => null } }).transaction(async () => {})

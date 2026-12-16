@@ -1,25 +1,17 @@
-import { basin } from '@mofu-sync/basin'
-import { d1, projection } from '@mofu-sync/d1'
+import { projection } from '@mofu-sync/d1'
 import { reader, type Stream } from '@mofu-sync/k2'
 import * as schema from './schema.ts'
+import { tellAllAgain } from './workspaces.ts'
 
-type Env = {
-  CHANGES: Stream
-  CONTROL: D1Database
-  SEARCH: D1Database
-  HISTORY: { send(records: object[]): Promise<void> }
-}
+type Env = { CHANGES: Stream; SEARCH: D1Database; DB: D1Database }
 
-// A Worker of its own, on a timer: it follows every workspace's changes.
+// A Worker of its own, on a timer: it follows every workspace's rows.
 
 export default reader<Env>((env) => ({
   stream: env.CHANGES,
-  control: d1(env.CONTROL),
-  into: [
-    // Messages of every workspace in one database, to search across them,
-    // and the members, to say whose they are to read.
-    projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
-    // Every change, to ask about later. It may have gaps, and they are recorded.
-    basin({ pipeline: env.HISTORY }),
-  ],
+  // Messages of every workspace in one database, to search across them,
+  // and the members, to say whose they are to read.
+  into: projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
+  // The first time, and when it was away for too long: every workspace tells of itself again.
+  missed: () => tellAllAgain(env),
 }))
