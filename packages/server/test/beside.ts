@@ -168,7 +168,7 @@ export class BothActor extends Actor {
     super.start(epoch)
     this.#wake()
     if (another) this.#lines.clear()
-    else for (const sock of sockets.values()) if (sock.open && this.#lines.has(sock)) this.#core.resume(this.#lines.get(sock)!)
+    else this.#core.resume([...sockets.values()].filter((s) => s.open && this.#lines.has(s)).map((s) => this.#lines.get(s)!))
     this.#same()
   }
   override hello(sock: Socket, h: Hello): undefined {

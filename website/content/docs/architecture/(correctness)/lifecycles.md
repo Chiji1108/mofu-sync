@@ -65,7 +65,9 @@ otherwise.
 | Catch-up cut off before it has arrived whole | Nothing of it was written. The device, connecting again, is sent what its rows have come to by then |
 | Tombstones expire in between | The device is from before they reach: it takes the actor whole and ends as the actor is |
 | The app writes after the device was welcomed by an actor that was restored, and before that actor's rows have come | It wrote on the rows of the actor before. The write is handed back with the rest of the outbox, as those rows are replaced |
-| Rows change while a device is sent what it missed, in parts | They have later versions, and come again in a later part. The device takes all of it in at the last |
+| Rows change while a device is sent what it missed, in parts | It is sent the rows as they were when the first part was read, and then what has changed since. Each is taken in whole |
+| A device stops asking for parts, or asks too slowly | It is closed after a time, or when too much is kept for it, and begins again from its cursor. Not in the model: the server's tests hold it |
+| The actor stops while a device is between two parts | Asleep, it wakes with the socket and the rows as they were, and goes on. Stopped with its sockets gone, it drops what it kept as it starts. Not in the model |
 | A full resync cut off part way | The device gave up its cursor when it began; it begins again |
 | A device away longer than deletes are remembered | Its old inserts may make rows again: the stated limit ([What can go wrong](/docs/architecture/failure-model)) |
 | The actor restored while a batch is in flight | The batch is told *removed*, what was never sent is told *reset*, and nothing is made twice |

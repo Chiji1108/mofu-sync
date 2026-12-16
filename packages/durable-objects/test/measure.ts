@@ -125,12 +125,86 @@ const large = async (count: number, size: number, devices: number, how: 'reads' 
   return { rows: count, databaseMB: MB(bytes), devices, how, idleMB: MB(before), seconds: took ? ms(took / 1000) : undefined, peakMB: MB(peak - before), messages: late[0]!.messages || undefined, writeBefore: middle(quiet), writeMeanwhile: middle(waits), writeLongest: ms(Math.max(...waits)) }
 }
 
+/** A device on a link of so many bytes a second. It keeps no rows: when it has a view, and of which version, is all that is looked at. */
+class Slow {
+  views: { at: number; version: number }[] = []
+  closed = false
+  private ws: WebSocket
+  began = performance.now()
+  /** `stops`: it asks for nothing after its first part. */
+  constructor(w: Host, id: string, rate: number, stops = false) {
+    let queue = Promise.resolve()
+    this.ws = new WebSocket(`ws://${w.at}/?as=alice`)
+    this.ws.addEventListener('open', () => this.ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: id, actor: null, cursor: null, syncedIdentity: 'alice' })))
+    this.ws.addEventListener('close', () => (this.closed = true))
+    this.ws.addEventListener('message', (e) => {
+      const data = e.data as string
+      queue = queue.then(async () => {
+        await wait((data.length / rate) * 1000)
+        const m = JSON.parse(data)
+        if (m.type !== 'changes') return
+        if (!m.more) this.views.push({ at: performance.now(), version: m.version })
+        else if (!stops && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'next' }))
+      })
+    })
+  }
+  close() {
+    this.ws.close()
+  }
+}
+
+/** New devices that begin one after another, each on 1 MB a second, while the app writes over 1,000 rows a second of 50,000. */
+const several = async (devices: number, apart: number, limits: { partTimeout?: number; copiesMaxBytes?: number } = {}, stops = false) => {
+  const rows = 50_000
+  const w = await open()
+  await w.tell('mode', { limits })
+  for (let from = 0; from < rows; from += 10_000) await w.tell('insert', { from, rows: 10_000, size: 200 })
+  await w.stop(), await w.start()
+  const before = memory(w)
+  const { database } = await w.tell('sizes')
+  await w.tell('count')
+  const began = performance.now()
+  const late: Slow[] = []
+  const out = { devices, apart, stops, ...limits, changed: 0, copies: 0, copiesMB: 0, closed: 0, databaseMB: MB(database), grewMB: 0, peakMB: 0, firstView: '', written: 0, perChange: 0, left: 0 }
+  for (let n = 0; ; n++) {
+    while (late.length < devices && performance.now() - began >= late.length * apart) late.push(new Slow(w, `late${late.length}`, 1_000_000, stops))
+    if (late.length === devices && late.every((s) => s.closed || s.views.length > 0)) break
+    await w.tell('rewrite', { from: n * 100, rows: 100, times: rows, size: 200 })
+    out.changed += 100
+    const { copies, database: now } = await w.tell('sizes')
+    out.copies = Math.max(out.copies, copies.rows)
+    out.copiesMB = Math.max(out.copiesMB, MB(copies.bytes))
+    out.grewMB = Math.max(out.grewMB, MB(now - database))
+    out.peakMB = Math.max(out.peakMB, MB(memory(w) - before))
+    await wait(Math.max(0, began + (n + 1) * 100 - performance.now()))
+  }
+  await wait(300)
+  const first = late.filter((s) => s.views.length > 0).map((s) => (s.views[0]!.at - s.began) / 1000)
+  out.firstView = first.length ? `${Math.min(...first).toFixed(1)}-${Math.max(...first).toFixed(1)}` : 'none'
+  out.closed = late.filter((s) => s.closed).length
+  out.written = (await w.tell('count')).written
+  out.perChange = Math.round((out.written / out.changed) * 100) / 100
+  out.left = (await w.tell('sizes')).copies.rows
+  for (const s of late) s.close()
+  await close(w)
+  return out
+}
+
 const only = process.argv[2]
 if (!only || only === 'rows') console.table((await rows()).map((r) => ({ ...r, ...('rows' in r && { rows: JSON.stringify(r.rows) }) })))
 if (!only || only === 'large') {
   const out = []
   for (const [count, size, devices, how] of [[10_000, 200, 1, 'reads'], [50_000, 200, 1, 'reads'], [200_000, 200, 1, 'reads'], [50_000, 200, 5, 'reads'], [50_000, 200, 1, 'reads nothing'], [200_000, 200, 1, 'reads nothing'], [50_000, 200, 5, 'reads nothing'], [50_000, 200, 5, 'is told a change of every row']] as const) {
     const r = await large(count, size, devices, how)
+    console.log(JSON.stringify(r))
+    out.push(r)
+  }
+  console.table(out)
+}
+if (!only || only === 'several') {
+  const out = []
+  for (const given of [[1, 0], [5, 0], [5, 4000], [20, 1000], [1, 0, { partTimeout: 20_000 }, true], [5, 4000, { copiesMaxBytes: 2_000_000 }]] as const) {
+    const r = await several(...(given as unknown as Parameters<typeof several>))
     console.log(JSON.stringify(r))
     out.push(r)
   }

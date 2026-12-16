@@ -79,7 +79,7 @@ In `packages/`, with tests. None is published.
 | `drizzle` | `define`, the column strategies, a device's `arrival` and `pending` |
 | `yjs` | the Yjs format |
 | `cli` | `mofu generate` |
-| `server` | the core: tables held whole, values and counters, catch-up, full resync, parts, visibility, tombstones, column restarts, a restore; the event log and `changed` |
+| `server` | the core: tables held whole, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts, a restore; the event log and `changed` |
 | `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
 
 Not there yet in the server: partitions and pages, rows that follow others, sets, maps and documents, `latestEdit`, attachments, presence and
@@ -91,7 +91,7 @@ How it is checked:
   to the model's devices. The two must hold the same after every step: in the 56 [vectors](/docs/spec/test-vectors) of 90 that
   use only what is built, and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put back to an
-  earlier copy, put to sleep, and given a transaction of 50,000 rows. Nothing was applied twice or lost.
+  earlier copy, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost.
 - Nothing has run on Cloudflare itself.
 
 ## The three parts of a client

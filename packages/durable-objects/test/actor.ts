@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { Rejected, SyncActor, toActor, type Entry, type Key, type Values } from '../src/index.ts'
+import { Rejected, SyncActor, toActor, type ActorOptions, type Entry, type Key, type Values } from '../src/index.ts'
 import { manifest } from './manifest.ts'
 
 // The actor the tests run in workerd. What it is told at /do/... is the test's to say: to write, to fail, to stop.
@@ -22,6 +22,7 @@ export class TestActor extends DurableObject<Env> {
       manifest,
       epoch: async () => Number(env.EPOCH),
       tombstoneRetention: 90 * 24 * 60 * 60 * 1000,
+      ...ctx.storage.kv.get<object>('limits'),
       resolutions: { tasks: { state: ({ incoming, conflict }) => (conflict ? new Rejected('changed meanwhile') : incoming) } },
       check: ({ after }) => {
         if (after?.title === 'secret') return { include: ['alice'] }
@@ -61,10 +62,11 @@ export class TestActor extends DurableObject<Env> {
     return this.mofu.alarm()
   }
 
-  private async do(what: string, a: { mode?: Mode; from?: number; rows?: number; size?: number; key?: Key; values?: Values; fail?: boolean; times?: number }): Promise<unknown> {
+  private async do(what: string, a: { mode?: Mode; limits?: Partial<ActorOptions>; from?: number; rows?: number; size?: number; key?: Key; values?: Values; fail?: boolean; times?: number }): Promise<unknown> {
     const { sql } = this.ctx.storage
     if (what === 'mode') {
-      this.ctx.storage.kv.put('mode', a.mode)
+      if (a.mode) this.ctx.storage.kv.put('mode', a.mode)
+      if (a.limits) this.ctx.storage.kv.put('limits', a.limits)
       await this.ctx.storage.sync()
       return this.ctx.abort('started again in another mode')
     }
@@ -109,8 +111,8 @@ export class TestActor extends DurableObject<Env> {
       return { ...this.mofu.version, ms: Date.now() - began }
     }
     if (what === 'sizes') {
-      const of = (table: string, column: string) => (sql.exec('select 1 from sqlite_master where name = ?', table).toArray().length ? sql.exec(`select count(*) as rows, coalesce(sum(length(${column})), 0) as bytes from ${table}`).one() : { rows: 0, bytes: 0 })
-      return { database: sql.databaseSize, kept: of('mofu_kept', 'row'), log: of('mofu_log', 'entry') }
+      const of = (table: string, column: string) => (sql.exec('select 1 from sqlite_master where name = ?', table).toArray().length ? sql.exec(`select count(*) as rows, coalesce(sum(length(cast(${column} as blob))), 0) as bytes from ${table}`).one() : { rows: 0, bytes: 0 })
+      return { database: sql.databaseSize, copies: of('mofu_copies', 'row'), counted: (this.mofu as any).core.copies.bytes }
     }
     if (what === 'remake') {
       for (let i = 0; i < a.times!; i++) {

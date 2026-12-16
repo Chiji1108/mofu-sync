@@ -44,16 +44,17 @@ counts and bills. Times and memory are this machine's, and say how things grow, 
 
 | | Rows read | Rows written | Of which |
 | --- | --- | --- | --- |
-| A device inserts a row | 4 | 4 | the row, its key's index, the index on its version, the client's last batch |
-| A device updates a column | 7 | 3 | the row, the index on its version, the client's last batch |
-| A device deletes a row | 8 | 4 | the row taken out, its tombstone, the index on the tombstone's key, the client's last batch |
-| The app updates 1 row | 5 | 2 | the row, the index on its version |
-| The app updates 10 rows at once | 41 | 20 | the same, for each |
+| A device inserts a row | 6 | 4 | the row, its key's index, the index on its version, the client's last batch |
+| A device updates a column | 9 | 3 | the row, the index on its version, the client's last batch |
+| A device deletes a row | 10 | 4 | the row taken out, its tombstone, the index on the tombstone's key, the client's last batch |
+| The app updates 1 row | 6 | 2 | the row, the index on its version |
+| The app updates 10 rows at once | 42 | 20 | the same, for each |
 | The same, with a `changed` | | +0 | beside what `changed` itself writes |
 | The same, where `changed` throws | | +2 | the event log's entry, and the app's own write that was undone |
-| A device connects that missed nothing | 2 | 0 | |
-| It missed 10 rows of 10,000 | 11 | 0 | |
+| A device connects that missed nothing | 3 | 0 | |
+| It missed 10 rows of 10,000 | 12 | 0 | |
 | A new device takes 10,000 rows | 10,004 | 0 | |
+| A row is written over that a device being sent parts has yet to be sent | | +2 | the row as it was, and its removal later ([with several devices](/docs/project/catch-up-compared#as-built-with-several-devices)) |
 
 Mofu's record in a row is 22 bytes where the row was only inserted and 42 where one column was written since, beside two versions.
 

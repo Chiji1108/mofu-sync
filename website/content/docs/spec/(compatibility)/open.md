@@ -9,14 +9,11 @@ title: Open questions
   follow its rows.
 - [Parts](/docs/spec/connecting#in-parts) of tables whose rows follow others, or that are paged: a parent written last comes in a later part than
   its child, and what a device holds of a partition bears on what it keeps. Parts are built and tried for tables held whole.
-- **Parts that never end.** What is written while a device is sent parts comes again, so where as much is written between two parts as a part
-  holds, there is always another, and until the last the device shows none of it and pushes nothing. Tried with 20,000 rows of some 300 bytes, 6 MB in
-  7 parts: with 2,000 rows written again between two parts it took 17, and with 3,000 it had not ended after 200. Four ways were
-  compared, and one is proposed that always ends: to send the rows as they were at one version ([Catch-up, compared](/docs/project/catch-up-compared)).
-- **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds all that is sent until the last part: in a full resync as much as the actor's
-  tables, and more where rows are deleted and made again meanwhile. To be measured on phones and in browsers, with what a device does where there is
+- **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
+  tables. To be measured on phones and in browsers, with what a device does where there is
   no room: it must keep its rows and its outbox, and tell the app.
-- A device that does not ask for the next part: how long the actor waits. It holds nothing for it but where it had come to.
+- **A device too slow for the room an actor gives it.** Where the rows are written over faster than it takes them, and more would have to be kept for it than the
+  actor allows, it is closed and begins again, and may be closed again. Whether it should be told, so that the app can say so, is not settled.
 - How a row's size is counted alike on a device and on the actor, so
   that a device can tell before it sends.
 - How a device learns that a merging column's document is near the

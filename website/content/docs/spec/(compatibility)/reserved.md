@@ -9,10 +9,11 @@ Not in version 1; the message layouts keep space for them.
   ([Presence and broadcast](/docs/spec/presence-and-broadcast)).
 - A lighter resync: the device names the keys it holds and the actor says
   which are gone, in place of sending every row.
-- A full resync from a stored copy: welcome names a copy of the actor as it
+- A full resync from a stored copy: to a device that says in hello that it can take one, welcome names a copy of the actor as it
   was at some version, kept outside the actor (an object in R2), and the
   device takes that and then catches up from that version on. The
-  actor is not woken to send every row. Open with it: rows that exclude an
+  actor is not woken to send every row. A device that does not say so is sent the rows as ever, so a client of version 1 goes on as it is. What the copy
+  leaves to send is a difference since a version, and no new kind of one. Open with it: rows that exclude an
   identity, which no shared copy may hold; a copy for each partition; how
   fresh a copy must be, since the tombstones must still reach back to it;
   and who may fetch it ([Copies](/docs/architecture/downstream#copies)).

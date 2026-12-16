@@ -11,7 +11,7 @@ export { Rejected, type Entry, type Key, type Told, type Values, type Write } fr
 const DAY = 24 * 60 * 60 * 1000
 const IDENTITY = 'mofu-identity'
 
-export type ActorOptions = Pick<Options, 'resolutions' | 'check' | 'takes' | 'partBytes'> & {
+export type ActorOptions = Pick<Options, 'resolutions' | 'check' | 'takes' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
   manifest: Manifest
   /** The actor's epoch, kept outside it. It is read as the actor starts, and not again. */
   epoch: () => Promise<number>
@@ -59,7 +59,7 @@ class Socket implements Connection {
     if (this.ws.readyState === WebSocket.OPEN) this.ws.send(message)
   }
   close() {
-    this.ws.close(1000, 'replaced')
+    this.ws.close(1000)
   }
 }
 type Attached = { identity: string; client?: string; place?: Connection['place'] }
@@ -88,11 +88,15 @@ export class SyncActor {
       const epoch = await options.epoch()
       const another = this.core.start(epoch)
       this.events?.start()
+      const kept: Socket[] = []
       for (const ws of ctx.getWebSockets()) {
+        // One the actor closed is among them until the other end has answered.
+        if (ws.readyState !== WebSocket.OPEN) continue
         const { identity, client, place } = ws.deserializeAttachment() as Attached
         if (another) ws.close(1012, 'restored')
-        else if (client !== undefined) this.core.resume(this.socket(ws, client, identity, place))
+        else if (client !== undefined) kept.push(this.socket(ws, client, identity, place))
       }
+      this.core.resume(kept)
       this.alarmAt = (await ctx.storage.getAlarm()) ?? Infinity
       await this.after()
     })
@@ -145,6 +149,8 @@ export class SyncActor {
   /** What is due of Mofu's. The app's own work goes beside it, in the class's handler. */
   async alarm(): Promise<void> {
     this.alarmAt = Infinity
+    // First, since a delete is remembered for as long as someone is still to be told of it.
+    this.core.lapse()
     this.core.expire(Date.now() - this.options.tombstoneRetention)
     await this.after()
   }
@@ -152,10 +158,11 @@ export class SyncActor {
   /** What waits for `changed` is tried, and the alarm set for what is next. It is only ever brought forward. */
   private async after() {
     this.events?.drain()
-    const { oldestDelete } = this.core
+    const { oldestDelete, lapses = Infinity } = this.core
     // Deletes are dropped a day's worth at a time, so that the actor is not woken for each.
-    const expiry = oldestDelete === undefined ? Infinity : oldestDelete + this.options.tombstoneRetention + DAY
-    const next = Math.min(expiry, this.events?.waits ? Date.now() + 60_000 : Infinity)
+    // While someone is being sent parts they may have to stay, so the actor looks again when that one would lapse.
+    const expiry = oldestDelete === undefined || lapses < Infinity ? Infinity : oldestDelete + this.options.tombstoneRetention + DAY
+    const next = Math.min(expiry, lapses, this.events?.waits ? Date.now() + 60_000 : Infinity)
     if (next >= this.alarmAt) return
     this.alarmAt = next
     const set = await this.ctx.storage.getAlarm()

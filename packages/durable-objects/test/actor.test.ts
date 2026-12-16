@@ -176,3 +176,54 @@ test('an asynchronous transaction inside another is refused, and nothing of eith
   const { version, rows } = await w.tell('state')
   assert.deepEqual([version, rows], [0, []])
 })
+
+/** 2,000 rows in some 5 parts, and a device that has the first of them and asks for no more, while rows it has yet to be sent are written over. */
+const stalled = async (limits: object = {}) => {
+  const w = await world()
+  await w.tell('mode', { limits: { partBytes: 100_000, ...limits } })
+  await w.tell('insert', { rows: 2000, size: 100 })
+  const a = new Client(w, 'a', 'alice')
+  a.stalled = true
+  await a.connect()
+  await until('it has a part', () => a.messages === 2)
+  await w.tell('touch', { from: 1900, rows: 50, values: { title: '日本語と絵文字👩‍💻' } })
+  return { w, a }
+}
+
+test('a device that asks for no more is closed by the alarm, with what was kept for it, and begins again', async () => {
+  const { w, a } = await stalled({ partTimeout: 1500 })
+  assert.equal((await w.tell('sizes')).copies.rows, 50)
+  await until('it is closed', () => !a.open)
+  assert.deepEqual((await w.tell('sizes')).copies, { rows: 0, bytes: 0 })
+  a.stalled = false
+  await same(w, a)
+})
+
+test('asleep while a device is between two parts, the actor still has the rows as they were; stopped, it lets go of them', async () => {
+  const { w, a } = await stalled()
+  // Copies of what is not of ASCII: they are counted by what they take.
+  await w.tell('insert', { from: 5000, rows: 1 })
+  await w.tell('touch', { from: 1900, rows: 100, values: { title: 'again' } })
+  const born = await w.tell('born')
+  const { copies, counted } = await w.tell('sizes')
+  assert.deepEqual([copies.rows, counted], [100, copies.bytes])
+  await new Promise((r) => setTimeout(r, 15_000))
+  a.stalled = false
+  a.next()
+  await until('it has everything', () => a.rows.size === 2001)
+  assert.ok((await w.tell('born')) > born, 'the actor had been put to sleep')
+  assert.equal(a.full, 1)
+  await same(w, a)
+  assert.equal((await w.tell('sizes')).copies.rows, 0)
+
+  a.stalled = true
+  a.cursor = null
+  await a.connect()
+  await w.tell('touch', { from: 1900, rows: 50, values: { title: '三度目' } })
+  assert.equal((await w.tell('sizes')).copies.rows, 50)
+  await w.tell('stop')
+  const after = await w.tell('sizes')
+  assert.deepEqual([after.copies, after.counted], [{ rows: 0, bytes: 0 }, 0])
+  a.stalled = false
+  await same(w, a)
+})
