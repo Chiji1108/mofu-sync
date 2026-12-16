@@ -64,7 +64,7 @@ take.
 - **still** always has one: what it sends was fixed as it began. The device is then behind by what was written meanwhile, and takes that as the next difference, which is
   never more than the tables hold.
 - **log** has one too, but the device takes every write, though most were written over since. It falls further behind for as long as the writes go on,
-  and its log grows with them. A device that comes back shows something soonest, since it goes through each moment it missed.
+  and what is kept grows with them. A device that comes back shows something soonest, since it goes through each moment it missed.
 - The process took much memory in all three where 5,000 rows a second were written: 182 to 194 MB more for a new device, 143 to 149 MB for one that came back. So it is the
   writing that takes it, with what the collector had not freed. At 1,000 a second *still* took more for a new device, 138 MB where the others took 93, in the one run made of each, and why is not known.
 - No other device waited more than 66 ms, whichever way.
@@ -76,11 +76,11 @@ take.
 | **A device, built in four languages** | sets parts aside; a row may be said again; a delete of one it never had is passed over | sets parts aside and joins them | a version on every change; a change older than the row is passed over; updates of rows it lacks; some parts taken in at once, some not | as *rows* |
 | **Room on the device for parts** | no bound: 58 MB were set aside for 18 MB of rows | what the actor held at one moment | the rows, and what was written while they were read | as *rows* |
 | **Messages** | `more` and `next` | the same | one more: a moment with more to come | as *rows* |
-| **A very large transaction** | in parts | in parts | in parts, and kept whole in its log | in parts |
+| **A very large transaction** | in parts | in parts | in parts, and kept whole beside the rows | in parts |
 | **Deleted and made again** | a tombstone for each life | the same, each said once | in order, as it was | as *rows* |
-| **Away for long** | as long as tombstones are kept | the same | as long as its log is, which is far larger | both |
+| **Away for long** | as long as tombstones are kept | the same | as long as entries are kept, which take far more room | both |
 | **What was taken back** | is not sent | is not sent, but for what is taken back while it is being sent | **is sent** to a device that never had it | is not sent |
-| **The actor stops or sleeps** | nothing to mend | copies stay until no one needs them | its log is written with the change | the same |
+| **The actor stops or sleeps** | nothing to mend | copies stay until no one needs them | entries are written with the change | the same |
 | **On the server, once** | as built | copies, and reading the rows with them: some 100 lines in the trial | entries, their trimming, two ways to send | a log and its trimming, and no order to read all the rows in |
 
 ## What is proposed
