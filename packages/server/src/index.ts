@@ -6,7 +6,7 @@
 // attachments, presence and broadcast.
 
 import type { Manifest } from '@mofu-sync/definition'
-import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Page, Push, Range, Result, Value, Values, Welcome } from './messages.ts'
+import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Page, Push, Range, Refused, Result, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
 import { Table, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
@@ -25,6 +25,12 @@ export class Rejected {
 /** What a value column holds after a write: a function of what it held, what arrives, and whether the two are in conflict. */
 export type Resolution = (write: { current: Value; incoming: Value; conflict: boolean }) => Value | Rejected
 
+/**
+ * What an identity may do, or null for nothing. `membership` names which time it was let in: where it is another than the
+ * device last connected under, what the device has not sent is handed back to the app there, and not sent.
+ */
+export type Access = 'read' | 'write' | { access: 'read' | 'write'; membership?: string } | null
+
 /** One change of a device's, as the app's check is given it. Null for a row that is not there. */
 export type Write = { table: string; identity: string; before: Values | null; after: Values | null }
 /** What a check answers: nothing, to take it as it is; a refusal; or whom a new row is for. */
@@ -42,6 +48,11 @@ export type Options = {
   resolutions?: Record<string, Record<string, Resolution>>
   /** The app's check on each change of a device's. */
   check?: (write: Write) => Answer
+  /**
+   * Whether an identity may connect, and may write: anyone may both, where it is not said. It is asked as a device connects, before
+   * anything a device says is acted on, as the actor starts, of whoever stayed connected, and at `recheck`.
+   */
+  connect?: (identity: string) => Access
   /** Whether a device whose definition has this digest may connect. */
   takes?: (digest: string) => boolean
   /** Told what a transaction changed, inside it and at its end, in parts of about `partBytes`. What it throws undoes the transaction. */
@@ -64,6 +75,8 @@ export type Options = {
 export interface Connection {
   readonly client: string
   readonly identity: string
+  /** Set as it is welcomed: who it was let in as, and the digest of its definition. */
+  as?: { identity: string; contract: string }
   /** Set while it is being sent more than a message holds. */
   place: Place | null
   send(message: string): void
@@ -96,6 +109,8 @@ export class Core {
   private open = false
   private telling: { after: number; bytes: number; changes: Told[]; sizes: number[] } = { after: 0, bytes: 0, changes: [], sizes: [] }
   private inExtension = false
+  /** In a transaction: whose access is to be looked at once it has committed. */
+  private rechecks = new Set<string>()
 
   constructor(options: Options) {
     this.options = options
@@ -142,20 +157,58 @@ export class Core {
   hello(to: Connection, hello: Hello): void {
     const earlier = this.connected.get(hello.client)
     if (earlier && earlier !== to) this.end(earlier)
+    // The database is another's than who is asking: neither is sent what is the other's.
+    if (hello.account !== to.identity) return this.refuse(to, 'unauthenticated')
+    const may = this.access(to.identity)
+    if (!may) return this.refuse(to, 'refused')
     if (!(this.options.takes?.(hello.contract) ?? true)) {
       to.send(JSON.stringify({ type: 'incompatible' } satisfies Incompatible))
       return to.close()
     }
     // What the device holds was sent to someone else, is of another actor, or may have a row it would not be told is gone.
-    const fullResync = hello.cursor === null || hello.actor !== this.id || hello.cursor < this.expiredThrough || hello.syncedIdentity !== to.identity
+    const fullResync = hello.cursor === null || hello.actor !== this.id || hello.cursor < this.expiredThrough || hello.syncedIdentity !== may.identity
+    to.as = { identity: may.identity, contract: hello.contract }
     this.connected.set(to.client, to)
-    to.send(JSON.stringify({ type: 'welcome', actor: this.id, identity: to.identity, version: this.version, lastBatch: this.client(hello.client).number, fullResync } satisfies Welcome))
+    to.send(JSON.stringify({ type: 'welcome', actor: this.id, identity: may.identity, version: this.version, lastBatch: this.client(hello.client).number, fullResync } satisfies Welcome))
     this.read([to], fullResync ? null : hello.cursor)
+  }
+
+  private access(identity: string) {
+    const may = this.options.connect ? call(this.options.connect, identity) : 'write'
+    if (!may) return undefined
+    const { access, membership } = typeof may === 'string' ? { access: may, membership: undefined } : may
+    return { writes: access === 'write', identity: membership === undefined ? identity : JSON.stringify([identity, membership]) }
+  }
+  /** What one that was welcomed may do now. One that may not stay is closed, and it is as if it were not there. */
+  private still(c: Connection) {
+    // Another of the client's has taken its place.
+    if (this.connected.get(c.client) !== c) return undefined
+    try {
+      const may = this.access(c.identity)
+      if (!may) return void this.refuse(c, 'refused')
+      if (may.identity === c.as?.identity) return may
+    } catch (e) {
+      // Not known to be let in, it is not kept. It is asked again as it connects again.
+      console.error(e)
+    }
+    return void this.end(c)
+  }
+  private refuse(c: Connection, reason: Refused['reason']) {
+    c.send(JSON.stringify({ type: 'refused', reason } satisfies Refused))
+    this.end(c)
+  }
+  /**
+   * What an identity may do has changed: its connections are looked at again. In a transaction it is done once that has committed,
+   * before anything more is sent, and not at all where it has not.
+   */
+  recheck(identity: string): void {
+    if (this.open) return void this.rechecks.add(identity)
+    for (const c of [...this.connected.values()]) if (c.identity === identity) this.still(c)
   }
 
   /** The device has the last part it was sent, and takes the next. */
   next(to: Connection): void {
-    if (this.connected.get(to.client) === to && to.place) this.send([to], to.place)
+    if (this.still(to) && to.place) this.send([to], to.place)
   }
   /** What has changed since a version, or all there is, as it is now. */
   private read(to: Connection[], since: number | null, last?: Last) {
@@ -167,13 +220,15 @@ export class Core {
   }
 
   /**
-   * The connections the host kept while the actor slept, all of them, or none: each was welcomed, and has missed nothing.
+   * The connections the host kept while the actor slept, all of them, or none: each was welcomed, and has missed nothing. The app
+   * may have been deployed anew meanwhile, so one it would not welcome now is closed.
    * It is called once, after `start`. What was copied for one that is no longer among them is let go.
    */
   resume(connections: Connection[]) {
     for (const c of connections) {
       this.connected.set(c.client, c)
       if (c.place) this.copies.readers.add(c)
+      if (this.still(c) && !(this.options.takes?.(c.as!.contract) ?? true)) this.end(c)
     }
     this.copies.release()
   }
@@ -190,15 +245,16 @@ export class Core {
 
   /** A batch: applied once, each operation by the one rule, and answered. */
   push(from: Connection, push: Push): void {
-    // Read from a socket that is no longer the client's, it is not applied.
-    if (this.connected.get(from.client) !== from) return
+    // Read from a socket that is no longer the client's, or of one who may not connect any more, it is not applied.
+    const may = this.still(from)
+    if (!may) return
     if (push.batch <= this.client(from.client).number) return
     const after = this.version
     const batch: Batch = { number: push.batch, after, version: after }
     const results: Result[] = []
     this.transaction(() => {
       for (const op of push.ops) {
-        const { result, reason } = this.apply(op, after, from.identity)
+        const { result, reason } = may.writes ? this.apply(op, after, from.identity) : rejected('only reading is allowed here')
         results.push(reason === undefined ? [op.seq, result] : [op.seq, result, reason])
       }
       // What an extension writes after it is no part of the batch: the device has not seen that.
@@ -218,7 +274,7 @@ export class Core {
    * it keeps the page aside until what it is sent has come as far.
    */
   ask(from: Connection, ask: Ask): void {
-    if (this.connected.get(from.client) !== from) return
+    if (!this.still(from)) return
     const t = this.table(ask.table)
     if (t.whole) throw new Error(`"${t.name}" is held whole, and is not asked for`)
     const page: Page = { type: 'page', request: ask.request, rows: [], ranges: [], version: this.version }
@@ -323,16 +379,19 @@ export class Core {
     } catch (e) {
       this.version = after
       this.copies.bytes = bytes
+      this.rechecks.clear()
       throw e
     } finally {
       this.open = false
     }
+    for (const identity of this.rechecks) this.recheck(identity)
+    this.rechecks.clear()
     const { from, batch, results } = push ?? {}
     // One still being sent something large comes to these too, in its own time.
     const others = [...this.connected.values()].filter((c) => c !== from && !c.place)
     if (this.version > after) this.read(others, after, {})
     // A batch that changed nothing is still answered.
-    if (from && !from.place) this.read([from], after, { batch, results })
+    if (from && !from.place && this.connected.get(from.client) === from) this.read([from], after, { batch, results })
     while (this.copies.bytes > (this.options.copiesMaxBytes ?? 1_000_000_000) && this.copies.readers.size > 0) {
       this.end([...this.copies.readers].reduce((x, y) => (y.place!.through < x.place!.through ? y : x)))
     }

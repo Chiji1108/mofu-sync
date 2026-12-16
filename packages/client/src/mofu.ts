@@ -2,7 +2,7 @@
 // (device.ts); here are its sockets, and who is told what.
 
 import { adds, type Definition, type Manifest } from '@mofu-sync/definition'
-import type { Ask, Changes, Incompatible, Next, Page, Push, Value, Welcome } from '@mofu-sync/server'
+import type { Ask, Changes, Incompatible, Next, Page, Push, Refused, Value, Welcome } from '@mofu-sync/server'
 import { ClientUnconfirmed, Device, type OperationOutcome, type Part, type Session, type Transactions } from './device.ts'
 import { OutOfStep, type Place, type Ranges } from './rows.ts'
 
@@ -16,6 +16,11 @@ export type Database = Transactions & {
 
 export type Options = {
   database: Database
+  /**
+   * Whose the database is: who is signed in, by the same text as the server knows them by. The first it is opened for has it from then on,
+   * and for another it does not open. Until someone is signed in there is nobody to sync for, and `mofu` is not called.
+   */
+  account: string
   /** The definition as it was generated, and the column of the device's tables that names the sync actor a row belongs to. */
   tables: { definition: Definition; actor: string }
   /** Where the app's Worker is. A sync actor's name is added to it. */
@@ -29,6 +34,9 @@ export type Status =
   | 'syncing' // connected, with changes still to send or to receive
   | 'synced' // nothing to send, and everything received
   | 'incompatible' // the server does not take this app's sync contract. Changes are kept, and Mofu tries again
+  | 'unauthenticated' // nobody is signed in at the server, or another than the database's account. Changes are kept, and nothing is tried until `connect` is called again
+  | 'refused' // the person may not connect to this sync actor. The same holds
+  | 'ended' // the sync actor is no more. The same holds
   | 'clientUnconfirmed' // the database was set back, or is not the only one with its client id, until `startAsNewClient()`
 
 /**
@@ -62,6 +70,7 @@ export async function mofu(options: Options): Promise<Mofu> {
   const { definition, actor } = options.tables
   if (definition.format !== 1) throw new Error('the definition is of a form this client was not built for')
   const device = new Device(options.database, {
+    account: options.account,
     tables: definition.manifest.tables.map((t) => ({ ...t, actor })),
     contract: definition.digest,
     manifest: JSON.stringify(definition.manifest),
@@ -273,7 +282,7 @@ export class Actor {
     this.state.set('offline')
   }
 
-  /** Holds it and stays connected to it. It does not wait to be connected: `status` says. */
+  /** Holds it and stays connected to it. It does not wait to be connected: `status` says. Called again, it tries again where it was refused. */
   async connect(): Promise<void> {
     this.wanted = true
     this.begin()
@@ -353,8 +362,14 @@ export class Actor {
     if (this.ws !== ws) return
     const { device } = this.mofu
     const session = this.session!
-    const m = JSON.parse(data) as Welcome | Incompatible | Changes | Page
+    const m = JSON.parse(data) as Welcome | Incompatible | Refused | Changes | Page
     if (m.type === 'incompatible') return this.lost('incompatible')
+    if (m.type === 'refused') {
+      // Said, and not guessed. What is here stays until the app says otherwise, and it is the app that tries again.
+      this.wanted = false
+      this.tries = 0
+      return this.drop(m.reason)
+    }
     if (m.type === 'welcome') {
       this.state.set('syncing')
       return device.welcome(session, m)

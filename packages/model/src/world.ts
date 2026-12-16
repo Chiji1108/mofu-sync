@@ -84,6 +84,8 @@ export class World {
   /** The actor whose rows a device had when each operation was made, where it held any. */
   private madeOn = new Map<string, number | null>()
   private resetByUpdate = false
+  /** A device was let in as another than before. */
+  private letInAnew = false
   /** The cursor each device had, and for which actor and identity, to see that it does not go back. */
   private last: ({ actor: number; identity: number; cursor: number } | undefined)[] = []
   problems: string[] = []
@@ -224,6 +226,7 @@ export class World {
         if (dev.identity === s.identity) return
         this.close(s.d)
         dev.identity = s.identity
+        this.letInAnew = true
         return
       case 'update':
         // The app starts again as the newest build.
@@ -343,7 +346,7 @@ export class World {
           if (result !== 'removed' && did !== undefined && this.actor.applied.get(`${dev.id}:${seq}`) !== made.get(seq)) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}, and the actor applied another of that seq`)
           // A reset is told of what the actor answered so, a write to a column restarted since; or, after an actor was restored, only of what the actor as it now is never applied.
           const lost = this.actorChanged || this.resetByUpdate
-          if (result === 'reset' ? did !== 'reset' && (!lost || did !== undefined) : result === 'removed' ? !lost : result !== did) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}; the actor did ${did}`)
+          if (result === 'reset' ? did !== 'reset' && (!(lost || this.letInAnew) || did !== undefined) : result === 'removed' ? !lost : result !== did) this.problems.push(`device ${dev.id} was told ${result} of operation ${seq}; the actor did ${did}`)
         }
         return
       }

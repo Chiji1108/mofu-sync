@@ -15,7 +15,7 @@ const table = {
 const make = async (count?: { statements: number }) => {
   const db = new DatabaseSync(':memory:')
   db.exec(`create table "odd ""table's""" ("the actor" text, at integer not null, room text not null, x real not null, "a 'col""" text unique, n real not null default 0, draft text, primary key ("the actor", room, at, x))`)
-  const device = new Device(nodeDatabase(() => db, count), { tables: [table], contract: 'c', manifest: 'c' })
+  const device = new Device(nodeDatabase(() => db, count), { account: 'me', tables: [table], contract: 'c', manifest: 'c' })
   await device.start('me', () => true)
   const { session } = await device.open('w')
   await device.welcome(session, { type: 'welcome', actor: 'a', identity: 'i', version: 0, lastBatch: 0, fullResync: true })

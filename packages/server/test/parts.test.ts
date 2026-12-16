@@ -41,7 +41,7 @@ class Taker {
     this.closed = this.caughtUp = this.pushedHere = false
     const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(m)), close: () => void (this.line === line && (this.closed = true)) }
     this.line = line
-    core.hello(line, { type: 'hello', contract: '', client: this.id, actor: this.cursor === null ? null : 'a', cursor: this.cursor, syncedIdentity: 'x' })
+    core.hello(line, { type: 'hello', contract: '', client: this.id, account: 'x', actor: this.cursor === null ? null : 'a', cursor: this.cursor, syncedIdentity: 'x' })
   }
   /** Reads one message. Says whether it asks for the next, and the version it now stands at if it took something in. */
   read(): { next: boolean; at?: number } {

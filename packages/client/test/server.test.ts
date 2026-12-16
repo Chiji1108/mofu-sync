@@ -27,7 +27,7 @@ class Phone {
   }
   /** The app is opened: nothing is left of it but its database. */
   async start() {
-    this.device = new Device(nodeDatabase(() => this.db), { tables: manifest.tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
+    this.device = new Device(nodeDatabase(() => this.db), { account: 'x', tables: manifest.tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
     await this.device.start(this.id, () => true)
   }
   async connect(core: Core) {

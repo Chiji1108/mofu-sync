@@ -39,7 +39,7 @@ const make = (more: Partial<Options> = {}, changed?: (e: Entry, core: Core) => v
 const connect = (core: Core, client: string, cursor: number | null = null) => {
   const sent: string[] = []
   const line: Connection = { client, identity: 'alice', place: null, send: (m) => void sent.push(m), close: () => {} }
-  core.hello(line, { type: 'hello', contract: '', client, actor: cursor === null ? null : 'actor', cursor, syncedIdentity: 'alice' })
+  core.hello(line, { type: 'hello', contract: '', client, account: 'alice', actor: cursor === null ? null : 'actor', cursor, syncedIdentity: 'alice' })
   const read = () => sent.splice(0).map((m) => JSON.parse(m)).filter((m) => m.type === 'changes') as Changes[]
   return { line, read, sent }
 }

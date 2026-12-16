@@ -4,14 +4,14 @@
 
 import type { Manifest } from '@mofu-sync/definition'
 import { Events } from '@mofu-sync/server/events'
-import { Core, type Ask, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Sql, type Value, type Values } from '@mofu-sync/server'
+import { Core, type Ask, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Refused, type Sql, type Value, type Values } from '@mofu-sync/server'
 
-export { Rejected, type Entry, type Key, type Told, type Values, type Write } from '@mofu-sync/server'
+export { Rejected, type Access, type Entry, type Key, type Told, type Values, type Write } from '@mofu-sync/server'
 
 const DAY = 24 * 60 * 60 * 1000
 const IDENTITY = 'mofu-identity'
 
-export type ActorOptions = Pick<Options, 'resolutions' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
+export type ActorOptions = Pick<Options, 'resolutions' | 'connect' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
   manifest: Manifest
   /** The actor's epoch, kept outside it. It is read as the actor starts, and not again. */
   epoch: () => Promise<number>
@@ -21,8 +21,19 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'check' | 'takes' | 'pa
   changed?: (entry: Entry) => void | undefined
 }
 
-/** A device's request, sent on to its actor with who is asking. */
-export function toActor(request: Request, to: { actor: { fetch(request: Request): Promise<Response> }; identity: string }): Promise<Response> {
+/**
+ * A device's request, sent on to its actor with who is asking. With nobody signed in, the device is told so: a browser is not told why
+ * a socket was not opened, so it is opened, says it, and is closed.
+ */
+export async function toActor(request: Request, to: { actor: { fetch(request: Request): Promise<Response> }; identity: string | null }): Promise<Response> {
+  if (to.identity === null) {
+    if (request.headers.get('upgrade') !== 'websocket') return new Response(null, { status: 401 })
+    const { 0: theirs, 1: ours } = new WebSocketPair()
+    ours.accept()
+    ours.send(JSON.stringify({ type: 'refused', reason: 'unauthenticated' } satisfies Refused))
+    ours.close(1000)
+    return new Response(null, { status: 101, webSocket: theirs })
+  }
   const sent = new Request(request)
   sent.headers.set(IDENTITY, encodeURIComponent(to.identity))
   return to.actor.fetch(sent)
@@ -39,20 +50,28 @@ class Socket implements Connection {
   readonly ws: WebSocket
   readonly client: string
   readonly identity: string
-  private at: Connection['place']
-  constructor(ws: WebSocket, client: string, identity: string, place: Connection['place'] = null) {
+  private kept: Pick<Connection, 'as' | 'place'>
+  constructor(ws: WebSocket, client: string, identity: string, kept: Pick<Connection, 'as' | 'place'> = { place: null }) {
     this.ws = ws
     this.client = client
     this.identity = identity
-    this.at = place
+    this.kept = kept
+  }
+  private keep(more: Partial<Connection>) {
+    this.kept = { ...this.kept, ...more }
+    this.ws.serializeAttachment({ identity: this.identity, client: this.client, ...this.kept } satisfies Attached)
+  }
+  get as() {
+    return this.kept.as
+  }
+  set as(as) {
+    this.keep({ as })
   }
   get place() {
-    return this.at
+    return this.kept.place
   }
   set place(place) {
-    if (place === null && this.at === null) return
-    this.at = place
-    this.ws.serializeAttachment({ identity: this.identity, client: this.client, place } satisfies Attached)
+    if (place !== null || this.kept.place !== null) this.keep({ place })
   }
   send(message: string) {
     // One that has closed is told of soon enough, by `webSocketClose`.
@@ -62,7 +81,8 @@ class Socket implements Connection {
     this.ws.close(1000)
   }
 }
-type Attached = { identity: string; client?: string; place?: Connection['place'] }
+/** One that has not been welcomed has no `client` yet, or no `as`. */
+type Attached = { identity: string; client?: string } & Partial<Pick<Connection, 'as' | 'place'>>
 
 export class SyncActor {
   private ctx: DurableObjectState
@@ -92,9 +112,9 @@ export class SyncActor {
       for (const ws of ctx.getWebSockets()) {
         // One the actor closed is among them until the other end has answered.
         if (ws.readyState !== WebSocket.OPEN) continue
-        const { identity, client, place } = ws.deserializeAttachment() as Attached
+        const { identity, client, as, place = null } = ws.deserializeAttachment() as Attached
         if (another) ws.close(1012, 'restored')
-        else if (client !== undefined) kept.push(this.socket(ws, client, identity, place))
+        else if (client !== undefined && as) kept.push(this.socket(ws, client, identity, { as, place }))
       }
       this.core.resume(kept)
       this.alarmAt = (await ctx.storage.getAlarm()) ?? Infinity
@@ -102,8 +122,8 @@ export class SyncActor {
     })
   }
 
-  private socket(ws: WebSocket, client: string, identity: string, place?: Connection['place']): Socket {
-    const socket = new Socket(ws, client, identity, place)
+  private socket(ws: WebSocket, client: string, identity: string, kept?: Pick<Connection, 'as' | 'place'>): Socket {
+    const socket = new Socket(ws, client, identity, kept)
     this.sockets.set(ws, socket)
     return socket
   }
@@ -124,7 +144,6 @@ export class SyncActor {
       const m = JSON.parse(message as string) as Hello | Push | Next | Ask
       if (m.type === 'hello') {
         const { identity } = ws.deserializeAttachment() as Attached
-        ws.serializeAttachment({ identity, client: m.client } satisfies Attached)
         this.core.hello(this.socket(ws, m.client, identity), m)
       } else {
         const from = this.sockets.get(ws)
@@ -183,6 +202,14 @@ export class SyncActor {
   }
   restartColumns(table: string, key: Key, values: Values) {
     this.transaction(() => this.core.restartColumns(table, key, values))
+  }
+  /**
+   * Says that what an identity may do has changed. `connect` is asked again for each of its connections, and one that may not stay is
+   * closed. Said in the transaction that changes it, it is done where that commits and only there, before anything more is sent. Left
+   * out, whoever is connected goes on being sent what is written until their connection ends.
+   */
+  recheck(identity: string): void {
+    this.core.recheck(identity)
   }
   /** Several writes as one: where `body` throws none is kept. */
   transaction(body: () => void | undefined): void {
