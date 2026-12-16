@@ -20,8 +20,9 @@ column generation its operation was made on, where there is one. Each merging co
 made ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 
 The message is not kept. Sent again, it is made again from the batch's
-operations and the own versions, neither of which changes while it is in flight; it says the
-same, less any operation that has left the outbox meanwhile. The merge payload of a
+operations, which do not change while it is in flight; it says the
+same, less any operation that has left the outbox meanwhile. The own versions may be one pair more, where the device has connected
+again and was told once more of the batch before. The merge payload of a
 merging column may hold more than it did, where the app has written the
 column since: merged, that comes to the same as sending the two apart.
 
