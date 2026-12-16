@@ -195,7 +195,7 @@ export class BothActor extends Actor {
     const line = this.#lines.get(from ?? this.sockets.get(client)!)
     const noting = (op: Op) => ((this.#op = op), operation(op))
     const ops = { *[Symbol.iterator]() { for (const op of p.ops) yield noting(op) } }
-    if (line) this.#core.push(line, { type: 'push', batch: p.batch, ops: ops as unknown as Operation[] })
+    if (line) this.#core.push(line, { type: 'push', batch: p.batch, ops: ops as unknown as Operation[], own: p.own.map((o): [number, number] => [o.after, o.version]) })
     this.#instead(() => super.push(client, p, from))
   }
   override ask(sock: Socket, q: Ask) {

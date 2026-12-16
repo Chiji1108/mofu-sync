@@ -11,6 +11,7 @@ sends:
 | Field | Meaning |
 | --- | --- |
 | batch | the in-flight batch's number |
+| own versions | of each batch in the device's *own versions*, the actor's version before it and after it ([When a batch is confirmed](#when-a-batch-is-confirmed)) |
 | changes | the batch's operations as row changes, in their order ([How operations combine](/docs/spec/device-state#how-operations-combine)), each with the seq of its last operation |
 
 Each value column of an update carries its base version and its edit time, as its operation holds
@@ -19,8 +20,7 @@ column generation its operation was made on, where there is one. Each merging co
 made ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 
 The message is not kept. Sent again, it is made again from the batch's
-operations, which do not change while in flight but for their base versions
-([When a batch is confirmed](#when-a-batch-is-confirmed)); it says the
+operations and the own versions, neither of which changes while it is in flight; it says the
 same, less any operation that has left the outbox meanwhile. The merge payload of a
 merging column may hold more than it did, where the app has written the
 column since: merged, that comes to the same as sending the two apart.
@@ -124,7 +124,8 @@ For an *update*:
 5. Each value column whose version on the actor is greater than its base version is
    in **conflict**: it was changed after what the device had seen. A
    column this batch has itself written is not in conflict, whatever its
-   base version. Each value column is then **resolved**, in conflict or
+   base version, nor is one whose version lies within the push's own versions: after the first
+   of a pair, and at or before the second. Each value column is then **resolved**, in conflict or
    not, by the column's resolution ([Column strategies](/docs/spec/definition#column-strategies)):
    - *overwrite*: the arriving value stands;
    - *reject*: in conflict, the column is taken out of the change;
@@ -224,18 +225,21 @@ device.
 ## When a batch is confirmed
 
 A changes message that names a batch of the device's also gives the
-actor's version before that batch and after it. For each update left in
-the outbox, of a row the device holds as confirmed under the generation the
-update names: where the confirmed version of a column lies after the
-first and at or before the second, the batch wrote that column, and the
-update's base version for it is raised to that version.
+actor's version before that batch and after it. Where that batch was in flight, the device adds the two to its *own versions*,
+with the last seq it has given. It drops those where no operation up to that seq is left in the outbox: what was recorded later was
+made on the rows as they then were. So it keeps no more of them than the batches its outbox came to at one time, however long it goes on writing. Every push carries them.
 
 Why. The operation left in the outbox was recorded after the batch's own,
 on a row that showed the batch's value. If the actor took that value, the
 later edit rests on what the actor now holds, and is not in conflict with
 it. If the actor did not (the column was in conflict under *reject*, or
 was written by someone else since), the column's version lies outside the
-batch's, the base version stays, and the next push meets the rule again.
+batch's, and the edit is in conflict.
+
+The device looks at no row for this. It may not hold the one that was written: it never held its
+partition, or has let it go, or is taking the actor whole again and has yet to be sent its page.
+
+An *insert* that finds a row there was made knowing of none, so own versions are not looked at for it.
 
 So a device that is the only one writing gets, once confirmed, exactly
 the rows its app saw.

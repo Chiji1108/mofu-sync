@@ -6,7 +6,7 @@
 // attachments, presence and broadcast.
 
 import type { Manifest } from '@mofu-sync/definition'
-import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Page, Push, Range, Refused, Result, Value, Values, Welcome } from './messages.ts'
+import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
 import { Table, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
@@ -258,7 +258,7 @@ export class Core {
     const results: Result[] = []
     this.transaction(() => {
       for (const op of push.ops) {
-        const { result, reason } = may.writes ? this.apply(op, after, from.identity) : rejected('only reading is allowed here')
+        const { result, reason } = may.writes ? this.apply(op, after, from.identity, {}, push.own) : rejected('only reading is allowed here')
         results.push(reason === undefined ? [op.seq, result] : [op.seq, result, reason])
       }
       // What an extension writes after it is no part of the batch: the device has not seen that.
@@ -427,9 +427,9 @@ export class Core {
 
   /**
    * How one change is applied. `start` is the version before its batch, and `identity` null for a write of the app's on
-   * the server.
+   * the server. `own` is the push's.
    */
-  private apply(op: Operation, start: number, identity: string | null, said: { exclude?: string[]; include?: string[] } = {}): Judged {
+  private apply(op: Operation, start: number, identity: string | null, said: { exclude?: string[]; include?: string[] } = {}, own: Own = []): Judged {
     const t = this.tables.get(op.table)
     if (!t?.isKey(op.key)) return rejected('no such table or key')
     const row = t.get(op.key)
@@ -455,7 +455,7 @@ export class Core {
         const written: string[] = []
         for (const [c, v] of given) {
           if (t.places(c) || row.restarted[c] !== undefined) continue
-          const value = t.columns.get(c)!.representation === 'counter' ? sum(row.values[c]!, v) : this.resolve(t, c, row, v, 0, start, identity)
+          const value = t.columns.get(c)!.representation === 'counter' ? sum(row.values[c]!, v) : this.resolve(t, c, row, v, 0, start, [], identity)
           if (value === undefined) return rejected('a counter cannot hold the sum')
           if (value instanceof Rejected || value === row.values[c]) continue
           next.values[c] = value
@@ -522,7 +522,7 @@ export class Core {
         reset = true
         continue
       }
-      const value = counter ? sum(row.values[c]!, w.amount!) : this.resolve(t, c, row, w.value!, w.base ?? 0, start, identity)
+      const value = counter ? sum(row.values[c]!, w.amount!) : this.resolve(t, c, row, w.value!, w.base ?? 0, start, own, identity)
       if (value === undefined) return rejected('a counter cannot hold the sum')
       if (value instanceof Rejected) {
         refused = value
@@ -540,12 +540,12 @@ export class Core {
     return this.save(t, next, written, row)
   }
 
-  private resolve(t: Table, column: string, row: Row, incoming: Value, base: number, start: number, identity: string | null): Value | Rejected {
+  private resolve(t: Table, column: string, row: Row, incoming: Value, base: number, start: number, own: Own, identity: string | null): Value | Rejected {
     // A write of the app's on the server is not resolved: it sets the value.
     if (identity === null) return incoming
     const held = row.wrote[column] ?? row.arrival
-    // Changed after what the device had seen, and not by this batch.
-    const conflict = held > base && held <= start
+    // Changed after what the device had seen, and not by this batch or one of its before this.
+    const conflict = held > base && held <= start && !own.some(([after, through]) => held > after && held <= through)
     const value = (this.options.resolutions?.[t.name]?.[column] ?? overwrite)({ current: row.values[column]!, incoming, conflict })
     return value instanceof Rejected || fits(t.columns.get(column)!, value) ? value : new Rejected('the resolution gave no value of this column')
   }

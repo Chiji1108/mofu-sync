@@ -94,6 +94,49 @@ test('a device writing alone gets exactly what its app saw', () => {
   )
 })
 
+test('a device writing alone is never refused an edit of its own, whatever it holds of the rows by then', () => {
+  const alone = steps(1, ['t', 'm', 'c'], many).filter((s) => [...quiet, 'pass', 'want', 'unwant', 'older', 'around', 'fetch'].includes(s.do) && !('bad' in s && s.bad))
+  let unseen = 0
+  fc.assert(
+    fc.property(history(alone), (list) => {
+      const w = new World(1)
+      w.actor.rules = { a: 'reject', b: 'reject' }
+      const d = w.devices[0]!
+      const sets = new Set<number>()
+      const look = () => {
+        for (const o of d.outbox) if (o.kind === 'set') sets.add(o.seq)
+        for (const [seq, result] of d.told) assert.ok(!(result === 'rejected' && sets.has(seq)), `edit ${seq} was refused`)
+      }
+      for (const s of list) {
+        // A row made where one is that the device has let go of is made knowing of none, and is in conflict with it.
+        if (s.do === 'insert' && w.actor.db[s.table].has(s.key) && !d.visible()[s.table].has(s.key)) continue
+        w.step(s)
+        look()
+        unseen += d.outbox.filter((o) => o.kind === 'set' && !d.confirmed[o.table].has(o.key) && w.actor.db[o.table].has(o.key)).length
+      }
+      w.settle()
+      look()
+    }),
+    { numRuns: runs },
+  )
+  // The histories hold what this is about: an edit of a row the actor has and the device no longer does.
+  assert.ok(unseen > runs / 100, `${unseen}`)
+})
+
+test('a device that never stops writing keeps its own versions of one batch, and no more', () => {
+  const w = new World(3)
+  const all = (what: 'connect' | 'push' | 'actorReads' | 'deviceReads', times = 1) => { for (let i = 0; i < times; i++) for (const d of [0, 2]) w.step({ do: what, d }) }
+  all('connect'), all('actorReads'), all('deviceReads', 3)
+  w.step(make(0, 't', 'k')), w.step(make(2, 't', 'l'))
+  for (let i = 0; i < 100; i++) {
+    all('push')
+    // Written while the one before is on its way, so something always waits.
+    for (const d of [0, 2]) w.step({ do: 'set', d, table: 't', key: d ? 'l' : 'k', bad: false, col: 'a', value: i % 5 })
+    all('actorReads'), all('deviceReads', 4)
+    assert.deepEqual(w.devices.map((d) => [d.outbox.length, d.own.length]), [[1, 1], [0, 0], [1, 1]])
+  }
+})
+
 const { keep, strays } = keeper('')
 /**
  * A fixed history, and a test vector of it: its steps and the state it ends
@@ -135,6 +178,43 @@ vector('a row made with one it follows, that was deleted and made again in the s
   for (const s of w.socks) assert.deepEqual((s.down.at(-1) as Extract<Down, { type: 'line' }>).changes.map((c) => `${c.kind} ${c.table}`), ['insert m'])
   for (const d of [0, 1]) sync(w, d)
   for (const d of w.devices) assert.deepEqual([d.confirmed.m.get('k')!.a.value, d.confirmed.c.size], [2, 0])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('an edit made while the row\'s insert was on its way, of a row the device does not hold once it is confirmed, is not in conflict', 2, (w) => {
+  w.step({ do: 'rules', rules: { a: 'reject', b: 'reject' } })
+  sync(w, 0)
+  // The app has not asked for the partition.
+  w.step(make(0, 'm', 'k', { a: 1 }))
+  w.step({ do: 'push', d: 0 })
+  w.step({ do: 'set', d: 0, table: 'm', key: 'k', bad: false, col: 'a', value: 2 })
+  for (const s of ['actorReads', 'deviceReads', 'push'] as const) w.step({ do: s, d: 0 })
+  assert.equal(w.devices[0]!.confirmed.m.has('k'), false)
+  sync(w, 0)
+  assert.equal(w.actor.db.m.get('k')!.a.value, 2)
+  assert.deepEqual(w.devices[0]!.told.map(([, r]) => r), ['applied', 'applied'])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('an edit of a row the device does not hold is in conflict with what another wrote after its own', 3, (w) => {
+  w.step({ do: 'rules', rules: { a: 'reject', b: 'reject' } })
+  sync(w, 0)
+  sync(w, 2)
+  w.step({ do: 'want', d: 2, partition: 'x' })
+  sync(w, 2)
+  w.step(make(0, 'm', 'k', { a: 1 }))
+  w.step({ do: 'push', d: 0 })
+  w.step({ do: 'set', d: 0, table: 'm', key: 'k', bad: false, col: 'a', value: 2 })
+  w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'deviceReads', d: 2 })
+  w.step({ do: 'set', d: 2, table: 'm', key: 'k', bad: false, col: 'a', value: 3 })
+  w.step({ do: 'push', d: 2 })
+  w.step({ do: 'actorReads', d: 2 })
+  sync(w, 0)
+  assert.equal(w.actor.db.m.get('k')!.a.value, 3)
+  assert.deepEqual(w.devices[0]!.told.map(([, r]) => r), ['applied', 'rejected'])
   w.settle()
   assert.deepEqual(w.differences(), [])
 })

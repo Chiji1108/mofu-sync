@@ -96,10 +96,12 @@ Three things the rules left open, decided by what held when run.
 - **An edit made on top of an unanswered edit is judged against that
   edit.** The server keeps, with each device's last batch number, the
   versions that batch took. Every message that names a batch carries
-  them. For an operation left in its outbox, a device raises the base version to the
-  column's version when that version is one the batch took. A device
+  them. While something waits in its outbox a device keeps those pairs, and sends them with each push: a
+  column whose version is one of them was written by the device itself. A device
   writing alone therefore gets exactly what its app saw, which the model
-  checks.
+  checks. At first the device raised the edit's base version, by the version the confirmed row then had. It
+  could not where it did not hold the row: a message written and edited in a channel that is not open was
+  refused its own edit under *reject*.
 
 - **A device says whose rows it holds.** The server was to remember the
   identity each database last connected under, and send the whole again
@@ -188,7 +190,7 @@ By a program, before it is written as rules.
   [What can go wrong](/docs/architecture/failure-model). Both say which
   the model covers so far.
 - The rules are also broken on purpose, one at a time (a generation not
-  looked at, a base version not raised, a tombstone ignored), to see that the
+  looked at, a device's own versions not looked at, a tombstone ignored), to see that the
   checks notice. Of seventy such breaks, all but one are noticed, by
   random histories or by fixed ones. The one that is not changes nothing
   in the end: a reader that waits for *born* where it could go by
