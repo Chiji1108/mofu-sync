@@ -6,8 +6,18 @@ title: Open questions
   2 MB at most ([Terms](/docs/spec/terms#data-model)), a host takes a
   message of 32 MiB, and the numbers follow from how many rows a batch,
   a page and a transaction may hold. A page also carries the rows that
-  follow its rows. The first of them also decides how much a device can have
-  missed and still continue, since what it missed is one message.
+  follow its rows.
+- [Parts](/docs/spec/connecting#in-parts) of tables whose rows follow others, or that are paged: a parent written last comes in a later part than
+  its child, and what a device holds of a partition bears on what it keeps. Parts are built and tried for tables held whole.
+- **Parts that never end.** What is written while a device is sent parts comes again, so where as much is written between two parts as a part
+  holds, there is always another, and until the last the device shows none of it and pushes nothing. Tried with 20,000 rows of some 300 bytes, 6 MB in
+  7 parts: with 2,000 rows written again between two parts it took 17, and with 3,000 it had not ended after 200. What is to be promised, and
+  how it is kept (parts that grow, writers that wait, a device begun again from a copy), is to be decided and tried
+  with devices on slow connections.
+- **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds all that is sent until the last part: in a full resync as much as the actor's
+  tables, and more where rows are deleted and made again meanwhile. To be measured on phones and in browsers, with what a device does where there is
+  no room: it must keep its rows and its outbox, and tell the app.
+- A device that does not ask for the next part: how long the actor waits. It holds nothing for it but where it had come to.
 - How a row's size is counted alike on a device and on the actor, so
   that a device can tell before it sends.
 - How a device learns that a merging column's document is near the
@@ -31,7 +41,7 @@ title: Open questions
   keep the changes of one transaction of the app's together: a device
   reads its outbox only between transactions, so a batch is always made of
   whole ones, and what the actor makes of a batch reaches other devices as
-  one message. What it would not give is judging each transaction of a
+  one change. What it would not give is judging each transaction of a
   batch apart. For that the outbox would have to say where each ends, which a
   trigger cannot see and a commit hook cannot write; and Room has no such
   hook.

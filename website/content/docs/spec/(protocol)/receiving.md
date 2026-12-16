@@ -5,30 +5,29 @@ title: Receiving changes
 Everything the actor sends a device about its rows comes down one line of
 **changes** messages, in the order the actor applied it: what other
 devices did, what the app did on the server, and what the device's own
-batches did. A device that was away is brought up to date by one message
-for all of it ([Catch-up](/docs/spec/connecting#catch-up)).
+batches did. A device that was away is brought up to date by what its rows have come to ([Catch-up](/docs/spec/connecting#catch-up)).
 
 ## changes
 
 | Field | Meaning |
 | --- | --- |
 | changes | row changes, each with its row's generation and the values the actor holds, each value column with its version. A merging column of an update comes as the merge payload the actor merged in, not as the document it holds; in catch-up, as the document |
-| after | the actor's version before these were applied. Not in a message of a full resync |
+| after | the actor's version before these were applied; the same in every part. Not in a message of a full resync |
 | version | the actor's version once these are applied |
 | caught up | set on the last message of catch-up |
-| more | set where the transaction these are of goes on in the next message |
+| more | set on a part that is not the last ([In parts](/docs/spec/connecting#in-parts)). The device answers it with *next* |
 | batch | where the message names a batch of this client's: its number, and the actor's version before it and after it |
 | results | with `batch`, where the actor still keeps it: the change result of each row change of that batch ([Batch result](/docs/spec/sending#batch-result)) |
 
 `batch` is set on the message that carries a batch's changes, when it goes
 to the client that sent the batch; and on the
 last message of catch-up, where it names the last batch applied from
-the client, or 0.
+the client, or 0. Its versions are those the batch's own operations took, wherever it is named: what the app's server wrote in the same
+transaction comes after them, and is in conflict with what the device has not yet sent, as another's write is.
 
-A transaction whose row changes are more than a message may hold is sent as several messages,
-one after another, cut between row changes, `more` on each but the last, and `batch` on the last alone. The device applies
-them in one transaction of its own, and its cursor moves once. So no app sees half of it. Where the socket closes before the last,
-it keeps nothing of them, and catches up.
+A transaction whose row changes are more than a message may hold is sent [in parts](/docs/spec/connecting#in-parts), as catch-up is, with
+`batch` on the last alone. The device applies
+them in one transaction of its own, and its cursor moves once. So no app sees half of it.
 
 A message may carry no row change at all: a batch that changed nothing is
 still told to its sender, and a message all of whose changes are kept
@@ -96,7 +95,7 @@ generation with the row. From then on:
   payload made on the new.
 
 In a table that is neither paged nor partitioned and whose rows follow no
-parent, an update or a delete for a row the device does not have means
+parent, an update for a row the device does not have, or a delete of one in a message that is no part, means
 the device is out of step. It gives up this actor's cursor and
 reconnects.
 

@@ -184,10 +184,13 @@ title: Open questions
 - Whether a batch may be applied all or nothing. That is what would make
   several rows the app wrote in one transaction arrive together or not at
   all ([Open questions](/docs/spec/open)).
-- What Mofu's writes cost on a Durable Object, measured: rows written for
-  each change and each batch, and whether an index over the newest version
-  of each row earns its extra write (it saves reading every record when a
-  device catches up; reads cost a thousandth of writes).
+- What an actor costs on Cloudflare itself. Rows read and written, memory and time are
+  [measured](/docs/architecture/cost#measured) in workerd on a laptop. To be tried there: how long a large transaction holds everyone up,
+  the memory of parts where many devices come back at once, and that an index is billed as the rows it counts.
+- Whether a device that is sent parts catches up while writes go on faster than it takes them, and the room it needs to keep the parts aside
+  ([the specification's open points](/docs/spec/open)). The first is known to fail.
+- An entry of the event log is one row of SQLite's, 2 MB at most. A row near that size, changed while `changed` throws, does not fit with what
+  it held before, and its transaction fails.
 - What the triggers cost the app's writes on a device, measured, before the
   first client is built.
 - Read rules that follow rows as they change (rows chosen by a
@@ -232,8 +235,6 @@ title: Open questions
   - How a fault of the check (a visibility that leaves the writer out)
     is reported on the server, and whether a device is told more than
     *rejected*.
-  - Whether an index is billed as rows written, which changes how much
-    is saved and not whether.
 - **Reset and contracts.** What a client's API hands the app of an
   operation taken out at a reset beyond its values, and whether a client
   should offer to write them again. How often a device told

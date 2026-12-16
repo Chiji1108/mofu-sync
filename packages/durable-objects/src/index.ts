@@ -1,0 +1,193 @@
+// A sync actor as a Durable Object: the core of @mofu-sync/server on its SQLite, its hibernating sockets and its one alarm.
+// The app's class makes one of these in its constructor and forwards its handlers to it. The API is not yet the one
+// proposed in packages/api: tables are named by text and a definition is given as its manifest.
+
+import type { Manifest } from '@mofu-sync/definition'
+import { Events } from '@mofu-sync/server/events'
+import { Core, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Sql, type Value, type Values } from '@mofu-sync/server'
+
+export { Rejected, type Entry, type Key, type Told, type Values, type Write } from '@mofu-sync/server'
+
+const DAY = 24 * 60 * 60 * 1000
+const IDENTITY = 'mofu-identity'
+
+export type ActorOptions = Pick<Options, 'resolutions' | 'check' | 'takes' | 'partBytes'> & {
+  manifest: Manifest
+  /** The actor's epoch, kept outside it. It is read as the actor starts, and not again. */
+  epoch: () => Promise<number>
+  /** How long a delete is remembered, in milliseconds. */
+  tombstoneRetention: number
+  /** Told what each transaction changed, as its last part. */
+  changed?: (entry: Entry) => void | undefined
+}
+
+/** A device's request, sent on to its actor with who is asking. */
+export function toActor(request: Request, to: { actor: { fetch(request: Request): Promise<Response> }; identity: string }): Promise<Response> {
+  const sent = new Request(request)
+  sent.headers.set(IDENTITY, encodeURIComponent(to.identity))
+  return to.actor.fetch(sent)
+}
+
+/** The actor's SQLite, as the core asks for one. Rows are read as they are gone through. */
+const storageSql = (storage: DurableObjectStorage): Sql => ({
+  run: (query, ...params) => storage.sql.exec<Record<string, Value>>(query, ...params),
+  transaction: (body) => storage.transactionSync(body),
+})
+
+/** A socket with who is at its other end, which the host keeps while the actor sleeps. */
+class Socket implements Connection {
+  readonly ws: WebSocket
+  readonly client: string
+  readonly identity: string
+  private at: Connection['place']
+  constructor(ws: WebSocket, client: string, identity: string, place: Connection['place'] = null) {
+    this.ws = ws
+    this.client = client
+    this.identity = identity
+    this.at = place
+  }
+  get place() {
+    return this.at
+  }
+  set place(place) {
+    if (place === null && this.at === null) return
+    this.at = place
+    this.ws.serializeAttachment({ identity: this.identity, client: this.client, place } satisfies Attached)
+  }
+  send(message: string) {
+    // One that has closed is told of soon enough, by `webSocketClose`.
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(message)
+  }
+  close() {
+    this.ws.close(1000, 'replaced')
+  }
+}
+type Attached = { identity: string; client?: string; place?: Connection['place'] }
+
+export class SyncActor {
+  private ctx: DurableObjectState
+  private options: ActorOptions
+  private core: Core
+  private events?: Events
+  private sockets = new Map<WebSocket, Socket>()
+  /** The alarm this has set or found, so that it is not asked for at each change. */
+  private alarmAt = Infinity
+
+  constructor(ctx: DurableObjectState, options: ActorOptions) {
+    this.ctx = ctx
+    this.options = options
+    const sql = storageSql(ctx.storage)
+    const { changed } = options
+    if (changed) this.events = new Events({ sql, core: () => this.core, changed })
+    this.core = new Core({
+      ...options, sql, extension: this.events?.told,
+      newActorId: () => crypto.randomUUID(), now: () => Date.now(),
+    })
+    // Nothing is delivered to the actor until it knows which life of it this is.
+    void ctx.blockConcurrencyWhile(async () => {
+      const epoch = await options.epoch()
+      const another = this.core.start(epoch)
+      this.events?.start()
+      for (const ws of ctx.getWebSockets()) {
+        const { identity, client, place } = ws.deserializeAttachment() as Attached
+        if (another) ws.close(1012, 'restored')
+        else if (client !== undefined) this.core.resume(this.socket(ws, client, identity, place))
+      }
+      this.alarmAt = (await ctx.storage.getAlarm()) ?? Infinity
+      await this.after()
+    })
+  }
+
+  private socket(ws: WebSocket, client: string, identity: string, place?: Connection['place']): Socket {
+    const socket = new Socket(ws, client, identity, place)
+    this.sockets.set(ws, socket)
+    return socket
+  }
+
+  // ---- the Durable Object's handlers ----
+
+  fetch(request: Request): Response {
+    const identity = request.headers.get(IDENTITY)
+    if (request.headers.get('upgrade') !== 'websocket' || identity === null) return new Response('a WebSocket is expected', { status: 426 })
+    const { 0: theirs, 1: ours } = new WebSocketPair()
+    this.ctx.acceptWebSocket(ours)
+    ours.serializeAttachment({ identity: decodeURIComponent(identity) } satisfies Attached)
+    return new Response(null, { status: 101, webSocket: theirs })
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    try {
+      const m = JSON.parse(message as string) as Hello | Push | Next
+      if (m.type === 'hello') {
+        const { identity } = ws.deserializeAttachment() as Attached
+        ws.serializeAttachment({ identity, client: m.client } satisfies Attached)
+        this.core.hello(this.socket(ws, m.client, identity), m)
+      } else {
+        const from = this.sockets.get(ws)
+        if (from && m.type === 'next') this.core.next(from)
+        else if (from && m.type === 'push') this.core.push(from, m)
+      }
+    } catch (e) {
+      // Nothing of it was kept. The device is told by the socket closing, and sends it again when it is back.
+      console.error(e)
+      ws.close(1011, 'failed')
+      this.webSocketClose(ws)
+    }
+    await this.after()
+  }
+
+  webSocketClose(ws: WebSocket): void {
+    const socket = this.sockets.get(ws)
+    if (socket) this.core.closed(socket)
+    this.sockets.delete(ws)
+  }
+
+  /** What is due of Mofu's. The app's own work goes beside it, in the class's handler. */
+  async alarm(): Promise<void> {
+    this.alarmAt = Infinity
+    this.core.expire(Date.now() - this.options.tombstoneRetention)
+    await this.after()
+  }
+
+  /** What waits for `changed` is tried, and the alarm set for what is next. It is only ever brought forward. */
+  private async after() {
+    this.events?.drain()
+    const { oldestDelete } = this.core
+    // Deletes are dropped a day's worth at a time, so that the actor is not woken for each.
+    const expiry = oldestDelete === undefined ? Infinity : oldestDelete + this.options.tombstoneRetention + DAY
+    const next = Math.min(expiry, this.events?.waits ? Date.now() + 60_000 : Infinity)
+    if (next >= this.alarmAt) return
+    this.alarmAt = next
+    const set = await this.ctx.storage.getAlarm()
+    if (set === null || set > next) await this.ctx.storage.setAlarm(next)
+  }
+
+  // ---- the app's own writes ----
+
+  insert(table: string, values: Values, sentTo?: { exclude?: string[]; include?: string[] }) {
+    this.transaction(() => this.core.insert(table, values, newGeneration(), sentTo))
+  }
+  update(table: string, key: Key, values: Values, amounts?: Record<string, number>) {
+    this.transaction(() => this.core.update(table, key, values, amounts))
+  }
+  delete(table: string, key: Key) {
+    this.transaction(() => this.core.delete(table, key))
+  }
+  restartColumns(table: string, key: Key, values: Values) {
+    this.transaction(() => this.core.restartColumns(table, key, values))
+  }
+  /** Several writes as one: where `body` throws none is kept. */
+  transaction(body: () => void | undefined): void {
+    // One inside another, or inside `changed`, is a part of it, and what comes after is the outer one's to see to.
+    const inside = this.core.inTransaction
+    this.core.transaction(body)
+    if (!inside) this.ctx.waitUntil(this.after())
+  }
+  /** The moment the actor is at. */
+  get version() {
+    return { epoch: this.core.epoch, version: this.core.version }
+  }
+}
+
+/** 8 random bytes, as text. */
+export const newGeneration = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(8))))

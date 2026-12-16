@@ -1,0 +1,250 @@
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import type { Manifest } from '@mofu-sync/definition'
+import { Actor, Device, additive, everyone, type Change, type Down, type Hello, type Op, type Push, type Row, type ServerWrite, type Socket, type Visibility } from '../../model/src/model.ts'
+import { World, type Step } from '../../model/src/world.ts'
+import { Core, Rejected, type Change as Sent, type Changes, type Connection, type Operation, type Resolution, type Visibility as Seen, type Welcome } from '../src/index.ts'
+import { copyOf, nodeSql } from './node.ts'
+
+// The core beside the model. The world of packages/model is given an actor that does each thing twice: as the model does
+// it, in memory, and as the core does it, on SQLite. The devices are sent what the core sends, and after each step the
+// two must hold the same. So the model's own checks, its vectors and its random histories are all made of the core.
+
+const value = (name: string, nullable = false) => ({ name, type: 'integer' as const, nullable, representation: 'value' as const })
+export const manifest: Manifest = {
+  actor: 'model',
+  tables: [{ name: 't', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, representation: 'value' }, value('a'), value('b', true), { ...value('n'), representation: 'counter' }], paged: false }],
+}
+
+const resolutions: Record<string, Resolution> = {
+  overwrite: ({ incoming }) => incoming,
+  reject: ({ incoming, conflict }) => (conflict ? new Rejected('in conflict') : incoming),
+  first: ({ current, incoming }) => current ?? incoming,
+  max: ({ current, incoming }) => Math.max(current as number, incoming as number),
+  min: ({ current, incoming }) => Math.min(current as number, incoming as number),
+}
+
+/** Whether the core has what a step needs. What is delivered downstream is the model's alone here, and no part of what is compared. */
+export const has = (s: Step) =>
+  !['merge', 'elements', 'serverMerge', 'want', 'unwant', 'letGo', 'older', 'fetch', 'present', 'shout', 'serverShout'].includes(s.do) &&
+  (!('table' in s) || s.table === 't') &&
+  (!('doc' in s) || s.doc.length === 0) &&
+  (!('col' in s) || ['a', 'b', 'n'].includes(s.col)) &&
+  (s.do !== 'rules' || (s.rules.a !== 'latestEdit' && s.rules.b !== 'latestEdit'))
+
+const names = (v: { exclude?: number[]; include?: number[] }) => (v.include ? { include: v.include.map(String) } : { exclude: v.exclude?.map(String) })
+const seen = (v: Visibility): Seen => (v.type === 'all' ? null : v.type === 'include' ? { include: v.identities.map(String) } : { exclude: v.identities.map(String) })
+
+const operation = (op: Op): Operation => {
+  const at = { seq: op.seq, table: op.table, key: [op.key], gen: String(op.gen) }
+  if (op.kind === 'insert') return { ...at, kind: 'insert', values: { id: op.key, a: op.a, b: op.b, n: op.n }, after: op.after === undefined ? undefined : String(op.after), seen: op.seen }
+  if (op.kind === 'set') return { ...at, kind: 'update', values: { [op.col]: { value: op.value, base: op.base, on: op.on } } }
+  if (op.kind === 'add') return { ...at, kind: 'update', amounts: { n: { amount: op.amount, on: op.on } } }
+  if (op.kind === 'delete') return { ...at, kind: 'delete' }
+  throw new Error(`the core has no ${op.kind}`)
+}
+
+/** What the core sent, as the model's device reads it. */
+const changes = (c: Sent): Change[] => {
+  const at = { table: 't' as const, key: c.key[0] as string, gen: Number(c.gen) }
+  if (c.kind === 'delete') return [{ ...at, kind: 'delete' }]
+  if (c.kind === 'insert') {
+    const held = (col: 'a' | 'b') => ({ value: c.values[col] as number, ver: c.versions?.[col] ?? c.arrival })
+    const row: Row = { gens: [at.gen, ...(c.gens ?? []).map(Number)], a: held('a'), b: held('b'), n: c.values.n as number, s: [], doc: [], arrival: c.arrival, partition: undefined, parent: undefined, visibility: everyone, restarted: c.restarted ?? {}, edited: {}, wrote: { columns: {}, gens: [] } }
+    return [{ ...at, kind: 'insert', row }]
+  }
+  return [
+    ...(c.gens ?? []).map((g): Change => ({ ...at, kind: 'update', coalesced: Number(g) })),
+    ...Object.entries(c.values).map(([col, v]): Change => {
+      const gen = c.restarted?.[col]
+      return { ...at, kind: 'update', [col]: col === 'n' ? v : { value: v, ver: c.versions![col] }, ...(gen !== undefined && { restarted: { col: col as 'a', gen } }) }
+    }),
+  ]
+}
+
+class Line implements Connection {
+  readonly client: string
+  identity: string
+  closed = false
+  place: Connection['place'] = null
+  sent: string[] = []
+  constructor(client: string, identity: string) {
+    this.client = client
+    this.identity = identity
+  }
+  send(message: string) {
+    assert.ok(!this.closed, 'something was sent on a connection that was closed')
+    this.sent.push(message)
+  }
+  close() {
+    this.closed = true
+  }
+  /** The messages since last read. Parts are joined, as a device takes them in as one. */
+  read(): Down[] {
+    const out: Down[] = []
+    let part: Change[] = []
+    for (const m of this.sent.splice(0).map((s) => JSON.parse(s) as Welcome | Changes | { type: 'incompatible' })) {
+      if (m.type === 'welcome') out.push({ type: 'welcome', actor: Number(m.actor), fullResync: m.fullResync, lastBatch: m.lastBatch })
+      else if (m.type === 'incompatible') out.push(m)
+      else {
+        part.push(...m.changes.flatMap(changes))
+        if (m.more) continue
+        out.push({ type: 'line', changes: part, after: m.after, version: m.version, batch: m.batch, results: m.results?.map(([seq, result]) => [seq, result]), caughtUp: m.caughtUp ?? false })
+        part = []
+      }
+    }
+    assert.equal(part.length, 0, 'the last part never came')
+    return out
+  }
+}
+
+// What is private is kept out of the copy the world makes of an actor.
+export class BothActor extends Actor {
+  #db = new DatabaseSync(':memory:')
+  #core!: Core
+  #lines = new Map<Socket, Line>()
+  #copy?: DatabaseSync
+  #partBytes: number
+  /** The operation being applied, for what the app's check says of it. */
+  #op?: { bad?: boolean; exclude?: number[]; include?: number[] }
+
+  constructor(partBytes: number) {
+    super()
+    this.#partBytes = partBytes
+    this.#db.exec('create table t (id text primary key not null, a integer not null, b integer, n integer not null)')
+    this.#wake()
+  }
+
+  /** The core as it starts: with nothing but its database. */
+  #wake() {
+    const rule = (col: 'a' | 'b'): Resolution => (write) => resolutions[this.rules[col]]!(write)
+    this.#core = new Core({
+      sql: nodeSql(this.#db), manifest, partBytes: this.#partBytes, newActorId: () => String(this.id), now: () => this.now,
+      resolutions: { t: { a: rule('a'), b: rule('b') } },
+      check: () => (this.#op!.bad ? new Rejected('the check') : names(this.#op!)),
+      takes: (contract) => additive(JSON.parse(contract), this.contract),
+    })
+    this.#core.start(this.epoch)
+  }
+  backUp() {
+    this.#copy = copyOf(this.#db)
+  }
+  goBack() {
+    if (this.#copy) this.#db = copyOf(this.#copy)
+  }
+
+  /** The model's own messages are taken out, and the core's put where they were. */
+  #instead(model: () => void) {
+    const from = new Map([...this.#lines.keys()].map((s) => [s, s.down.length]))
+    model()
+    for (const [sock, line] of this.#lines) {
+      // The device says at once that it has each part, and the model's takes in the whole.
+      while (line.place && !line.closed) this.#core.next(line)
+      const core = line.read()
+      const kinds = (ms: Down[]) => ms.map((m) => m.type)
+      const mine = sock.down.slice(from.get(sock)).filter((m) => m.type !== 'said')
+      assert.deepEqual(kinds(core), kinds(mine), `sent to ${line.client}`)
+      sock.down = [...sock.down.slice(0, from.get(sock)), ...core]
+      assert.equal(line.closed, !sock.open || mine.some((m) => m.type === 'incompatible'))
+      if (line.closed) this.#lines.delete(sock)
+    }
+    this.#same()
+  }
+  #same() {
+    const core = this.#core
+    assert.deepEqual([core.id, core.epoch, core.version], [String(this.id), this.epoch, this.version])
+    const held = [...core.changes(null)].map(({ change: c, visibility }) => {
+      const r = (changes(c)[0] as Extract<Change, { kind: 'insert' }>).row
+      return [c.key[0], r.gens, r.a, r.b, r.n, r.arrival, r.restarted, visibility]
+    })
+    const model = [...this.db.t].map(([key, r]) => [key, r.gens, r.a, r.b, r.n, r.arrival, r.restarted, seen(r.visibility)])
+    const sorted = (rows: unknown[][]) => rows.sort((x, y) => (x[0]! < y[0]! ? -1 : 1))
+    assert.deepEqual(sorted(held), sorted(model))
+  }
+
+  override start(epoch: number) {
+    const another = epoch > this.epoch
+    const sockets = this.sockets
+    super.start(epoch)
+    this.#wake()
+    if (another) this.#lines.clear()
+    else for (const sock of sockets.values()) if (sock.open && this.#lines.has(sock)) this.#core.resume(this.#lines.get(sock)!)
+    this.#same()
+  }
+  override hello(sock: Socket, h: Hello): undefined {
+    const line = new Line(String(h.client), String(h.identity))
+    this.#lines.set(sock, line)
+    this.#core.hello(line, { type: 'hello', contract: JSON.stringify(h.contract), client: line.client, actor: h.actor === null ? null : String(h.actor), cursor: h.cursor, syncedIdentity: String(h.syncedIdentity) })
+    this.#instead(() => super.hello(sock, h))
+  }
+  override push(client: number, p: Push, from?: Socket) {
+    const line = this.#lines.get(from ?? this.sockets.get(client)!)
+    const noting = (op: Op) => ((this.#op = op), operation(op))
+    const ops = { *[Symbol.iterator]() { for (const op of p.ops) yield noting(op) } }
+    if (line) this.#core.push(line, { type: 'push', batch: p.batch, ops: ops as unknown as Operation[] })
+    this.#instead(() => super.push(client, p, from))
+  }
+  override serverWrite(w: ServerWrite) {
+    const key = [w.key]
+    const there = this.db.t.has(w.key)
+    if ((w.kind === 'insert') !== there) {
+      // The model counts its generations, so the core's is the next it will make.
+      if (w.kind === 'insert') {
+        return this.#instead(() => {
+          super.serverWrite(w)
+          const gen = String(this.db.t.get(w.key)!.gens[0])
+          this.#core.insert('t', { id: w.key, a: w.a, b: w.b, n: w.n }, gen, names(w))
+        })
+      }
+      if (w.kind === 'set') this.#core.update('t', key, { [w.col]: w.value })
+      else if (w.kind === 'add') this.#core.update('t', key, {}, { n: w.amount })
+      else if (w.kind === 'restart') this.#core.restartColumns('t', key, { [w.col]: w.value })
+      else if (w.kind === 'delete') this.#core.delete('t', key)
+    }
+    this.#instead(() => super.serverWrite(w))
+  }
+  override closed(sock: Socket) {
+    const line = this.#lines.get(sock)
+    super.closed(sock)
+    // One the core is to close itself is found closed by `#instead`.
+    if (line && !line.closed && this.sockets.get(Number(line.client)) === sock) {
+      this.#core.closed(line)
+      this.#lines.delete(sock)
+    }
+  }
+  override expire() {
+    super.expire()
+    // The model keeps a client's last results for good.
+    const kept = this.#db.prepare('select client, results from mofu_clients').all()
+    this.#core.expire(Infinity)
+    for (const c of kept) this.#db.prepare('update mofu_clients set results = ? where client = ?').run(c.results as string, c.client as string)
+    this.#same()
+  }
+}
+
+/** A device that is sent parts may be told that a row is gone that no part had, and passes over it. */
+class PartsDevice extends Device {
+  override receive(m: Down, sock?: Socket) {
+    if (m.type !== 'line') return super.receive(m, sock)
+    const held = new Set(m.after === undefined ? [] : this.confirmed.t.keys())
+    const changes = m.changes.filter((c) => {
+      if (c.kind === 'insert') held.add(c.key)
+      return c.kind !== 'delete' || held.delete(c.key)
+    })
+    super.receive({ ...m, changes }, sock)
+  }
+}
+
+export class BothWorld extends World {
+  constructor(devices: number, partBytes = 1_000_000) {
+    super(devices)
+    this.actor = new BothActor(partBytes)
+    if (partBytes === 1) this.devices = this.devices.map((d) => new PartsDevice(d.id, d.identity))
+  }
+  override step(s: Step) {
+    const actor = this.actor as BothActor
+    if (s.do === 'actorBackup') actor.backUp()
+    if (s.do === 'actorRestore') actor.goBack()
+    super.step(s)
+  }
+}

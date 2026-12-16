@@ -9,7 +9,8 @@ title: Roadmap
 2. The client API, written down for every client before the first is
    built, so that the first does not settle what the others cannot
    follow ([The proposed API](/docs/ecosystem/packages#the-proposed-api)).
-3. The server and the browser: `@mofu-sync/server`,
+3. The server and the browser. Begun: the server's core and its Durable Object are built for tables held whole, with
+   values and counters ([Built](/docs/ecosystem/packages#built)). `@mofu-sync/server`,
    `@mofu-sync/durable-objects`, `@mofu-sync/d1`, `@mofu-sync/better-auth`
    and `@mofu-sync/client` with `@mofu-sync/sqlocal` and `@mofu-sync/drizzle`,
    with one identity per sync actor. Server,

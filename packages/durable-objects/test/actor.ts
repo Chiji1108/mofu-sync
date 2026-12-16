@@ -1,0 +1,136 @@
+import { DurableObject } from 'cloudflare:workers'
+import { Rejected, SyncActor, toActor, type Entry, type Key, type Values } from '../src/index.ts'
+import { manifest } from './manifest.ts'
+
+// The actor the tests run in workerd. What it is told at /do/... is the test's to say: to write, to fail, to stop.
+
+type Env = { ACTORS: DurableObjectNamespace<TestActor>; EPOCH: string }
+type Mode = 'well' | 'throws' | 'stops' | 'none'
+
+export class TestActor extends DurableObject<Env> {
+  mofu: SyncActor
+  mode: Mode
+  born = Date.now()
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    const { sql } = ctx.storage
+    this.count(sql)
+    sql.exec(`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0)`)
+    sql.exec('create table if not exists told (n integer primary key, after integer not null, version integer not null, changes integer not null)')
+    this.mode = ctx.storage.kv.get<Mode>('mode') ?? 'none'
+    this.mofu = new SyncActor(ctx, {
+      manifest,
+      epoch: async () => Number(env.EPOCH),
+      tombstoneRetention: 90 * 24 * 60 * 60 * 1000,
+      resolutions: { tasks: { state: ({ incoming, conflict }) => (conflict ? new Rejected('changed meanwhile') : incoming) } },
+      check: ({ after }) => {
+        if (after?.title === 'secret') return { include: ['alice'] }
+      },
+      ...(this.mode !== 'none' && { changed: (e: Entry) => this.changed(e) }),
+    })
+  }
+  /** Every statement's cursor is kept for a while, to say how many rows were read and written. */
+  private cursors: SqlStorageCursor<any>[] = []
+  private count(sql: SqlStorage) {
+    const exec = sql.exec.bind(sql)
+    sql.exec = ((query: string, ...params: any[]) => {
+      const cursor = exec(query, ...params)
+      if (this.counting) this.cursors.push(cursor)
+      return cursor
+    }) as typeof sql.exec
+  }
+  private counting = false
+  changed(e: Entry) {
+    this.ctx.storage.sql.exec('insert into told (after, version, changes) values (?, ?, ?)', e.after, e.version, e.changes.length)
+    if (this.mode === 'throws') throw new Error('a mistake of the app')
+    if (this.mode === 'stops') this.ctx.abort('stopped inside `changed`')
+  }
+
+  override async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url)
+    if (!url.pathname.startsWith('/do/')) return this.mofu.fetch(request)
+    return Response.json((await this.do(url.pathname.slice(4), await request.json())) ?? null)
+  }
+  override webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    return this.mofu.webSocketMessage(ws, message)
+  }
+  override webSocketClose(ws: WebSocket) {
+    this.mofu.webSocketClose(ws)
+  }
+  override alarm() {
+    return this.mofu.alarm()
+  }
+
+  private async do(what: string, a: { mode?: Mode; from?: number; rows?: number; size?: number; key?: Key; values?: Values; fail?: boolean; times?: number }): Promise<unknown> {
+    const { sql } = this.ctx.storage
+    if (what === 'mode') {
+      this.ctx.storage.kv.put('mode', a.mode)
+      await this.ctx.storage.sync()
+      return this.ctx.abort('started again in another mode')
+    }
+    if (what === 'version') return this.mofu.version
+    if (what === 'born') return this.born
+    if (what === 'stop') return this.ctx.abort('stopped')
+    if (what === 'alarm') return this.mofu.alarm()
+    if (what === 'count') {
+      const of = (what: 'rowsRead' | 'rowsWritten') => this.cursors.reduce((n, c) => n + c[what], 0)
+      const counted = { read: of('rowsRead'), written: of('rowsWritten') }
+      this.counting = true
+      this.cursors = []
+      return counted
+    }
+    if (what === 'metadata') return sql.exec('select id, length(_mofu_metadata) as bytes from tasks order by id limit 5').toArray()
+    if (what === 'insert') {
+      const title = 'x'.repeat(a.size ?? 20)
+      return this.mofu.transaction(() => {
+        for (let i = 0; i < a.rows!; i++) this.mofu.insert('tasks', { id: `r${(a.from ?? 0) + i}`, title, state: 'open', votes: 0 })
+        if (a.fail) throw new Error('the app throws')
+      })
+    }
+    if (what === 'nested') return this.mofu.transaction(() => {
+      this.mofu.insert('tasks', { id: 'outer', title: 'outer', state: 'open', votes: 0 })
+      // @ts-expect-error its type is refused
+      this.mofu.transaction(async () => {
+        await null
+        this.mofu.insert('tasks', { id: 'inner', title: 'inner', state: 'open', votes: 0 })
+      })
+    })
+    if (what === 'touch') return this.mofu.transaction(() => {
+      for (let i = 0; i < a.rows!; i++) this.mofu.update('tasks', [`r${(a.from ?? 0) + i}`], a.values!)
+    })
+    if (what === 'remake') {
+      for (let i = 0; i < a.times!; i++) {
+        this.mofu.delete('tasks', ['r0'])
+        this.mofu.insert('tasks', { id: 'r0', title: 'again', state: 'open', votes: 0 })
+      }
+      return
+    }
+    if (what === 'state') {
+      return {
+        ...this.mofu.version,
+        rows: sql.exec('select id, title, state, votes from tasks order by id').toArray(),
+        told: sql.exec('select after, version, changes from told order by n').toArray(),
+        events: this.mode === 'none' ? 0 : sql.exec('select count(*) as n from mofu_events').one().n,
+        alarm: await this.ctx.storage.getAlarm(),
+        bytes: sql.databaseSize,
+      }
+    }
+    throw new Error(`there is no ${what}`)
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    if (url.pathname === '/up') return new Response('yes')
+    const actor = env.ACTORS.get(env.ACTORS.idFromName('one'))
+    if (url.pathname.startsWith('/do/')) {
+      try {
+        return await actor.fetch(request)
+      } catch (e) {
+        return Response.json({ error: String(e) }, { status: 500 })
+      }
+    }
+    return toActor(request, { actor, identity: url.searchParams.get('as')! })
+  },
+} satisfies ExportedHandler<Env>

@@ -37,7 +37,45 @@ What that decides:
 What is not given up: the speed of the app's own writes on the device, and
 that every device ends in the same state.
 
-These are claims until measured. The numbers Mofu will publish, and the
+## Measured
+
+In workerd on a laptop, with what is [built](/docs/ecosystem/packages#built) (`pnpm measure` in `packages/durable-objects`). Rows are those Cloudflare
+counts and bills. Times and memory are this machine's, and say how things grow, not what they are on Cloudflare.
+
+| | Rows read | Rows written | Of which |
+| --- | --- | --- | --- |
+| A device inserts a row | 4 | 4 | the row, its key's index, the index on its version, the client's last batch |
+| A device updates a column | 7 | 3 | the row, the index on its version, the client's last batch |
+| A device deletes a row | 8 | 4 | the row taken out, its tombstone, the index on the tombstone's key, the client's last batch |
+| The app updates 1 row | 5 | 2 | the row, the index on its version |
+| The app updates 10 rows at once | 41 | 20 | the same, for each |
+| The same, with a `changed` | | +0 | beside what `changed` itself writes |
+| The same, where `changed` throws | | +2 | the event log's entry, and the app's own write that was undone |
+| A device connects that missed nothing | 2 | 0 | |
+| It missed 10 rows of 10,000 | 11 | 0 | |
+| A new device takes 10,000 rows | 10,004 | 0 | |
+
+Mofu's record in a row is 22 bytes where the row was only inserted and 42 where one column was written since, beside two versions.
+
+**Sending much at once**, with a device that writes all the while. The rows are 200 bytes each.
+
+| | In one turn: memory, longest wait of the writer | In parts: memory, longest wait |
+| --- | --- | --- |
+| 50,000 rows (14 MB) to 1 device | +56 MB, 126 ms | +43 MB, 13 ms |
+| 200,000 rows (59 MB) to 1 device | +134 MB, 450 ms | +64 MB, 32 ms |
+| 50,000 rows to 5 devices at once | +133 MB, 442 ms | +67 MB, 51 ms |
+| 200,000 rows to a device that reads nothing | +139 MB, 318 ms | +19 MB, 8 ms |
+| 50,000 rows to 5 that read nothing | +159 MB, 92 ms | +34 MB, 14 ms |
+
+The memory is the whole process's, above what it took idle (39 MB), with what the collector had not yet freed. Sent in one turn it grows with all there is. In parts it
+does not, and the 59 MB took 0.8 seconds in place of 0.5. Without anything being sent, the writer waited 3 ms.
+
+A transaction is not cut, whatever its size: the app writing 50,000 rows in one held everyone up for 1.1 seconds. An app that can write in
+smaller ones should.
+
+## To be measured
+
+The numbers Mofu will publish, and the
 ones a change to Mofu is judged by:
 
 | Measure | What is counted |

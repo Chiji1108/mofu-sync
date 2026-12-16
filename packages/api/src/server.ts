@@ -207,7 +207,9 @@ export type Mofu<S extends Schema, I> = {
   /**
    * Several writes of the app's as one transaction: where `writes` throws, none is
    * kept. It is synchronous. An async function is refused by the type, and where
-   * one is given all the same this throws and keeps nothing.
+   * one is given all the same this throws and does not begin it. One that only gives back
+   * a promise is undone, but what it began goes on, outside the transaction. One inside another is a
+   * part of it, and is kept or not as the outer one is.
    */
   transaction(writes: () => void | undefined): void
 }

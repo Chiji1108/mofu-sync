@@ -1,0 +1,23 @@
+{
+  "name": "@mofu-sync/durable-objects",
+  "private": true,
+  "type": "module",
+  "description": "A sync actor as a Durable Object: its storage, its sockets and its alarm",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test --test-timeout=60000 'test/*.test.ts'",
+    "measure": "node test/measure.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@mofu-sync/definition": "workspace:*",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^7.0.2",
+    "workerd": "^1.20261208.1"
+  }
+}

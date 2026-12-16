@@ -1,0 +1,118 @@
+import type { ColumnDefinition, TableDefinition } from '@mofu-sync/definition'
+import type { Key, Value, Values } from './messages.ts'
+import { first, quote, type Sql } from './sql.ts'
+
+// Mofu's record of a row is in the row, in four columns of its own on the app's table
+// (website/content/docs/architecture/(synchronization)/server.mdx, "What Mofu does there").
+
+/** Who is sent a row: everyone, everyone but some identities, or some identities only. It never changes for a row. */
+export type Visibility = null | { exclude: string[] } | { include: string[] }
+export const sees = (v: Visibility, identity: string) => v === null || ('include' in v ? v.include.includes(identity) : !v.exclude.includes(identity))
+export const visibilityOf = (said: { exclude?: string[]; include?: string[] }): Visibility => {
+  const tidy = (xs: string[]) => [...new Set(xs)].sort()
+  return said.include ? { include: tidy(said.include) } : said.exclude?.length ? { exclude: tidy(said.exclude) } : null
+}
+
+export type Row = {
+  key: Key
+  values: Values
+  arrival: number
+  version: number
+  visibility: Visibility
+  /** The row's generation, then those of inserts coalesced into it. */
+  gens: string[]
+  /** The version at which each of those was coalesced. */
+  joined: number[]
+  /** The version that last wrote each column written since the row arrived. */
+  wrote: Record<string, number>
+  /** The generation of each column restarted: the version at which it last was. */
+  restarted: Record<string, number>
+}
+
+type Metadata = { g: string[]; j?: number[]; v?: Record<string, number>; r?: Record<string, number> }
+const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
+
+/** One synced table: the statements Mofu runs on it, and the reading of a row. */
+export class Table {
+  readonly name: string
+  readonly columns: Map<string, ColumnDefinition>
+  readonly key: string[]
+  private sql: Sql
+  private statements: { one: string; delete: string; since: string; where: string }
+
+  constructor(sql: Sql, definition: TableDefinition) {
+    this.sql = sql
+    this.name = definition.name
+    this.key = definition.key
+    this.columns = new Map(definition.columns.map((c) => [c.name, c]))
+    const t = quote(this.name)
+    const where = this.key.map((c) => `${quote(c)} = ?`).join(' and ')
+    this.statements = {
+      where,
+      one: `select * from ${t} where ${where}`,
+      delete: `delete from ${t} where ${where}`,
+      since: `select * from ${t} where _mofu_version > ? order by _mofu_version`,
+    }
+  }
+
+  /** Mofu's columns and index, made where the app's table has none. A table with rows of its own is not taken as it is. */
+  setUp() {
+    const t = quote(this.name)
+    const has = new Set([...this.sql.run(`select name from pragma_table_info(?)`, this.name)].map((c) => c.name))
+    if (has.size === 0) throw new Error(`there is no table "${this.name}"`)
+    if (!has.has('_mofu_version')) {
+      if (first(this.sql.run(`select 1 as x from ${t} limit 1`))) throw new Error(`"${this.name}" has rows from before it was synced`)
+      this.sql.run(`alter table ${t} add column _mofu_arrival integer`)
+      this.sql.run(`alter table ${t} add column _mofu_version integer`)
+      this.sql.run(`alter table ${t} add column _mofu_visibility text`)
+      this.sql.run(`alter table ${t} add column _mofu_metadata text`)
+    }
+    this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_version`)} on ${t} (_mofu_version)`)
+  }
+
+  get(key: Key): Row | undefined {
+    const row = first(this.sql.run(this.statements.one, ...key))
+    return row && this.read(row)
+  }
+  /** Columns with no value take the table's defaults, and the row is given what they are. */
+  insert(row: Row) {
+    const given = Object.keys(row.values)
+    const all = [...given, '_mofu_arrival', '_mofu_version', '_mofu_visibility', '_mofu_metadata']
+    this.sql.run(`insert into ${quote(this.name)} (${all.map(quote).join(', ')}) values (${all.map(() => '?').join(', ')})`, ...Object.values(row.values), row.arrival, row.version, row.visibility && JSON.stringify(row.visibility), metadata(row))
+    if (given.length < this.columns.size) Object.assign(row.values, this.get(row.key)!.values)
+  }
+  /** Writes the columns named, and Mofu's record of the row. */
+  update(row: Row, written: string[]) {
+    const set = [...written.map(quote), '_mofu_version', '_mofu_metadata'].map((c) => `${c} = ?`).join(', ')
+    this.sql.run(`update ${quote(this.name)} set ${set} where ${this.statements.where}`, ...written.map((c) => row.values[c]!), row.version, metadata(row), ...row.key)
+  }
+  delete(key: Key) {
+    this.sql.run(this.statements.delete, ...key)
+  }
+  /** The rows written after a version, oldest write first. They are read as they are gone through. */
+  *since(version: number): Iterable<Row> {
+    for (const row of this.sql.run(this.statements.since, version)) yield this.read(row)
+  }
+  greatest(): number {
+    return (first(this.sql.run(`select max(_mofu_version) as v from ${quote(this.name)}`))!.v as number | null) ?? 0
+  }
+
+  private read(row: Record<string, Value>): Row {
+    const m = JSON.parse(row._mofu_metadata as string) as Metadata
+    const values: Values = {}
+    for (const c of this.columns.keys()) values[c] = row[c]!
+    return {
+      key: this.key.map((c) => row[c]!),
+      values,
+      arrival: row._mofu_arrival as number,
+      version: row._mofu_version as number,
+      visibility: row._mofu_visibility === null ? null : (JSON.parse(row._mofu_visibility as string) as Visibility),
+      gens: m.g,
+      joined: m.j ?? [],
+      wrote: m.v ?? {},
+      restarted: m.r ?? {},
+    }
+  }
+}
+
+const metadata = (row: Row) => JSON.stringify({ g: row.gens, j: row.joined.length > 0 ? row.joined : undefined, v: some(row.wrote), r: some(row.restarted) } satisfies Metadata)

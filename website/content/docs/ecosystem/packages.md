@@ -55,10 +55,7 @@ there and nowhere else.
 Code on these pages that carries a file's name is taken from
 [the example app](/docs/build) in `examples/workspace`,
 and is written there against the API as declarations in `packages/api`:
-nothing behind the declarations is built. Four small things are built,
-with tests, in `packages/`: a definition's encoding and digest
-(`definition`), `define`, the column strategies and a device's `arrival` and `pending` (`drizzle`), the Yjs
-format (`yjs`), and `mofu generate` (`cli`). The names and shapes are
+what is behind the declarations is only begun ([Built](#built)). The names and shapes are
 proposals until the first release; what they are for is to find, before
 anything is built, what reads badly and what cannot be said.
 
@@ -71,6 +68,31 @@ anything is built, what reads badly and what cannot be said.
 | The Android app | Room 3.0, with the Android Gradle plugin 9.5 | yes |
 
 A check fails when a block on the site is not in the example.
+
+## Built
+
+In `packages/`, with tests. None is published.
+
+| | What is there |
+| --- | --- |
+| `definition` | a definition's encoding and digest |
+| `drizzle` | `define`, the column strategies, a device's `arrival` and `pending` |
+| `yjs` | the Yjs format |
+| `cli` | `mofu generate` |
+| `server` | the core: tables held whole, values and counters, catch-up, full resync, parts, visibility, tombstones, column restarts, a restore; the event log and `changed` |
+| `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
+
+Not there yet in the server: partitions and pages, rows that follow others, sets, maps and documents, `latestEdit`, attachments, presence and
+broadcast, a check that corrects values, the control plane, the layers downstream, and the wire format: messages are JSON.
+
+How it is checked:
+
+- **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
+  to the model's devices. The two must hold the same after every step: in the 56 [vectors](/docs/spec/test-vectors) of 90 that
+  use only what is built, and in random histories of three devices.
+- **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put back to an
+  earlier copy, put to sleep, and given a transaction of 50,000 rows. Nothing was applied twice or lost.
+- Nothing has run on Cloudflare itself.
 
 ## The three parts of a client
 

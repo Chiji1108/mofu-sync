@@ -33,6 +33,11 @@ jobs:
           for package in definition drizzle yjs cli; do
             (cd packages/$package && pnpm check && pnpm test)
           done
+      - name: The server, beside the model and in workerd
+        run: |
+          for package in server durable-objects; do
+            (cd packages/$package && pnpm check && pnpm test)
+          done
       - name: The proposed API, and the site's code blocks
         working-directory: packages/api
         run: pnpm check

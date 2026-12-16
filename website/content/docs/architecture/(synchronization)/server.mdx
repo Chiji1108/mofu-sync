@@ -280,9 +280,14 @@ to say so. There are three ways a device hears:
 Catch-up reads the rows whose version is past the cursor, by an index, and the tombstones past it.
 A message taken back while a phone was off is never
 sent to that phone, and neither is a value that was written over
-([Catch-up](/docs/spec/connecting#catch-up)). It is one message, taken in
-whole or not at all; where it would be too large, the device takes the
-state whole.
+([Catch-up](/docs/spec/connecting#catch-up)). It is taken in
+whole or not at all.
+
+**However much there is, the actor holds one part of it.** A difference larger than a message goes in parts of about 1 MB, in the order
+of the versions, each read when the device says it has the one before ([In parts](/docs/spec/connecting#in-parts)). A row
+written meanwhile has a later version and comes again at the end, so the last part leaves the device with one moment of the actor, and
+no copy of the state is held to give it that. Sent all in one turn, the first way it was built, 59 MB of rows took 130 MB of memory, where a
+Durable Object has 128, and everyone else waited for 0.45 seconds ([measured](/docs/architecture/cost#measured)).
 
 So what a reconnect reads grows with what changed, not with the tables. Of time away there is one period, how long a
 delete is remembered (`tombstoneRetention`): a row that changed says so for good, and one that is gone cannot
