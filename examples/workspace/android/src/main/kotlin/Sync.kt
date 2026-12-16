@@ -103,7 +103,7 @@ suspend fun listen(mofu: Mofu) {
             is Outcome.Rejected -> println("${op.table} was not saved: ${outcome.reason}")
             Outcome.Gone -> println("${op.table} was deleted before your change arrived")
             Outcome.Removed -> println("a change to ${op.table} may not have been saved")
-            is Outcome.Reset -> println("a change to ${op.table} was not sent, and will not be")
+            Outcome.Reset -> println("a change to ${op.table} was not sent, and will not be")
         }
     }
 }

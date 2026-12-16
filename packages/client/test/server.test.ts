@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import fc from 'fast-check'
 import { Core, type Changes, type Connection, type Incompatible, type Push, type Welcome } from '@mofu-sync/server'
 import { nodeSql } from '../../server/test/node.ts'
-import { Device, type Outcome, type Session } from '../src/index.ts'
+import { Device, type Session } from '../src/index.ts'
 import { nodeDatabase } from './node.ts'
 
 // The client against the server's core, with nothing between them but messages. What is sent in parts is sent while
@@ -20,7 +20,6 @@ class Phone {
   session!: Session
   line?: Connection
   inbox: (Welcome | Incompatible | Changes)[] = []
-  told: Outcome[] = []
   id: string
   constructor(id: string) {
     this.id = id
@@ -29,7 +28,7 @@ class Phone {
   /** The app is opened: nothing is left of it but its database. */
   async start() {
     this.device = new Device(nodeDatabase(() => this.db), { tables: manifest.tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
-    this.told.push(...(await this.device.start(this.id, () => true)))
+    await this.device.start(this.id, () => true)
   }
   async connect(core: Core) {
     if (this.line) core.closed(this.line)
@@ -47,9 +46,7 @@ class Phone {
     if (m.type === 'welcome') return void (await this.device.welcome(this.session, m))
     assert.equal(m.type, 'changes')
     if (m.type !== 'changes') return
-    const taken = await this.device.receive(this.session, m)
-    if (!taken) return void core.next(this.line)
-    this.told.push(...taken.outcomes)
+    if (!(await this.device.receive(this.session, m))) return void core.next(this.line)
     return m.version
   }
   async push(): Promise<Push | undefined> {
@@ -83,7 +80,7 @@ const step = fc.oneof(
 const runs = Number(process.env.RUNS ?? 500)
 
 test('whatever is written while a device is sent parts, it holds what the actor held, and each change is applied once', async () => {
-  const seen = { behind: 0, taken: 0, applied: 0, gone: 0, removed: 0 }
+  const seen = { behind: 0, taken: 0, gone: 0, removed: 0 }
   await fc.assert(
     fc.asyncProperty(fc.array(step, { maxLength: 100, size: 'max' }), fc.constantFrom(1, 200), async (list, partBytes) => {
       const actor = new DatabaseSync(':memory:')
@@ -162,9 +159,9 @@ test('whatever is written while a device is sent parts, it holds what the actor 
       for (const p of phones) {
         assert.equal(p.db.prepare('select count(*) as n from mofu_outbox').get()!.n, 0, 'everything was answered')
         assert.equal(rowsOf(p.db), rowsOf(actor), 'the app sees what the actor holds')
-        for (const { result } of p.told) {
-          assert.ok(result === 'applied' || result === 'gone' || result === 'removed', result)
-          seen[result]++
+        for (const { outcome: { kind } } of await p.device.outcomes()) {
+          assert.ok(kind === 'gone' || kind === 'removed', kind)
+          seen[kind]++
         }
       }
       assert.equal(actor.prepare(`select n from t where id = 'votes'`).get()!.n, votes, 'each vote is counted once')

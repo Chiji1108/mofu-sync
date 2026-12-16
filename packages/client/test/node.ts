@@ -1,13 +1,13 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Transactions } from '../src/index.ts'
 
-/** Node's SQLite as the app's. Transactions wait for one another, as they do in a browser. */
+const last = new WeakMap<DatabaseSync, Promise<unknown>>()
+/** Node's SQLite as the app's. Transactions of one connection wait for one another, as they do in a browser. */
 export function nodeDatabase(of: () => DatabaseSync, count?: { statements: number }): Transactions {
-  let last: Promise<unknown> = Promise.resolve()
   return {
     transaction(body) {
-      const run = last.then(async () => {
-        const db = of()
+      const db = of()
+      const run = (last.get(db) ?? Promise.resolve()).then(async () => {
         db.exec('begin immediate')
         try {
           const made = await body(async (query, params = []) => {
@@ -24,7 +24,7 @@ export function nodeDatabase(of: () => DatabaseSync, count?: { statements: numbe
           throw e
         }
       })
-      last = run.catch(() => {})
+      last.set(db, run.catch(() => {}))
       return run
     },
   }

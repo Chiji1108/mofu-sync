@@ -87,6 +87,29 @@ const tests: Record<string, () => Promise<string | void>> = {
     stop.unsubscribe()
     for (const x of [second, first]) x.sync.close(), await x.client.destroy()
   },
+  async 'a write that is refused outlives the tab: it is told with what was written when the app is opened again'() {
+    const [a, b] = [await tab('f', 'alice'), await tab('g', 'bob')]
+    const id = `r-${visit}`
+    await Promise.all([a.one.connect(), b.one.connect()])
+    await a.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
+    const state = async () => (await b.client.sql`select state from tasks where id = ${id}`)[0]?.state
+    await until('both have it', async () => (await state()) === 'open')
+    await b.one.disconnect()
+    await a.client.sql`update tasks set state = 'done' where id = ${id}`
+    await a.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
+    await b.client.sql`update tasks set state = 'doing' where id = ${id}`
+    await b.one.connect()
+    await b.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
+    is(await state(), 'done', 'the row')
+    b.sync.close()
+    await b.client.destroy()
+    const again = await tab('g', 'bob')
+    const told: unknown[] = []
+    again.sync.outcomes((o) => told.push([o.key.id, o.change, o.values, o.outcome.kind]))
+    await until('it is dealt with', async () => told.length > 0 && (await again.client.sql`select 1 from mofu_outcomes`).length === 0)
+    is(told, [[id, 'update', { state: 'doing' }, 'rejected']], 'what is told')
+    for (const x of [a, again]) x.sync.close(), await x.client.destroy()
+  },
   async 'where nothing is kept, each tab is connected for itself'() {
     const tabs = [await tab(':memory:', 'alice'), await tab(':memory:', 'alice')]
     for (const t of tabs) await t.one.connect()

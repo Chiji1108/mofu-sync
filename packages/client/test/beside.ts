@@ -5,7 +5,7 @@ import { additive, type Ask, type Change, type Contract, type Device as Model, t
 import { World, type Step } from '../../model/src/world.ts'
 import { copyOf } from '../../server/test/node.ts'
 import { has as serverHas, manifest } from '../../server/test/beside.ts'
-import { ClientUnconfirmed, Device, type Outcome, type Session } from '../src/index.ts'
+import { ClientUnconfirmed, Device, type Session } from '../src/index.ts'
 import { nodeDatabase } from './node.ts'
 
 // The client beside the model. Each device of the world has another at its side, on SQLite. It is written to as an app
@@ -37,12 +37,15 @@ class Twin {
   async start() {
     this.session = undefined
     this.device = new Device(nodeDatabase(() => this.db), { tables, contract: JSON.stringify(this.contract), manifest: JSON.stringify(this.contract) })
-    this.tell(await this.device.start(String(this.client), (old) => additive(JSON.parse(old), this.contract)))
+    await this.device.start(String(this.client), (old) => additive(JSON.parse(old), this.contract))
+    await this.hear()
   }
-  tell(outcomes: Outcome[]) {
-    for (const { op, result, reason } of outcomes) {
-      this.told.push([op.seq, result])
-      if (reason === undefined && result !== 'applied' && this.handing) this.discarded++
+  /** The app deals with what it is told. */
+  async hear() {
+    for (const { id, outcome } of await this.device.outcomes()) {
+      this.told.push([id, outcome.kind])
+      if (!('reason' in outcome) && this.handing) this.discarded++
+      await this.device.dealtWith(id)
     }
   }
   handing = false
@@ -187,11 +190,12 @@ export class ClientWorld {
         // In as many parts as there are changes.
         const all = m.changes.map((c) => wire(c, (g) => twin.gen(g)))
         twin.handing = m.after === undefined
-        for (const c of all.slice(0, -1)) assert.equal(await twin.device.receive(twin.session, { type: 'changes', changes: [c], after: m.after, version: 0, more: true }), undefined)
+        for (const c of all.slice(0, -1)) assert.equal(await twin.device.receive(twin.session, { type: 'changes', changes: [c], after: m.after, version: 0, more: true }), false)
         const last: Changes = { type: 'changes', changes: all.slice(-1), after: m.after, version: m.version, caughtUp: m.caughtUp, batch: m.batch, results: m.results as Changes['results'] }
         // After parts it asks again for what did not come. The model has no parts, and answers what it was asked before them.
         const asked = [...twin.session.asked]
-        twin.tell((await twin.device.receive(twin.session, last))!.outcomes)
+        assert.equal(await twin.device.receive(twin.session, last), true)
+        await twin.hear()
         for (const [n, a] of asked) twin.session.asked.set(n, a)
         twin.handing = false
         break
@@ -216,7 +220,8 @@ export class ClientWorld {
         if (!was.unconfirmed) break
         twin.client = dev.id
         twin.handing = true
-        twin.tell(await twin.device.startAsNewClient(String(dev.id)))
+        await twin.device.startAsNewClient(String(dev.id))
+        await twin.hear()
         twin.handing = false
         break
     }
@@ -280,7 +285,7 @@ export class ClientWorld {
     assert.deepEqual(ranges(parts.map((p) => [JSON.parse(p.partition as string), JSON.parse(p.ranges as string)])), ranges([...dev.ranges].map(([p, rs]) => [p, rs.map((r) => [r.after, r.through])])), 'the ranges held')
     assert.deepEqual(parts.filter((p) => p.wanted).map((p) => JSON.parse(p.partition as string)), [...dev.wanted].sort(), 'what is wanted')
     assert.deepEqual(db.prepare('select "key" from mofu_asked order by "key"').all().map((r) => JSON.parse(r.key as string)[0]), [...dev.fetching].sort(), 'what is to be fetched')
-    assert.deepEqual(twin.told, dev.told.map(([seq, outcome]) => [seq, outcome]), 'what the app was told')
+    assert.deepEqual(twin.told, dev.told.filter(([, outcome]) => outcome !== 'applied'), 'what the app was told')
     const a = db.prepare('select * from mofu_actors').get()
     if (a) assert.deepEqual([a.id, a.cursor, a.seen, a.sent, a.last_batch], [dev.actorId === null ? null : String(dev.actorId), dev.cursor, dev.seen, dev.sent, dev.lastBatch], 'where it stands')
     else assert.deepEqual([dev.actorId, dev.outbox.length], [null, 0])

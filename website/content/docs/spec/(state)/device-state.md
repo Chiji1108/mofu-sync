@@ -66,6 +66,8 @@ In the app's database, for each actor it syncs:
   kept through a reset. Where the device begins to sync an actor it is *last seq*:
   an actor the device synced before may have had batches up to that
   ([A database set back](/docs/spec/connecting#a-database-set-back)).
+- **outcomes**: of each operation that has left the outbox and was not applied, until the app
+  has dealt with it ([Kept outcomes](#kept-outcomes)).
 - **last seq**: the greatest seq this database has given, for any actor.
   It is never lowered, whatever leaves the outbox.
 - **held ranges**, for each partition of a table that is paged or partitioned:
@@ -160,6 +162,19 @@ not, so the operation records only that the column was written.
 
 A device that does not have the format leaves the column out of its
 table. It neither writes the column nor keeps it.
+
+## Kept outcomes
+
+An operation leaves the outbox when it is answered, or at a reset. Where it was not applied, the device writes its
+outcome in the same transaction. So at every moment an operation is in the outbox, or was applied, or has its outcome kept.
+
+An outcome holds the operation's seq, its actor, table and key, whether it inserted, updated or deleted, what it wrote (every
+value of an insert; each value and amount of an update), and the outcome itself, for *rejected* with the reason the actor gave.
+
+The device tells the app the outcomes in the order of their seqs, and removes each once the app says that it has dealt with it.
+An app closed before that is told again. It is told at least once, and by the seq it can tell a second telling.
+
+They are no longer the actor's: they stay when the device lets go of it, and through every reset.
 
 ## Seq
 

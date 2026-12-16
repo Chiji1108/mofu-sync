@@ -93,20 +93,26 @@ type Row<S, K extends keyof S> = S[K] extends { $inferSelect: infer R } ? R : Re
 
 /** The outcome of an operation of the app's, where it was not applied: the app is not told of one that was. */
 export type OperationOutcome<S> = {
+  /** Of this database alone, and never given again: of two that name one row, the greater is of the later write. */
+  id: number
   /** The sync actor the row belongs to. */
   actor: string
   /** The table the operation was on. */
   table: keyof S
   /** The row's key, by column. */
   key: Record<string, unknown>
+  /** What the operation was. */
+  change: 'insert' | 'update' | 'delete'
+  /** What it wrote, by column, and for a counter of an update what it added: to write again, or not. Null for a delete. */
+  values: Record<string, unknown> | null
   /** The outcome. The row is already as the server has it. */
   outcome:
     | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's resolution
     | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
     | { kind: 'removed' } // no result will come (after a restore, say); whether it was applied is not known
     // Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed
-    // what the operation means. `values` is what it wrote, by column, to write again or not; null for a delete.
-    | { kind: 'reset'; values: Record<string, unknown> | null }
+    // what the operation means.
+    | { kind: 'reset' }
 }
 
 export type Status =
@@ -251,8 +257,12 @@ export type Actor<S, P = never, E = never> = {
 export type Mofu<S, P = never, E = never> = {
   /** A sync actor, by its name. This alone connects to nothing and stores nothing. */
   actor(name: string): Actor<S, P, E>
-  /** The outcomes of operations that were not applied. The rows are already as the server has them. */
-  outcomes(listener: (outcome: OperationOutcome<S>) => void): () => void
+  /**
+   * The outcomes of operations that were not applied, one at a time. The rows are already as the server has them. Each is
+   * kept in the database until the listener has returned, or the promise it returned has ended well: where the app is closed before, it
+   * is told again. So what the listener writes should be the same written twice. Of several tabs, the one that sends is told.
+   */
+  outcomes(listener: (outcome: OperationOutcome<S>) => unknown): () => void
   /**
    * The sync actors with a change of the app's they have not answered, by name: those not connected too, and
    * a row deleted or let go of as well. The listener is called now and on each change; the function returned

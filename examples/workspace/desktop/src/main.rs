@@ -139,12 +139,12 @@ async fn listen(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
     // An operation that was not applied. The row is already as the server has it;
     // this is for telling the person.
     let mut outcomes = sync.outcomes();
-    while let Ok(t) = outcomes.recv().await {
+    while let Ok(t) = outcomes.next().await {
         match t.outcome {
             Outcome::Rejected(reason) => eprintln!("{} was not saved: {reason}", t.table),
             Outcome::Gone => eprintln!("{} was deleted before your change arrived", t.table),
             Outcome::Removed => eprintln!("a change to {} may not have been saved", t.table),
-            Outcome::Reset(_) => eprintln!("a change to {} was not sent, and will not be", t.table),
+            Outcome::Reset => eprintln!("a change to {} was not sent, and will not be", t.table),
         }
     }
     Ok(())
