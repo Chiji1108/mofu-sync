@@ -55,6 +55,15 @@ test('only synced columns that changed are recorded, and a statement may write m
   assert.deepEqual(db.prepare('select distinct actor from mofu_rows').all().length, 1)
 })
 
+test('a row of the app\'s alone is an insert when it is given to a sync actor', async () => {
+  const { db } = await make()
+  db.exec(`insert into ${T} (room, at, x, ${C}) values ('r', 1, 1, 'a'); update ${T} set ${C} = 'b'`)
+  assert.equal(ops(db).length, 0)
+  db.exec(`update ${T} set "the actor" = 'w', n = 2`)
+  db.exec(`update ${T} set ${C} = 'c'`)
+  assert.deepEqual(ops(db).map((o) => [o.kind, o.values[`a 'col"`].value ?? o.values[`a 'col"`], o.values.n]), [['insert', 'b', 2], ['update', 'c', undefined]])
+})
+
 test('an upsert is an insert or an update, whatever the conflict clause', async () => {
   const { db } = await make()
   const upsert = (c: string) => db.exec(`insert into ${T} ("the actor", room, at, x, ${C}) values ('w', 'r', 1, 1, '${c}') on conflict do update set ${C} = excluded.${C}`)

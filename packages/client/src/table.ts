@@ -91,25 +91,28 @@ export class Table {
     const each = (of: string[], about: (c: string) => string) => (of.length === 0 ? `json('{}')` : `json((select json_group_object(c, json(w)) from (${of.map((c) => `select ${text(c)} as c, ${about(c)} as w where OLD.${name(c)} is not NEW.${name(c)}`).join(' union all ')})))`)
     const path = (of: string, c: string) => text(`$.${of}.${JSON.stringify(c)}`)
     const fixed = [this.def.actor, ...this.def.key].map((c) => `OLD.${name(c)} is not NEW.${name(c)}`).join(' or ')
-    const make = (event: string, when: string, body: string) => {
-      const made = name(`mofu_${event}_${this.def.name}`)
-      return { name: `mofu_${event}_${this.def.name}`, sql: `create trigger ${made} after ${event} on ${this.t} when ${loud} and ${when} begin ${body} end` }
+    const make = (what: string, event: string, when: string, body: string) => {
+      const made = `mofu_${what}_${this.def.name}`
+      return { name: made, sql: `create trigger ${name(made)} after ${event} on ${this.t} when ${loud} and ${when} begin ${body} end` }
     }
-    return [
-      make('insert', `NEW.${this.actor} is not null`, `
+    const insert = `
       select raise(abort, 'a synced row was replaced: update it, or delete it and insert it again') where exists (select 1 from mofu_rows where ${here('NEW')} and mofu ->> '$.gens[0]' is not null);
       ${record('NEW', `json_object('kind', 'insert', 'key', ${key('NEW')}, 'gen', lower(hex(randomblob(8))), 'values', ${values('NEW')},
         'after', (select op ->> '$.gen' from mofu_outbox where ${here('NEW')} and op ->> '$.kind' = 'delete' order by seq desc limit 1), 'seen', (select seen from mofu_actors where name = NEW.${this.actor}))`)}
       update mofu_rows set mofu = json_set(mofu, '$.gens', json_array((select op ->> '$.gen' from mofu_outbox where seq = ${seq})), '$.versions', json('{}'), '$.restarted', json('{}')) where ${here('NEW')};
       insert into mofu_rows select NEW.${this.actor}, ${t}, ${this.keyOf('NEW')}, null, 1, json_object('gens', json_array(op ->> '$.gen'), 'versions', json('{}'), 'restarted', json('{}'), 'was', null)
-        from mofu_outbox where seq = ${seq} and not exists (select 1 from mofu_rows where ${here('NEW')});`),
-      make('update', `OLD.${this.actor} is not null and (${[fixed, ...written.map((c) => `OLD.${name(c)} is not NEW.${name(c)}`)].join(' or ')})`, `
+        from mofu_outbox where seq = ${seq} and not exists (select 1 from mofu_rows where ${here('NEW')});`
+    return [
+      make('insert', 'insert', `NEW.${this.actor} is not null`, insert),
+      // A row that was the app's alone is given to a sync actor.
+      make('join', 'update', `OLD.${this.actor} is null and NEW.${this.actor} is not null`, insert),
+      make('update', 'update', `OLD.${this.actor} is not null and (${[fixed, ...written.map((c) => `OLD.${name(c)} is not NEW.${name(c)}`)].join(' or ')})`, `
       select raise(abort, 'the key and the sync actor of a synced row cannot change') where ${fixed};
       ${record('OLD', `json_object('kind', 'update', 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]',
         'values', ${each(written.filter((c) => !this.counters.has(c)), (c) => `json_object('value', NEW.${name(c)}, 'base', coalesce(mofu ->> ${path('versions', c)}, arrival, 0), 'on', mofu ->> ${path('restarted', c)})`)},
         'amounts', ${each(written.filter((c) => this.counters.has(c)), (c) => `json_object('amount', NEW.${name(c)} - OLD.${name(c)}, 'on', mofu ->> ${path('restarted', c)})`)}) from mofu_rows where ${here('OLD')}`)}
       update mofu_rows set mofu = ${aside}, pending = 1 where ${here('OLD')};`),
-      make('delete', `OLD.${this.actor} is not null`, `
+      make('delete', 'delete', `OLD.${this.actor} is not null`, `
       ${record('OLD', `json_object('kind', 'delete', 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]') from mofu_rows where ${here('OLD')}`)}
       update mofu_rows set mofu = json_set(${aside}, '$.gens', json('[]'), '$.versions', json('{}'), '$.restarted', json('{}')), arrival = null, pending = 1 where ${here('OLD')};`),
     ]

@@ -88,7 +88,7 @@ export class Mofu {
   private listeners = new Set<(outcome: OperationOutcome) => void>()
   /** What nobody listened for yet. */
   private untold: OperationOutcome[] = []
-  private looking?: Promise<void>
+  private looking = false
   private again = false
   private stop: (() => void)[] = []
 
@@ -175,7 +175,9 @@ export class Mofu {
   /** @internal Something was written, or was answered: it is sent, and who waits for it is told. */
   look() {
     this.again = true
-    this.looking ??= (async () => {
+    if (this.looking) return
+    this.looking = true
+    void (async () => {
       while (this.again) {
         this.again = false
         const pending = await this.device.pending()
@@ -186,8 +188,11 @@ export class Mofu {
         }
         for (const [name, a] of this.actors) a.look(pending.has(name))
       }
-    })().catch(report).finally(() => {
-      this.looking = undefined
+      // In one step with finding that nobody asked again.
+      this.looking = false
+    })().catch((e) => {
+      this.looking = false
+      report(e)
     })
   }
   /** @internal */

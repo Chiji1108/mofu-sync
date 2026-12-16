@@ -41,7 +41,7 @@ class App {
   constructor(host: Host, as: string) {
     this.host = host
     this.as = as
-    this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`)
+    this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text, draft integer)`)
     running.push({ stop: () => this.sync?.close() })
   }
   async open(of: Manifest = manifest) {
@@ -198,6 +198,32 @@ test('a database set back is found, stops, and goes on as a new client', async (
   await a.sync.startAsNewClient()
   await a.synced()
   assert.deepEqual([a.rows[0]!.votes, a.outcomes.map((o) => o.outcome.kind)], [1, ['removed']])
+})
+
+test('a write heard of just as the outbox has been looked at is sent', async () => {
+  const h = await host()
+  const a = await new App(h, 'alice').open()
+  a.make('t')
+  await a.one.connect()
+  await a.synced()
+  const { device } = a.sync
+  const pending = device.pending.bind(device)
+  for (let gap = 0; gap < 20; gap++) {
+    await until('all is sent', () => a.pending.length === 0)
+    await new Promise((r) => setTimeout(r, 5))
+    // So many microtasks after the outbox was found empty, and once.
+    device.pending = async () => {
+      const found = await pending()
+      device.pending = pending
+      void (async () => {
+        for (let i = 0; i < gap; i++) await null
+        a.write('update tasks set votes = votes + 1')
+      })()
+      return found
+    }
+    a.write('update tasks set draft = 1')
+    await until(`what was written ${gap} after is sent`, () => a.rows[0]!.votes === gap + 1 && a.db.prepare('select 1 from mofu_outbox').all().length === 0, 2000)
+  }
 })
 
 test('a wait can be given up, and an app opened again goes on with what it had not sent', async () => {
