@@ -1,4 +1,18 @@
 import type { Change, Key, Operation, Value, Values } from '@mofu-sync/server'
+import type { Table } from './table.ts'
+
+/** The ranges of a partition that are held, in order: the arrivals after one version and through another. With no end it is the head, which grows. */
+export type Ranges = [after: number, through: number | null][]
+/** Ranges that touch or overlap are one. */
+export function join(ranges: Ranges): Ranges {
+  const out: Ranges = []
+  for (const [after, through] of [...ranges].sort(([x], [y]) => x - y)) {
+    const last = out.at(-1)
+    if (!last || (last[1] !== null && after > last[1])) out.push([after, through])
+    else if (last[1] !== null && (through === null || through > last[1])) last[1] = through
+  }
+  return out
+}
 
 /** A row as a device has it. `versions` has the value columns written since the row arrived, `restarted` the generations of its columns. */
 export type Row = { gens: string[]; arrival: number | null; versions: Record<string, number>; restarted: Record<string, number>; values: Values }
@@ -26,7 +40,7 @@ export class OutOfStep extends Error {}
  * (website/content/docs/spec/(state)/device-state.md, "What the app sees"). How the actor resolves a value is not known
  * here: each is taken as written.
  */
-export function visible(confirmed: Row | null, ops: Operation[], counters: Set<string>): Row | null {
+export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 'counters' | 'partitionOf'>): Row | null {
   let row = confirmed && structuredClone(confirmed)
   for (const op of ops) {
     if (op.kind === 'insert') {
@@ -34,9 +48,11 @@ export function visible(confirmed: Row | null, ops: Operation[], counters: Set<s
         row = { gens: [op.gen], arrival: null, versions: {}, restarted: {}, values: { ...op.values } }
         continue
       }
+      // A row stays in its partition, so this is no write to it, and is refused.
+      if (t.partitionOf({ ...row.values, ...op.values }) !== t.partitionOf(row.values)) continue
       if (!row.gens.includes(op.gen)) row.gens.push(op.gen)
       // It was made knowing of no row, so of no generation of a column.
-      for (const [c, v] of Object.entries(op.values)) if (row.restarted[c] === undefined) row.values[c] = counters.has(c) ? add(row.values[c]!, v) : v
+      for (const [c, v] of Object.entries(op.values)) if (row.restarted[c] === undefined) row.values[c] = t.counters.has(c) ? add(row.values[c]!, v) : v
       continue
     }
     if (!row?.gens.includes(op.gen)) continue

@@ -211,8 +211,8 @@ export class World {
       case 'want': return dev.want(s.partition)
       case 'unwant': return dev.unwant(s.partition)
       case 'letGo': return dev.letGo(s.partition)
-      case 'older': return sock.open ? dev.older(sock, s.partition) : undefined
-      case 'fetch': return sock.open ? dev.fetch(sock, s.key) : undefined
+      case 'older': return dev.older(sock.open ? sock : undefined, s.partition)
+      case 'fetch': return dev.fetch(sock.open ? sock : undefined, s.key)
       case 'present': return dev.present(sock.open ? sock : undefined, s.speaker, s.value, s.exclude, s.bad)
       case 'shout': {
         this.events.set(this.nextEvent, { from: s.d, identity: null, exclude: s.exclude, bad: s.bad })
@@ -418,7 +418,10 @@ export class World {
           quiet = false
         }
         this.step({ do: 'push', d })
-        const held = [...dev.wanted].every((p) => dev.ranges.get(p)?.some((r) => r.through === null))
+        const held = dev.fetching.size === 0 && [...dev.wanted].every((p) => {
+          const head = dev.head(p)
+          return head && (head.after === 0 || head.after < (dev.wantedBefore.get(p) ?? Infinity))
+        })
         if (this.socks[d]!.up.length > 0 || dev.outbox.length > 0 || !dev.caughtUp || !held) quiet = false
       })
       if (quiet) break

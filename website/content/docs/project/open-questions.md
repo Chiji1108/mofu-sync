@@ -13,8 +13,7 @@ title: Open questions
   ([the control plane](/docs/architecture/control-plane#not-yet-known)); and whether a client long unseen may be dropped from an actor
   ([What stays](/docs/architecture/invariants#what-stays)).
 - What begins and ends and has no name ([Lifecycles](/docs/architecture/lifecycles#what-has-no-name-yet)): a
-  transaction of the app's on a device, and a page asked for and not
-  yet answered when the socket closes.
+  transaction of the app's on a device.
 - A column restarted ([Restarting a column](/docs/architecture/conflicts#restarting-a-column)):
   - the model's operations each write one column, and it joins none. That
     an update of several columns loses only the restarted one, and that
@@ -50,8 +49,8 @@ title: Open questions
     that holds a row's sync actor, and what the app's Worker routes by
     are one string in the example. Nothing yet says they must be, or
     checks that they are;
-  - a partition is named by one text value. A partition column of
-    another type is not yet sayable;
+  - a partition is named by one text value in Swift, Kotlin and Rust. In JavaScript it may be a number too, and is
+    left out for a table that is held by the page and not partitioned;
   - Room does not use a column's default when an entity is inserted, so
     a counter's default of 0 is the entity's own value there, and the
     check must compare the database, as it already does;
@@ -199,7 +198,7 @@ title: Open questions
   What is fixed when a row is made is another matter, and is designed in
   [Where a row belongs](/docs/architecture/placement).
 - What partitions, rows that follow a row and rows that exclude someone
-  leave open: the cost of finding a partition's rows by arrival version, a long
+  leave open: a long
   absence in a table of many partitions, the size of a page that carries
   more than its own rows, and whether a deleted row may leave the rows
   that followed it ([What is not settled](/docs/architecture/placement#what-is-not-settled)).
@@ -230,9 +229,9 @@ title: Open questions
     server: a migration that rebuilds a table drops them unless it runs
     through Mofu, and a tool that compares the database with the app's
     schema may want to remove them. Not tried with Drizzle's.
-  - How many rows the actor reads for a page, and whether a device
-    should ask on at once when a page comes back thin: a page is read
-    and then filtered by each row's visibility, which no index helps.
+  - Whether a device should ask on at once when a page comes back thin: a page is read
+    and then filtered by each row's visibility, which no index helps. And whether 50 rows of a paged
+    table and 1,000 of another are good page sizes where the app says none: they are guesses.
   - How a fault of the check (a visibility that leaves the writer out)
     is reported on the server, and whether a device is told more than
     *rejected*.
@@ -250,6 +249,11 @@ title: Open questions
   - With more than one definition, which of them a sync actor's name is of.
   - How a tab that does not hold the lock has an actor connected, and hears its status.
   - How a connection that has died without closing is noticed.
+- **No page comes while an actor is written to faster than a device takes it in.** Its differences then go on in parts without an
+  end, and between parts no request is answered. A test that writes without a pause shows it. Where a difference fits one
+  message it does not happen, so it is left as it is until an app meets it.
+- **Rows brought in by a key pile up.** Nothing lets one go but letting go of its whole partition, which a table that is
+  not partitioned does not have. Whether the client should drop by itself what was brought in long ago.
 - **The client marker.** Where it is kept rests on what each platform's
   pages say, and not all were read. Android's guide says Auto Backup
   leaves out `getNoBackupFilesDir()`, and its rule for a transfer from

@@ -233,6 +233,7 @@ export function define<S extends Schema>(definition: {
     })
 
     const partitionBy = options.partitionBy && own(options.partitionBy, 'the partition column')
+    if (options.partitionBy && !options.partitionBy.notNull) no(`"${partitionBy}" says which partition a row is in, so it is never null`)
     if (options.follows && (partitionBy || options.paged)) no('a table that follows another is held where its parent is, so it is neither partitioned nor paged itself')
 
     tables.push({

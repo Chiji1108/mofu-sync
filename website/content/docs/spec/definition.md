@@ -29,7 +29,7 @@ A table:
 | name | the table's name, as row changes carry it |
 | key | the key's columns, in the key's order |
 | columns | the synced columns |
-| partition by | the partition column, if the table is partitioned |
+| partition by | the partition column, if the table is partitioned. It is never null |
 | paged | whether the table's mode is paged |
 | follows | the parent's table, and the columns that hold the parent's key, in that key's order |
 

@@ -54,7 +54,12 @@ counts and bills. Times and memory are this machine's, and say how things grow, 
 | A device connects that missed nothing | 3 | 0 | |
 | It missed 10 rows of 10,000 | 12 | 0 | |
 | A new device takes 10,000 rows | 10,004 | 0 | |
+| The app inserts a row of a paged table | 5 | 4 | the row, its key's index, the index on its version, the index pages are read by |
+| A device asks for a page of 50, of 5,001 rows | 52 | 0 | the same for the newest and for those before them |
 | A row is written over that a device being sent parts has yet to be sent | | +2 | the row as it was, and its removal later ([with several devices](/docs/project/catch-up-compared#as-built-with-several-devices)) |
+
+These are of an actor with one synced table, but for the two on pages. Each further table adds two to four rows read to a push, an
+update or a connection: the end of its index on versions is looked at.
 
 Mofu's record in a row is 22 bytes where the row was only inserted and 42 where one column was written since, beside two versions.
 

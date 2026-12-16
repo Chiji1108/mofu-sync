@@ -10,7 +10,8 @@ import type { SQLocal } from 'sqlocal'
 export function sqlocal(client: SQLocal): Database {
   return {
     transaction: (body) => client.transaction((tx) => body((query, params = []) => tx.sql(query, ...params))),
-    committed: (listener) => client.reactiveQuery((sql) => sql`select max(seq) as last from mofu_outbox`).subscribe(listener).unsubscribe,
+    // SQLocal watches the tables a query opens, and one counted by its index is not opened.
+    committed: (listener) => client.reactiveQuery((sql) => sql`select (select max(seq) from mofu_outbox) as last, (select count(*) from mofu_partitions not indexed) as parts, (select count(*) from mofu_asked not indexed) as asked`).subscribe(listener).unsubscribe,
     async alone(run) {
       const { databasePath, storageType } = await client.getDatabaseInfo()
       // Where the browser keeps no files, each tab has a database of its own, whatever it is called.

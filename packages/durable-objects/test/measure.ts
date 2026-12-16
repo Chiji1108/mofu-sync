@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { connect as dial, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Page } from '@mofu-sync/server'
 import { Client, Host, until } from './host.ts'
 
 // What an actor costs, in workerd on this machine: rows read and written for each kind of change, and the time and
@@ -48,6 +49,12 @@ const rows = async () => {
       c.disconnect()
       await w.tell('touch', { from: 2000, rows: 10, values: { title: 'c' } })
       await of('a device connects that missed 10 of 10,000 rows', () => c.settle())
+      for (const room of ['a', 'b']) await w.tell('lines', { room, rows: 5000 })
+      await of('the app inserts a line of a paged table', () => w.tell('lines', { room: 'a', rows: 1, from: 5000 }))
+      let page: Page
+      await of('a device asks for the newest of 5,001 lines', async () => (page = await c.ask({ type: 'ask', request: 0, table: 'lines', partition: 'a' })))
+      await of('and for those before them', async () => (page = await c.ask({ type: 'ask', request: 1, table: 'lines', partition: 'a', before: page.ranges[0]!.after })))
+      out.push({ what: 'the last page has', rows: page!.rows.length })
       out.push({ what: 'bytes of metadata in a row', rows: await w.tell('metadata') })
     }
     await close(w)

@@ -1,14 +1,14 @@
 // The server's core: what one sync actor does with its SQLite. It knows of no host, no socket and no clock but the
 // one it is given. Its rules are the protocol's (website/content/docs/spec); the model in packages/model is run beside it.
 //
-// Built: tables held whole, values and counters, rows that exclude someone, catch-up, full resync, tombstones and their
-// expiry, restore. Not built: a check that corrects values, partitions and pages, rows that follow others, sets, maps and documents, `latestEdit`,
+// Built: tables held whole, by the partition and by the page, values and counters, rows that exclude someone, catch-up, full resync,
+// tombstones and their expiry, restore. Not built: a check that corrects values, rows that follow others, sets, maps and documents, `latestEdit`,
 // attachments, presence and broadcast.
 
-import type { ColumnDefinition, Manifest } from '@mofu-sync/definition'
-import type { Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Push, Result, Value, Values, Welcome } from './messages.ts'
+import type { Manifest } from '@mofu-sync/definition'
+import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Page, Push, Range, Result, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
-import { Table, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
+import { Table, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
 
 export type * from './messages.ts'
@@ -50,6 +50,8 @@ export type Options = {
   newActorId: () => string
   /** The actor's clock, in milliseconds. */
   now: () => number
+  /** The most rows read for one page, by table: 50 of a paged table and 1,000 of another, where it is not said. A page is also no larger than a message. */
+  pageSize?: Record<string, number>
   /** How large a message is let grow, and a part of what an extension is told. */
   partBytes?: number
   /** How long one that is sent much may take over a part before its connection is closed, in milliseconds. */
@@ -102,7 +104,7 @@ export class Core {
     this.copies = new Copies(this.sql)
     this.tables = new Map(options.manifest.tables.map((t) => [t.name, new Table(this.sql, t)]))
     for (const t of options.manifest.tables) {
-      const not = t.partitionBy || t.paged || t.follows || t.columns.some((c) => (c.representation !== 'value' && c.representation !== 'counter') || c.type === 'blob' || c.attachment)
+      const not = t.follows || t.columns.some((c) => (c.representation !== 'value' && c.representation !== 'counter') || c.type === 'blob' || c.attachment)
       if (not) throw new Error(`"${t.name}" is synced in a way this server does not have yet`)
     }
   }
@@ -211,6 +213,47 @@ export class Core {
     return { number: c.batch as number, after: c.after as number, version: c.version as number, results: c.results === null ? undefined : (JSON.parse(c.results as string) as Result[]) }
   }
 
+  /**
+   * Rows a device does not hold, as they are now: it has every change up to now, so the page is in its place among them. While
+   * it is still being sent parts it has not, and is not answered.
+   */
+  ask(from: Connection, ask: Ask): void {
+    if (this.connected.get(from.client) !== from || from.place) return
+    const t = this.table(ask.table)
+    if (t.whole) throw new Error(`"${t.name}" is held whole, and is not asked for`)
+    const page: Page = { type: 'page', request: ask.request, rows: [], ranges: [], version: this.version }
+    let bytes = 0
+    /** Puts a row in the page, where the device may see it and there is room. The first always has room. */
+    const put = (row: Row): boolean => {
+      if (!sees(row.visibility, from.identity)) return true
+      const sent = inserted(t, row)
+      bytes += JSON.stringify(sent).length
+      if (page.rows.length > 0 && bytes > this.partBytes) return false
+      page.rows.push(sent)
+      return true
+    }
+    if ('keys' in ask) {
+      page.gone = []
+      for (const key of ask.keys) {
+        const row = t.isKey(key) ? t.get(key) : undefined
+        if (!row || !sees(row.visibility, from.identity)) page.gone.push(key)
+        else if (put(row)) page.ranges.push({ partition: t.partitionOf(row.values), after: row.arrival - 1, through: row.arrival })
+        else break
+      }
+    } else {
+      const range: Range = { partition: ask.partition, after: 0, through: ask.before }
+      // What is read is bounded, and not what is sent: of rows that are for others a page may have none.
+      let left = this.options.pageSize?.[t.name] ?? (t.paged ? 50 : 1000)
+      for (const row of t.arrived(ask.partition, ask.before ?? this.version)) {
+        if (left-- > 0 && put(row)) continue
+        range.after = row.arrival
+        break
+      }
+      page.ranges.push(range)
+    }
+    from.send(JSON.stringify(page))
+  }
+
   // ---- the app's own writes ----
 
   /** A row the server makes. No check is asked, so whom it is for is said here. */
@@ -236,7 +279,7 @@ export class Core {
       const before = this.held(table, key)
       const row: Row = { ...before, values: { ...before.values }, wrote: { ...before.wrote }, restarted: { ...before.restarted } }
       const t = this.table(table)
-      for (const c of Object.keys(values)) if (t.key.includes(c) || !t.columns.has(c) || !fits(t.columns.get(c)!, values[c]!)) throw new Error(`"${c}" cannot be restarted at that value`)
+      for (const c of Object.keys(values)) if (t.places(c) || !t.columns.has(c) || !fits(t.columns.get(c)!, values[c]!)) throw new Error(`"${c}" cannot be restarted at that value`)
       const ver = this.version + 1
       for (const [c, value] of Object.entries(values)) {
         row.values[c] = value
@@ -299,7 +342,7 @@ export class Core {
    */
   private apply(op: Operation, start: number, identity: string | null, said: { exclude?: string[]; include?: string[] } = {}): Judged {
     const t = this.tables.get(op.table)
-    if (!t || !Array.isArray(op.key) || op.key.length !== t.key.length || !op.key.every((v, i) => v !== null && fits(t.columns.get(t.key[i]!)!, v))) return rejected('no such table or key')
+    if (!t?.isKey(op.key)) return rejected('no such table or key')
     const row = t.get(op.key)
     // A row the sender is not sent is, for the sender, a row that is not there.
     const hidden = row && identity !== null && !sees(row.visibility, identity)
@@ -312,12 +355,13 @@ export class Core {
       const values: Values = { ...op.values, ...Object.fromEntries(t.key.map((c, i) => [c, op.key[i]!])) }
       if (hidden) return gone
       if (row) {
+        if (t.partitionOf({ ...row.values, ...op.values }) !== t.partitionOf(row.values)) return rejected('the row is there, in another partition')
         // Two devices made one row: this insert is coalesced into it. It was made knowing of no row, so of no generation
         // of a column: it does not reach one the server has restarted.
         const next: Row = { ...row, values: { ...row.values }, gens: [...row.gens], joined: [...row.joined], wrote: { ...row.wrote } }
         const written: string[] = []
         for (const [c, v] of given) {
-          if (t.key.includes(c) || row.restarted[c] !== undefined) continue
+          if (t.places(c) || row.restarted[c] !== undefined) continue
           const value = t.columns.get(c)!.representation === 'counter' ? sum(row.values[c]!, v) : this.resolve(t, c, row, v, 0, start, identity)
           if (value === undefined) return rejected('a counter cannot hold the sum')
           if (value instanceof Rejected || value === row.values[c]) continue
@@ -354,7 +398,7 @@ export class Core {
       if (answer instanceof Rejected) return rejected(answer.reason)
       const failed = this.attempt(() => t.delete(row.key))
       if (failed) return failed
-      this.copies.keep(t.name, row, ver)
+      this.copies.keep(t, row, ver)
       this.sql.run('insert into mofu_tombstones values (?, ?, ?, ?, ?, ?, ?)', ver, t.name, JSON.stringify(row.key), JSON.stringify(row.gens), row.arrival, row.visibility && JSON.stringify(row.visibility), this.options.now())
       this.oldestDelete ??= this.options.now()
       return this.took({ table: t.name, version: ver, kind: 'delete', row: row.values })
@@ -369,6 +413,10 @@ export class Core {
       const column = t.columns.get(c)
       const counter = 'amount' in w
       if (!column || t.key.includes(c) || (column.representation === 'counter') !== counter || !(counter ? Number.isSafeInteger(w.amount) : fits(column, w.value!))) return rejected('not a value of this column')
+      if (c === t.partitionBy) {
+        if (w.value !== row.values[c]) return rejected('a row stays in its partition')
+        continue
+      }
       // Written before the column was restarted: it does not reach it.
       if (row.restarted[c] !== w.on) {
         reset = true
@@ -406,7 +454,7 @@ export class Core {
     row.version = this.version + 1
     const failed = this.attempt(() => t.update(row, written))
     if (failed) return failed
-    this.copies.keep(t.name, before, row.version)
+    this.copies.keep(t, before, row.version)
     return this.took({ table: t.name, version: row.version, kind: 'update', row: row.values, was: Object.fromEntries(written.map((c) => [c, before.values[c]!])) })
   }
 
@@ -470,7 +518,9 @@ export class Core {
    * taken up again after any of them, `through`, for as long as a reader holds the moment.
    */
   *changes(since: number | null, through = since ?? 0, end = this.version): Iterable<Sent> {
-    const from = [this.deleted(since, through, end), ...[...this.tables.values()].map((t) => this.written(t, since, through, end))]
+    // All there is, is all that every device has. Of the other tables each asks for what it wants.
+    const tables = [...this.tables.values()].filter((t) => since !== null || t.whole)
+    const from = [this.deleted(since, through, end), ...tables.map((t) => this.written(t, since, through, end))]
     const heads = from.map((x) => x.next())
     for (;;) {
       let least = -1
@@ -586,12 +636,6 @@ export class Core {
   }
 }
 
-/** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
-function fits(column: ColumnDefinition, value: Value): boolean {
-  if (value === null) return column.nullable
-  if (column.type === 'text') return typeof value === 'string'
-  return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
-}
 const AsyncFunction = (async () => {}).constructor
 /**
  * Calls a function of the app's that is given a transaction to work in, which ends where it returns. So an async function
@@ -613,7 +657,7 @@ const sum = (before: Value, amount: Value) => {
 
 const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
 const isValue = (t: Table, c: string) => t.columns.get(c)!.representation === 'value'
-function inserted(t: Table, row: Row): Change {
+function inserted(t: Table, row: Row): Extract<Change, { kind: 'insert' }> {
   return {
     table: t.name, key: row.key, gen: row.gens[0]!, kind: 'insert', arrival: row.arrival,
     gens: row.gens.length > 1 ? row.gens.slice(1) : undefined, values: row.values,

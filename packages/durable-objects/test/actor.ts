@@ -16,6 +16,7 @@ export class TestActor extends DurableObject<Env> {
     const { sql } = ctx.storage
     this.count(sql)
     sql.exec(`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0)`)
+    sql.exec('create table if not exists lines (id text primary key not null, room text not null, body text not null)')
     sql.exec('create table if not exists told (n integer primary key, after integer not null, version integer not null, changes integer not null)')
     this.mode = ctx.storage.kv.get<Mode>('mode') ?? 'none'
     this.mofu = new SyncActor(ctx, {
@@ -62,7 +63,7 @@ export class TestActor extends DurableObject<Env> {
     return this.mofu.alarm()
   }
 
-  private async do(what: string, a: { mode?: Mode; limits?: Partial<ActorOptions>; from?: number; rows?: number; size?: number; key?: Key; values?: Values; fail?: boolean; times?: number }): Promise<unknown> {
+  private async do(what: string, a: { mode?: Mode; limits?: Partial<ActorOptions>; from?: number; rows?: number; size?: number; room?: string; key?: Key; values?: Values; fail?: boolean; times?: number }): Promise<unknown> {
     const { sql } = this.ctx.storage
     if (what === 'mode') {
       if (a.mode) this.ctx.storage.kv.put('mode', a.mode)
@@ -89,6 +90,11 @@ export class TestActor extends DurableObject<Env> {
         if (a.fail) throw new Error('the app throws')
       })
     }
+    // Lines of a room, numbered on from those it has.
+    if (what === 'lines') return this.mofu.transaction(() => {
+      for (let i = 0; i < a.rows!; i++) this.mofu.insert('lines', { id: `${a.room}${(a.from ?? 0) + i}`, room: a.room!, body: 'x'.repeat(a.size ?? 20) })
+    })
+    if (what === 'edit') return this.mofu.update('lines', a.key!, a.values!)
     if (what === 'nested') return this.mofu.transaction(() => {
       this.mofu.insert('tasks', { id: 'outer', title: 'outer', state: 'open', votes: 0 })
       // @ts-expect-error its type is refused

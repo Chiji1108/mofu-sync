@@ -355,8 +355,8 @@ while let Ok(t) = outcomes.recv().await {
   that a row deleted elsewhere is deleted whole.
 - If the server is not the one the device last spoke to, the device takes the
   whole sync actor again.
-- For a paged table ([Partial sync](/docs/architecture/partial-sync)) the device also keeps which stretches of
-  it are whole. A received change to a row it does not have is passed over.
+- For a table that is partitioned or paged ([Partial sync](/docs/architecture/partial-sync)) the device also keeps what the app
+  wants of it, and which stretches are whole. A received change to a row it does not hold is passed over.
 
 ## The order rows arrived in
 

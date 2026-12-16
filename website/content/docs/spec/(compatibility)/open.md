@@ -60,8 +60,7 @@ title: Open questions
   itself for restored.
 - What the [model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
   does not cover, and so has only been read: operations joined in a
-  batch; a full resync sent in several messages; pages asked *after* an
-  arrival version and *around* a key; the resolutions *any*, *all* and *server*; a map; a value the
+  batch; what is sent in parts, and a request for a page that meets them; the resolutions *any*, *all* and *server*; a map; a value the
   app's check corrects; a format's own merge (the model's document is a
   set, merged by union); schemas.
 - A write of a merging column that the app's check refuses, while a

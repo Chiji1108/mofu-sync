@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { Events } from '../src/events.ts'
-import { Core, Rejected, type Changes, type Connection, type Entry, type Operation, type Options } from '../src/index.ts'
+import { Core, Rejected, type Changes, type Connection, type Entry, type Operation, type Options, type Page } from '../src/index.ts'
 import { nodeSql } from './node.ts'
 
 // What the model has no part of: the app's tables and their constraints, writes that join one transaction, and who is
@@ -352,4 +352,74 @@ test('a write undone while a device is being sent parts leaves no copy, and what
   }
   assert.deepEqual(rows, Array(5).fill('日本語'))
   assert.deepEqual([kept()[0], kept()[1].n], [0, 0])
+})
+
+// ---- partitions and pages ----
+
+const column = (name: string, type: 'text' | 'integer') => ({ name, type, nullable: false, representation: 'value' as const })
+const chat = { actor: 'workspace', tables: [{ name: 'lines', key: ['id'], partitionBy: 'room', paged: true, columns: [column('id', 'text'), column('room', 'text'), column('body', 'text')] }] }
+const lines = (more: Partial<Options> = {}) => {
+  const db = new DatabaseSync(':memory:')
+  db.exec('create table lines (id text primary key not null, room text not null, body text not null)')
+  const core = new Core({ sql: nodeSql(db), manifest: chat, newActorId: () => 'actor', now: () => 0, ...more })
+  core.start(1)
+  const say = (id: string, room: string, body = '') => core.insert('lines', { id, room, body }, `g${id}`)
+  const ask = (c: ReturnType<typeof connect>, what: { partition: string; before?: number } | { keys: string[][] }) => {
+    c.sent.splice(0)
+    core.ask(c.line, { type: 'ask', request: 7, table: 'lines', ...what })
+    return c.sent.splice(0).map((m) => JSON.parse(m) as Page)[0]
+  }
+  return { db, core, say, ask }
+}
+
+test('a row stays in its partition: what would move it is rejected, and what names the partition it is in is applied', () => {
+  const { db, core, say } = lines()
+  say('a', 'x')
+  const c = connect(core, 'c')
+  c.read()
+  const at = { table: 'lines', key: ['a'] }
+  const [base, gen] = [1, 'ga']
+  core.push(c.line, { type: 'push', batch: 4, ops: [
+    { ...at, seq: 1, gen, kind: 'update', values: { room: { value: 'y', base }, body: { value: 'moved', base } } },
+    { ...at, seq: 2, gen, kind: 'update', values: { room: { value: 'x', base }, body: { value: 'stays', base } } },
+    { ...at, seq: 3, gen: 'other', kind: 'insert', values: { id: 'a', room: 'y', body: 'moved' }, seen: 1 },
+    { ...at, seq: 4, gen: 'other', kind: 'insert', values: { id: 'a', room: 'x', body: 'one row' }, seen: 1 },
+  ] })
+  assert.deepEqual(c.read()[0]!.results!.map(([, result]) => result), ['rejected', 'applied', 'rejected', 'applied'])
+  assert.deepEqual({ ...db.prepare('select room, body from lines').get() }, { room: 'x', body: 'one row' })
+  assert.throws(() => core.update('lines', ['a'], { room: 'y' }), /stays in its partition/)
+  assert.throws(() => core.restartColumns('lines', ['a'], { room: 'y' }))
+})
+
+test('a page is no larger than a message, and has a row however large that is', () => {
+  const { core, say, ask } = lines({ partBytes: 1000 })
+  for (const [id, n] of [['a', 10], ['b', 400], ['c', 400], ['d', 5000], ['e', 10]] as const) say(id, 'x', 'z'.repeat(n))
+  const c = connect(core, 'c')
+  const got: string[][] = []
+  for (let before: number | undefined, i = 0; before !== 0 && i < 9; i++) {
+    const page = ask(c, { partition: 'x', ...(before !== undefined && { before }) })!
+    got.push(page.rows.map((r) => r.key[0] as string))
+    before = page.ranges[0]!.after
+  }
+  assert.deepEqual(got, [['e'], ['d'], ['c'], ['b', 'a']])
+  // Asked for by key, those that do not fit are neither there nor gone.
+  const page = ask(c, { keys: [['b'], ['none'], ['c'], ['d'], ['a']] })!
+  assert.deepEqual([page.rows.map((r) => r.key[0]), page.gone], [['b'], [['none']]])
+})
+
+test('a page is read by an index, and nothing of it is sent to a device that is being sent parts, or has another socket', () => {
+  const { db, core, say, ask } = lines({ partBytes: 100 })
+  const c = connect(core, 'c')
+  for (let i = 0; i < 5; i++) say(`l${i}`, 'x')
+  const plan = db.prepare('explain query plan select * from lines where room = ? and _mofu_arrival <= ? order by _mofu_arrival desc').all('x', 9).map((r) => r.detail)
+  assert.deepEqual(plan, ['SEARCH lines USING INDEX _mofu_lines_arrival (room=? AND _mofu_arrival<?)'])
+  assert.equal(ask(c, { partition: 'x' })!.rows.length, 1)
+  core.transaction(() => ['a', 'b', 'c'].forEach((id) => say(id, 'y')))
+  assert.ok(c.line.place)
+  assert.equal(ask(c, { partition: 'x' }), undefined)
+  for (let i = 0; c.line.place && i < 9; i++) core.next(c.line)
+  assert.equal(ask(c, { partition: 'x' })!.version, core.version)
+  const again = connect(core, 'c')
+  assert.equal(ask(c, { partition: 'x' }), undefined)
+  assert.ok(ask(again, { partition: 'x' }))
 })

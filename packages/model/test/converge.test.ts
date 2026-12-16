@@ -4,7 +4,7 @@ import fc from 'fast-check'
 import { World, type Step } from '../src/world.ts'
 import { expectOf, replay, vectorOf } from '../src/vectors.ts'
 import { keeper } from './keep.ts'
-import { history, rules, runs, steps } from './steps.ts'
+import { history, many, rules, runs, steps } from './steps.ts'
 import type { Rows, Value } from '../src/model.ts'
 
 /** The values of rows, without their versions. */
@@ -14,10 +14,10 @@ const sets = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(
 /** The document of each row. */
 const docs = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.doc])
 
-const holds = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
+const holds = (devices: number, tables: ('t' | 'm' | 'c')[], keys?: string[]) => () => {
   fc.assert(
     // The actor starts under any resolutions, and they may change on the way: no device knows them.
-    fc.property(rules, history(steps(devices, tables)), (start, list) => {
+    fc.property(rules, history(steps(devices, tables, keys)), (start, list) => {
       const w = new World(devices)
       w.actor.rules = start
       for (const s of list) {
@@ -34,6 +34,7 @@ const holds = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
 test('what a device holds as confirmed is what the actor held for it: a table held whole', holds(2, ['t']))
 test('what a device holds as confirmed is what the actor held for it: every table, two identities', holds(3, ['t', 'm', 'c']))
 test('what a device holds as confirmed is what the actor held for it: partitions and pages', holds(2, ['m', 'c']))
+test('what a device holds as confirmed is what the actor held for it: partitions of several pages', holds(2, ['m'], many))
 
 test('under first, a value once held stays, whatever the devices write, until the server writes or restarts the column', () => {
   const without: Step['do'][] = ['rules', 'serverSet', 'serverRestart', 'actorRestore']
@@ -1496,6 +1497,116 @@ vector('a row deleted, made again and deleted again while a device is away: it i
   w.step({ do: 'serverDelete', table: 't', key: 'k' })
   assert.deepEqual(missed(w, 1).map((c) => [c.kind, c.gen]), [['delete', held]])
   w.settle()
+  assert.deepEqual(w.differences(), [])
+})
+
+/** The actor holds these rows in one partition, in this order, and nobody else a write to send. A page is two of them. */
+const filled = (w: World, keys: string[], partition = 'x') => {
+  for (const key of keys) w.step({ do: 'serverInsert', table: 'm', key, a: 1, b: 1, n: 0, doc: [], partition, parentKey: 'k', exclude: [] })
+}
+const rowsOf = (w: World, d: number) => [...w.devices[d]!.visible().m.keys()].sort()
+const rangesOf = (w: World, d: number) => [...(w.devices[d]!.ranges.get('x') ?? [])].map((r) => [r.after, r.through])
+
+vector('a row fetched from far back is kept current, and older pages go on from the head and not from it', 1, (w) => {
+  filled(w, ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'])
+  w.step({ do: 'want', d: 0, partition: 'x' })
+  w.step({ do: 'fetch', d: 0, key: 'm2' })
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [['m2', 'm6', 'm7'], [[1, 2], [5, null]]])
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'serverSet', table: 'm', key: 'm2', col: 'a', value: 3 })
+  w.step({ do: 'serverSet', table: 'm', key: 'm3', col: 'a', value: 3 })
+  w.settle()
+  assert.equal(w.devices[0]!.visible().m.get('m2')!.a.value, 3)
+  w.step({ do: 'older', d: 0, partition: 'x' })
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [['m2', 'm4', 'm5', 'm6', 'm7'], [[1, 2], [3, null]]])
+  w.step({ do: 'older', d: 0, partition: 'x' })
+  w.settle()
+  // The two have met, and are one range.
+  assert.deepEqual(rangesOf(w, 0), [[1, null]])
+  w.step({ do: 'older', d: 0, partition: 'x' })
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0).length, rangesOf(w, 0)], [7, [[0, null]]])
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('an insert that arrives before the first page is passed over and is in the page', 1, (w) => {
+  filled(w, ['m1'])
+  w.settle()
+  w.step({ do: 'want', d: 0, partition: 'x' })
+  w.step({ do: 'push', d: 0 })
+  filled(w, ['m2'])
+  w.step({ do: 'deviceReads', d: 0 })
+  assert.deepEqual(rowsOf(w, 0), [])
+  w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'deviceReads', d: 0 })
+  assert.deepEqual(rowsOf(w, 0), ['m1', 'm2'])
+  filled(w, ['m3', 'm4'])
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [['m1', 'm2', 'm3', 'm4'], [[0, null]]])
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('a partition let go of while a page of it is on its way: the page is passed over, and it can be taken up again', 1, (w) => {
+  filled(w, ['m1', 'm2', 'm3'])
+  w.step({ do: 'want', d: 0, partition: 'x' })
+  w.settle()
+  w.step({ do: 'older', d: 0, partition: 'x' })
+  w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'unwant', d: 0, partition: 'x' })
+  assert.deepEqual(rowsOf(w, 0), [])
+  w.step({ do: 'deviceReads', d: 0 })
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [[], []])
+  w.step({ do: 'want', d: 0, partition: 'x' })
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [['m2', 'm3'], [[1, null]]])
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('older rows and a row by its key, wanted while away, are asked for when the device is back', 1, (w) => {
+  filled(w, ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'])
+  w.step({ do: 'want', d: 0, partition: 'x' })
+  w.settle()
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'older', d: 0, partition: 'x' })
+  w.step({ do: 'fetch', d: 0, key: 'm1' })
+  w.step({ do: 'fetch', d: 0, key: 'nothing' })
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [['m1', 'm3', 'm4', 'm5', 'm6'], [[0, 1], [2, null]]])
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('a full resync sends nothing of a partition: the device takes up its newest page again, and no more', 1, (w) => {
+  filled(w, ['m1', 'm2', 'm3', 'm4', 'm5'])
+  w.step({ do: 'want', d: 0, partition: 'x' })
+  w.settle()
+  w.step({ do: 'older', d: 0, partition: 'x' })
+  w.settle()
+  assert.deepEqual(rangesOf(w, 0), [[1, null]])
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'serverDelete', table: 'm', key: 'm5' })
+  w.step({ do: 'forget' })
+  for (const what of ['connect', 'actorReads', 'deviceReads', 'deviceReads'] as const) w.step({ do: what, d: 0 })
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [[], []])
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [['m3', 'm4'], [[2, null]]])
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('a write to a row is sent and applied though its partition was let go of, and the app does not see the row', 2, (w) => {
+  filled(w, ['m1'])
+  for (const d of [0, 1]) w.step({ do: 'want', d, partition: 'x' })
+  w.settle()
+  w.step({ do: 'set', d: 0, table: 'm', key: 'm1', col: 'a', value: 3, bad: false })
+  // Its own row in a partition it does not hold is seen until it is confirmed.
+  w.step(make(0, 'm', 'm2', { partition: 'y' }))
+  w.step({ do: 'unwant', d: 0, partition: 'x' })
+  assert.deepEqual(rowsOf(w, 0), ['m2'])
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rowsOf(w, 1)], [[], ['m1']])
+  assert.equal(w.devices[1]!.visible().m.get('m1')!.a.value, 3)
+  assert.deepEqual(w.devices[0]!.told.map(([, v]) => v), ['applied', 'applied'])
   assert.deepEqual(w.differences(), [])
 })
 

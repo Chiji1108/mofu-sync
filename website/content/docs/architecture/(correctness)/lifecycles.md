@@ -76,6 +76,7 @@ otherwise.
 | A column restarted, then the row deleted and made again | The new row has no column generations |
 | A database that connects as another identity with an outbox | It takes the rows whole as the new identity |
 | The server deployed with another contract while sockets are open | A socket the actor would not welcome now is closed before anything is read from it |
+| A page asked for and not answered when the socket closes, or while the actor sends parts | What is wanted is kept on the device, so it is asked for again. The first request ends with its socket, or is given up with the parts |
 | Several tabs with one database | One device. Not in the model |
 | The app killed between a write and the next | Nothing to do: by construction |
 
@@ -83,8 +84,5 @@ otherwise.
 
 - **A transaction of the app's on a device.** Its writes are operations
   in the outbox, and a batch may hold more or less than one transaction.
-- **A page asked for and not yet answered**, across a reconnect. The
-  model asks again; that nothing of the first answer is used is by the
-  socket having closed.
 
-Both are on [Open questions](/docs/project/open-questions).
+It is on [Open questions](/docs/project/open-questions).

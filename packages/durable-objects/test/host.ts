@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { buildSync } from 'esbuild'
 import * as workerd from 'workerd'
-import type { Change, Changes, Operation, Result, Value, Welcome } from '@mofu-sync/server'
+import type { Ask, Change, Changes, Operation, Page, Result, Value, Welcome } from '@mofu-sync/server'
 
 let script: string | undefined
 const build = () => buildSync({ entryPoints: [new URL('./actor.ts', import.meta.url).pathname], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024' }).outputFiles[0]!.text
@@ -99,6 +99,7 @@ export class Client {
   private ws?: WebSocket
   private welcome?: Welcome
   private part: Change[] = []
+  private paged?: (page: Page) => void
 
   constructor(host: Host, id: string, identity: string) {
     this.host = host
@@ -130,11 +131,17 @@ export class Client {
   next() {
     this.ws!.send(JSON.stringify({ type: 'next' }))
   }
+  /** The page that answers. It is only looked at: this client holds no partition. */
+  ask(what: Ask) {
+    this.ws!.send(JSON.stringify(what))
+    return new Promise<Page>((answered) => (this.paged = answered))
+  }
   private read(data: string) {
-    const m = JSON.parse(data) as Welcome | Changes
+    const m = JSON.parse(data) as Welcome | Changes | Page
     this.messages++
     this.largest = Math.max(this.largest, data.length)
     if (m.type === 'welcome') return void (this.welcome = m)
+    if (m.type === 'page') return this.paged?.(m)
     for (const c of m.changes) this.part.push(c)
     if (m.more) return this.stalled ? undefined : this.next()
     if (m.after === undefined) {
@@ -144,7 +151,7 @@ export class Client {
       this.actor = this.welcome!.actor
       this.rows.clear()
     } else if (m.after !== this.cursor) throw new Error(`a message after ${m.after} reached a device at ${this.cursor}`)
-    if (!this.keepsNothing) for (const c of this.part) this.take(c)
+    if (!this.keepsNothing) for (const c of this.part) if (c.table === 'tasks') this.take(c)
     this.part = []
     this.cursor = m.version
     if (m.batch) {

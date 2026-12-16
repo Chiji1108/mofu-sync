@@ -214,10 +214,6 @@ nor do the reactions to it.
 
 ## What is not settled
 
-- What it costs the sync actor to find a partition's rows in the order
-  they arrived. An index of Mofu's own would be one more row written for
-  each insert into a table that is partitioned and paged
-  ([Cost](/docs/architecture/cost)).
 - What it costs to catch up a device that was away for long. It is sent
   every row changed since, for partitions it does not hold too,
   or it starts over. The sync actor does not skip ahead to the newest

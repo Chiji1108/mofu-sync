@@ -8,8 +8,7 @@ it **paged**, on the server and where it names the table on the device:
 
 - **A device holds the newest rows, and older ones as it asks.** It asks
   for the newest page first, and from then on receives every new row.
-  Older rows come a page at a time when the app asks: before these, after
-  these, around this row. After time away it is sent what came meanwhile.
+  Older rows come a page at a time when the app asks. After time away it is sent what came meanwhile.
   Where that is more than the server keeps or will send, it starts over,
   and takes the newest page again.
 - **Pages are cut in the order rows reached the server.** The server
@@ -29,8 +28,7 @@ it **paged**, on the server and where it names the table on the device:
   is sent nothing of a paged table, and asks for one page of it.
 - **Searching is the app's; bringing the rows in is Mofu's.** A device
   cannot search rows it does not hold. The app asks its own server, gets
-  back keys, and hands them to Mofu, which fetches those rows (and their
-  neighbours, if wanted) over its own socket. From then on they are held
+  back keys, and hands them to Mofu, which fetches those rows over its own socket. From then on they are held
   like any others: kept current, and read through the app's own library.
   Rows are not put into the device's tables from anywhere else, because
   only what comes in order on the socket is known to be no older than what
@@ -173,6 +171,11 @@ channel.let_go().await?;
 - **`want` and `older` say how much is held.** When every row from the
   first is held there is nothing older to ask for, and the app can show
   the start of the channel instead of a spinner.
+- **What is wanted is kept on the device, and the server keeps nothing of it.** `want`, `older` and `fetch` write
+  down what the app wants; whichever connection there is, now or later, asks for what is wanted and not yet
+  here. So offline they wait, a connection that is lost loses nothing, and one tab may want what another brings in.
+- **`letGo` ends what waits.** A `want` or an `older` still waiting then comes back, and says that not all is held.
+- **A row brought in by its key stands alone.** `older` goes on from the newest rows back, and not from that row.
 - **Reading does not change.** The rows are in the app's own table; the
   app reads them through its library, which notices new ones as it does
   any write.
@@ -198,8 +201,7 @@ partition held whole. A paged table is one partition held in part.
 
 **A table can be partitioned into partitions** by a column that is never
 changed (an event's calendar, a line's channel), and a device then holds
-the partitions it asks for, each whole or in pages. That is built after
-paged tables ([Roadmap](/docs/project/roadmap)). The reasons are in
+the partitions it asks for, each whole or in pages. The reasons are in
 [Where a row belongs](/docs/architecture/placement), with the rows that go
 with a row and the rows that exclude someone.
 

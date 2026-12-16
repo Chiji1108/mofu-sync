@@ -9,7 +9,7 @@ title: Roadmap
 2. The client API, written down for every client before the first is
    built, so that the first does not settle what the others cannot
    follow ([The proposed API](/docs/ecosystem/packages#the-proposed-api)).
-3. The server and the browser. Begun: the server's core and its Durable Object are built for tables held whole, with
+3. The server and the browser. Begun: the server's core and its Durable Object are built for tables held whole, by the partition and by the page, with
    values and counters ([Built](/docs/ecosystem/packages#built)). `@mofu-sync/server`,
    `@mofu-sync/durable-objects`, `@mofu-sync/d1`, `@mofu-sync/better-auth`
    and `@mofu-sync/client` with `@mofu-sync/sqlocal` and `@mofu-sync/drizzle`,
@@ -24,9 +24,9 @@ title: Roadmap
    against the first on the vectors and in the example app.
 6. `mofu-seaorm` (SeaORM 2.0 and later), for desktop apps. Deadlock字幕
    uses it (Rust only, small data, sync not yet released).
-7. Paged tables, then partitions and rows that follow a row
-   ([Where a row belongs](/docs/architecture/placement)), in each client
-   that exists by then.
+7. Rows that follow a row
+   ([Where a row belongs](/docs/architecture/placement)), and pages and partitions in each client
+   that exists by then. The server and the browser's client have pages and partitions.
 8. Several identities per sync actor, several sync actors per device, turning
    someone away, and rows that exclude someone. Pochical moves its data over last: it has users, and its clock-based
    ordering is replaced by the rule of [Conflict resolution](/docs/architecture/conflicts) when it does.

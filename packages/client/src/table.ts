@@ -1,4 +1,5 @@
 import type { TableDefinition } from '@mofu-sync/definition'
+import type { Value } from '@mofu-sync/server'
 
 /** A synced table on a device: as the definition has it, and the column that names the sync actor a row belongs to. */
 export type SyncedTable = TableDefinition & { actor: string }
@@ -15,6 +16,8 @@ export class Table {
   readonly def: SyncedTable
   readonly columns: string[]
   readonly counters: Set<string>
+  /** The device has all of it. Otherwise it has the partitions and the pages it asked for. */
+  readonly whole: boolean
   private t: string
   private actor: string
   private types: Map<string, string>
@@ -22,9 +25,15 @@ export class Table {
     this.def = def
     this.t = name(def.name)
     this.actor = name(def.actor)
+    this.whole = !def.partitionBy && !def.paged
     this.columns = def.columns.map((c) => c.name)
     this.counters = new Set(def.columns.filter((c) => c.representation === 'counter').map((c) => c.name))
     this.types = new Map(def.columns.map((c) => [c.name, c.type]))
+  }
+
+  /** The partition of a row, as `mofu_partitions` has it: its value as JSON. A table that is not partitioned is one, of null. */
+  partitionOf(values: Record<string, Value>): string {
+    return JSON.stringify(this.def.partitionBy ? values[this.def.partitionBy] : null)
   }
 
   /** A key as `mofu_rows` has it: each column as SQLite's `quote` writes it. A whole number from JSON is made the real it is in the table. */
@@ -44,6 +53,15 @@ export class Table {
   /** The keys of all the rows of an actor. */
   get keys() {
     return `select json_array(${this.def.key.map(name).join(', ')}) as k from ${this.t} where ${this.actor} = ?`
+  }
+  /** The keys of the rows of one partition: given the actor, and the partition as JSON. */
+  get keysIn() {
+    return `${this.keys} and ${this.def.partitionBy ? name(this.def.partitionBy) : 'null'} is json_extract(?, '$')`
+  }
+  /** Asks for rows by their keys, where they are not held: given the actor, and the keys as JSON. */
+  get ask() {
+    return `insert or ignore into mofu_asked select ?1, ${text(this.def.name)}, value from json_each(?2)
+      where not exists (select 1 from mofu_rows where actor = ?1 and "table" = ${text(this.def.name)} and "key" = ${this.keyFrom('value')} and coalesce(arrival, mofu ->> '$.was.arrival') is not null)`
   }
   /** Given the actor, and JSON: for each row its values in the order of the columns. */
   get insert() {
@@ -87,10 +105,10 @@ export class Table {
       insert into mofu_outbox (seq, actor, "table", "key", op) select ${seq}, ${row}.${this.actor}, ${t}, ${this.keyOf(row)}, ${op};`
     /** The confirmed row is set aside by the first write to it. */
     const aside = `case when pending then mofu else json_set(mofu, '$.was', json_object('gens', mofu -> '$.gens', 'arrival', arrival, 'versions', mofu -> '$.versions', 'restarted', mofu -> '$.restarted', 'values', ${values('OLD')})) end`
-    const written = this.columns.filter((c) => !this.def.key.includes(c))
+    const written = this.columns.filter((c) => !this.def.key.includes(c) && c !== this.def.partitionBy)
     const each = (of: string[], about: (c: string) => string) => (of.length === 0 ? `json('{}')` : `json((select json_group_object(c, json(w)) from (${of.map((c) => `select ${text(c)} as c, ${about(c)} as w where OLD.${name(c)} is not NEW.${name(c)}`).join(' union all ')})))`)
     const path = (of: string, c: string) => text(`$.${of}.${JSON.stringify(c)}`)
-    const fixed = [this.def.actor, ...this.def.key].map((c) => `OLD.${name(c)} is not NEW.${name(c)}`).join(' or ')
+    const fixed = [this.def.actor, ...this.def.key, ...(this.def.partitionBy ? [this.def.partitionBy] : [])].map((c) => `OLD.${name(c)} is not NEW.${name(c)}`).join(' or ')
     const make = (what: string, event: string, when: string, body: string) => {
       const made = `mofu_${what}_${this.def.name}`
       return { name: made, sql: `create trigger ${name(made)} after ${event} on ${this.t} when ${loud} and ${when} begin ${body} end` }
@@ -107,7 +125,7 @@ export class Table {
       // A row that was the app's alone is given to a sync actor.
       make('join', 'update', `OLD.${this.actor} is null and NEW.${this.actor} is not null`, insert),
       make('update', 'update', `OLD.${this.actor} is not null and (${[fixed, ...written.map((c) => `OLD.${name(c)} is not NEW.${name(c)}`)].join(' or ')})`, `
-      select raise(abort, 'the key and the sync actor of a synced row cannot change') where ${fixed};
+      select raise(abort, 'the key, the sync actor and the partition of a synced row cannot change') where ${fixed};
       ${record('OLD', `json_object('kind', 'update', 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]',
         'values', ${each(written.filter((c) => !this.counters.has(c)), (c) => `json_object('value', NEW.${name(c)}, 'base', coalesce(mofu ->> ${path('versions', c)}, arrival, 0), 'on', mofu ->> ${path('restarted', c)})`)},
         'amounts', ${each(written.filter((c) => this.counters.has(c)), (c) => `json_object('amount', NEW.${name(c)} - OLD.${name(c)}, 'on', mofu ->> ${path('restarted', c)})`)}) from mofu_rows where ${here('OLD')}`)}
