@@ -145,6 +145,8 @@ SQLite in Node, both on a laptop:
 
 - **One more row costs the same however many there are**: the actor reads 8 rows and writes 3, and the device takes 0.3 ms.
 - **A page, and a delete of the line, read every one of them.** The delete writes each of them too, and is billed for it.
+- **On the device the app's table needs an index that begins with the columns that name the parent**, as for any foreign key. A reaction's key
+  begins with its message, so it has one. Without one, each delete of a message looks through the whole table.
 - **Memory is the limit.** A Durable Object has 128 MB for everything, and all that use the workspace share it. An actor that runs out is
   stopped, the device asks for the same page again, and everyone there feels it. Nothing in Mofu prevents that.
 - **Keep to thousands for one row.** Reactions, files and a checklist are well within that. Where people could

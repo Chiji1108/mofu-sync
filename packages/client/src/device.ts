@@ -291,9 +291,10 @@ export class Device {
     /** The rows that came, went, or are now others under their keys, by table: to the app, or as confirmed. */
     const moved = new Map<Table, { keys: Key[]; ended: Set<string> }>()
     for (const t of this.tables.values()) {
-      const { keys = [], change } = (await of(t)) ?? {}
+      const { keys: named = [], change } = (await of(t)) ?? {}
       const from = t.parent && moved.get(t.parent)
-      if (from?.keys.length) keys.push(...(await sql(t.following, [actor, JSON.stringify(from.keys)])).map((r) => JSON.parse(r.k as string) as Key))
+      const following = from?.keys.length ? await sql(t.following, [actor, JSON.stringify(from.keys)]) : []
+      const keys = named.concat(following.map((r) => JSON.parse(r.k as string) as Key))
       if (keys.length === 0) continue
       const rows = await this.look(sql, actor, t, keys, (held) => {
         if (from?.ended.size) for (const [k, row] of held) if (row && from.ended.has(mapKey(t.parentOf(row.values)))) held.set(k, null)
