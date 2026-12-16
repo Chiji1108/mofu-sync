@@ -252,18 +252,16 @@ export class Core {
    * Several writes as one transaction: where `body` throws, none is kept. One inside another joins it, and is kept or not as that is. The extension is
    * told at its end, and the devices once it has committed.
    */
-  transaction<T>(body: () => T, push?: { from: Connection; batch: Batch; results: Result[] }): T {
-    if (this.open) return synchronous(body())
+  transaction(body: () => void | undefined, push?: { from: Connection; batch: Batch; results: Result[] }): void {
+    if (this.open) return call(body)
     const after = this.version
     this.open = true
     this.telling = { after, bytes: 0, changes: [], sizes: [] }
-    let made: T
     try {
-      made = this.sql.transaction(() => {
-        const made = synchronous(body())
+      this.sql.transaction(() => {
+        call(body)
         // What the extension writes to synced tables joins the transaction, and is told next.
         while (this.telling.changes.length > 0) this.tell()
-        return made
       })
     } catch (e) {
       this.version = after
@@ -277,7 +275,6 @@ export class Core {
     if (this.version > after) this.send(others, after, after)
     // A batch that changed nothing is still answered.
     if (from && !from.place) this.send([from], after, after, { batch, results })
-    return made
   }
 
   // ---- the one rule ----
@@ -293,7 +290,7 @@ export class Core {
     // A row the sender is not sent is, for the sender, a row that is not there.
     const hidden = row && identity !== null && !sees(row.visibility, identity)
     const ver = this.version + 1
-    const check = (after: Values | null): Answer => (identity === null ? said : this.options.check?.({ table: t.name, identity, before: row?.values ?? null, after }))
+    const check = (after: Values | null): Answer => (identity === null || !this.options.check ? said : call(this.options.check, { table: t.name, identity, before: row?.values ?? null, after }))
 
     if (op.kind === 'insert') {
       const given = Object.entries(op.values)
@@ -434,11 +431,11 @@ export class Core {
     }
   }
   /** For an extension: what `body` does is undone where it throws, its versions too, and the transaction goes on. Gives what was thrown. */
-  attemptInside(body: () => unknown): { error: unknown } | undefined {
+  attemptInside(body: () => void): { error: unknown } | undefined {
     const { version } = this
     const telling = { ...this.telling, changes: [...this.telling.changes], sizes: [...this.telling.sizes] }
     try {
-      this.sql.transaction(() => synchronous(body()))
+      this.sql.transaction(body)
     } catch (error) {
       this.version = version
       this.telling = telling
@@ -542,13 +539,19 @@ function fits(column: ColumnDefinition, value: Value): boolean {
   if (column.type === 'text') return typeof value === 'string'
   return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
 }
-/** A transaction ends where its function returns, so one that goes on afterwards is refused. */
-function synchronous<T>(made: T): T {
-  if (made instanceof Promise) {
+const AsyncFunction = (async () => {}).constructor
+/**
+ * Calls a function of the app's that is given a transaction to work in, which ends where it returns. So an async function
+ * is refused, and not begun. One that only gives back a promise is found out once it has: what it did is undone, and what it
+ * began goes on, outside the transaction.
+ */
+export function call<A extends unknown[], T>(app: (...given: A) => T, ...given: A): T {
+  if (!(app instanceof AsyncFunction)) {
+    const made = app(...given)
+    if (!(made instanceof Promise)) return made
     made.catch(() => {})
-    throw new Error('a transaction, and `changed`, cannot be asynchronous')
   }
-  return made
+  throw new Error('what runs in a transaction cannot be asynchronous')
 }
 const sum = (before: Value, amount: Value) => {
   const n = (before as number) + (amount as number)

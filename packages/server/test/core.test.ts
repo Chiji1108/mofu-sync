@@ -256,12 +256,53 @@ test('a device still being sent parts when deletes it was to hear of are forgott
   assert.deepEqual([closed, a.read().length], [true, 1])
 })
 
-test('an asynchronous transaction or `changed` is refused, and the change `changed` was to be told of stands', () => {
-  const { core, count } = make({}, async () => {})
-  assert.throws(() => core.transaction(async () => core.insert('tasks', { id: 't', title: 'One' }, 'g')), /asynchronous/)
+test('an async function is refused before it begins, as a transaction, inside one, and as `changed`', async () => {
+  const { core, count } = make()
+  const a = connect(core, 'a')
+  a.read()
+  const write = async () => {
+    core.insert('tasks', { id: 'before', title: 'One' }, 'g1')
+    await null
+    core.insert('tasks', { id: 'after', title: 'Two' }, 'g2')
+  }
+  // @ts-expect-error its type is refused
+  assert.throws(() => core.transaction(write), /asynchronous/)
+  assert.throws(() => core.transaction(() => {
+    core.insert('tasks', { id: 'outer', title: 'Outer' }, 'g3')
+    // @ts-expect-error its type is refused
+    core.transaction(write)
+  }), /asynchronous/)
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual([count('tasks'), core.version, a.read()], [0, 0, []])
+
+  let begun = false
+  const other = make()
+  const failed: unknown[] = []
+  // @ts-expect-error its type is refused
+  const events = new Events({ sql: other.sql, core: () => other.core, changed: async () => void (begun = true), failed: (e) => failed.push(e) })
+  events.start()
+  other.core.transaction(() => events.told({ epoch: 1, after: 0, version: 1, changes: [] }))
+  assert.deepEqual([begun, failed.length, events.waits], [false, 1, true])
+})
+
+test('a function that gives back a promise is refused too: what it did is undone, and a change `changed` was told of stands', () => {
+  const { core, count } = make({}, (() => Promise.reject(new Error('later'))) as () => any)
+  assert.throws(() => core.transaction((() => {
+    core.insert('tasks', { id: 't', title: 'One' }, 'g')
+    return Promise.reject(new Error('later'))
+  }) as () => any), /asynchronous/)
   assert.equal(count('tasks'), 0)
   core.insert('tasks', { id: 't', title: 'One' }, 'g')
   assert.deepEqual([count('tasks'), count('mofu_events')], [1, 1])
+})
+
+test('an asynchronous check lets nothing through', () => {
+  for (const check of [async () => new Rejected('no'), () => Promise.resolve(new Rejected('no'))] as (() => any)[]) {
+    const { core, count } = make({ check })
+    const a = connect(core, 'a')
+    assert.throws(() => core.push(a.line, { type: 'push', batch: 1, ops: [insert(1, 't', { title: 'One' })] }), /asynchronous/)
+    assert.equal(count('tasks'), 0)
+  }
 })
 
 test('a batch is said to have taken the versions of its own operations, at once and after a reconnect, and not those of `changed`', () => {
@@ -274,22 +315,4 @@ test('a batch is said to have taken the versions of its own operations, at once 
   const [live] = a.read()
   assert.deepEqual([live!.version, live!.batch], [2, { number: 1, after: 0, version: 1 }])
   assert.deepEqual(connect(core, 'a', 0).read()[0]!.batch, live!.batch)
-})
-
-test('an asynchronous transaction inside another is refused too, and nothing of either is kept', async () => {
-  const { core, count } = make()
-  const a = connect(core, 'a')
-  a.read()
-  assert.throws(() => core.transaction(() => {
-    core.insert('tasks', { id: 't', title: 'Outer' }, 'g1')
-    core.transaction(async () => {
-      core.insert('tasks', { id: 'u', title: 'Inner' }, 'g2')
-      await null
-      throw new Error('too late')
-    })
-  }), /asynchronous/)
-  // What it goes on to throw is no one's to hear.
-  await new Promise((r) => setImmediate(r))
-  assert.deepEqual([count('tasks'), core.version, a.read()], [0, 0, []])
-  assert.equal(core.transaction(() => core.transaction(() => 'made')), 'made')
 })

@@ -18,7 +18,7 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'check' | 'takes' | 'pa
   /** How long a delete is remembered, in milliseconds. */
   tombstoneRetention: number
   /** Told what each transaction changed, as its last part. */
-  changed?: (entry: Entry) => void
+  changed?: (entry: Entry) => void | undefined
 }
 
 /** A device's request, sent on to its actor with who is asking. */
@@ -177,12 +177,11 @@ export class SyncActor {
     this.transaction(() => this.core.restartColumns(table, key, values))
   }
   /** Several writes as one: where `body` throws none is kept. */
-  transaction<T>(body: () => T): T {
+  transaction(body: () => void | undefined): void {
     // One inside another, or inside `changed`, is a part of it, and what comes after is the outer one's to see to.
     const inside = this.core.inTransaction
-    const made = this.core.transaction(body)
+    this.core.transaction(body)
     if (!inside) this.ctx.waitUntil(this.after())
-    return made
   }
   /** The moment the actor is at. */
   get version() {

@@ -1,4 +1,4 @@
-import type { Core, Entry } from './index.ts'
+import { call, type Core, type Entry } from './index.ts'
 import { first, type Sql } from './sql.ts'
 
 /**
@@ -9,12 +9,12 @@ import { first, type Sql } from './sql.ts'
 export class Events {
   private sql: Sql
   private core: () => Core
-  private changed: (entry: Entry) => void
+  private changed: (entry: Entry) => void | undefined
   private failed: (error: unknown) => void
   /** Whether anything waits. Read once as the actor starts, so that a change costs no reading. */
   waits = false
 
-  constructor(options: { sql: Sql; core: () => Core; changed: (entry: Entry) => void; failed?: (error: unknown) => void }) {
+  constructor(options: { sql: Sql; core: () => Core; changed: (entry: Entry) => void | undefined; failed?: (error: unknown) => void }) {
     this.sql = options.sql
     this.core = options.core
     this.changed = options.changed
@@ -38,17 +38,17 @@ export class Events {
     while (this.waits) {
       const next = first(this.sql.run('select seq, entry from mofu_events order by seq limit 1'))
       if (!next) return void (this.waits = false)
-      const took = this.core().transaction(() => {
-        if (!this.tell(JSON.parse(next.entry as string) as Entry)) return false
-        this.sql.run('delete from mofu_events where seq = ?', next.seq!)
-        return true
+      let took = false
+      this.core().transaction(() => {
+        took = this.tell(JSON.parse(next.entry as string) as Entry)
+        if (took) this.sql.run('delete from mofu_events where seq = ?', next.seq!)
       })
       if (!took) return
     }
   }
 
   private tell(entry: Entry): boolean {
-    const undone = this.core().attemptInside(() => this.changed(entry))
+    const undone = this.core().attemptInside(() => call(this.changed, entry))
     if (undone) this.failed(undone.error)
     return !undone
   }

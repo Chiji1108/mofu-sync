@@ -89,10 +89,10 @@ export class TestActor extends DurableObject<Env> {
     }
     if (what === 'nested') return this.mofu.transaction(() => {
       this.mofu.insert('tasks', { id: 'outer', title: 'outer', state: 'open', votes: 0 })
+      // @ts-expect-error its type is refused
       this.mofu.transaction(async () => {
-        this.mofu.insert('tasks', { id: 'inner', title: 'inner', state: 'open', votes: 0 })
         await null
-        throw new Error('too late')
+        this.mofu.insert('tasks', { id: 'inner', title: 'inner', state: 'open', votes: 0 })
       })
     })
     if (what === 'touch') return this.mofu.transaction(() => {
