@@ -23,7 +23,12 @@ Neither Cloudflare nor Mofu has a list of an app's sync actors
 ```ts title="server/workspaces.ts"
 export const workspaces = sqliteTable('workspaces', {
   name: text().primaryKey(),
-  live: integer({ mode: 'boolean' })
+  live: integer({ mode: 'boolean' }).notNull().default(true),
+  // What is still to be asked of it. It stays until the workspace has answered.
+  due: text({ enum: ['tellAgain', 'end'] }),
+  // When it was asked for. Who was asked for first goes first, and what was asked for again meanwhile is another time.
+  dueAt: integer().notNull().default(0),
+})
 ```
 
 </Step>
@@ -57,7 +62,7 @@ Note it first, and let a timer go through the notes. A thousand actors are more 
 ```ts title="server/workspaces.ts"
 // For a projection that is new, or has missed some.
 export async function tellAllAgain(env: Pick<Env, 'DB'>) {
-  await drizzle(env.DB).update(workspaces).set({ due: 'tellAgain' }).where(eq(workspaces.live, true))
+  await drizzle(env.DB).update(workspaces).set({ due: 'tellAgain', dueAt: Date.now() }).where(eq(workspaces.live, true))
 }
 ```
 
@@ -65,12 +70,16 @@ export async function tellAllAgain(env: Pick<Env, 'DB'>) {
 // On a timer, some at a time: each is asked, and then taken off. Stopped in between, it is asked twice, which does no harm.
 export async function askWorkspaces(env: Env) {
   const db = drizzle(env.DB)
-  for (const { name, due } of await db.select().from(workspaces).where(isNotNull(workspaces.due)).limit(200)) {
+  const next = db.select().from(workspaces).where(isNotNull(workspaces.due)).orderBy(workspaces.dueAt).limit(200)
+  for (const { name, due, dueAt } of await next) {
+    // Only what was asked of it here: something newer stays.
+    const asked = and(eq(workspaces.name, name), eq(workspaces.dueAt, dueAt))
     try {
       await env.WORKSPACES.getByName(name)[due!]()
-      await db.update(workspaces).set({ due: null }).where(and(eq(workspaces.name, name), eq(workspaces.due, due!)))
+      await db.update(workspaces).set({ due: null }).where(asked)
     } catch (error) {
-      console.error(name, error) // It stays due. One that fails does not hold up the others.
+      console.error(name, error)
+      await db.update(workspaces).set({ dueAt: Date.now() }).where(asked) // To the back, so that it holds up no other.
     }
   }
 }
@@ -83,7 +92,7 @@ itself set back in time. The first two the reader notices and calls `missed`. **
 
 ```ts title="server/workspaces.ts"
 export async function endWorkspace(env: Env, name: string) {
-  await drizzle(env.DB).update(workspaces).set({ live: false, due: 'end' }).where(eq(workspaces.name, name))
+  await drizzle(env.DB).update(workspaces).set({ live: false, due: 'end', dueAt: Date.now() }).where(eq(workspaces.name, name))
 }
 ```
 

@@ -28,6 +28,8 @@ export const workspaces = sqliteTable('workspaces', {
   live: integer({ mode: 'boolean' }).notNull().default(true),
   // What is still to be asked of it. It stays until the workspace has answered.
   due: text({ enum: ['tellAgain', 'end'] }),
+  // When it was asked for. Who was asked for first goes first, and what was asked for again meanwhile is another time.
+  dueAt: integer().notNull().default(0),
 })
 
 // Listed first: a name with no workspace behind it harms nothing, and a workspace no one has listed is not found again.

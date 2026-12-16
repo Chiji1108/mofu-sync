@@ -58,7 +58,7 @@ that has been quiet for a month. The app knows: it has written each name down si
 ```ts title="server/workspaces.ts"
 // For a projection that is new, or has missed some.
 export async function tellAllAgain(env: Pick<Env, 'DB'>) {
-  await drizzle(env.DB).update(workspaces).set({ due: 'tellAgain' }).where(eq(workspaces.live, true))
+  await drizzle(env.DB).update(workspaces).set({ due: 'tellAgain', dueAt: Date.now() }).where(eq(workspaces.live, true))
 }
 ```
 
@@ -66,12 +66,16 @@ export async function tellAllAgain(env: Pick<Env, 'DB'>) {
 // On a timer, some at a time: each is asked, and then taken off. Stopped in between, it is asked twice, which does no harm.
 export async function askWorkspaces(env: Env) {
   const db = drizzle(env.DB)
-  for (const { name, due } of await db.select().from(workspaces).where(isNotNull(workspaces.due)).limit(200)) {
+  const next = db.select().from(workspaces).where(isNotNull(workspaces.due)).orderBy(workspaces.dueAt).limit(200)
+  for (const { name, due, dueAt } of await next) {
+    // Only what was asked of it here: something newer stays.
+    const asked = and(eq(workspaces.name, name), eq(workspaces.dueAt, dueAt))
     try {
       await env.WORKSPACES.getByName(name)[due!]()
-      await db.update(workspaces).set({ due: null }).where(and(eq(workspaces.name, name), eq(workspaces.due, due!)))
+      await db.update(workspaces).set({ due: null }).where(asked)
     } catch (error) {
-      console.error(name, error) // It stays due. One that fails does not hold up the others.
+      console.error(name, error)
+      await db.update(workspaces).set({ dueAt: Date.now() }).where(asked) // To the back, so that it holds up no other.
     }
   }
 }
