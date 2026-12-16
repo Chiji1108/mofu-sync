@@ -161,7 +161,8 @@ type Tombstone = { gens: number[]; arrival: number; version: number; visibility:
 export type Tombstones = Record<Table, Map<string, Tombstone[]>>
 
 /** What only the actor has. `identity` is null for a write of the app's on the server. */
-type Authority = { now: number; ver: number; start: number; identity: number | null; tombstones: Tombstones; rules: Rules }
+/** `own`: the versions the sender's batches before this one took, which it was confirmed. */
+type Authority = { now: number; ver: number; start: number; own: Own; identity: number | null; tombstones: Tombstones; rules: Rules }
 
 let nextGen = 1
 /** Stands for 8 random bytes: never the same twice. */
@@ -199,8 +200,9 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
     }
     const rule = actor.rules[col]
     const server = actor.identity === null
-    // Changed after what the device had seen, and not by this batch.
-    const conflict = r[col].ver > base && !(r[col].ver > actor.start)
+    // Changed after what the device had seen, and not by this batch or one before it that the device was confirmed. An insert knows of no row.
+    const { ver } = r[col]
+    const conflict = ver > base && !(ver > actor.start) && !(op.kind === 'set' && actor.own.some((o) => ver > o.after && ver <= o.version))
     const heldAt = r.edited[col]
     if (rule === 'latestEdit') {
       // A clock that runs fast says no more than that the edit was made now.
@@ -339,7 +341,8 @@ export type Contract = { family: number; level: number }
 export const additive = (older: Contract, newer: Contract) => older.family === newer.family && older.level <= newer.level
 
 export type Hello = { type: 'hello'; contract: Contract; client: number; identity: number; syncedIdentity: number; actor: number | null; cursor: number | null }
-export type Push = { type: 'push'; batch: number; ops: Op[] }
+export type Own = { after: number; version: number }[]
+export type Push = { type: 'push'; batch: number; ops: Op[]; own: Own }
 /** A page of a partition at some version: the rows that arrived at it or before, or those that arrived after. */
 export type Place = { before: number } | { after: number }
 /** Rows of m the device does not hold: the newest of a partition, a page at some place in it, or some by their keys. */
@@ -654,7 +657,7 @@ export class Actor {
     const changes = p.ops.flatMap((op) => {
       const id = `${clientId}:${op.seq}`
       if (this.outcomes.has(id)) this.twice.push(`operation ${id} was applied twice`)
-      const { result, changes } = this.change(op, after, this.sockets.get(clientId)!.identity)
+      const { result, changes } = this.change(op, after, this.sockets.get(clientId)!.identity, p.own)
       this.outcomes.set(id, result)
       this.applied.set(id, op.made)
       results.push([op.seq, result])
@@ -685,13 +688,13 @@ export class Actor {
     this.record({ after, version: this.version, changes })
   }
 
-  private change(op: Op, start: number, identity: number | null) {
+  private change(op: Op, start: number, identity: number | null, own: Own = []) {
     const id = `${op.table}/${op.key}`
     const before = this.db[op.table].get(op.key)
     const there = !!before && !(identity !== null && !sees(before.visibility, identity))
     const mine = there && this.lives.get(op.gen) === this.born.get(id)
     const visibility = before?.visibility
-    const { result, change } = apply(this.db, op, { now: this.now, ver: this.version + 1, start, identity, tombstones: this.tombstones, rules: this.rules })
+    const { result, change } = apply(this.db, op, { now: this.now, ver: this.version + 1, start, own, identity, tombstones: this.tombstones, rules: this.rules })
     const col = columnOf(op)
     const truly = (c: Column) => this.columnGens.get(`${id}@${this.born.get(id)}/${c}`)
     if (col && there && mine) {
@@ -838,6 +841,8 @@ export class Device {
   confirmed: Db = emptyDb()
   /** ...and what the app has changed since, in order. */
   outbox: Op[] = []
+  /** The versions this device's batches took, each with the last operation there was as it was confirmed: what waits of those up to it was made knowing of what the batch wrote. */
+  own: (Own[number] & { through: number })[] = []
   sent: number | null = null
   /** The number of the last batch sent, whatever came of it. The actor can have applied none later from this database. */
   lastBatch = 0
@@ -1007,6 +1012,7 @@ export class Device {
     // As they would have been sent: a merge with what the app's document holds, which is forgotten below.
     this.discarded.push(...structuredClone(this.logged()))
     this.outbox = []
+    this.own = []
     this.sent = null
     this.wrote.clear()
   }
@@ -1019,6 +1025,7 @@ export class Device {
     for (const o of this.outbox) this.told.push([o.seq, 'removed'])
     this.discarded.push(...structuredClone(this.logged()))
     this.outbox = []
+    this.own = []
     this.sent = null
     this.wrote.clear()
     this.cursor = null
@@ -1086,7 +1093,7 @@ export class Device {
       this.sent = this.lastBatch = this.outbox[this.outbox.length - 1]!.seq
     } else if (this.pushedHere) return
     this.pushedHere = true
-    sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.logged().filter((o) => o.seq <= this.sent!)) })
+    sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.logged().filter((o) => o.seq <= this.sent!)), own: this.own.map(({ after, version }) => ({ after, version })) })
   }
 
   /** Want the rows before the head of a partition: not before a row held by itself, far from it. Asked now if it can be, or when it can. */
@@ -1180,16 +1187,13 @@ export class Device {
       const results = new Map(m.results ?? [])
       for (const o of this.outbox) if (o.seq <= b.number) this.told.push([o.seq, results.get(o.seq) ?? 'removed'])
       this.outbox = this.outbox.filter((o) => o.seq > b.number)
-      if (this.sent !== null && this.sent <= b.number) this.sent = null
+      // What is left in the outbox was made on top of what that batch wrote, whether or not the rows are here. What is written from now on is made on the rows as they are.
+      if (this.sent !== null && this.sent <= b.number) {
+        this.own = [...this.own, { after: b.after, version: b.version, through: this.lastSeq }].filter((o) => this.outbox.some((op) => op.seq <= o.through))
+        this.sent = null
+      }
       // A document no operation in the outbox merges into is the confirmed one: what the app wrote there is in it, or was refused.
       for (const id of this.wrote.keys()) if (!this.outbox.some((o) => o.kind === 'merge' && docOf(o) === id)) this.wrote.delete(id)
-      // What is left in the outbox was made on top of what that batch wrote.
-      for (const o of this.outbox) {
-        const row = this.confirmed[o.table].get(o.key)
-        if (o.kind !== 'set' || !row?.gens.includes(o.gen)) continue
-        const ver = row[o.col].ver
-        if (ver > b.after && ver <= b.version) o.base = Math.max(o.base, ver)
-      }
     }
     // Let in anew, as another member than before: what was written as the one before is not sent. What the actor had applied of it was
     // told above, so none of the rest was.

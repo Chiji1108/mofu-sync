@@ -110,9 +110,9 @@ export class Table {
   get forget() {
     return `delete from mofu_rows where actor = ? and "table" = ${text(this.def.name)} and "key" in (select ${this.keyFrom('value')} from json_each(?))`
   }
-  /** The operations on some keys that are after a seq, in order. */
+  /** The operations on some keys, in order. */
   get operations() {
-    return `select seq, op from mofu_outbox where actor = ? and "table" = ${text(this.def.name)} and seq > ? and "key" in (select ${this.keyFrom('value')} from json_each(?)) order by seq`
+    return `select seq, op from mofu_outbox where actor = ? and "table" = ${text(this.def.name)} and "key" in (select ${this.keyFrom('value')} from json_each(?)) order by seq`
   }
 
   /**

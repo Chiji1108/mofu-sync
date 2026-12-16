@@ -29,7 +29,12 @@ export type Hello = {
   /** The `identity` of the welcome the device took its rows under. */
   syncedIdentity: string | null
 }
-export type Push = { type: 'push'; batch: number; ops: Operation[] }
+/**
+ * `own`: the versions earlier batches of this client's took, each after one and through another, of those confirmed while operations
+ * waited behind them. What such a batch wrote is known to what comes after it, so it is in conflict with none of it.
+ */
+export type Push = { type: 'push'; batch: number; ops: Operation[]; own?: Own }
+export type Own = [after: number, through: number][]
 /** The device has the part it was sent, and takes the next. */
 export type Next = { type: 'next' }
 /**

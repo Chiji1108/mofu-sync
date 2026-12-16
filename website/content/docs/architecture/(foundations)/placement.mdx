@@ -147,10 +147,12 @@ SQLite in Node, both on a laptop:
 - **A page, and a delete of the line, read every one of them.** The delete writes each of them too, and is billed for it.
 - **On the device the app's table needs an index that begins with the columns that name the parent**, as for any foreign key. A reaction's key
   begins with its message, so it has one. Without one, each delete of a message looks through the whole table.
+- **Size counts, and not only the number.** 500 rows of 100 KB each make a page of 50 MB, and sending it took 216 MB, four times the page. With 2,000 of them the
+  connection was lost and no page came.
 - **Memory is the limit.** A Durable Object has 128 MB for everything, and all that use the workspace share it. An actor that runs out is
   stopped, the device asks for the same page again, and everyone there feels it. Nothing in Mofu prevents that.
-- **Keep to thousands for one row.** Reactions, files and a checklist are well within that. Where people could
-  make more, the app's check counts them and refuses the next one.
+- **Keep to thousands of small rows for one row, and to a few MB in all.** Reactions, files (whose bytes are not in the row) and a checklist are well within that. Where people could
+  make more, the app's check counts them, or adds up their length, and refuses the next one.
 - **What may grow without end is not a row that follows.** The comments on a popular post are a table
   [partitioned](#partitions) by the post's id and paged: the device takes them up as the post is opened, a page at a time. The app then deletes them with the post
   itself, and its check gives each comment the visibility of its post.
@@ -256,7 +258,7 @@ nor do the reactions to it.
   every row changed since, for partitions it does not hold too,
   or it starts over. The sync actor does not skip ahead to the newest
   page of a busy partition: that took a rule of its own, and was left out.
-- Whether the sync actor should refuse a page that is too large for it, and what the device is then told
-  ([How many rows may follow one](#how-many-rows-may-follow-one)).
+- What the sync actor does where a row and all that follow it are more bytes than it can send: it needs a bound, and either refuses beyond it or sends the
+  page in parts ([the protocol's list](/docs/spec/open)).
 - Whether deleting a row should be able to leave the rows that follow it
   (a line taken back whose reactions are kept). This page says no.

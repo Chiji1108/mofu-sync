@@ -199,8 +199,8 @@ title: Open questions
   [Where a row belongs](/docs/architecture/placement).
 - What partitions, rows that follow a row and rows that exclude someone
   leave open: a long
-  absence in a table of many partitions, whether the actor refuses a page
-  that is too large for it, and whether a deleted row may leave the rows
+  absence in a table of many partitions, what the actor does with a page
+  of more bytes than it can send, and whether a deleted row may leave the rows
   that followed it ([What is not settled](/docs/architecture/placement#what-is-not-settled)).
 - Files (pictures and other large values). Left to the app in the first
   version: it keeps them where it likes and syncs a reference.

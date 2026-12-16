@@ -8,9 +8,19 @@ title: Open questions
   a page and a transaction may hold. A page also carries the rows that
   follow its rows, all of them, so one row with very many has a page as large as they are
   ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
-- **An update sent before its row has come.** A device that starts over keeps its outbox and not the rows of a paged table. An update made on its own
-  insert, confirmed meanwhile, gets its base version when the page with the row comes. Sent before that, it is
-  judged as made on nothing, and a column that rejects conflicts may reject the person's own edit.
+- **A page too large for the actor.** A row and all that follow it are one message, however large together. Few rows are enough: 500 of 100 KB each took
+  216 MB ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)). The actor needs a bound in
+  bytes, since running out of memory stops it for everyone, and the device asks for the same again. What is considered:
+  - **Refuse.** The actor counts the bytes as it reads, stops at the bound, and answers that this row is too large to send. Small, and it protects everyone
+    else. The device has to know not to ask again, the app has to be told, and the row cannot be reached.
+  - **Send the page in parts**, as a difference is, each asked for with *next*. The actor then holds one part at a time, and nothing is out of reach. It
+    needs the rows as they were when the page was begun, and the place reached within one row's family. The device
+    still keeps all of it aside.
+  - **Refuse the write** that would make the family too large. The size must then be known at each write, which is a count kept beside every parent
+    and wrong for a family whose rows are sent to some only.
+
+  The first is needed whichever is chosen, as the parts of a device that keeps them aside have an end too. Whether the second is worth its
+  rules depends on whether apps have such rows; a partition of its own serves those that grow.
 - **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
   tables. To be measured on phones and in browsers, with what a device does where there is
   no room: it must keep its rows and its outbox, and tell the app.

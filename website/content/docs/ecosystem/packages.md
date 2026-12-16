@@ -93,7 +93,7 @@ Not there yet in the client: the same parts of the protocol; rows that were ther
 How it is checked:
 
 - **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
-  to the model's devices. The two must hold the same after every step: in the 72 [vectors](/docs/spec/test-vectors) of 102 that
+  to the model's devices. The two must hold the same after every step: in the 74 [vectors](/docs/spec/test-vectors) of 104 that
   use only what is built, and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put back to an
   earlier copy, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a

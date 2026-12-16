@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import fc from 'fast-check'
-import { Core, type Ask, type Changes, type Connection, type Next, type Page, type Push, type Welcome } from '@mofu-sync/server'
+import { Core, Rejected, type Ask, type Changes, type Connection, type Next, type Page, type Push, type Welcome } from '@mofu-sync/server'
 import { nodeSql } from '../../server/test/node.ts'
 import { Device, type Session } from '../src/index.ts'
 import { nodeDatabase } from './node.ts'
@@ -306,4 +306,37 @@ test('a row stays in its partition: the app cannot write another into its column
   assert.throws(() => p.db.exec(`update both set part = 'y'`), /partition/)
   p.db.exec(`update both set part = part, a = 2`)
   assert.equal(p.db.prepare('select count(*) as n from mofu_outbox').get()!.n, 2)
+})
+
+test('edits of a row in a partition that is not held are not refused as made on what another wrote, over several batches', async () => {
+  const actor = new DatabaseSync(':memory:')
+  actor.exec(create())
+  const refuse = { a: ({ incoming, conflict }: { incoming: unknown; conflict: boolean }) => (conflict ? new Rejected('changed meanwhile') : incoming) as never }
+  const core = new Core({ sql: nodeSql(actor), manifest, now: () => 0, newActorId: () => 'a1', resolutions: { both: refuse } })
+  core.start(0)
+  const p = new Phone('1', 'x')
+  await p.start()
+  await p.connect(core)
+  const read = async () => { while (p.down.length > 0) await p.read() }
+  const batches: [number, number, number][] = []
+  const serve = () => {
+    for (const m of p.up.splice(0)) {
+      if (m.type === 'push') core.push(p.line!, m), batches.push([m.batch, m.ops.length, m.own!.length])
+      else if (m.type === 'next') core.next(p.line!)
+    }
+  }
+  await read()
+  // The insert is on its way. Behind it wait two edits with more than a message holds between them.
+  p.db.exec(`insert into both values ('r', 1, 'x', 'w')`)
+  await p.say()
+  p.db.exec(`update both set a = 2 where id = 'r'`)
+  const fill = p.db.prepare(`insert into whole values (?, 1, 'x', 'w')`)
+  for (let i = 0; i < 12; i++) fill.run(String(i).padEnd(100_000, '.'))
+  p.db.exec(`update both set a = 3 where id = 'r'`)
+  for (let i = 0; i < 9; i++) serve(), core.insert('whole', { id: `s${i}`, a: 1, part: 'x' }, `s${i}`), await read(), await p.say()
+  assert.deepEqual(batches.map((b) => b[2]), [0, 1, 2, 3])
+  assert.equal(actor.prepare(`select a from both where id = 'r'`).get()!.a, 3)
+  assert.deepEqual([await p.device.outcomes(), p.confirmed('both')], [[], []])
+  // Nothing waits, so nothing of them is kept.
+  assert.equal(p.db.prepare('select own from mofu_actors').get()!.own, '[]')
 })
