@@ -20,9 +20,8 @@ column generation its operation was made on, where there is one. Each merging co
 made ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 
 The message is not kept. Sent again, it is made again from the batch's
-operations, which do not change while it is in flight; it says the
-same, less any operation that has left the outbox meanwhile. The own versions may be one pair more, where the device has connected
-again and was told once more of the batch before. The merge payload of a
+operations and the own versions, neither of which changes while it is in flight; it says the
+same, less any operation that has left the outbox meanwhile. The merge payload of a
 merging column may hold more than it did, where the app has written the
 column since: merged, that comes to the same as sending the two apart.
 
@@ -226,8 +225,9 @@ device.
 ## When a batch is confirmed
 
 A changes message that names a batch of the device's also gives the
-actor's version before that batch and after it. Where something is left in the outbox, the device adds the two to its *own versions*,
-unless they are there or the batch took no version. Where nothing is left, it empties them. Every push carries them.
+actor's version before that batch and after it. Where that batch was in flight, the device adds the two to its *own versions*,
+with the last seq it has given. It drops those where no operation up to that seq is left in the outbox: what was recorded later was
+made on the rows as they then were. So it keeps no more of them than the batches its outbox came to at one time, however long it goes on writing. Every push carries them.
 
 Why. The operation left in the outbox was recorded after the batch's own,
 on a row that showed the batch's value. If the actor took that value, the

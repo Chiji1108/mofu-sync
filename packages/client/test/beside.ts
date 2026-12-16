@@ -302,7 +302,7 @@ export class ClientWorld {
     assert.deepEqual(db.prepare('select "key" from mofu_asked order by "key"').all().map((r) => JSON.parse(r.key as string)[0]), [...dev.fetching].sort(), 'what is to be fetched')
     assert.deepEqual(twin.told, dev.told.filter(([, outcome]) => outcome !== 'applied'), 'what the app was told')
     const a = db.prepare('select * from mofu_actors').get()
-    if (a) assert.deepEqual([a.id, a.cursor, a.seen, a.sent, a.last_batch, JSON.parse(a.own as string)], [dev.actorId === null ? null : String(dev.actorId), dev.cursor, dev.seen, dev.sent, dev.lastBatch, dev.own.map((o) => [o.after, o.version])], 'where it stands')
+    if (a) assert.deepEqual([a.id, a.cursor, a.seen, a.sent, a.last_batch, JSON.parse(a.own as string)], [dev.actorId === null ? null : String(dev.actorId), dev.cursor, dev.seen, dev.sent, dev.lastBatch, dev.own.map((o) => [o.after, o.version, o.through])], 'where it stands')
     else assert.deepEqual([dev.actorId, dev.outbox.length], [null, 0])
     assert.deepEqual(db.prepare('select client, seq, quiet from mofu_client').get(), Object.assign(Object.create(null), { client: String(dev.id), seq: dev.lastSeq, quiet: 0 }))
   }

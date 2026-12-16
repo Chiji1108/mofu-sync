@@ -58,6 +58,8 @@ export type Part = { actor: string; table: string; partition: Value }
 export class ClientUnconfirmed extends Error {}
 
 type State = { name: string; id: string | null; cursor: number | null; seen: number; synced_identity: string | null; sent: number | null; last_batch: number; own: string }
+/** The versions a batch took, after one and through another, and the last operation there was as it was confirmed: what waits of those up to it was made knowing of them. */
+type Known = [after: number, version: number, made: number]
 
 /**
  * A partition the app wants or has rows of. `ranges` has those held, and `places` those the app wants to read on from and that
@@ -188,7 +190,7 @@ export class Device {
         await sql('update mofu_actors set sent = ?, last_batch = ? where name = ?', [a.sent, a.sent, a.name])
       }
       session.pushed = true
-      return { type: 'push', batch: a.sent, ops, own: JSON.parse(a.own) as Own } satisfies Push
+      return { type: 'push', batch: a.sent, ops, own: (JSON.parse(a.own) as Known[]).map(([after, version]): Own[number] => [after, version]) } satisfies Push
     })
   }
 
@@ -238,14 +240,12 @@ export class Device {
     const results = new Map((m.results ?? []).map(([seq, result, reason]) => [seq, { result, reason }]))
     await this.keep(sql, a.name, leaving, (op) => results.get(op.seq) ?? { result: 'removed' })
     if (leaving.length > 0) await sql('delete from mofu_outbox where actor = ? and seq <= ?', [a.name, through])
-    if (a.sent !== null && a.sent <= through) a.sent = null
-    // What is left was made on top of what the batch wrote, whether or not its rows are here.
-    if (m.batch) {
-      const [waits] = await sql('select 1 from mofu_outbox where actor = ? limit 1', [a.name])
-      const own = JSON.parse(a.own) as Own
-      const { after, version } = m.batch
-      if (waits && version > after && version > (own.at(-1)?.[1] ?? 0)) own.push([after, version])
-      a.own = JSON.stringify(waits ? own : [])
+    if (m.batch && a.sent !== null && a.sent <= through) {
+      a.sent = null
+      // What is left was made on top of what the batch wrote, whether or not its rows are here. What is written from now on is made on the rows as they are.
+      const [{ last, first }] = (await sql('select (select seq from mofu_client) as last, (select min(seq) from mofu_outbox where actor = ?) as first', [a.name])) as [{ last: number; first: number | null }]
+      const own: Known[] = [...JSON.parse(a.own), [m.batch.after, m.batch.version, last]]
+      a.own = JSON.stringify(own.filter(([, , made]) => first !== null && first <= made))
     }
 
     const byTable = (of: { table: string }[]) => Map.groupBy(of, (x) => x.table) as Map<string, any[]>

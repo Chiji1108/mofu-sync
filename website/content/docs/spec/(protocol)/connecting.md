@@ -174,7 +174,7 @@ in the transaction that writes its changes, the device:
 - keeps for the app the outcome of each operation removed that was not applied ([Kept outcomes](/docs/spec/device-state#kept-outcomes)),
   as the message says ([Batch result](/docs/spec/sending#batch-result)),
   and otherwise that it was **removed**;
-- adds the versions the batch took to its *own versions* where something is left in the outbox, and empties them where nothing is
+- adds the versions the batch took to its *own versions*, and drops those no operation left in the outbox needs
   ([When a batch is confirmed](/docs/spec/sending#when-a-batch-is-confirmed)).
 
 A batch still in flight once the device has caught up was not applied, and

@@ -123,6 +123,20 @@ test('a device writing alone is never refused an edit of its own, whatever it ho
   assert.ok(unseen > runs / 100, `${unseen}`)
 })
 
+test('a device that never stops writing keeps its own versions of one batch, and no more', () => {
+  const w = new World(3)
+  const all = (what: 'connect' | 'push' | 'actorReads' | 'deviceReads', times = 1) => { for (let i = 0; i < times; i++) for (const d of [0, 2]) w.step({ do: what, d }) }
+  all('connect'), all('actorReads'), all('deviceReads', 3)
+  w.step(make(0, 't', 'k')), w.step(make(2, 't', 'l'))
+  for (let i = 0; i < 100; i++) {
+    all('push')
+    // Written while the one before is on its way, so something always waits.
+    for (const d of [0, 2]) w.step({ do: 'set', d, table: 't', key: d ? 'l' : 'k', bad: false, col: 'a', value: i % 5 })
+    all('actorReads'), all('deviceReads', 4)
+    assert.deepEqual(w.devices.map((d) => [d.outbox.length, d.own.length]), [[1, 1], [0, 0], [1, 1]])
+  }
+})
+
 const { keep, strays } = keeper('')
 /**
  * A fixed history, and a test vector of it: its steps and the state it ends

@@ -841,8 +841,8 @@ export class Device {
   confirmed: Db = emptyDb()
   /** ...and what the app has changed since, in order. */
   outbox: Op[] = []
-  /** The versions this device's batches took, of those confirmed while something waited behind them: what waits was made knowing of them. */
-  own: Own = []
+  /** The versions this device's batches took, each with the last operation there was as it was confirmed: what waits of those up to it was made knowing of what the batch wrote. */
+  own: (Own[number] & { through: number })[] = []
   sent: number | null = null
   /** The number of the last batch sent, whatever came of it. The actor can have applied none later from this database. */
   lastBatch = 0
@@ -1093,7 +1093,7 @@ export class Device {
       this.sent = this.lastBatch = this.outbox[this.outbox.length - 1]!.seq
     } else if (this.pushedHere) return
     this.pushedHere = true
-    sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.logged().filter((o) => o.seq <= this.sent!)), own: structuredClone(this.own) })
+    sock.up.push({ type: 'push', batch: this.sent, ops: structuredClone(this.logged().filter((o) => o.seq <= this.sent!)), own: this.own.map(({ after, version }) => ({ after, version })) })
   }
 
   /** Want the rows before the head of a partition: not before a row held by itself, far from it. Asked now if it can be, or when it can. */
@@ -1187,12 +1187,13 @@ export class Device {
       const results = new Map(m.results ?? [])
       for (const o of this.outbox) if (o.seq <= b.number) this.told.push([o.seq, results.get(o.seq) ?? 'removed'])
       this.outbox = this.outbox.filter((o) => o.seq > b.number)
-      if (this.sent !== null && this.sent <= b.number) this.sent = null
+      // What is left in the outbox was made on top of what that batch wrote, whether or not the rows are here. What is written from now on is made on the rows as they are.
+      if (this.sent !== null && this.sent <= b.number) {
+        this.own = [...this.own, { after: b.after, version: b.version, through: this.lastSeq }].filter((o) => this.outbox.some((op) => op.seq <= o.through))
+        this.sent = null
+      }
       // A document no operation in the outbox merges into is the confirmed one: what the app wrote there is in it, or was refused.
       for (const id of this.wrote.keys()) if (!this.outbox.some((o) => o.kind === 'merge' && docOf(o) === id)) this.wrote.delete(id)
-      // What is left in the outbox was made on top of what that batch wrote, whether or not the rows are here.
-      if (this.outbox.length === 0) this.own = []
-      else if (b.version > b.after && b.version > (this.own.at(-1)?.version ?? 0)) this.own.push({ after: b.after, version: b.version })
     }
     // Let in anew, as another member than before: what was written as the one before is not sent. What the actor had applied of it was
     // told above, so none of the rest was.
