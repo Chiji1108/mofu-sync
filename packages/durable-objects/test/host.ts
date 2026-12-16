@@ -124,7 +124,7 @@ export class Client {
       if (ws === this.ws) this.ws = undefined
     })
     await new Promise((open, no) => (ws.addEventListener('open', open), ws.addEventListener('error', no)))
-    ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: this.id, actor: this.actor, cursor: this.cursor, syncedIdentity: this.identity }))
+    ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: this.id, account: this.identity, actor: this.actor, cursor: this.cursor, syncedIdentity: this.identity }))
   }
   disconnect() {
     const ws = this.ws

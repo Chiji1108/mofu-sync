@@ -23,6 +23,7 @@ const network = (on: boolean, ms = 0) => {
 // What `src/sync.ts` makes, of the client that is built.
 export const sync = await mofu({
   database: sqlocal(client),
+  account: me,
   tables: { definition: built(workspace), actor: 'workspace' },
   server: `ws://${location.host}/server/sync`,
   socket: (url) => {

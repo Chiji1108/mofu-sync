@@ -66,6 +66,12 @@ export declare function passedOn<P, E = never>(): PassedOn<P, E>
 export type Options<S, P = never, E = never> = {
   /** The database the app already has open, from the package for the SQLite it runs on. */
   database: Database
+  /**
+   * Whose the database is: the person signed in, named as the app's Worker names them to the sync actor. The first one it is opened for
+   * has it from then on, and opening it for another fails before anything is read. Until someone is signed in there is nobody to
+   * sync for: the app uses its database without Mofu, and calls `mofu()` once there is.
+   */
+  account: string
   /** The app's synced tables, from the package for the library they are declared in. */
   tables: Tables<S>
   /** A library for each format a payload column names (`yjs()`). Opening fails where one is missing. */
@@ -110,8 +116,8 @@ export type OperationOutcome<S> = {
     | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's resolution
     | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
     | { kind: 'removed' } // no result will come (after a restore, say); whether it was applied is not known
-    // Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed
-    // what the operation means.
+    // Never sent, and it will not be: the sync actor was restored or let go of, the person was let in anew, or the app's
+    // sync contract changed what the operation means.
     | { kind: 'reset' }
 }
 
@@ -120,7 +126,10 @@ export type Status =
   | 'syncing' // connected, with changes still to send or to receive
   | 'synced' // nothing to send, and everything received
   | 'incompatible' // the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again
-  | 'refused' // the person may not connect to this sync actor, or it has ended
+  // These three the server has said. Nothing is tried again until the app calls `connect()`: the rows, the changes and the files are kept
+  | 'unauthenticated' // nobody is signed in at the server, or another than the database's account
+  | 'refused' // the person may not connect to this sync actor
+  | 'ended' // the sync actor is no more
   // The database was set back to an earlier state, or may not be the only one with its client id: the server has
   // applied changes it never sent. Nothing is sent or received, for any sync actor, until the app calls `startAsNewClient()`
   | 'clientUnconfirmed'
@@ -220,6 +229,9 @@ export type Attachments = {
   uploads(listener: (uploads: Upload[]) => void): () => void
 }
 
+/** The database is another account's. Nothing was read or changed. */
+export declare class AnotherAccountError extends Error {}
+
 /** Letting go of a sync actor would lose what only this device has. Nothing was changed. */
 export declare class PendingChangesError extends Error {
   /** A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it. */
@@ -278,9 +290,9 @@ export type Mofu<S, P = never, E = never> = {
    */
   outcomes(listener: (outcome: OperationOutcome<S>) => unknown): () => void
   /**
-   * The sync actors with a change of the app's they have not answered, by name: those not connected too, and
-   * a row deleted or let go of as well. The listener is called now and on each change; the function returned
-   * stops it. Empty, nothing is lost by signing out, but for files still on their way (`uploads`).
+   * The sync actors this device has something for that they may not have, by name, those not connected too: a change of the app's they
+   * have not answered, of a row deleted or let go of as well, or a file not known to be stored (`uploads`). It is what `letGo` fails on.
+   * The listener is called now and on each change; the function returned stops it. Empty, nothing is lost by signing out.
    */
   pending(listener: (actors: string[]) => void): () => void
   /**

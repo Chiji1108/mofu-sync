@@ -517,7 +517,7 @@ package for it; a native client keeps them in a directory.
 
 ```ts title="web/src/sync.ts"
 // Where this browser keeps the bytes of photos, videos and documents: its own file system.
-attachments: { files: opfs(), maxBytes: 1024 ** 3 },
+attachments: { files: opfs({ directory: `files-${me}` }), maxBytes: 1024 ** 3 },
 ```
 
 </Tab>
@@ -525,7 +525,7 @@ attachments: { files: opfs(), maxBytes: 1024 ** 3 },
 
 ```swift title="ios/Sources/Workspace/App.swift"
 // Where this device keeps the bytes of photos, videos and documents.
-attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files"))
+attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files-\(me)"))
 ```
 
 </Tab>
@@ -533,7 +533,7 @@ attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(p
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
 // Where this device keeps the bytes of photos, videos and documents.
-attachments(File(context.filesDir, "files"))
+attachments(File(context.filesDir, "files-$me"))
 ```
 
 </Tab>
@@ -558,7 +558,6 @@ value. The rows are sent in their turn and the bytes beside them
 
 ```ts title="web/src/files.ts"
 export async function sendFile(actor: Workspace, workspace: string, channelId: string, picked: File) {
-  if (!me) return
   if (picked.size === 0 || picked.size > largest) return say('A file is sent up to 2 GB, and not empty')
   const { kind, media, poster } = await describe(picked)
   // Copied into this browser's store. Nothing waits for the server.

@@ -17,6 +17,7 @@ export class TestActor extends DurableObject<Env> {
     this.count(sql)
     sql.exec(`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0)`)
     sql.exec('create table if not exists lines (id text primary key not null, room text not null, body text not null)')
+    sql.exec('create table if not exists access (identity text primary key, may text, membership text)')
     sql.exec('create table if not exists told (n integer primary key, after integer not null, version integer not null, changes integer not null)')
     this.mode = ctx.storage.kv.get<Mode>('mode') ?? 'none'
     this.mofu = new SyncActor(ctx, {
@@ -25,6 +26,11 @@ export class TestActor extends DurableObject<Env> {
       tombstoneRetention: 90 * 24 * 60 * 60 * 1000,
       ...ctx.storage.kv.get<object>('limits'),
       resolutions: { tasks: { state: ({ incoming, conflict }) => (conflict ? new Rejected('changed meanwhile') : incoming) } },
+      // Anyone may write of whom nothing else is said.
+      connect: (identity) => {
+        const [said] = sql.exec<{ may: 'read' | 'write' | null; membership: string | null }>('select may, membership from access where identity = ?', identity).toArray()
+        return !said ? 'write' : said.may && { access: said.may, membership: said.membership ?? undefined }
+      },
       check: ({ after }) => {
         if (after?.title === 'secret') return { include: ['alice'] }
       },
@@ -63,7 +69,7 @@ export class TestActor extends DurableObject<Env> {
     return this.mofu.alarm()
   }
 
-  private async do(what: string, a: { mode?: Mode; limits?: Partial<ActorOptions>; from?: number; rows?: number; size?: number; room?: string; key?: Key; values?: Values; fail?: boolean; times?: number }): Promise<unknown> {
+  private async do(what: string, a: { mode?: Mode; limits?: Partial<ActorOptions>; from?: number; rows?: number; size?: number; room?: string; key?: Key; values?: Values; fail?: boolean; times?: number; who?: string; may?: string; membership?: string; then?: 'recheck' | 'fails' | 'stops' }): Promise<unknown> {
     const { sql } = this.ctx.storage
     if (what === 'mode') {
       if (a.mode) this.ctx.storage.kv.put('mode', a.mode)
@@ -81,6 +87,18 @@ export class TestActor extends DurableObject<Env> {
       this.counting = true
       this.cursors = []
       return counted
+    }
+    // What someone may do is changed, and in the same transaction a task is made.
+    if (what === 'access') {
+      this.mofu.transaction(() => {
+        sql.exec('insert or replace into access values (?, ?, ?)', a.who!, a.may ?? null, a.membership ?? null)
+        this.mofu.insert('tasks', { id: `after ${a.who} ${a.may ?? 'nothing'} ${a.membership ?? ''}`.trim(), title: 'x', state: 'open', votes: 0 })
+        if (a.then) this.mofu.recheck(a.who!)
+        if (a.then === 'fails') throw new Error('the app throws')
+      })
+      if (a.then !== 'stops') return
+      await this.ctx.storage.sync()
+      return this.ctx.abort('stopped once it was kept')
     }
     if (what === 'metadata') return sql.exec('select id, length(_mofu_metadata) as bytes from tasks order by id limit 5').toArray()
     if (what === 'insert') {
@@ -153,6 +171,6 @@ export default {
         return Response.json({ error: String(e) }, { status: 500 })
       }
     }
-    return toActor(request, { actor, identity: url.searchParams.get('as')! })
+    return toActor(request, { actor, identity: url.searchParams.get('as') || null })
   },
 } satisfies ExportedHandler<Env>

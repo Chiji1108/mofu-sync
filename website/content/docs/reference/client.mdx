@@ -86,7 +86,7 @@ Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the
 
 ## A change that was not applied
 
-What a listener given to `told` receives.
+What a listener given to `outcomes` receives.
 
 <auto-type-table path="../../../../packages/api/src/client.ts" name="OperationOutcome" />
 
@@ -98,8 +98,13 @@ What a listener given to `told` receives.
 | `syncing` | connected, with changes still to send or to receive |
 | `synced` | nothing to send, and everything received |
 | `incompatible` | the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again |
-| `refused` | the person may not connect to this sync actor, or it has ended |
+| `unauthenticated` | nobody is signed in at the server, or another than the database's account |
+| `refused` | the person may not connect to this sync actor |
+| `ended` | the sync actor is no more |
 | `clientUnconfirmed` | the database was set back to an earlier state, or may not be the only one with its client id. Nothing is sent or received until the app calls `startAsNewClient()` ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)) |
+
+At `unauthenticated`, `refused` and `ended` the rows, the changes and the files are kept, and nothing is tried until the app calls
+`connect()` ([What a device is told](/docs/architecture/access#what-a-device-is-told)).
 
 ## What a device holds
 

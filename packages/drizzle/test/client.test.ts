@@ -14,7 +14,7 @@ test('what Drizzle asks of a row, when it arrived and whether it is answered, is
   const db = new DatabaseSync(':memory:')
   db.exec('create table marks (actor text not null, room text not null, x real not null, n integer, primary key (actor, room, x))')
   const marks = { name: 'marks', key: ['room', 'x'], paged: false, actor: 'actor', columns: [col('room', 'text'), col('x', 'real'), col('n', 'integer')] }
-  const device = new Device(nodeDatabase(() => db), { tables: [marks], contract: 'c', manifest: 'c' })
+  const device = new Device(nodeDatabase(() => db), { account: 'me', tables: [marks], contract: 'c', manifest: 'c' })
   await device.start('me', () => true)
   const { session } = await device.open('w')
   await device.welcome(session, { type: 'welcome', actor: 'a', identity: 'i', version: 0, lastBatch: 0, fullResync: true })

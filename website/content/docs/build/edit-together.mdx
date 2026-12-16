@@ -40,7 +40,7 @@ none takes the value that arrives last.
   since this person last saw it, theirs stays.
 - `done` is true once anyone has said so.
 - `votes` is a counter: what is sent is the amount added.
-- `notes` is for chapter 15.
+- `notes` is for chapter 16.
 
 Then `pnpm mofu generate`. It writes what the browser must know: that
 `votes` is a counter, so that it sends an amount and not a count. It
@@ -108,9 +108,7 @@ function App() {
 
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
-      <Link to="/" className="font-heading text-lg font-semibold">
-        Mofu Workspace
-      </Link>
+      // ...
       <Outlet />
       <Notices />
     </main>

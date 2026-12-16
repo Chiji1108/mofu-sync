@@ -42,7 +42,6 @@ export async function keep(op: OperationOutcome<typeof schema>) {
 
 /** Write it again, as the person has it now. The copy goes in the same transaction. */
 export async function sendAgain(copy: Unsaved, body: string) {
-  if (!me) return
   const { id, workspace, channelId } = copy
   await db.batch([
     channelId === null

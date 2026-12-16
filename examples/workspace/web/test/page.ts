@@ -295,6 +295,103 @@ const tests: Record<string, () => Promise<void>> = {
   },
 }
 
+Object.assign(tests, {
+  async 'removed while away: the rest goes on, what was written is kept, and after a new invitation it is the person who sends it'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
+    await until('both show the channel', () => alice.line('line 2') && bob.line('line 2'))
+    bob.app.network(false)
+    await bob.write('while away')
+    await until('it waits', () => bob.line('while away')?.includes('Waiting for a connection'))
+    is(await w.tell('remove', { who: 'bob' }), true, 'the removal')
+    bob.app.network(true)
+    await until('he is told', () => bob.text.includes('You no longer have access to this workspace'))
+    is([!!bob.line('line 2'), !!bob.line('while away'), (await w.messages()).length], [true, true, 3], 'what is kept, and what was sent')
+    // It is not taken off the device before he has been asked twice.
+    await bob.press('Remove from this device')
+    await until('he is asked again', () => bob.button('Remove it all the same') && bob.text.includes('Some changes have not reached the server yet'))
+
+    await w.tell('invite', { who: 'bob' })
+    await bob.press('Connect again')
+    await until('it was not sent, and is his to send', () => bob.doc.querySelector<HTMLElement>('[role=alert]')?.innerText.includes('Not sent: it was never sent'))
+    is((await w.messages()).length, 3, 'the messages before he says so')
+    await bob.press('Try again')
+    await until('Alice has it', () => alice.line('while away'))
+    for (const d of [alice, bob]) await d.close()
+  },
+  async 'removed while connected: told at once and sent nothing more, and the workspace goes from the device when asked'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
+    await until('both show the channel', () => alice.line('line 2') && bob.line('line 2'))
+    await until('both have said how far they read', async () => (await w.reads()).length === 2)
+    await bob.actor.waitForPendingWrites()
+    // Asked by one who may not, and of the owner, nothing happens.
+    is(await w.tell('remove', { who: 'alice' }), false, 'the owner')
+    is(await w.tell('remove', { who: 'bob' }), true, 'the removal')
+    await alice.write('now that he is gone')
+    await until('he is told', () => bob.text.includes('You no longer have access to this workspace'))
+    await until('it is sent', async () => (await w.messages()).length === 4)
+    is(bob.line('now that'), undefined, 'what he was sent')
+    await until('the members are one', async () => (await alice.app.sqlite.sql`select 1 from members`).length === 1)
+    await bob.press('Remove from this device')
+    await until('it is gone', async () => (await bob.app.sqlite.sql`select 1 from messages`).length === 0)
+    // Who is in is not a device's to write.
+    await alice.app.sqlite.sql`insert into members (workspace, userId, role) values (${`workspaces/${alice.workspace}`}, 'mallory', 'member')`
+    await alice.actor.waitForPendingWrites()
+    is((await w.tell('members')).map((m: { userId: string }) => m.userId), ['alice'], 'the members')
+    for (const d of [alice, bob]) await d.close()
+  },
+  async 'unsent: it goes from everyone, whatever was being done to it, and one never sent is seen by no one'() {
+    const w = await workspace()
+    const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
+    await alice.write('to be taken back')
+    await until('Bob has it', () => bob.line('to be taken back'))
+    const phone = await w.device('alice-phone').open(w.channelId)
+    await until('her phone has it', () => phone.line('to be taken back'))
+    // Edited on one device while away, and taken back on the other: it stays gone.
+    phone.app.network(false)
+    await phone.press('Edit', 'to be taken back')
+    await phone.write('edited', '[aria-label="The message"]')
+    await until('the edit is written', () => phone.line('edited'))
+    await alice.press('Unsend', 'to be taken back')
+    await until('it is gone', () => !bob.line('to be taken back') && !alice.line('to be taken back'))
+    phone.app.network(true)
+    await until('it is gone there too, and she is told', () => !phone.line('edited') && phone.text.includes('messages was deleted before your change arrived'))
+    is((await w.messages()).length, 0, 'the messages')
+
+    let seen = false
+    new MutationObserver(() => (seen ||= bob.text.includes('never mind'))).observe(bob.doc.body, { childList: true, subtree: true, characterData: true })
+    alice.app.network(false)
+    await alice.write('never mind')
+    await alice.press('Unsend', 'never mind')
+    await until('it is gone here', () => !alice.line('never mind'))
+    await alice.write('this instead')
+    alice.app.network(true)
+    await until('Bob has the other', () => bob.line('this instead'))
+    is(seen, false, 'what Bob saw of it')
+    for (const d of [alice, bob, phone]) await d.close()
+  },
+  async 'signing out takes the database off the device, and another who signs in begins with one of their own'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    const alice = await w.device('alice-laptop').open(w.channelId)
+    await until('it is shown', () => alice.line('line 2'))
+    const files = async () => {
+      const names: string[] = []
+      for await (const name of (await navigator.storage.getDirectory() as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name)
+      return names.filter((name) => name.includes(alice.id))
+    }
+    is((await files()).length > 0, true, 'a file')
+    const left = new Promise((done) => alice.frame.addEventListener('load', done, { once: true }))
+    await alice.press('Sign out')
+    await left
+    is(await files(), [], 'the files')
+    alice.frame.remove()
+  },
+} satisfies typeof tests)
+
 let failed = 0
 out.textContent = navigator.userAgent
 for (const [name, run] of Object.entries(tests)) {

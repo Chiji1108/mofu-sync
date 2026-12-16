@@ -2,12 +2,14 @@ import { sql } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/sqlite-proxy'
 import { SQLocalDrizzle } from 'sqlocal/drizzle'
 import * as schema from './schema.ts'
+import { me } from './session.ts'
 
 // The app's database, opened as any app opens one. One file is one
-// device: `?device=b` gives a tab a file of its own, which is how two
+// device of one person's: whoever signs in next has a file of their own.
+// `?device=b` gives a tab a file of its own, which is how two
 // tabs stand for two devices.
 const device = new URLSearchParams(location.search).get('device') ?? 'a'
-export const client = new SQLocalDrizzle({ databasePath: `workspace-${device}.sqlite3`, reactive: true })
+export const client = new SQLocalDrizzle({ databasePath: `workspace-${me}-${device}.sqlite3`, reactive: true })
 export const db = drizzle(client.driver, client.batchDriver, { schema })
 
 // The app's own migrations, run before anything reads or writes.

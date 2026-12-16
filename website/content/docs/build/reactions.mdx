@@ -77,13 +77,11 @@ reactions: ({ identity, before, after }) => {
 
 ```ts title="web/src/messages.ts"
 export async function react(workspace: string, messageId: string, emoji: string) {
-  if (!me) return
   // The key is the message, the person and the emoji: the same reaction made on two devices is one row.
   await db.insert(reactions).values({ workspace, messageId, userId: me, emoji }).onConflictDoNothing()
 }
 
 export async function unreact(workspace: string, messageId: string, emoji: string) {
-  if (!me) return
   await db
     .delete(reactions)
     .where(and(eq(reactions.messageId, messageId), eq(reactions.userId, me), eq(reactions.emoji, emoji)))

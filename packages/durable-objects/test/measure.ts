@@ -68,7 +68,7 @@ const deaf = (w: Host, id: string) => new Promise<Socket>((done) => {
   s.write(`GET /?as=alice HTTP/1.1\r\nHost: ${w.at}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`)
   s.once('data', () => {
     s.pause()
-    const hello = Buffer.from(JSON.stringify({ type: 'hello', contract: 'one', client: id, actor: null, cursor: null, syncedIdentity: 'alice' }))
+    const hello = Buffer.from(JSON.stringify({ type: 'hello', contract: 'one', client: id, account: 'alice', actor: null, cursor: null, syncedIdentity: 'alice' }))
     const head = hello.length < 126 ? Buffer.from([0x81, 0x80 | hello.length]) : Buffer.from([0x81, 0xfe, hello.length >> 8, hello.length & 255])
     s.write(Buffer.concat([head, Buffer.alloc(4), hello]))
     done(s)
@@ -142,7 +142,7 @@ class Slow {
   constructor(w: Host, id: string, rate: number, stops = false) {
     let queue = Promise.resolve()
     this.ws = new WebSocket(`ws://${w.at}/?as=alice`)
-    this.ws.addEventListener('open', () => this.ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: id, actor: null, cursor: null, syncedIdentity: 'alice' })))
+    this.ws.addEventListener('open', () => this.ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: id, account: 'alice', actor: null, cursor: null, syncedIdentity: 'alice' })))
     this.ws.addEventListener('close', () => (this.closed = true))
     this.ws.addEventListener('message', (e) => {
       const data = e.data as string

@@ -40,7 +40,7 @@ class Phone {
     this.db.exec(create(', workspace text'))
   }
   async start() {
-    this.device = new Device(nodeDatabase(() => this.db), { tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
+    this.device = new Device(nodeDatabase(() => this.db), { account: this.identity, tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
     await this.device.start(this.id, () => true)
   }
   async connect(core: Core) {

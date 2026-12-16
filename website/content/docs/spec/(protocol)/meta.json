@@ -7,7 +7,7 @@
     "receiving",
     "presence-and-broadcast",
     "attachments",
-    "access-revoked",
+    "access",
     "keepalive"
   ]
 }

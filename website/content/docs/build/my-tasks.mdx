@@ -1,5 +1,5 @@
 ---
-title: "16. Collect my tasks across workspaces"
+title: "17. Collect my tasks across workspaces"
 description: "From one sync actor to another: a person's own actor holds what is theirs."
 ---
 
@@ -166,8 +166,8 @@ export const myTasks = sqliteTable(
 ```ts title="web/src/mine.ts"
 // The person's own sync actor, held beside whichever workspace is open.
 // Its rows arrive in my_tasks. This device only reads them.
-export const mine = me ? sync.actor(`people/${me}`) : null
-await mine?.connect()
+export const mine = sync.actor(`people/${me}`)
+await mine.connect()
 ```
 
 ```tsx title="web/src/MyTasks.tsx"

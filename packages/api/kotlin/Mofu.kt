@@ -175,7 +175,16 @@ sealed interface Outcome {
 }
 
 enum class Status {
-    OFFLINE, SYNCING, SYNCED, INCOMPATIBLE, REFUSED,
+    OFFLINE, SYNCING, SYNCED, INCOMPATIBLE,
+    /**
+     * Nobody is signed in at the server, or another than the database's account. Like the two that follow it is what the
+     * server has said: nothing is tried again until the app calls `connect()`, and the rows, the changes and the files are kept.
+     */
+    UNAUTHENTICATED,
+    /** The person may not connect to this sync actor. */
+    REFUSED,
+    /** The sync actor is no more. */
+    ENDED,
     /**
      * This database's client id is not the one this installation is known by,
      * or the server has applied changes it never sent: it may have come from
@@ -237,8 +246,12 @@ class Mofu private constructor() {
          * the definitions; this throws with what differs, and where
          * [MofuRow] is not among its entities. Then Mofu's other
          * tables and its triggers are made to match.
+         *
+         * [account] is whose the database is: the person signed in, named as the app's Worker names them to the sync
+         * actor. The first one it is opened for has it from then on, and opening it for another throws before anything is
+         * read. Until someone is signed in the app uses its database without Mofu.
          */
-        suspend fun start(database: RoomDatabase, config: Config.() -> Unit): Mofu = TODO()
+        suspend fun start(database: RoomDatabase, account: String, config: Config.() -> Unit): Mofu = TODO()
     }
 
     /** A sync actor, by its name. This alone connects to nothing and stores nothing. */
@@ -249,9 +262,9 @@ class Mofu private constructor() {
      */
     val outcomes: Flow<OperationOutcome> get() = TODO()
     /**
-     * The sync actors with a change of the app's they have not answered, by name: those not connected too,
-     * and a row deleted or let go of as well. Empty, nothing is lost by signing out, but for files still on
-     * their way ([Attachments.uploads]).
+     * The sync actors this device has something for that they may not have, by name, those not connected too:
+     * a change of the app's they have not answered, of a row deleted or let go of as well, or a file not known
+     * to be stored ([Attachments.uploads]). It is what `letGo` fails on. Empty, nothing is lost by signing out.
      */
     val pending: Flow<Set<String>> get() = TODO()
     /**

@@ -4,7 +4,7 @@
 import { getTableColumns, getTableName, sql, type SQL } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/durable-sqlite'
 import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core'
-import { Rejected, SyncActor, type Values } from '../../../../packages/durable-objects/src/index.ts'
+import { Rejected, SyncActor, type Access, type Values } from '../../../../packages/durable-objects/src/index.ts'
 import { built } from './built.ts'
 
 type Check = (write: { identity: string; before: Values | null; after: Values | null }, db: unknown) => void | Rejected | { exclude?: string[]; include?: string[] }
@@ -12,7 +12,7 @@ type Options = {
   definition: Parameters<typeof built>[0] & { schema: Record<string, SQLiteTable>; resolutions: object }
   tombstoneRetention: number
   pageSize: Record<string, number>
-  policy: { connect(identity: string, db: unknown): unknown; write: Record<string, Check> }
+  policy: { connect(identity: string, db: unknown): Access; write: Record<string, Check> }
 }
 
 export const reject = (reason: string) => new Rejected(reason)
@@ -46,12 +46,14 @@ export function mofu(ctx: DurableObjectState, options: Options) {
     takes: (contract) => contract === digest,
     resolutions: definition.resolutions as never,
     epoch: async () => 0,
+    connect: (identity) => policy.connect(identity, db),
     // A check that corrects what was written is not built: only what it refuses, and whom it names, is taken.
     check: ({ table, ...write }) => policy.write[table]?.(write, db),
   })
   return {
     db,
-    fetch: async (request: Request) => (policy.connect(decodeURIComponent(request.headers.get('mofu-identity')!), db) ? actor.fetch(request) : new Response(null, { status: 403 })),
+    fetch: (request: Request) => actor.fetch(request),
+    recheck: (identity: string) => actor.recheck(identity),
     webSocketMessage: (ws: WebSocket, message: ArrayBuffer | string) => actor.webSocketMessage(ws, message),
     webSocketClose: (ws: WebSocket) => actor.webSocketClose(ws),
     alarm: () => actor.alarm(),

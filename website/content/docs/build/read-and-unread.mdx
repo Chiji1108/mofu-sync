@@ -75,7 +75,6 @@ An app that shows who has seen a message leaves `include` out, and everyone hold
 ```ts title="web/src/reading.ts"
 /** Everything up to this message has been read. An ordinary write, which never moves the mark back. */
 export async function markRead(workspace: string, channelId: string, readTo: number) {
-  if (!me) return
   await db
     .insert(reads)
     .values({ workspace, channelId, userId: me, readTo })
@@ -91,7 +90,6 @@ has come. `around` then takes a page on each side of it, and what is there says 
 
 ```ts title="web/src/reading.ts"
 export async function openChannel(channel: ReturnType<Workspace['partition']>, channelId: string) {
-  if (!me) return null
   // A page is asked for once this device has caught up, so by then it has the
   // mark another device made.
   await channel.want()
@@ -190,7 +188,7 @@ unreadIn(reader: Identity) {
 
 ```ts title="server/worker.ts"
 // How many messages of each channel the person has not read. The rows are counted where all of them are.
-app.get('/workspaces/:id/unread', async (c) => {
+app.get('/workspaces/:id/unread', signedIn, async (c) => {
   const unread = await c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`).unreadIn(c.get('identity'))
   return unread ? c.json(unread) : c.body(null, 403)
 })
@@ -271,7 +269,7 @@ the app asks it, and it restarts the column at the lower place
 
 Her device holds no row of it, so nothing tells it, and the number is old until she comes back to the window. To have it move
 at once, the actor can say that the channel has something new to whoever is connected: a broadcast, as in
-[chapter 14](/docs/build/who-is-typing).
+[chapter 15](/docs/build/who-is-typing).
 
 </Accordion>
 </Accordions>

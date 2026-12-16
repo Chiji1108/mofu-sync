@@ -185,7 +185,7 @@ export class BothActor extends Actor {
   override hello(sock: Socket, h: Hello): undefined {
     const line = new Line(String(h.client), String(h.identity))
     this.#lines.set(sock, line)
-    this.#core.hello(line, { type: 'hello', contract: JSON.stringify(h.contract), client: line.client, actor: h.actor === null ? null : String(h.actor), cursor: h.cursor, syncedIdentity: String(h.syncedIdentity) })
+    this.#core.hello(line, { type: 'hello', contract: JSON.stringify(h.contract), client: line.client, account: line.identity, actor: h.actor === null ? null : String(h.actor), cursor: h.cursor, syncedIdentity: String(h.syncedIdentity) })
     this.#instead(() => super.hello(sock, h))
   }
   override push(client: number, p: Push, from?: Socket) {

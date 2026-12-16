@@ -121,7 +121,7 @@ take:
 
 ```ts title="web/src/sync.ts"
 // Where this browser keeps the bytes of photos, videos and documents: its own file system.
-attachments: { files: opfs(), maxBytes: 1024 ** 3 },
+attachments: { files: opfs({ directory: `files-${me}` }), maxBytes: 1024 ** 3 },
 ```
 
 Over that, the oldest are removed first. A file the server does not have
@@ -140,7 +140,6 @@ It does not wait for the server, and works offline.
 const largest = 2 * 1024 ** 3
 
 export async function sendFile(actor: Workspace, workspace: string, channelId: string, picked: File) {
-  if (!me) return
   if (picked.size === 0 || picked.size > largest) return say('A file is sent up to 2 GB, and not empty')
   const { kind, media, poster } = await describe(picked)
   // Copied into this browser's store. Nothing waits for the server.
@@ -300,7 +299,7 @@ Its file's row is deleted with it, and whoever was shown the file is no
 longer given its bytes. An hour later, with no other row referencing it,
 the attachment is released, and its id means nothing to anyone. The object in R2 is deleted 30 days after that, since until
 then the workspace could be restored to when the message was there
-([chapter 19](/docs/build/restore-a-workspace)).
+([chapter 20](/docs/build/restore-a-workspace)).
 
 </Accordion>
 <Accordion title="Bob forwards the photo to another channel.">

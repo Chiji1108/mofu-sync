@@ -21,7 +21,8 @@ that something that begins and ends has no name yet.
 | --- | --- | --- | --- |
 | A sync actor's history | actor id, and its epoch | the actor is restored | is handed back to the app at a reset, not sent ([The control plane](/docs/architecture/control-plane)) |
 | A contract | contract digest | the server is deployed, the app is updated | waits where the server does not take it (*incompatible*); is handed back where it would now mean something else ([Connecting](/docs/spec/connecting)) |
-| Whom a database synced as | synced identity | it connects as someone else | the rows are taken again whole; nothing sent to the one is kept for the other |
+| Someone's time in an actor | identity, and its membership | they are removed; a new one begins as they are let in again | the rows are taken again whole, and what was not sent is handed back to the app, not sent |
+| A database's account | account | never | is another database's: it does not open |
 | A row's life | row generation | the row is deleted | is answered *gone* |
 | A column's value | column generation | the column is restarted | is answered *reset* ([Restarting a column](/docs/architecture/conflicts#restarting-a-column)) |
 | A batch in the outbox | its number | its result arrives | sent again, it is applied once and answered as it was |
@@ -30,7 +31,7 @@ that something that begins and ends has no name yet.
 | An attachment (a design: [Attachments](/docs/architecture/attachments)) | attachment id; in storage, a name the actor makes for each upload | it is released: no row has referenced it for a while | a delete is of a name that is never written again |
 | An upload | the grant, and storage's upload id | it is finished, or its URLs expire | begins again; parts sent for a grant that ended are aborted |
 
-The first five are generations in the narrow sense of
+The first six are generations in the narrow sense of
 [Terms](/docs/spec/terms#data-model): one inside the next, and a change
 is applied only where all are the ones it was made on. The next three are
 the same rule about what is on its way, and the last two the same rule
@@ -74,7 +75,8 @@ otherwise.
 | A row deleted and made again while a device edits the old one | The edit is *gone*; the new row is untouched |
 | A column restarted while a device's write to it waits | The write is *reset*; the device stops showing it when it hears, and takes nothing out itself |
 | A column restarted, then the row deleted and made again | The new row has no column generations |
-| A database that connects as another identity with an outbox | It takes the rows whole as the new identity |
+| A device let in anew, with a batch applied whose answer was lost and changes not yet sent | It is told the batch's results, and then *reset* of the rest. It takes the rows whole |
+| Someone removed while the actor sleeps with their socket open | The actor asks about every socket as it wakes, before it reads or sends. Not in the model: the client's tests hold it |
 | The server deployed with another contract while sockets are open | A socket the actor would not welcome now is closed before anything is read from it |
 | A page asked for and not answered when the socket closes | What is wanted is kept on the device, so it is asked for again. The first request ends with its socket |
 | A page asked for while the actor sends parts | It is answered at once, and the device takes it in with the changes that bring it as far |

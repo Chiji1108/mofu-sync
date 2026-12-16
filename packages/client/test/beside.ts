@@ -36,7 +36,7 @@ class Twin {
   }
   async start() {
     this.session = undefined
-    this.device = new Device(nodeDatabase(() => this.db), { tables, contract: JSON.stringify(this.contract), manifest: JSON.stringify(this.contract) })
+    this.device = new Device(nodeDatabase(() => this.db), { account: 'one', tables, contract: JSON.stringify(this.contract), manifest: JSON.stringify(this.contract) })
     await this.device.start(String(this.client), (old) => additive(JSON.parse(old), this.contract))
     await this.hear()
   }
@@ -137,7 +137,7 @@ export class ClientWorld {
         twin.session = opened.session
         twin.requests.clear()
         const h = hello as Extract<Up, { type: 'hello' }>
-        assert.deepEqual(opened.hello, { type: 'hello', contract: JSON.stringify(h.contract), client: String(h.client), actor: h.actor === null ? null : String(h.actor), cursor: h.cursor, syncedIdentity: h.actor === null ? null : String(h.syncedIdentity) })
+        assert.deepEqual(opened.hello, { type: 'hello', contract: JSON.stringify(h.contract), client: String(h.client), account: 'one', actor: h.actor === null ? null : String(h.actor), cursor: h.cursor, syncedIdentity: h.actor === null ? null : String(h.syncedIdentity) })
         break
       }
       case 'want':

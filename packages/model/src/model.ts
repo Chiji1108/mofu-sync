@@ -328,7 +328,7 @@ export function apply(db: Db, op: Op, actor?: Authority): Judged {
 
 // -------------------------------------------------------------- messages
 
-/** `identity` stands for what the app's request says; `syncedIdentity` is the identity the device took its rows under. */
+/** `identity` stands for what the app says of the request: who it is, and as which member. `syncedIdentity` is the one the device took its rows under. */
 /**
  * A sync contract, as far as the model needs one: two of one family differ
  * only by what the higher level adds, and two of different families read
@@ -1157,6 +1157,7 @@ export class Device {
       return
     }
     // Rule 3: one line. A socket keeps its order, so each message follows the last.
+    const anew = m.after === undefined && this.actorId === this.welcomedBy && this.syncedIdentity !== this.identity
     if (m.after === undefined) {
       // Another actor than the one synced with: what was made on the rows of the old is not sent to the new, whatever was written before the new rows came.
       if (this.actorId !== null && this.welcomedBy !== this.actorId) {
@@ -1189,6 +1190,12 @@ export class Device {
         const ver = row[o.col].ver
         if (ver > b.after && ver <= b.version) o.base = Math.max(o.base, ver)
       }
+    }
+    // Let in anew, as another member than before: what was written as the one before is not sent. What the actor had applied of it was
+    // told above, so none of the rest was.
+    if (anew) {
+      this.sent = null
+      this.reset()
     }
     if (m.caughtUp) this.caughtUp = true
   }

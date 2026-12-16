@@ -293,8 +293,13 @@ pub enum Status {
     /// The server does not take this app's sync contract: the app must be updated, or the server is mid-deploy.
     /// Changes are kept, and Mofu tries again.
     Incompatible,
-    /// The person may not connect to this sync actor, or it has ended.
+    /// Nobody is signed in at the server, or another than the database's account. Like the two that follow it is what the server has
+    /// said: nothing is tried again until the app calls `connect`, and the rows, the changes and the files are kept.
+    Unauthenticated,
+    /// The person may not connect to this sync actor.
     Refused,
+    /// The sync actor is no more.
+    Ended,
     /// This database's client id is not the one this installation is known by, or the server has
     /// applied changes it never sent: it may have come from a backup or from another machine. Nothing is sent or received until the app
     /// calls `start_as_new_client`.
@@ -314,8 +319,10 @@ impl Outcomes<'_> {
 pub struct Mofu;
 
 impl Mofu {
-    /// The database is the app's own, already open and migrated.
-    pub fn builder(_db: DatabaseConnection) -> Builder {
+    /// The database is the app's own, already open and migrated. `account` is whose it is: the person signed in, named as the
+    /// app's Worker names them to the sync actor. The first one it is opened for has it from then on, and `start` for another
+    /// fails before anything is read. Until someone is signed in the app uses its database without Mofu.
+    pub fn builder(_db: DatabaseConnection, _account: impl Into<String>) -> Builder {
         todo!()
     }
     /// A sync actor, by its name. This alone connects to nothing and stores nothing.
@@ -326,9 +333,9 @@ impl Mofu {
     pub fn outcomes(&self) -> Outcomes<'_> {
         todo!()
     }
-    /// The sync actors with a change of the app's they have not answered, by name: those not connected too,
-    /// and a row deleted or let go of as well. Empty, nothing is lost by signing out, but for files still on
-    /// their way (`uploads`).
+    /// The sync actors this device has something for that they may not have, by name, those not connected too:
+    /// a change of the app's they have not answered, of a row deleted or let go of as well, or a file not known
+    /// to be stored (`uploads`). It is what `let_go` fails on. Empty, nothing is lost by signing out.
     pub fn pending(&self) -> watch::Receiver<BTreeSet<String>> {
         todo!()
     }

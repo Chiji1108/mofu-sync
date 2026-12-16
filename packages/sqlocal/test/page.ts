@@ -25,6 +25,7 @@ async function tab(file: string, as: string) {
   await client.sql`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`
   await client.sql`create table if not exists lines (id text primary key not null, room text not null, body text not null, workspace text)`
   const sync: Mofu = await mofu({
+    account: as,
     database: sqlocal(client),
     tables: { definition: { format: 1, digest: digest(manifest), manifest }, actor: 'workspace' },
     server: `ws://${location.host}/sync`,

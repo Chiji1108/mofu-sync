@@ -96,11 +96,14 @@ export class WorkspaceActor extends DurableObject<Env> {
     // ...
     // What only the server decides.
     policy: {
-      connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
+      // A row keeps its `arrival` while its role changes, and one made again has another: so it names which time they were let in.
+      connect: (identity, db) => {
+        const member = db.select({ since: arrival(members) }).from(members).where(eq(members.userId, identity)).get()
+        return member ? { access: 'write', membership: String(member.since) } : null
+      },
       write: {
-        members: ({ identity }, db) => {
-          if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
-        },
+        // Who is in the workspace is changed on the server (`invite`, `remove`), and no device writes it.
+        members: () => reject('members are changed on the server'),
         messages: ({ identity, before, after }, db) => {
           if (before && before.author !== identity) return reject('a message is its author\'s')
           if (!after) return
@@ -152,15 +155,13 @@ In the example the Worker is a Hono app; `toActor` takes a `Request` and
 needs no framework.
 
 ```ts title="server/worker.ts"
-// Everything else is for someone signed in. Who they are is their user id,
-// and to Mofu it is only a string.
+// Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  const identity = await identityOf(auth(c.env), c.req.raw)
-  if (!identity) return c.body(null, 401)
-  c.set('identity', identity)
+  c.set('identity', await identityOf(auth(c.env), c.req.raw))
   await next()
 })
-// ...
+
+// A device is sent on whoever asks: where nobody is signed in, Mofu tells it so.
 // A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
 // actor named workspaces/3f9c…. The request goes on to it, with who is asking.
 // Its files are under the same address, and their bytes stop here.
@@ -173,6 +174,9 @@ app.all('/sync/workspaces/:id/*', (c) =>
   }),
 )
 ```
+
+A request with no session is sent on too, as `null`: `toActor` then tells the device that nobody is signed in,
+and does not wake the actor. A 401 would not do, since a browser is not told why a socket was not opened.
 
 So who is asking is settled in the Worker, where the network may be
 used; whether they may connect and write is settled in the actor, from

@@ -244,11 +244,13 @@ title: Open questions
   that finds its own sync state broken should reset too: neither the
   specification nor the model has that cause.
 - **What the first client found the API does not say.**
-  - A browser is not told why a WebSocket was not opened, so *refused* looks like being offline. The
-    Worker would have to open the socket and then close it with a code of its own.
   - With more than one definition, which of them a sync actor's name is of.
   - How a tab that does not hold the lock has an actor connected, and hears its status.
   - How a connection that has died without closing is noticed.
+- **A row made and deleted before the server had either is sent all the same.** The server reads its words, and so does whatever follows the
+  changes; and where the two fall into two batches, other devices are shown the row in between ([chapter 14](/docs/build/edit-and-unsend)). A
+  device could leave both out where neither is in a batch yet. It could not where the insert is in one that may have arrived, so
+  an app could promise no more than it can now. Whether fewer such cases are worth a rule in the outbox is not settled.
 - **Rows brought in by a key pile up.** Nothing lets one go but letting go of its whole partition, which a table that is
   not partitioned does not have. Whether the client should drop by itself what was brought in long ago.
 - **The client marker.** Where it is kept rests on what each platform's

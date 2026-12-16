@@ -1,5 +1,5 @@
 ---
-title: "17. Add iPhone, Android and desktop apps"
+title: "18. Add iPhone, Android and desktop apps"
 description: "The same workspace in SQLiteData, Room and SeaORM."
 ---
 
@@ -38,6 +38,7 @@ With SQLiteData. `Sync.workspace` is in the generated `Sync.gen.swift`:
 ```swift title="ios/Sources/Workspace/App.swift"
 $0.defaultMofu = try! Mofu(
   for: $0.defaultDatabase,
+  account: me,
   server: URL(string: "https://workspace.example/sync")!,
   token: sessionToken,
   // What is synced, and how, is in the generated definition. The app
@@ -46,7 +47,7 @@ $0.defaultMofu = try! Mofu(
     .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self, File.self], actor: "workspace")
   ],
   // Where this device keeps the bytes of photos, videos and documents.
-  attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files"))
+  attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files-\(me)"))
 )
 ```
 
@@ -56,7 +57,7 @@ $0.defaultMofu = try! Mofu(
 With Room. `Sync.workspace` is in the generated `SyncGen.kt`:
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
-val mofu = Mofu.start(db) {
+val mofu = Mofu.start(db, account = me) {
     server("https://workspace.example/sync")
     token(::sessionToken)
     // What is synced, and how, is in the generated definition. The app
@@ -66,7 +67,7 @@ val mofu = Mofu.start(db) {
         actor("workspace")
     }
     // Where this device keeps the bytes of photos, videos and documents.
-    attachments(File(context.filesDir, "files"))
+    attachments(File(context.filesDir, "files-$me"))
 }
 ```
 
@@ -76,9 +77,9 @@ val mofu = Mofu.start(db) {
 With SeaORM. `WORKSPACE` is in the generated `sync_gen.rs`:
 
 ```rust title="desktop/src/main.rs"
-async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
-    // The app has opened its database and run its migrations.
-    Mofu::builder(db)
+async fn start(db: DatabaseConnection, me: &str) -> Result<Mofu, mofu_seaorm::Error> {
+    // The app has opened its database and run its migrations: a file of the person's own, `me`.
+    Mofu::builder(db, me)
         .server("https://workspace.example/sync")
         .token(session_token)
         // What is synced, and how, is in the generated definition. The app

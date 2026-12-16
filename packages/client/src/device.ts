@@ -72,16 +72,21 @@ const KEYS = 500
 /** How large a batch is let grow, as text. */
 const BATCH = 1_000_000
 
+/** The database was first opened for another account. Nothing was changed. */
+export class AnotherAccountError extends Error {}
+
 export class Device {
   private db: Transactions
   private tables: Map<string, Table>
   private contract: string
   private manifest: string
+  private account: string
   client = ''
 
-  /** `contract` is what it says in hello. `manifest` is kept beside the outbox, for a later build to say whether it can read that. */
-  constructor(db: Transactions, options: { tables: SyncedTable[]; contract: string; manifest: string }) {
+  /** `account` is whose the database is. `contract` is what it says in hello. `manifest` is kept beside the outbox, for a later build to say whether it can read that. */
+  constructor(db: Transactions, options: { account: string; tables: SyncedTable[]; contract: string; manifest: string }) {
     this.db = db
+    this.account = options.account
     this.contract = options.contract
     this.manifest = options.manifest
     this.tables = new Map(options.tables.map((t) => [t.name, new Table(t)]))
@@ -97,7 +102,7 @@ export class Device {
    */
   start(newClient: string, adds: (manifest: string) => boolean): Promise<void> {
     return this.db.transaction(async (sql) => {
-      await sql('create table if not exists mofu_client (one integer primary key check (one = 1), client text not null, seq integer not null, quiet integer not null, manifest text not null)')
+      await sql('create table if not exists mofu_client (one integer primary key check (one = 1), client text not null, account text not null, seq integer not null, quiet integer not null, manifest text not null)')
       await sql('create table if not exists mofu_actors (name text primary key not null, id text, cursor integer, seen integer not null default 0, synced_identity text, sent integer, last_batch integer not null)')
       // With a rowid: SQLite tells of no write to a table without one, and the app's queries read this.
       await sql('create table if not exists mofu_rows (actor text not null, "table" text not null, "key" text not null, arrival integer, pending integer, mofu text not null, primary key (actor, "table", "key"))')
@@ -106,8 +111,10 @@ export class Device {
       await sql('create table if not exists mofu_partitions (actor text not null, "table" text not null, "partition" text not null, wanted integer not null, places text not null, ranges text not null, primary key (actor, "table", "partition"))')
       await sql('create table if not exists mofu_asked (actor text not null, "table" text not null, "key" text not null, primary key (actor, "table", "key"))')
       await sql('create table if not exists mofu_outcomes (id integer primary key, outcome text not null)')
-      await sql('insert into mofu_client select 1, ?, 0, 0, ? where not exists (select 1 from mofu_client)', [newClient, this.manifest])
-      const [here] = (await sql('select client, manifest from mofu_client')) as { client: string; manifest: string }[]
+      await sql('insert into mofu_client select 1, ?, ?, 0, 0, ? where not exists (select 1 from mofu_client)', [newClient, this.account, this.manifest])
+      const [here] = (await sql('select client, account, manifest from mofu_client')) as { client: string; account: string; manifest: string }[]
+      // Nothing of one person's is sent, or shown through Mofu, as another's.
+      if (here!.account !== this.account) throw new AnotherAccountError('this database is of another account: open one of its own for each')
       this.client = here!.client
       const there = new Map((await sql(`select name, sql from sqlite_master where type = 'trigger' and name like 'mofu\\_%' escape '\\'`)).map((r) => [r.name as string, r.sql as string]))
       for (const t of this.tables.values()) {
@@ -146,7 +153,7 @@ export class Device {
       const a = await this.state(sql, actor)
       return {
         session: { actor, aside: [], pages: [], inParts: false, caughtUp: false, pushed: false, asked: new Map(), requests: 0 },
-        hello: { type: 'hello', contract: this.contract, client: this.client, actor: a.id, cursor: a.cursor, syncedIdentity: a.synced_identity },
+        hello: { type: 'hello', contract: this.contract, client: this.client, account: this.account, actor: a.id, cursor: a.cursor, syncedIdentity: a.synced_identity },
       }
     })
   }
@@ -200,6 +207,7 @@ export class Device {
   private async take(sql: Run, session: Session, changes: Change[], m: Changes): Promise<void> {
     const a = await this.state(sql, session.actor)
     const whole = m.after === undefined
+    const { id: first, synced_identity: was } = a
     if (whole) {
       // Another actor than the one synced with: what was made on the rows of the old is not sent to the new.
       if (a.id !== null && a.id !== session.welcome!.actor) {
@@ -212,6 +220,7 @@ export class Device {
       a.synced_identity = session.welcome!.identity
     } else if (m.after !== a.cursor) throw new OutOfStep(`a message after ${m.after} reached a device at ${a.cursor}`)
 
+    const anew = whole && was !== null && was !== a.synced_identity && a.id === first
     const through = m.batch?.number ?? 0
     const leaving = m.batch ? (await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, through])).map(operation) : []
     const results = new Map((m.results ?? []).map(([seq, result, reason]) => [seq, { result, reason }]))
@@ -251,6 +260,12 @@ export class Device {
           held.set(mapKey(c.key), confirm(row, c))
         }
       }, m.batch)
+    }
+    // Let in anew, as another member than before: what was written as the one before is not sent. What the actor had applied of it was
+    // told above, so none of the rest was.
+    if (anew) {
+      a.sent = null
+      await this.reset(sql, a)
     }
     await sql('update mofu_actors set id = ?, cursor = ?, seen = ?, synced_identity = ?, sent = ? where name = ?', [a.id, m.version, Math.max(a.seen, m.version), a.synced_identity, a.sent, a.name])
   }

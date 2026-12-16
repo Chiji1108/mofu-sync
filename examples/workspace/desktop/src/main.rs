@@ -14,9 +14,9 @@ async fn session_token() -> Option<String> {
     None
 }
 
-async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
-    // The app has opened its database and run its migrations.
-    Mofu::builder(db)
+async fn start(db: DatabaseConnection, me: &str) -> Result<Mofu, mofu_seaorm::Error> {
+    // The app has opened its database and run its migrations: a file of the person's own, `me`.
+    Mofu::builder(db, me)
         .server("https://workspace.example/sync")
         .token(session_token)
         // What is synced, and how, is in the generated definition. The app
@@ -161,6 +161,8 @@ async fn badge(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
             Status::Syncing => println!("Syncing"),
             Status::Offline => println!("Offline"),
             Status::Incompatible => println!("This version cannot sync just now. Update the app if you can"),
+            Status::Unauthenticated => println!("Sign in again to sync"),
+            Status::Ended => println!("This workspace was deleted"),
             Status::Refused => println!("You are no longer in this workspace"),
             // The database may be a copy. The app asks, then goes on as a new client.
             Status::ClientUnconfirmed => {
@@ -177,7 +179,7 @@ async fn badge(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db = Database::connect("sqlite://workspace.db?mode=rwc").await?;
-    let sync = start(db.clone()).await?;
+    let sync = start(db.clone(), "charlie").await?;
     open_channel(&sync, &db).await?;
     write_offline(&db).await?;
     println!("{} not synced yet", waiting(&db).await?.len());

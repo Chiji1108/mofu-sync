@@ -64,13 +64,23 @@ export type Answer<T extends SQLiteTable, I> =
   | ({ values?: Partial<Row<T>> } & Visibility<I>)
 
 /**
+ * What an identity may do, or null for nothing. `membership` names which time it was let in: where it is another than a device last
+ * connected under, what that device has not sent is handed back to the app there, and not sent. Left out, whoever is let
+ * in again goes on where they were.
+ */
+export type Access = 'read' | 'write' | { access: 'read' | 'write'; membership?: string } | null
+
+/**
  * What only the server decides. None of it is in the sync contract, and
  * no device can work it out: who may connect, and what each may
  * write. How a column's writes are resolved is the server's alone too, and is said in the definition.
  */
 export type Policy<S extends Schema, I> = {
-  /** May this identity connect, and may it write? */
-  connect(identity: I, db: Db<S>): 'write' | 'read' | null
+  /**
+   * May this identity connect, and may it write? It is asked when a device connects, before anything a device says is acted on, when the
+   * actor starts, of whoever stayed connected, and at `recheck`. It is synchronous.
+   */
+  connect(identity: I, db: Db<S>): Access
   /** The app's check on each change to a table, in the transaction that would apply it. A table with none takes every change. */
   write?: { [K in keyof S]?: (write: Write<S[K], I>, db: Db<S>) => Answer<S[K], I> }
   /**
@@ -200,8 +210,12 @@ export type Mofu<S extends Schema, I> = {
    * remembered.
    */
   since(after: ActorVersion | null, options: { tables: S[keyof S][] }): Since<S>
-  /** Revoke an identity's access: its sockets are closed, and its devices stop syncing this actor. */
-  revoke(identity: I): void
+  /**
+   * Say that what an identity may do has changed. `connect` is asked again for each of its connections, and one that may not stay is told
+   * so and closed. Said in the transaction that makes the change, it is done where that commits and only there, before anything
+   * more is sent. Left out, whoever is connected goes on being sent what is written until their connection ends.
+   */
+  recheck(identity: I): void
   /** Say something once to whoever is connected now. It is not stored. */
   broadcast(event: unknown): void
   /**
@@ -243,7 +257,8 @@ export declare function d1(database: D1Database): ControlPlane
 
 /**
  * Send a device's request on to its sync actor, and tell the actor who is
- * asking.
+ * asking. `identity` is null where nobody is signed in: the device is told
+ * so, and the actor is not woken.
  *
  * A request for an attachment is answered here, in the Worker: the actor
  * says whether this identity may, and the bytes go between the device and
@@ -252,7 +267,7 @@ export declare function d1(database: D1Database): ControlPlane
  */
 export declare function toActor<I = string>(
   request: Request,
-  to: { actors: DurableObjectNamespace; name: string; identity: I; files?: AttachmentStore },
+  to: { actors: DurableObjectNamespace; name: string; identity: I | null; files?: AttachmentStore },
 ): Promise<Response>
 
 type Actor = { actors: DurableObjectNamespace; name: string }

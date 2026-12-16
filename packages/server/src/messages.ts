@@ -19,9 +19,11 @@ export type Hello = {
   type: 'hello'
   contract: string
   client: string
+  /** Whose the device's database is. */
+  account: string
   actor: string | null
   cursor: number | null
-  /** The identity the device took its rows under. */
+  /** The `identity` of the welcome the device took its rows under. */
   syncedIdentity: string | null
 }
 export type Push = { type: 'push'; batch: number; ops: Operation[] }
@@ -49,8 +51,14 @@ export type Change = { table: string; key: Key; gen: string } & (
 )
 
 export type Batch = { number: number; after: number; version: number }
+/** `identity` names who the device was let in as: the identity, and the membership where the app says one. */
 export type Welcome = { type: 'welcome'; actor: string; identity: string; version: number; lastBatch: number; fullResync: boolean }
 export type Incompatible = { type: 'incompatible' }
+/**
+ * The device may not connect, and is told why before its socket is closed. `unauthenticated`: nobody is signed in, or another than
+ * the database's. `refused`: they may not connect to this actor. `ended`: the actor is no more.
+ */
+export type Refused = { type: 'refused'; reason: 'unauthenticated' | 'refused' | 'ended' }
 export type Changes = {
   type: 'changes'
   changes: Change[]

@@ -91,7 +91,7 @@ The tombstones are kept for two things:
 The app sets a period, or says never. A tombstone expires when
 the delete is older than the period, and *expired through* moves to its version. A device whose cursor is
 before that may hold a row it would not be told is gone. It is sent the whole actor
-([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)), so every
+([welcome, incompatible or refused](/docs/spec/connecting#welcome-incompatible-or-refused)), so every
 device ends in the same state whatever has expired.
 
 What expiry changes:

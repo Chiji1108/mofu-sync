@@ -644,6 +644,37 @@ vector('at a reset what was in flight is told removed, what was never sent is to
   assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind === 'add' && o.amount), [2, 5])
 })
 
+vector('let in anew, as another member than before, a device is handed back what it had not sent, and is told what was applied of the rest', 1, (w) => {
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  // An add is applied, and the answer never reaches the device. Another is written after.
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  w.step({ do: 'push', d: 0 })
+  w.step({ do: 'actorReads', d: 0 })
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 5, bad: false })
+  // Removed and invited again meanwhile, which the device knows nothing of.
+  w.step({ do: 'identity', d: 0, identity: 3 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.n, 2)
+  assert.deepEqual(w.devices[0]!.told.slice(-2).map(([, v]) => v), ['applied', 'reset'])
+  assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind === 'add' && o.amount), [5])
+})
+
+vector('an in-flight batch that the actor never applied is handed back as never sent, where the device is let in anew', 1, (w) => {
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })
+  w.step({ do: 'push', d: 0 })
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'identity', d: 0, identity: 3 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.n, 0)
+  assert.deepEqual(w.devices[0]!.told.at(-1)![1], 'reset')
+})
+
 vector('after a reset a device knows only what the actor as it now is has told it', 2, (w) => {
   w.step(make(0, 't', 'k'))
   w.settle()

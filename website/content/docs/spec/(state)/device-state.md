@@ -6,6 +6,13 @@ A device keeps two things apart: what the actor has confirmed, and what
 the app has changed since. What the app reads is the first with the second
 applied on top ([What the app sees](#what-the-app-sees)).
 
+A database is of one **account**: the identity it was first opened for,
+kept in it beside the client id. Opened for another, the device stops
+before it reads or tells anything. So what one person wrote is not sent,
+nor shown, as another's. A database nobody is signed in for is the app's
+alone: rows written before it was opened with an account are of no actor
+until the app gives them to one.
+
 In the app's database, for each actor it syncs:
 
 - **actor id**: the id of the actor it was last welcomed by. None at first.
@@ -14,7 +21,7 @@ In the app's database, for each actor it syncs:
   until it has caught up: a device without a cursor has nothing to
   continue from.
 - **synced identity**: the identity the device took its rows under, as welcome
-  named it ([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)).
+  named it ([welcome, incompatible or refused](/docs/spec/connecting#welcome-incompatible-or-refused)).
   Set when a full resync is caught up.
 - **seen-through version**: the greatest version the device has received from
   this actor. It is kept through a full resync, where the cursor is not, and

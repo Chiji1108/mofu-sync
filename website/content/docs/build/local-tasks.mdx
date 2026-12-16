@@ -90,11 +90,11 @@ for later chapters.
 </Step>
 <Step>
 
-**The database**, opened and migrated as any app does it:
+**The database**, opened and migrated as any app does it. `me` is who is signed in, which is for chapter 6: until then, read it as any name.
 
 ```ts title="web/src/db.ts"
 const device = new URLSearchParams(location.search).get('device') ?? 'a'
-export const client = new SQLocalDrizzle({ databasePath: `workspace-${device}.sqlite3`, reactive: true })
+export const client = new SQLocalDrizzle({ databasePath: `workspace-${me}-${device}.sqlite3`, reactive: true })
 export const db = drizzle(client.driver, client.batchDriver, { schema })
 
 // The app's own migrations, run before anything reads or writes.

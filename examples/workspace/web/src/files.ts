@@ -14,7 +14,6 @@ import type { Workspace } from './workspace.ts'
 const largest = 2 * 1024 ** 3
 
 export async function sendFile(actor: Workspace, workspace: string, channelId: string, picked: File) {
-  if (!me) return
   if (picked.size === 0 || picked.size > largest) return say('A file is sent up to 2 GB, and not empty')
   const { kind, media, poster } = await describe(picked)
   // Copied into this browser's store. Nothing waits for the server.
