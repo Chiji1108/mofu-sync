@@ -243,6 +243,12 @@ title: Open questions
   keeps the contract and changes what the server does. Whether a device
   that finds its own sync state broken should reset too: neither the
   specification nor the model has that cause.
+- **What the first client found the API does not say.**
+  - A browser is not told why a WebSocket was not opened, so *refused* looks like being offline. The
+    Worker would have to open the socket and then close it with a code of its own.
+  - With more than one definition, which of them a sync actor's name is of.
+  - How a tab that does not hold the lock has an actor connected, and hears its status.
+  - How a connection that has died without closing is noticed.
 - **The client marker.** Where it is kept rests on what each platform's
   pages say, and not all were read. Android's guide says Auto Backup
   leaves out `getNoBackupFilesDir()`, and its rule for a transfer from

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHash, randomBytes } from 'node:crypto'
-import { digest, encode, sha256, type Manifest } from '../src/index.ts'
+import { adds, digest, encode, sha256, type Manifest } from '../src/index.ts'
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
 
@@ -85,4 +85,22 @@ test('the SHA-256 written out here is Node\'s, at every length around a block', 
 
 test('a digest is the first 8 bytes of the SHA-256 of the message', () => {
   assert.equal(digest(small), createHash('sha256').update(encode(small)).digest('hex').slice(0, 16))
+})
+
+test('a manifest that only adds tables and columns that may be null can read what was written under the older', () => {
+  const column = (name: string, more: object = {}) => ({ name, type: 'text' as const, nullable: false, representation: 'value' as const, ...more })
+  const table = (columns: ReturnType<typeof column>[], more: object = {}) => ({ name: 't', key: ['id'], paged: false, columns, ...more })
+  const of = (...tables: ReturnType<typeof table>[]) => ({ actor: 'a', tables })
+  const was = of(table([column('id'), column('x')]))
+  assert.ok(adds(was, was))
+  assert.ok(adds(was, of(table([column('new', { nullable: true }), column('id'), column('x')]), { ...table([column('id')]), name: 'u' })))
+  for (const now of [
+    of(table([column('id')])),
+    of(table([column('id'), column('x'), column('new')])),
+    of(table([column('id'), column('x', { representation: 'counter' })])),
+    of(table([column('id'), column('x', { nullable: true })])),
+    of(table([column('id'), column('x')], { paged: true })),
+    of({ ...table([column('id'), column('x')]), name: 'u' }),
+    { ...was, actor: 'b' },
+  ]) assert.ok(!adds(was, now), JSON.stringify(now))
 })

@@ -38,6 +38,11 @@ jobs:
           for package in server durable-objects; do
             (cd packages/$package && pnpm check && pnpm test)
           done
+      - name: The client, beside the model, against the server, and in a browser
+        run: |
+          for package in client sqlocal; do
+            (cd packages/$package && pnpm check && pnpm test)
+          done
       - name: The proposed API, and the site's code blocks
         working-directory: packages/api
         run: pnpm check

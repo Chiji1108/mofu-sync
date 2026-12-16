@@ -211,6 +211,11 @@ write.
   server remembers the last number it has applied from each device. That
   is how a change is applied once, even after the app is closed mid-send
   ([Seq](/docs/spec/device-state#seq)).
+- **The key of a synced row does not change, and a row is not replaced.** An
+  update of a key column or of the actor's column fails, and so does
+  `INSERT OR REPLACE` over a row that is there: SQLite deletes that row and tells no trigger. An upsert
+  (`ON CONFLICT DO UPDATE`) is an update like any other. What is not caught is a replace that removes
+  *another* row, through a unique index of the app's: synced tables are not written with `REPLACE`.
 - Recording and sending are separate. Three edits to one title are three
   operations on the device, and may be one value sent
   ([How operations combine](/docs/spec/device-state#how-operations-combine)).
@@ -728,7 +733,7 @@ Mofu never does either without being told. The steps are in
 
 The browser client sits inside [SQLocal](https://sqlocal.dev): SQLite
 kept in the browser's own file system, with Drizzle on top. It is a
-device like the others, with three things of its own.
+device like the others, with some things of its own.
 
 - **One file is one device.** Tabs that open the same file are one
   device seen several times: each writes, each sees what arrives, and
@@ -737,6 +742,9 @@ device like the others, with three things of its own.
   disconnect another's. A tab given
   another file is another device, which is how two tabs show sync in a
   demo.
+- **SQLocal is opened with `reactive: true`.** That is how a commit is heard of, in
+  this tab or another. SQLite tells of no write to a table made `WITHOUT ROWID`, so a query of such a
+  table does not run again by itself.
 - **The browser may clear the database**, and with it changes not yet
   sent. Mofu says whether the browser has promised to keep it, and the
   app asks it to

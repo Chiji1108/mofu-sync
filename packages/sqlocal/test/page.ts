@@ -1,0 +1,105 @@
+import { digest } from '@mofu-sync/definition'
+import { mofu, type Mofu, type Status } from '@mofu-sync/client'
+import { SQLocal } from 'sqlocal'
+import { manifest } from '../../durable-objects/test/manifest.ts'
+import { sqlocal } from '../src/index.ts'
+
+// What only a browser has: SQLite in a worker, several tabs of one file, locks, and queries that run again by themselves.
+// `pnpm test`, or `pnpm open` to look at it in a browser. Each visit is of new files; the server is one for as long as it runs.
+
+const out = document.querySelector('#out')!
+const say = (line: string) => (out.textContent += `\n${line}`)
+const visit = crypto.randomUUID().slice(0, 8)
+const tell = (what: string, about: object = {}) => fetch(`/do/${what}`, { method: 'POST', body: JSON.stringify(about) }).then((r) => r.json())
+const is = (found: unknown, wanted: unknown, what: string) => {
+  if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
+}
+const until = async (what: string, test: () => boolean | Promise<boolean>) => {
+  for (const end = Date.now() + 20_000; !(await test()); await new Promise((r) => setTimeout(r, 10))) if (Date.now() > end) throw new Error(`it was waited for in vain: ${what}`)
+}
+
+/** A tab with a file open. */
+async function tab(file: string, as: string) {
+  const client = new SQLocal({ databasePath: file === ':memory:' ? file : `${visit}-${file}.sqlite3`, reactive: true })
+  is((await client.getDatabaseInfo()).storageType, file === ':memory:' ? 'memory' : 'opfs', 'where it is kept')
+  await client.sql`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`
+  const sync: Mofu = await mofu({
+    database: sqlocal(client),
+    tables: { definition: { format: 1, digest: digest(manifest), manifest }, actor: 'workspace' },
+    server: `ws://${location.host}/sync`,
+    socket: (url) => new WebSocket(`${url}?as=${as}`),
+  })
+  const it = { client, sync, one: sync.actor('one'), status: 'offline' as Status, rows: async () => client.sql`select id, title, votes from tasks order by id` }
+  it.one.status((s) => (it.status = s))
+  return it
+}
+
+const tests: Record<string, () => Promise<string | void>> = {
+  async 'two devices: what one writes the other shows, and its query runs again by itself'() {
+    const [a, b] = [await tab('a', 'alice'), await tab('b', 'bob')]
+    const id = `t-${visit}`
+    let shown: { votes: number }[] = []
+    const stop = b.client.reactiveQuery<{ votes: number }>((sql) => sql`select votes from tasks where id = ${id}`).subscribe((rows) => (shown = rows))
+    await Promise.all([a.one.connect(), b.one.connect()])
+    await a.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
+    await until('the other shows it', () => shown.length === 1)
+    await Promise.all([a, b].flatMap((x) => Array.from({ length: 10 }, () => x.client.sql`update tasks set votes = votes + 1 where id = ${id}`)))
+    await until('every vote is shown', () => shown[0]!.votes === 20)
+    await Promise.all([a.one.waitForPendingWrites(), b.one.waitForPendingWrites()])
+    is((await tell('state')).rows.find((r: { id: string }) => r.id === id).votes, 20, 'the votes on the server')
+    stop.unsubscribe()
+    for (const x of [a, b]) x.sync.close(), await x.client.destroy()
+  },
+  async 'two tabs of one file: one is connected, both write, and the second takes over'() {
+    const first = await tab('c', 'alice')
+    const second = await tab('c', 'alice')
+    const id = `u-${visit}`
+    await Promise.all([first.one.connect(), second.one.connect()])
+    await until('the first is synced', () => first.status === 'synced')
+    is(second.status, 'offline', 'the second')
+    await second.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
+    await second.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
+    first.sync.close()
+    await first.client.destroy()
+    await until('the second takes over', () => second.status === 'synced')
+    await second.client.sql`update tasks set votes = 7 where id = ${id}`
+    await second.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
+    is((await tell('state')).rows.find((r: { id: string }) => r.id === id).votes, 7, 'the votes on the server')
+    second.sync.close()
+    await second.client.destroy()
+  },
+  async 'where nothing is kept, each tab is connected for itself'() {
+    const tabs = [await tab(':memory:', 'alice'), await tab(':memory:', 'alice')]
+    for (const t of tabs) await t.one.connect()
+    await until('both are synced', () => tabs.every((t) => t.status === 'synced'))
+    for (const t of tabs) t.sync.close(), await t.client.destroy()
+  },
+  async 'a first view of many rows, written to while it comes'() {
+    const have = (await tell('state')).rows.length
+    if (have < 20_000) await tell('insert', { from: have, rows: 20_000, size: 200 })
+    const a = await tab('d', 'alice')
+    const from = performance.now()
+    await a.one.connect()
+    const id = `v-${visit}`
+    await a.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
+    await until('it is all here', async () => a.status === 'synced')
+    const took = Math.round(performance.now() - from)
+    const rows = await a.rows()
+    is(rows, (await tell('state')).rows.map(({ id, title, votes }: Record<string, unknown>) => ({ id, title, votes })), 'the rows')
+    a.sync.close()
+    await a.client.destroy()
+    return `${rows.length} rows in ${took} ms`
+  },
+}
+
+let failed = 0
+out.textContent = navigator.userAgent
+for (const [name, run] of Object.entries(tests)) {
+  try {
+    say(`ok    ${name}${((x) => (x ? ` (${x})` : ''))(await run())}`)
+  } catch (e) {
+    failed++
+    say(`FAIL  ${name}: ${(e as Error).message}`)
+  }
+}
+say(failed ? `${failed} failed` : 'all passed')

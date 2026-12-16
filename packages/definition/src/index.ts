@@ -92,6 +92,24 @@ export type Definition = {
   manifest: Manifest
 }
 
+/**
+ * Whether a manifest only adds to an older one: tables, and columns that may be null. Then what a device wrote under the
+ * older means the same under it. A manifest does not say which columns have a default, so one that may not be null is not
+ * taken to be only an addition.
+ */
+export function adds(older: Manifest, newer: Manifest): boolean {
+  const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
+  const column = (c: ColumnDefinition) => [c.name, c.type, c.nullable, c.representation, c.format ?? '', c.attachment ?? false]
+  const about = (t: TableDefinition) => [t.key, t.partitionBy ?? '', t.paged, t.follows?.table, t.follows?.by]
+  return older.actor === newer.actor && older.tables.every((was) => {
+    const now = newer.tables.find((t) => t.name === was.name)
+    const had = new Map(was.columns.map((c) => [c.name, c]))
+    return !!now && same(about(was), about(now))
+      && was.columns.every((c) => now.columns.some((d) => same(column(c), column(d))))
+      && now.columns.every((c) => had.has(c.name) || c.nullable)
+  })
+}
+
 // The protobuf wire format, as far as a manifest needs it: fields in the
 // order of their numbers, and a field left out where it holds its default.
 

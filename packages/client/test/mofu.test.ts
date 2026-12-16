@@ -1,0 +1,213 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+import { digest, type Manifest } from '@mofu-sync/definition'
+import { Host, until } from '../../durable-objects/test/host.ts'
+import { manifest } from '../../durable-objects/test/manifest.ts'
+import { copyOf } from '../../server/test/node.ts'
+import { mofu, PendingChangesError, type Mofu, type OperationOutcome, type Status } from '../src/index.ts'
+import { nodeDatabase } from './node.ts'
+
+// The client as an app has it, with real sockets to a Durable Object in workerd.
+
+const folder = mkdtempSync(`${tmpdir()}/mofu-client-`)
+const running: { stop(): Promise<void> | void }[] = []
+after(async () => {
+  for (const r of running.reverse()) await r.stop()
+  rmSync(folder, { recursive: true })
+})
+let n = 0
+const host = async (limits?: object) => {
+  const h = new Host(mkdtempSync(`${folder}/h${n++}-`))
+  await h.start()
+  running.push(h)
+  if (limits) await h.tell('mode', { mode: 'well', limits }).catch(() => {})
+  return h
+}
+
+class App {
+  db = new DatabaseSync(':memory:')
+  sync!: Mofu
+  status: Status[] = []
+  outcomes: OperationOutcome[] = []
+  pending: string[] = []
+  sockets = 0
+  messages = 0
+  private heard = new Set<() => void>()
+  as: string
+  host: Host
+  constructor(host: Host, as: string) {
+    this.host = host
+    this.as = as
+    this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`)
+    running.push({ stop: () => this.sync?.close() })
+  }
+  async open(of: Manifest = manifest) {
+    this.sync?.close()
+    this.sync = await mofu({
+      database: { ...nodeDatabase(() => this.db), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
+      tables: { definition: { format: 1, digest: digest(of), manifest: of }, actor: 'workspace' },
+      server: 'ws://mofu',
+      socket: () => {
+        this.sockets++
+        const ws = new WebSocket(`ws://${this.host.at}/?as=${this.as}`)
+        ws.addEventListener('message', () => this.messages++)
+        return ws
+      },
+    })
+    this.sync.outcomes((o) => this.outcomes.push(o))
+    this.sync.pending((p) => (this.pending = p))
+    this.one.status((s) => this.status.push(s))
+    return this
+  }
+  get one() {
+    return this.sync.actor('one')
+  }
+  write(query: string, ...params: (string | number)[]) {
+    this.db.prepare(query).run(...params)
+    for (const l of this.heard) l()
+  }
+  make(id: string, title = id) {
+    this.write(`insert into tasks (id, title, workspace) values (?, ?, 'one')`, id, title)
+  }
+  get now() {
+    return this.status.at(-1)
+  }
+  get rows() {
+    return this.db.prepare('select id, title, state, votes from tasks order by id').all().map((r) => ({ ...r }))
+  }
+  synced = () => until(`${this.as} is synced`, () => this.now === 'synced')
+}
+
+test('what is written away from the server is sent on connecting, and reaches the others', async () => {
+  const h = await host()
+  const [a, b] = [await new App(h, 'alice').open(), await new App(h, 'bob').open()]
+  a.make('t1')
+  a.write(`update tasks set votes = votes + 1`)
+  await until('it is pending', () => a.pending.length === 1)
+  assert.deepEqual([a.now, a.sockets], ['offline', 0])
+  await b.one.connect()
+  await b.synced()
+  await a.one.connect()
+  await a.one.waitForPendingWrites()
+  await until('it reaches the other', () => b.rows.length === 1)
+  b.write(`update tasks set votes = votes + 2, title = 'theirs'`)
+  await b.one.waitForPendingWrites()
+  await until('it comes back', () => a.rows[0]!.votes === 3)
+  assert.deepEqual(a.rows, (await h.tell('state')).rows)
+  await a.synced()
+  assert.deepEqual([a.pending, b.pending, a.outcomes, b.outcomes], [[], [], [], []])
+})
+
+test('the server is killed again and again while both write: each write is applied once', async () => {
+  const h = await host()
+  const [a, b] = [await new App(h, 'alice').open(), await new App(h, 'bob').open()]
+  a.make('t')
+  for (const x of [a, b]) await x.one.connect()
+  await until('both have it', () => b.rows.length === 1)
+  let votes = 0
+  for (let round = 0; round < 5; round++) {
+    for (let i = 0; i < 20; i++) {
+      for (const x of [a, b]) x.write('update tasks set votes = votes + 1'), votes++
+      await new Promise((r) => setTimeout(r, Math.random() * 4))
+    }
+    await h.stop()
+    for (const x of [a, b]) x.write('update tasks set votes = votes + 1'), votes++
+    await h.start()
+  }
+  // Without waiting out how long each would wait before it tries again.
+  for (const x of [a, b]) await x.one.disconnect(), await x.one.connect()
+  for (const x of [a, b]) await x.one.waitForPendingWrites({ signal: AbortSignal.timeout(20_000) })
+  await until('both see every vote', () => a.rows[0]!.votes === votes && b.rows[0]!.votes === votes)
+  assert.equal((await h.tell('state')).rows[0].votes, votes)
+})
+
+test('what is written while the first view is still coming in parts is kept and sent', async () => {
+  const h = await host({ partBytes: 3000 })
+  await h.tell('insert', { rows: 2000, size: 100 })
+  const a = await new App(h, 'alice').open()
+  await a.one.connect()
+  await until('parts are coming', () => a.messages > 5)
+  assert.equal(a.rows.length, 0, 'nothing is shown of a view that is not whole')
+  a.make('mine')
+  // The server's writes put a second difference behind the first.
+  const writing = (async () => {
+    for (let i = 0; i < 20; i++) await h.tell('touch', { from: i * 100, rows: 100, values: { title: `second ${i}`.padEnd(100, 'z') } })
+  })()
+  await a.one.waitForPendingWrites({ signal: AbortSignal.timeout(20_000) })
+  await writing
+  await until('all is here', () => a.rows.filter((r) => String(r.title).startsWith('second')).length === 2000)
+  await a.synced()
+  assert.deepEqual(a.rows, (await h.tell('state')).rows)
+  assert.equal((await h.tell('sizes')).copies.rows, 0)
+})
+
+test('a write the server refuses is told with its reason, and the row is as the server has it', async () => {
+  const h = await host()
+  const [a, b] = [await new App(h, 'alice').open(), await new App(h, 'bob').open()]
+  a.make('t')
+  for (const x of [a, b]) await x.one.connect()
+  await until('both have it', () => b.rows.length === 1)
+  await a.synced()
+  await b.one.disconnect()
+  a.write(`update tasks set state = 'done'`)
+  await a.one.waitForPendingWrites()
+  b.write(`update tasks set state = 'doing'`)
+  assert.equal(b.rows[0]!.state, 'doing')
+  await b.one.connect()
+  await b.one.waitForPendingWrites()
+  assert.equal(b.rows[0]!.state, 'done')
+  assert.deepEqual(b.outcomes, [{ actor: 'one', table: 'tasks', key: { id: 't' }, outcome: { kind: 'rejected', reason: 'changed meanwhile' } }])
+})
+
+test('letting go removes the rows, and fails where something was not answered unless it is discarded', async () => {
+  const h = await host()
+  const a = await new App(h, 'alice').open()
+  a.make('t')
+  await a.one.connect()
+  await a.one.waitForPendingWrites()
+  await a.one.disconnect()
+  a.make('u')
+  await assert.rejects(a.one.letGo(), PendingChangesError)
+  assert.equal(a.rows.length, 2)
+  await a.one.letGo({ discard: true })
+  assert.deepEqual([a.rows, a.outcomes.map((o) => o.outcome)], [[], [{ kind: 'reset', values: { id: 'u', title: 'u', state: 'open', votes: 0 } }]])
+  await until('nothing is pending', () => a.pending.length === 0)
+  await a.one.connect()
+  await until('the rows are back', () => a.rows.length === 1)
+})
+
+test('a database set back is found, stops, and goes on as a new client', async () => {
+  const h = await host()
+  const a = await new App(h, 'alice').open()
+  a.make('t')
+  await a.one.connect()
+  await a.one.waitForPendingWrites()
+  const earlier = copyOf(a.db)
+  a.write('update tasks set votes = votes + 1')
+  await a.one.waitForPendingWrites()
+  a.sync.close()
+  a.db = earlier
+  await a.open()
+  a.write('update tasks set votes = votes + 5')
+  await a.one.connect()
+  await until('it is found', () => a.now === 'clientUnconfirmed')
+  assert.equal((await h.tell('state')).rows[0].votes, 1)
+  await a.sync.startAsNewClient()
+  await a.synced()
+  assert.deepEqual([a.rows[0]!.votes, a.outcomes.map((o) => o.outcome.kind)], [1, ['removed']])
+})
+
+test('a wait can be given up, and an app opened again goes on with what it had not sent', async () => {
+  const h = await host()
+  const a = await new App(h, 'alice').open()
+  a.make('t')
+  await assert.rejects(a.one.waitForPendingWrites({ signal: AbortSignal.timeout(20) }), { name: 'TimeoutError' })
+  await a.open()
+  await until('it is still pending', () => a.pending.length === 1)
+  await a.one.connect()
+  await a.one.waitForPendingWrites()
+  assert.equal((await h.tell('state')).rows.length, 1)
+})

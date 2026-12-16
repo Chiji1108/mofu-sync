@@ -340,6 +340,31 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/client:
+    dependencies:
+      '@mofu-sync/definition':
+        specifier: workspace:*
+        version: link:../definition
+    devDependencies:
+      '@mofu-sync/server':
+        specifier: workspace:*
+        version: link:../server
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      esbuild:
+        specifier: ^0.28.0
+        version: 0.28.2
+      fast-check:
+        specifier: ^4.0.0
+        version: 4.11.0
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      workerd:
+        specifier: ^1.20261208.1
+        version: 1.20261208.1
+
   packages/definition:
     devDependencies:
       '@types/node':
@@ -355,6 +380,12 @@ importers:
         specifier: workspace:*
         version: link:../definition
     devDependencies:
+      '@mofu-sync/client':
+        specifier: workspace:*
+        version: link:../client
+      '@mofu-sync/server':
+        specifier: workspace:*
+        version: link:../server
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.5
@@ -425,6 +456,34 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+
+  packages/sqlocal:
+    dependencies:
+      '@mofu-sync/client':
+        specifier: workspace:*
+        version: link:../client
+    devDependencies:
+      '@mofu-sync/definition':
+        specifier: workspace:*
+        version: link:../definition
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      esbuild:
+        specifier: ^0.28.0
+        version: 0.28.2
+      sqlocal:
+        specifier: ^0.18.0
+        version: 0.18.0(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20260702.1)(@opentelemetry/api@1.9.1)(kysely@0.29.9))(kysely@0.29.9)(react@19.3.1)(vite@8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vite:
+        specifier: ^8.4.2
+        version: 8.4.2(@types/node@24.19.5)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      workerd:
+        specifier: ^1.20261208.1
+        version: 1.20261208.1
 
   packages/yjs:
     devDependencies:
@@ -8549,7 +8608,6 @@ snapshots:
       jiti: 2.7.0
       napi-windows-process-start-time: 0.1.0
       yaml: 2.9.1
-    optional: true
 
   vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1):
     dependencies:
