@@ -7,7 +7,7 @@ import { unsent } from './unsent.ts'
 // workspace in it, and the files. Whether what was never sent may be lost is theirs to say.
 export async function signOut(discard = false) {
   if (unsent.length > 0 && !discard) {
-    say('Some changes have not reached the server yet')
+    say('Some changes or files have not reached the server yet')
     return false
   }
   // First, as it needs the network: without it nothing here is touched.

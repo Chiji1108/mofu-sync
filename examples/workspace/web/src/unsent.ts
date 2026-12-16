@@ -1,6 +1,6 @@
 import { sync } from './sync.ts'
 
-/** The sync actors that have not answered everything written here, as last said. */
+/** The sync actors that may not have everything written here, or every file, as last said. */
 export let unsent: string[] = []
 
 export function sendWhatWaits() {

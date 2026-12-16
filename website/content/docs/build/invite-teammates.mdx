@@ -209,7 +209,7 @@ A person who signs in next has a file of their own, and Mofu, given `account: me
 ```ts title="web/src/sign-out.ts"
 export async function signOut(discard = false) {
   if (unsent.length > 0 && !discard) {
-    say('Some changes have not reached the server yet')
+    say('Some changes or files have not reached the server yet')
     return false
   }
   // First, as it needs the network: without it nothing here is touched.

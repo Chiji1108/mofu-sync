@@ -333,9 +333,9 @@ impl Mofu {
     pub fn outcomes(&self) -> Outcomes<'_> {
         todo!()
     }
-    /// The sync actors with a change of the app's they have not answered, by name: those not connected too,
-    /// and a row deleted or let go of as well. Empty, nothing is lost by signing out, but for files still on
-    /// their way (`uploads`).
+    /// The sync actors this device has something for that they may not have, by name, those not connected too:
+    /// a change of the app's they have not answered, of a row deleted or let go of as well, or a file not known
+    /// to be stored (`uploads`). It is what `let_go` fails on. Empty, nothing is lost by signing out.
     pub fn pending(&self) -> watch::Receiver<BTreeSet<String>> {
         todo!()
     }

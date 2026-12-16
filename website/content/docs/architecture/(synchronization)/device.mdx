@@ -584,7 +584,8 @@ message::Entity::find()
 
 **A row that was deleted cannot be asked**, nor one let go of with its channel: it
 is not in the app's table. So Mofu also gives the names of the sync actors that
-have anything unanswered, connected or not. The app needs it before someone signs
+may not have everything of this device's, connected or not: a change they have not answered, or a file not known to be stored. They are those
+[`letGo()`](#holding-many-connected-to-some) would fail for. The app needs it before someone signs
 out, and to know which to connect to, since Mofu connects to
 none by itself:
 

@@ -290,9 +290,9 @@ export type Mofu<S, P = never, E = never> = {
    */
   outcomes(listener: (outcome: OperationOutcome<S>) => unknown): () => void
   /**
-   * The sync actors with a change of the app's they have not answered, by name: those not connected too, and
-   * a row deleted or let go of as well. The listener is called now and on each change; the function returned
-   * stops it. Empty, nothing is lost by signing out, but for files still on their way (`uploads`).
+   * The sync actors this device has something for that they may not have, by name, those not connected too: a change of the app's they
+   * have not answered, of a row deleted or let go of as well, or a file not known to be stored (`uploads`). It is what `letGo` fails on.
+   * The listener is called now and on each change; the function returned stops it. Empty, nothing is lost by signing out.
    */
   pending(listener: (actors: string[]) => void): () => void
   /**
