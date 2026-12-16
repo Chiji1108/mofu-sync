@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm'
 import { db } from './db.ts'
-import { blocks, messages, reactions } from './schema.ts'
+import { blocks, messages, reactions, unsaved } from './schema.ts'
 import { me } from './session.ts'
 
 // Ordinary writes, as with tasks. Nothing of Mofu's is called.
@@ -11,6 +11,11 @@ export async function send(workspace: string, channelId: string, body: string) {
 
 export async function edit(id: string, body: string) {
   await db.update(messages).set({ body }).where(eq(messages.id, id))
+}
+
+/** Take a message back, from everyone. An edit of it that was refused, and its words, go with it. */
+export async function unsend(id: string) {
+  await db.batch([db.delete(messages).where(eq(messages.id, id)), db.delete(unsaved).where(eq(unsaved.id, id))])
 }
 
 export async function react(workspace: string, messageId: string, emoji: string) {

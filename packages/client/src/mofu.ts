@@ -46,7 +46,12 @@ export type Status =
 export type HeldRange = { after: number; through: number | null }
 
 /** Letting go of a sync actor would lose what only this device has. Nothing was changed. */
-export class PendingChangesError extends Error {}
+export class PendingChangesError extends Error {
+  /** A change the actor has not answered, sent or not. */
+  readonly writes = true
+  /** A file the server is not known to have. This client has no files yet. */
+  readonly uploads = false
+}
 
 /** Listeners told now, where there is something to tell, and on each change. */
 class Watched<T> {

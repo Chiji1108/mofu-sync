@@ -9,7 +9,7 @@ import { client, db } from './db.ts'
 import { useDrafts } from './drafts.ts'
 import { FileOf } from './FileOf.tsx'
 import { sendFile } from './files.ts'
-import { edit, react, send } from './messages.ts'
+import { edit, react, send, unsend } from './messages.ts'
 import { say } from './notices.ts'
 import { here, typingIn } from './presence.ts'
 import { markRead, openChannel } from './reading.ts'
@@ -148,9 +148,14 @@ export function Channel({ id }: { id: string }) {
                   👍
                 </Button>
                 {message.author === me && (
-                  <Button variant="ghost" size="sm" onClick={() => setChanging(message.id)}>
-                    Edit
-                  </Button>
+                  <>
+                    <Button variant="ghost" size="sm" onClick={() => setChanging(message.id)}>
+                      Edit
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => void unsend(message.id)}>
+                      Unsend
+                    </Button>
+                  </>
                 )}
                 <Sending pending={message.pending} arrival={message.arrival} status={status} />
                 {copies.filter((copy) => copy.id === message.id && copy.channelId === null).map((copy) => (

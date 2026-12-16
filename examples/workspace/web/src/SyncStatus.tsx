@@ -1,5 +1,9 @@
 import type { Status } from '@mofu-sync/client'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
+import { leave } from './leave.ts'
 import { useStatus, useWorkspace } from './workspace.ts'
 
 const words: Record<Status, string> = {
@@ -14,11 +18,35 @@ const words: Record<Status, string> = {
 }
 
 export function SyncStatus() {
-  const { actor } = useWorkspace()
+  const { name, actor } = useWorkspace()
+  const navigate = useNavigate()
+  const [sure, setSure] = useState(false)
   const status = useStatus(actor)
+  // What the server has said is not tried again by itself, and nothing is removed by itself: both are for the person to say.
+  const stopped = status === 'refused' || status === 'ended' || status === 'unauthenticated'
   return (
-    <Badge role="status" variant={status === 'synced' ? 'secondary' : 'outline'} className="self-start">
-      {words[status]}
-    </Badge>
+    <div className="flex items-center gap-2">
+      <Badge role="status" variant={status === 'synced' ? 'secondary' : 'outline'}>
+        {words[status]}
+      </Badge>
+      {stopped && (
+        <Button variant="outline" size="sm" onClick={() => void actor.connect()}>
+          Connect again
+        </Button>
+      )}
+      {stopped && status !== 'unauthenticated' && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            // Asked once more where something was never sent.
+            if (await leave(name, sure)) await navigate({ to: '/' })
+            else setSure(true)
+          }}
+        >
+          {sure ? 'Remove it all the same' : 'Remove from this device'}
+        </Button>
+      )}
+    </div>
   )
 }

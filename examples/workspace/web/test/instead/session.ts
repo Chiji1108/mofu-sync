@@ -4,3 +4,6 @@ export const me = new URLSearchParams(location.search).get('device')!.split('-')
 // The app's server is here, and is told who asks.
 const { fetch } = window
 window.fetch = (to, init) => fetch(`${String(to).replace('https://workspace.example', '/server')}?as=${me}`, init)
+
+// Signing out, of which only the app's own part is here to be tried.
+export const authClient = { signOut: async () => ({ error: null }) }
