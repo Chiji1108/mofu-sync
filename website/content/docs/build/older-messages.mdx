@@ -4,8 +4,8 @@ description: "A partition arrives newest first, a page at a time."
 ---
 
 <Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
+Pages and partitions are built in the server and in the browser's client
+([Built](/docs/ecosystem/packages#built)), under an API that is not the proposed one yet, so this chapter cannot be run as it stands. The code is taken from [the app](/docs/build), which compiles
 against the API as declarations
 ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
@@ -70,8 +70,8 @@ In the model a page is two messages, so that it can be seen.
 - **Pages are in the order the server received the messages**, which is
   the same for everyone, and not by a time written on a device.
 - **What a device holds of a channel is a range of that order**, from
-  some message to the newest. The server does not remember the range.
-  The device says it when it connects.
+  some message to the newest. Only the device knows the range: the server
+  neither keeps it nor is told it.
 - **The newest end is open.** Whatever is written after arrives without
   asking.
 
@@ -87,7 +87,7 @@ already in the table is still there to read.
 <Accordion title="A message in an old page is edited by someone else.">
 
 The device is
-sent the change only if it holds that message. If it does not, it
+sent the change, as everyone is, and passes over it if it does not hold that message. It
 gets the edited message when it asks for that page.
 
 </Accordion>
@@ -101,8 +101,9 @@ is skipped or sent twice.
 </Accordion>
 <Accordion title="A device that held a long way back reconnects.">
 
-It says what it
-holds, and is sent the changes to that range since it was last here.
+It is sent every
+change since it was last here, writes those to messages it holds, and has every new message. It asks for
+nothing again.
 
 </Accordion>
 <Accordion title="A search finds a message from last year.">
@@ -118,9 +119,9 @@ it does not.
 
 <Quiz
   questions={[
-    {"question": "Bob holds the newest two messages of a channel. Someone edits the fifth-newest. Is Bob sent the edit?", "options": ["Yes, and his device keeps it for later.", "No. When he scrolls up to the message he is given it as it stands.", "Yes, which brings the message into his table."], "correct": 1, "explanation": "A device is sent changes to the rows it holds."},
+    {"question": "Bob holds the newest two messages of a channel. Someone edits the fifth-newest. Is Bob sent the edit?", "options": ["Yes, and his device keeps it for later.", "It reaches his device, which passes over it. When he scrolls up he is given the message as it stands.", "Yes, which brings the message into his table."], "correct": 1, "explanation": "The server does not know what he holds, so it sends everyone every change. His device writes only those to messages it has."},
     {"question": "Why are pages in the order the server received messages, and not by the time on each message?", "options": ["A device's clock can be wrong, and a message written offline arrives late.", "Times are not stored.", "Sorting by time is slower."], "correct": 0, "explanation": "The order of arrival is decided by the server and no device can change it, so 'everything older than this' means the same to everyone.", "related": "/docs/architecture/partial-sync"},
-    {"question": "Does the server keep, for each device, how far back it has scrolled?", "options": ["Yes, so that it can send changes to old messages.", "Yes, for a week.", "No. The device holds a range and says so when it connects."], "correct": 2, "explanation": "A server that kept it would keep something for every device that ever opened a channel.", "related": "/docs/architecture/cost"},
+    {"question": "Does the server keep, for each device, how far back it has scrolled?", "options": ["Yes, so that it can send changes to old messages.", "Yes, for a week.", "No. Only the device knows what it holds."], "correct": 2, "explanation": "A server that kept it would keep something for every device that ever opened a channel.", "related": "/docs/architecture/cost"},
     {"question": "Alice opens a channel she last had open a month ago, and had left. What does she get?", "options": ["Its newest page, as on a first visit.", "The month she missed, in order.", "Nothing until she scrolls."], "correct": 0, "explanation": "Had her device still held the channel, it would have caught up from where it was."},
   ]}
 />

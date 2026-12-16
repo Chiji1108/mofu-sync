@@ -27,6 +27,13 @@ export type Hello = {
 export type Push = { type: 'push'; batch: number; ops: Operation[] }
 /** The device has the part it was sent, and takes the next. */
 export type Next = { type: 'next' }
+/**
+ * Rows of a paged or partitioned table that the device does not hold: of one partition the newest, or those that arrived at
+ * a version or before it; or rows by their keys. `partition` is null in a table that is not partitioned. How many rows
+ * come is the actor's to say. One that arrives while the actor is sending parts is not answered: the device asks again
+ * once it has the last of them.
+ */
+export type Ask = { type: 'ask'; request: number; table: string } & ({ partition: Value; before?: number } | { keys: Key[] })
 
 /** `reset`: the write was made on a generation of its column that the server has since ended. */
 export type ChangeResult = 'applied' | 'rejected' | 'gone' | 'reset'
@@ -52,12 +59,21 @@ export type Changes = {
   after?: number
   version: number
   caughtUp?: boolean
-  /**
-   * There are more, which the actor reads when the device says `next`. The device keeps the parts aside and takes them in
-   * as one with the last. A later part may say a row of an earlier one again, as it has become since, or that a row is
-   * gone that no part had.
-   */
+  /** There are more, which the actor reads when the device says `next`. The device keeps the parts aside and takes them in as one with the last. */
   more?: boolean
   batch?: Batch
   results?: Result[]
+}
+/** Arrivals after one version and through another, in one partition. With no `through` it is the partition's head: it reaches `version` and grows. */
+export type Range = { partition: Value; after: number; through?: number }
+/** What was asked for, as it is at `version`, which is the device's cursor: a page is sent in its place among the changes. */
+export type Page = {
+  type: 'page'
+  request: number
+  rows: Extract<Change, { kind: 'insert' }>[]
+  /** What these rows are all of, for whoever is asking: one range, or for rows asked for by key one for each. */
+  ranges: Range[]
+  version: number
+  /** The keys asked for of which there is no row. One that is neither here nor among the rows is to be asked for again. */
+  gone?: Key[]
 }

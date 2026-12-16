@@ -1,0 +1,279 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import fc from 'fast-check'
+import { Core, type Ask, type Changes, type Connection, type Next, type Page, type Push, type Welcome } from '@mofu-sync/server'
+import { nodeSql } from '../../server/test/node.ts'
+import { Device, type Session } from '../src/index.ts'
+import { nodeDatabase } from './node.ts'
+
+// Partitions and pages, between the client and the server's core. Messages wait in both directions, and what is changed is
+// sent in parts, so a request may find the actor sending them. Whenever a device takes something in, it holds of each table
+// what the actor held at that version within the ranges it says it has, and of its identity.
+
+const value = (name: string, type: 'text' | 'integer') => ({ name, type, nullable: false, representation: 'value' as const })
+const columns = [value('id', 'text'), value('a', 'integer'), value('part', 'text')]
+const tables = [
+  { name: 'both', key: ['id'], columns, partitionBy: 'part', paged: true },
+  { name: 'parts', key: ['id'], columns, partitionBy: 'part', paged: false },
+  { name: 'pages', key: ['id'], columns, paged: true },
+  { name: 'whole', key: ['id'], columns, paged: false },
+]
+const names = tables.map((t) => t.name)
+const manifest = { actor: 'w', tables }
+const create = (more = '') => names.map((t) => `create table ${t} (id text primary key not null, a integer not null, part text not null${more});`).join('')
+
+type Held = { id: string; a: number; part: string; arrival: number; forAll: boolean }
+
+class Phone {
+  db = new DatabaseSync(':memory:')
+  device!: Device
+  session!: Session
+  line?: Connection
+  up: (Push | Ask | Next)[] = []
+  down: (Welcome | Changes | Page)[] = []
+  id: string
+  identity: string
+  constructor(id: string, identity: string) {
+    this.id = id
+    this.identity = identity
+    this.db.exec(create(', workspace text'))
+  }
+  async start() {
+    this.device = new Device(nodeDatabase(() => this.db), { tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
+    await this.device.start(this.id, () => true)
+  }
+  async connect(core: Core) {
+    if (this.line) core.closed(this.line)
+    const { session, hello } = await this.device.open('w')
+    Object.assign(this, { session, up: [], down: [] })
+    const line: Connection = { client: this.id, identity: this.identity, place: null, send: (m) => void (this.line === line && this.down.push(JSON.parse(m))), close: () => void (this.line === line && (this.line = undefined)) }
+    this.line = line
+    core.hello(line, hello)
+  }
+  async read(): Promise<'taken' | 'page' | undefined> {
+    const m = this.down.shift()
+    if (!m || !this.line) return
+    if (m.type === 'welcome') return void (await this.device.welcome(this.session, m))
+    if (m.type === 'page') return await this.device.page(this.session, m), 'page'
+    if (await this.device.receive(this.session, m)) return 'taken'
+    this.up.push({ type: 'next' })
+  }
+  /** What there is to say is on its way. */
+  async say() {
+    if (!this.line) return
+    this.up.push(...(await this.device.asks(this.session)))
+    const push = await this.device.push(this.session)
+    if (push) this.up.push(push)
+  }
+  get cursor() {
+    return this.db.prepare('select cursor from mofu_actors').get()?.cursor as number | null
+  }
+  ranges(table: string) {
+    return this.db.prepare('select "partition", wanted, older, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: !!r.wanted, older: r.older, ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
+  }
+  confirmed(table: string) {
+    return this.db.prepare(`select r.arrival, r.pending, r.mofu, t.id, t.a, t.part from mofu_rows r left join ${table} t on r."key" = quote(t.id) where r."table" = ?`).all(table).flatMap((r) => {
+      const was = r.pending ? JSON.parse(r.mofu as string).was : { arrival: r.arrival, values: r }
+      return was ? [[was.values.id, was.values.a, was.values.part, was.arrival]] : []
+    }).sort((x, y) => (x[0] < y[0] ? -1 : 1))
+  }
+  /** What it should hold, of what the actor held. */
+  expected(table: string, rows: Held[]) {
+    const { partitionBy, paged } = tables.find((t) => t.name === table)! as { partitionBy?: string; paged: boolean }
+    const ranges = this.ranges(table)
+    const held = (r: Held) => (!partitionBy && !paged) || ranges.some((p) => p.partition === (partitionBy ? r.part : null) && p.ranges.some(([after, through]) => r.arrival > after && (through === null || r.arrival <= through)))
+    return rows.filter((r) => (r.forAll || this.identity === 'x') && held(r)).map((r) => [r.id, r.a, r.part, r.arrival])
+  }
+}
+
+const table = fc.constantFrom(...names, 'both')
+const part = fc.constantFrom('x', 'y')
+const id = fc.constantFrom(...'abcdefghijkl')
+const a = fc.integer({ min: 0, max: 99 })
+const write = fc.record({ what: fc.constantFrom('insert', 'insert', 'update', 'delete'), table, id, a, part, forAll: fc.integer({ min: 0, max: 3 }).map((n) => n > 0) })
+const d = fc.nat(1)
+const one = <T extends string>(name: T, weight: number, rest: object = {}) => ({ weight, arbitrary: fc.record({ do: fc.constant(name), ...rest }) })
+const step = fc.oneof(
+  one('server', 4, { writes: fc.array(write, { minLength: 1, maxLength: 8 }) }),
+  one('app', 3, { d, writes: fc.array(write, { minLength: 1, maxLength: 2 }) }),
+  one('want', 3, { d, table, part }), one('unwant', 1, { d, table, part }), one('older', 3, { d, table, part }), one('fetch', 4, { d, table, id }),
+  one('say', 6, { d }), one('serve', 10, { d }), one('read', 12, { d }),
+  one('connect', 1, { d }), one('restart', 1, { d }), one('wait', 1, { ms: fc.constantFrom(10, 60) }),
+) as fc.Arbitrary<any>
+const runs = Number(process.env.RUNS ?? 1000)
+
+for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions and pages is what the actor had there, in parts of ${partBytes}`, async () => {
+  const seen = { pages: 0, meanwhile: 0, taken: 0, gaps: 0, fetched: 0 }
+  await fc.assert(
+    fc.asyncProperty(fc.array(step, { maxLength: 120, size: 'max' }), async (list) => {
+      const actor = new DatabaseSync(':memory:')
+      actor.exec(create())
+      let now = 0
+      let made = 0
+      const core = new Core({
+        sql: nodeSql(actor), manifest, now: () => now, newActorId: () => 'a1', partBytes, partTimeout: 100,
+        pageSize: { both: 1, parts: 3, pages: 2 },
+        // Every fourth row a device makes is for the first identity alone.
+        check: ({ identity, before, after }) => (!before && identity === 'x' && (after!.a as number) % 4 === 0 ? { include: ['x'] } : undefined),
+      })
+      core.start(0)
+      const at = new Map<number, Record<string, Held[]>>()
+      const acts = (body: () => void) => {
+        body()
+        at.set(core.version, Object.fromEntries(names.map((t) => [t, actor.prepare(`select id, a, part, _mofu_arrival as arrival, _mofu_visibility is null as forAll from ${t} order by id`).all() as unknown as Held[]])))
+      }
+      acts(() => {})
+      const phones = [new Phone('1', 'x'), new Phone('2', 'y')]
+      for (const p of phones) await p.start(), await p.connect(core)
+      const read = async (p: Phone) => {
+        const what = await p.read()
+        if (!what) return
+        seen[what === 'page' ? 'pages' : 'taken']++
+        const { cursor } = p
+        for (const t of names) assert.deepEqual(p.confirmed(t), p.expected(t, at.get(cursor!)![t]!), `${t} at ${cursor}`)
+        if (p.ranges('both').some((x) => x.ranges.length > 1)) seen.gaps++
+      }
+      const serve = (p: Phone) => {
+        const m = p.line && p.up.shift()
+        if (!m) return
+        const sent = JSON.parse(JSON.stringify(m))
+        if (m.type === 'next') return core.next(p.line!)
+        if (m.type === 'push') return acts(() => core.push(p.line!, sent))
+        if (p.line!.place) seen.meanwhile++
+        core.ask(p.line!, sent)
+      }
+      const of = (s: { table: string; part: string }) => ({ actor: 'w', table: s.table, partition: s.table === 'pages' ? null : s.part })
+      for (const s of list) {
+        now++
+        const p = phones[s.d]!
+        if (s.do === 'wait') {
+          now += s.ms
+          core.lapse()
+          core.expire(now - 30)
+        } else if (s.do === 'server') {
+          acts(() => core.transaction(() => {
+            for (const w of s.writes) {
+              const there = actor.prepare(`select 1 from ${w.table} where id = ?`).get(w.id)
+              if (w.what === 'insert' ? there : !there) continue
+              if (w.what === 'insert') core.insert(w.table, { id: w.id, a: w.a, part: w.part }, `s${made++}`, w.forAll ? {} : { include: ['x'] })
+              else if (w.what === 'delete') core.delete(w.table, [w.id])
+              else core.update(w.table, [w.id], { a: w.a })
+            }
+          }))
+        } else if (s.do === 'app') {
+          for (const w of s.writes) {
+            if (w.what === 'insert') p.db.prepare(`insert into ${w.table} values (?, ?, ?, 'w') on conflict (id) do update set a = excluded.a`).run(w.id, w.a, w.part)
+            else if (w.what === 'delete') p.db.prepare(`delete from ${w.table} where id = ?`).run(w.id)
+            else p.db.prepare(`update ${w.table} set a = ? where id = ?`).run(w.a, w.id)
+          }
+        } else if (s.do === 'fetch') await p.device.fetch('w', s.table, [[s.id], [`${s.id}${s.id}`]])
+        else if (s.do === 'want' || s.do === 'older') s.table !== 'whole' && (await p.device[s.do as 'want' | 'older'](of(s)))
+        else if (s.do === 'unwant') ['both', 'parts'].includes(s.table) && (await p.device.unwant(of(s)))
+        else if (s.do === 'say') await p.say()
+        else if (s.do === 'serve') serve(p)
+        else if (s.do === 'read') await read(p)
+        else if (s.do === 'connect') await p.connect(core)
+        else if (s.do === 'restart') await p.start(), await p.connect(core)
+      }
+      for (const p of phones) if (!p.line) await p.connect(core)
+      // Until nobody has anything to say.
+      for (let round = 0, quiet = false; !quiet; round++) {
+        assert.ok(round < 500, 'it never ends')
+        quiet = true
+        for (const p of phones) {
+          await p.say()
+          while (p.up.length > 0) (quiet = false), serve(p)
+          while (p.down.length > 0) (quiet = false), await read(p)
+        }
+      }
+      for (const p of phones) {
+        assert.equal(p.cursor, core.version)
+        for (const t of ['mofu_outbox', 'mofu_asked']) assert.equal(p.db.prepare(`select count(*) as n from ${t}`).get()!.n, 0, t)
+        assert.ok(p.ranges('pages').some((x) => x.wanted), 'a table that is not partitioned is wanted by every device')
+        for (const t of ['both', 'parts', 'pages']) for (const x of p.ranges(t)) {
+          const head = x.ranges.find(([, through]) => through === null)
+          if (!x.wanted) seen.fetched++
+          else assert.ok(head && (t !== 'parts' || head[0] === 0) && (x.older === null || head[0] === 0 || head[0] < (x.older as number)), `what was wanted of ${t} is held`)
+        }
+        for (const t of names) assert.deepEqual(p.db.prepare(`select id, a, part from ${t} order by id`).all().map((r) => [r.id, r.a, r.part]), p.confirmed(t).map((r) => r.slice(0, 3)), 'the app sees what is confirmed')
+      }
+      assert.equal(actor.prepare('select count(*) as n from mofu_copies').get()!.n, 0, 'no copy is left')
+    }),
+    { numRuns: runs },
+  )
+  console.log(JSON.stringify(seen))
+  for (const [what, n] of Object.entries(seen)) if (what !== 'meanwhile' || partBytes < 1000) assert.ok(n > runs / 100, `${what}: ${n}`)
+})
+
+/** One device and the actor, and what is said between them until neither has more to say. */
+const pair = async () => {
+  const actor = new DatabaseSync(':memory:')
+  actor.exec(create())
+  let now = 0
+  const core = new Core({ sql: nodeSql(actor), manifest, now: () => now, newActorId: () => 'a1', pageSize: { both: 2 } })
+  core.start(0)
+  for (const id of 'abcdef') core.insert('both', { id, a: 1, part: 'x' }, `g${id}`)
+  const p = new Phone('1', 'x')
+  await p.start()
+  const settle = async () => {
+    for (await p.say(); p.up.length + p.down.length > 0; await p.say()) {
+      for (const m of p.up.splice(0)) m.type === 'ask' ? core.ask(p.line!, m) : m.type === 'push' ? core.push(p.line!, m) : core.next(p.line!)
+      while (p.down.length > 0) await p.read()
+    }
+  }
+  const shown = () => p.db.prepare('select id from both order by id').all().map((r) => r.id).join('')
+  return { core, p, settle, shown, later: (t: number) => (now = t), x: { actor: 'w', table: 'both', partition: 'x' } }
+}
+
+test('a row the app has deleted leaves with its partition, and does not come back where the delete is not taken', async () => {
+  const { core, p, settle, shown, x } = await pair()
+  await p.connect(core)
+  await p.device.want(x)
+  await settle()
+  p.db.exec(`delete from both where id = 'f'`)
+  await p.device.unwant(x)
+  assert.deepEqual([p.confirmed('both'), shown()], [[], ''])
+  await settle()
+  assert.deepEqual([shown(), p.db.prepare('select * from mofu_rows').all()], ['', []])
+  // What was made there is sent, and is not seen once the actor has it.
+  p.db.exec(`insert into both values ('g', 1, 'x', 'w')`)
+  await settle()
+  assert.equal(shown(), '')
+  await p.device.want(x)
+  await settle()
+  assert.equal(shown(), 'eg')
+})
+
+test('after a full resync the newest page is held again, and older ones only when asked for anew', async () => {
+  const { core, p, settle, shown, later, x } = await pair()
+  await p.connect(core)
+  await p.device.want(x)
+  await settle()
+  await p.device.older(x)
+  await settle()
+  assert.equal(shown(), 'cdef')
+  await p.device.older(x)
+  core.closed(p.line!)
+  // It is away for longer than deletes are remembered.
+  core.delete('both', ['d'])
+  later(1000)
+  core.expire(1000)
+  await p.connect(core)
+  await settle()
+  assert.equal(shown(), 'ef')
+  assert.deepEqual(p.ranges('both').map((r) => r.older), [null])
+  await p.device.older(x)
+  await settle()
+  assert.equal(shown(), 'bcef')
+})
+
+test('a row stays in its partition: the app cannot write another into its column', async () => {
+  const { core, p, settle, x } = await pair()
+  await p.connect(core)
+  await p.device.want(x)
+  await settle()
+  assert.throws(() => p.db.exec(`update both set part = 'y'`), /partition/)
+  p.db.exec(`update both set part = part, a = 2`)
+  assert.equal(p.db.prepare('select count(*) as n from mofu_outbox').get()!.n, 2)
+})

@@ -4,14 +4,14 @@
 
 import type { Manifest } from '@mofu-sync/definition'
 import { Events } from '@mofu-sync/server/events'
-import { Core, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Sql, type Value, type Values } from '@mofu-sync/server'
+import { Core, type Ask, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Sql, type Value, type Values } from '@mofu-sync/server'
 
 export { Rejected, type Entry, type Key, type Told, type Values, type Write } from '@mofu-sync/server'
 
 const DAY = 24 * 60 * 60 * 1000
 const IDENTITY = 'mofu-identity'
 
-export type ActorOptions = Pick<Options, 'resolutions' | 'check' | 'takes' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
+export type ActorOptions = Pick<Options, 'resolutions' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
   manifest: Manifest
   /** The actor's epoch, kept outside it. It is read as the actor starts, and not again. */
   epoch: () => Promise<number>
@@ -121,7 +121,7 @@ export class SyncActor {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     try {
-      const m = JSON.parse(message as string) as Hello | Push | Next
+      const m = JSON.parse(message as string) as Hello | Push | Next | Ask
       if (m.type === 'hello') {
         const { identity } = ws.deserializeAttachment() as Attached
         ws.serializeAttachment({ identity, client: m.client } satisfies Attached)
@@ -130,6 +130,7 @@ export class SyncActor {
         const from = this.sockets.get(ws)
         if (from && m.type === 'next') this.core.next(from)
         else if (from && m.type === 'push') this.core.push(from, m)
+        else if (from && m.type === 'ask') this.core.ask(from, m)
       }
     } catch (e) {
       // Nothing of it was kept. The device is told by the socket closing, and sends it again when it is back.

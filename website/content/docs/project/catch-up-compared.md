@@ -101,7 +101,7 @@ is the same question again, for what changed since the copy.
 
 Still to be done for it:
 
-- Paged tables, partitions and rows that follow others have not been tried.
+- Rows that follow others have not been tried.
 - Memory and time on Cloudflare.
 
 ## As built, with several devices

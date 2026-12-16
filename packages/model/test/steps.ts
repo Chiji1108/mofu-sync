@@ -3,7 +3,6 @@ import type { Step } from '../src/world.ts'
 
 // The steps fast-check chooses from, and the histories it makes of them.
 
-const key = fc.constantFrom('k', 'j')
 const val = fc.integer({ min: 0, max: 3 })
 const amount = fc.integer({ min: 1, max: 3 })
 // `b` may be null, and `a` may not.
@@ -19,7 +18,6 @@ const identity = fc.constantFrom(1, 2, 3)
 // The app's check refuses about one change in ten.
 const bad = fc.integer({ min: 0, max: 9 }).map((i) => i === 0)
 const exclude = fc.subarray([1, 2]).filter((k) => k.length < 2)
-const row = { a: val, b: maybe, n: val, doc: docPart, partition, parentKey: key }
 // What the check says of who is sent a row: most often everyone. Some of these leave the writer out, which is refused.
 const who = fc.oneof(
   { weight: 6, arbitrary: fc.constant({ exclude: [] as number[] }) },
@@ -28,7 +26,11 @@ const who = fc.oneof(
 )
 const sentTo = <T,>(arb: fc.Arbitrary<T>) => fc.tuple(arb, who).map(([x, v]) => ({ ...x, ...v }))
 
-export const steps = (devices: number, tables: ('t' | 'm' | 'c')[]) => {
+/** A page is two rows, so a partition of more than one page takes more than two keys. */
+export const many = ['k', 'j', 'l', 'o', 'p', 'q']
+export const steps = (devices: number, tables: ('t' | 'm' | 'c')[], keys = ['k', 'j']) => {
+  const key = fc.constantFrom(...keys)
+  const row = { a: val, b: maybe, n: val, doc: docPart, partition, parentKey: key }
   const d = fc.integer({ min: 0, max: devices - 1 })
   const table = fc.constantFrom(...tables)
   const one = <T extends Step['do']>(name: T, rest: object = {}) => fc.record({ do: fc.constant(name), ...rest })

@@ -222,8 +222,10 @@ Paged tables:
   away; the same for a row outside every held range;
 - an update arrives live for a row the device does not hold;
 - older pages asked for until the range starts at 0;
-- *around* a key far from the head, at either end of the table, and for
-  no row; the gap filled from both ends until the ranges become one;
+- a row brought in by its key far from the head: older pages go on from
+  the head, until the two ranges become one; a key of no row;
+- older rows and a key wanted while the device is away are asked for when
+  it is back;
 - rows asked for by key far from any held range are kept current
   afterwards, across a reconnect too;
 - a full resync sends nothing of a paged table; the device takes it up again

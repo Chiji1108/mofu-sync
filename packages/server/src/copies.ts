@@ -1,5 +1,5 @@
 import type { Connection } from './index.ts'
-import type { Row } from './rows.ts'
+import type { Row, Table } from './rows.ts'
 import { first, type Sql } from './sql.ts'
 
 /**
@@ -32,10 +32,10 @@ export class Copies {
     this.bytes = first(this.sql.run(`select coalesce(sum(${size}), 0) as n from mofu_copies`))!.n as number
   }
   /** In the transaction that writes over `row`, or deletes it. */
-  keep(table: string, row: Row, until: number) {
+  keep(t: Table, row: Row, until: number) {
     for (const { place: p } of this.readers) {
-      if (!p || row.version <= p.through || row.version > p.end) continue
-      this.bytes += first(this.sql.run(`insert into mofu_copies values (?, ?, ?, ?) returning ${size} as n`, row.version, until, table, JSON.stringify(row)))!.n as number
+      if (!p || row.version <= p.through || row.version > p.end || (p.since === null && !t.whole)) continue
+      this.bytes += first(this.sql.run(`insert into mofu_copies values (?, ?, ?, ?) returning ${size} as n`, row.version, until, t.name, JSON.stringify(row)))!.n as number
       return
     }
   }

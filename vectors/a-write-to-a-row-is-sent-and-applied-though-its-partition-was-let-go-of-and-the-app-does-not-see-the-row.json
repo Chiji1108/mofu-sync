@@ -1,0 +1,85 @@
+{
+  "name": "a write to a row is sent and applied though its partition was let go of, and the app does not see the row",
+  "devices": 2,
+  "steps": [
+    {"do":"serverInsert","table":"m","key":"m1","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"want","d":0,"partition":"x"},
+    {"do":"want","d":1,"partition":"x"},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"connect","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"set","d":0,"table":"m","key":"m1","col":"a","value":3,"bad":false},
+    {"do":"insert","d":0,"table":"m","key":"m2","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"y","parentKey":"k","exclude":[]},
+    {"do":"unwant","d":0,"partition":"x"},
+    {"do":"release"},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":1},
+    {"do":"deviceReads","d":1},
+    {"do":"push","d":1},
+    {"do":"push","d":0},
+    {"do":"push","d":1},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0}
+  ],
+  "expect": {
+    "actor": {
+      "version": 3,
+      "m": [
+        {"key":"m1","a":3,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+        {"key":"m2","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"y"}
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {},
+        "sees": {},
+        "outbox": 0,
+        "told": [
+          {"seq":1,"outcome":"applied"},
+          {"seq":2,"outcome":"applied"}
+        ],
+        "handedBack": 0
+      },
+      {
+        "confirmed": {
+          "m": [
+            {"key":"m1","a":3,"b":1,"n":0,"s":[],"doc":[],"partition":"x"}
+          ]
+        },
+        "sees": {
+          "m": [
+            {"key":"m1","a":3,"b":1,"n":0,"s":[],"doc":[],"partition":"x"}
+          ]
+        },
+        "outbox": 0,
+        "told": [],
+        "handedBack": 0
+      }
+    ]
+  }
+}

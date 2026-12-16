@@ -41,7 +41,7 @@ class App {
   constructor(host: Host, as: string) {
     this.host = host
     this.as = as
-    this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text, draft integer)`)
+    this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text, draft integer); create table lines (id text primary key not null, room text not null, body text not null, workspace text)`)
     running.push({ stop: () => this.sync?.close() })
   }
   async open(of: Manifest = manifest) {
@@ -68,6 +68,9 @@ class App {
   write(query: string, ...params: (string | number)[]) {
     this.db.prepare(query).run(...params)
     for (const l of this.heard) l()
+  }
+  lines(room = 'a') {
+    return this.db.prepare('select l.id from lines l join mofu_rows r on r."table" = \'lines\' and r."key" = quote(l.id) where room = ? order by r.arrival').all(room).map((r) => r.id as string)
   }
   make(id: string, title = id) {
     this.write(`insert into tasks (id, title, workspace) values (?, ?, 'one')`, id, title)
@@ -236,4 +239,90 @@ test('a wait can be given up, and an app opened again goes on with what it had n
   await a.one.connect()
   await a.one.waitForPendingWrites()
   assert.equal((await h.tell('state')).rows.length, 1)
+})
+
+const numbered = (room: string, from: number, to: number) => Array.from({ length: to - from }, (_, i) => `${room}${from + i}`)
+
+test('a room is taken by the page: the newest, what is said from then on, older ones, one by its key, and then it is let go of', async () => {
+  const h = await host({ pageSize: { lines: 10 } })
+  for (const room of ['a', 'b']) await h.tell('lines', { room, rows: 35 })
+  const a = await new App(h, 'alice').open()
+  const room = a.one.partition('lines', 'a')
+  await a.one.connect()
+  await a.synced()
+  assert.deepEqual([a.lines(), a.lines('b')], [[], []], 'nothing is sent of a paged table that is not asked for')
+  assert.deepEqual(await room.want(), { fromTheFirst: false })
+  assert.deepEqual(a.lines(), numbered('a', 25, 35))
+  await h.tell('lines', { room: 'a', from: 35, rows: 1 })
+  await h.tell('lines', { room: 'b', from: 35, rows: 1 })
+  await until('what is said arrives', () => a.lines().length === 11)
+  await a.one.fetch('lines', [{ id: 'a3' }, { id: 'b5' }, { id: 'nothing' }])
+  await h.tell('edit', { key: ['a3'], values: { body: 'edited' } })
+  await until('it is kept current', () => a.db.prepare(`select body from lines where id = 'a3'`).get()!.body === 'edited')
+  assert.deepEqual([a.lines().length, a.lines('b')], [12, ['b5']])
+  // Both want what is before what is held now, and that is one page.
+  assert.deepEqual(await Promise.all([room.older(), room.older()]), [{ fromTheFirst: false }, { fromTheFirst: false }])
+  assert.deepEqual(a.lines(), ['a3', ...numbered('a', 15, 36)])
+  assert.deepEqual([await room.older(), await room.older(), await room.older()], [{ fromTheFirst: false }, { fromTheFirst: true }, { fromTheFirst: true }])
+  assert.deepEqual(a.lines(), numbered('a', 0, 36))
+  // What was written is sent, though the room is let go of at once.
+  a.write(`update lines set body = 'mine' where id = 'a1'`)
+  await room.letGo()
+  assert.deepEqual([a.lines(), a.lines('b')], [[], ['b5']])
+  await a.one.waitForPendingWrites()
+  await a.one.fetch('lines', [{ id: 'a1' }])
+  assert.equal(a.db.prepare(`select body from lines where id = 'a1'`).get()!.body, 'mine')
+  assert.throws(() => a.one.partition('tasks', 'x'), /held whole/)
+  assert.throws(() => a.one.partition('lines'), /say which/)
+})
+
+test('what is wanted without a connection waits for one, over an app opened again, and letting go ends the wait', async () => {
+  const h = await host({ pageSize: { lines: 10 } })
+  for (const room of ['a', 'b']) await h.tell('lines', { room, rows: 35 })
+  const a = await new App(h, 'alice').open()
+  const [left, kept] = [a.one.partition('lines', 'b'), a.one.partition('lines', 'a')]
+  const [first, second] = [left.want(), kept.want()]
+  await left.letGo()
+  assert.deepEqual(await first, { fromTheFirst: false })
+  await a.one.connect()
+  await second
+  assert.deepEqual([a.lines().length, a.lines('b').length], [10, 0])
+  await a.one.disconnect()
+  void kept.older()
+  await until('it is written down', () => a.db.prepare('select older from mofu_partitions').get()!.older !== null)
+  await a.open()
+  await a.one.connect()
+  await until('it has come', () => a.lines().length === 20)
+})
+
+test('the server is killed again and again, and writes between its parts, while a device scrolls back to the first line', async () => {
+  const h = await host({ partBytes: 2000, pageSize: { lines: 10 } })
+  await h.tell('insert', { rows: 100, size: 100 })
+  await h.tell('lines', { room: 'a', rows: 200, size: 50 })
+  const a = await new App(h, 'alice').open()
+  await a.one.connect()
+  const room = a.one.partition('lines', 'a')
+  let over = false
+  let said = 200
+  const trouble = (async () => {
+    for (let round = 0; !over; round++) {
+      await h.tell('touch', { from: 0, rows: 100, values: { title: `${round}`.padEnd(100, 'y') } })
+      await h.tell('lines', { room: 'a', from: said++, rows: 1 })
+      if (round % 4 === 3) await h.stop(), await h.start()
+      // Written to without a pause it would never be done sending parts, and would answer no request.
+      await new Promise((r) => setTimeout(r, 10))
+    }
+  })()
+  let pages = 1
+  try {
+    for (let held = await room.want(); !held.fromTheFirst; pages++) held = await room.older()
+  } finally {
+    over = true
+    await trouble
+  }
+  await until('every line is here', () => a.lines().length === said)
+  assert.deepEqual(a.lines(), numbered('a', 0, said))
+  assert.ok(pages >= 20, `${pages} pages`)
+  await until('it is synced', () => a.now === 'synced', 40_000)
+  assert.deepEqual(a.rows, (await h.tell('state')).rows)
 })

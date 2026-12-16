@@ -101,7 +101,7 @@ export type Options<S extends Schema, I> = {
   takes?: Manifest[]
   /** What only the server decides. */
   policy: Policy<S, I>
-  /** The most rows of one page, by table. */
+  /** The most rows read for one page, by table: 50 of a paged table and 1,000 of another, where it is not said. */
   pageSize?: { [K in keyof S]?: number }
   /**
    * How long a delete is remembered, counted from when the row was deleted, by

@@ -32,18 +32,32 @@ export type Row = {
 type Metadata = { g: string[]; j?: number[]; v?: Record<string, number>; r?: Record<string, number> }
 const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
 
+/** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
+export function fits(column: ColumnDefinition, value: Value): boolean {
+  if (value === null) return column.nullable
+  if (column.type === 'text') return typeof value === 'string'
+  return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
+}
+
 /** One synced table: the statements Mofu runs on it, and the reading of a row. */
 export class Table {
   readonly name: string
   readonly columns: Map<string, ColumnDefinition>
   readonly key: string[]
+  /** Every device has all of it. Otherwise each has the partitions and the pages it asks for. */
+  readonly whole: boolean
+  readonly paged: boolean
+  readonly partitionBy: string | undefined
   private sql: Sql
-  private statements: { one: string; delete: string; since: string; where: string }
+  private statements: { one: string; delete: string; since: string; where: string; arrived: string }
 
   constructor(sql: Sql, definition: TableDefinition) {
     this.sql = sql
     this.name = definition.name
     this.key = definition.key
+    this.paged = definition.paged
+    this.partitionBy = definition.partitionBy
+    this.whole = !definition.partitionBy && !definition.paged
     this.columns = new Map(definition.columns.map((c) => [c.name, c]))
     const t = quote(this.name)
     const where = this.key.map((c) => `${quote(c)} = ?`).join(' and ')
@@ -52,6 +66,7 @@ export class Table {
       one: `select * from ${t} where ${where}`,
       delete: `delete from ${t} where ${where}`,
       since: `select * from ${t} where _mofu_version > ? order by _mofu_version`,
+      arrived: `select * from ${t} where ${this.partitionBy ? `${quote(this.partitionBy)} = ? and ` : ''}_mofu_arrival <= ? order by _mofu_arrival desc`,
     }
   }
 
@@ -68,6 +83,7 @@ export class Table {
       this.sql.run(`alter table ${t} add column _mofu_metadata text`)
     }
     this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_version`)} on ${t} (_mofu_version)`)
+    if (!this.whole) this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_arrival`)} on ${t} (${this.partitionBy ? `${quote(this.partitionBy)}, ` : ''}_mofu_arrival)`)
   }
 
   get(key: Key): Row | undefined {
@@ -92,6 +108,20 @@ export class Table {
   /** The rows written after a version, oldest write first. They are read as they are gone through. */
   *since(version: number): Iterable<Row> {
     for (const row of this.sql.run(this.statements.since, version)) yield this.read(row)
+  }
+  isKey(key: unknown): key is Key {
+    return Array.isArray(key) && key.length === this.key.length && key.every((v, i) => v !== null && fits(this.columns.get(this.key[i]!)!, v))
+  }
+  /** Whether a column says where a row is: one that never changes. */
+  places(column: string): boolean {
+    return this.key.includes(column) || column === this.partitionBy
+  }
+  partitionOf(values: Values): Value {
+    return this.partitionBy ? values[this.partitionBy]! : null
+  }
+  /** The rows of a partition that arrived at a version or before it, the newest first. They are read as they are gone through. */
+  *arrived(partition: Value, through: number): Iterable<Row> {
+    for (const row of this.sql.run(this.statements.arrived, ...(this.partitionBy ? [partition] : []), through)) yield this.read(row)
   }
   greatest(): number {
     return (first(this.sql.run(`select max(_mofu_version) as v from ${quote(this.name)}`))!.v as number | null) ?? 0

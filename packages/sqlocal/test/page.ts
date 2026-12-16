@@ -23,6 +23,7 @@ async function tab(file: string, as: string) {
   const client = new SQLocal({ databasePath: file === ':memory:' ? file : `${visit}-${file}.sqlite3`, reactive: true })
   is((await client.getDatabaseInfo()).storageType, file === ':memory:' ? 'memory' : 'opfs', 'where it is kept')
   await client.sql`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`
+  await client.sql`create table if not exists lines (id text primary key not null, room text not null, body text not null, workspace text)`
   const sync: Mofu = await mofu({
     database: sqlocal(client),
     tables: { definition: { format: 1, digest: digest(manifest), manifest }, actor: 'workspace' },
@@ -67,6 +68,24 @@ const tests: Record<string, () => Promise<string | void>> = {
     is((await tell('state')).rows.find((r: { id: string }) => r.id === id).votes, 7, 'the votes on the server')
     second.sync.close()
     await second.client.destroy()
+  },
+  async 'a tab that is not the one connected takes a room by the page, and both tabs show it'() {
+    const [first, second] = [await tab('e', 'alice'), await tab('e', 'alice')]
+    const room = `${visit}-`
+    await tell('lines', { room, rows: 120 })
+    await first.one.connect()
+    await until('the first is synced', () => first.status === 'synced')
+    let shown: unknown[] = []
+    const stop = first.client.reactiveQuery((sql) => sql`select id from lines where room = ${room}`).subscribe((rows) => (shown = rows))
+    is(await second.one.partition('lines', room).want(), { fromTheFirst: false }, 'what is held')
+    await until('the first tab shows a page', () => shown.length === 50)
+    await second.one.fetch('lines', [{ id: `${room}3` }])
+    for (let held = { fromTheFirst: false }; !held.fromTheFirst; ) held = await second.one.partition('lines', room).older()
+    await until('the first tab shows them all', () => shown.length === 120)
+    await first.one.partition('lines', room).letGo()
+    await until('they are gone', () => shown.length === 0)
+    stop.unsubscribe()
+    for (const x of [second, first]) x.sync.close(), await x.client.destroy()
   },
   async 'where nothing is kept, each tab is connected for itself'() {
     const tabs = [await tab(':memory:', 'alice'), await tab(':memory:', 'alice')]

@@ -127,11 +127,15 @@ export type Held = {
 
 /** One partition of a table, in one sync actor: a channel's messages. */
 export type Partition = {
-  /** Take the newest page, and every new row from now on. */
+  /** Take the newest page, or every row where the table is not paged, and every new row from now on. Offline it waits; what is wanted is kept. */
   want(): Promise<Held>
-  /** Take the page before what is held. */
+  /** Take the page before the newest rows held now. Asked twice before it has come, it is the same page. Offline it waits. */
   older(): Promise<Held>
-  /** Stop receiving it, and remove its rows from this device. What was written to them is still sent. */
+  /**
+   * Stop receiving it, and remove its rows from this device, those brought in by `fetch` too. What was written to them is
+   * still sent. A `want` or `older` that waits comes back, and says that not all is held. A table that is not
+   * partitioned cannot be let go of.
+   */
   letGo(): Promise<void>
 }
 
@@ -237,9 +241,9 @@ export type Actor<S, P = never, E = never> = {
   waitForPendingWrites(options?: { signal?: AbortSignal }): Promise<void>
   /** Where this device stands with the actor. The listener is called now and on each change; the function returned stops it. */
   status(listener: (status: Status) => void): () => void
-  /** One partition of a table. */
-  partition<K extends keyof S>(table: K, value: string): Partition
-  /** Rows by their keys, brought in over the socket and held from then on. */
+  /** One partition of a table. The value is left out where the table is held by the page and is not partitioned. */
+  partition<K extends keyof S>(table: K, value?: string | number): Partition
+  /** Rows by their keys, brought in over the socket and held from then on. A key of no row is passed over. Offline it waits. */
   fetch<K extends keyof S>(table: K, keys: Partial<Row<S, K>>[]): Promise<void>
 }
 

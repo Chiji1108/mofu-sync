@@ -2,8 +2,8 @@
 // (device.ts); here are its sockets, and who is told what.
 
 import { adds, type Definition, type Manifest } from '@mofu-sync/definition'
-import type { Changes, Incompatible, Next, Operation, Push, Value, Welcome } from '@mofu-sync/server'
-import { ClientUnconfirmed, Device, type Outcome, type Session, type Transactions } from './device.ts'
+import type { Ask, Changes, Incompatible, Next, Operation, Page, Push, Value, Welcome } from '@mofu-sync/server'
+import { ClientUnconfirmed, Device, type Outcome, type Part, type Session, type Transactions } from './device.ts'
 import { OutOfStep } from './rows.ts'
 
 /** What is needed of the SQLite the app runs on. A package for one gives this. */
@@ -42,6 +42,12 @@ export type OperationOutcome = {
     | { kind: 'removed' }
     /** `values` is what it wrote, by column, and for a counter what it added; null for a delete. */
     | { kind: 'reset'; values: Record<string, Value> | null }
+}
+
+/** How much of a partition this device holds. */
+export type Held = {
+  /** Every row from the first is held: there is nothing older to ask for. */
+  fromTheFirst: boolean
 }
 
 /** Letting go of a sync actor would lose what only this device has. Nothing was changed. */
@@ -83,7 +89,7 @@ export class Mofu {
   /** @internal This one, of those that have the database open, sends and receives. */ sends = false
   /** @internal */ unconfirmed = false
   private actors = new Map<string, Actor>()
-  private waiting = new Set<{ actor: string; last: number; done: () => void }>()
+  private waiting = new Set<() => Promise<void>>()
   private names = new Watched<string[]>()
   private listeners = new Set<(outcome: OperationOutcome) => void>()
   /** What nobody listened for yet. */
@@ -182,10 +188,7 @@ export class Mofu {
         this.again = false
         const pending = await this.device.pending()
         this.names.set([...pending.keys()])
-        for (const w of this.waiting) {
-          const left = pending.get(w.actor)
-          if (!left || left.first > w.last) w.done()
-        }
+        for (const w of [...this.waiting]) await w()
         for (const [name, a] of this.actors) a.look(pending.has(name))
       }
       // In one step with finding that nobody asked again.
@@ -200,17 +203,30 @@ export class Mofu {
     signal?.throwIfAborted()
     const last = (await this.device.pending()).get(actor)?.last
     if (last === undefined) return
-    await new Promise<void>((resolve, reject) => {
-      const end = (how: () => void) => () => {
-        this.waiting.delete(waiting)
+    await this.until(async () => {
+      const left = (await this.device.pending()).get(actor)
+      return !left || left.first > last || undefined
+    }, signal)
+  }
+  /** @internal Waits until there is something to say, which is looked for now and each time something was written or received. */
+  until<T>(find: () => Promise<T | undefined>, signal?: AbortSignal): Promise<T> {
+    return new Promise((resolve, reject) => {
+      const end = () => {
+        this.waiting.delete(look)
         signal?.removeEventListener('abort', aborted)
-        how()
       }
-      const aborted = end(() => reject(signal!.reason))
-      const waiting = { actor, last, done: end(resolve) }
-      this.waiting.add(waiting)
+      const aborted = () => (end(), reject(signal!.reason))
+      const look = async () => {
+        try {
+          const found = await find()
+          if (found !== undefined) end(), resolve(found)
+        } catch (e) {
+          end(), reject(e)
+        }
+      }
+      this.waiting.add(look)
       signal?.addEventListener('abort', aborted)
-      // It may have been answered since it was asked.
+      // It may have happened since it was asked.
       if (signal?.aborted) aborted()
       else this.look()
     })
@@ -271,6 +287,23 @@ export class Actor {
   status(listener: (status: Status) => void): () => void {
     return this.state.listen(listener)
   }
+  /** One partition of a table, or the whole of one that is held by the page and not partitioned. */
+  partition(table: string, value: string | number | null = null): Partition {
+    const { partitionBy, paged } = this.mofu.device.table(table)
+    if (!partitionBy && !paged) throw new Error(`"${table}" is held whole`)
+    if (!partitionBy !== (value === null)) throw new Error(partitionBy ? `"${table}" is partitioned: say which partition` : `"${table}" is not partitioned`)
+    return new Partition(this.mofu, { actor: this.name, table, partition: value })
+  }
+  /** Rows by their keys, brought in over the socket and held from then on. One that is not there is passed over. */
+  async fetch(table: string, keys: Record<string, Value>[]): Promise<void> {
+    const { device } = this.mofu
+    const of = keys.map((k) => device.table(table).key.map((c) => {
+      if (k[c] === undefined || k[c] === null) throw new Error(`a key of "${table}" has its "${c}"`)
+      return k[c]
+    }))
+    await device.fetch(this.name, table, of)
+    await this.mofu.until(async () => (await device.fetched(this.name, table, of)) || undefined)
+  }
 
   private turn<T>(body: () => Promise<T>): Promise<T> {
     const made = this.last.then(body)
@@ -308,11 +341,15 @@ export class Actor {
     if (this.ws !== ws) return
     const { device } = this.mofu
     const session = this.session!
-    const m = JSON.parse(data) as Welcome | Incompatible | Changes
+    const m = JSON.parse(data) as Welcome | Incompatible | Changes | Page
     if (m.type === 'incompatible') return this.lost('incompatible')
     if (m.type === 'welcome') {
       this.state.set('syncing')
       return device.welcome(session, m)
+    }
+    if (m.type === 'page') {
+      await device.page(session, m)
+      return this.mofu.look()
     }
     const taken = await device.receive(session, m)
     if (!taken) return this.say(ws, { type: 'next' })
@@ -320,19 +357,20 @@ export class Actor {
     this.mofu.tell(taken.outcomes)
     this.mofu.look()
   }
-  private say(ws: WebSocket, m: Push | Next) {
+  private say(ws: WebSocket, m: Push | Next | Ask) {
     if (this.ws === ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(m))
   }
 
-  /** @internal What was written is sent. */
+  /** @internal What was written is sent, and what is wanted is asked for. */
   look(pending: boolean) {
     const { ws, session } = this
     if (!ws || !session?.caughtUp) return
-    this.state.set(pending || session.aside.length > 0 ? 'syncing' : 'synced')
-    if (!pending) return
     this.turn(async () => {
       if (this.ws !== ws) return
-      const push = await this.mofu.device.push(session)
+      for (const ask of await this.mofu.device.asks(session)) this.say(ws, ask)
+      if (this.ws !== ws) return
+      this.state.set(pending || session.inParts || session.asked.size > 0 ? 'syncing' : 'synced')
+      const push = pending && (await this.mofu.device.push(session))
       if (push) this.say(ws, push)
     }).catch((e) => this.failed(ws, e))
   }
@@ -359,5 +397,34 @@ export class Actor {
     this.ws = this.session = undefined
     ws?.close()
     this.state.set(this.mofu.unconfirmed ? 'clientUnconfirmed' : status)
+  }
+}
+
+/** One partition of a table, in one sync actor: a channel's messages. What is wanted of it is kept, and asked for whenever there is a connection. */
+export class Partition {
+  private mofu: Mofu
+  private part: Part
+  /** @internal */
+  constructor(mofu: Mofu, part: Part) {
+    this.mofu = mofu
+    this.part = part
+  }
+  /** Takes its newest page, or all of it where the table is not paged, and every new row from now on. */
+  async want(): Promise<Held> {
+    await this.mofu.device.want(this.part)
+    return this.held()
+  }
+  /** Takes the page before what is held now. Asked twice before it has come, it is the same page. */
+  async older(): Promise<Held> {
+    await this.mofu.device.older(this.part)
+    return this.held()
+  }
+  /** Stops receiving it, and removes its rows from this device. What was written to them is still sent. */
+  async letGo(): Promise<void> {
+    await this.mofu.device.unwant(this.part)
+    this.mofu.look()
+  }
+  private held(): Promise<Held> {
+    return this.mofu.until(() => this.mofu.device.held(this.part))
   }
 }
