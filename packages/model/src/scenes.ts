@@ -24,7 +24,7 @@ import { sees } from './model.ts'
 import { World, type Step } from './world.ts'
 
 export type Frame = { label: string; note: string; steps: Step[] }
-export type Kind = 'tasks' | 'notes' | 'chat' | 'blocking' | 'restore' | 'downstream'
+export type Kind = 'tasks' | 'notes' | 'chat' | 'blocking' | 'downstream'
 export type Scene = { id: string; kind: Kind; frames: Frame[] }
 export type Person = 'Alice' | 'Bob'
 
@@ -73,10 +73,15 @@ const words = (op: Op): string => {
   }
 }
 
-const record = (r: Rec): string =>
-  r.kind === 'entry' ? `the changes from version ${r.before} to ${r.version}` : r.kind === 'born' ? 'an actor not heard from before' : `nothing kept of versions ${r.before} to ${r.version}`
+const record = (r: Rec): string => {
+  if (r.kind === 'all') return `all there was at version ${r.version} has been told`
+  const what = r.table === 't' ? 'the task' : r.table === 'm' ? `message ${number(r.key)}` : 'a reaction'
+  if (r.kind === 'large') return `${what} is there at version ${r.version}, and too large to be told`
+  if (r.kind === 'gone') return `${what} is gone, at version ${r.version}`
+  return `${what} as it is at version ${r.version}${r.table === 't' ? `: "${titles[r.row.a.value!]}", ${count(r.row.n, 'vote')}` : ''}`
+}
 
-const toldWords = { rejected: 'not saved: someone else assigned it first', gone: 'the task was deleted before the change arrived', removed: 'may not have been saved', reset: 'not synced: the workspace was restored' }
+const toldWords = { rejected: 'not saved: someone else assigned it first', gone: 'the task was deleted before the change arrived', removed: 'may not have been saved', reset: 'not synced: the workspace is no longer the one it was made on' }
 /** What an app is told of an operation, where it is told anything: one that was applied is not spoken of. */
 const notice = (t: OperationOutcome): Notice[] => (t === 'applied' ? [] : [{ outcome: t, text: toldWords[t] }])
 
@@ -152,8 +157,8 @@ export function events(steps: Step[], since: number): Event[] {
 export function inspect(steps: Step[]): Snapshot {
   const w = run(steps)
   return {
-    actors: [{ id: 'server', version: w.actor.version, epoch: w.epoch, copy: w.actorCopy?.version ?? null, tables: tables(w.actor.db), delivered: w.stream.map(record) }],
-    readers: [{ id: 'reader', reached: w.reader.reached, tables: tables(w.reader.db) }],
+    actors: [{ id: 'server', version: w.actor.version, tables: tables(w.actor.db), delivered: w.stream.map(record) }],
+    readers: [{ id: 'reader', reached: w.projection.heard, tables: tables(w.projection.db) }],
     devices: names.map((name) => {
       const dev = w.devices[d(name)]!
       return {
@@ -212,13 +217,12 @@ export const act = {
   /** Messages already in a channel, written by the server. */
   history: (channel: string, from: number, count: number): Step[] =>
     Array.from({ length: count }, (_, i): Step => ({ do: 'serverInsert', ...message, key: `m${from + i}`, partition: channel, exclude: [] })),
-  /** A copy of the actor is taken; later, the actor is restored to it. */
-  copy: (): Step[] => [{ do: 'actorBackup' }],
-  restore: (): Step[] => [{ do: 'actorRestore' }],
-  /** The actor delivers downstream what it has not yet. The call may store everything and the answer be lost. */
+  /** The actor delivers downstream what its rows have come to since it last did. The call may store everything and the answer be lost. */
   deliverDownstream: (heard = true): Step[] => [{ do: 'deliverDownstream', outcome: heard ? 'stored' : 'unknown' }],
-  /** The reader reads everything that is waiting. */
-  read: (): Step[] => repeat(8, { do: 'read', i: 0 }),
+  /** The actor is asked for everything once more. */
+  tellAgain: (): Step[] => [{ do: 'tellAgain', forgotten: false }],
+  /** The projection reads everything that is waiting: the oldest first, or the one after it, so that they come out of order. */
+  read: (inOrder = true): Step[] => repeat(8, { do: 'read', i: inOrder ? 0 : 1 }),
   send,
   receive,
   deliver,
@@ -258,10 +262,8 @@ class Telling {
   say(who: Person, channel: string, n: number, excluded: Person[] = []) { return this.then([...act.say(who, channel, n, excluded), ...deliver]) }
   react(who: Person, to: string) { return this.then([...act.react(who, to), ...deliver]) }
   history(channel: string, from: number, count: number) { return this.then(act.history(channel, from, count)) }
-  copy() { return this.then(act.copy()) }
-  restore() { return this.then(act.restore()) }
   deliverDownstream(heard = true) { return this.then(act.deliverDownstream(heard)) }
-  read() { return this.then(act.read()) }
+  read(inOrder = true) { return this.then(act.read(inOrder)) }
   /** Both devices connected, with nothing in flight. */
   both() {
     return this.online('Alice').receive('Alice').online('Bob').receive('Bob')
@@ -435,51 +437,30 @@ export const scenes: Scene[] = [
     .end('blocked', 'blocking'),
 
   new Telling()
-    .start()
-    .frame('All in sync', 'Both devices have the task.')
-    .copy()
-    .frame('A copy is taken', 'The workspace as it stands at version 1. Nothing else changes.')
-    .rename('Bob', 2)
-    .send('Bob')
-    .receive('Bob')
-    .receive('Alice')
-    .offline('Alice')
-    .vote('Alice')
-    .frame('Work goes on', 'Bob renames the task, and everyone has the new title. Then Alice, offline, votes: the vote waits in her outbox.')
-    .restore()
-    .frame('Restored', 'The epoch is raised first, then the actor goes back to the copy. Every socket is closed. The devices still hold what they had.')
-    .online('Bob')
-    .receive('Bob')
-    .frame('Bob reconnects', 'It is another epoch, so what he holds is not from this actor: he takes the workspace whole. His rename came after the copy and is gone.')
-    .online('Alice')
-    .receive('Alice')
-    .send('Alice')
-    .receive('Alice')
-    .receive('Bob')
-    .frame('Alice reconnects', 'She takes it whole too. Her vote was made on the actor as it was, and this is another: it leaves her outbox and is handed to her app, which may make it again.')
-    .end('restored', 'restore'),
-
-  new Telling()
     .both()
-    .frame('Before', 'A workspace with no tasks. Nothing has been delivered downstream, and the reader holds nothing.')
+    .frame('Before', 'A workspace with no tasks. Nothing has been delivered downstream, and the projection holds nothing.')
     .add('Alice', 1)
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('A task is added', 'The actor committed it and told the devices. Nothing downstream has heard: delivery downstream comes after, and nothing waits for it.')
+    .frame('A task is added', 'The actor committed it and told the devices. Nothing downstream has heard: delivery comes after, and nothing waits for it.')
     .deliverDownstream()
-    .frame('Delivered downstream', 'The actor delivers its entries downstream, and first says that it is an actor not heard from before.')
+    .frame('Delivered downstream', 'The task as it is, and that this was all there was when the actor began to tell.')
     .read()
-    .frame('The reader reads', 'For an actor it has not heard from, the reader asks for all it holds. From then on it applies entries in order.')
+    .frame('The projection reads', 'It holds the task, and the version it was told at.')
     .rename('Bob', 2)
     .send('Bob')
     .receive('Bob')
     .receive('Alice')
     .deliverDownstream(false)
-    .frame('The answer is lost', 'The rename is delivered downstream and stored, but the actor never hears so.')
+    .frame('The answer is lost', 'The renamed task is stored in the stream, and the actor never hears so.')
+    .vote('Alice')
+    .send('Alice')
+    .receive('Alice')
+    .receive('Bob')
     .deliverDownstream()
-    .frame('Delivered downstream again', 'Not knowing, the actor delivers the same entry again. Two copies wait.')
-    .read()
-    .frame('Read once', 'Each entry says which version it follows. The second copy follows a version the reader is already past, and is passed over.')
+    .frame('Delivered again', 'Alice has voted meanwhile. Not knowing what was stored, the actor tells of every row changed since it last knew: the task once more, as it is now.')
+    .read(false)
+    .frame('Read out of order', 'The newer one was read first, and the older one after it. It is of an earlier version than the row held, so it changes nothing.')
     .end('delivered-downstream', 'downstream'),
 ]

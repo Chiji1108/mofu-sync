@@ -66,19 +66,6 @@ test('scene blocked: a message that excludes someone reaches none of their devic
   assert.deepEqual(rows(server(at[3]!).tables, 'messages')[0]!.values.excluded, ['Bob'])
 })
 
-test('scene restored: what came after the copy is gone, and what was never sent is handed back', () => {
-  const at = frames('restored')
-  assert.equal(tasks(server(at[2]!).tables)[0]!.title, 'Draft the brief')
-  // Restored: the epoch is another, and the title is the copy's.
-  assert.deepEqual([server(at[3]!).epoch, tasks(server(at[3]!).tables)[0]!.title], [1, 'Write the brief'])
-  assert.deepEqual(at[3]!.devices.map((d) => d.connection), ['closed', 'closed'])
-  // Bob takes it whole; Alice's vote, made on the actor as it was, leaves her outbox and she is told.
-  assert.equal(tasks(local(at[4]!.devices[1]!).tables)[0]!.title, 'Write the brief')
-  assert.deepEqual(tasks(server(at[5]!).tables), [{ title: 'Write the brief', assignee: 'no one', votes: 0, notes: [] }])
-  assert.deepEqual(local(at[5]!.devices[0]!).notices.map((n) => n.outcome), ['reset'])
-  assert.deepEqual(local(at[5]!.devices[0]!).outbox, [])
-})
-
 test('scene notes: two lines written apart are both in the notes, and no one is told anything', () => {
   const at = frames('notes')
   const notes = (tables: Table[]) => tasks(tables)[0]!.notes
@@ -92,15 +79,15 @@ test('scene notes: two lines written apart are both in the notes, and no one is 
   assert.deepEqual(at[4]!.devices.flatMap((d) => local(d).notices), [])
 })
 
-test('scene delivered-downstream: an entry delivered downstream twice is applied once', () => {
+test('scene delivered-downstream: a task told twice and read out of order is held as it last was', () => {
   const at = frames('delivered-downstream')
   const waiting = (i: number) => server(at[i]!).delivered as string[]
-  const reader = (i: number) => ({ reached: at[i]!.readers[0]!.reached, rows: tasks(at[i]!.readers[0]!.tables) })
-  assert.deepEqual([waiting(1), reader(1)], [[], { reached: 0, rows: [] }])
+  const projected = (i: number) => tasks(at[i]!.readers[0]!.tables)
+  assert.deepEqual([waiting(1), projected(1)], [[], []])
   assert.equal(waiting(2).length, 2)
-  assert.deepEqual(reader(3), { reached: 1, rows: tasks(server(at[3]!).tables) })
-  assert.equal(waiting(5).length, 2)
-  assert.deepEqual([waiting(6), reader(6)], [[], { reached: 2, rows: tasks(server(at[6]!).tables) }])
+  assert.deepEqual(projected(3), tasks(server(at[3]!).tables))
+  assert.deepEqual(waiting(5), ['the task as it is at version 2: "Draft the brief", 0 votes', 'the task as it is at version 3: "Draft the brief", 1 vote'])
+  assert.deepEqual([waiting(6), projected(6)], [[], tasks(server(at[6]!).tables)])
 })
 
 test('what a reader does by hand: every order of a few actions leaves nothing wrong', () => {
@@ -110,7 +97,7 @@ test('what a reader does by hand: every order of a few actions leaves nothing wr
     act.vote('Bob'), act.remove('Bob'), act.add('Bob', 3), act.note('Alice', 1), act.note('Bob', 2), act.note('Bob', 1),
     act.open('Alice', 'design'), act.open('Bob', 'design'), act.leave('Bob', 'design'), act.older('Bob', 'design'),
     act.say('Alice', 'design', 1), act.say('Bob', 'random', 2), act.say('Alice', 'design', 3, ['Bob']), act.react('Bob', 'm1'), act.react('Alice', 'm3'),
-    act.copy(), act.restore(), act.deliverDownstream(), act.deliverDownstream(false), act.read(),
+    act.deliverDownstream(), act.deliverDownstream(false), act.tellAgain(), act.read(), act.read(false),
   ]
   let seed = 7
   const pick = () => moves[(seed = (seed * 48271) % 2147483647) % moves.length]!

@@ -202,11 +202,7 @@
     {"do":"push","d":0},
     {"do":"push","d":1},
     {"do":"push","d":0},
-    {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0}
+    {"do":"push","d":1}
   ],
   "expect": {
     "actor": {"version":2},

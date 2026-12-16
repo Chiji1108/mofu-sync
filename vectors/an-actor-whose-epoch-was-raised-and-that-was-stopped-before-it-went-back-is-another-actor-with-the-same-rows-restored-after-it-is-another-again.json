@@ -24,9 +24,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"actorBackup"},
     {"do":"set","d":1,"table":"t","key":"k","col":"a","value":3,"bad":false},
     {"do":"release"},
@@ -42,8 +39,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
     {"do":"raiseEpoch"},
     {"do":"actorStarts"},
     {"do":"release"},
@@ -61,8 +56,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
     {"do":"actorRestore"},
     {"do":"release"},
     {"do":"connect","d":0},
@@ -78,9 +71,7 @@
     {"do":"deviceReads","d":1},
     {"do":"push","d":1},
     {"do":"push","d":0},
-    {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0}
+    {"do":"push","d":1}
   ],
   "expect": {
     "actor": {

@@ -24,10 +24,6 @@ export type Table = { name: string; rows: Row[] }
 export type ActorSnapshot = {
   id: string
   version: number
-  /** Kept outside the actor, and raised each time it is restored. */
-  epoch: number
-  /** The version at which a copy was last taken, if one was. */
-  copy: number | null
   tables: Table[]
   /** What it has delivered downstream that no one has read. */
   delivered: Seen<string[]>
@@ -71,7 +67,7 @@ export type DeviceSnapshot = {
   local: Seen<Local>
 }
 
-/** One that reads what an actor delivers downstream. */
+/** One that reads what an actor delivers downstream. `reached` is the greatest version it has heard of. */
 export type ReaderSnapshot = { id: string; reached: number; tables: Table[] }
 
 export type Snapshot = {

@@ -71,7 +71,7 @@ test('under first, a value once held stays, whatever the devices write, until th
   assert.ok(filled > 0 && kept > 0)
 })
 
-const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads', 'trim']
+const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads']
 
 test('a device writing alone gets exactly what its app saw', () => {
   // Writes the server would refuse are left out: the app's check refusing, and a check that leaves the writer out of its own row.
@@ -1182,7 +1182,6 @@ vector('under max, a lower value is applied and changes nothing: no version, no 
   w.step(make(0, 't', 'k', { a: 2 }))
   w.settle()
   const { version } = w.actor
-  const entries = w.actor.eventLog.length
   const heard = w.socks[1]!.down.length
   w.step(set(0, 1))
   // The device shows what its app wrote: it does not know the resolution.
@@ -1190,7 +1189,6 @@ vector('under max, a lower value is applied and changes nothing: no version, no 
   w.settle()
   assert.deepEqual(w.differences(), [])
   assert.equal(w.actor.version, version)
-  assert.equal(w.actor.eventLog.length, entries)
   assert.equal(w.socks[1]!.down.length, heard)
   // The batch is answered all the same: the outbox is empty, and the app sees the confirmed value.
   assert.equal(w.devices[0]!.outbox.length, 0)

@@ -24,9 +24,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"disconnect","d":1},
     {"do":"add","d":1,"table":"t","key":"k","amount":3,"bad":false},
     {"do":"serverRestart","table":"t","key":"k","col":"n","value":0},
@@ -46,8 +43,6 @@
     {"do":"push","d":1},
     {"do":"push","d":0},
     {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
     {"do":"add","d":1,"table":"t","key":"k","amount":2,"bad":false},
     {"do":"release"},
     {"do":"push","d":0},
@@ -61,9 +56,7 @@
     {"do":"push","d":0},
     {"do":"push","d":1},
     {"do":"push","d":0},
-    {"do":"push","d":1},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0}
+    {"do":"push","d":1}
   ],
   "expect": {
     "actor": {

@@ -13,8 +13,11 @@ const IDENTITY = 'mofu-identity'
 
 export type ActorOptions = Pick<Options, 'resolutions' | 'connect' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
   manifest: Manifest
-  /** The actor's epoch, kept outside it. It is read as the actor starts, and not again. */
-  epoch: () => Promise<number>
+  /**
+   * A number kept outside the actor, read as it starts and not again: one greater than the last makes it another actor, which every
+   * device takes whole. It is what an actor put back to an earlier state would need. Version 1 offers no such thing, and it is left out.
+   */
+  epoch?: () => Promise<number>
   /** How long a delete is remembered, in milliseconds. */
   tombstoneRetention: number
   /** Told what each transaction changed, as its last part. */
@@ -105,7 +108,7 @@ export class SyncActor {
     })
     // Nothing is delivered to the actor until it knows which life of it this is.
     void ctx.blockConcurrencyWhile(async () => {
-      const epoch = await options.epoch()
+      const epoch = (await options.epoch?.()) ?? 0
       const another = this.core.start(epoch)
       this.events?.start()
       const kept: Socket[] = []

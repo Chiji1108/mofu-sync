@@ -11,9 +11,6 @@
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
     {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"want","d":0,"partition":"x"},
     {"do":"push","d":0},
     {"do":"serverInsert","table":"m","key":"m2","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
@@ -28,11 +25,7 @@
     {"do":"actorReads","d":0},
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
-    {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0}
+    {"do":"push","d":0}
   ],
   "expect": {
     "actor": {

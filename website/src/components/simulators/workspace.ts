@@ -25,8 +25,8 @@ export type DeviceView = {
   told: Notice[];
 };
 export type View = {
-  server: { version: number; rows: TaskRow[]; messages: MessageRow[]; epoch: number; copy: number | null };
-  /** What the actor has delivered downstream and no one has read, and one reader of it. */
+  server: { version: number; rows: TaskRow[]; messages: MessageRow[] };
+  /** What the actor has delivered downstream and no one has read, and a projection that reads it. */
   downstream: { waiting: string[]; reader: { reached: number; rows: TaskRow[] } };
   devices: DeviceView[];
   /** The devices that could not be asked what they hold. */
@@ -71,7 +71,7 @@ export function read(snapshot: Snapshot): View {
         ]
       : [],
   );
-  const server = { version: actor.version, rows: tasks(actor.tables), messages: messages(actor.tables), epoch: actor.epoch, copy: actor.copy };
+  const server = { version: actor.version, rows: tasks(actor.tables), messages: messages(actor.tables) };
   const keys = [...server.messages, ...devices.flatMap((d) => d.messages)].map((m) => number(m.key));
   return {
     server,

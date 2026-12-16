@@ -772,7 +772,6 @@ function Wire() {
         </text>
         <text x={200} y={70} textAnchor="middle" className="fill-fd-muted-foreground text-[11px]">
           SQLite · version {now.server.version}
-          {scene.kind === 'restore' ? ` · epoch ${now.server.epoch}` : ''}
         </text>
 
         {now.devices.map((device) => {
@@ -897,26 +896,7 @@ export function SyncSteps({ scene: id, view: showing = 'app' }: { scene: string;
   );
 }
 
-/** The operator's two moves: a point to restore to, and the workspace restored to it. */
-function Restore() {
-  const copy = useSim((s) => s.now.server.copy);
-  const onDo = useSim((s) => s.do);
-  return (
-    <Part title="A point to restore to">
-      <p className="text-sm">{copy === null ? 'none marked' : `marked at version ${copy}`}</p>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        <button type="button" className={button} onClick={() => onDo(act.copy())}>
-          Mark this point
-        </button>
-        <button type="button" className={button} disabled={copy === null} onClick={() => onDo(act.restore())}>
-          Restore to it
-        </button>
-      </div>
-    </Part>
-  );
-}
-
-/** What the actor has delivered downstream, and one reader of it. */
+/** What the actor has delivered downstream, and a projection that reads it. */
 function Downstream() {
   const { waiting, reader } = useSim((s) => s.now.downstream);
   const onDo = useSim((s) => s.do);
@@ -942,12 +922,15 @@ function Downstream() {
           <button type="button" className={button} onClick={() => onDo(act.deliverDownstream(false))}>
             Deliver, and lose the answer
           </button>
+          <button type="button" className={button} onClick={() => onDo(act.tellAgain())}>
+            Ask for everything again
+          </button>
         </div>
       </div>
       <div className="flex flex-col gap-2 rounded-lg border bg-fd-card p-3">
         <div className="flex items-baseline justify-between">
-          <p className="font-semibold">A reader</p>
-          <p className="text-xs text-fd-muted-foreground">up to version {reader.reached}</p>
+          <p className="font-semibold">A projection</p>
+          <p className="text-xs text-fd-muted-foreground">heard of version {reader.reached}</p>
         </div>
         <Part title="Its own copy of the tasks">
           <Rows rows={reader.rows} />
@@ -955,6 +938,9 @@ function Downstream() {
         <div className="flex flex-wrap gap-1.5">
           <button type="button" className={button} disabled={waiting.length === 0} onClick={() => onDo(act.read())}>
             Read what is waiting
+          </button>
+          <button type="button" className={button} disabled={waiting.length < 2} onClick={() => onDo(act.read(false))}>
+            Read it out of order
           </button>
         </div>
       </div>
@@ -1022,21 +1008,6 @@ function Compare() {
               })}
             </tr>
           ))}
-          {scene.kind === 'restore' && (
-            <tr className="border-b">
-              <th className={cn(cell, 'font-sans font-normal text-fd-muted-foreground')}>Epoch</th>
-              <td className={cell}>
-                <Flash on={String(now.server.epoch)} tone="green">
-                  {now.server.epoch}
-                </Flash>
-              </td>
-              {now.devices.map((d) => (
-                <td key={d.name} className={cell}>
-                  —
-                </td>
-              ))}
-            </tr>
-          )}
           <tr className="border-b">
             <th className={cn(cell, 'font-sans font-normal text-fd-muted-foreground')}>Version</th>
             <td className={cell}>{now.server.version}</td>
@@ -1196,27 +1167,6 @@ function Figure() {
       <motion.div key={showing} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2 }} className="flex flex-col gap-3 border-t pt-3">
         {showing === 'sync' && <Wire />}
         {showing === 'internals' && <Compare />}
-
-        {/* Where an actor is restored, the app's view shows the server too: it is what the story is about. */}
-        {showing === 'app' && scene.kind === 'restore' && (
-          <div className="rounded-lg border bg-fd-card p-3">
-            <div className="mb-1 flex items-baseline justify-between">
-              <p className="font-semibold">Server</p>
-              <p className="text-xs text-fd-muted-foreground">
-                epoch {now.server.epoch} · version {now.server.version}
-              </p>
-            </div>
-            <Flash on={JSON.stringify(now.server.rows)} tone="green">
-              <Rows rows={now.server.rows} />
-            </Flash>
-            {driving && <Restore />}
-          </div>
-        )}
-        {showing !== 'app' && scene.kind === 'restore' && driving && (
-          <div className="rounded-lg border bg-fd-card p-3">
-            <Restore />
-          </div>
-        )}
 
         {scene.kind === 'downstream' && (
           <fieldset disabled={!driving} className="contents">

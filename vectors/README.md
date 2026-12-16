@@ -80,12 +80,11 @@ What the server and its operator do:
 | `rules` | the server is deployed with other resolutions |
 | `pass`, `clock` | so much `time` passes; device `d`'s clock is set `ahead` of the server's, or behind it |
 | `deploy`, `rollback`, `release` | the server takes another contract (`breaking` or one that only adds), goes back to the one before, and the newest build of the app becomes one for the contract the server has |
-| `trim`, `forget` | the event log is trimmed, which no device notices; tombstones expire |
+| `forget` | tombstones expire |
 | `actorBackup`, `actorRestore` | the actor is copied, and put back as the copy: it raises its epoch, goes back and starts |
 | `raiseEpoch` | the first part of a restore alone: the actor raises its epoch and goes on. An `actorRestore` that follows finishes it, and does not raise the epoch again unless the actor started in between |
 | `actorStarts` | the actor stops and starts, and reads its epoch; its sockets stay open, unless it finds that it is another |
 | `deviceBackup`, `deviceRestore`, `startAsNewClient` | device `d`'s database is copied, and put back as the copy with the app started again; the app goes on as a new client, where the device found that it was set back |
-| `deliverDownstream`, `read` | the actor delivers its entries downstream (`stored`, `lost`, or stored without the actor hearing so: `unknown`), and a reader reads one of the records waiting, in no order |
 
 ## What is expected
 

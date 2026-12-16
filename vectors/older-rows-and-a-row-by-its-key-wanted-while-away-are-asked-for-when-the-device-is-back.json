@@ -20,14 +20,6 @@
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
     {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
-    {"do":"read","i":0},
     {"do":"disconnect","d":0},
     {"do":"older","d":0,"partition":"x"},
     {"do":"fetch","d":0,"key":"m1"},
@@ -44,8 +36,7 @@
     {"do":"actorReads","d":0},
     {"do":"deviceReads","d":0},
     {"do":"push","d":0},
-    {"do":"push","d":0},
-    {"do":"deliverDownstream","outcome":"stored"}
+    {"do":"push","d":0}
   ],
   "expect": {
     "actor": {
