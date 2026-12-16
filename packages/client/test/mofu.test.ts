@@ -375,6 +375,10 @@ test('what was refused is kept with what was written until the app has dealt wit
   console.error = said
   stop()
   assert.deepEqual([b.kept, heard.length], [1, 2])
+  // One who leaves before it is told leaves it to the next.
+  b.sync.outcomes((o) => heard.push(o.values))()
+  await new Promise((r) => setTimeout(r, 20))
+  assert.deepEqual([b.kept, heard.length], [1, 2])
   b.sync.outcomes((o) => heard.push(o.values))
   await until('it is dealt with', () => b.kept === 0)
   assert.deepEqual(heard, Array(3).fill({ state: 'doing' }))

@@ -157,10 +157,9 @@ export class Mofu {
     try {
       while (this.tellAgain) {
         this.tellAgain = false
-        // Looked at each time, for those who listened may have left meanwhile.
-        if (!this.sends || this.listeners.size === 0) continue
         const next = (await this.device.outcomes()).find((o) => !this.failed.has(o.id))
-        if (!next) continue
+        // Looked at after the read, for those who listened may have left meanwhile: told to nobody, it would be lost.
+        if (!next || !this.sends || this.listeners.size === 0) continue
         this.tellAgain = true
         try {
           await Promise.all([...this.listeners].map(async (l) => l(next)))
