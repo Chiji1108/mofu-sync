@@ -44,7 +44,7 @@ search(reader: Identity, words: string) {
     .from(messages)
     .where(and(gt(at, 0), visibleTo(messages, reader)))
     .orderBy(desc(arrival(messages)))
-    .limit(20)
+    .limit(21) // one more than is shown, which says that there are more
     .all()
 }
 ```
@@ -89,7 +89,7 @@ function onDevice(workspace: string, words: string) {
     .from(messages)
     .where(and(eq(messages.workspace, workspace), words === '' ? sql`false` : gt(at, 0)))
     .orderBy(sql`${arrived} desc nulls first`)
-    .limit(most)
+    .limit(most + 1) // as the server does
 }
 ```
 
@@ -141,7 +141,11 @@ Nor is it asked while `composing`: Japanese is typed as sounds and then turned i
   const there = answer?.words === words ? answer.hits : undefined
   // Where both have a message, it is as this device has it: an edit may not have been sent.
   const hits = new Map([...(there ?? []), ...here].map((hit) => [hit.id, hit]))
+  // They are counted together: a few of this device's own may be what makes them more than is shown.
+  const more = hits.size > most
 ```
+
+Each side is asked for one more than is shown. So it is known whether there are more, also where the server has nineteen and five were never sent.
 
 **The server's answer is the screen's, and not a row.** It could have been brought into the table, by `fetch` with each key. Then
 every search would leave rows behind that nobody opened, received and kept up from then on, and there is no letting go of them one by one.

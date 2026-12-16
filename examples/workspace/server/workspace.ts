@@ -208,7 +208,7 @@ export class WorkspaceActor extends DurableObject<Env> {
       .from(messages)
       .where(and(gt(at, 0), visibleTo(messages, reader)))
       .orderBy(desc(arrival(messages)))
-      .limit(20)
+      .limit(21) // one more than is shown, which says that there are more
       .all()
   }
 

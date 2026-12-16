@@ -421,6 +421,30 @@ Object.assign(tests, {
     await until('it is said to be gone', () => alice.text.includes('That message is not there any more'))
     await alice.close()
   },
+  async 'search: whether more was found than is shown is said of the server\'s and the device\'s together'() {
+    const w = await workspace()
+    await w.say(0, 19)
+    const alice = await w.device('alice-laptop').open(w.channelId)
+    await until('the channel is shown', () => alice.line('line 18'))
+    const says = async (words: string, what: string) => {
+      await alice.search(words)
+      await until(`the server has answered: ${what}`, () => alice.found.at(-1) === what)
+      return alice.found.length - 1
+    }
+    is(await says('line', 'That is all there is.'), 19, 'what the server has')
+    // Not sent: the server goes on finding nineteen, and they are more than twenty with these.
+    alice.app.network(false)
+    await alice.write('line of mine 0')
+    is(await says('LINE', 'That is all there is.'), 20, 'twenty, which is all that is shown')
+    for (let i = 1; i < 5; i++) await alice.write(`line of mine ${i}`)
+    is(await says('Line', 'Only the newest are shown. More words find fewer.'), 20, 'twenty-four')
+    is(alice.found.slice(0, 5).every((l) => l.includes('line of mine')), true, 'those not sent, first')
+    // Sent, the server has them all, and says the same.
+    alice.app.network(true)
+    await alice.actor.waitForPendingWrites()
+    is(await says('lIne', 'Only the newest are shown. More words find fewer.'), 20, 'twenty-four on the server')
+    await alice.close()
+  },
   async 'search with no network: what is on the device is found at once, and that it is not all is said. Who may not read it finds nothing'() {
     const w = await workspace()
     await w.say(0, 3)

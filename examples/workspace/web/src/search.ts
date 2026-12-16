@@ -25,7 +25,7 @@ function onDevice(workspace: string, words: string) {
     .from(messages)
     .where(and(eq(messages.workspace, workspace), words === '' ? sql`false` : gt(at, 0)))
     .orderBy(sql`${arrived} desc nulls first`)
-    .limit(most)
+    .limit(most + 1) // as the server does
 }
 
 /**
@@ -61,9 +61,11 @@ export function useSearch(workspace: string, words: string, composing: boolean) 
   const there = answer?.words === words ? answer.hits : undefined
   // Where both have a message, it is as this device has it: an edit may not have been sent.
   const hits = new Map([...(there ?? []), ...here].map((hit) => [hit.id, hit]))
+  // They are counted together: a few of this device's own may be what makes them more than is shown.
+  const more = hits.size > most
   return {
     hits: [...hits.values()].sort((a, b) => (b.arrival ?? Number.MAX_SAFE_INTEGER) - (a.arrival ?? Number.MAX_SAFE_INTEGER)).slice(0, most),
     /** What the server said: nothing yet, all there is, only the newest, or it could not be asked. */
-    server: there === undefined ? ('asked' as const) : there === null ? ('away' as const) : there.length < most ? ('all' as const) : ('newest' as const),
+    server: there === undefined ? ('asked' as const) : there === null ? ('away' as const) : more ? ('newest' as const) : ('all' as const),
   }
 }
