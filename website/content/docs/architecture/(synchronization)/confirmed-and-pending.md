@@ -124,7 +124,7 @@ Three things the rules left open, decided by what held when run.
   away for long is not skipped ahead to the newest page: it is sent what
   changed, or it starts over.
 - **Catch-up sends what the rows have come to, in one message.** It sent
-  every kept change again, so a message taken back was sent to a phone
+  every change again, so a message taken back was sent to a phone
   that had never had it, and then deleted there. Sent in parts, what has
   come so far would be neither what the device had nor what the actor
   has: a row taken in before the cut and deleted after it would stay,
@@ -137,6 +137,11 @@ Three things the rules left open, decided by what held when run.
   which life of its parent it followed (whoever knows the new parent has
   seen past the delete), and a tombstone not counting against someone
   it excluded.
+
+- **Rows, outbox and actor id are of one actor.** A device was reset as it read the welcome of an actor that had been
+  restored, and kept showing the old rows until the new ones came. What the app wrote in between was made on the old rows and was sent
+  to the new actor, with versions that actor had never given. So the device is reset in the transaction that replaces its rows
+  ([Reset](/docs/spec/connecting#reset)).
 
 And one thing found: with the three rules, a device never sends a batch
 the server has applied. It sends only once caught up, and catching up

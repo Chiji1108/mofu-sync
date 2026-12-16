@@ -27,7 +27,6 @@
   "expect": {
     "actor": {
       "version": 2,
-      "changeLog": 1,
       "t": [
         {"key":"k","a":1,"b":2,"n":0,"s":[],"doc":[]}
       ]

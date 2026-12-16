@@ -80,6 +80,8 @@ export class World {
   private previous?: Contract
   private families = 0
   private madeUnder = new Map<string, Contract>()
+  /** The actor whose rows a device had when each operation was made, where it held any. */
+  private madeOn = new Map<string, number | null>()
   private resetByUpdate = false
   /** The cursor each device had, and for which actor and identity, to see that it does not go back. */
   private last: ({ actor: number; identity: number; cursor: number } | undefined)[] = []
@@ -113,6 +115,7 @@ export class World {
     this.reached.set(this.actor.epoch, Math.max(was, this.actor.version))
     for (const dev of this.devices) for (const o of dev.outbox) o.made ??= this.nextMade++
     for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeUnder.has(`${dev.id}:${o.seq}`)) this.madeUnder.set(`${dev.id}:${o.seq}`, dev.contract)
+    for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeOn.has(`${dev.id}:${o.seq}`)) this.madeOn.set(`${dev.id}:${o.seq}`, dev.actorId)
   }
 
   /** The server's contract is another: a socket it no longer takes is closed before anything is read from it or sent to it. */
@@ -245,7 +248,7 @@ export class World {
         if (!additive(dev.contract, contract)) this.resetByUpdate = true
         this.updated(s.d, contract)
         // A seq given since the copy will be given again, to another operation.
-        for (const id of this.madeUnder.keys()) if (id.startsWith(`${dev.id}:`) && Number(id.split(':')[1]) > dev.lastSeq) this.madeUnder.delete(id)
+        for (const made of [this.madeUnder, this.madeOn]) for (const id of made.keys()) if (id.startsWith(`${dev.id}:`) && Number(id.split(':')[1]) > dev.lastSeq) made.delete(id)
         this.last[s.d] = undefined
         return
       }
@@ -301,6 +304,8 @@ export class World {
           // Nothing is read from a socket whose contract the actor does not take, and no operation is applied that the actor would read differently.
           if (!sock.contract || !additive(sock.contract, this.actor.contract)) this.problems.push(`a push of device ${dev.id} was read under a contract the actor does not take`)
           for (const o of m.ops) if (!additive(this.madeUnder.get(`${dev.id}:${o.seq}`)!, this.actor.contract)) this.problems.push(`operation ${o.seq} of device ${dev.id} was recorded under a contract the actor does not read`)
+          // Its versions say nothing to another actor than the one whose rows it was made on.
+          for (const o of m.ops) if ((this.madeOn.get(`${dev.id}:${o.seq}`) ?? this.actor.id) !== this.actor.id) this.problems.push(`operation ${o.seq} of device ${dev.id} was made on the rows of another actor`)
           if (m.ops.length === 0) this.problems.push(`device ${dev.id} pushed a batch with nothing in it`)
           sock.lastPush = m
           this.actor.push(dev.id, m)
@@ -359,14 +364,14 @@ export class World {
 
   /** The actor reads something said. It changes nothing that is stored. */
   private said(d: number, sock: Socket, m: Say) {
-    const before = [this.actor.version, this.actor.changeLog.length]
+    const before = [this.actor.version, this.actor.eventLog.length]
     if ('event' in m) this.events.get(m.event)!.identity = sock.identity
     else if (!m.bad) {
       if (m.presence === null) delete this.present[d]![m.speaker]
       else this.present[d]![m.speaker] = { value: m.presence, exclude: m.exclude }
     }
     this.actor.say(sock, m)
-    if (before[0] !== this.actor.version || before[1] !== this.actor.changeLog.length) this.problems.push('something said was stored')
+    if (before[0] !== this.actor.version || before[1] !== this.actor.eventLog.length) this.problems.push('something said was stored')
   }
 
   /** The actor finds a device's earlier sockets closed: the first `n` of them, or all. */

@@ -374,7 +374,6 @@
   "expect": {
     "actor": {
       "version": 5,
-      "changeLog": 5,
       "m": [
         {"key":"m1","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
         {"key":"m2","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},

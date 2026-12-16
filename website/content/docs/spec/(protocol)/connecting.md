@@ -48,8 +48,8 @@ one. Who was present on it is gone for the others.
 - hello's `synced_identity` is not the socket's identity: what the device holds
   was sent to someone else, and rows may have excluded one of the
   two;
-- the device's cursor is before *change log start* (the actor no longer keeps
-  what the device missed);
+- the device's cursor is before *expired through* (the actor no longer knows
+  of every delete the device missed, [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry));
 - the actor chooses to: what it would send to continue is more than one
   message holds, or than it will send.
 
@@ -60,8 +60,9 @@ its rows meanwhile.
 
 Before it does anything else with a welcome, the device compares
 `last_batch` with its own *last batch*
-([A database set back](#a-database-set-back)). Then, if the actor's id is
-not the one the device holds, the device is reset ([Reset](#reset)).
+([A database set back](#a-database-set-back)). If the actor's id is
+not the one the device holds, the welcome is of a full resync, and the device is reset when that is
+complete ([Reset](#reset)). Until then it holds the rows, the outbox and the actor id it held.
 
 ## Catch-up
 
@@ -77,9 +78,9 @@ The last message always says the last batch applied from this client
 
 **Continuing**, the actor sends one message: what the rows have come to
 since the cursor, not each change on the way. Its `after` is the device's
-cursor and its `version` is welcome's. The change log says which rows
-changed and which of their columns were written; the values are those the
-rows hold at that reading.
+cursor and its `version` is welcome's. It is read from the actor's rows and tombstones alone: a row whose
+*arrival version* is greater than the cursor is new, a column whose version is greater was written since, and a
+tombstone whose version is greater is a delete.
 
 A row is looked at by its lives. *Before* is the generation the
 identity was sent as of the cursor, *now* the generation it may be sent at
@@ -97,6 +98,7 @@ excluded the identity.
 - A row deleted with its parent is told by the parent's *delete*.
 - Whom a row excludes is of its life. A delete is left out or sent by
   whom the deleted row excluded, whatever the row now under its key says.
+  One of a life that arrived after the cursor is not sent.
 - A merging column is sent as the document the actor holds, as the payload
   to merge in, and not as the payloads that made it. A column
   restarted since carries its new generation, and is put in place of what
@@ -128,8 +130,9 @@ carry no `after`:
 A device writes what a full resync sends over its confirmed rows. When it has
 written the last message it removes, in that transaction, every confirmed
 row it did not just receive and every held range; it sets *synced identity* to
-welcome's identity, and its cursor to the message's version. It keeps its
-outbox and its wanted partitions, none of which it now holds.
+welcome's identity, its actor id to welcome's, and its cursor to the message's version. If the actor is another than
+the one it held, it is reset in that same transaction ([Reset](#reset)). Otherwise it keeps its
+outbox. It keeps its wanted partitions, none of which it now holds.
 
 A device does not push, and does not ask for a page, until it has caught
 up.
@@ -161,8 +164,8 @@ This one rule covers every case:
   batch). The last message of catch-up names the batch, continuing or in
   a full resync. The values the batch wrote come by the same road, where
   nothing has been written over them since.
-- **The actor is not the one the device last spoke to**. The device was
-  reset on reading the welcome: its outbox is empty and it has no
+- **The actor is not the one the device last spoke to**. The device is
+  reset as the new actor's rows replace the old: its outbox is then empty and it has no
   in-flight batch.
 
 The app is told **removed** of an operation only where no result will
@@ -211,9 +214,11 @@ So a database that is copied stays outside what is promised
 A device is **reset** for one actor when what it recorded for that actor
 can no longer be sent to it:
 
-- a welcome names an actor id that is not the one the device holds: the
+- a full resync from an actor whose id is not the one the device holds is complete: the
   actor was restored ([Restore](/docs/spec/actor-state#restore)), and the
-  outbox was made on rows and versions that actor does not have;
+  outbox was made on rows and versions that actor does not have. It is done then, and not when the welcome is
+  read, since the app may write in between, on the rows of the actor before: such a write names versions of that actor
+  too;
 - the app opens the database with a manifest under which the outbox would
   not say what it said ([Contracts that differ](#contracts-that-differ));
 - the app lets go of the actor ([Letting go of an actor](#letting-go-of-an-actor)).
@@ -228,7 +233,7 @@ In one transaction the device:
 - gives up its cursor, and where the actor is another, its
   *seen-through version*.
 
-It keeps its rows until a full resync has replaced them, and its wanted
+It keeps its rows until a full resync has replaced them, which for another actor is at once, and its wanted
 partitions. The app then sees the confirmed rows alone. Nothing of
 another actor's is touched, nor any table that is not synced.
 

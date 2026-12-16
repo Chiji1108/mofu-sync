@@ -269,7 +269,7 @@
     {"do":"read","i":0}
   ],
   "expect": {
-    "actor": {"version":2,"changeLog":2},
+    "actor": {"version":2},
     "devices": [
       {
         "confirmed": {},

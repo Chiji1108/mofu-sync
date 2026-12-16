@@ -91,9 +91,7 @@ title: Open questions
     releases. The file says its form, and what a change of form does to
     apps in the field is not written;
   - which differences between two manifests are safe is a list that has
-    been read. The model has one definition throughout;
-  - a column whose strategy is `server()` with no function for it is found
-    when the sync actor starts, not by the compiler.
+    been read. The model has one definition throughout.
 - Column strategies ([Conflict resolution](/docs/architecture/conflicts#column-strategies))
   are in the design, the protocol
   ([Column strategies](/docs/spec/definition#column-strategies)), the
@@ -107,7 +105,7 @@ title: Open questions
   - `set()` and `map()` hold JSON in a text column. Which values an
     element or a key's value may be, and how two JSON texts of one value
     are known to be equal, is not written. A map is not in the model;
-  - `any()`, `all()`, `min()` and `server()` are in the API; the model
+  - `any()`, `all()` and `resolve()` are in the API; the model
     runs *overwrite*, *reject*, *latest edit*, *first*, *max* and *min*;
   - what a device may show before the server answers. It shows what its
     app wrote. Telling it the resolution as a hint, for a closer
@@ -207,10 +205,8 @@ title: Open questions
   each client must expose of its pending changes, whether watching a
   Durable Object keeps it awake, and who may watch a deployed one. The
   shape of what is observed was drawn from the model alone.
-- The two retention periods ([Terms](/docs/spec/terms#storage-and-recovery)).
-  Whether a tombstone may expire before the change log entry of its delete
-  is trimmed, or the tombstone's period must be the longer. And what an
-  app should be told of the tombstone's period: it is also how long a
+- The one retention period ([Terms](/docs/spec/terms#storage-and-recovery)), for how long a delete is remembered. What an
+  app should be told of it: it is also how long a device may be away and still continue, and how long a
   batch result is kept, so it decides when an operation can come back
   *removed*.
 - **Data from before Mofu** ([Turn sync on where there is already data](/docs/guides/existing-data)).

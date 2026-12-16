@@ -31,15 +31,14 @@ export class WorkspaceActor extends DurableObject<Env> {
     definition: workspace,
     // What is known of it outside it: that it exists, and which life this is.
     control: d1(this.env.CONTROL),
-    changeLogRetention: days(30),
     tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },
-    // For each entry of the change log, after the commit.
+    // For each transaction, as its last part.
     changed: (changes) => {
       this.tellAssignees(changes)
       this.celebrate(changes)
     },
-    use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+    use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES, undeliveredRetention: days(7) })],
     // Photos, videos and documents: the Worker passes the bytes to R2 and from it, and never through this actor.
     attachments: {
       store: attachments({ bucket: this.env.FILES }),

@@ -291,18 +291,16 @@ What an actor keeps besides the app's rows
 
 - **Version**: a counter in an actor. Every row change the actor applies
   takes the next number.
-- **Change log**: one entry for each transaction that changed synced
-  tables, or several for a large one, by which catch-up knows what changed. It is kept for a period, not for
-  ever: the **change log start version**, or **change log start**, is the
-  version before the oldest entry. The app sets the period
-  (`changeLogRetention`), counted from when an entry's transaction was
-  made, and may set the most room the change log takes.
-- **Tombstone**: what an actor keeps of a deleted row: its table, key and
-  generations, and the version of the delete.
+- **Tombstone**: what an actor keeps of one life of a row that was deleted: its table, key,
+  generations, arrival version and visibility, and the version of the delete.
 - **Tombstone expiry**: an actor drops a tombstone after a period the app
   sets (`tombstoneRetention`), counted from when the row was deleted, by
   the actor's clock; or never. After the same period it may drop a batch
   result, which is when an operation can be told *removed*.
+- **Expired through**: the greatest version of a tombstone that has expired. A device whose cursor is before it
+  takes the actor whole.
+- **Event log**: every change in full, in order, kept in the actor for whoever must be told of each and has not been
+  yet. No part of sync: an app that tells no one of every change has none.
 - **Released object**: the bytes of an attachment an actor has released,
   or of an upload given up, by their name in storage, until they are
   deleted.
@@ -312,8 +310,8 @@ What an actor keeps besides the app's rows
   back or copied is not a restore: Mofu takes for granted that it does
   not happen.
 
-An outbox and a change log are not the same thing. The outbox is a
-device's, and holds what is not yet confirmed. The change log is an
+An outbox and an event log are not the same thing. The outbox is a
+device's, and holds what is not yet confirmed. The event log is an
 actor's, and holds what is.
 
 Everything a device keeps is kept per actor. A row is named by its actor, its
@@ -332,8 +330,8 @@ differs.
 | batch result | acknowledgement | It says the result of each row change, not only that the batch arrived. |
 | tombstone | tombstone | The same. |
 | row generation | incarnation, row epoch | The same as an incarnation. Here an epoch is an actor's, never a row's. |
-| change log | operation log, write-ahead log | It is a window, trimmed by age. A device behind it is resynced. |
-| full resync | snapshot, initial sync | A procedure. A device's first catch-up is one; so is a later one behind the change log start. |
+| event log | operation log, write-ahead log, changefeed | Nothing is worked out from it: devices catch up from the rows. It is a transactional outbox, empty once all are told. |
+| full resync | snapshot, initial sync | A procedure. A device's first catch-up is one; so is one after the actor's tombstones have expired. |
 | catch-up | initial sync, backfill | It also covers what a device missed while it was away. |
 | cursor | checkpoint, last seen version | Not the last version seen: that is the seen-through version. |
 | held range | window, subscription | Of a paged table, by arrival version. |

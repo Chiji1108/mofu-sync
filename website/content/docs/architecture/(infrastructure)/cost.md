@@ -14,8 +14,8 @@ What that decides:
 - **Few rows written for each change.** On the server Mofu's record of a
   row is in the row, packed into one column of Mofu's
   ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)): a change writes the app's row
-  and an entry of the change log, not a record beside the row and not one
-  per column.
+  and an index on its version, not a record beside the row, not one
+  per column, and no log.
 - **Changes sent together.** A device gathers what the app wrote over a
   short moment into one batch, so many edits wake the sync actor once and
   write one record of the batch. How long it gathers is the app's to set; a
@@ -23,14 +23,14 @@ What that decides:
 - **Asleep whenever nothing is said.** Sockets hibernate, and keepalives
   are answered without waking the sync actor.
 - **Nothing kept for good that grows with edits.** The latest state, and
-  the changes of a recent period only; those, deletes and kept answers
-  are dropped after their periods ([Conflict resolution](/docs/architecture/conflicts)).
+  tombstones and kept answers,
+  which are dropped after a period ([Conflict resolution](/docs/architecture/conflicts)).
   What stays is one number for each device that has sent a batch, and the
   tombstones where the app says never to expire them. An app that wants
   every change kept adds a history outside the actor, and pays for it
   there ([Downstream](/docs/architecture/downstream)).
-- **A reconnect reads what changed.** Catch-up reads the kept changes, and
-  the rows they name, and does not search the tables.
+- **A reconnect reads what changed.** Catch-up finds the rows that changed
+  by an index on their versions, and does not search the tables.
 - **Not everything sent to everyone.** A paged table sends a page, not the
   table ([Partial sync](/docs/architecture/partial-sync)).
 

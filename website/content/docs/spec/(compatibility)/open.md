@@ -16,12 +16,8 @@ title: Open questions
   arrived, and whether it keeps an index of its own for it.
 - A row deleted with the rows that follow it: whether a table may ask
   that they stay.
-- Whether an entry of the change log need hold values at all. Catch-up reads
-  from it only which rows and columns changed, whom each change excluded, and
-  the generations; what is delivered downstream still needs the values, and
-  `changed`, told again, needs the row as it was before and after. How much larger that makes the change log is not measured.
-- Whether several entries of the change log may share a row so that
-  removing them writes less.
+- How many tombstones a key that is deleted and made again many times may leave, where they expire late or never: each
+  life leaves one. Whether the actor may join those of one key is not designed.
 - How a composite primary key is kept as one value in Mofu's own tables.
   It must come out the same on the device, where a trigger writes it in
   SQL, and on the actor, for every value a key column may hold. On the
@@ -34,7 +30,7 @@ title: Open questions
 - Whether a batch can ask to be applied all or nothing. That alone would
   keep the changes of one transaction of the app's together: a device
   reads its outbox only between transactions, so a batch is always made of
-  whole ones, and the actor's entry for a batch reaches other devices as
+  whole ones, and what the actor makes of a batch reaches other devices as
   one message. What it would not give is judging each transaction of a
   batch apart. For that the outbox would have to say where each ends, which a
   trigger cannot see and a commit hook cannot write; and Room has no such

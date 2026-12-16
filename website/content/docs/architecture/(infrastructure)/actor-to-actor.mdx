@@ -8,11 +8,11 @@ Getting it there without loss, and without doing it twice, is the same
 problem as syncing a device, and the same answer serves: the receiver
 remembers how far it has taken, and asks for what came after.
 
-1. A change commits in the person's sync actor. Mofu tells the app's
-   function at once, and again if the function fails or the sync actor stops before it is done
+1. Something changes in the person's sync actor. Mofu tells the app's
+   function in the same transaction, and again if the function fails
    ([When `changed` is called](/docs/architecture/server#when-changed-is-called)).
 2. In that function the app notes, in a table of its own, which groups' sync actors are to hear that there is news. The
-   note is kept with the telling, so none is forgotten. It then tells them, and takes each off once
+   note is kept with the change, so none is forgotten. It then tells them, and takes each off once
    it has heard. An alarm tries those that are left.
 3. The group's sync actor asks the person's for everything after the
    moment it last took: an epoch and a version.
@@ -62,7 +62,7 @@ async pull(workspace: string): Promise<void> {
     if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
     for (const c of news.changes) {
       if (c.table !== 'tasks') continue
-      const key = { workspace, taskId: c.row.id }
+      const key = { workspace, taskId: c.row.id! }
       const mine = c.kind !== 'delete' && `people/${c.row.assignee}` === this.ctx.id.name
       if (this.has(key)) {
         if (mine) this.mofu.update(myTasks, key, { title: c.row.title, done: c.row.done })

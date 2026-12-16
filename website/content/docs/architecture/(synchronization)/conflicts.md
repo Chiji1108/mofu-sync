@@ -36,11 +36,10 @@ than the period.
   can no longer tell it from a new row. A shorter period saves room and
   rows written; a longer one widens the promise.
 
-**What a device missed is kept for a shorter period**, which the app also
-sets. A device that was away for longer takes the whole sync actor again.
-Its own unsent changes are kept.
+**A device that was away for longer than that takes the whole sync actor again**, since it might hold a row it would
+not be told is gone. Its own unsent changes are kept.
 
-The rules are in [the protocol](/docs/spec), [Trimming the change log](/docs/spec/actor-state#trimming-the-change-log) and [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry).
+The rules are in [the protocol](/docs/spec), [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry).
 
 ## Column strategies
 
@@ -62,7 +61,7 @@ device sends:
 
 | Kind | A device sends | Strategies | What every client needs |
 | --- | --- | --- | --- |
-| **Value** | the value written, the version it was written on, and when | `replace()`, `first()`, `max()`, `min()`, `any()`, `all()`, `server()` | nothing of the strategy: a value is a value |
+| **Value** | the value written, the version it was written on, and when | `replace()`, `first()`, `max()`, `min()`, `any()`, `all()`, `resolve()` | nothing of the strategy: a value is a value |
 | **Operation** | what the write did | `counter()`, `set()`, `map()` | Mofu's own code for it, which every client has |
 | **Payload** | a part of a document, in a library's format | `yjs()`, a format of the app's own (`custom()`) | the library, in its language |
 
@@ -100,14 +99,18 @@ a **conflict**.
 | `first()` | the arriving value, only where the column holds null | who took a request; when an invitation was accepted; who a message is from |
 | `max()`, `min()` | the greater, or the lesser, of the value held and the value arriving | how far someone has read; the earliest time seen |
 | `any()`, `all()` | true if either is; true only if both are | done, once done; allowed, while no one objects |
-| `server()` | what the app's function returns | anything else the app can say as a function of two values |
+| `resolve(function)` | what the app's function returns, unless it refuses | anything else the app can say as a function of two values |
+
+They are one thing: **a function of the value held, the value arriving and whether they are in conflict, which returns the value to hold
+or refuses the write.** The names above it are such functions, ready made, and `resolve` takes one of the app's own. `latestEdit` is the
+exception: it needs the time of each edit, which the server keeps for the columns that ask for it.
 
 - **A resolution runs on every write, in conflict or not.** 30 written
   over a 50 the device had seen is no conflict, and under `max()` the
   column still holds 50.
 - **Applied does not mean changed.** That write is answered *applied*:
   the server resolved it. Nothing was written, so no version is taken,
-  nothing goes in the change log, and no other device hears of it. The
+  no one is told of a change, and no other device hears of it. The
   device that sent it is still answered, and shows 50 again.
 - **A device shows what its app wrote until the server answers.** It
   does not know the resolution, and does not guess. For a moment it
@@ -117,17 +120,11 @@ a **conflict**.
   any other, and does not undo writes still on their way: a device that
   wrote 40 while offline will raise it again. To begin again, restart the
   column ([Restarting a column](#restarting-a-column)).
-- **A function is in the policy, not the definition.** It is code, and
-  the server's alone:
+- **A function of the app's own is written where the column is named**, with the other strategies. It is
+  the server's alone all the same: what is generated for devices has none of it.
 
   ```ts
-  policy: {
-    resolve: {
-      tasks: {
-        priority: ({ current, incoming, conflict }) => (conflict ? Math.max(current, incoming) : incoming),
-      },
-    },
-  }
+  column(tasks.priority, resolve(({ current, incoming, conflict }) => (conflict ? Math.max(current, incoming) : incoming)))
   ```
 
   It is given values only, and must give the same answer for the same
@@ -163,10 +160,10 @@ column(messages.author, first()) // never null: whoever made the row
   made knowing of it. `first()` takes neither.
 - **The device that came second is answered *applied***, as under `max()`, and shows the value
   that stands. Where the app must be told that the write was refused, the rule is a check for the row, or
-  `server()` for the column:
+  `resolve` for the column:
 
   ```ts
-  takenBy: ({ current, incoming }) => (current === null ? incoming : reject('someone has taken it'))
+  column(requests.takenBy, resolve(({ current, incoming }) => (current === null ? incoming : reject('someone has taken it'))))
   ```
 - **The server may still change it**, as it may any column: a request is given back by a write of the
   server's, or the column restarted.

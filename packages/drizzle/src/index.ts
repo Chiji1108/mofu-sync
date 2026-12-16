@@ -27,37 +27,69 @@ type ColumnOf<T extends SQLiteTable> = T['_']['columns'][keyof T['_']['columns']
  * should not, so it is not a promise of the true order.
  */
 export type OnConflict = 'overwrite' | 'reject' | 'latestEdit'
+/** A write refused, with the reason the person is told. */
+export class Rejected {
+  readonly reason: string
+  constructor(reason: string) {
+    this.reason = reason
+  }
+}
+/** Refuse a write: what a column's resolution gives back, or the app's check on a row. */
+export const reject = (reason: string): Rejected => new Rejected(reason)
+
+/** One write of a value column, as its resolution is given it. */
+export type Resolving<V> = {
+  /** What the column holds now. */
+  current: V
+  /** What the device wrote. */
+  incoming: V
+  /** Whether the column changed after what the device had seen, by another's hand. */
+  conflict: boolean
+}
 /**
- * How the actor resolves a write to a value column: as `OnConflict` says, or
- * `server`: a function of the server's policy gives the value
- * (`policy.resolve`). `first`: the value held stands, unless it is null.
- * `max`, `min`: the greater or the lesser stands.
- * `any`, `all`: true once any write says so, or only while every write
- * does. No device is told: it is no part of the contract.
+ * How the actor resolves a write to a value column: a function of what is
+ * held and what arrives, which gives the value the column holds after it, or
+ * refuses the write. It is asked of every write a device sends, in the order
+ * they were made, and not where a row is made nor of what the server itself
+ * writes. It sees values only, and must give the same answer for the same
+ * ones. No device is told it: it is no part of the contract.
+ *
+ * `latestEdit` is the one that is no such function: it needs the time of each
+ * edit, which the actor keeps for the columns that ask for it.
  */
-export type Resolution = OnConflict | 'server' | 'first' | 'max' | 'min' | 'any' | 'all'
+export type Resolution<V = any> = ((write: Resolving<V>) => V | Rejected) | 'latestEdit'
 
 /**
  * How one column is synced: how a write is represented, which every
  * device agrees on, and for a value how the actor resolves it, which is
  * the actor's alone. `V` is what the column must hold.
  */
-export type Strategy<V> = ValueStrategy<V> | OperationStrategy<V> | Payload<V>
+export type Strategy<V> = ValueStrategy<V> | OperationStrategy<NonNullable<V>> | Payload<NonNullable<V>>
 /** Says what the column must hold, for the type checker alone. */
 type Holding<V> = { readonly holds?: (value: V) => void }
 /** A value: each write is sent, and the actor resolves it. */
-export type ValueStrategy<V> = Holding<V> & { readonly representation: 'value'; readonly resolution: Resolution }
+export type ValueStrategy<V> = Holding<V> & { readonly representation: 'value'; readonly resolution: Resolution; readonly of?: 'number' | 'boolean' }
 /** What is sent is what was done to the value, not the value. */
 export type OperationStrategy<V> = Holding<V> & { readonly representation: 'counter' | 'set' | 'map' }
 
-const value = <V>(resolution: Resolution): ValueStrategy<V> => ({ representation: 'value', resolution })
+const value = <V>(resolution: Resolution, of?: 'number' | 'boolean'): ValueStrategy<V> => ({ representation: 'value', resolution, ...(of && { of }) })
+
+/** A value, and the app's own function that resolves each write of it. The strategies below are such functions, ready made. */
+export const resolve = <V>(resolution: (write: Resolving<V>) => V | Rejected): ValueStrategy<V> => value(resolution)
+
+const overwrite: Resolution = ({ incoming }) => incoming
+const onConflicts: Record<OnConflict, Resolution> = {
+  overwrite,
+  reject: ({ incoming, conflict }) => (conflict ? reject('it was changed meanwhile') : incoming),
+  latestEdit: 'latestEdit',
+}
 
 /**
  * A value: each write is sent, and the actor resolves it. Nothing said,
  * one that arrives is written over the one held (`overwrite`). It is what
  * a column is with nothing said of it.
  */
-export const replace = (options: { onConflict?: OnConflict } = {}): ValueStrategy<any> => value(options.onConflict ?? 'overwrite')
+export const replace = (options: { onConflict?: OnConflict } = {}): ValueStrategy<any> => value(onConflicts[options.onConflict ?? 'overwrite'])
 /**
  * A reference to an attachment, in a text column
  * (`text({ mode: 'json' }).$type<Reference>()`). The row is sent in its
@@ -65,26 +97,20 @@ export const replace = (options: { onConflict?: OnConflict } = {}): ValueStrateg
  * before the file. The actor takes a reference only to an attachment it
  * was told of, from someone who may read it.
  */
-export const attachment = (options: { onConflict?: OnConflict } = {}): ValueStrategy<Reference<any>> & { readonly attachment: true } => ({ ...value(options.onConflict ?? 'overwrite'), attachment: true })
-/**
- * A value the server's own function resolves, on every write
- * (`policy.resolve`). A device shows what its app wrote until the actor
- * answers.
- */
-export const server = (): ValueStrategy<any> => value('server')
+export const attachment = (options: { onConflict?: OnConflict } = {}): ValueStrategy<Reference<any> | null> & { readonly attachment: true } => ({ ...value(onConflicts[options.onConflict ?? 'overwrite']), attachment: true })
 /**
  * The first value the actor is given stands: one that arrives is written only where
  * the column holds null. A column that is never null keeps what its row was made with.
  */
-export const first = (): ValueStrategy<any> => value('first')
+export const first = (): ValueStrategy<any> => value(({ current, incoming }) => current ?? incoming)
 /** A number that only rises: the greater of what is held and what arrives. */
-export const max = (): ValueStrategy<number> => value('max')
+export const max = (): ValueStrategy<number> => value(({ current, incoming }) => Math.max(current, incoming), 'number')
 /** A number that only falls: the lesser of what is held and what arrives. */
-export const min = (): ValueStrategy<number> => value('min')
+export const min = (): ValueStrategy<number> => value(({ current, incoming }) => Math.min(current, incoming), 'number')
 /** True once any write says so. */
-export const any = (): ValueStrategy<boolean> => value('any')
+export const any = (): ValueStrategy<boolean> => value(({ current, incoming }) => current || incoming, 'boolean')
 /** True only while every write says so. */
-export const all = (): ValueStrategy<boolean> => value('all')
+export const all = (): ValueStrategy<boolean> => value(({ current, incoming }) => current && incoming, 'boolean')
 /** A counter: what is sent is how much was added. */
 export const counter = (): OperationStrategy<number> => ({ representation: 'counter' })
 /** A set, stored as a JSON array: what is sent is the elements added and removed. */
@@ -96,7 +122,7 @@ export const map = (): OperationStrategy<Record<string, string | number | boolea
 export type ColumnStrategy<C extends SQLiteColumn> = { readonly column: C; readonly strategy: Strategy<any> }
 
 /** The strategy of a column. A column nothing is said of is `replace()`. */
-export function column<C extends SQLiteColumn>(column: C, strategy: Strategy<NonNullable<C['_']['data']>>): ColumnStrategy<C> {
+export function column<C extends SQLiteColumn>(column: C, strategy: Strategy<C['_']['notNull'] extends true ? C['_']['data'] : C['_']['data'] | null>): ColumnStrategy<C> {
   return { column, strategy }
 }
 
@@ -120,8 +146,8 @@ export type TableOptions<S extends Schema, K extends keyof S> = {
 /**
  * A definition where it is written. `S` is the type of the tables it was
  * made from; the server is given this. Beside the contract it holds what
- * is the server's alone: how each value column is resolved, where that is
- * not `overwrite`, by the table's and the column's names; and the formats of
+ * is the server's alone: how each value column is resolved, where a
+ * value that arrives is not simply written, by the table's and the column's names; and the formats of
  * its payload columns, which the manifest names.
  */
 export type Defined<S extends Schema> = Definition & {
@@ -133,7 +159,7 @@ export type Defined<S extends Schema> = Definition & {
 const sqliteTypes = ['integer', 'real', 'text', 'blob'] as const
 
 /** The most columns a synced table may have. */
-export const maxColumns = 97
+export const maxColumns = 96
 
 /**
  * A sync definition, from the tables of one kind of sync actor. A table
@@ -168,7 +194,7 @@ export function define<S extends Schema>(definition: {
     /** A column's name, once it is known to be this table's. */
     const own = (column: SQLiteColumn, as: string) => (column.table === table ? column.name : no(`${as} is "${column.name}", a column of another table`))
 
-    // SQLite on the server takes 100 columns in a table, and three of them are Mofu's.
+    // SQLite on the server takes 100 columns in a table, and four of them are Mofu's.
     if (config.columns.length > maxColumns) no(`a synced table has at most ${maxColumns} columns, and this one has ${config.columns.length}`)
     const key = keyOf(table).map((c) => c.name)
     if (key.length === 0) no('a synced table has a primary key')
@@ -190,10 +216,10 @@ export function define<S extends Schema>(definition: {
       if (!strategy) return { ...at, representation: 'value' }
       const is = (what: string, ok: boolean) => ok || no(`"${c.name}" is ${what}`)
       if (strategy.representation === 'value') {
-        const { resolution } = strategy
-        if (resolution === 'max' || resolution === 'min') is(`resolved by ${resolution}, so it is a number that is never null`, (type === 'integer' || type === 'real') && c.notNull)
-        if (resolution === 'any' || resolution === 'all') is(`resolved by ${resolution}, so it is an integer that is never null`, type === 'integer' && c.notNull)
-        if (resolution !== 'overwrite') (resolutions[config.name] ??= {})[c.name] = resolution
+        const { resolution, of } = strategy
+        if (of === 'number') is('resolved as a number, so it is an integer or a real that is never null', (type === 'integer' || type === 'real') && c.notNull)
+        if (of === 'boolean') is('resolved as true or false, so it is an integer that is never null', type === 'integer' && c.notNull)
+        if (resolution !== overwrite) (resolutions[config.name] ??= {})[c.name] = resolution
         if (!('attachment' in strategy)) return { ...at, representation: 'value' }
         is('an attachment, so it is text', type === 'text')
         return { ...at, representation: 'value', attachment: true }

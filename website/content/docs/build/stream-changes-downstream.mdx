@@ -1,6 +1,6 @@
 ---
 title: "18. Stream changes downstream"
-description: "Downstream: the change log as a transactional outbox, a stream in K2, and a reader."
+description: "Downstream: the event log as a transactional outbox, a stream in K2, and a reader."
 ---
 
 <Callout title="Proposed API" type="warn">
@@ -25,11 +25,11 @@ ever waiting for them and without the sync actor depending on them.
 The line has been there since chapter 2:
 
 ```ts title="server/workspace.ts"
-use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES, undeliveredRetention: days(7) })],
 ```
 
 `r2` writes copies of the workspace for a device that starts over. `k2`
-hands every entry of the change log to a stream.
+hands every change to a stream.
 
 </Step>
 <Step>
@@ -67,7 +67,7 @@ Deliver entries downstream yourself, lose an answer, and let the reader read.
   actor's transaction. So the actor commits first, answers the devices,
   and delivers downstream after, from an alarm. A device never waits for anything
   downstream.
-- **The change log is a transactional outbox.** The actor keeps one number for each
+- **The event log is a transactional outbox.** The change and its entry are stored together, and the entry is removed once delivered. The actor keeps one number for each
   destination it delivers to: the version that destination has reached. It delivers
   what is after it downstream, and moves the number when the call succeeds.
 - **A record may arrive twice, or out of order.** Each says which
@@ -86,12 +86,12 @@ The actor tries again from its
 alarm. Sync goes on untouched.
 
 </Accordion>
-<Accordion title="It cannot be reached for so long that the change log is trimmed.">
+<Accordion title="It cannot be reached for so long that entries are dropped.">
 
 The
 actor says so itself, in a record that names the versions skipped. A
 reader that meets one takes the workspace whole. An app that cannot
-have a gap says `skip: 'must not'`, and the change log then grows for as
+have a gap says `undeliveredRetention: 'never'`, and the event log then grows for as
 long as the stream is away.
 
 </Accordion>
@@ -124,7 +124,7 @@ been quiet.
     {"question": "Why is a change delivered downstream after the commit, and not as part of it?", "options": ["It could be, but it would be slower.", "A write to something outside the actor cannot be in the actor's transaction. The actor commits, and tells after.", "The stream must be read before it is written."], "correct": 1, "explanation": "This is a constraint and not a choice. It is also why a device never waits for anything downstream.", "related": "/docs/architecture/downstream"},
     {"question": "The actor delivers an entry downstream, the stream stores it, and the answer is lost. What does the reader end up with?", "options": ["The change twice.", "The change once: the second copy follows a version the reader is already past, and is dropped.", "Nothing, until the actor is asked."], "correct": 1, "explanation": "The last three steps of the figure.", "related": "/docs/architecture/downstream#delivering-entries-downstream"},
     {"question": "One stream carries every workspace. How is the order of one workspace's changes kept?", "options": ["The stream keeps records in order.", "By the versions each record carries, for its own actor. The stream's order is not relied on.", "Each workspace waits for the one before."], "correct": 1, "explanation": "Records of one actor may arrive out of order, and the reader puts them right."},
-    {"question": "The stream was away so long that entries were trimmed before they were delivered downstream. How does a reader learn of it?", "options": ["It notices a gap when the next entry arrives.", "The actor says so itself, in a record naming the versions skipped.", "It does not; the gap is silent."], "correct": 1, "explanation": "A quiet actor might never send a next entry, so the gap is said and not left to be inferred.", "related": "/docs/architecture/downstream#when-the-destination-cannot-be-reached"},
+    {"question": "The stream was away so long that entries were dropped before they were delivered downstream. How does a reader learn of it?", "options": ["It notices a gap when the next entry arrives.", "The actor says so itself, in a record naming the versions skipped.", "It does not; the gap is silent."], "correct": 1, "explanation": "A quiet actor might never send a next entry, so the gap is said and not left to be inferred.", "related": "/docs/architecture/downstream#when-the-destination-cannot-be-reached"},
   ]}
 />
 

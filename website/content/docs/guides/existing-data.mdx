@@ -103,8 +103,7 @@ What to watch for:
 - **Old messages are not news.** `changed` is told of every row copied. Where it notifies people, it first asks
   `ctx.storage.kv.get('oldChatCopied')`, and notifies no one until that is there. Nothing but the copy can change the
   actor before then, since no request is answered, so no news is lost.
-- **That it is done is stored, not kept in a field.** `changed` is called again for what the actor had not finished
-  telling when it stopped. A field that begins true at every start would silence that too, long after the copy.
+- **That it is done is stored, not kept in a field.** What `changed` threw on is told it again later, after a stop too. A field that begins true at every start would silence that too, long after the copy.
 - **What was taken back is not brought back.** Where a device may still send such a row again, the server
   keeps its id, in a table of its own or as a row that says so, and the check refuses it.
 - **Old files stay where they are.** A column of attachments names only files Mofu has stored.

@@ -84,7 +84,9 @@ object, both in a text column that is never null. The app writes the
 column whole; a trigger records what that write changed, from the value
 before it.
 
-The **resolutions** of a value column:
+A **resolution** is a function of the value held, the value arriving, and whether the column is in conflict. It returns the
+value the column is to hold, or refuses the write. It must give the same answer for the same three. An app may give
+one of its own. These are known by name:
 
 | Resolution | The actor writes |
 | --- | --- |
@@ -94,11 +96,10 @@ The **resolutions** of a value column:
 | *first* | the arriving value where the value held is null; the value held otherwise |
 | *max*, *min* | the greater, or the lesser, of the value held and the value arriving |
 | *any*, *all* | true if either is true; true only if both are |
-| *server* | what the app's function gives, or it refuses the write. The function is given the value held, the value arriving, and whether the column is in conflict |
 
 Where nothing is said of a column its resolution is *overwrite*.
 
-Under *latest edit* a column holds two things, a value and the time of its
+*Latest edit* alone is not such a function, as it needs the times of the edits too. Under it a column holds two things, a value and the time of its
 edit, and a change of either is a change
 ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
 The times are of the devices' clocks. Where every clock is right, the edit

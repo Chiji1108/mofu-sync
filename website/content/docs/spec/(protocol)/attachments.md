@@ -211,7 +211,7 @@ to, and whoever a row shows it to.
 | --- | --- |
 | id | the attachment id |
 
-It is said once. It is not in the change log, has no version, and is not
+It is said once. It has no version, and is not
 said again to a device that was away: such a device asks
 ([A reference before its bytes](#a-reference-before-its-bytes)).
 

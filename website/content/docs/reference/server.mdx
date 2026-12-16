@@ -20,14 +20,14 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | `mofu(ctx, options)` | a Durable Object | makes it a sync actor |
 | `define(definition)` | a file beside the server's tables (`@mofu-sync/drizzle`) | makes the sync definition from the actor's Drizzle tables |
 | `column(column, strategy)` | a table of the definition | the strategy of a column |
-| `replace()`, `first()`, `max()`, `min()`, `any()`, `all()`, `server()` | `column` | a value, and how the server resolves it |
+| `replace()`, `first()`, `max()`, `min()`, `any()`, `all()`, `resolve(function)` | `column` | a value, and how the server resolves it |
 | `counter()`, `set()`, `map()` | `column` | what is sent is what the write did |
 | `yjs()`, `custom(format)` | `column` | a document, and the format it merges by |
 | `attachment()` | `column` | a reference to bytes kept outside the row, in a text column |
 | `config(config)` | `mofu.config.ts` (`@mofu-sync/cli`) | what `mofu generate` writes, and where |
 | `arrival(table)` | a query of the app's, in a Durable Object | the order in which rows reached the actor ([The order rows arrived in](/docs/architecture/server#the-order-rows-arrived-in)) |
 | `visibleTo(table, identity)` | a query of the app's, in a Durable Object | whether the actor sends a row to this identity ([Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to)) |
-| `reject(reason)` | a check | refuses a change, with the reason the person is told |
+| `reject(reason)` | a check, or a function given to `resolve` | refuses a change, with the reason the person is told |
 | `days(n)`, `hours(n)` | the options | a length of time |
 | `toActor(request, to)` | a Worker | sends a device's request on to its sync actor, and answers one for an attachment |
 | `d1(database)` | the options' `control`, a reader, and `actors` (`@mofu-sync/d1`) | the control plane, in a D1 database |
@@ -87,14 +87,15 @@ And the manifest, which each client is given as generated code:
 
 ## What changed
 
-What `changed` is given for each entry of the change log, and what `since` answers
+What `changed` is given for each transaction (several times for one of more than 1 MB), and what `since` answers
 with.
 
 <auto-type-table path="../../../../packages/api/src/server.ts" name="Changes" />
 
 Each change is one row: for an insert the whole row; for an update the
 row, the columns set (`values`) and what they held before (`was`); for
-a delete the row as it was. `since` adds `full_resync`, which says the
+a delete the row as it was. `since` is read from the rows as they are, so an update has no `was`
+and a delete has the row's key alone. It adds `full_resync`, which says the
 changes are the tables whole and not what follows `after`.
 
 Both carry the moment they reach, and `since` is asked from one:

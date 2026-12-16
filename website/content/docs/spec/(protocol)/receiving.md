@@ -25,9 +25,8 @@ to the client that sent the batch; and on the
 last message of catch-up, where it names the last batch applied from
 the client, or 0.
 
-A transaction logged as several entries
-([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)) is sent as several messages,
-one after another, `more` on each but the last, and `batch` on the last alone. The device applies
+A transaction whose row changes are more than a message may hold is sent as several messages,
+one after another, cut between row changes, `more` on each but the last, and `batch` on the last alone. The device applies
 them in one transaction of its own, and its cursor moves once. So no app sees half of it. Where the socket closes before the last,
 it keeps nothing of them, and catches up.
 

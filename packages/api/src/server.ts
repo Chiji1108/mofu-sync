@@ -6,8 +6,9 @@ import type { InferInsertModel, InferSelectModel, SQL } from 'drizzle-orm'
 import type { DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Manifest } from './definition.ts'
-import type { Defined } from '@mofu-sync/drizzle'
+import type { Defined, Rejected } from '@mofu-sync/drizzle'
 
+export { reject, type Rejected } from '@mofu-sync/drizzle'
 export { custom, type Merged, type Payload } from './merge.ts'
 export type { Definition, Manifest } from './definition.ts'
 
@@ -24,7 +25,6 @@ export type Db<S extends Schema> = DrizzleSqliteDODatabase<S>
 // ------------------------------------------------------------- values
 
 declare const brand: unique symbol
-export type Rejected = { [brand]: 'rejected' }
 export type Duration = { [brand]: 'duration' }
 export type Layer = { [brand]: 'layer' }
 
@@ -45,16 +45,6 @@ export type Write<T extends SQLiteTable, I> = {
   changed: { values: Partial<Row<T>>; amounts: Partial<Record<CounterCol<T>, number>> }
 }
 
-/** One write of a column, as its function is given it. */
-export type Resolving<V> = {
-  /** What the column holds now. */
-  current: V
-  /** What the device wrote. */
-  incoming: V
-  /** Whether the column changed after what the device had seen, by another's hand. */
-  conflict: boolean
-}
-
 /**
  * Whom a row is sent to, said where it is made: `exclude` names the
  * identities it is never sent to, `include` the only identities it is sent
@@ -72,26 +62,17 @@ export type Answer<T extends SQLiteTable, I> =
   | void
   | Rejected
   | ({ values?: Partial<Row<T>> } & Visibility<I>)
-export declare function reject(reason: string): Rejected
 
 /**
  * What only the server decides. None of it is in the sync contract, and
- * no device can work it out: who may connect, what each may write, and
- * what a column's function makes of a value that arrives.
+ * no device can work it out: who may connect, and what each may
+ * write. How a column's writes are resolved is the server's alone too, and is said in the definition.
  */
 export type Policy<S extends Schema, I> = {
   /** May this identity connect, and may it write? */
   connect(identity: I, db: Db<S>): 'write' | 'read' | null
   /** The app's check on each change to a table, in the transaction that would apply it. A table with none takes every change. */
   write?: { [K in keyof S]?: (write: Write<S[K], I>, db: Db<S>) => Answer<S[K], I> }
-  /**
-   * The function for each column whose strategy is `server()`. It is given
-   * every write a device sends of the column, in the order they were made,
-   * and gives the value the column holds after it, or refuses the write.
-   * It sees values only, and must give the same answer for the same ones.
-   * It is not asked where a row is made, nor of what the server itself writes.
-   */
-  resolve?: { [K in keyof S]?: { [C in Col<S[K]>]?: (write: Resolving<Row<S[K]>[C]>) => Row<S[K]>[C] | Rejected } }
   /**
    * What devices relay through this actor and it does not store. Nothing
    * accepts; `exclude` names who is not sent it. Left out, any identity
@@ -123,16 +104,9 @@ export type Options<S extends Schema, I> = {
   /** The most rows of one page, by table. */
   pageSize?: { [K in keyof S]?: number }
   /**
-   * How long an entry of the change log is kept, counted from when its
-   * transaction was made, by the actor's clock. A device that was away for
-   * longer is sent the tables whole when it connects.
-   */
-  changeLogRetention: Duration
-  /** The most room the change log may take, in bytes. Entries are removed oldest first to stay under it. */
-  changeLogMaxBytes?: number
-  /**
-   * How long a tombstone is kept, counted from when the row was deleted, by
-   * the actor's clock. Until then an insert made without knowing of the
+   * How long a delete is remembered, counted from when the row was deleted, by
+   * the actor's clock. A device that was away for longer is sent the tables
+   * whole when it connects. Until then an insert made without knowing of the
    * delete is answered *gone*; after it, such an insert makes the row
    * again. The result of a client's last batch may be dropped after the
    * same period, and an operation of that batch is then told *removed*.
@@ -145,19 +119,16 @@ export type Options<S extends Schema, I> = {
    */
   attachments?: { store: AttachmentStore; maxBytes: number; releaseAfter: Duration }
   /**
-   * Called for each entry of the change log, the app's own writes and those of
-   * devices alike. A transaction is one entry, or several where it changed more than
-   * 1 MB: then it is called several times, each in a transaction of its own. It is called once the transaction has committed and its changes are on
-   * their way to the devices, and before the call that wrote returns. One call
-   * at a time, in the order of their versions: so a write made in it returns
-   * first, and is told when it has returned. What it writes to the actor's
-   * database is kept together with the note that it was told. Where it
-   * throws, or the actor stops, none of that is kept, the change stands, and
-   * it is called again: later changes wait, and so does the trimming of the change log. What it begins outside the actor
-   * is the app's to make sure of.
+   * Called as the last part of every transaction that changed synced tables, the
+   * app's own writes and those of devices alike; several times where it
+   * changed more than 1 MB. What it writes to the actor's database is
+   * kept with the change. Where it throws, that is undone and the change stands:
+   * what it was to be told is kept in the event log, and it is called again later, in order,
+   * each time in a transaction of its own. The devices hear once the transaction has
+   * committed. What it begins outside the actor is the app's to make sure of.
    */
   changed?(changes: Changes<S>): void | undefined
-  /** What is done with the change log outside the actor: copies in R2, entries delivered to a stream. */
+  /** What is done outside the actor: copies in R2, each change delivered to a stream. */
   use?: Layer[]
 }
 
@@ -175,10 +146,17 @@ export type RowChange<S extends Schema> = {
  * the greater epoch, and within one epoch the one of the greater version.
  */
 export type ActorVersion = { epoch: number; version: number }
-/** What one entry of the change log holds, which is a transaction, or a part of one that changed more than 1 MB: the moment after it, and the version before it, of the same epoch. */
+/** What one transaction changed, or a part of one that changed more than 1 MB: the moment after it, and the version before it, of the same epoch. */
 export type Changes<S extends Schema> = ActorVersion & { after: number; changes: RowChange<S>[] }
+/** What a row has come to: the whole row where it was made since; the row and the columns written since; or that it is gone, with its key alone. */
+export type RowState<S extends Schema> = {
+  [K in keyof S]:
+    | { table: K; kind: 'insert'; row: Row<S[K]> }
+    | { table: K; kind: 'update'; row: Row<S[K]>; values: Partial<Row<S[K]>> }
+    | { table: K; kind: 'delete'; row: Partial<Row<S[K]>> }
+}[keyof S]
 /** `fullResync` says the changes are the tables whole, not what follows `after`. */
-export type Since<S extends Schema> = Changes<S> & { fullResync: boolean }
+export type Since<S extends Schema> = ActorVersion & { after: number; changes: RowState<S>[]; fullResync: boolean }
 
 /** What `mofu()` gives back in a Durable Object. */
 export type Mofu<S extends Schema, I> = {
@@ -218,8 +196,8 @@ export type Mofu<S extends Schema, I> = {
    * What the rows of the tables named have come to since a moment. A row made
    * and deleted since is not in it, so it is for a receiver that stands at that
    * moment, and no other. The tables whole where nothing follows on from it:
-   * it is null, it is of another epoch, or the change log does not go back so
-   * far.
+   * it is null, it is of another epoch, or deletes made since it are no longer
+   * remembered.
    */
   since(after: ActorVersion | null, options: { tables: S[keyof S][] }): Since<S>
   /** Revoke an identity's access: its sockets are closed, and its devices stop syncing this actor. */
@@ -305,8 +283,14 @@ export declare function attachments(options: { bucket: R2Bucket }): AttachmentSt
 
 /** A stream. K2 has no type in workers-types yet. */
 export type Stream = { [brand]: 'stream' }
-/** The actor's entries delivered downstream, to a stream. `must` keeps the change log until they are delivered. */
-export declare function k2(options: { stream: Stream; skip?: 'may' | 'must not' }): Layer
+/**
+ * How long a change waits for a destination that cannot be reached. An older one
+ * is dropped, and the destination is told which versions it was not given. `never`: none is
+ * dropped, and the event log grows until the destination is back.
+ */
+export type Undelivered = { undeliveredRetention: Duration | 'never' }
+/** Each change delivered downstream, to a stream. */
+export declare function k2(options: { stream: Stream } & Undelivered): Layer
 
 /** Where a reader puts what it reads. */
 export type Into = { [brand]: 'into' }

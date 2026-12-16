@@ -9,7 +9,7 @@ its own.
 
 | Part | Runs in | Answers for | Is needed |
 | --- | --- | --- | --- |
-| **Data plane** | the sync actor: a Durable Object and its SQLite | The rows and their versions, the order of changes, conflicts, the app's checks, the change log, the sockets. Every promise of sync | always |
+| **Data plane** | the sync actor: a Durable Object and its SQLite | The rows and their versions, the order of changes, conflicts, the app's checks, the tombstones, the sockets. Every promise of sync | always |
 | **[Control plane](/docs/architecture/control-plane)** | one small database (D1), which each actor reads as it starts | Which actors there are, which life of each this is (its epoch), and whether it has ended | always. It is written only when an actor first starts, is restored, or ended |
 | **[Downstream](/docs/architecture/downstream)** | outside both: R2, K2, D1, Basin | Copies to start over from, a stream of changes, tables to query across actors, a history | as the app chooses |
 
@@ -44,7 +44,7 @@ Mofu needs four things from where it runs:
 
 Cloudflare Durable Objects give all four, and Mofu is designed for them.
 The server uses what they give without holding back for another host:
-hibernating WebSockets, alarms for trimming the change log and expiring
+hibernating WebSockets, alarms for what is owed and for expiring
 tombstones, their storage and its limits.
 
 Another host is not ruled out. One that can give the same may get a
@@ -85,15 +85,14 @@ export class WorkspaceActor extends DurableObject<Env> {
     definition: workspace,
     // What is known of it outside it: that it exists, and which life this is.
     control: d1(this.env.CONTROL),
-    changeLogRetention: days(30),
     tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },
-    // For each entry of the change log, after the commit.
+    // For each transaction, as its last part.
     changed: (changes) => {
       this.tellAssignees(changes)
       this.celebrate(changes)
     },
-    use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES })],
+    use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES, undeliveredRetention: days(7) })],
     // ...
     // What only the server decides.
     policy: {
@@ -255,8 +254,8 @@ the actor sends that person.
 ## What Mofu does there
 
 - **Orders.** Each applied change gets the sync actor's next version.
-- **Keeps a version per column** of each row, in its own table beside the
-  app's, the keys that were deleted, and the changes of a recent period.
+- **Keeps a version per column** of each row, beside the
+  app's, and a tombstone of each row deleted, for a period.
 - **Applies a batch once**, by the client's batch number. Ordering, the
   app's checks, the app's tables, the versions and the record of the batch
   are one transaction.
@@ -267,40 +266,44 @@ the actor sends that person.
 - **Shakes hands** on the protocol's version and the sync definition, and tells a device to
   start over when it must.
 
-**State, and a short change log beside it.** The sync actor holds the latest
-state and judges every change against it. For each transaction it also
-keeps, for a period, the message it sent to the connected devices. There
-are three ways a device hears:
+**The state says what has changed.** The sync actor holds the latest
+state and judges every change against it, and every row and column there has the version that last
+wrote it. So the state also answers what a device has missed, and no record of each change is kept
+to say so. There are three ways a device hears:
 
 | | Sends |
 | --- | --- |
 | **Live** | each change, as it is made |
 | **Catch-up**, after time away | what the rows have come to since the device's cursor |
-| **Full resync**, after longer than changes are kept | the state whole |
+| **Full resync**, after longer than deletes are remembered | the state whole |
 
-Catch-up looks in the kept changes for which rows changed, and reads what
-those rows hold now. A message taken back while a phone was off is never
+Catch-up reads the rows whose version is past the cursor, by an index, and the tombstones past it.
+A message taken back while a phone was off is never
 sent to that phone, and neither is a value that was written over
 ([Catch-up](/docs/spec/connecting#catch-up)). It is one message, taken in
 whole or not at all; where it would be too large, the device takes the
 state whole.
 
-So what a reconnect reads grows with what changed, not with the tables, and
-nothing is kept for good that grows with the number of edits
-([Trimming the change log](/docs/spec/actor-state#trimming-the-change-log)).
+So what a reconnect reads grows with what changed, not with the tables. Of time away there is one period, how long a
+delete is remembered (`tombstoneRetention`): a row that changed says so for good, and one that is gone cannot
+([Tombstone expiry](/docs/spec/actor-state#tombstone-expiry)).
+
+**A tombstone is of one life of a row.** A key deleted and made again leaves one for each time. A reaction put on and
+taken off a thousand times leaves a thousand, until they expire.
 
 **Mofu's record of a row is in the row.** A Durable Object is billed by the
 row written, and holds 10 GB at most. So on the server Mofu keeps what it
-knows of a row in three columns of its own on the app's table, and an update
-writes the app's row and nothing beside it.
+knows of a row in four columns of its own on the app's table, and an update
+writes the app's row, and one index beside it.
 
 | Column | Holds | Why a column of its own |
 | --- | --- | --- |
 | `_mofu_arrival` | the version at which the row was inserted. Written once | Pages are cut by it. With the partition's column it is one index, so a page is one range of that index and no join ([Partial sync](/docs/architecture/partial-sync)) |
+| `_mofu_version` | the greatest version of the row and its columns. Written with every change | Catch-up finds by it the rows that changed, through an index of its own |
 | `_mofu_visibility` | nothing, for a row everyone is sent. Otherwise the identities it is for, or those it is not for, as JSON; for a row that follows a parent, with the parent's taken in. Written once | The app's queries look at it, through `visibleTo`, as the actor does before it sends a row |
 | `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, the generations of only those columns restarted, and the edit times of only those columns resolved by `latestEdit`, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
 
-- **Every synced table has all three**, and the index is made where a table is
+- **Every synced table has all four**, and the index on the version. The one on the arrival is made where a table is
   partitioned or paged. Mofu adds them when it sets the table up; the app
   does not declare them, and a name that begins `_mofu_` is not the
   app's to use on a synced table.
@@ -313,8 +316,8 @@ writes the app's row and nothing beside it.
   column ([Design principles](/docs/principles)). On the server every
   write to a synced table already goes through Mofu.
 - **What is not a row's stays in tables of Mofu's**: tombstones (the row
-  is gone), the change log, each client's last batch, and the actor's
-  own id, epoch and version.
+  is gone), each client's last batch, the actor's
+  own id, epoch and version, and the event log, where there is one.
 
 This is decided now because changing it later would rewrite every row in
 every sync actor, at the price of the rows written.
@@ -347,50 +350,58 @@ to a synced table on the server would reach no device.
 **The app is told, and can ask.** Two more things are open to the app's
 code in a sync actor, both needed for [From one sync actor to another](/docs/architecture/actor-to-actor):
 
-- after a transaction has committed, Mofu calls a function of the app's with each entry of the change log it
-  made ([When `changed` is called](#when-changed-is-called));
-- the app can ask Mofu for everything changed after a version, in tables it
-  names. It is read from the kept changes, so it costs nothing more to
-  keep.
+- at the end of every transaction that changed synced tables, Mofu calls a function of the app's with what
+  changed ([When `changed` is called](#when-changed-is-called));
+- the app can ask Mofu what the rows have come to since a version, in tables it
+  names. It is read as a device's catch-up is, so nothing is kept for it.
+
+### The event log
+
+Sync needs the state and nothing else. Some things need each change, with what a row held before: a notification that
+a task is done, a history, a stream for other systems. Those are extensions, and stand on one thing the core gives
+them: **as a transaction ends, they are told what it changed, and may write in it.**
+
+| | Needs | Kept for it |
+| --- | --- | --- |
+| **Devices**, `since`, another actor | what rows have come to | nothing beside the state |
+| **`changed`** | each change, once, in order | nothing, until it throws |
+| **A destination downstream** that is delivered every change ([Downstream](/docs/architecture/downstream)) | each change, at least once | each change, until delivered |
+
+The **event log** is the table behind the last two: a transactional outbox, written in the transaction of the change and
+emptied as each is told. An app that names no `changed` and no such destination has none and pays for none. Nothing in sync
+reads it, so however long it grows, or whatever is dropped from it, no device ends in another state.
 
 ### When `changed` is called
 
-The change log is written with the change, in one transaction. `changed` is given its entries one at a time, as
-[a destination downstream](/docs/architecture/downstream#delivering-entries-downstream) is, and Mofu keeps a number for it: the version it was
-*told through*. It follows the write in the same turn, and nothing is awaited between:
+`changed` is the last part of the transaction that changed something: after the app's checks and writes, and before
+the commit. It runs in a savepoint of its own.
 
-1. the transaction commits, its entry with it (several, where it is large);
-2. its changes are given to the sockets of the devices that are to have them;
-3. for each of its entries, in a transaction of its own, `changed` is called and the number is moved;
-4. the app's `insert`, `update` or `transaction` returns. For a device's batch, the actor takes
-   its next message.
-
-- **What `changed` writes to the actor's database is kept with the number, or not at all.** So for rows of the
-  actor's own, each change is told once: never missed, and never twice.
-- **Where it throws, it is told again.** The error is logged, what it wrote is undone, and the number stays. The change itself stands, and whoever
-  made it is not told of an error. Mofu calls it again for that entry after the next transaction, at its next
-  alarm and as the actor next starts. Later entries wait, so the order holds. A mistake in the
-  code therefore stops the telling, and not the syncing, until it is mended; an app that would rather go on catches the error itself.
-- **Where the actor stopped in between**, it is told as the actor next starts, before the first request.
-- **What it writes to synced tables is the exception to the order above.** Such a write returns before it is told. It reaches the devices, as
-  what `changed` broadcasts does, when that call's transaction has committed, and is an entry that is told next. Calls
+- **What it writes to the actor's database is kept with the change, or not at all.** So for rows of the actor's own,
+  each change is told once: never missed, and never twice. In the ordinary course nothing is written down for it.
+- **Where it throws, the change stands.** The error is logged, what it wrote is undone, and whoever made the change is not
+  told of an error. What it was to be told goes into [the event log](#the-event-log), in the same transaction.
+- **Then it is told from there, in order.** Later changes are added behind, and none is told before those ahead of it. Mofu tries
+  after the next transaction, at its next alarm and as the actor next starts, each entry in a transaction that removes it.
+  A mistake in the code therefore stops the telling, and not the syncing, until it is mended; an app that would rather go on
+  catches the error itself. Nothing is dropped meanwhile, so the event log grows for as long as `changed` fails, and the app is told its size.
+- **A transaction that changed more than 1 MB is told in several calls**, cut between rows, so that none holds more than the actor has
+  memory for. In the event log each is an entry. So `changed` does not take one call for the whole of what a write did.
+- **What it writes to synced tables joins the transaction**, and is told in a call of its own when this one has returned. Calls
   never overlap. A `changed` that always writes never ends.
-- **It is called for an entry of the change log, not for a transaction.** The two are the same, but for a transaction that
-  changed more than 1 MB: that is several entries ([why](/docs/spec/actor-state#trimming-the-change-log)), and so several calls, each in a transaction of its
-  own, so that none holds more than the actor has memory for. Where the actor stops or `changed` throws between two, it goes on from the one
-  that was not told. So `changed` does not take one call for the whole of what a write did.
-- **Writes inside `mofu.transaction` are told when the whole has committed**, and not at all if it throws. A transaction begun on the storage itself is not known to Mofu, so
+- **Devices hear after the commit**, of the change and of what `changed` wrote to synced tables. What it broadcasts goes then too.
+- **Writes inside `mofu.transaction` are told at its end**, and not at all if it throws. A transaction begun on the storage itself is not known to Mofu, so
   Mofu's writes are not put inside one.
-- **Trimming waits for it**, as for a destination that must not skip: an entry it was not told stays in the change log. A `changed` that is
-  added to an app later begins with what changes from then on.
-- **It is synchronous**, and an async function is refused, as for every transaction.
+- **If it brings the actor down**, by memory or by time, the change is undone with it: nothing had been committed. A device
+  sends the batch again, and meets the same. `changed` should do little, and leave the rest to a row and the alarm.
+- **It is synchronous**, and an async function is refused, as for every transaction. A `changed` that is added to an app later begins with
+  what changes from then on.
 
 ### Work outside the actor
 
 A push notification, or a call to another actor, cannot be in a transaction. It may fail after the change was told,
 and Mofu does not try it again. So where it must happen, `changed` writes down that it is to be done:
 
-1. `changed` puts a row in a table of the app's that is not synced. It is kept with the number, so it is not lost;
+1. `changed` puts a row in a table of the app's that is not synced. It is kept with the change, so it is not lost;
 2. the work is begun from the row, after `changed` and at each alarm while the row is there ([The one alarm](#the-one-alarm));
 3. the row is deleted when the work has succeeded.
 
@@ -407,7 +418,7 @@ How this compares with a transactional outbox of the app's own:
 | | The app's row and the change | Where writing the row fails |
 | --- | --- | --- |
 | **A transactional outbox** | one transaction | the change fails too |
-| **A row written in `changed`** | two, with the entry of the change log kept between them | the change stands, and the row is written when `changed` is called again |
+| **A row written in `changed`** | one transaction | the change stands, and the row is written when `changed` is told it again, from the event log |
 | **A row written beside a write of the app's, in one `mofu.transaction`** | one transaction | the change fails too |
 
 In none is the row lost. The second is for what devices write too: a person's edit is
@@ -442,7 +453,7 @@ What is promised, of the data and of the work:
 
 | | |
 | --- | --- |
-| **Nothing is lost** | Always, whatever becomes of the alarm. What is owed is in the actor's database: the entries a destination or `changed` has not had, which are not trimmed for one that must not skip, and objects to delete |
+| **Nothing is lost** | Always, whatever becomes of the alarm. What is owed is in the actor's database: what `changed` or a destination has not had, but what the app lets a destination skip, and objects to delete |
 | **What is owed is done in time** | While the app forwards `alarm` and only brings the alarm forward. Then no request is needed |
 | **What is owed is done at the next access** | Otherwise. Any request, write or start sets the alarm again |
 
@@ -452,12 +463,12 @@ With no access, then, the work of Mofu's waits without end where:
 - the actor stopped in the moment between a write and the alarm for it;
 - the actor was woken and could not start, as where the control plane was out of reach, for as long as Cloudflare tries.
 
-What waits is delivery downstream, a `changed` that threw, trimming, tombstones and objects to delete. Sync does not:
+What waits is delivery downstream, a `changed` that threw, tombstones that have expired and objects to delete. Sync does not:
 a device that connects is an access. An app that must have an end to it calls its actors from a Cron Trigger, by
 [the registry](/docs/architecture/control-plane#the-registry). Mofu does not, since it would wake every actor there is for the few that wait.
 
-**What was deleted stays in the kept changes for their period**, where no
-device is sent it. Nor does catch-up reach what has already left: a device
+**Of what was deleted the actor keeps the key** and not what the row held, until the tombstone expires, but where the event log has
+yet to tell of it. Nor does catch-up reach what has already left: a device
 that had the row and is offline, a copy in R2, a stream, a backup. Each
 forgets in its own time. A document that merges may keep in itself what
 was deleted from it; that is its format's.

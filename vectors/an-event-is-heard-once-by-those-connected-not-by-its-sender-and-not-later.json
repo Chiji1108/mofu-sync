@@ -327,7 +327,7 @@
     {"do":"read","i":0}
   ],
   "expect": {
-    "actor": {"version":0,"changeLog":0},
+    "actor": {"version":0},
     "devices": [
       {
         "confirmed": {},

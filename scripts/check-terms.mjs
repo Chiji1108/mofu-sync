@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 
 // Each: what was said, and what is said now.
 const before = [
-  [/\b(the|its|her|his|device's) log\b(?! (the truth|that is only))/i, 'outbox (a device), change log (an actor)'],
+  [/\b(the|its|her|his|device's) log\b(?! (the truth|that is only))/i, 'outbox (a device), event log (an actor)'],
   [/\bdeleted keys?\b/i, 'tombstone'],
   [/\bgo(es|ing)? with\b|\bwent with\b|\bgoesWith\b/, 'follows'],
   [/\bdivided\b/i, 'partitioned'],
@@ -25,7 +25,7 @@ const before = [
   [/\bforgetDeletesAfter\b/, 'tombstoneRetention'],
   [/\b(a|the) restart\b(?! of a Durable)|\b`restart`/i, 'full resync; or, of a column, "a column restart" and "restarted"'],
   [/\bVerdict\b|\bTold<|name="Told"/, 'ChangeResult; OperationOutcome'],
-  [/\*log start\*/i, 'change log start'],
+  [/\bchange ?log\b/i, 'rows and tombstones (catch-up), event log (what must be told of each change)'],
 ]
 
 const files = execSync('git ls-files -co --exclude-standard website/content website/src packages examples README.md', { encoding: 'utf8' })
