@@ -169,3 +169,10 @@ test('asleep with its sockets open, the actor wakes to a message, and goes on wi
   assert.ok((await w.tell('born')) > born, 'the actor had been put to sleep')
   assert.deepEqual([a.full, b.full, a.messages, b.messages], [1, 1, 3, 3])
 })
+
+test('an asynchronous transaction inside another is refused, and nothing of either is kept', async () => {
+  const w = await world()
+  assert.match((await w.tell('nested')).error, /asynchronous/)
+  const { version, rows } = await w.tell('state')
+  assert.deepEqual([version, rows], [0, []])
+})

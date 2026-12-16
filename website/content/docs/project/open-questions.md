@@ -187,6 +187,8 @@ title: Open questions
 - What an actor costs on Cloudflare itself. Rows read and written, memory and time are
   [measured](/docs/architecture/cost#measured) in workerd on a laptop. To be tried there: how long a large transaction holds everyone up,
   the memory of parts where many devices come back at once, and that an index is billed as the rows it counts.
+- Whether a device that is sent parts catches up while writes go on faster than it takes them, and the room it needs to keep the parts aside
+  ([the specification's open points](/docs/spec/open)). The first is known to fail.
 - An entry of the event log is one row of SQLite's, 2 MB at most. A row near that size, changed while `changed` throws, does not fit with what
   it held before, and its transaction fails.
 - What the triggers cost the app's writes on a device, measured, before the

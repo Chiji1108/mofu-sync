@@ -275,3 +275,21 @@ test('a batch is said to have taken the versions of its own operations, at once 
   assert.deepEqual([live!.version, live!.batch], [2, { number: 1, after: 0, version: 1 }])
   assert.deepEqual(connect(core, 'a', 0).read()[0]!.batch, live!.batch)
 })
+
+test('an asynchronous transaction inside another is refused too, and nothing of either is kept', async () => {
+  const { core, count } = make()
+  const a = connect(core, 'a')
+  a.read()
+  assert.throws(() => core.transaction(() => {
+    core.insert('tasks', { id: 't', title: 'Outer' }, 'g1')
+    core.transaction(async () => {
+      core.insert('tasks', { id: 'u', title: 'Inner' }, 'g2')
+      await null
+      throw new Error('too late')
+    })
+  }), /asynchronous/)
+  // What it goes on to throw is no one's to hear.
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual([count('tasks'), core.version, a.read()], [0, 0, []])
+  assert.equal(core.transaction(() => core.transaction(() => 'made')), 'made')
+})

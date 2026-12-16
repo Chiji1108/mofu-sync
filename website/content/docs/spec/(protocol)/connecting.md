@@ -147,6 +147,7 @@ actor holds one part however much there is, and does its other work in between.
   have and no part had is passed over. Until the last its rows, its cursor and its outbox are as they were.
 - **The last part is of the moment it was read**: its `version` is the actor's, and what the device then holds is what the
   actor held at it. Nothing else is sent on the socket before it, since what is applied meanwhile is in a part to come.
+  That there is a last is not yet promised where writes never slow ([Open](/docs/spec/open)).
 - A socket that closes before the last leaves nothing of them, and the device connects and begins again.
 - Where tombstones have expired since the parts began, past where they had come to, the device might not be told of a delete. The actor closes
   the socket.

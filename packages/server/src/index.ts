@@ -249,11 +249,11 @@ export class Core {
   }
 
   /**
-   * Several writes as one transaction: where `body` throws, none is kept. One inside another joins it. The extension is
+   * Several writes as one transaction: where `body` throws, none is kept. One inside another joins it, and is kept or not as that is. The extension is
    * told at its end, and the devices once it has committed.
    */
   transaction<T>(body: () => T, push?: { from: Connection; batch: Batch; results: Result[] }): T {
-    if (this.open) return body()
+    if (this.open) return synchronous(body())
     const after = this.version
     this.open = true
     this.telling = { after, bytes: 0, changes: [], sizes: [] }

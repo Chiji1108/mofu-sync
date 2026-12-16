@@ -178,10 +178,10 @@ export class SyncActor {
   }
   /** Several writes as one: where `body` throws none is kept. */
   transaction<T>(body: () => T): T {
-    // One inside another, or inside `changed`, is a part of it.
-    if (this.core.inTransaction) return body()
+    // One inside another, or inside `changed`, is a part of it, and what comes after is the outer one's to see to.
+    const inside = this.core.inTransaction
     const made = this.core.transaction(body)
-    this.ctx.waitUntil(this.after())
+    if (!inside) this.ctx.waitUntil(this.after())
     return made
   }
   /** The moment the actor is at. */

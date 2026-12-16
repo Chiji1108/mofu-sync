@@ -87,6 +87,14 @@ export class TestActor extends DurableObject<Env> {
         if (a.fail) throw new Error('the app throws')
       })
     }
+    if (what === 'nested') return this.mofu.transaction(() => {
+      this.mofu.insert('tasks', { id: 'outer', title: 'outer', state: 'open', votes: 0 })
+      this.mofu.transaction(async () => {
+        this.mofu.insert('tasks', { id: 'inner', title: 'inner', state: 'open', votes: 0 })
+        await null
+        throw new Error('too late')
+      })
+    })
     if (what === 'touch') return this.mofu.transaction(() => {
       for (let i = 0; i < a.rows!; i++) this.mofu.update('tasks', [`r${(a.from ?? 0) + i}`], a.values!)
     })
