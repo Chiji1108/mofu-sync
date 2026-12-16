@@ -7,9 +7,6 @@ Not in version 1; the message layouts keep space for them.
 - Sending what is said only to some sockets: those that hold a
   partition, or have a channel open
   ([Presence and broadcast](/docs/spec/presence-and-broadcast)).
-- Pages asked *after* an arrival version and *around* a key: what a chat needs that opens at a message
-  from last year, with the messages next to it. A range may lie anywhere already; what is missing is the
-  two requests, and how an app says that it wants to read on from a range that is not the head.
 - A lighter resync: the device names the keys it holds and the actor says
   which are gone, in place of sending every row.
 - A full resync from a stored copy: to a device that says in hello that it can take one, welcome names a copy of the actor as it

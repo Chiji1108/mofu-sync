@@ -77,10 +77,10 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until('the first is synced', () => first.status === 'synced')
     let shown: unknown[] = []
     const stop = first.client.reactiveQuery((sql) => sql`select id from lines where room = ${room}`).subscribe((rows) => (shown = rows))
-    is(await second.one.partition('lines', room).want(), { fromTheFirst: false }, 'what is held')
+    is((await second.one.partition('lines', room).want())!.through === null, true, 'what is held')
     await until('the first tab shows a page', () => shown.length === 50)
     await second.one.fetch('lines', [{ id: `${room}3` }])
-    for (let held = { fromTheFirst: false }; !held.fromTheFirst; ) held = await second.one.partition('lines', room).older()
+    while ((await second.one.partition('lines', room).older())!.after > 0);
     await until('the first tab shows them all', () => shown.length === 120)
     await first.one.partition('lines', room).letGo()
     await until('they are gone', () => shown.length === 0)

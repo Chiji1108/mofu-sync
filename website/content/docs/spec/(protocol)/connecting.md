@@ -146,7 +146,8 @@ actor holds one part however much there is, and does its other work in between.
 - **The device keeps the parts aside**, and takes them in as one, in one transaction, with the last. Each generation of a row is spoken
   of once, so it has only to join them. Until the last its rows, its cursor and its outbox are as they were.
 - **What has changed since the end is the next difference**: the actor sends it at once after the last part, its `after` the end of the one before, in one message or
-  in parts of its own. Nothing else is sent on the socket in between. So each difference has an end, however much is written
+  in parts of its own. Nothing else is sent on the socket in between but
+  what the device asks for ([A page that comes between parts](/docs/spec/receiving#a-page-that-comes-between-parts)). So each difference has an end, however much is written
   meanwhile, and the device then shows what was so when it began.
 - **`caught up` is on the last part of the first difference**, though the actor may be further by then. From there the device pushes. What it
   writes is judged by the versions it names, as from any device that has not heard of everything yet.

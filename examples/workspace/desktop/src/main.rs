@@ -45,8 +45,8 @@ async fn open_channel(sync: &Mofu, db: &DatabaseConnection) -> Result<(), Box<dy
     channel.want().await?;
 
     // The person scrolls up.
-    let held = channel.older().await?;
-    if held.from_the_first {
+    let held = channel.older(None).await?;
+    if held.is_some_and(|range| range.after == 0) {
         // Nothing older to ask for: the app shows the start of the channel.
     }
 

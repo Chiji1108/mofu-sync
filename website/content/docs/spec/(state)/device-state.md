@@ -80,8 +80,7 @@ In the app's database, for each actor it syncs:
   a full resync. A table that is not partitioned is one partition, which every
   device wants. A wanted partition is held once its first page has
   arrived ([Taking up a partition](/docs/spec/receiving#taking-up-a-partition)).
-- **wanted rows**: of a wanted partition, where its head began when the app last asked for older
-  rows; and the keys of rows the app has asked for and that have not come
+- **wanted rows**: of a wanted partition, the places the app asked to read on from, each an arrival version and which way; and the keys of rows the app has asked for and that have not come
   ([What is asked for](/docs/spec/receiving#what-is-asked-for)).
 
 A table that is neither paged nor partitioned has no ranges: once the device

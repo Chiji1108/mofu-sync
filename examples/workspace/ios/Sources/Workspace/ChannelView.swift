@@ -42,7 +42,7 @@ struct ChannelView: View {
       try await workspace.connect()
       let channel = workspace.partition(Message.self, "development")
       // The newest page now, and every new message from here on.
-      atTheStart = try await channel.want().fromTheFirst
+      atTheStart = try await channel.want()?.after == 0
       self.channel = channel
     } catch {}
   }
@@ -51,7 +51,7 @@ struct ChannelView: View {
     SwiftUI.Task {
       // The person scrolls up.
       guard let held = try? await channel?.older() else { return }
-      atTheStart = held.fromTheFirst
+      atTheStart = held.after == 0
     }
   }
 

@@ -1,0 +1,95 @@
+{
+  "name": "a place wanted while away is asked for after a full resync, and not of another actor",
+  "devices": 1,
+  "steps": [
+    {"do":"serverInsert","table":"m","key":"m1","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"serverInsert","table":"m","key":"m2","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"serverInsert","table":"m","key":"m3","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"serverInsert","table":"m","key":"m4","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"serverInsert","table":"m","key":"m5","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"serverInsert","table":"m","key":"m6","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"serverInsert","table":"m","key":"m7","a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},
+    {"do":"want","d":0,"partition":"x"},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":0},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"read","i":0},
+    {"do":"disconnect","d":0},
+    {"do":"around","d":0,"partition":"x","at":2},
+    {"do":"serverDelete","table":"m","key":"m7"},
+    {"do":"forget"},
+    {"do":"release"},
+    {"do":"connect","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"actorReads","d":0},
+    {"do":"deviceReads","d":0},
+    {"do":"push","d":0},
+    {"do":"push","d":0},
+    {"do":"deliverDownstream","outcome":"stored"},
+    {"do":"read","i":0}
+  ],
+  "expect": {
+    "actor": {
+      "version": 8,
+      "m": [
+        {"key":"m1","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+        {"key":"m2","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+        {"key":"m3","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+        {"key":"m4","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+        {"key":"m5","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+        {"key":"m6","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"}
+      ]
+    },
+    "devices": [
+      {
+        "confirmed": {
+          "m": [
+            {"key":"m1","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m2","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m3","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m4","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m5","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m6","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"}
+          ]
+        },
+        "sees": {
+          "m": [
+            {"key":"m1","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m2","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m3","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m4","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m5","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"},
+            {"key":"m6","a":1,"b":1,"n":0,"s":[],"doc":[],"partition":"x"}
+          ]
+        },
+        "outbox": 0,
+        "told": [],
+        "handedBack": 0
+      }
+    ]
+  }
+}

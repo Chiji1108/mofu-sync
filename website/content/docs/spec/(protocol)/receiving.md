@@ -125,10 +125,11 @@ asked for: its rows come with their parents.
 | request | a number the device chooses, to match the answer. It belongs to the socket |
 | table | the table |
 | partition | for a partitioned table, the partition. Not with *keys* |
-| which | one of: the *newest*, *before* an arrival version, these *keys* |
+| which | one of: the *newest*, *before* an arrival version, *after* one, these *keys* |
 
 - *newest*: the newest rows of the partition.
 - *before t*: the newest rows whose arrival version is *t* or less.
+- *after t*: the oldest rows whose arrival version is greater than *t*.
 - *keys*: the rows with these keys and no others, wherever they lie. This is
   how rows found some other way (a search the app ran on its own server)
   are brought in.
@@ -146,16 +147,18 @@ its page size, and a page is no larger than a message may be.
 | version | the actor's version when the page was read |
 | gone | the keys asked for that the actor has no row for |
 
-The range starts where the actor stopped looking: at the arrival version of the next older
+The range of the *newest* and of *before t* starts where the actor stopped looking: at the arrival version of the next older
 row, or at 0 when there is none. That of the *newest* reaches the actor's version and is the
-partition's head; that of *before t* ends at *t*.
+partition's head; that of *before t* ends at *t*. The range of *after t* starts at *t*, and ends before the arrival version of the next newer
+row; when there is none it reaches the actor's version, and is the head. A *t* that is greater than the actor's version is taken as that version, so
+such a range too is the head's.
 
 The page size bounds the rows the actor reads, not the rows it sends: of the
 rows it read, it sends those visible to the socket's identity. So a page
 may hold few rows or none, and its range is the
 same as if every row had been sent. A device that wants more asks again
-from where the range starts; an empty page is not the end of a partition,
-which only a range that starts at 0 is. A key that is neither among the rows nor among
+from where the range starts, or ends; an empty page is not the end of a partition,
+which only a range that starts at 0, or the head, is. A key that is neither among the rows nor among
 *gone* did not fit, and is asked for again.
 
 The device writes the rows into its confirmed rows, whether or not it has
@@ -165,11 +168,22 @@ one. A page is sent in its place among the actor's other messages, so its
 `version` is the device's cursor, it holds what the actor held then, and
 every later change comes after it.
 
-**While the actor is sending a device [parts](/docs/spec/connecting#in-parts) it answers no request of that device's.** The
-device has not got the moment the actor is at, so a page would have no place. A device that has taken in a
-difference in parts asks again, under a new number, for whatever has not come. An answer to a number it has
-given up is passed over. So a device gets no page while more is written than it can take in: a difference in parts
-is then followed by another.
+### A page that comes between parts
+
+While the actor is sending a device [parts](/docs/spec/connecting#in-parts) a request is answered as at any other time, with the
+rows as they are now. The device is not there yet: the `version` of the page is greater than its cursor. So it keeps the page aside, and takes
+it in with the first changes message that brings the cursor to that version or past it, in the one transaction, the page first:
+
+- **The ranges are added, and the rows written whose arrival version is no greater than the cursor was.** A row that arrived
+  since is left out. The changes have it as an insert if it is still there; if it has gone again they say nothing of it, as
+  of no row that came and went, and the device would keep it for good.
+- **Then the changes are made.** They say what each row has come to since the cursor, so they may be made on a row that is already as
+  the page had it, or part of the way. An insert is kept where its arrival version is in a range the device now holds: in the head, or in
+  one that the page brought.
+
+There is always such a message: a difference ends at the version the actor was at when it began, and the next, which
+begins when that one ends, is of a moment after the page was read. So a page comes however much is written, and no
+later than the second difference from when it was asked for.
 
 ### What is asked for
 
@@ -177,15 +191,15 @@ What the app wants is kept on the device ([Device state](/docs/spec/device-state
 to ask for follows from that and the held ranges alone, on whatever socket:
 
 - for a wanted partition with no head, the *newest*;
-- for one with a head that does not start at 0, *before* the start of the head: in a full table always, and
-  in a paged one when the app has asked for older rows than it held when it asked;
+- for one of a full table whose head does not start at 0, *before* the start of the head;
+- for one of a paged table, *before* and *after* each place the app asked to read on from, until what is held reaches on from there;
 - the keys the app asked for that have not come.
 
-A device asks one thing of a partition at a time. So a request not answered when the socket closes is
+A device asks for one thing once on a socket. A request not answered when the socket closes is
 asked again on the next, if it is still wanted, and the actor keeps nothing of what any device
 holds or wants.
 
-Older rows are asked for from the head and not from the oldest row held: a row brought in by
+A place is an arrival version. An app that says no place means the start of the head, as it is then, and not the oldest row held: a row brought in by
 its key may be held alone, far behind it. When the head reaches such a row the two ranges become one.
 
 ## Taking up a partition
@@ -199,8 +213,9 @@ Until the page arrives the device passes over inserts into the partition,
 as for any it does not hold. The page is sent in its place among the
 actor's other messages, so no insert falls between the two.
 
-A full resync drops the ranges and keeps what is wanted, except for older rows: of a paged table the device
-then holds the newest page again.
+A full resync drops the ranges and keeps what is wanted: of a paged table the device
+then holds the newest page again, and what had been asked for and had not come. From [another actor](/docs/spec/connecting) than the one synced
+with the places are dropped too, since they are versions of the old one's.
 
 ## Letting go
 

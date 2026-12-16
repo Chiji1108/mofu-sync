@@ -259,7 +259,8 @@ test('a room is taken by the page: the newest, what is said from then on, older 
   await a.one.connect()
   await a.synced()
   assert.deepEqual([a.lines(), a.lines('b')], [[], []], 'nothing is sent of a paged table that is not asked for')
-  assert.deepEqual(await room.want(), { fromTheFirst: false })
+  // The lines of a came first, at the versions 1 to 35.
+  assert.deepEqual(await room.want(), { after: 25, through: null })
   assert.deepEqual(a.lines(), numbered('a', 25, 35))
   await h.tell('lines', { room: 'a', from: 35, rows: 1 })
   await h.tell('lines', { room: 'b', from: 35, rows: 1 })
@@ -269,9 +270,9 @@ test('a room is taken by the page: the newest, what is said from then on, older 
   await until('it is kept current', () => a.db.prepare(`select body from lines where id = 'a3'`).get()!.body === 'edited')
   assert.deepEqual([a.lines().length, a.lines('b')], [12, ['b5']])
   // Both want what is before what is held now, and that is one page.
-  assert.deepEqual(await Promise.all([room.older(), room.older()]), [{ fromTheFirst: false }, { fromTheFirst: false }])
+  assert.deepEqual(await Promise.all([room.older(), room.older()]), Array(2).fill({ after: 15, through: null }))
   assert.deepEqual(a.lines(), ['a3', ...numbered('a', 15, 36)])
-  assert.deepEqual([await room.older(), await room.older(), await room.older()], [{ fromTheFirst: false }, { fromTheFirst: true }, { fromTheFirst: true }])
+  assert.deepEqual([await room.older(), await room.older(), await room.older()], [5, 0, 0].map((after) => ({ after, through: null })))
   assert.deepEqual(a.lines(), numbered('a', 0, 36))
   // What was written is sent, though the room is let go of at once.
   a.write(`update lines set body = 'mine' where id = 'a1'`)
@@ -291,16 +292,40 @@ test('what is wanted without a connection waits for one, over an app opened agai
   const [left, kept] = [a.one.partition('lines', 'b'), a.one.partition('lines', 'a')]
   const [first, second] = [left.want(), kept.want()]
   await left.letGo()
-  assert.deepEqual(await first, { fromTheFirst: false })
+  assert.equal(await first, undefined)
   await a.one.connect()
   await second
   assert.deepEqual([a.lines().length, a.lines('b').length], [10, 0])
   await a.one.disconnect()
   void kept.older()
-  await until('it is written down', () => a.db.prepare('select older from mofu_partitions').get()!.older !== null)
+  await until('it is written down', () => a.db.prepare('select places from mofu_partitions').get()!.places !== '[]')
   await a.open()
   await a.one.connect()
   await until('it has come', () => a.lines().length === 20)
+})
+
+test('a place far back is read both ways until it meets the newest, and the app is told what is held meanwhile', async () => {
+  const h = await host({ pageSize: { lines: 10 } })
+  await h.tell('lines', { room: 'a', rows: 60 })
+  const a = await new App(h, 'alice').open()
+  await a.one.connect()
+  const room = a.one.partition('lines', 'a')
+  const held: unknown[] = []
+  const stop = room.ranges((ranges) => held.push(ranges.map(({ after, through }) => [after, through])))
+  const there = (await room.around(20))!
+  assert.deepEqual(there, { after: 10, through: 30 })
+  assert.deepEqual(a.lines(), [...numbered('a', 10, 30), ...numbered('a', 50, 60)])
+  // A range is named by the app as it was told it, and reads on from there.
+  assert.deepEqual(await room.older(there), { after: 0, through: 30 })
+  assert.deepEqual(await room.newer(there), { after: 0, through: 40 })
+  assert.deepEqual(await room.newer({ after: 0, through: 40 }), { after: 0, through: null })
+  assert.deepEqual(a.lines(), numbered('a', 0, 60))
+  assert.deepEqual([held[0], held.at(-1)], [[], [[0, null]]])
+  assert.ok(held.some((r) => JSON.stringify(r) === '[[10,30],[50,null]]'), JSON.stringify(held))
+  stop()
+  const { length } = held
+  await room.letGo()
+  assert.deepEqual([await room.older(), held.length], [undefined, length])
 })
 
 test('the server is killed again and again, and writes between its parts, while a device scrolls back to the first line', async () => {
@@ -316,14 +341,12 @@ test('the server is killed again and again, and writes between its parts, while 
     for (let round = 0; !over; round++) {
       await h.tell('touch', { from: 0, rows: 100, values: { title: `${round}`.padEnd(100, 'y') } })
       await h.tell('lines', { room: 'a', from: said++, rows: 1 })
-      if (round % 4 === 3) await h.stop(), await h.start()
-      // Written to without a pause it would never be done sending parts, and would answer no request.
-      await new Promise((r) => setTimeout(r, 10))
+      if (round % 40 === 39) await h.stop(), await h.start()
     }
   })()
   let pages = 1
   try {
-    for (let held = await room.want(); !held.fromTheFirst; pages++) held = await room.older()
+    for (let held = await room.want(); held!.after > 0; pages++) held = await room.older()
   } finally {
     over = true
     await trouble

@@ -125,21 +125,35 @@ export type Status =
   // applied changes it never sent. Nothing is sent or received, for any sync actor, until the app calls `startAsNewClient()`
   | 'clientUnconfirmed'
 
-/** How much of a partition this device holds. */
-export type Held = {
-  /** Every row from the first is held: there is nothing older to ask for. */
-  fromTheFirst: boolean
+/**
+ * Rows of a partition that this device holds with none missing between them: those whose `arrival` is greater than `after`,
+ * and no greater than `through`.
+ */
+export type HeldRange = {
+  /** 0 where the first row of all is held: there is nothing older to ask for. */
+  after: number
+  /** Null where the newest row is held: new rows join this range as they come. */
+  through: number | null
 }
 
-/** One partition of a table, in one sync actor: a channel's messages. */
+/** One partition of a table, in one sync actor: a channel's messages. What asks for a page comes back with the range it is then in. */
 export type Partition = {
   /** Take the newest page, or every row where the table is not paged, and every new row from now on. Offline it waits; what is wanted is kept. */
-  want(): Promise<Held>
-  /** Take the page before the newest rows held now. Asked twice before it has come, it is the same page. Offline it waits. */
-  older(): Promise<Held>
+  want(): Promise<HeldRange | undefined>
+  /** Take the page before a range, and without one the page before the newest rows held now. Asked twice before it has come, it is the same page. Offline it waits. */
+  older(range?: HeldRange): Promise<HeldRange | undefined>
+  /** Take the page after a range. Where it meets the next one the two are one. */
+  newer(range: HeldRange): Promise<HeldRange | undefined>
+  /** Take a page on each side of an arrival, and the newest page as `want` does: where someone stopped reading, say. */
+  around(arrival: number): Promise<HeldRange | undefined>
+  /**
+   * What is held, the oldest first. Between one range and the next there may be rows this device does not have. The listener is
+   * called now and on each change; the function returned stops it.
+   */
+  ranges(listener: (ranges: HeldRange[]) => void): () => void
   /**
    * Stop receiving it, and remove its rows from this device, those brought in by `fetch` too. What was written to them is
-   * still sent. A `want` or `older` that waits comes back, and says that not all is held. A table that is not
+   * still sent. What waits for a page comes back with no range. A table that is not
    * partitioned cannot be let go of.
    */
   letGo(): Promise<void>

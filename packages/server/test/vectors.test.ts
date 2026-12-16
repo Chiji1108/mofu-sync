@@ -13,7 +13,7 @@ const ours = vectors.filter((v) => v.steps.every(has))
 
 for (const partBytes of [1_000_000, 1]) {
   // A page is no larger than a message, so in messages of one change it ends elsewhere.
-  for (const v of ours.filter((v) => partBytes > 1 || !v.steps.some((s) => s.do === 'want'))) {
+  for (const v of ours.filter((v) => partBytes > 1 || !v.steps.some((s) => s.do === 'want' || s.do === 'around'))) {
     test(`${v.name}${partBytes === 1 ? ', each change in a message of its own' : ''}`, () => {
       const w = new BothWorld(v.devices, partBytes)
       for (const s of v.steps) w.step(s)

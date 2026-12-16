@@ -407,7 +407,7 @@ test('a page is no larger than a message, and has a row however large that is', 
   assert.deepEqual([page.rows.map((r) => r.key[0]), page.gone], [['b'], [['none']]])
 })
 
-test('a page is read by an index, and nothing of it is sent to a device that is being sent parts, or has another socket', () => {
+test('a page is read by an index, a device that is being sent parts has it as of now, and one that has another socket has none', () => {
   const { db, core, say, ask } = lines({ partBytes: 100 })
   const c = connect(core, 'c')
   for (let i = 0; i < 5; i++) say(`l${i}`, 'x')
@@ -416,9 +416,14 @@ test('a page is read by an index, and nothing of it is sent to a device that is 
   assert.equal(ask(c, { partition: 'x' })!.rows.length, 1)
   core.transaction(() => ['a', 'b', 'c'].forEach((id) => say(id, 'y')))
   assert.ok(c.line.place)
-  assert.equal(ask(c, { partition: 'x' }), undefined)
+  assert.equal(ask(c, { partition: 'x' })!.version, core.version)
   for (let i = 0; c.line.place && i < 9; i++) core.next(c.line)
   assert.equal(ask(c, { partition: 'x' })!.version, core.version)
+  const newer = db.prepare('explain query plan select * from lines where room = ? and _mofu_arrival > ? order by _mofu_arrival').all('x', 9).map((r) => r.detail)
+  assert.deepEqual(newer, ['SEARCH lines USING INDEX _mofu_lines_arrival (room=? AND _mofu_arrival>?)'])
+  const ranges = (what: object) => ask(c, { partition: 'x', ...what })!.ranges.map((r) => [r.after, r.through])
+  // A page of one row of the five, which are at 1 to 5; the head reaches the present, and nothing is after the present.
+  assert.deepEqual([ranges({ after: 2 }), ranges({ after: 4 }), ranges({ after: 99 }), ranges({ before: 99 })], [[[2, 3]], [[4, undefined]], [[core.version, undefined]], [[4, undefined]]])
   const again = connect(core, 'c')
   assert.equal(ask(c, { partition: 'x' }), undefined)
   assert.ok(ask(again, { partition: 'x' }))

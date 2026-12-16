@@ -1531,6 +1531,44 @@ vector('a row fetched from far back is kept current, and older pages go on from 
   assert.deepEqual(w.differences(), [])
 })
 
+vector('a device reads on from a place far back, both ways, until what it holds there meets the head', 2, (w) => {
+  filled(w, ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9'])
+  w.step({ do: 'around', d: 0, partition: 'x', at: 4 })
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [['m3', 'm4', 'm5', 'm6', 'm8', 'm9'], [[2, 6], [7, null]]])
+  // What is between them is not held, so a change there is passed over, and a new row is the head's.
+  w.step({ do: 'serverSet', table: 'm', key: 'm7', col: 'a', value: 3 })
+  w.step({ do: 'serverSet', table: 'm', key: 'm5', col: 'a', value: 3 })
+  filled(w, ['n1'])
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), w.devices[0]!.visible().m.get('m5')!.a.value], [['m3', 'm4', 'm5', 'm6', 'm8', 'm9', 'n1'], 3])
+  w.step({ do: 'around', d: 0, partition: 'x', at: 6 })
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0).length, rangesOf(w, 0)], [8, [[2, null]]])
+  assert.equal(w.devices[0]!.visible().m.get('m7')!.a.value, 3)
+  // A place nothing has come to yet is the present, and one before the first row is the beginning.
+  w.step({ do: 'around', d: 1, partition: 'x', at: 99 })
+  w.settle()
+  assert.deepEqual(rangesOf(w, 1), [[8, null]])
+  w.step({ do: 'around', d: 1, partition: 'x', at: 0 })
+  w.settle()
+  assert.deepEqual(rangesOf(w, 1), [[0, 2], [8, null]])
+  assert.deepEqual(w.differences(), [])
+})
+
+vector('a place wanted while away is asked for after a full resync, and not of another actor', 1, (w) => {
+  filled(w, ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7'])
+  w.step({ do: 'want', d: 0, partition: 'x' })
+  w.settle()
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'around', d: 0, partition: 'x', at: 2 })
+  w.step({ do: 'serverDelete', table: 'm', key: 'm7' })
+  w.step({ do: 'forget' })
+  w.settle()
+  assert.deepEqual([rowsOf(w, 0), rangesOf(w, 0)], [['m1', 'm2', 'm3', 'm4', 'm5', 'm6'], [[0, null]]])
+  assert.deepEqual(w.differences(), [])
+})
+
 vector('an insert that arrives before the first page is passed over and is in the page', 1, (w) => {
   filled(w, ['m1'])
   w.settle()

@@ -226,10 +226,14 @@ Paged tables:
   the head, until the two ranges become one; a key of no row;
 - older rows and a key wanted while the device is away are asked for when
   it is back;
+- a place far from the head is read on from, both ways: what is between it and the head is not held, and a change there is passed
+  over; the two ranges become one; a place that is 0, and one greater than any version;
+- a place wanted while the device is away is asked for after a full resync;
+- a page that comes between parts: a row in it that has been written since, one that arrived after the cursor, and one of those that has gone again;
 - rows asked for by key far from any held range are kept current
   afterwards, across a reconnect too;
 - a full resync sends nothing of a paged table; the device takes it up again
-  and holds its newest page only;
+  and holds its newest page, and no other it held;
 - the device's insert meets a row another device made long ago, outside
   every held range: once confirmed the device does not hold it;
 - a range is let go while the outbox names one of its rows: the operation is

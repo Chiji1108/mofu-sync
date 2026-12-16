@@ -8,7 +8,8 @@ it **paged**, on the server and where it names the table on the device:
 
 - **A device holds the newest rows, and older ones as it asks.** It asks
   for the newest page first, and from then on receives every new row.
-  Older rows come a page at a time when the app asks. After time away it is sent what came meanwhile.
+  Older rows come a page at a time when the app asks, from where it left off or from
+  anywhere else. After time away it is sent what came meanwhile.
   Where that is more than the server keeps or will send, it starts over,
   and takes the newest page again.
 - **Pages are cut in the order rows reached the server.** The server
@@ -70,7 +71,7 @@ await channel.want()
 
 // The person scrolls up.
 const held = await channel.older()
-if (held.fromTheFirst) {
+if (held?.after === 0) {
   // Nothing older to ask for: the app shows the start of the channel.
 }
 
@@ -102,12 +103,12 @@ let workspace = mofu.actor("workspaces/design-team")
 try await workspace.connect()
 let channel = workspace.partition(Message.self, "development")
 // The newest page now, and every new message from here on.
-atTheStart = try await channel.want().fromTheFirst
+atTheStart = try await channel.want()?.after == 0
 self.channel = channel
 // ...
 // The person scrolls up.
 guard let held = try? await channel?.older() else { return }
-atTheStart = held.fromTheFirst
+atTheStart = held.after == 0
 ```
 
 </Tab>
@@ -124,7 +125,7 @@ channel.want()
 
 // The person scrolls up.
 val held = channel.older()
-if (held.fromTheFirst) {
+if (held?.after == 0L) {
     // Nothing older to ask for: the app shows the start of the channel.
 }
 
@@ -145,8 +146,8 @@ let channel = workspace.partition(message::Entity, "development");
 channel.want().await?;
 
 // The person scrolls up.
-let held = channel.older().await?;
-if held.from_the_first {
+let held = channel.older(None).await?;
+if held.is_some_and(|range| range.after == 0) {
     // Nothing older to ask for: the app shows the start of the channel.
 }
 
@@ -168,17 +169,45 @@ channel.let_go().await?;
 </Tab>
 </Tabs>
 
-- **`want` and `older` say how much is held.** When every row from the
-  first is held there is nothing older to ask for, and the app can show
+- **`want` and `older` say what is held**: a range, by the arrival it begins after and the one it ends with. One that begins
+  after 0 has the first row: there is nothing older to ask for, and the app can show
   the start of the channel instead of a spinner.
-- **What is wanted is kept on the device, and the server keeps nothing of it.** `want`, `older` and `fetch` write
+- **What is wanted is kept on the device, and the server keeps nothing of it.** `want`, `older`, `newer`, `around` and `fetch` write
   down what the app wants; whichever connection there is, now or later, asks for what is wanted and not yet
   here. So offline they wait, a connection that is lost loses nothing, and one tab may want what another brings in.
-- **`letGo` ends what waits.** A `want` or an `older` still waiting then comes back, and says that not all is held.
+- **`letGo` ends what waits.** A `want` or an `older` still waiting then comes back with no range.
 - **A row brought in by its key stands alone.** `older` goes on from the newest rows back, and not from that row.
+- **A page comes however much is written.** A device that is being sent more than one message holds is answered all the same, and
+  shows the page with the changes it was being sent.
 - **Reading does not change.** The rows are in the app's own table; the
   app reads them through its library, which notices new ones as it does
   any write.
+
+## Reading on from anywhere
+
+`want` and `older` hold one range, from some row to the newest. A chat that opens where its reader left off, a thousand messages back,
+needs another, with rows between the two that nobody has asked for.
+
+```ts
+// A page on each side of the place, and the newest page as ever.
+let held = await channel.around(readTo)
+
+// The person scrolls, one way or the other.
+held = await channel.older(held)
+held = await channel.newer(held)
+
+// What is held in all, the oldest first, now and on each change.
+channel.ranges((ranges) => show(ranges))
+```
+
+- **The app is told where rows are missing.** Within a range none is. Between one range and the next there may be some, so
+  a list that runs from one into the other has to say so, or show one range alone. The numbers are those of `arrival`, so a
+  range is also a condition of the app's own query: greater than `after`, and no greater than `through`.
+- **Ranges that meet are one.** Reading on from the old place, the app comes to the newest rows, and is told of one range.
+- **The place is an arrival, and need not be a row's.** The row that stood there may be deleted. 0 is the beginning, and a number
+  greater than any there is, the present.
+- **A full resync keeps the newest page alone**, and whatever has been asked for and has not come. The app is told that the other
+  ranges are gone, and asks again if it is still there.
 
 ## What a device holds of a table
 

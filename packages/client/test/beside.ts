@@ -89,7 +89,7 @@ const wire = (c: Change, gen: (g: number) => string): Sent => {
   return { ...at, kind: 'update', gens: c.coalesced === undefined ? undefined : [gen(c.coalesced)], values, versions, restarted: c.restarted && { [c.restarted.col]: c.restarted.gen } }
 }
 
-const what = (a: Ask) => a.partition ?? 'keys'
+const what = (a: Ask) => JSON.stringify([a.partition, typeof a.which === 'object' && 'keys' in a.which ? 'keys' : a.which])
 
 export class ClientWorld {
   world: World
@@ -147,7 +147,12 @@ export class ClientWorld {
         await twin.device.unwant(part(s.partition))
         break
       case 'older':
-        await twin.device.older(part(s.partition))
+        await twin.device.read(part(s.partition))
+        await this.asks(twin, sock, was.up)
+        break
+      case 'around':
+        await twin.device.want(part(s.partition))
+        await twin.device.read(part(s.partition), [{ before: s.at }, { after: s.at }])
         await this.asks(twin, sock, was.up)
         break
       case 'fetch':
@@ -178,8 +183,8 @@ export class ClientWorld {
           break
         }
         if (down.type === 'page') {
-          const asked = { partition: down.ranges[0]?.partition, which: down.which } as Ask
-          const is = typeof down.which === 'object' && 'keys' in down.which ? 'keys' : what(asked)
+          const asked = { partition: typeof down.which === 'object' && 'keys' in down.which ? undefined : down.ranges[0]!.partition, which: down.which } as Ask
+          const is = what(asked)
           const rows = down.rows.map((r) => wire({ table: r.table, key: r.key, gen: r.row.gens[0]!, kind: 'insert', row: r.row }, (g) => twin.gen(g)) as Page['rows'][number])
           await twin.device.page(twin.session, { type: 'page', request: twin.requests.get(is)!, rows, ranges: down.ranges.map((r) => ({ partition: r.partition, after: r.after, ...(r.through !== null && { through: r.through }) })), version: down.version, gone: down.gone.map((k) => [k]) })
           this.pages++
@@ -241,10 +246,13 @@ export class ClientWorld {
     if (!sock.open || !twin.session) return
     const theirs = sock.up.slice(from).filter((m) => m.type === 'ask')
     const mine = await twin.device.asks(twin.session)
-    const said = (a: Asked) => ('keys' in a ? { keys: a.keys.map((k) => k[0]).sort() } : { partition: a.partition, before: a.before })
+    const said = (a: Asked) => ('keys' in a ? { keys: a.keys.map((k) => k[0]).sort() } : { partition: a.partition, before: a.before, after: a.after })
     const sorted = (xs: object[]) => plain(xs).sort((x: object, y: object) => (JSON.stringify(x) < JSON.stringify(y) ? -1 : 1))
-    assert.deepEqual(sorted(mine.map(said)), sorted(theirs.map((a) => (typeof a.which === 'object' && 'keys' in a.which ? { keys: [...a.which.keys].sort() } : { partition: a.partition, before: a.which === 'newest' ? undefined : (a.which as { before: number }).before }))), 'what is asked for')
-    for (const a of mine) twin.requests.set('keys' in a ? 'keys' : (a.partition as string), a.request)
+    assert.deepEqual(sorted(mine.map(said)), sorted(theirs.map((a) => (typeof a.which === 'object' && 'keys' in a.which ? { keys: [...a.which.keys].sort() } : { partition: a.partition, ...(a.which !== 'newest' && a.which) }))), 'what is asked for')
+    for (const a of mine) {
+      const which = 'keys' in a ? { keys: [] } : a.before !== undefined ? { before: a.before } : a.after !== undefined ? { after: a.after } : 'newest'
+      twin.requests.set(what({ type: 'ask', partition: 'keys' in a ? undefined : (a.partition as string), which }), a.request)
+    }
   }
 
   private sameRows(twin: Twin, dev: Model, t: 't' | 'm') {
