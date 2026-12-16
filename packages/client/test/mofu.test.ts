@@ -335,16 +335,17 @@ test('the server is killed again and again, and writes between its parts, while 
   const a = await new App(h, 'alice').open()
   await a.one.connect()
   const room = a.one.partition('lines', 'a')
+  let pages = 1
   let over = false
   let said = 200
   const trouble = (async () => {
-    for (let round = 0; !over; round++) {
+    for (let round = 0, killed = 0; !over; round++) {
       await h.tell('touch', { from: 0, rows: 100, values: { title: `${round}`.padEnd(100, 'y') } })
       await h.tell('lines', { room: 'a', from: said++, rows: 1 })
-      if (round % 40 === 39) await h.stop(), await h.start()
+      // By what the device has got, and not by the clock: killed sooner than it can catch up, it would only wait longer each time.
+      if (pages >= killed + 4) (killed = pages), await h.stop(), await h.start()
     }
   })()
-  let pages = 1
   try {
     for (let held = await room.want(); held!.after > 0; pages++) held = await room.older()
   } finally {
