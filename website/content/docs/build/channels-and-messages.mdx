@@ -83,7 +83,6 @@ also correct: here, the spaces around the words.
 
 ```ts title="web/src/messages.ts"
 export async function send(workspace: string, channelId: string, body: string) {
-  if (!me) return
   await db.insert(messages).values({ id: crypto.randomUUID(), workspace, channelId, author: me, body })
 }
 ```

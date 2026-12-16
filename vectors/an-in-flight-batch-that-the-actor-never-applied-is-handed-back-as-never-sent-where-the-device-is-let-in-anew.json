@@ -1,5 +1,5 @@
 {
-  "name": "a batch in flight that the actor never applied is handed back as never sent, where the device is let in anew",
+  "name": "an in-flight batch that the actor never applied is handed back as never sent, where the device is let in anew",
   "devices": 1,
   "steps": [
     {"do":"insert","d":0,"table":"t","key":"k","bad":false,"a":1,"b":1,"n":0,"doc":[],"partition":"x","parentKey":"k","exclude":[]},

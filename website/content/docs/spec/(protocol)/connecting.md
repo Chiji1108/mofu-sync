@@ -3,8 +3,8 @@ title: Connecting
 ---
 
 The device opens a WebSocket to the actor. The app's own request (its URL,
-its credentials) decides which actor and which identity; an actor that will
-not have this identity refuses the request before any message is sent.
+its credentials) decides which actor and which identity
+([Access](/docs/spec/access)).
 
 ## hello
 
@@ -15,23 +15,25 @@ The device's first message.
 | protocol | 1 |
 | definition | the digest of the device's manifest for this kind of actor ([Definition](/docs/spec/definition)) |
 | client | the client id |
+| account | whose the database is ([Device state](/docs/spec/device-state)) |
 | actor | the actor id the device holds, if it holds one |
 | cursor | the device's cursor for this actor, if it has one |
 | synced_identity | the device's *synced identity*, if it has a cursor |
 
-## welcome, incompatible or refuse
+## welcome, incompatible or refused
 
 The actor answers with one of:
 
-- **refuse**, and closes: the protocol version is not one it speaks.
-- **incompatible**, and closes: the device's contract is not the actor's
+- **refused**, and closes: the identity may not connect, or is not the
+  database's `account` ([Access](/docs/spec/access#refused)).
+- **incompatible**, and closes: the protocol version is not one it speaks, or the device's contract is not the actor's
   own nor one it takes ([Contracts that differ](#contracts-that-differ)).
 - **welcome**:
 
 | Field | Meaning |
 | --- | --- |
 | actor | the actor's id |
-| identity | a value that names the socket's identity: the same for every socket of one identity, and for no two identities |
+| identity | a value that names the socket's identity, and its membership where the app gives one: the same for every socket of one identity in one membership, and for no two others ([Membership](/docs/spec/access#membership)) |
 | version | the actor's version now: the mark up to which catch-up reaches |
 | last_batch | the number of the last batch the actor has applied from this client; 0 if none |
 | full_resync | whether what follows is the whole actor, not a continuation |
@@ -45,8 +47,8 @@ one. Who was present on it is gone for the others.
 - hello carries no cursor (a new device, or one that was being resynced);
 - hello names an actor id that is not this actor's (the actor is not the
   one the device last spoke to, whatever its version);
-- hello's `synced_identity` is not the socket's identity: what the device holds
-  was sent to someone else, and rows may have excluded one of the
+- hello's `synced_identity` is not welcome's `identity`: what the device holds
+  was sent to someone else, or to the same person in a membership that ended, and rows may have excluded one of the
   two;
 - the device's cursor is before *expired through* (the actor no longer knows
   of every delete the device missed, [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry)).
@@ -126,7 +128,7 @@ A device writes what a full resync sends over its confirmed rows. When it has
 written the last message it removes, in that transaction, every confirmed
 row it did not just receive and every held range; it sets *synced identity* to
 welcome's identity, its actor id to welcome's, and its cursor to the message's version. If the actor is another than
-the one it held, it is reset in that same transaction ([Reset](#reset)). Otherwise it keeps its
+the one it held, or the *synced identity* it had is not welcome's, it is reset in that same transaction ([Reset](#reset)). Otherwise it keeps its
 outbox. It keeps its wanted partitions, none of which it now holds.
 
 A device does not push, and does not ask for a page, until it has caught
@@ -240,6 +242,9 @@ can no longer be sent to it:
   outbox was made on rows and versions that actor does not have. It is done then, and not when the welcome is
   read, since the app may write in between, on the rows of the actor before: such a write names versions of that actor
   too;
+- a full resync is complete whose `identity` is not the *synced identity* the device had: the
+  person was removed and let in again, and what they wrote as the member they were is not sent unasked. The actor is the same one, so the results it
+  kept are told first, as after any catch-up, and what is still in the outbox was not applied: all of it is told *reset*;
 - the app opens the database with a manifest under which the outbox would
   not say what it said ([Contracts that differ](#contracts-that-differ));
 - the app lets go of the actor ([Letting go of an actor](#letting-go-of-an-actor)).

@@ -1,6 +1,6 @@
 ---
 title: "6. Invite teammates"
-description: "Sign-in is the app's own; the members table says who may connect and write."
+description: "Sign-in is the app's own. Who is in is asked of the server, and someone removed is told so."
 ---
 
 <Callout title="Proposed API" type="warn">
@@ -13,8 +13,10 @@ against the API as declarations
 ## Goal
 
 People sign in, an owner adds them to a workspace, and only members get
-in. Mofu takes no part in signing in: it is handed an identity, and asks
-the app what that identity may do.
+in. Someone who is removed is sent nothing more, is told why, and loses nothing they had not yet sent.
+
+Mofu takes no part in signing in. It is handed an identity, asks
+the app what that identity may do, and holds to the answer.
 
 ## Build
 
@@ -60,12 +62,20 @@ app.use(async (c, next) => {
   await next()
 })
 
-// Everything else is for someone signed in. Who they are is their user id,
-// and to Mofu it is only a string.
+// Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  const identity = await identityOf(auth(c.env), c.req.raw)
-  if (!identity) return c.body(null, 401)
-  c.set('identity', identity)
+  c.set('identity', await identityOf(auth(c.env), c.req.raw))
+  await next()
+})
+```
+
+A device's socket is sent on even where there is nobody, as in [chapter 2](/docs/build/sync-two-devices): Mofu then tells the device that nobody is
+signed in, which a 401 would not, since a browser is not told why a socket was not opened. Every other route is for someone signed in:
+
+```ts title="server/worker.ts"
+// Everything else is for someone signed in.
+const signedIn = createMiddleware<{ Bindings: Env; Variables: { identity: string } }>(async (c, next) => {
+  if (!c.get('identity')) return c.body(null, 401)
   await next()
 })
 ```
@@ -73,7 +83,7 @@ app.use(async (c, next) => {
 </Step>
 <Step>
 
-**The members are a table of the workspace**, synced like any other:
+**The members are a table of the workspace**, so every device has them to show:
 
 ```ts title="server/schema.ts"
 export const members = sqliteTable('members', {
@@ -89,53 +99,129 @@ export const members = sqliteTable('members', {
 anyone else is not let in:
 
 ```ts title="server/workspace.ts"
-connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
-```
-
-```ts title="server/workspace.ts"
-const roleOf = (db: Db<typeof schema>, identity: Identity) =>
-  db.select().from(members).where(eq(members.userId, identity)).get()?.role
-```
-
-</Step>
-<Step>
-
-**Who may change the members** is a check on the table. It runs on the
-server for every change, in the transaction that would apply it:
-
-```ts title="server/workspace.ts"
-members: ({ identity }, db) => {
-  if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
+// A row keeps its `arrival` while its role changes, and one made again has another: so it names which time they were let in.
+connect: (identity, db) => {
+  const member = db.select({ since: arrival(members) }).from(members).where(eq(members.userId, identity)).get()
+  return member ? { access: 'write', membership: String(member.since) } : null
 },
 ```
 
-Checks are part of the server's policy, with who may connect. No device
-has them.
+The `membership` is for someone who is removed and then invited again: it is another, and so what they had not sent is
+handed back to them and not sent ([Let in again](/docs/architecture/access#let-in-again)).
 
 </Step>
 <Step>
 
-**In the app, who is signed in:**
+**Inviting and removing are asked of the server.** Until now everything a person did was an ordinary write on
+the device, and the server agreed later. A member is different: shown as in before the server has said so, Carol
+would be promised a place she may not have; shown as out, Bob would seem gone while he is still reading. So the table refuses
+whatever a device writes to it:
+
+```ts title="server/workspace.ts"
+// Who is in the workspace is changed on the server (`invite`, `remove`), and no device writes it.
+members: () => reject('members are changed on the server'),
+```
+
+and the workspace has two functions of its own:
+
+```ts title="server/workspace.ts"
+// Called by the Worker, with who asks. Whoever is in already stays as they are.
+invite(by: Identity, userId: Identity) {
+  const { db } = this.mofu
+  if (roleOf(db, by) !== 'owner') return false
+  if (!roleOf(db, userId)) this.mofu.insert(members, { userId, role: 'member' })
+  return true
+}
+
+// The row goes and whoever it was is closed as one: a failure in between keeps neither, or both.
+remove(by: Identity, userId: Identity) {
+  const { db } = this.mofu
+  if (roleOf(db, by) !== 'owner' || roleOf(db, userId) === 'owner') return false
+  this.mofu.transaction(() => {
+    if (roleOf(db, userId)) this.mofu.delete(members, { userId })
+    this.mofu.recheck(userId)
+  })
+  return true
+}
+```
+
+**`recheck` is what closes their connections.** Mofu asks `connect` again for each of them. Left out, Bob goes on being sent every
+message until his connection ends, which may be days, and nothing would say so.
+
+</Step>
+<Step>
+
+**The Worker passes it on, and the app asks:**
+
+```ts title="server/worker.ts"
+// Who is in a workspace. The actor says whether whoever asks may.
+app.on(['PUT', 'DELETE'], '/workspaces/:id/members/:user', signedIn, async (c) => {
+  const workspace = c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`)
+  const [by, user] = [c.get('identity'), c.req.param('user')]
+  const done = await (c.req.method === 'PUT' ? workspace.invite(by, user) : workspace.remove(by, user))
+  return c.body(null, done ? 204 : 403)
+})
+```
+
+```ts title="web/src/members.ts"
+const change = async (method: 'PUT' | 'DELETE', workspace: string, userId: string) => {
+  const response = await fetch(`https://workspace.example/workspaces/${idOf(workspace)}/members/${encodeURIComponent(userId)}`, { method })
+  if (response.status === 403) throw new Error('only an owner changes the members')
+  if (!response.ok) throw new Error(`the members were not changed: ${response.status}`)
+}
+
+export const invite = (workspace: string, userId: string) => change('PUT', workspace, userId)
+export const removeMember = (workspace: string, userId: string) => change('DELETE', workspace, userId)
+```
+
+Asked twice, each does the same as once, so a person who saw no answer asks again. What changed then comes to
+everyone's `members` table by the same road as any row, and the screen shows it from there. Which writes to make on the device and which to ask
+for is [a page of its own](/docs/guides/write-or-ask).
+
+</Step>
+<Step>
+
+**In the app, who is signed in**, and the database that is theirs:
 
 ```ts title="web/src/session.ts"
-import { createAuthClient } from 'better-auth/client'
-
-// Sign-in is the app's own, here Better Auth.
-export const authClient = createAuthClient({ baseURL: 'https://workspace.example' })
-
 // The session is asked of the server. With no network there is no answer,
 // and whoever was last signed in on this device still is.
 const session = await authClient.getSession()
 if (!session.error) localStorage.setItem('me', session.data?.user.id ?? '')
 
+// With nobody signed in there is no database to open yet. The page for it is the app's own, and nothing after this runs here.
+if (!localStorage.getItem('me')) {
+  location.assign('/sign-in')
+  await new Promise(() => {})
+}
+
 /** The id of whoever is signed in. It is what the server knows them by. */
-export const me = localStorage.getItem('me') || null
+export const me = localStorage.getItem('me')!
+```
+
+```ts title="web/src/db.ts"
+export const client = new SQLocalDrizzle({ databasePath: `workspace-${me}-${device}.sqlite3`, reactive: true })
+```
+
+A person who signs in next has a file of their own, and Mofu, given `account: me`, does not open one for anyone else
+([One database, one account](/docs/architecture/device#one-database-one-account)). As someone signs out, theirs is removed:
+
+```ts title="web/src/sign-out.ts"
+export async function signOut(discard = false) {
+  if (unsent.length > 0 && !discard) {
+    say('Some changes have not reached the server yet')
+    return false
+  }
+  // First, as it needs the network: without it nothing here is touched.
+  const { error } = await authClient.signOut()
+  // ...
+  await client.deleteDatabaseFile(undefined, true)
 ```
 
 </Step>
 <Step>
 
-**Mofu need not be told how to say so.** The app and its Worker are one
+**Mofu need not be told how to say who it is.** The app and its Worker are one
 site, so the browser sends the session's cookie with the socket, as with
 any request there:
 
@@ -145,92 +231,111 @@ any request there:
 ```
 
 A native app has no cookie. It gives Mofu the session's token
-([chapter 17](/docs/build/native-apps)), and the Worker takes either.
+([chapter 18](/docs/build/native-apps)), and the Worker takes either.
 
 </Step>
 <Step>
 
-**And inviting someone is a write** to the members table. The app does
-not ask whether it may: the server says.
+**And what someone who was removed sees.** The status says what the server said. Nothing is tried again and nothing is removed by itself:
 
-```ts title="web/src/members.ts"
-export async function invite(workspace: string, userId: string) {
-  await db.insert(members).values({ workspace, userId, role: 'member' })
-}
-
-export async function removeMember(workspace: string, userId: string) {
-  await db.delete(members).where(and(eq(members.workspace, workspace), eq(members.userId, userId)))
+```tsx title="web/src/SyncStatus.tsx"
+const words: Record<Status, string> = {
+  offline: 'Offline. Your changes are kept and sent later.',
+  syncing: 'Syncing…',
+  synced: 'Up to date',
+  incompatible: 'This version cannot sync just now. Update the app if you can.',
+  clientUnconfirmed: 'This database was restored or copied, and has stopped syncing.',
+  unauthenticated: 'Sign in again to sync. Your changes are kept.',
+  refused: 'You no longer have access to this workspace',
+  ended: 'This workspace was deleted',
 }
 ```
+
+Beside the last three are two buttons: to connect again, which is `actor.connect()`, and to remove the workspace from this device. The second
+asks once more where something was never sent (`leave.ts`). This app leaves the rows until the person says so. One that keeps a company's
+files would call `letGo()` itself as soon as it reads `refused`.
 
 </Step>
 </Steps>
 
 ## What happens under the hood
 
-No figure here either: the model takes an identity as given. In order,
+No figure here: the model takes an identity as given. In order,
 when a device opens a workspace:
 
 1. The device opens a socket to the Worker, with the browser's cookie or
    the token a native app gives.
-2. The Worker turns that into an identity, or answers 401.
-3. The Worker sends the request on to the workspace's sync actor, with
-   the identity.
-4. The sync actor calls `connect`. A member is welcomed; anyone else is
-   refused, and the app's status reads `refused`.
+2. The Worker turns that into an identity, or into nobody, and sends the request on to the workspace's sync actor.
+3. The device says hello, and whose its database is. Another's than the identity: `unauthenticated`.
+4. The sync actor calls `connect`. A member is welcomed; anyone else is told `refused`.
 5. From then on, every change from that socket is checked as that
-   identity. The device does not say who it is again, and cannot say it
+   identity, and `connect` is asked again before each is. The device does not say who it is again, and cannot say it
    is someone else.
+
+And when Bob is removed: his row is deleted, the transaction commits, `connect` is asked about Bob, his sockets are told `refused` and
+closed, and only then is the delete sent, to those who are left.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
-<Accordion title="A member who is not an owner invites someone.">
+<Accordion title="There is no network, and an owner invites someone.">
 
-On their device the
-row is there at once. The server refuses it, the row leaves again, and
-the app is told why. An app that knows the person's role does not
-offer the button; the check is what makes it safe.
+The request fails, and the app says so. Nothing was changed, and nothing waits to be sent. A
+task can be added on a train; a member cannot.
 
 </Accordion>
-<Accordion title="Someone is removed while connected.">
+<Accordion title="The actor is stopped just after Bob was removed.">
 
-Their next change is refused,
-since the checks read the members table as it stands. To close their
-sockets at once the app calls `revoke`. This app does not yet.
-
-</Accordion>
-<Accordion title="Someone is removed while offline, with edits waiting.">
-
-When they
-reconnect they are refused, and the edits are never applied.
+The removal is kept, or it never happened. Kept, the actor stopped with its sockets, so Bob connects again and is
+refused. There is no moment at which he is out of the table and still connected for good.
 
 </Accordion>
-<Accordion title="What a removed member's device already holds stays there.">
+<Accordion title="Bob is removed while offline, with messages waiting.">
 
-Mofu
-cannot take rows back from a device, and an app must not count on it.
+When he connects he is told that he no longer has access. The messages are not sent, and are still on his screen: they are his
+words, and he may want to copy them.
+
+</Accordion>
+<Accordion title="And then he is invited again.">
+
+The messages were written before he was removed, so they are not sent by themselves. They come back through `outcomes`, and
+are shown as not sent, with a button to send each ([chapter 13](/docs/build/send-again)).
+
+</Accordion>
+<Accordion title="What Bob's device already holds stays there.">
+
+Nobody can take rows back from a device, and one that never connects again is not
+even told. An app must not count on it.
+
+</Accordion>
+<Accordion title="Bob goes on seeing his tasks from that workspace.">
+
+In *My tasks* ([chapter 17](/docs/build/my-tasks)), yes: they are copies in his own sync actor, which knows nothing of the
+members. An app that minds has the workspace tell that actor as it removes him.
 
 </Accordion>
 <Accordion title="Another person signs in on the same device.">
 
-The database says
-whose rows it holds when it connects. Held under another identity, it
-takes each workspace whole again.
+They have a database of their own, and find nothing in it. The one before was removed as its owner signed out, or is still there
+with what they had not sent, if they never did.
 
 </Accordion>
 <Accordion title="The session expires while offline.">
 
-Edits are kept. When the app
-has a session again, they are sent.
+Edits are kept. As the device connects again it is told `unauthenticated`. Once the
+same person has signed in, they are sent.
 
 </Accordion>
 <Accordion title="The app is opened with no network.">
 
 The session cannot be asked
 for, so the app goes by whoever was last signed in on this device, and
-writes under that id. The server judges those writes when they
-arrive, as whoever is signed in then.
+writes under that id.
+
+</Accordion>
+<Accordion title="The workspace is restored to a moment before Bob was removed.">
+
+Then he is a member again ([chapter 20](/docs/build/restore-a-workspace)). Whoever restores it removes him once more.
 
 </Accordion>
 </Accordions>
@@ -239,10 +344,11 @@ arrive, as whoever is signed in then.
 
 <Quiz
   questions={[
-    {"question": "Alice is not an owner. Offline, she invites Carol. What happens?", "options": ["Her app refuses at once.", "Carol appears among the members on Alice's device; on reconnecting the server refuses, the row leaves, and Alice is told.", "Carol becomes a member when Alice reconnects."], "correct": 1, "explanation": "It is a write to Alice's own table. Whether it holds is the server's check to say.", "related": "/docs/architecture/access"},
+    {"question": "Why is inviting someone a request, and adding a task a write on the device?", "options": ["A request is faster.", "The members table is not synced.", "Shown before the server agrees, a task that is refused is a small surprise. A place in a workspace that is not so is a promise the app cannot keep."], "correct": 2, "explanation": "Both could be written on the device, and both would be judged by the server. What differs is what it means to have shown it too early.", "related": "/docs/guides/write-or-ask"},
+    {"question": "An app deletes the member's row and forgets `recheck`. What can the removed person still do?", "options": ["Nothing: the members table is read for every change.", "They are sent what others write until their connection ends, and can write nothing.", "Everything, until they sign out."], "correct": 1, "explanation": "What they say is checked each time. What is sent to them is not asked about again, unless the app says their access changed.", "related": "/docs/architecture/access#when-what-someone-may-do-changes"},
+    {"question": "Bob's phone was off while he was removed and invited again. It has three messages he wrote before. What happens?", "options": ["They are sent: he is a member.", "They are handed back to the app, and he sends those he still means.", "They are lost."], "correct": 1, "explanation": "His row was made again, so the membership is another. Had only his role changed, they would be sent.", "related": "/docs/architecture/access#let-in-again"},
     {"question": "A device sends a change and says it comes from the owner. Is it believed?", "options": ["There is nowhere to say it: the identity is fixed for a socket by the Worker, from the session.", "Yes, if the name it gives is a member's.", "Only when the device is offline."], "correct": 0, "explanation": "A change carries no name. The sync actor is told who is asking before the device says anything.", "related": "/docs/architecture/concepts"},
-    {"question": "Why is the check a function on the server and not a rule the device also runs?", "options": ["A device is too slow to run it.", "Only the server's answer counts, and the function reads the members as they are in the transaction that applies the change.", "The device does not have the members table."], "correct": 1, "explanation": "A device can be changed by whoever holds it."},
-    {"question": "May a member read every row of the workspace?", "options": ["Only the rows they wrote.", "Only what their role allows, table by table.", "Yes, but for rows that exclude them. What only some should see belongs in another sync actor."], "correct": 2, "explanation": "Reading is by the sync actor: whoever may connect is sent every synced row.", "related": "/docs/architecture/access"},
+    {"question": "The status is `offline`. Was the person removed?", "options": ["Perhaps: the app should say so.", "It is not known. Nothing was heard from the server, and Mofu goes on trying.", "No, or it would be `synced`."], "correct": 1, "explanation": "`refused` is only ever what the server said. Everything else is `offline`.", "related": "/docs/architecture/access#what-a-device-is-told"},
   ]}
 />
 
@@ -251,10 +357,10 @@ arrive, as whoever is signed in then.
 <Cards>
   <Card title="Access control" href="/docs/architecture/access">
   </Card>
-  <Card title="Sync actors and identities" href="/docs/architecture/concepts">
+  <Card title="One database, one account" href="/docs/architecture/device#one-database-one-account">
   </Card>
-  <Card title="Access revoked" href="/docs/spec/access-revoked">
-    What a refused device does
+  <Card title="Access" href="/docs/spec/access">
+    What passes between the actor and the device
   </Card>
   <Card title="Packages" href="/docs/ecosystem/packages">
     The package for Better Auth

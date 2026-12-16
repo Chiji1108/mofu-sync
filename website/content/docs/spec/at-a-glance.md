@@ -34,7 +34,8 @@ at all; a write only adds operations to the outbox.
 stateDiagram-v2
     [*] --> Disconnected
     Disconnected --> Connecting: open the socket, send hello
-    Connecting --> Disconnected: refuse
+    Connecting --> Disconnected: incompatible
+    Connecting --> Refused: refused
     Connecting --> Connected: welcome
     state Connected {
         [*] --> CatchingUp
@@ -45,6 +46,6 @@ stateDiagram-v2
         InFlight --> InFlight: the batch is confirmed, push the next
     }
     Connected --> Disconnected: the socket is lost
-    Connected --> TurnedAway: closed, the identity may not connect
-    TurnedAway --> [*]
+    Connected --> Refused: refused
+    Refused --> Connecting: the app has it connect
 ```

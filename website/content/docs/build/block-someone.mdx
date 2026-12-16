@@ -84,7 +84,6 @@ const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
 
 ```ts title="web/src/messages.ts"
 export async function block(workspace: string, userId: string) {
-  if (!me) return
   await db.insert(blocks).values({ workspace, blocker: me, blocked: userId }).onConflictDoNothing()
 }
 ```

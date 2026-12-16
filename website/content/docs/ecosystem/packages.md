@@ -79,24 +79,25 @@ In `packages/`, with tests. None is published.
 | `drizzle` | `define`, the column strategies, a device's `arrival` and `pending` |
 | `yjs` | the Yjs format |
 | `cli` | `mofu generate` |
-| `server` | the core: tables held whole, by the partition and by the page, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts, a restore; the event log and `changed` |
+| `server` | the core: tables held whole, by the partition and by the page, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts, a restore; who may connect and write, asked again where the app says, and memberships; the event log and `changed` |
 | `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
-| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes kept until the app has dealt with them, pending. Tables held whole, by the partition (`want`, `letGo`) and by the page (`older`, `newer`, `around`, `ranges`), and rows by their key (`fetch`). Values and counters, one definition |
+| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes kept until the app has dealt with them, pending; a database of one account, and the statuses that say why it may not connect. Tables held whole, by the partition (`want`, `letGo`) and by the page (`older`, `newer`, `around`, `ranges`), and rows by their key (`fetch`). Values and counters, one definition |
 | `sqlocal` | the core on SQLocal: one of the tabs of a file connects, the others write and see what arrives |
 
 Not there yet in the server: rows that follow others, sets, maps and documents, `latestEdit`, attachments, presence and
 broadcast, a check that corrects values, the control plane, the layers downstream, and the wire format: messages are JSON.
 
 Not there yet in the client: the same parts of the protocol; rows that were there before sync (`existing`); more than one definition; `migrate` and
-`kept`; the `tables` of the Drizzle part; the status *refused*; and an actor connected at the wish of a tab that is not the one that connects.
+`kept`; the `tables` of the Drizzle part; and an actor connected at the wish of a tab that is not the one that connects.
 
 How it is checked:
 
 - **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
-  to the model's devices. The two must hold the same after every step: in the 68 [vectors](/docs/spec/test-vectors) of 100 that
+  to the model's devices. The two must hold the same after every step: in the 70 [vectors](/docs/spec/test-vectors) of 102 that
   use only what is built, and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put back to an
-  earlier copy, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost.
+  earlier copy, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a
+  transaction that fails.
 - **The example app runs in a browser**, as far as what is built goes: its own screens, queries and checks, with several devices side by side, used
   by its buttons and boxes. It is unread messages, gaps, and messages that wait, are edited or are refused.
 - **The client runs beside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what the app sees, what it

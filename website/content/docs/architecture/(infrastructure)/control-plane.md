@@ -66,7 +66,7 @@ What follows from them:
   back.** It keeps the new epoch, takes a new id and closes every socket the
   host kept open. Nothing else is needed: an actor with another id is one its
   devices take whole
-  ([welcome, incompatible or refuse](/docs/spec/connecting#welcome-incompatible-or-refuse)), and one
+  ([welcome, incompatible or refused](/docs/spec/connecting#welcome-incompatible-or-refused)), and one
   a reader downstream takes whole.
 - **What an actor says between raising its epoch and stopping, it says
   under the old one**, which is true. No state *being restored* is needed, and

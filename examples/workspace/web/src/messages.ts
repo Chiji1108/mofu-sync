@@ -13,7 +13,7 @@ export async function edit(id: string, body: string) {
   await db.update(messages).set({ body }).where(eq(messages.id, id))
 }
 
-/** Take a message back, from everyone. An edit of it that was refused, and its words, go with it. */
+/** Take a message back, from everyone. An edit of it that was refused is dropped too, with its words. */
 export async function unsend(id: string) {
   await db.batch([db.delete(messages).where(eq(messages.id, id)), db.delete(unsaved).where(eq(unsaved.id, id))])
 }

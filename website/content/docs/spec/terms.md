@@ -188,9 +188,10 @@ What a device keeps, for each actor it syncs
   A device with no cursor has nothing to continue from.
 - **Seen-through version**: the greatest version the device has received
   from an actor.
-- **Synced identity**: the identity the device took its rows under, as
+- **Account**: the identity a device's database belongs to. It has one for good.
+- **Synced identity**: the identity, and the membership, the device took its rows under, as
   welcome named it. A device says it in hello, and an actor that welcomes
-  it as someone else resyncs it in full.
+  it under another resyncs it in full.
 
 A cursor and a seen-through version are not the same thing. The cursor is
 given up when a resync begins and set again when it ends; the seen-through
@@ -233,10 +234,16 @@ through it, and says what an insert recorded meanwhile knew of.
   state whole, as inserts, and the device writes it over its confirmed
   state. It is a procedure, not a snapshot: the outbox is kept and sent
   after it.
-- **Access revoked**: an actor closes a socket because its identity may no
-  longer connect. The device stops syncing that actor and tells the app
-  ([Access revoked](/docs/spec/access-revoked)). An identity that may not
-  connect in the first place is **refused** instead, in answer to hello.
+- **Refused**: told that it may not connect, and why: nobody is signed in,
+  the identity may not, or the actor is no more. The device stops, keeps
+  everything, and connects again only where the app has it
+  ([Access](/docs/spec/access#refused)).
+- **Recheck**: the app says that an identity's access has changed, and the
+  actor asks again about each of its sockets
+  ([When the app is asked](/docs/spec/access#when-the-app-is-asked)).
+- **Membership**: which time an identity was let in, where the app names it.
+  Let in anew, a person is to a device as another
+  ([Membership](/docs/spec/access#membership)).
 
 ## Conflicts and outcomes
 

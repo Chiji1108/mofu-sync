@@ -431,7 +431,9 @@ Catch-up and tombstone expiry:
 Rules, shapes and the app:
 
 - a change rejected, and a change corrected, by the app's check;
-- an identity whose access is revoked while connected;
+- an identity whose access is taken away while connected;
+- a device that was offline while its person was removed and let in again: what the
+  actor had applied is told as it was answered, and the rest *reset*;
 - devices of an older and a newer manifest in one actor; a device whose
   manifest the actor does not take is refused; a device whose manifest
   changed takes the actor whole;

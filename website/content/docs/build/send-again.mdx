@@ -125,7 +125,6 @@ It may then be told of the same one twice. The copy has the message's own id, so
 ```ts title="web/src/unsaved.ts"
 /** Write it again, as the person has it now. The copy goes in the same transaction. */
 export async function sendAgain(copy: Unsaved, body: string) {
-  if (!me) return
   const { id, workspace, channelId } = copy
   await db.batch([
     channelId === null
@@ -201,7 +200,7 @@ app leaves the copy out. If not, she may send it again, under the same id.
 <Accordion title="She signs in on another device.">
 
 The copy is not there. It is in a table of this device, as a draft is. An app that wants it everywhere makes it a table of the
-person's own sync actor ([chapter 16](/docs/build/my-tasks)).
+person's own sync actor ([chapter 17](/docs/build/my-tasks)).
 
 </Accordion>
 <Accordion title="What is refused is not a message.">

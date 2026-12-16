@@ -112,7 +112,7 @@ export class WorkspaceActor extends DurableObject<Env> {
 ```
 
 `control` is a small D1 database beside the sync actors, with a row for
-each; chapter 19 says what it is for.
+each; chapter 20 says what it is for.
 
 What is left out there is said in later chapters: who may connect
 (chapter 6), the rest of the tables, and more. For this chapter, read
@@ -127,15 +127,13 @@ want. It is a [Hono](https://hono.dev) app, as the rest of the app's
 server is:
 
 ```ts title="server/worker.ts"
-// Everything else is for someone signed in. Who they are is their user id,
-// and to Mofu it is only a string.
+// Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  const identity = await identityOf(auth(c.env), c.req.raw)
-  if (!identity) return c.body(null, 401)
-  c.set('identity', identity)
+  c.set('identity', await identityOf(auth(c.env), c.req.raw))
   await next()
 })
-// ...
+
+// A device is sent on whoever asks: where nobody is signed in, Mofu tells it so.
 // A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
 // actor named workspaces/3f9c…. The request goes on to it, with who is asking.
 // Its files are under the same address, and their bytes stop here.
@@ -165,6 +163,8 @@ sync actor a row belongs to:
 export const sync = await mofu({
   // The SQLite the app runs on, and the library its tables are declared in.
   database: sqlocal(client),
+  // Whose it is. For anyone else it does not open.
+  account: me,
   // Each of this browser's tables has a column the server's does not: the
   // name of the sync actor a row belongs to.
   tables: tables(schema, [
@@ -176,6 +176,8 @@ export const sync = await mofu({
   server: 'https://workspace.example/sync',
 })
 ```
+
+`me` is who is signed in, and is for chapter 6 too: until then, read it as that same name.
 
 Nothing is said twice. When a later chapter adds a rule to a table, it is
 added to the definition, and the browser has it once the file is

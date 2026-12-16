@@ -29,6 +29,8 @@ reports them, and stops with what differs from the definition.
 export const sync = await mofu({
   // The SQLite the app runs on, and the library its tables are declared in.
   database: sqlocal(client),
+  // Whose it is. For anyone else it does not open.
+  account: me,
   // Each of this browser's tables has a column the server's does not: the
   // name of the sync actor a row belongs to.
   tables: tables(schema, [
@@ -46,6 +48,7 @@ prepareDependencies {
   $0.defaultDatabase = try! appDatabase()
   $0.defaultMofu = try! Mofu(
     for: $0.defaultDatabase,
+    account: me,
     server: URL(string: "https://workspace.example/sync")!,
     token: sessionToken,
     // What is synced, and how, is in the generated definition. The app
@@ -54,7 +57,7 @@ prepareDependencies {
       .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self, File.self], actor: "workspace")
     ],
     // Where this device keeps the bytes of photos, videos and documents.
-    attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files"))
+    attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files-\(me)"))
   )
 }
 ```
@@ -63,10 +66,10 @@ prepareDependencies {
 <Tab value="Android">
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
-val db = Room.databaseBuilder<AppDatabase>(context, "workspace.db")
+val db = Room.databaseBuilder<AppDatabase>(context, "workspace-$me.db")
     .setDriver(BundledSQLiteDriver())
     .build()
-val mofu = Mofu.start(db) {
+val mofu = Mofu.start(db, account = me) {
     server("https://workspace.example/sync")
     token(::sessionToken)
     // What is synced, and how, is in the generated definition. The app
@@ -76,7 +79,7 @@ val mofu = Mofu.start(db) {
         actor("workspace")
     }
     // Where this device keeps the bytes of photos, videos and documents.
-    attachments(File(context.filesDir, "files"))
+    attachments(File(context.filesDir, "files-$me"))
 }
 ```
 
@@ -84,9 +87,9 @@ val mofu = Mofu.start(db) {
 <Tab value="Desktop">
 
 ```rust title="desktop/src/main.rs"
-async fn start(db: DatabaseConnection) -> Result<Mofu, mofu_seaorm::Error> {
-    // The app has opened its database and run its migrations.
-    Mofu::builder(db)
+async fn start(db: DatabaseConnection, me: &str) -> Result<Mofu, mofu_seaorm::Error> {
+    // The app has opened its database and run its migrations: a file of the person's own, `me`.
+    Mofu::builder(db, me)
         .server("https://workspace.example/sync")
         .token(session_token)
         // What is synced, and how, is in the generated definition. The app
@@ -480,6 +483,40 @@ A key is kept as SQLite's `quote` writes it, which takes text, numbers and
 blobs (a UUID, say); of several columns, each is quoted and joined with a comma, without
 the actor's column, which is beside it.
 
+## One database, one account
+
+`account` says whose the database is: the person signed in, by the name the Worker gives for them.
+The first one it is opened for has it for good, and for anyone else `mofu()` fails before it has read a row.
+So what Alice wrote offline is never sent as Bob, and Bob is not told of it.
+
+- **Each account has a file of its own.** The app puts the account in the file's
+  name, and in the directory of its attachments. Signing in again opens the same file, with what had not been sent.
+- **That is not a lock.** Whoever can read the device's storage can read both. An app whose device is shared removes the
+  file as someone signs out, and first asks `pending` whether something would be lost:
+
+```ts title="web/src/sign-out.ts"
+await client.deleteDatabaseFile(undefined, true)
+const kept = await navigator.storage.getDirectory()
+await kept.removeEntry(`files-${me}`, { recursive: true }).catch(() => {}) // none was ever kept
+```
+
+- **What the app copied elsewhere is the app's to remove**: an image cache, a notification, a widget's own file.
+
+**Before anyone signs in** there is nobody to sync for, and nothing to give as `account`. The app uses its database
+without Mofu, with the actor's column of each row empty. As the person signs in, or turns sync on, the app calls `mofu()`, and then gives the rows
+to an actor by an ordinary update, in which each is recorded as a new row:
+
+```sql
+UPDATE tasks SET workspace = 'people/alice' WHERE workspace IS NULL;
+```
+
+The order matters: rows that already name an actor when `mofu()` is first called are refused, since nothing recorded
+them. The file they are in is that person's from then on, so the app keeps
+which file is whose rather than work it out from the name.
+
+An account whose name changes (an anonymous one that becomes a registered one under another id) is another account. The app waits until
+everything is sent, and opens a new database.
+
 ## What the server has not answered
 
 A row shows the person's edit at once. Some apps say which of what is shown the
@@ -554,6 +591,7 @@ none by itself:
 ```ts title="web/src/unsent.ts"
 // A workspace that is not on the screen may have changes to send.
 return sync.pending((names) => {
+  unsent = names
   for (const name of names) void sync.actor(name).connect()
 })
 ```

@@ -1,6 +1,7 @@
 {
   "title": "Guides",
   "pages": [
+    "write-or-ask",
     "existing-data",
     "change-tables",
     "keep-browser-data",

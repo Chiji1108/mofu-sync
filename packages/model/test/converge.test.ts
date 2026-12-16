@@ -662,7 +662,7 @@ vector('let in anew, as another member than before, a device is handed back what
   assert.deepEqual(w.devices[0]!.discarded.map((o) => o.kind === 'add' && o.amount), [5])
 })
 
-vector('a batch in flight that the actor never applied is handed back as never sent, where the device is let in anew', 1, (w) => {
+vector('an in-flight batch that the actor never applied is handed back as never sent, where the device is let in anew', 1, (w) => {
   w.step(make(0, 't', 'k'))
   sync(w, 0)
   w.step({ do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false })

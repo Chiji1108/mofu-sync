@@ -52,7 +52,7 @@ version and sent to devices like anyone's.
 
 ```ts title="server/worker.ts"
 // A workspace is made: a name no one can guess, and whoever asked as its owner.
-app.post('/workspaces', async (c) => {
+app.post('/workspaces', signedIn, async (c) => {
   const name = `workspaces/${crypto.randomUUID()}`
   await c.env.WORKSPACES.getByName(name).create(c.get('identity'))
   return c.json({ name })
@@ -61,7 +61,7 @@ app.post('/workspaces', async (c) => {
 
 For the app's own purposes a sync actor is called as any Durable Object
 is, by its name. The first time it starts, it writes that name down in the
-control plane (chapter 19).
+control plane (chapter 20).
 
 </Step>
 <Step>
@@ -70,6 +70,7 @@ control plane (chapter 19).
 name is in the address, and the route puts it together again:
 
 ```ts title="server/worker.ts"
+// A device is sent on whoever asks: where nobody is signed in, Mofu tells it so.
 // A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
 // actor named workspaces/3f9c…. The request goes on to it, with who is asking.
 // Its files are under the same address, and their bytes stop here.
@@ -130,8 +131,7 @@ export async function createWorkspace() {
 </Button>
 ```
 
-The `authorization` header is for chapter 6: until then, read the
-server as letting anyone in.
+`signedIn` is for chapter 6: until then, read it as letting anyone in.
 
 </Step>
 </Steps>
@@ -193,7 +193,7 @@ what keeps a workspace private.
 
 <Quiz
   questions={[
-    {"question": "Why is the first member written by the server, and not inserted by the device like any row?", "options": ["A device cannot write to the members table.", "A new workspace has no owner to allow it, and only the server knows who is asking.", "The members table is not synced."], "correct": 1, "explanation": "Only an owner may change the members, and a device could write anyone's name."},
+    {"question": "Why is the first member written by the server, and not inserted by the device like any row?", "options": ["The members table is not synced.", "Only the server knows who is asking, and a device that is not a member yet cannot connect to say it.", "It is faster."], "correct": 1, "explanation": "A device could write anyone's name, and before there is a member no one is let in."},
     {"question": "The server's tasks table has no workspace column, and the device's has. Why?", "options": ["The server gets the workspace from the task's id.", "A device holds every workspace the person is in, in one set of tables; on the server a database is one workspace.", "The column is only used for sorting on the device."], "correct": 1, "explanation": "On a device the column says which sync actor a row belongs to.", "related": "/docs/architecture/tables#one-device-many-sync-actors"},
     {"question": "A person is in forty workspaces. How many connections does their device hold?", "options": ["One, shared by all forty.", "Forty, at all times.", "One for each workspace it has open."], "correct": 2, "explanation": "A sync actor is a Durable Object, and each has its own socket. A workspace that is not open costs nothing.", "related": "/docs/architecture/cost"},
   ]}
