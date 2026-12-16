@@ -2,6 +2,7 @@ import { identityOf } from '@mofu-sync/better-auth'
 import { toActor } from '@mofu-sync/durable-objects'
 import { attachments } from '@mofu-sync/r2'
 import { Hono } from 'hono'
+import { createMiddleware } from 'hono/factory'
 import { auth } from './auth.ts'
 import type { PersonActor } from './person.ts'
 import { search } from './search.ts'
@@ -19,7 +20,7 @@ type Env = {
   FILES: R2Bucket
 }
 
-const app = new Hono<{ Bindings: Env; Variables: { identity: string } }>()
+const app = new Hono<{ Bindings: Env; Variables: { identity: string | null } }>()
 
 // Signing up, in and out: Better Auth's own routes.
 app.on(['GET', 'POST'], '/api/auth/*', (c) => auth(c.env).handler(c.req.raw))
@@ -33,31 +34,13 @@ app.use(async (c, next) => {
   await next()
 })
 
-// Everything else is for someone signed in. Who they are is their user id,
-// and to Mofu it is only a string.
+// Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  const identity = await identityOf(auth(c.env), c.req.raw)
-  if (!identity) return c.body(null, 401)
-  c.set('identity', identity)
+  c.set('identity', await identityOf(auth(c.env), c.req.raw))
   await next()
 })
 
-// A workspace is made: a name no one can guess, and whoever asked as its owner.
-app.post('/workspaces', async (c) => {
-  const name = `workspaces/${crypto.randomUUID()}`
-  await c.env.WORKSPACES.getByName(name).create(c.get('identity'))
-  return c.json({ name })
-})
-
-// How many messages of each channel the person has not read. The rows are counted where all of them are.
-app.get('/workspaces/:id/unread', async (c) => {
-  const unread = await c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`).unreadIn(c.get('identity'))
-  return unread ? c.json(unread) : c.body(null, 403)
-})
-
-// Messages of every workspace the person is in, from the projection.
-app.get('/search', async (c) => c.json(await search(c.env.SEARCH, c.get('identity'), c.req.query('q') ?? '')))
-
+// A device is sent on whoever asks: where nobody is signed in, Mofu tells it so.
 // A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
 // actor named workspaces/3f9c…. The request goes on to it, with who is asking.
 // Its files are under the same address, and their bytes stop here.
@@ -78,5 +61,35 @@ app.all('/sync/people/:id', (c) =>
     identity: c.get('identity'),
   }),
 )
+
+// Everything else is for someone signed in.
+const signedIn = createMiddleware<{ Bindings: Env; Variables: { identity: string } }>(async (c, next) => {
+  if (!c.get('identity')) return c.body(null, 401)
+  await next()
+})
+
+// A workspace is made: a name no one can guess, and whoever asked as its owner.
+app.post('/workspaces', signedIn, async (c) => {
+  const name = `workspaces/${crypto.randomUUID()}`
+  await c.env.WORKSPACES.getByName(name).create(c.get('identity'))
+  return c.json({ name })
+})
+
+// Who is in a workspace. The actor says whether whoever asks may.
+app.on(['PUT', 'DELETE'], '/workspaces/:id/members/:user', signedIn, async (c) => {
+  const workspace = c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`)
+  const [by, user] = [c.get('identity'), c.req.param('user')]
+  const done = await (c.req.method === 'PUT' ? workspace.invite(by, user) : workspace.remove(by, user))
+  return c.body(null, done ? 204 : 403)
+})
+
+// How many messages of each channel the person has not read. The rows are counted where all of them are.
+app.get('/workspaces/:id/unread', signedIn, async (c) => {
+  const unread = await c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`).unreadIn(c.get('identity'))
+  return unread ? c.json(unread) : c.body(null, 403)
+})
+
+// Messages of every workspace the person is in, from the projection.
+app.get('/search', signedIn, async (c) => c.json(await search(c.env.SEARCH, c.get('identity'), c.req.query('q') ?? '')))
 
 export default app

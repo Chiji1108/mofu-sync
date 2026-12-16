@@ -9,7 +9,6 @@ import { idOf, type Workspace } from './workspace.ts'
 
 /** Everything up to this message has been read. An ordinary write, which never moves the mark back. */
 export async function markRead(workspace: string, channelId: string, readTo: number) {
-  if (!me) return
   await db
     .insert(reads)
     .values({ workspace, channelId, userId: me, readTo })
@@ -21,7 +20,6 @@ export async function markRead(workspace: string, channelId: string, readTo: num
  * What comes back is the first message they have not read, if there is one.
  */
 export async function openChannel(channel: ReturnType<Workspace['partition']>, channelId: string) {
-  if (!me) return null
   // A page is asked for once this device has caught up, so by then it has the
   // mark another device made.
   await channel.want()

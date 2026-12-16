@@ -48,11 +48,14 @@ export class WorkspaceActor extends DurableObject<Env> {
     },
     // What only the server decides.
     policy: {
-      connect: (identity, db) => (roleOf(db, identity) ? 'write' : null),
+      // A row keeps its `arrival` while its role changes, and one made again has another: so it names which time they were let in.
+      connect: (identity, db) => {
+        const member = db.select({ since: arrival(members) }).from(members).where(eq(members.userId, identity)).get()
+        return member ? { access: 'write', membership: String(member.since) } : null
+      },
       write: {
-        members: ({ identity }, db) => {
-          if (roleOf(db, identity) !== 'owner') return reject('only an owner changes the members')
-        },
+        // Who is in the workspace is changed on the server (`invite`, `remove`), and no device writes it.
+        members: () => reject('members are changed on the server'),
         messages: ({ identity, before, after }, db) => {
           if (before && before.author !== identity) return reject('a message is its author\'s')
           if (!after) return
@@ -116,6 +119,25 @@ export class WorkspaceActor extends DurableObject<Env> {
       // An id of its own: a device holds many workspaces in one table.
       this.mofu.insert(channels, { id: crypto.randomUUID(), name: 'general' })
     })
+  }
+
+  // Called by the Worker, with who asks. Whoever is in already stays as they are.
+  invite(by: Identity, userId: Identity) {
+    const { db } = this.mofu
+    if (roleOf(db, by) !== 'owner') return false
+    if (!roleOf(db, userId)) this.mofu.insert(members, { userId, role: 'member' })
+    return true
+  }
+
+  // The row goes and whoever it was is closed as one: a failure in between keeps neither, or both.
+  remove(by: Identity, userId: Identity) {
+    const { db } = this.mofu
+    if (roleOf(db, by) !== 'owner' || roleOf(db, userId) === 'owner') return false
+    this.mofu.transaction(() => {
+      if (roleOf(db, userId)) this.mofu.delete(members, { userId })
+      this.mofu.recheck(userId)
+    })
+    return true
   }
 
   // A task that has just been finished is cheered by whoever is connected.

@@ -14,12 +14,12 @@ import kotlinx.coroutines.flow.map
 
 suspend fun sessionToken(): String? = null
 
-suspend fun start(context: Context): Pair<AppDatabase, Mofu> {
-    // The app builds its database, as before.
-    val db = Room.databaseBuilder<AppDatabase>(context, "workspace.db")
+suspend fun start(context: Context, me: String): Pair<AppDatabase, Mofu> {
+    // The app builds its database, as before: one for each person who signs in.
+    val db = Room.databaseBuilder<AppDatabase>(context, "workspace-$me.db")
         .setDriver(BundledSQLiteDriver())
         .build()
-    val mofu = Mofu.start(db) {
+    val mofu = Mofu.start(db, account = me) {
         server("https://workspace.example/sync")
         token(::sessionToken)
         // What is synced, and how, is in the generated definition. The app
@@ -29,7 +29,7 @@ suspend fun start(context: Context): Pair<AppDatabase, Mofu> {
             actor("workspace")
         }
         // Where this device keeps the bytes of photos, videos and documents.
-        attachments(File(context.filesDir, "files"))
+        attachments(File(context.filesDir, "files-$me"))
     }
     return db to mofu
 }

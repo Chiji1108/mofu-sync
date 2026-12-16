@@ -159,8 +159,13 @@ public enum Status: Sendable {
   /// The server does not take this app's sync contract: the app must be updated, or the server is mid-deploy.
   /// Changes are kept, and Mofu tries again.
   case incompatible
-  /// The person may not connect to this sync actor, or it has ended.
+  /// Nobody is signed in at the server, or another than the database's account. Like the two that follow it is what the server has
+  /// said: nothing is tried again until the app calls `connect()`, and the rows, the changes and the files are kept.
+  case unauthenticated
+  /// The person may not connect to this sync actor.
   case refused
+  /// The sync actor is no more.
+  case ended
   /// This database's client id is not the one this installation is known by, or the server has applied
   /// changes it never sent: it may have come from a backup or from another device. Nothing is sent or received until the app calls
   /// `startAsNewClient()`.
@@ -190,8 +195,13 @@ public final class Mofu: Sendable {
   /// tables are read as SQLite reports them and compared with the
   /// definitions; this throws with what differs. Then Mofu's tables and
   /// triggers are made to match.
+  ///
+  /// `account` is whose the database is: the person signed in, named as the app's Worker names them to the sync actor. The first
+  /// one it is opened for has it from then on, and opening it for another throws before anything is read. Until someone is
+  /// signed in the app uses its database without Mofu.
   public init(
     for database: any DatabaseWriter,
+    account: String,
     server: URL,
     token: @escaping @Sendable () async -> String?,
     holds: [Holds],
