@@ -11,9 +11,8 @@ title: Open questions
   its child, and what a device holds of a partition bears on what it keeps. Parts are built and tried for tables held whole.
 - **Parts that never end.** What is written while a device is sent parts comes again, so where as much is written between two parts as a part
   holds, there is always another, and until the last the device shows none of it and pushes nothing. Tried with 20,000 rows of some 300 bytes, 6 MB in
-  7 parts: with 2,000 rows written again between two parts it took 17, and with 3,000 it had not ended after 200. What is to be promised, and
-  how it is kept (parts that grow, writers that wait, a device begun again from a copy), is to be decided and tried
-  with devices on slow connections.
+  7 parts: with 2,000 rows written again between two parts it took 17, and with 3,000 it had not ended after 200. Four ways were
+  compared, and one is proposed that always ends: to send the rows as they were at one version ([Catch-up, compared](/docs/project/catch-up-compared)).
 - **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds all that is sent until the last part: in a full resync as much as the actor's
   tables, and more where rows are deleted and made again meanwhile. To be measured on phones and in browsers, with what a device does where there is
   no room: it must keep its rows and its outbox, and tell the app.

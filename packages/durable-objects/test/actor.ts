@@ -98,6 +98,20 @@ export class TestActor extends DurableObject<Env> {
     if (what === 'touch') return this.mofu.transaction(() => {
       for (let i = 0; i < a.rows!; i++) this.mofu.update('tasks', [`r${(a.from ?? 0) + i}`], a.values!)
     })
+    if (what === 'rewrite') {
+      const began = Date.now()
+      const { version } = this.mofu.version
+      this.mofu.transaction(() => {
+        for (let i = 0; i < a.rows!; i++) this.mofu.update('tasks', [`r${((a.from! + i) * 7919) % a.times!}`], { title: `${version}.${i}`.padEnd(a.size!, 'y') })
+      })
+      // Every one of them is a change, and they are not in the order they are sent in.
+      if (this.mofu.version.version !== version + a.rows!) throw new Error('not every row was changed')
+      return { ...this.mofu.version, ms: Date.now() - began }
+    }
+    if (what === 'sizes') {
+      const of = (table: string, column: string) => (sql.exec('select 1 from sqlite_master where name = ?', table).toArray().length ? sql.exec(`select count(*) as rows, coalesce(sum(length(${column})), 0) as bytes from ${table}`).one() : { rows: 0, bytes: 0 })
+      return { database: sql.databaseSize, kept: of('mofu_kept', 'row'), log: of('mofu_log', 'entry') }
+    }
     if (what === 'remake') {
       for (let i = 0; i < a.times!; i++) {
         this.mofu.delete('tasks', ['r0'])
