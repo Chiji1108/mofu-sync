@@ -75,3 +75,19 @@ await db.run(sql`
     done INTEGER NOT NULL,
     PRIMARY KEY (workspace, taskId)
   )`)
+await db.run(sql`
+  CREATE TABLE IF NOT EXISTS reads (
+    channelId TEXT NOT NULL,
+    userId TEXT NOT NULL,
+    workspace TEXT NOT NULL,
+    readTo INTEGER NOT NULL,
+    PRIMARY KEY (channelId, userId)
+  )`)
+await db.run(sql`
+  CREATE TABLE IF NOT EXISTS unsaved (
+    id TEXT PRIMARY KEY,
+    workspace TEXT NOT NULL,
+    channelId TEXT,
+    body TEXT NOT NULL,
+    reason TEXT NOT NULL
+  )`)

@@ -4,7 +4,7 @@ import type { Definition } from '@mofu-sync/client'
 
 export const workspace: Definition = {
   format: 1,
-  digest: 'e919eaa59c9520ea',
+  digest: '87aee75d6c3e35e5',
   manifest: {
     actor: 'workspace',
     tables: [
@@ -81,6 +81,16 @@ export const workspace: Definition = {
         columns: [
           { name: 'blocker', type: 'text', nullable: false, representation: 'value' },
           { name: 'blocked', type: 'text', nullable: false, representation: 'value' },
+        ],
+        paged: false,
+      },
+      {
+        name: 'reads',
+        key: ['channelId', 'userId'],
+        columns: [
+          { name: 'channelId', type: 'text', nullable: false, representation: 'value' },
+          { name: 'userId', type: 'text', nullable: false, representation: 'value' },
+          { name: 'readTo', type: 'integer', nullable: false, representation: 'value' },
         ],
         paged: false,
       },

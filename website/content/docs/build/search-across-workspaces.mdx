@@ -1,5 +1,5 @@
 ---
-title: "19. Search across workspaces"
+title: "21. Search across workspaces"
 description: "A projection in D1: the app's tables again, in one database, to ask across sync actors."
 ---
 
@@ -21,7 +21,7 @@ that, and no sync actor does: each is one workspace.
 <Steps>
 <Step>
 
-**The reader of chapter 18 keeps a projection**: the messages and the
+**The reader of chapter 20 keeps a projection**: the messages and the
 members of every workspace, as tables in one D1 database.
 
 ```ts title="server/reader.ts"
@@ -79,7 +79,7 @@ messages asks its workspace for the row, as chapter 8 said, with
 
 ## What happens under the hood
 
-The reader in [chapter 18's figure](/docs/build/stream-changes-downstream) is a
+The reader in [chapter 20's figure](/docs/build/stream-changes-downstream) is a
 projection: its own copy of the tasks, kept up by reading what is
 delivered downstream.
 

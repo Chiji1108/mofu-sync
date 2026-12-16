@@ -39,16 +39,22 @@ pageSize: { messages: 50 },
 </Step>
 <Step>
 
-**And a button.** `want` and `older` each say what is now held: a range
-of the channel, which begins after 0 where that is the whole of it:
+**And a button.** `ranges` says what is held of the channel, now and on each
+change: one stretch here, whose `after` is 0 where nothing older is left.
+`older` takes the page before a stretch:
 
 ```tsx title="web/src/Channel.tsx"
-{!fromTheFirst && (
+// The stretches of the channel this device has, the oldest first.
+useEffect(() => channel.ranges(setHeld), [channel])
+```
+
+```tsx title="web/src/Channel.tsx"
+{held[0] && held[0].after > 0 && (
   <Button
     variant="outline"
     size="sm"
     className="self-start"
-    onClick={() => void channel.older().then((held) => setFromTheFirst(held?.after === 0))}
+    onClick={() => void channel.older(held[0])}
   >
     Older messages
   </Button>

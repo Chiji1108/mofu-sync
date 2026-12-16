@@ -226,6 +226,34 @@
         }
       ],
       "paged": false
+    },
+    {
+      "name": "reads",
+      "key": [
+        "channelId",
+        "userId"
+      ],
+      "columns": [
+        {
+          "name": "channelId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "readTo",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "paged": false
     }
   ]
 }

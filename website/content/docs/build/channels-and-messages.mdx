@@ -63,16 +63,18 @@ messages: ({ identity, before, after }, db) => {
   if (before && before.author !== identity) return reject('a message is its author\'s')
   if (!after) return
   if (after.author !== identity) return reject('a message is written under your own name')
+  if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
   return {
-    values: { body: after.body.slice(0, 4000) },
+    values: { body: after.body.trim() },
     // ...
   }
 },
 ```
 
-The check does three things a device cannot be trusted with: only its
+The check does what a device cannot be trusted with: only its
 author changes or deletes a message, a message is under the name of
-whoever sent it, and it is cut to a length.
+whoever sent it, and one that is too long is refused. What it lets in it may
+also correct: here, the spaces around the words.
 
 </Step>
 <Step>
@@ -99,8 +101,7 @@ const channel = useMemo(() => actor.partition('messages', id), [actor, id])
 // While the channel is on screen the device holds it: its newest page
 // now, and every new message from here on. Leaving lets it go.
 useEffect(() => {
-  setFromTheFirst(false)
-  void channel.want().then((held) => setFromTheFirst(held?.after === 0))
+  void channel.want()
   return () => void channel.letGo()
 }, [channel])
 ```
@@ -118,9 +119,15 @@ confirmed, is last
 const arrived = arrival(messages, messages.workspace)
 const { data: rows } = useReactiveQuery(
   client,
-  db.select().from(messages).where(eq(messages.channelId, id)).orderBy(sql`${arrived} nulls last`),
+  db
+    .select({ ...getTableColumns(messages), arrival: arrived.as('arrival'), pending: pending(messages, messages.workspace).as('pending') })
+    .from(messages)
+    .where(eq(messages.channelId, id))
+    .orderBy(sql`${arrived} nulls last`),
 )
 ```
+
+What it selects beside the message's own columns is for chapters 12 and 13.
 
 </Step>
 </Steps>

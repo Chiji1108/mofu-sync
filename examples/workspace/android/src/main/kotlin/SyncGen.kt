@@ -13,7 +13,7 @@ object Sync {
     val workspace = Definition(
         format = 1,
         actor = "workspace",
-        digest = "e919eaa59c9520ea",
+        digest = "87aee75d6c3e35e5",
         tables = listOf(
             TableDefinition(
                 name = "members",
@@ -83,6 +83,15 @@ object Sync {
                 columns = listOf(
                     ColumnDefinition("blocker", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                     ColumnDefinition("blocked", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                ),
+            ),
+            TableDefinition(
+                name = "reads",
+                key = listOf("channelId", "userId"),
+                columns = listOf(
+                    ColumnDefinition("channelId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("readTo", ColumnType.INTEGER, nullable = false, representation = Representation.VALUE),
                 ),
             ),
         ),

@@ -199,8 +199,9 @@ messages: ({ identity, before, after }, db) => {
   if (before && before.author !== identity) return reject('a message is its author\'s')
   if (!after) return
   if (after.author !== identity) return reject('a message is written under your own name')
+  if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
   return {
-    values: { body: after.body.slice(0, 4000) },
+    values: { body: after.body.trim() },
     // Said where the row is made: those the author blocked never get it.
     exclude: before ? undefined : blockedBy(db, identity),
   }

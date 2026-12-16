@@ -1,0 +1,235 @@
+---
+title: "13. Show what is being sent"
+description: "What waits is sent by itself. What was refused is the person's to send again."
+---
+
+<Callout title="Proposed API" type="warn">
+The code is taken from [the app](/docs/build), which compiles against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)). What this chapter uses of it is built, and a test runs these same
+files in a real browser, against this actor
+([Scope and limitations](/docs/build#scope-and-limitations)).
+</Callout>
+
+## Goal
+
+A message is on the screen the moment it is written. Beneath it the app says what has become of it: it waits for a
+connection, it is being sent, or the server did not take it. In the last case the words are still there, to be changed and
+sent again.
+
+Two things go wrong when sending, and they are not alike:
+
+| | What happened | Who sends it again |
+| --- | --- | --- |
+| **It did not arrive** | no network, or the connection broke | Mofu, until it is answered |
+| **It was refused** | the server read it and said no | the person, if they want to |
+
+A button to try again beside the first would do nothing. The second without one loses what somebody wrote.
+
+## Build
+
+<Steps>
+<Step>
+
+**What is known of each message** comes with it, from the query of [chapter 7](/docs/build/channels-and-messages):
+
+```tsx title="web/src/Channel.tsx"
+.select({ ...getTableColumns(messages), arrival: arrived.as('arrival'), pending: pending(messages, messages.workspace).as('pending') })
+```
+
+| `pending` | `arrival` | The message |
+| --- | --- | --- |
+| true | null | was written here, and the server does not have it yet |
+| true | a number | is on the server, and an edit of it is not yet |
+| false | a number | is as the server has it |
+
+There is no column for this, and nothing for the app to set or to clear.
+
+</Step>
+<Step>
+
+**In words.** Whether it is on its way or waits is how the workspace stands, from `useStatus` of
+[chapter 3](/docs/build/work-offline):
+
+```tsx title="web/src/Sending.tsx"
+export function Sending({ pending, arrival, status }: { pending: boolean; arrival: number | null; status: Status }) {
+  if (!pending) return null
+  const connected = status === 'syncing' || status === 'synced'
+  const what = arrival === null ? 'Sending…' : 'Saving the edit…'
+  return <small className="text-muted-foreground">{connected ? what : 'Waiting for a connection'}</small>
+}
+```
+
+</Step>
+<Step>
+
+**What was refused needs a place of its own.** Its row is gone from `messages`: the table shows what the server has, and the
+server has no such message. So the app keeps the words in a table that no definition names, and that is never sent:
+
+```ts title="web/src/schema.ts"
+// What this person wrote and the server did not take, kept until they send
+// it again or drop it. It is this device's alone: no definition names it.
+export const unsaved = sqliteTable('unsaved', {
+  id: text().primaryKey(), // the message's
+  workspace: text().notNull(),
+  channelId: text(), // null where it is an edit of a message that is there
+  body: text().notNull(),
+  reason: text().notNull(),
+})
+```
+
+</Step>
+<Step>
+
+**They come from the outcome**, which carries what was written
+([The outbox](/docs/architecture/device)):
+
+```ts title="web/src/unsaved.ts"
+export async function keep(op: OperationOutcome<typeof schema>) {
+  if (op.table !== 'messages' || !op.values) return false
+  const id = String(op.key.id)
+  const { channelId, body } = op.values as { channelId?: string; body: string }
+  if (op.change === 'update') {
+    // An edit of a message that never arrived is an edit of its copy.
+    const copies = await db.update(unsaved).set({ body }).where(eq(unsaved.id, id)).returning()
+    if (copies.length > 0) return true
+    // Someone deleted the message, and there is nothing left to edit.
+    if (op.outcome.kind === 'gone') return false
+  }
+  await db.insert(unsaved).values({ id, workspace: op.actor, channelId, body, reason: reasonOf(op) }).onConflictDoNothing()
+  return true
+}
+```
+
+A message written and then edited offline is two changes. If the first is refused, the second finds no row and is answered
+*gone*. The person wrote one message, so there is one copy, with the words as they last were.
+
+</Step>
+<Step>
+
+**The listener waits for it.** An outcome stays in the database until the listener has ended, so it is `async`, and the app
+may be killed at any moment in between:
+
+```ts title="web/src/outcomes.ts"
+return sync.outcomes(async (op) => {
+  // The words of a message are kept, and shown where they were written (unsaved.ts).
+  if (await keep(op)) return
+```
+
+It may then be told of the same one twice. The copy has the message's own id, so kept twice it is kept once.
+
+</Step>
+<Step>
+
+**Sending it again is writing it again**, with the copy taken away in the same transaction:
+
+```ts title="web/src/unsaved.ts"
+/** Write it again, as the person has it now. The copy goes in the same transaction. */
+export async function sendAgain(copy: Unsaved, body: string) {
+  if (!me) return
+  const { id, workspace, channelId } = copy
+  await db.batch([
+    channelId === null
+      ? db.update(messages).set({ body }).where(eq(messages.id, id))
+      : db.insert(messages).values({ id, workspace, channelId, author: me, body }),
+    db.delete(unsaved).where(eq(unsaved.id, id)),
+  ])
+}
+```
+
+From here it is a message like any other: it waits, it is sent, and it may be refused again. It keeps its id, so if the first
+did arrive after all, the second is no second message.
+
+</Step>
+<Step>
+
+**The copy is shown where the message was written**, with why, and three ways on:
+
+```tsx title="web/src/Unsaved.tsx"
+<Button variant="outline" size="sm" onClick={() => void sendAgain(copy, copy.body)}>
+  Try again
+</Button>
+<Button variant="outline" size="sm" onClick={() => setChanging(true)}>
+  Change
+</Button>
+<Button variant="ghost" size="sm" onClick={() => void drop(copy)}>
+  Drop
+</Button>
+```
+
+</Step>
+</Steps>
+
+## What happens under the hood
+
+Alice writes a message that is too long for the server, and closes the laptop:
+
+| | `messages` | `unsaved` | Mofu's tables |
+| --- | --- | --- | --- |
+| She writes it | the message | | the change, in the outbox |
+| The server refuses it | | | the outcome, with the words, in the transaction that took the change out |
+| She opens the laptop the next day | | the words, and the reason | the outcome, until `keep` has ended |
+| She makes it shorter, and sends it | the message | | the change |
+| The server answers | the message, with its `arrival` | | |
+
+At no moment are the words in none of the three. Mofu sees to the first two lines, and the app to the rest.
+
+## What if something goes wrong?
+
+<Accordions multiple>
+<Accordion title="The connection breaks after the server took the message, and before the answer came.">
+
+It stays *pending*. On reconnecting Mofu sends the batch again, and the server, which has seen it, answers and does not apply it twice.
+
+</Accordion>
+<Accordion title="She presses Try again with no network.">
+
+The message is written and waits, as a new one would.
+
+</Accordion>
+<Accordion title="An edit is refused.">
+
+The message is there, and shows what the server has. What she wrote is beneath it. The copy has no channel, which is how the app
+tells the two apart.
+
+</Accordion>
+<Accordion title="The server was restored from a backup meanwhile.">
+
+A change that was on its way is answered *removed*: it may have arrived, or not. If it did, the message is in the table, and the
+app leaves the copy out. If not, she may send it again, under the same id.
+
+</Accordion>
+<Accordion title="She signs in on another device.">
+
+The copy is not there. It is in a table of this device, as a draft is. An app that wants it everywhere makes it a table of the
+person's own sync actor ([chapter 16](/docs/build/my-tasks)).
+
+</Accordion>
+<Accordion title="What is refused is not a message.">
+
+A task's title is shorter, and easily written again: the app says what happened, as in
+[chapter 4](/docs/build/edit-together), and keeps nothing. What is worth keeping is the app's to say.
+
+</Accordion>
+</Accordions>
+
+## Check your understanding
+
+<Quiz
+  questions={[
+    {"question": "Alice is on a train with no network. Should her message have a button to send it again?", "options": ["Yes, or it may never be sent.", "No. It is in the outbox, and is sent as soon as there is a connection.", "Only after a minute."], "correct": 1, "explanation": "Mofu sends what was not answered for as long as it takes. A button is for what was answered, with a no."},
+    {"question": "A message has an `arrival` and is `pending`. What is it waiting for?", "options": ["For the server to take the message.", "For the server to answer an edit of it.", "For others to have read it."], "correct": 1, "explanation": "The arrival is the server's number, so the server has the message. What it has not answered was written after that.", "related": "/docs/architecture/device#what-the-server-has-not-answered"},
+    {"question": "Why does Mofu not send a refused message again by itself?", "options": ["It would be refused again: the server read it and said no.", "It no longer has the words.", "To save requests."], "correct": 0, "explanation": "The same words meet the same check. Only the person can change them, or decide that they no longer matter."},
+    {"question": "The app is killed after `keep` has written the copy, and before the listener has ended. What happens at the next start?", "options": ["The copy is there twice.", "The outcome is told again, and the copy is there once, since it has the message's id.", "The outcome is lost, and the copy stays."], "correct": 1, "explanation": "An outcome is told at least once. What the app writes in answer should be the same written twice."},
+  ]}
+/>
+
+## Architecture
+
+<Cards>
+  <Card title="What the server has not answered" href="/docs/architecture/device#what-the-server-has-not-answered">
+  </Card>
+  <Card title="What always holds" href="/docs/architecture/invariants">
+  </Card>
+  <Card title="Sending" href="/docs/spec/sending">
+  </Card>
+</Cards>

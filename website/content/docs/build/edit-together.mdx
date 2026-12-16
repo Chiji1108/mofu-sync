@@ -40,7 +40,7 @@ none takes the value that arrives last.
   since this person last saw it, theirs stays.
 - `done` is true once anyone has said so.
 - `votes` is a counter: what is sent is the amount added.
-- `notes` is for chapter 13.
+- `notes` is for chapter 15.
 
 Then `pnpm mofu generate`. It writes what the browser must know: that
 `votes` is a counter, so that it sends an amount and not a count. It
@@ -73,10 +73,12 @@ much was added and not what the count became.
 <Step>
 
 **And the person is told** when a change of theirs was not applied. By then
-the row is already as the server has it; this is only for saying so.
+the row is already as the server has it; this is only for saying so. (What is left
+out is for the words of a message, in chapter 13.)
 
 ```ts title="web/src/outcomes.ts"
-return sync.outcomes((op) => {
+return sync.outcomes(async (op) => {
+  // ...
   switch (op.outcome.kind) {
     case 'rejected':
       return say(`${String(op.table)} was not saved: ${op.outcome.reason}`)

@@ -43,8 +43,8 @@ design pages say more.
 
 <Callout title="Proposed API" type="warn">
 The code is in `examples/workspace` and is written against the API as
-declarations. Nothing behind them is built, so the app does not run yet
-([Packages](/docs/ecosystem/packages#the-proposed-api)). The figures run a
+declarations. What is behind them is only begun, so the app does not run on its own yet
+([Scope and limitations](#scope-and-limitations)). The figures run a
 model of the protocol, not Mofu Sync.
 </Callout>
 
@@ -70,30 +70,32 @@ model of the protocol, not Mofu Sync.
 | 9 | [Add reactions](/docs/build/reactions) | a composite primary key, rows that follow a parent |
 | 10 | [Block a user](/docs/build/block-someone) | a row's visibility |
 | 11 | [Send photos and files](/docs/build/photos-and-files) | attachments: bytes kept outside the rows |
+| 12 | [Show what is unread](/docs/build/read-and-unread) | a place in the order of arrival, what is held and what is missing |
+| 13 | [Show what is being sent](/docs/build/send-again) | what the server has not answered, what it refused, and writing it again |
 
 **Part III: Real-time and cross-actor sync**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 12 | [Show who is typing](/docs/build/who-is-typing) | presence and broadcast |
-| 13 | [Write notes together](/docs/build/notes-together) | a merging column, Yjs |
-| 14 | [Collect my tasks across workspaces](/docs/build/my-tasks) | from one sync actor to another |
+| 14 | [Show who is typing](/docs/build/who-is-typing) | presence and broadcast |
+| 15 | [Write notes together](/docs/build/notes-together) | a merging column, Yjs |
+| 16 | [Collect my tasks across workspaces](/docs/build/my-tasks) | from one sync actor to another |
 
 **Part IV: Beyond the browser**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 15 | [Add iPhone, Android and desktop apps](/docs/build/native-apps) | the native clients |
-| 16 | Add a widget (planned) | one database, more than one process. Not written before it is tried on a device |
+| 17 | [Add iPhone, Android and desktop apps](/docs/build/native-apps) | the native clients |
+| 18 | Add a widget (planned) | one database, more than one process. Not written before it is tried on a device |
 
 **Part V: In production**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 17 | [Restore a workspace](/docs/build/restore-a-workspace) | the control plane, the epoch, a Durable Object's point-in-time restore |
-| 18 | [Stream changes downstream](/docs/build/stream-changes-downstream) | each change delivered to a stream in K2, and what may be skipped |
-| 19 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
-| 20 | [Keep a history of changes](/docs/build/history) | Basin, and its tables in R2 |
+| 19 | [Restore a workspace](/docs/build/restore-a-workspace) | the control plane, the epoch, a Durable Object's point-in-time restore |
+| 20 | [Stream changes downstream](/docs/build/stream-changes-downstream) | each change delivered to a stream in K2, and what may be skipped |
+| 21 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
+| 22 | [Keep a history of changes](/docs/build/history) | Basin, and its tables in R2 |
 
 ## Architecture overview
 
@@ -198,13 +200,14 @@ brought back, and nothing was dropped without her app hearing of it
 
 ## Scope and limitations
 
-- **It does not run yet.** The browser app is a Vite project and is
-  type-checked, but Mofu's packages are declarations with nothing behind
-  them, so `vite` stops where the app first calls Mofu.
+- **It does not run on its own yet.** Mofu's packages are declarations, and `vite` stops where the app first
+  calls Mofu. What is built ([Built](/docs/ecosystem/packages#built)) is enough for its channels and messages: a test opens
+  several devices of the browser app side by side in a real browser, against its own actor in workerd, with the rest left out
+  (`examples/workspace/web/test`). To look at it there: `pnpm open`.
 - **A channel only some members may read.** Everyone who may connect to
   a workspace is sent every channel. A private channel is a sync actor
   of its own, as a workspace is.
-- **Chapter 16 is not written**, and will not be before a widget is
+- **Chapter 18 is not written**, and will not be before a widget is
   tried on a device.
 
 <Accordions>
