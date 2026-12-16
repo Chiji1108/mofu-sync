@@ -90,8 +90,6 @@ export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     // What this actor and its devices agree on (sync.ts).
     definition: workspace,
-    // What is known of it outside it: that it exists, and which life this is.
-    control: d1(this.env.CONTROL),
     // ...
   })
 
@@ -104,15 +102,20 @@ export class WorkspaceActor extends DurableObject<Env> {
   webSocketClose(ws: WebSocket) {
     this.mofu.webSocketClose(ws)
   }
-  alarm() {
-    return this.mofu.alarm()
+  async alarm() {
+    await this.mofu.alarm()
+    await this.tellPeople()
   }
   // ...
 }
 ```
 
-`control` is a small D1 database beside the sync actors, with a row for
-each; chapter 21 says what it is for.
+That is the whole of the server's side: a Durable Object and the SQLite in it. No other database is needed.
+
+<Callout title="Do not set its storage back in time" type="warn">
+Cloudflare lets a Durable Object go back to an earlier moment (point-in-time recovery). A sync actor must not: its devices would
+not learn of it, and would differ from it for good ([why, and what to do instead](/docs/architecture/actors#do-not-set-one-back-in-time)).
+</Callout>
 
 What is left out there is said in later chapters: who may connect
 (chapter 6), the rest of the tables, and more. For this chapter, read

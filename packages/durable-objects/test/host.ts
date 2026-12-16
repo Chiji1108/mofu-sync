@@ -15,7 +15,7 @@ const build = (script: Script) => {
   return built.get(script)!
 }
 
-const config = (port: number, epoch: number) => `using Workerd = import "/workerd/workerd.capnp";
+const config = (port: number) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "main", worker = .actor), (name = "disk", disk = (path = "do", writable = true))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")]
@@ -25,7 +25,7 @@ const actor :Workerd.Worker = (
   compatibilityDate = "2026-06-01",
   durableObjectNamespaces = [(className = "TestActor", uniqueKey = "actors", enableSql = true)],
   durableObjectStorage = (localDisk = "disk"),
-  bindings = [(name = "ACTORS", durableObjectNamespace = "TestActor"), (name = "EPOCH", text = "${epoch}")]
+  bindings = [(name = "ACTORS", durableObjectNamespace = "TestActor")]
 );
 `
 const freePort = () => new Promise<number>((done) => {
@@ -46,10 +46,10 @@ export class Host {
     mkdirSync(`${folder}/do`)
     writeFileSync(`${folder}/actor.js`, build(script))
   }
-  async start(epoch = 0) {
+  async start() {
     const port = await freePort()
     this.at = `127.0.0.1:${port}`
-    writeFileSync(`${this.folder}/config.capnp`, config(port, epoch))
+    writeFileSync(`${this.folder}/config.capnp`, config(port))
     this.process = spawn((workerd as unknown as { default: { default: string } }).default.default, ['serve', 'config.capnp', '--experimental'], { cwd: this.folder, stdio: process.env.LOG ? 'inherit' : 'ignore' })
     for (let up = false; !up; ) {
       up = await fetch(`http://${this.at}/up`).then(() => true, () => false)

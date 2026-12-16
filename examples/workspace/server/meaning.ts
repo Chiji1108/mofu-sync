@@ -30,7 +30,8 @@ export async function embedSome(env: Env) {
   const there = [...due].filter(([, d]) => d.body)
   const gone = [...due].filter(([, d]) => !d.body)
   if (there.length) {
-    const vectors = await embed(env.AI, there.map(([, d]) => `title: none | text: ${d.body}`))
+    // The model reads 8,192 tokens at most. What comes after in a longer message is not found by its meaning.
+    const vectors = await embed(env.AI, there.map(([, d]) => `title: none | text: ${d.body!.slice(0, 4000)}`))
     await env.MEANING.upsert(there.map(([vector, { actor, id }], i) => ({ id: vector, values: vectors[i]!, metadata: { actor, id } })))
   }
   if (gone.length) await env.MEANING.deleteByIds(gone.map(([vector]) => vector))

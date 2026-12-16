@@ -2,6 +2,52 @@
 title: Roadmap
 ---
 
+## What version 1 is
+
+**Sync, on Durable Objects alone.** Everything up to the line needs a Durable Object with its SQLite and the device, and
+nothing else. What is below it is in version 1 too, and an app adds it or does not.
+
+| | In version 1 | Built |
+| --- | --- | --- |
+| The protocol, its vectors and its model | yes | the model, and a first set of vectors |
+| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | the core and its Durable Object, for a part of it ([Built](/docs/ecosystem/packages#built)) |
+| The browser's client | yes | for tables held whole, by the partition and by the page |
+| The native clients: `MofuSQLiteData`, `mofu-room`, `mofu-seaorm` | yes | no |
+| From one sync actor to another, by the app's own calls | yes | in the example, with what it needs of Mofu |
+| Ending a sync actor | yes | no |
+| *Added by the app that wants it* | | |
+| Attachments, in R2 | yes | no; a page of the protocol and a model of their own |
+| Telling a stream of the rows (K2) | yes | no; in the model |
+| A projection in D1, and the search across actors | yes | no; in the model |
+| Search by meaning (Workers AI, Vectorize) | yes, as code of the example app | the code; it has not run on Cloudflare |
+
+**After version 1**, none of it ruled out by what version 1 does:
+
+| | Why it can wait |
+| --- | --- |
+| Setting a sync actor back in time, and the place outside it which that needs | Version 1 says it is not supported, and what goes wrong ([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)). What the protocol asks of an actor that was set back is written already |
+| `since`: asking an actor what came after a version | An actor that follows another takes the whole of its part, and a projection is told ([From one sync actor to another](/docs/architecture/actor-to-actor)). It can come when something is found that is too large for that |
+| Copies of an actor in R2, for a new device to start from | It makes a first connection cheaper and changes nothing else ([Reserved](/docs/spec/reserved)) |
+| A history of every change (Basin) | An app that needs one writes it from `changed`. What Mofu could promise of it is its own question |
+| `mofu studio` | The figures' drawings on a real app ([Observing](/docs/architecture/observing)) |
+| Other SQLite libraries, other hosts, other streams and databases | See below |
+
+### Does it hold without what was left out
+
+Asked before `since`, the control plane and the copies were taken out:
+
+| | How it is done | What was tried |
+| --- | --- | --- |
+| **Filling a projection the first time** | Each actor tells every row as a new pass; the app goes through its own list of actors | The model, from any state of the projection |
+| **Recovering**, after the stream was away, the reader was away, or the projection was lost | The same | The model: records lost, late, twice, out of order |
+| **Building the index of meanings again** | From the projection. No actor is woken | The example's code on Node's SQLite: 300 random histories, stopped anywhere |
+| **Large data** | 5 MB a call, and devices are answered in between | The server's core on Node's SQLite: 200,000 rows of 1 KB, a tenth changed meanwhile, 5.2 seconds of work in 48 calls |
+| **More than 10 GB of projection** | Fewer columns, or several databases, by the app | Not tried: it is D1's limit |
+
+On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read about, and not used together.
+
+## The order
+
 1. The protocol and its vectors ([the protocol](/docs/spec), [Test vectors](/docs/spec/test-vectors)).
    The protocol is written on three rules that hold in a model
    ([Confirmed and pending](/docs/architecture/confirmed-and-pending));
@@ -11,44 +57,33 @@ title: Roadmap
    follow ([The proposed API](/docs/ecosystem/packages#the-proposed-api)).
 3. The server and the browser. Begun: the server's core and its Durable Object are built for tables held whole, by the partition and by the page, and rows that follow a row, with
    values and counters ([Built](/docs/ecosystem/packages#built)). `@mofu-sync/server`,
-   `@mofu-sync/durable-objects`, `@mofu-sync/d1`, `@mofu-sync/better-auth`
+   `@mofu-sync/durable-objects`, `@mofu-sync/better-auth`
    and `@mofu-sync/client` with `@mofu-sync/sqlocal` and `@mofu-sync/drizzle`,
    with one identity per sync actor. Server,
    client and model are then one language: the rule for applying a change
    is one function used on both sides, the model is run against the real
    thing, and a change of design is tried in a day. The example app in a
    browser is its first user, and the demo on this site.
-4. `MofuSQLiteData`. First tried in Pochical's iPhone app, with its
+4. Downstream: `@mofu-sync/k2`, then `@mofu-sync/d1` and the reader, then the example's search by meaning. It comes before the
+   native clients because what it needs of the actor is small and is best found out while the server is still being written.
+5. `MofuSQLiteData`. First tried in Pochical's iPhone app, with its
    widget, which reads and writes the same database from another process.
-5. `mofu-room` (Room 3.0 and later): the second native client, tried
+6. `mofu-room` (Room 3.0 and later): the second native client, tried
    against the first on the vectors and in the example app.
-6. `mofu-seaorm` (SeaORM 2.0 and later), for desktop apps. Deadlock字幕
+7. `mofu-seaorm` (SeaORM 2.0 and later), for desktop apps. Deadlock字幕
    uses it (Rust only, small data, sync not yet released).
-7. Rows that follow a row
+8. Rows that follow a row
    ([Where a row belongs](/docs/architecture/placement)), and pages and partitions in each client
    that exists by then. The server and the browser's client have all three.
-8. Several sync actors per device, in production. Who may connect, and rows that exclude someone, are built
+9. Attachments ([their page](/docs/architecture/attachments)), on the server and in each client.
+10. Several sync actors per device, in production. Who may connect, and rows that exclude someone, are built
    ([Access control](/docs/architecture/access)). Pochical moves its data over last: it has users, and its clock-based
    ordering is replaced by the rule of [Conflict resolution](/docs/architecture/conflicts) when it does.
-9. The layers outside the actor ([Downstream](/docs/architecture/downstream)):
-   copies in R2 first, then the stream and what reads it. Designed now so
-   that what the core tells of a change is shaped for them; built after sync is.
-10. `mofu studio`: the figures' drawings on a real app
-    ([Observing](/docs/architecture/observing)). After the server and the
-    first client, since until then there is only the model to observe.
-
-A chapter that comes with them ([Mofu Workspace](/docs/build)):
-
-- **Search by meaning**, an advanced chapter once the stream has a reader: the reader makes a vector of each message and each photo
-  (Workers AI, with a model that puts text and images in one space, such as EmbeddingGemma 2), and Vectorize finds what is near, for search and for *more like this*.
-  It only ever gives candidates. The workspace's actor then says which of them this person may read and what they say now, so
-  one that was deleted, edited or excludes them is not shown though the index is behind. It is how [the search in a workspace](/docs/build/search) answers, and would serve
-  [the search across workspaces](/docs/build/search-across-workspaces).
 
 What the browser cannot try is how Mofu sits inside each native library:
 whether triggers may be made on Room's tables, whether a write from
 outside reaches a library's observers, a widget's process. Those are met
-at steps 4 to 6, each anew.
+at steps 5 to 7, each anew.
 
 Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
 wa-sqlite alone) wait until someone needs one. So does a binding for another

@@ -52,16 +52,23 @@ version and sent to devices like anyone's.
 
 ```ts title="server/worker.ts"
 // A workspace is made: a name no one can guess, and whoever asked as its owner.
-app.post('/workspaces', signedIn, async (c) => {
+app.post('/workspaces', signedIn, async (c) => c.json({ name: await makeWorkspace(c.env, c.get('identity')) }))
+```
+
+```ts title="server/workspaces.ts"
+// Listed first: a name with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
+export async function makeWorkspace(env: Env, owner: string) {
   const name = `workspaces/${crypto.randomUUID()}`
-  await c.env.WORKSPACES.getByName(name).create(c.get('identity'))
-  return c.json({ name })
-})
+  await drizzle(env.DB).insert(workspaces).values({ name })
+  await env.WORKSPACES.getByName(name).create(owner)
+  return name
+}
 ```
 
 For the app's own purposes a sync actor is called as any Durable Object
-is, by its name. The first time it starts, it writes that name down in the
-control plane (chapter 21).
+is, by its name. **The name is written down first**, in a table of the app's own database. Cloudflare has no list of the names an app has
+used, and Mofu keeps none. The sync does not need one, but the day the app wants to ask something of every workspace
+(chapter 21), or to close one, it will.
 
 </Step>
 <Step>
@@ -144,7 +151,7 @@ workspace is made:
 
 | Where | What |
 | --- | --- |
-| The control plane, in D1 | a row: the name, epoch 0, live |
+| The app's list, in D1 | a row: the name |
 | The Durable Object of that name | `members`: the owner. `channels`: general |
 | The person's device | nothing yet |
 
@@ -209,6 +216,7 @@ what keeps a workspace private.
   <Card title="On the server" href="/docs/architecture/server">
     The app's own writes
   </Card>
-  <Card title="The registry" href="/docs/architecture/control-plane#the-registry">
+  <Card title="The app's sync actors" href="/docs/architecture/actors">
+    Why the app keeps a list, and how a workspace ends
   </Card>
 </Cards>

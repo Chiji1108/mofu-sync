@@ -137,7 +137,7 @@ rounded.
 | --- | --- | --- |
 | An integer | from −(2^53 − 1) to 2^53 − 1 | The server is JavaScript, and Cloudflare says a larger integer read from a Durable Object's SQLite may come back less exact |
 | A real | not NaN | SQLite stores NaN as null |
-| A row, with all its values | 2 MB | A Durable Object's SQLite takes more, but D1 takes 2 MB, and a row must fit a projection there whether or not the app has one yet ([Downstream](/docs/architecture/downstream)) |
+| A row, with all its values | 2 MB | A Durable Object's SQLite takes more, but D1 takes 2 MB, and a row must fit a projection there whether or not the app has one ([Downstream](/docs/architecture/downstream)) |
 | A synced table's columns | 96 | SQLite on the server takes 100, and four are Mofu's ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)) |
 
 A change that breaks one of the first three is *rejected*, with the

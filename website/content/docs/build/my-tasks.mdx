@@ -52,7 +52,6 @@ export const person = define({
 ```ts title="server/person.ts"
 mofu = mofu(this.ctx, {
   definition: person,
-  control: d1(this.env.CONTROL),
   tombstoneRetention: days(90),
   policy: {
     // Named people/<user id>: only that person connects, and only to read.
@@ -64,19 +63,45 @@ mofu = mofu(this.ctx, {
 </Step>
 <Step>
 
-**A workspace says when there is something to take.** After each
-commit, it tells whoever has a task that changed, and whoever had it
-until then. It sends no rows: only "ask me".
+**A workspace notes whom it has to tell.** Whoever has a task that changed, and whoever had it until then, is written into a table of
+the app's own that is not synced, in the transaction of the change:
+
+```ts title="server/schema.ts"
+// Not synced: whose own actor is still to hear that their tasks here changed, and at which version the last of it was.
+export const tell = sqliteTable('tell', {
+  person: text().primaryKey(),
+  version: integer().notNull(),
+})
+```
 
 ```ts title="server/workspace.ts"
-tellAssignees(changes: Changes<typeof schema>) {
-  for (const c of changes.changes) {
-    if (c.table !== 'tasks') continue
+// Whose own actor has something to take is noted in the transaction of the change, so none is forgotten.
+noteAssignees({ version, changes }: Changes<typeof schema>) {
+  const { db } = this.mofu
+  const note = (person: string) =>
+    db.insert(tell).values({ person, version }).onConflictDoUpdate({ target: tell.person, set: { version } }).run()
+  for (const c of changes) {
     // Whoever has the task, and whoever had it until this change.
-    for (const name of new Set([c.row.assignee, c.kind === 'update' ? c.was.assignee : null])) {
-      if (!name) continue
-      const person = this.env.PEOPLE.get(this.env.PEOPLE.idFromName(`people/${name}`))
-      this.ctx.waitUntil(person.pull(this.ctx.id.name!))
+    if (c.table === 'tasks') for (const p of [c.row.assignee, c.kind === 'update' ? c.was.assignee : null]) if (p) note(p)
+    // Whoever comes or goes.
+    if (c.table === 'members') note(c.row.userId)
+  }
+  this.ctx.waitUntil(this.tellPeople())
+}
+```
+
+Then it tells them. It sends no rows: only "ask me". The note is taken off once the answer has come, and an alarm tries those that are left:
+
+```ts title="server/workspace.ts"
+// Each takes their tasks whole. What was noted meanwhile is of a later version, and stays noted.
+async tellPeople() {
+  const { db } = this.mofu
+  for (const { person, version } of db.select().from(tell).all()) {
+    try {
+      await this.env.PEOPLE.getByName(`people/${person}`).pull(this.ctx.id.name!)
+      db.delete(tell).where(and(eq(tell.person, person), lte(tell.version, version))).run()
+    } catch {
+      await this.wakeBy(Date.now() + 60_000)
     }
   }
 }
@@ -85,42 +110,47 @@ tellAssignees(changes: Changes<typeof schema>) {
 </Step>
 <Step>
 
-**The person's actor asks for what changed** since the moment it last
-took from that workspace, an epoch and a version:
+**The person's actor takes all that is theirs there**, each time, and makes its own rows the same:
 
 ```ts title="server/workspace.ts"
-tasksSince(after: ActorVersion | null) {
-  return this.mofu.since(after, { tables: [tasks] })
+// Called by a person's actor: the tasks that are theirs, all of them.
+tasksOf(person: Identity) {
+  const { db } = this.mofu
+  if (!roleOf(db, person)) return []
+  return db.select({ id: tasks.id, title: tasks.title, done: tasks.done }).from(tasks).where(eq(tasks.assignee, person)).all()
 }
 ```
 
 ```ts title="server/person.ts"
-async pull(workspace: string): Promise<void> {
-  const from = this.taken(workspace)
-  const news = await this.env.WORKSPACES.getByName(workspace).tasksSince(from)
-  // Another pull came first. What this one says follows on from where that began, not from where it ended.
-  if (!same(from, this.taken(workspace))) return this.pull(workspace)
+// Called by a workspace when a task of this person's changed. One at a time for each, so that no older answer follows a newer.
+pull(workspace: string): Promise<void> {
+  const before = this.pulling.get(workspace) ?? Promise.resolve()
+  const pull = before.catch(() => {}).then(() => this.take(workspace))
+  this.pulling.set(workspace, pull)
+  return pull
+}
+```
+
+```ts title="server/person.ts"
+// What the workspace has takes the place of what is held of it. Only what differs is written, and sent to devices.
+private async take(workspace: string) {
+  const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!.slice('people/'.length))
   this.mofu.transaction(() => {
-    // The whole, not what follows: what it does not hold is gone.
-    if (news.fullResync) for (const held of this.held(workspace)) this.mofu.delete(myTasks, held)
-    for (const c of news.changes) {
-      if (c.table !== 'tasks') continue
-      const key = { workspace, taskId: c.row.id! }
-      const mine = c.kind !== 'delete' && `people/${c.row.assignee}` === this.ctx.id.name
-      if (this.has(key)) {
-        if (mine) this.mofu.update(myTasks, key, { title: c.row.title, done: c.row.done })
-        else this.mofu.delete(myTasks, key)
-      } else if (mine) this.mofu.insert(myTasks, { ...key, title: c.row.title, done: c.row.done })
+    const held = new Map(
+      this.mofu.db.select().from(myTasks).where(eq(myTasks.workspace, workspace)).all().map((t) => [t.taskId, t]),
+    )
+    for (const { id: taskId, title, done } of theirs) {
+      const was = held.get(taskId)
+      if (!was) this.mofu.insert(myTasks, { workspace, taskId, title, done })
+      else if (was.title !== title || was.done !== done) this.mofu.update(myTasks, { workspace, taskId }, { title, done })
+      held.delete(taskId)
     }
-    const at = { epoch: news.epoch, version: news.version }
-    this.db.insert(takenFrom).values({ workspace, ...at })
-      .onConflictDoUpdate({ target: takenFrom.workspace, set: at }).run()
+    for (const taskId of held.keys()) this.mofu.delete(myTasks, { workspace, taskId })
   })
 }
 ```
 
-How far it has taken each workspace is written in the same transaction
-as the rows. That is what makes it safe to be told twice, or late.
+A task that did not change is not written, so no device hears of it.
 
 </Step>
 <Step>
@@ -197,16 +227,13 @@ export function MyTasks() {
 There is no figure: the model has one sync actor. In order, when Bob is
 assigned a task in the design team's workspace:
 
-1. The workspace applies the change, at version 41, and commits.
-2. After the commit it calls `pull` on `people/bob`. If that call is
-   lost, nothing is wrong yet: the next change to a task of Bob's calls
-   again.
-3. Bob's actor reads where it stands for that workspace, say 37, and
-   asks for the tasks changed since 37.
-4. In one transaction it writes the task into `my_tasks` and moves 37 to
-   41.
+1. The workspace applies the change, at version 41, and in the same transaction notes: Bob, 41.
+2. After the commit it calls `pull` on `people/bob`.
+3. Bob's actor asks for every task of his in that workspace.
+4. In one transaction it inserts the task that is new, and leaves the others as they are.
 5. That write is a change of Bob's actor like any other, and is sent to
    his devices.
+6. The workspace hears that it is done, and takes Bob off, unless something newer than 41 was noted meanwhile.
 
 Nothing spans the two actors. Each commits alone, and the second can be
 made again from the first.
@@ -214,45 +241,34 @@ made again from the first.
 ## What if something goes wrong?
 
 <Accordions multiple>
-<Accordion title="The call to the person's actor is lost.">
+<Accordion title="The call to the person's actor is lost, or the workspace stops before it.">
 
-The list is behind until
-the next change to one of their tasks in that workspace. An app that
-minds asks on a timer as well.
+The note is still there. The alarm calls again, and so does the next change.
+
+</Accordion>
+<Accordion title="The answer is lost after the list was written.">
+
+The workspace calls again, and the person's actor finds nothing that differs.
 
 </Accordion>
 <Accordion title="Two calls overlap.">
 
-Both ask from the same moment, and one answer is taken first. The other no
-longer follows on from where the list stands: a task made and deleted in between would be in
-the first and not be mentioned in the second. So it is dropped, and asked for again.
-
-</Accordion>
-<Accordion title="The person's actor was away for longer than the workspace remembers deletes.">
-
-It is given the tasks whole, and removes what it held of that
-workspace that is no longer there.
-
-</Accordion>
-<Accordion title="The workspace is restored.">
-
-Its versions go back, and its epoch rises. The next call is answered with
-the tasks whole, under the greater epoch, and the list is made again from them.
-An answer from before the restore that arrives late was asked from where the list no
-longer stands, and is dropped. Until that next call the list is as it was.
+The second waits for the first. Otherwise the older answer could arrive last, and stay.
 
 </Accordion>
 <Accordion title="The task is assigned to someone else.">
 
-Both are told. It is added
-to one list and leaves the other.
+Both are noted. It is added to one list and leaves the other.
 
 </Accordion>
 <Accordion title="The person is removed from the workspace.">
 
-Their list still has
-its tasks until those tasks change. This app does not handle it; it
-would tell the person's actor when a member is removed.
+That is a change of `members`, and is noted too. They are then answered with no tasks, and the list lets go of those it had.
+
+</Accordion>
+<Accordion title="A person has ten thousand tasks in one workspace.">
+
+All are read at each change. This way is for lists a person has of their own, which are small ([What it costs](/docs/architecture/actor-to-actor#what-it-costs)).
 
 </Accordion>
 </Accordions>
@@ -261,9 +277,9 @@ would tell the person's actor when a member is removed.
 
 <Quiz
   questions={[
-    {"question": "Why does the workspace send no rows, only word that there is something to take?", "options": ["Rows are too large to send between actors.", "A call can be lost or arrive twice. Asking by version gives the same answer however many times it is asked.", "The person's actor may not read the workspace."], "correct": 1, "explanation": "What is taken is everything since a version, so nothing depends on each call arriving once.", "related": "/docs/architecture/actor-to-actor"},
-    {"question": "The workspace commits a task for Bob, and crashes before calling his actor. Is his list wrong for good?", "options": ["Yes. The change is lost to his list.", "No. The next call, for any later change, asks from the version his actor last took, and gets this one too.", "No. The workspace sends it again by itself when it wakes."], "correct": 1, "explanation": "The workspace remembers nothing about what it told. The asker remembers how far it has taken."},
-    {"question": "Why is how far the person's actor has taken a workspace written in the same transaction as the rows?", "options": ["To save a write.", "So that the two can never disagree: either both are written or neither.", "Because the workspace needs to read it."], "correct": 1, "explanation": "Written apart, a crash between them would lose changes or apply them twice."},
+    {"question": "Why does the workspace send no rows, only word that there is something to take?", "options": ["Rows are too large to send between actors.", "A call can be lost or arrive twice. Whoever asks for the whole gets the right answer however often it asks.", "The person's actor may not read the workspace."], "correct": 1, "explanation": "Nothing depends on each call arriving once.", "related": "/docs/architecture/actor-to-actor"},
+    {"question": "The workspace commits a task for Bob, and is stopped before it calls his actor. Is his list wrong for good?", "options": ["Yes. The change is lost to his list.", "No. That he is to be told was written with the change, and the alarm finds it.", "No. Bob's actor asks every minute."], "correct": 1, "explanation": "What must happen outside the actor is first written down inside it.", "related": "/docs/architecture/server#work-outside-the-actor"},
+    {"question": "Why is the note taken off only where its version is no newer than the one that was told?", "options": ["To save a write.", "A change that came during the call may not be in the answer. Its note has to stay.", "Because the person's actor has versions too."], "correct": 1, "explanation": "The workspace tells again, and perhaps for nothing. That is the harmless way round."},
     {"question": "Could the device build this list by itself?", "options": ["Yes, always: it is a query of its tasks table.", "Only for the workspaces it holds. This list is for workspaces it may not hold.", "No: a device cannot read tasks."], "correct": 1, "explanation": "Where the device holds everything it needs, a query there is simpler.", "related": "/docs/architecture/actor-to-actor"},
   ]}
 />

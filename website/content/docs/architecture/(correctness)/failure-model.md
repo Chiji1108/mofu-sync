@@ -40,7 +40,7 @@ exactly these.
 | A tombstone expires | See the row on a device away for longer | yes |
 | A write of the app's on the server lands between a device's changes | It takes its place in the server's order like any batch | yes |
 | The app's check rejects a change, or a constraint of the table refuses it | The change does nothing; the device is told why; later changes are judged as they come | yes (the check; not a constraint) |
-| The actor is restored | It raised its epoch outside itself first; as it starts it reads that, and takes a new id. Every device is reset: it takes the actor whole, and what it had not sent is handed to its app, not sent ([Reset](/docs/spec/connecting#reset), [The control plane](/docs/architecture/control-plane)) | yes |
+| The actor's storage is set back in time | **Version 1 has no way to do it, and it is not found out.** Devices and the actor then differ for good ([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)). What the protocol asks of an actor that was set back, another id, is in the model | the protocol's part |
 | A browser clears a site's database | The database comes back empty and takes its sync actors whole, as a new device. Changes it had not sent are lost, and nothing says so afterwards: the app asks the browser to keep the database, and is told whether it will ([On the device](/docs/architecture/device#in-a-browser)) | no |
 | Several tabs, or an app and its widget, have one database open | They are one device. Each writes; one sends and receives | not yet |
 | A database is opened for another account | It does not open, and nothing of it is read, told or sent ([One database, one account](/docs/architecture/device#one-database-one-account)) | no |
@@ -57,27 +57,26 @@ exactly these.
 
 ## Outside the actor, and what is done
 
-For the layers of [Downstream](/docs/architecture/downstream), which are
-designed and not built. Taken for granted of them: a call that reports
-success has stored what it was given. The model has an actor that hands
-its entries on and one reader that keeps its rows; calls that fail or
-succeed unsaid, records read in any order, and an actor restored
+For what is [downstream](/docs/architecture/downstream), which is
+designed and not built. Taken for granted of it: a call that reports
+success has stored what it was given. The model has an actor that tells
+of its rows, a stream, and a projection; calls that fail or
+succeed unsaid, records read late, again and in any order, and a projection asked to be filled again
 are among its steps.
 
 | What happens | What Mofu does |
 | --- | --- |
-| The stream cannot be reached | The actor tries again at its next alarm. Sync goes on |
-| It cannot be reached for longer than an entry waits for it | The actor drops the entry and says what it skipped. Where none may be dropped, the event log grows and the app is told |
-| A call to deliver entries downstream ends without saying whether it worked | It is made again; records carry their versions, so a reader applies each once |
-| Records of one actor arrive out of order, or twice | A reader applies a record only when it follows where the reader stands |
-| A reader is away for longer than the stream keeps records | A projection takes every actor whole. A history has a gap, on record |
-| A reader is new | It is told the actors by the app, and takes each whole |
-| An actor is restored | It is born again under a new id; a reader drops what it held under the old one |
-| An actor is deleted | It says so first; a reader removes its rows |
+| The stream cannot be reached | The actor tries again at its next alarm. Nothing is kept for it meanwhile, and sync goes on |
+| It cannot be reached for longer than deletes are remembered | The actor sees that some expired untold, and tells everything again |
+| A call that tells of rows ends without saying whether it worked | It is made again, with the rows as they are by then |
+| Records arrive out of order, late or twice | Each is written by a rule that looks at versions and passes only, and it comes to the same |
+| The reader stops halfway | What it had not acknowledged is read again |
+| A reader is away for longer than the stream keeps records, or is new | `missed` is called, and the app has each of its actors tell again |
+| The projection is lost, or set back in time | The app has each of its actors tell again. Where it was set back, nothing notices for it |
+| A row is too large for a record | Its place in the projection is empty, and not an old row |
+| An actor is ended | It says that nothing is left; the projection deletes what it had of it |
+| An actor is not in the app's list | It is not asked to tell again. What it tells by itself arrives all the same |
 | A reader meets a format it does not know | It stops |
-| A copy in R2 is missing or older than the tombstones reach | The actor sends its rows itself, as without copies |
-| A copy is written to R2 and the actor stops before noting it | The actor names a copy only after noting it, so the object is unused, and written over by the next |
-| The control plane cannot be reached | An actor that runs goes on; one that sleeps does not start, and its devices wait ([The control plane](/docs/architecture/control-plane#what-can-go-wrong-here)) |
 
 For [attachments](/docs/architecture/attachments), which have a page of
 the specification and a model of their own. One sentence decides each
@@ -93,9 +92,6 @@ deleted.
 | A change references an attachment the actor does not have | *rejected* |
 | A device was away when an attachment was stored | It asks again when it is back |
 | The actor stops between dropping an attachment and deleting its object | The object stays, named by nothing |
-| An actor is restored | Every attachment its rows reference still has its bytes: nothing is deleted until it has been unreferenced for the whole restore period, counted again from the restore |
-| An actor is restored to before an upload was complete | The attachment is granted again. Once its device sends a part, the object is found and the attachment is stored. A device that no longer has the file sends nothing, and it stays *not yet* |
-| An actor is restored to before an upload | The object stays, named by nothing; the device is reset and uploads again |
 | A browser clears an attachment that was not yet uploaded | The row stays, and its bytes never come. The app decides when to say so |
 
 ## Not defended against
@@ -106,10 +102,11 @@ deleted.
   check for that identity would refuse.
 - **A server that lies**, or code of the app's in the actor that writes
   around Mofu.
-- **Loss of the actor's storage**, beyond what its host restores.
+- **Loss of the actor's storage, or setting it back.** Cloudflare keeps it; the app must not set it back
+  ([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)).
 - **Two rows the app means to be one** under different keys. Mofu knows
   rows by their key.
 - **A stream or a store that loses what it said it stored.** A projection
-  is put right the next time it takes an actor whole; a history is not.
+  is put right the next time the actor tells everything.
 - **Code that reads the stream and should not.** A record carries rows
-  that exclude an identity.
+  that are not for everyone.

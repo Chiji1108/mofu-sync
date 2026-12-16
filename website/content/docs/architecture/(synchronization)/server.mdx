@@ -5,32 +5,24 @@ title: On the server
 Mofu runs inside the app's actors. It does not create actors or databases of
 its own.
 
-## Three parts, and what each answers for
+## What it rests on
 
-| Part | Runs in | Answers for | Is needed |
-| --- | --- | --- | --- |
-| **Data plane** | the sync actor: a Durable Object and its SQLite | The rows and their versions, the order of changes, conflicts, the app's checks, the tombstones, the sockets. Every promise of sync | always |
-| **[Control plane](/docs/architecture/control-plane)** | one small database (D1), which each actor reads as it starts | Which actors there are, which life of each this is (its epoch), and whether it has ended | always. It is written only when an actor first starts, is restored, or ended |
-| **[Downstream](/docs/architecture/downstream)** | outside both: R2, K2, D1, Basin | Copies to start over from, a stream of changes, tables to query across actors, a history | as the app chooses |
+**A sync actor is a Durable Object and its SQLite, and sync needs nothing else.** The rows and their versions, the order of
+changes, conflicts, the app's checks, the tombstones and the sockets are all there. No other database is read as it
+starts, and none is written before a change is confirmed.
 
-The lines between them:
-
-- **The data plane decides everything about a change, alone, in one
+- **It decides everything about a change, alone, in one
   transaction.** Who may connect and what they may write are checked
   there too, by the app's functions, against the rows as they are
   ([Access](/docs/architecture/access)). So are the versions of the
-  protocol and of the app's schema. None of that is the control plane's.
-- **The control plane holds only what an actor cannot know about
-  itself**: that it was restored, that it was ended, that it exists at
-  all. It is read when an actor starts and written a few times in an
-  actor's life. It never sees a row.
-- **Downstream is told, after the fact.** The data plane delivers its change
-  log downstream when it has committed, and does not wait. Nothing downstream is
-  asked before a change is applied, and nothing a device relies on
-  depends on it.
-- **Each part knows the one before it and not the one after.** The
-  control plane does not know what is downstream; the data plane does
-  not know who reads what it delivers downstream.
+  protocol and of the app's schema.
+- **What is [downstream](/docs/architecture/downstream) is added by the app that wants it**: a stream of the actor's rows (K2), tables to query
+  across actors (D1), a search by meaning. It is told after the commit. Nothing downstream is asked before a change is applied, and nothing
+  a device relies on depends on it.
+- **Which actors there are is for the app to know**, where it must reach them all
+  ([The app's sync actors](/docs/architecture/actors)).
+- **The bytes of files are the one other thing**, for an app that has them: they are in R2
+  ([Attachments](/docs/architecture/attachments)).
 
 ## What the server must be
 
@@ -83,16 +75,15 @@ export class WorkspaceActor extends DurableObject<Env> {
   mofu = mofu<typeof schema, Identity>(this.ctx, {
     // What this actor and its devices agree on (sync.ts).
     definition: workspace,
-    // What is known of it outside it: that it exists, and which life this is.
-    control: d1(this.env.CONTROL),
     tombstoneRetention: days(90), // or "never"
     pageSize: { messages: 50 },
     // For each transaction, as its last part.
     changed: (changes) => {
-      this.tellAssignees(changes)
+      this.noteAssignees(changes)
       this.celebrate(changes)
     },
-    use: [r2({ bucket: this.env.COPIES }), k2({ stream: this.env.CHANGES, undeliveredRetention: days(7) })],
+    // For the search across workspaces. The sync needs none of it.
+    downstream: { to: k2(this.env.CHANGES), tables: { members: true, messages: true } },
     // ...
     // What only the server decides.
     policy: {
@@ -130,13 +121,14 @@ export class WorkspaceActor extends DurableObject<Env> {
   webSocketClose(ws: WebSocket) {
     this.mofu.webSocketClose(ws)
   }
-  alarm() {
-    return this.mofu.alarm()
+  async alarm() {
+    await this.mofu.alarm()
+    await this.tellPeople()
   }
 ```
 
-- **`changed` and `use`** are for [other sync actors](/docs/architecture/actor-to-actor)
-  and for what is [downstream](/docs/architecture/downstream).
+- **`changed`** is for [other sync actors](/docs/architecture/actor-to-actor) and for what must follow each change, and
+  **`downstream`** for [what follows the rows](/docs/architecture/downstream).
 - **What is left out there** is where files are kept
   ([Attachments](/docs/architecture/attachments#in-the-app)), and the
   check on what is relayed and not stored
@@ -228,10 +220,7 @@ like a column.
 - **How far someone has read** is a column of a table of the app's, resolved by
   [`max()`](/docs/architecture/conflicts#column-strategies): reports from
   several devices, late or repeated, never move it back.
-- **The numbers are one actor's, and are not compared across a restore.** A
-  read mark kept in the same actor goes back with its messages, and needs no care. One kept
-  outside, in another actor say, may be ahead of the restored actor, and would
-  then count new messages as read.
+- **The numbers are one actor's.** They say nothing beside another actor's.
 
 ## Who a row is sent to
 
@@ -339,7 +328,7 @@ writes the app's row, and one index beside it.
   write to a synced table already goes through Mofu.
 - **What is not a row's stays in tables of Mofu's**: tombstones (the row
   is gone), each client's last batch, the actor's
-  own id, epoch and version, and the event log, where there is one.
+  own id and version, how far it has told what is downstream, and the event log, where there is one.
 
 This is decided now because changing it later would rewrite every row in
 every sync actor, at the price of the rows written.
@@ -353,7 +342,7 @@ into it from the table they were in, by the app's own `insert`, as the actor sta
   done before, its migrations; what it holds back after is done after, the copy; and the first request
   waits for all three.
 - **It is a part at a time, each part a transaction** that deletes the old rows it copied. So what is
-  left of the old table says where to go on from, and an actor restored to before does it again.
+  left of the old table says where to go on from.
 - **The app says the order and whom each row is for.** The order of the writes is the order of
   [arrival](#the-order-rows-arrived-in), and so of pages.
 - **`changed` is told of it, as of any write.** Another actor that follows these rows needs that. A
@@ -369,29 +358,23 @@ another actor, changes a synced table by calling a function of Mofu's, which
 gives the change a version and sends it like any other. A plain SQL write
 to a synced table on the server would reach no device.
 
-**The app is told, and can ask.** Two more things are open to the app's
-code in a sync actor, both needed for [From one sync actor to another](/docs/architecture/actor-to-actor):
-
-- at the end of every transaction that changed synced tables, Mofu calls a function of the app's with what
-  changed ([When `changed` is called](#when-changed-is-called));
-- the app can ask Mofu what the rows have come to since a version, in tables it
-  names. It is read as a device's catch-up is, so nothing is kept for it.
+**The app is told.** At the end of every transaction that changed synced tables, Mofu calls a function of the app's with what
+changed ([When `changed` is called](#when-changed-is-called)). What the rows are now, the app reads from its own tables.
 
 ### The event log
 
 Sync needs the state and nothing else. Some things need each change, with what a row held before: a notification that
-a task is done, a history, a stream for other systems. Those are extensions, and stand on one thing the core gives
-them: **as a transaction ends, they are told what it changed, and may write in it.**
+a task is done, or a note that another actor has something to take. For them there is one thing:
+**as a transaction ends, the app is told what it changed, and may write in it.**
 
 | | Needs | Kept for it |
 | --- | --- | --- |
-| **Devices**, `since`, another actor | what rows have come to | nothing beside the state |
+| **Devices**, and what is [downstream](/docs/architecture/downstream) | what rows have come to | nothing beside the state |
 | **`changed`** | each change, once, in order | nothing, until it throws |
-| **A destination downstream** that is delivered every change ([Downstream](/docs/architecture/downstream)) | each change, at least once | each change, until delivered |
 
-The **event log** is the table behind the last two: a transactional outbox, written in the transaction of the change and
-emptied as each is told. An app that names no `changed` and no such destination has none and pays for none. Nothing in sync
-reads it, so however long it grows, or whatever is dropped from it, no device ends in another state.
+The **event log** is the table behind `changed`: a transactional outbox, written in the transaction of the change where `changed`
+threw, and emptied as each is told. An app that names no `changed` has none. Nothing in sync
+reads it, so however long it grows, no device ends in another state.
 
 ### When `changed` is called
 
@@ -430,12 +413,10 @@ and Mofu does not try it again. So where it must happen, `changed` writes down t
 3. the row is deleted when the work has succeeded.
 
 The work may be done twice: the actor may stop between 2 and 3. So the other end is given a key to know it by, and drops what it has had:
-**the epoch, the version, and whom it is for.** `changed` is given the first two. The version alone is not enough: a restored
-actor counts again from an earlier version, so a new change would have the key of an old one and be dropped. The row keeps the epoch it was made
-under. One that comes back with a restore then goes out under its old key, and is known.
+**the actor, the version, and whom it is for.** An actor gives each version once.
 
-Where the other end is a sync actor there is less to do: it remembers how far it has taken, by epoch and version, and
-asks ([From one sync actor to another](/docs/architecture/actor-to-actor)).
+Where the other end is a sync actor there is less to do: it takes the whole of what is its own, and doing that twice comes to the
+same ([From one sync actor to another](/docs/architecture/actor-to-actor)).
 
 How this compares with a transactional outbox of the app's own:
 
@@ -477,7 +458,7 @@ What is promised, of the data and of the work:
 
 | | |
 | --- | --- |
-| **Nothing is lost** | Always, whatever becomes of the alarm. What is owed is in the actor's database: what `changed` or a destination has not had, but what the app lets a destination skip, and objects to delete |
+| **Nothing is lost** | Always, whatever becomes of the alarm. What is owed is in the actor's database: what `changed` has not had, how far what is downstream was told, and objects to delete |
 | **What is owed is done in time** | While the app forwards `alarm` and only brings the alarm forward. Then no request is needed |
 | **What is owed is done at the next access** | Otherwise. Any request, write or start sets the alarm again |
 
@@ -485,15 +466,15 @@ With no access, then, the work of Mofu's waits without end where:
 
 - the app deleted the alarm. One put off to later is only late, since Mofu works at that wake too;
 - the actor stopped in the moment between a write and the alarm for it;
-- the actor was woken and could not start, as where the control plane was out of reach, for as long as Cloudflare tries.
+- the actor was woken and could not start, as where its own migration failed, for as long as Cloudflare tries.
 
-What waits is delivery downstream, a `changed` that threw, tombstones that have expired, rows kept for a device that stopped asking, and objects to delete. Sync does not:
+What waits is telling what is downstream, a `changed` that threw, tombstones that have expired, rows kept for a device that stopped asking, and objects to delete. Sync does not:
 a device that connects is an access. An app that must have an end to it calls its actors from a Cron Trigger, by
-[the registry](/docs/architecture/control-plane#the-registry). Mofu does not, since it would wake every actor there is for the few that wait.
+[its own list](/docs/architecture/actors#the-app-keeps-the-list). Mofu does not, since it would wake every actor there is for the few that wait.
 
 **Of what was deleted the actor keeps the key** and not what the row held, until the tombstone expires, but where the event log has
 yet to tell of it. Nor does catch-up reach what has already left: a device
-that had the row and is offline, a copy in R2, a stream, a backup. Each
+that had the row and is offline, a stream, a backup. Each
 forgets in its own time. A document that merges may keep in itself what
 was deleted from it; that is its format's.
 

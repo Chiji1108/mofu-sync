@@ -32,8 +32,8 @@ export type Step =
   | { do: 'serverRestart'; table: Table; key: string; col: Column; value: Value }
   | { do: 'serverDelete'; table: Table; key: string }
   | { do: 'forget' | 'actorBackup' | 'actorRestore' }
-  // The actor is stopped and starts again, its sockets kept open by the host; a restore raises the epoch, and has not yet taken the actor back.
-  | { do: 'actorStarts' | 'raiseEpoch' }
+  // The actor is stopped and starts again, its sockets kept open by the host.
+  | { do: 'actorStarts' }
   // The device's database is copied, and put back as the copy with the app started again; the app goes on as a new client, where it was found to be set back.
   | { do: 'deviceBackup' | 'deviceRestore' | 'startAsNewClient'; d: number }
   // The server is deployed with another contract, one that only adds or one that does not; it goes back to the one before; a device's app is updated to the newest build.
@@ -61,18 +61,14 @@ export class World {
   actor = new Actor()
   devices: Device[]
   socks: Socket[]
-  /** The actor's epoch, kept outside it. */
-  epoch = 0
   /** What the actor has delivered downstream and no one has read, and a projection that reads it. */
   stream: Rec[] = []
   projection = new Projection()
   /** A copy of the actor, to restore it from. */
   actorCopy?: { version: number }
-  /** The running actor has raised its epoch to be restored, and was not stopped since. */
-  private restoring = false
   /** The actor was ever another than the one before. */
   private actorChanged = false
-  /** The highest version reached under each epoch. */
+  /** The highest version reached by each actor. */
   private reached = new Map<number, number>()
   /** A copy of each device's database, to set it back to; which were ever set back; and the number of the next client. */
   private deviceCopies: (Device | undefined)[] = []
@@ -115,10 +111,10 @@ export class World {
   step(s: Step) {
     this.history.push(s)
     this.run(s)
-    // One epoch has one history: under it the actor's version does not go back.
-    const was = this.reached.get(this.actor.epoch) ?? 0
-    if (this.actor.version < was) this.problems.push(`under epoch ${this.actor.epoch} the actor went back from ${was} to ${this.actor.version}`)
-    this.reached.set(this.actor.epoch, Math.max(was, this.actor.version))
+    // One actor's version does not go back.
+    const was = this.reached.get(this.actor.id) ?? 0
+    if (this.actor.version < was) this.problems.push(`actor ${this.actor.id} went back from ${was} to ${this.actor.version}`)
+    this.reached.set(this.actor.id, Math.max(was, this.actor.version))
     for (const dev of this.devices) for (const o of dev.outbox) o.made ??= this.nextMade++
     for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeUnder.has(`${dev.id}:${o.seq}`)) this.madeUnder.set(`${dev.id}:${o.seq}`, dev.contract)
     for (const dev of this.devices) for (const o of dev.outbox) if (!this.madeOn.has(`${dev.id}:${o.seq}`)) this.madeOn.set(`${dev.id}:${o.seq}`, dev.actorId)
@@ -133,12 +129,10 @@ export class World {
     })
   }
 
-  /** The actor starts, and reads its epoch. Where it is another, the sockets the host kept are closed. */
-  private starts() {
-    this.restoring = false
-    const id = this.actor.id
-    this.actor.start(this.epoch)
-    if (this.actor.id === id) return
+  /** The actor starts. Where it is another, the sockets the host kept are closed. */
+  private starts(another = false) {
+    this.actor.start(another)
+    if (!another) return
     this.actorChanged = true
     // What was told of the actor before is of another. How a projection learns of that is not modelled: version 1 restores none.
     this.stream = []
@@ -180,18 +174,11 @@ export class World {
       }
       case 'actorRestore': {
         if (!this.actorCopy) return
-        // The epoch is raised first, outside the actor. The actor itself comes back as it was, id and all, and starts.
-        if (!this.restoring) this.epoch++
+        // The actor comes back as it was, and is told that it was set back. How it learns of that is its host's, and version 1 has no way.
         // The resolutions and the contract are the server's code, not the actor's storage: a restore leaves them.
         Object.assign(this.actor, structuredClone(this.actorCopy), { sockets: new Map(), rules: this.actor.rules, contract: this.actor.contract, now: this.actor.now })
-        return this.starts()
+        return this.starts(true)
       }
-      case 'raiseEpoch':
-        // The actor goes on until it goes back. Stopped before that, it starts under an epoch raised for nothing, and a restore tried again raises it again.
-        if (!this.actorCopy) return
-        this.epoch++
-        this.restoring = true
-        return
       case 'actorStarts': return this.starts()
       case 'deliverDownstream': {
         const { records, told } = this.actor.deliverDownstream(s.most)

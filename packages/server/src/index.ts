@@ -38,8 +38,8 @@ export type Answer = void | Rejected | { exclude?: string[]; include?: string[] 
 
 /** One row a transaction changed, for whoever is told of every change. `was` has what the columns written held before. */
 export type Told = { table: string; version: number } & ({ kind: 'insert'; row: Values } | { kind: 'update'; row: Values; was: Values } | { kind: 'delete'; row: Values })
-/** What one transaction changed, or a part of it: the version before it and the version after it, under one epoch. */
-export type Entry = { epoch: number; after: number; version: number; changes: Told[] }
+/** What one transaction changed, or a part of it: the version before it and the version after it. */
+export type Entry = { after: number; version: number; changes: Told[] }
 
 export type Options = {
   sql: Sql
@@ -92,9 +92,8 @@ type Sent = { version: number; change: Change; visibility: Visibility }
 type Judged = { result: ChangeResult; reason?: string }
 
 export class Core {
-  /** The actor's id, its epoch and its version, as they are in its database. */
+  /** The actor's id and its version, as they are in its database. */
   id = ''
-  epoch = 0
   version = 0
   /** When the oldest delete still remembered was made, by the actor's clock: what the host sets its alarm by. */
   oldestDelete: number | undefined
@@ -129,12 +128,12 @@ export class Core {
   }
 
   /**
-   * The actor starts. `epoch` is the one kept outside it. One greater than it remembers means it was restored: it is
-   * another actor from here on, and whoever was connected before is to be closed by the host. Says whether it is another.
+   * The actor starts. `another` says that what is stored was set back in time, which nothing in it can tell: it is then another
+   * actor from here on, which every device takes whole, and whoever was connected before is to be closed by the host.
    */
-  start(epoch: number): boolean {
+  start(another = false) {
     return this.sql.transaction(() => {
-      this.sql.run(`create table if not exists mofu_actor (one integer primary key check (one = 1), id text not null, epoch integer not null, expired_through integer not null)`)
+      this.sql.run(`create table if not exists mofu_actor (one integer primary key check (one = 1), id text not null, expired_through integer not null)`)
       // Kept in the order of the deletes, which is the order catch-up reads them in and the order they expire in.
       this.sql.run(`create table if not exists mofu_tombstones (version integer primary key, tab text not null, key text not null, gens text not null, arrival integer not null, visibility text, at integer not null)`)
       this.sql.run(`create index if not exists mofu_tombstones_key on mofu_tombstones (tab, key)`)
@@ -142,16 +141,14 @@ export class Core {
       for (const t of this.tables.values()) t.setUp()
       this.copies.setUp()
       const was = first(this.sql.run('select * from mofu_actor'))
-      const another = !was || epoch > (was.epoch as number)
-      this.id = another ? this.options.newActorId() : (was.id as string)
-      this.epoch = another ? epoch : (was.epoch as number)
+      const fresh = !was || another
+      this.id = fresh ? this.options.newActorId() : (was.id as string)
       this.expiredThrough = (was?.expired_through as number | undefined) ?? 0
-      if (another) this.sql.run('insert or replace into mofu_actor values (1, ?, ?, ?)', this.id, this.epoch, this.expiredThrough)
+      if (fresh) this.sql.run('insert or replace into mofu_actor values (1, ?, ?)', this.id, this.expiredThrough)
       // The version is not stored: whatever took the last one, a row or a delete, has it. So a change writes no counter.
       const deleted = first(this.sql.run('select max(version) as v from mofu_tombstones'))!.v as number | null
       this.version = Math.max(this.expiredThrough, deleted ?? 0, ...[...this.tables.values()].map((t) => t.greatest()))
       this.oldestDelete = this.findOldest()
-      return another && !!was
     })
   }
 
@@ -590,7 +587,7 @@ export class Core {
     this.telling = { after: version, bytes: bytes - told, changes: changes.slice(n), sizes: sizes.slice(n) }
     this.inExtension = true
     try {
-      this.options.extension!({ epoch: this.epoch, after, version, changes: part })
+      this.options.extension!({ after, version, changes: part })
     } finally {
       this.inExtension = false
     }

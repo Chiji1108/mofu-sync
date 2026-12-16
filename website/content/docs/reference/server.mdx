@@ -9,8 +9,7 @@ Nothing is implemented. These tables are made from the declarations in
 when the declarations do ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
-Everything here is from `@mofu-sync/durable-objects`, but `d1` from
-`@mofu-sync/d1`. How it is used is in
+Everything here is from `@mofu-sync/durable-objects`, but where another package is named. How it is used is in
 [On the server](/docs/architecture/server); this page lists what there is.
 
 ## Functions
@@ -30,12 +29,10 @@ Everything here is from `@mofu-sync/durable-objects`, but `d1` from
 | `reject(reason)` | a check, or a function given to `resolve` | refuses a change, with the reason the person is told |
 | `days(n)`, `hours(n)` | the options | a length of time |
 | `toActor(request, to)` | a Worker | sends a device's request on to its sync actor, and answers one for an attachment |
-| `d1(database)` | the options' `control`, a reader, and `actors` (`@mofu-sync/d1`) | the control plane, in a D1 database |
-| `restore(actor)`, `end(actor)`, `actors(control)` | an operator's Worker | restore an actor and see that it went back, end one, list them |
-| `r2(options)`, `k2(options)` | the options' `use` | copies in R2, and entries delivered to a stream |
+| `k2(stream)` | the options' `downstream.to` (`@mofu-sync/k2`) | a stream the actor tells of its rows |
 | `attachments(options)` | the options' `attachments.store`, and `files` of `toActor` (`@mofu-sync/r2`) | the R2 bucket files are kept in |
-| `reader(options)` | a Worker of its own | reads the stream on a timer |
-| `projection(options)`, `basin(options)` | a reader's `into` | the latest rows in D1, and every change in Basin |
+| `reader(options)` | a Worker of its own (`@mofu-sync/k2`) | reads the stream on a timer |
+| `projection(options)` | a reader's `into` (`@mofu-sync/d1`) | the latest rows of every actor, as tables in D1 |
 
 ## `mofu(ctx, options)`
 
@@ -91,22 +88,13 @@ And the manifest, which each client is given as generated code:
 
 ## What changed
 
-What `changed` is given for each transaction (several times for one of more than 1 MB), and what `since` answers
-with.
+What `changed` is given for each transaction (several times for one of more than 1 MB).
 
 <auto-type-table path="../../../../packages/api/src/server.ts" name="Changes" />
 
 Each change is one row: for an insert the whole row; for an update the
 row, the columns set (`values`) and what they held before (`was`); for
-a delete the row as it was. `since` is read from the rows as they are, so an update has no `was`
-and a delete has the row's key alone. It adds `full_resync`, which says the
-changes are the tables whole and not what follows `after`.
+a delete the row as it was.
 
-Both carry the moment they reach, and `since` is asked from one:
-
-<auto-type-table path="../../../../packages/api/src/server.ts" name="ActorVersion" />
-
-A version alone says less than it seems to: a restored actor goes on from an
-earlier one, under a greater epoch. Whatever keeps a version of an actor outside
-it keeps the epoch beside it
+Versions are one actor's, and say nothing beside another's. The app's own writes to other actors are in
 ([From one sync actor to another](/docs/architecture/actor-to-actor)).

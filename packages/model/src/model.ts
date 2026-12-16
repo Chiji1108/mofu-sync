@@ -28,7 +28,7 @@
 // refusing a change; batches and the outcome of each operation; connecting,
 // catch-up and full resync; pages; tombstones and their expiry;
 // writes of the app's on the server; a device and
-// an actor restored, the actor's epoch being kept outside it, and the device
+// an actor set back in time and told of it, and the device
 // going on as a new client where it finds that it was; a
 // database that connects as someone else; the actor telling a stream what its rows have come to,
 // and a projection that keeps its rows from that; what is relayed and not
@@ -418,8 +418,6 @@ let nextActorId = 2
 
 export class Actor {
   id = 1
-  /** Kept outside the actor, where it is raised when the actor is restored. The actor reads it as it starts, and not again. */
-  epoch = 0
   version = 0
   db: Db = emptyDb()
   /** How writes to each value column are resolved. No device is told. */
@@ -499,14 +497,11 @@ export class Actor {
   contract: Contract = { family: 0, level: 0 }
 
   /**
-   * The actor starts: for the first time, after sleep, or after a restore. Before
-   * anything else it reads its epoch from outside, and keeps it for as long
-   * as it runs. One greater than it remembers means it was restored: it is
-   * another actor from here on, and no socket it finds is its own.
+   * The actor starts: for the first time, after sleep, or after its storage was set back. `another` says that it was, which nothing
+   * in the storage can: it is then another actor from here on, and no socket it finds is its own.
    */
-  start(epoch: number) {
-    if (epoch <= this.epoch) return
-    this.epoch = epoch
+  start(another = false) {
+    if (!another) return
     this.id = nextActorId++
     this.told = { pass: 1, start: this.version, through: 0, all: false }
     this.sockets = new Map()
@@ -1268,7 +1263,7 @@ function join(ranges: Range[]): Range[] {
 // ----------------------------------------------------------- projection
 
 /**
- * The rows of an actor, kept from what it tells a stream. Records may come in any order and more than once, and to several
+ * The rows of an actor, held back from what it tells a stream. Records may come in any order and more than once, and to several
  * of these at a time over one set of tables: each says for itself whether it applies, and leaves the same whatever came before.
  */
 export class Projection {

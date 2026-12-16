@@ -16,8 +16,6 @@ Not in version 1; the message layouts keep space for them.
   leaves to send is a difference since a version, and no new kind of one. Open with it: rows that exclude an
   identity, which no shared copy may hold; a copy for each partition; how
   fresh a copy must be, since the tombstones must still reach back to it;
-  and who may fetch it ([Copies](/docs/architecture/downstream#copies)).
-- Delivering each change downstream, outside the actor, as it is
-  made ([Downstream](/docs/architecture/downstream)). Not for catching
-  up: a device the tombstones no longer reach takes the actor whole, which is bounded by
-  the actor's size and not by how long the device was away.
+  and who may fetch it.
+- A way for an actor to learn that its database was set back in time
+  ([An actor set back](/docs/spec/actor-state#an-actor-set-back)). It is between the actor and its host, and changes no message.

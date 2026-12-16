@@ -36,7 +36,11 @@ export async function tellAllAgain(env: Pick<Env, 'DB'>) {
 export async function askWorkspaces(env: Env) {
   const db = drizzle(env.DB)
   for (const { name, due } of await db.select().from(workspaces).where(isNotNull(workspaces.due)).limit(200)) {
-    await env.WORKSPACES.getByName(name)[due!]()
-    await db.update(workspaces).set({ due: null }).where(and(eq(workspaces.name, name), eq(workspaces.due, due!)))
+    try {
+      await env.WORKSPACES.getByName(name)[due!]()
+      await db.update(workspaces).set({ due: null }).where(and(eq(workspaces.name, name), eq(workspaces.due, due!)))
+    } catch (error) {
+      console.error(name, error) // It stays due. One that fails does not hold up the others.
+    }
   }
 }

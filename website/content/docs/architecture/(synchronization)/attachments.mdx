@@ -108,8 +108,7 @@ again.
    only where a row visible to its identity references it, or it was
    granted to that identity. An id alone opens nothing.
 3. **Bytes are deleted only after the attachment has been released for
-   the whole period the actor can be restored over** (30 days on a
-   Durable Object), and a restore begins the count again.
+   30 days**, which is how long Cloudflare keeps the past of a Durable Object's storage.
 
 ## Uploading
 
@@ -199,7 +198,7 @@ other limits, and Mofu does not promise that an app fits them.
 A device can pick an upload up where it stopped for as long as storage
 keeps the unfinished upload (7 days in R2). After that storage has none
 by that name. It has none either when it completed the upload and the
-actor stopped, or was restored, before it could say so.
+actor stopped before it could say so.
 
 The actor tells the two apart by looking: an object under the upload's
 name, as long as the attachment, means the upload was completed, and the
@@ -273,21 +272,16 @@ copied just as its first row is deleted, and an upload whose batch has
 not arrived yet. A change that references an attachment after it was
 released is *rejected*.
 
-An object released for the whole restore period, counted from the later
-of its release and the actor's last restore, is deleted: first its entry
+An object released for 30 days is deleted: first its entry
 in the actor's list, in a transaction, and afterwards the object. An
 actor that stops between the two leaves an object no one names. It never
 leaves a row that names bytes that are gone.
 
-Released is final because of restores. An actor can always be restored
-to a moment just before an object was deleted, when its attachment was
-already released. Were a released attachment stored again on request,
-that restored actor would let a row reference bytes that are gone. The
-model found this; the first draft of this page had it.
-
-The time of the last restore is kept by
-[the control plane](/docs/architecture/control-plane) with the epoch, so
-it is not set back with the actor.
+**Why 30 days, and why released is final.** An actor whose storage was set back in time may have rows again that were deleted
+since, and Cloudflare can set it back by 30 days. Version 1 does not support that
+([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)). Bytes that were deleted could never be had
+again, though, and waiting costs only the room. With a restore the rule needs one thing more, which the model has: the
+days are counted again from the restore, and a released attachment is never stored again on request.
 
 ## What is promised
 
@@ -302,16 +296,13 @@ it is not set back with the actor.
 | They are the bytes of the file the person picked | not checked: an app that must know keeps a checksum |
 | A file a connected device waits for is found once it is there | promised: it is told, or it asks when it connects |
 | Deleting never removes an upload made since | promised |
-| After a restore, every stored attachment in the restored rows has its bytes | promised |
-| One only granted at the moment restored to, and stored since, has them too | once its device sends for it, if it still has the file |
 | No object is ever left that nothing names | not promised |
 | A file deleted in object storage by anything but Mofu | not recovered: outside what Mofu promises |
 | A reference copied to another row uploads nothing | promised |
 | The same bytes, uploaded twice, stored once | not offered |
 
-Objects are left behind in two cases: an actor that stopped between the
-two steps of a delete, and uploads granted after the moment an actor was
-restored to. Nothing is lost by either. Version 1 has no sweep that
+Objects are left behind where an actor stopped between the
+two steps of a delete. Nothing is lost by it. Version 1 has no sweep that
 lists the bucket to find them.
 
 Where each of these comes from:
@@ -321,7 +312,6 @@ Where each of these comes from:
 | A late delete removes a new upload | [Lifecycles](/docs/architecture/lifecycles): an object's name is written once |
 | A row references what is not there | one transaction: the reference and the registration are checked and written together |
 | The actor stops part way through deleting | state is in the database; deleting an object twice is deleting it once |
-| A restore brings back a row whose bytes were deleted | rule 3 |
 | The actor stops between completing an upload and recording it | the upload's name is in the database and was used once; the next time the device asks, the object is found |
 | A file is read by someone who learned its id | rule 2, which is [visibility](/docs/architecture/placement#rows-that-exclude-someone) |
 
@@ -463,7 +453,7 @@ takes no attachment.
 attachments: {
   store: attachments({ bucket: this.env.FILES }),
   maxBytes: 2 * 1024 ** 3,
-  // A file no row references for an hour is released, and its bytes deleted once no restore could need them.
+  // A file no row references for an hour is released, and its bytes are deleted 30 days later.
   releaseAfter: hours(1),
 },
 ```

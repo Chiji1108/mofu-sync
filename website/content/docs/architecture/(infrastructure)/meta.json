@@ -2,7 +2,7 @@
   "title": "Infrastructure",
   "defaultOpen": true,
   "pages": [
-    "control-plane",
+    "actors",
     "actor-to-actor",
     "downstream",
     "cost",

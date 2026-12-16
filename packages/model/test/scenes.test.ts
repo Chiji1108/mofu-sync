@@ -79,7 +79,7 @@ test('scene notes: two lines written apart are both in the notes, and no one is 
   assert.deepEqual(at[4]!.devices.flatMap((d) => local(d).notices), [])
 })
 
-test('scene delivered-downstream: a task told twice and read out of order is held as it last was', () => {
+test('scene delivered-downstream: a task told twice and read out of order is as it last was', () => {
   const at = frames('delivered-downstream')
   const waiting = (i: number) => server(at[i]!).delivered as string[]
   const projected = (i: number) => tasks(at[i]!.readers[0]!.tables)

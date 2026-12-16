@@ -22,8 +22,8 @@ or are checked by the [vectors](/docs/spec/test-vectors) of each client.
 | 5 | **Nothing waits for ever.** Each change of a device is applied, rejected or found gone, and leaves the outbox, given what is said under [When it ends](#when-it-ends). | at the end |
 | 6 | **Devices agree.** When everything has been delivered and no outbox holds anything, two devices that hold the same parts of a sync actor for the same identity hold the same rows. | at the end |
 | 7 | **Alone, the forecast is exact.** A device that is the only writer gets, once confirmed, exactly the rows its app saw, where the server only takes what it is sent ([When the forecast is exact](#when-the-forecast-is-exact)). | at the end |
-| 8 | **The cursor does not go back**, for one actor and one identity. An actor restored is another actor, and under one epoch an actor's version does not go back either ([The epoch](/docs/architecture/control-plane#the-epoch)). | at every step |
-| 9 | **No change is dropped unsaid.** A change that did not take effect is handed to the app with the reason: rejected by the app's check, refused by the column's resolution, the row gone, or taken out of the outbox when the actor was restored or the app's contract changed. | fixed histories |
+| 8 | **The cursor does not go back**, for one actor and one identity. An actor's version does not go back either: what sets the actor back must give it another id, and version 1 has nothing that sets one back ([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)). | at every step |
+| 9 | **No change is dropped unsaid.** A change that did not take effect is handed to the app with the reason: rejected by the app's check, refused by the column's resolution, the row gone, or taken out of the outbox when the actor is another than before or the app's contract changed. | fixed histories |
 
 ## Rows, and their lives
 
@@ -46,8 +46,8 @@ promised under them:
 - the app stops writing, on the device and on the server, for long enough
   for the outbox to empty: one batch is in flight at a time, so a device that
   never stops writing always has something unsent;
-- the actor is not restored, and the device's database is
-  not, again and again without end.
+- neither the actor nor the device's database is set back
+  again and again without end.
 
 The model's end is this: every device is connected, every message is
 delivered, and each pushes until its outbox is empty.
@@ -88,7 +88,8 @@ Besides the app's rows and Mofu's record of each:
 | A client's last batch number | databases that have ever pushed | never dropped; a few bytes each. The batch result is dropped after the period |
 | A tombstone | deletes, each life of a key for itself, within the period deletes are remembered for | dropped after it; kept for good only where the app says never to forget |
 | The generations a row lists | inserts coalesced into the row | 8 bytes for each; a row made once on one device lists one |
-| The event log, where there is one | changes while `changed` throws, or while a destination cannot be reached | empty once all are told; a destination may say how long an entry waits |
+| The event log, where there is one | changes while `changed` throws | empty once all are told |
+| What is kept for downstream | nothing | a few numbers for the actor, however long the stream cannot be reached |
 | A column that merges ([Columns that merge](/docs/architecture/conflicts#columns-that-merge)) | the edits made to that document, where the format keeps a trace of them | the format's own; the app chose it. A row's largest size on the server bounds it |
 | A device's outbox | writes made while it cannot reach the server | none on the device: it is the person's own disk, and the changes are theirs |
 
@@ -99,19 +100,18 @@ should it return, is an [open question](/docs/project/open-questions).
 
 ## Outside the actor
 
-For the layers of [Downstream](/docs/architecture/downstream), which are
-designed and not built. 21 and 22 are checked by the model at the end:
-one reader, records lost, repeated and out of order, an actor restored
-from a copy.
+For what is [downstream](/docs/architecture/downstream), which is
+designed and not built. 21 to 23 are checked by the model at the end:
+records lost, repeated, late and out of order, and a projection asked to be filled again at any
+moment.
 
 | | What holds |
 | --- | --- |
-| 19 | **Sync does not wait for what is downstream.** Nothing above depends on a copy, a stream, a projection or a history having been written. It rests on the actor and [the control plane](/docs/architecture/control-plane). |
-| 20 | **The actor stays bounded**, whatever happens downstream, unless the app has named a destination for which no entry is dropped, or its `changed` keeps throwing. |
-| 21 | **A projection ends as the actors are.** Once it has read everything delivered downstream, it holds each actor's rows as the actor does, whatever was delivered downstream twice, out of order or not at all. |
-| 22 | **No gap is silent.** Entries that were not delivered downstream are said to be missing, by the actor, without waiting for a later change. |
-| 23 | **A whole history misses nothing from when it was turned on.** A history that may have gaps holds each gap on record. |
-| 24 | **A copy is never newer or older than it says**, and holds no row that excludes anyone. |
+| 19 | **Sync does not wait for what is downstream**, and works the same where there is none. Nothing above depends on a stream or a projection. It rests on the actor alone. |
+| 20 | **The actor stays bounded**, whatever happens downstream. Only a `changed` that keeps throwing makes it grow. |
+| 21 | **A projection ends as the actors are.** Once the writing stops and everything told was read, it holds the rows each actor holds, whatever was told twice, late or out of order. |
+| 22 | **Filling again ends, and ends right**, from any state of the projection and whatever is written meanwhile. |
+| 23 | **Nothing deleted comes back** in a projection, however late a record of it arrives within the time the stream keeps records. |
 
 ## What is not promised
 
@@ -128,10 +128,9 @@ from a copy.
   be lost is a row.
 - **A history**, by the core. Values that were written over are kept
   only as long as syncing needs them. An app that wants one adds it
-  outside the actor ([History](/docs/architecture/downstream#history)).
+  with [`changed`](/docs/architecture/server#when-changed-is-called).
 - **A projection being of one moment.** It trails the actors, and rows
   of different actors are not of the same instant.
-- **What happened before a history was turned on.**
 - **A delete older than the period.** An insert that old, never sent
   until now, may make the row again.
 - **A transaction of the app's arriving whole.** Each row change is

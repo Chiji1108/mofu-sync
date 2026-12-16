@@ -6,7 +6,7 @@ description: The app this course builds, one chapter at a time, and what each ch
 One app runs through these pages: a workspace where a team talks in
 channels and keeps its tasks. The course builds it step by step: tasks
 in a browser, sync, working offline, a workspace with members, chat, the
-native apps, and what a deployment needs.
+native apps, and a search across all of it.
 
 <WorkspacePreview />
 
@@ -90,22 +90,23 @@ model of the protocol, not Mofu Sync.
 | 19 | [Add iPhone, Android and desktop apps](/docs/build/native-apps) | the native clients |
 | 20 | Add a widget (planned) | one database, more than one process. Not written before it is tried on a device |
 
-**Part V: In production**
+**Part V: Across all workspaces**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 21 | [Restore a workspace](/docs/build/restore-a-workspace) | the control plane, the epoch, a Durable Object's point-in-time restore |
-| 22 | [Stream changes downstream](/docs/build/stream-changes-downstream) | each change delivered to a stream in K2, and what may be skipped |
-| 23 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
-| 24 | [Keep a history of changes](/docs/build/history) | Basin, and its tables in R2 |
+| 21 | [Tell a stream of every workspace](/docs/build/stream-changes-downstream) | the latest rows told to K2, and everything told again |
+| 22 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
+| 23 | [Search by meaning](/docs/build/search-by-meaning) | embeddings on Workers AI, an index in Vectorize, and what each follows |
+
+Up to chapter 20 the rows live in Durable Objects and on devices, and nowhere else. Part V is for an app that asks across its workspaces.
 
 ## Architecture overview
 
 One sync actor for each workspace and one for each person, each a
 Durable Object with its own SQLite. A device holds the parts of them it
 has asked for, in its own SQLite, and the app reads and writes that
-database with its own ORM. Beside the actors, one row in D1 for each
-(the control plane), and whatever follows the changes downstream.
+database with its own ORM. That is all there is to the sync. Beside it the app has a database
+of its own in D1, for sign-in and the list of its workspaces, and from Part V on what follows the workspaces' rows.
 
 The **sync definition** is what the server and every client agree on:
 which tables are synced, how they are partitioned, the kind and rule of
@@ -127,20 +128,20 @@ Mofu sits inside what an app already uses. This app uses:
 | Local database | SQLocal, Drizzle | 1 |
 | What is only on the screen | Zustand | 3 |
 | Server framework | Hono, on Cloudflare Workers | 2 |
-| Data plane: the sync actors | Durable Objects, Drizzle | 2 |
+| The sync actors | Durable Objects, Drizzle | 2 |
 | Sync definition and generated code | `@mofu-sync/drizzle`, `mofu generate` | 2 |
-| Control plane | D1 | 2, and explained in 21 |
-| Authentication | Better Auth | 6 |
+| The list of workspaces | D1 | 5 |
+| Authentication | Better Auth, in the same D1 | 6 |
 | Photos, videos and documents | R2; the browser's own file system | 11 |
 | Text written together | Yjs | 17 |
 | Native apps | SQLiteData, Room, SeaORM | 19 |
-| A stream of changes | K2 | 22 |
-| Search across workspaces | D1 | 23 |
-| History | Basin, which keeps its tables in R2 | 24 |
+| A stream of rows | K2 | 21 |
+| Search across workspaces | D1 | 22 |
+| Search by meaning | Workers AI, Vectorize | 23 |
 | **Synchronization** | **Mofu Sync** | 2 |
 
 Every row but the last is the app's own choice, made as it would be
-with no sync at all. Mofu needs two of them, Durable Objects and D1, and
+with no sync at all. Mofu needs one of them, Durable Objects, and
 sits inside the rest.
 
 ## Where state lives
@@ -227,8 +228,8 @@ brought back, and nothing was dropped without her app hearing of it
 | [On the server](/docs/architecture/server) | the workspace's actor, and the Worker in front of it | the server |
 | [Attachments](/docs/architecture/attachments) | a message with a photo, a video or a document | the server and the four devices |
 | [From one sync actor to another](/docs/architecture/actor-to-actor) | a person's own actor holds the tasks that are theirs | the server |
-| [The control plane](/docs/architecture/control-plane) | a workspace restored, ended, listed | the server |
-| [Downstream](/docs/architecture/downstream) | copies, search across workspaces, a history of changes | the server |
+| [The app's sync actors](/docs/architecture/actors) | a list of its workspaces; one ended | the server |
+| [Downstream](/docs/architecture/downstream) | search across workspaces, by words and by meaning | the server |
 
 </Accordion>
 <Accordion title="Later, an app that runs">

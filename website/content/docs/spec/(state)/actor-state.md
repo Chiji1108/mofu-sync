@@ -7,10 +7,7 @@ each is stored (a table of its own, or with the row it is of) is the
 implementation's: nothing below is sent as it is stored.
 
 - **actor id**: 16 random bytes, made when the actor's tables are first
-  created, and made anew when the actor learns it was restored:
-  it is no longer the actor its devices last spoke to.
-- **epoch**: a number raised each time the actor is restored, as the actor
-  read it when it last started. 0 in a new actor.
+  created.
 - **version**: a counter, 0 in a new actor. Every row change the actor
   applies takes the next number.
 - **row versions**: for each row, the version at which it was inserted,
@@ -51,26 +48,18 @@ implementation's: nothing below is sent as it is stored.
   change result of each of its row changes ([Batch result](/docs/spec/sending#batch-result)),
   and when.
 
-## Restore
+## An actor set back
 
-An actor's database can be restored as it was, its id and its epoch with
-it, and the actor is not told. So the epoch is also kept outside the
-actor, where it is raised before the actor is restored
-([The control plane](/docs/architecture/control-plane)).
+A database that was set back in time has its actor id and its version as they were, and nothing in it says so. Under
+the same id it would give versions again that its devices have seen for other changes.
 
-Each time it starts, before it reads a message or sends anything out of
-itself, the actor reads the epoch kept outside, and when it was last
-raised: the time the actor was **last restored**, which is not in its
-database and so is not set back with it
-([Releasing and deleting](/docs/spec/attachments#releasing-and-deleting)).
-If the epoch is greater than
-its own, it keeps it, makes a new actor id, and closes every socket that was open. It does
-not read the epoch again while it runs, so under one epoch its version
-never goes back. A device then finds an
-actor that is not the one it last spoke to, and is reset
-([Reset](/docs/spec/connecting#reset)). How the
-actor reads it is between it and its host, and is not a message of this
-protocol.
+**An actor whose database was set back must take a new actor id before it answers anyone, and close every socket that
+was open.** A device then finds an actor that is not the one it last spoke to, and is reset
+([Reset](/docs/spec/connecting#reset)). How an actor comes to know of it is between it and its host, and is not a
+message of this protocol. Version 1 has no way for an actor to know, so it must not be done
+([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)).
+
+## No record of each change
 
 The actor holds the latest state and judges every batch against it. What a device that was away has missed is
 read from the same state: the rows and columns whose version is greater than its cursor, and the tombstones

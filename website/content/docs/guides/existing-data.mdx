@@ -80,6 +80,19 @@ has slept since. Empty, it costs nothing. To be rid of it, the app first wakes e
 </Step>
 </Steps>
 
+<Callout title="From here on, do not set the Durable Object back in time" type="warn">
+An app that has used Cloudflare's point-in-time recovery (`ctx.storage.onNextSessionRestoreBookmark`) must not use it on a Durable Object that
+syncs. Its versions go back with its rows, the devices are not told, and they differ from it for good. Nothing shows as an error.
+Version 1 of Mofu has no way to do it safely.
+
+- **Before**: look for `onNextSessionRestoreBookmark` in the app's code, and in what its operators run, and take it out.
+- **If the copy itself went wrong**, before any device has connected, going back is still safe. After one has, it is not.
+- **Instead**: mend the rows with `mofu.update`, `mofu.insert` and `mofu.delete`, which every device follows; and keep an export of the tables
+  if the app must be able to look at yesterday.
+
+More is on [The app's sync actors](/docs/architecture/actors#do-not-set-one-back-in-time).
+</Callout>
+
 What refers to a row, and what stood for its place:
 
 | The old sync had | What is written |

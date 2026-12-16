@@ -253,7 +253,7 @@ It is the third of three, one inside the next:
 
 | | Named by | Ended by | A write made before is |
 | --- | --- | --- | --- |
-| The sync actor's history | actor id | a restore, a contract the device no longer meets | handed back to the app at a reset |
+| The sync actor's history | actor id | the actor is another, a contract the device no longer meets | handed back to the app at a reset |
 | A row's life | row generation | delete | `gone` |
 | A column's value | column generation | restart | `reset` |
 

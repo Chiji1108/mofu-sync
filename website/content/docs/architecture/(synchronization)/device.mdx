@@ -264,7 +264,7 @@ app's can run under the flag.
   from the last message of catch-up.
 - The outbox survives the app being closed. A change is lost only if the
   database is.
-- Where the sync actor was restored, or the app was updated to a
+- Where the sync actor is another than before, or the app was updated to a
   contract under which its unsent changes would mean something else, the
   device is **reset** for that actor: the changes leave the outbox and
   are handed to the app, which may write them again
@@ -457,7 +457,7 @@ let _messages = message::Entity::find()
 - **The actor's column must be the one Mofu was told of.** Given another column
   of the table, `arrival` finds nothing and is null for every row.
 - **During a full resync the order may be mixed**, and is right once
-  the device has caught up. After the actor was restored, numbers of before and
+  the device has caught up. Where the actor is another than before, numbers of before and
   after are not comparable.
 - **It costs a lookup for each row ordered.** All the rows a device holds of
   the channel are looked up, even to show the newest few. With Room on a Mac,

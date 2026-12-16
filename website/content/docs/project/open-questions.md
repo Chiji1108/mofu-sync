@@ -9,8 +9,8 @@ title: Open questions
 - What it costs a device to keep the confirmed row beside each row its
   outbox names, and to work that row out again when something arrives: the
   trigger's extra write, measured with the rest of what the triggers cost.
-- What a Durable Object does as it is restored, which can only be tried on Cloudflare
-  ([the control plane](/docs/architecture/control-plane#not-yet-known)); and whether a client long unseen may be dropped from an actor
+- How all that an ended actor stored is deleted but its mark
+  ([The app's sync actors](/docs/architecture/actors#not-yet-known)); and whether a client long unseen may be dropped from an actor
   ([What stays](/docs/architecture/invariants#what-stays)).
 - What begins and ends and has no name ([Lifecycles](/docs/architecture/lifecycles#what-has-no-name-yet)): a
   transaction of the app's on a device.
@@ -158,15 +158,14 @@ title: Open questions
   - Whether a cleared database can be told from a new one. If the
     browser keeps a small mark elsewhere (local storage), the app could
     at least be told that something was lost.
-- What is not yet known of the layers outside the actor: the stream's
-  cost, the shape of an entry on it, how a history has someone's data
-  removed ([Downstream](/docs/architecture/downstream#not-yet-known)).
+- What is not yet known of what is downstream: how K2, D1, Vectorize and Workers AI behave together, the stream's
+  cost, and how long to wait before telling ([Downstream](/docs/architecture/downstream#not-yet-known)).
 - Attachments are a design, a page of the specification, a model of
   their own, and a proposed API the example compiles against. What is not yet known of them is on
   [their page](/docs/architecture/attachments#not-yet-known). First to
   settle: what asking the actor at each request costs a video.
 - The limits on what is synced are decided ([Limits](/docs/architecture/tables#limits));
-  the largest message, page and change-log entry that follow from them
+  the largest message and page that follow from them
   are not yet numbers ([the specification's open points](/docs/spec/open)).
 - Whether Room on a phone sees Mofu's writes as Room on a Mac does, where it was
   tried ([Noticing](/docs/architecture/device#noticing)).
