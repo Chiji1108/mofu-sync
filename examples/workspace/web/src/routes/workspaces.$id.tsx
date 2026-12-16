@@ -3,6 +3,7 @@ import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
 import { eq } from 'drizzle-orm'
 import { useReactiveQuery } from 'sqlocal/react'
 import { Celebration } from '../Celebration.tsx'
+import { Search } from '../Search.tsx'
 import { SyncStatus } from '../SyncStatus.tsx'
 import { Waiting } from '../Waiting.tsx'
 import { Tasks } from '../Tasks.tsx'
@@ -51,6 +52,7 @@ function Workspace() {
           <CardTitle>Channels</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
+          <Search channels={data} />
           <nav className="flex gap-3 text-sm">
             {data.map((channel) => (
               <Link

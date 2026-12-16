@@ -37,18 +37,12 @@ title: Roadmap
     ([Observing](/docs/architecture/observing)). After the server and the
     first client, since until then there is only the model to observe.
 
-Chapters that come with them ([Mofu Workspace](/docs/build)):
+A chapter that comes with them ([Mofu Workspace](/docs/build)):
 
-- **Search in a workspace**, next: what the device holds, offline, and then what the server has. The actor answers with a short excerpt of each
-  message it finds, and only the one that is opened is brought to the device, with what is around it (`around`). Fetching every result
-  would leave rows on the device that nobody opened, more with each search, and nothing lets go of them one by one. By `LIKE` first: each search
-  reads every message once. Measured in workerd on one machine, a search for something rare took 1 ms at 10,000 messages, 9 ms at
-  100,000 and 26 ms at 300,000; for something common, 1.5, 14 and 41 ms, and 1.4 rows read for each message. SQLite's
-  own index of words (FTS5) finds no Japanese word inside a sentence, and its index of three letters finds none of two.
 - **Search by meaning**, an advanced chapter once the stream has a reader: the reader makes a vector of each message and each photo
   (Workers AI, with a model that puts text and images in one space, such as EmbeddingGemma 2), and Vectorize finds what is near, for search and for *more like this*.
   It only ever gives candidates. The workspace's actor then says which of them this person may read and what they say now, so
-  one that was deleted, edited or excludes them is not shown though the index is behind. The same rule would serve
+  one that was deleted, edited or excludes them is not shown though the index is behind. It is how [the search in a workspace](/docs/build/search) answers, and would serve
   [the search across workspaces](/docs/build/search-across-workspaces).
 
 What the browser cannot try is how Mofu sits inside each native library:

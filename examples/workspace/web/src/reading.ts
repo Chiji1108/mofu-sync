@@ -3,6 +3,7 @@ import { and, eq, gt, ne, not, sql } from 'drizzle-orm'
 import { useEffect, useState } from 'react'
 import { useReactiveQuery } from 'sqlocal/react'
 import { client, db } from './db.ts'
+import { say } from './notices.ts'
 import { messages, reads } from './schema.ts'
 import { me } from './session.ts'
 import { idOf, type Workspace } from './workspace.ts'
@@ -13,6 +14,23 @@ export async function markRead(workspace: string, channelId: string, readTo: num
     .insert(reads)
     .values({ workspace, channelId, userId: me, readTo })
     .onConflictDoUpdate({ target: [reads.channelId, reads.userId], set: { readTo: sql`max(${reads.readTo}, excluded.readTo)` } })
+}
+
+/**
+ * Hold a channel around one message, with its newest page. What comes back is the message, or null where it
+ * is not there any more.
+ */
+export async function openAt(channel: ReturnType<Workspace['partition']>, channelId: string, at: number) {
+  const find = () =>
+    db.select({ id: messages.id }).from(messages).where(and(eq(messages.channelId, channelId), eq(arrival(messages, messages.workspace), at)))
+  // With it here already there is nothing to wait for, which with no network would be long.
+  let [found] = await find()
+  if (!found) {
+    await channel.around(at)
+    ;[found] = await find()
+  }
+  if (!found) say('That message is not there any more')
+  return found?.id ?? null
 }
 
 /**

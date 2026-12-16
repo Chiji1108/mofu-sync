@@ -121,11 +121,11 @@ reads; the line does not.
 // of it. The browser says nothing of a tab that is not being looked at.
 const end = useRef<HTMLLIElement>(null)
 const last = rows.findLast((message) => message.arrival !== null)?.arrival
-// Nothing is read before the channel is shown from where the new messages begin.
+// Nothing is read before the channel is shown from where it is opened at.
 const [shown, setShown] = useState(false)
 useEffect(() => {
-  if (firstNew === null || rows.some((message) => message.id === firstNew)) setShown(true)
-}, [firstNew, rows])
+  if (start === null || rows.some((message) => message.id === start)) setShown(true)
+}, [start, rows])
 useEffect(() => {
   if (!last || !shown) return
   const looking = new IntersectionObserver(([it]) => {
@@ -269,7 +269,7 @@ the app asks it, and it restarts the column at the lower place
 
 Her device holds no row of it, so nothing tells it, and the number is old until she comes back to the window. To have it move
 at once, the actor can say that the channel has something new to whoever is connected: a broadcast, as in
-[chapter 15](/docs/build/who-is-typing).
+[chapter 16](/docs/build/who-is-typing).
 
 </Accordion>
 </Accordions>

@@ -57,14 +57,24 @@ class Device {
     await until(`${this.id} has "${name}"`, () => this.button(name, beside))
     this.button(name, beside)!.click()
   }
-  /** Types into a box, and sends it. */
-  async write(words: string, box = '[placeholder="A message"]') {
+  /** Types into a box. */
+  async type(words: string, box: string) {
     await until(`${this.id} has ${box}`, () => this.doc.querySelector(box))
     const input = this.doc.querySelector<HTMLInputElement>(box)!
     Object.getOwnPropertyDescriptor((this.app as unknown as typeof globalThis).HTMLInputElement.prototype, 'value')!.set!.call(input, words)
     input.dispatchEvent(new Event('input', { bubbles: true }))
+    return input
+  }
+  /** Types into a box, and sends it. */
+  async write(words: string, box = '[placeholder="A message"]') {
+    const input = await this.type(words, box)
     await new Promise((r) => setTimeout(r, 50))
     input.form!.requestSubmit()
+  }
+  search = (words: string) => this.type(words, '[placeholder="Search messages"]')
+  /** What the search shows: each message it found, and what it says beneath them. */
+  get found() {
+    return [...this.doc.querySelectorAll<HTMLElement>('search li, search [role=status]')].map((l) => l.innerText.replace(/\s+/g, ' ').trim())
   }
   toEnd() {
     const list = this.doc.querySelector<HTMLElement>('section > div')!
@@ -343,7 +353,7 @@ Object.assign(tests, {
     is((await w.tell('members')).map((m: { userId: string }) => m.userId), ['alice'], 'the members')
     for (const d of [alice, bob]) await d.close()
   },
-  async 'unsent: it goes from everyone, whatever was being done to it, and one never sent is seen by no one'() {
+  async 'unsent: it goes from everyone, whatever was being done to it, and one written and taken back in one batch is seen by no one'() {
     const w = await workspace()
     const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
     await alice.write('to be taken back')
@@ -372,6 +382,107 @@ Object.assign(tests, {
     await until('Bob has the other', () => bob.line('this instead'))
     is(seen, false, 'what Bob saw of it')
     for (const d of [alice, bob, phone]) await d.close()
+  },
+  async 'search: the server finds what this device has not, nothing of it is kept, and a result opens the channel there and reads nothing'() {
+    const w = await workspace()
+    await w.tell('channel', { channelId: 'random' })
+    await w.say(0, 300)
+    await w.tell('say', { channelId: 'random', who: 'bob', from: 500, rows: 1 })
+    const alice = await w.device('alice-laptop').open()
+    const kept = async () => (await alice.app.sqlite.sql`select 1 from messages`).length
+    let asked = 0
+    const { fetch } = alice.app
+    alice.app.fetch = (to, init) => (String(to).includes('/search') && asked++, fetch(to, init))
+    for (const words of ['l', 'LI', 'LINE', 'LINE 12', 'LINE 123']) await alice.search(words)
+    await until('it is found', () => alice.found.includes('That is all there is.'))
+    is([alice.found, asked, await kept()], [['# general bob line 123', 'That is all there is.'], 1, 0], 'what is found, how often it was asked, and what is kept')
+    await alice.press('# general bob line 123')
+    await until('the channel is shown there', () => alice.inSight('line 123') && alice.inSight('line 124'))
+    await new Promise((r) => setTimeout(r, 400))
+    is([alice.inSight('line 123'), await w.reads(), alice.line('New')], [true, [], undefined], 'the place, and what is read')
+    // Scrolled away from, the same result brings it back.
+    alice.toEnd()
+    await until('the end is shown', () => alice.inSight('line 299') && !alice.inSight('line 123'))
+    await alice.press('# general bob line 123')
+    await until('it is shown again', () => alice.inSight('line 123'))
+    // In another channel, and then back.
+    await alice.search('line 500')
+    await alice.press('# random bob line 500')
+    await until('the other channel is shown', () => alice.inSight('line 500') && !alice.line('line 299'))
+    // More than is shown.
+    await alice.search('line')
+    await until('there are more', () => alice.found.at(-1)?.startsWith('Only the newest'))
+    is([alice.found.length, alice.found[0]], [21, '# random bob line 500'], 'the newest')
+    // Deleted after it was found.
+    await alice.search('line 77')
+    await until('it is found', () => alice.found.includes('That is all there is.'))
+    await w.delete(77)
+    await alice.press('# general bob line 77')
+    await until('it is said to be gone', () => alice.text.includes('That message is not there any more'))
+    await alice.close()
+  },
+  async 'search: whether more was found than is shown is said of the server\'s and the device\'s together'() {
+    const w = await workspace()
+    await w.say(0, 19)
+    const alice = await w.device('alice-laptop').open(w.channelId)
+    await until('the channel is shown', () => alice.line('line 18'))
+    const says = async (words: string, what: string) => {
+      await alice.search(words)
+      await until(`the server has answered: ${what}`, () => alice.found.at(-1) === what)
+      return alice.found.length - 1
+    }
+    is(await says('line', 'That is all there is.'), 19, 'what the server has')
+    // Not sent: the server goes on finding nineteen, and they are more than twenty with these.
+    alice.app.network(false)
+    await alice.write('line of mine 0')
+    is(await says('LINE', 'That is all there is.'), 20, 'twenty, which is all that is shown')
+    for (let i = 1; i < 5; i++) await alice.write(`line of mine ${i}`)
+    is(await says('Line', 'Only the newest are shown. More words find fewer.'), 20, 'twenty-four')
+    is(alice.found.slice(0, 5).every((l) => l.includes('line of mine')), true, 'those not sent, first')
+    // Sent, the server has them all, and says the same.
+    alice.app.network(true)
+    await alice.actor.waitForPendingWrites()
+    is(await says('lIne', 'Only the newest are shown. More words find fewer.'), 20, 'twenty-four on the server')
+    await alice.close()
+  },
+  async 'search with no network: what is on the device is found at once, and that it is not all is said. Who may not read it finds nothing'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
+    await until('both show the channel', () => alice.line('line 2') && bob.line('line 2'))
+    // Longer than a pattern of LIKE may be, with what would be wildcards in one.
+    const words = '明日の会議は東京駅の近くの喫茶店で100%_開きます'
+    await bob.write(`${'x'.repeat(200)}${words}`)
+    await until('Alice has it', () => alice.line(words))
+    await alice.search(words)
+    await until('it is found, with a little of what is around it', () => alice.found.includes('That is all there is.'))
+    is(alice.found[0], `# general bob ${'x'.repeat(30)}${words}`, 'the excerpt')
+    await alice.search('100%線')
+    await until('a sign is only a sign', () => alice.found.includes('Nothing was found.'))
+
+    const { fetch } = alice.app
+    alice.app.network(false)
+    alice.app.fetch = () => Promise.reject(new Error('no network'))
+    await alice.write('written on the train')
+    await alice.search('on the train')
+    await until('it is found before the server is asked', () => alice.found[0] === '# general alice written on the train')
+    await until('it is said that this is not all', () => alice.found.at(-1)?.startsWith('Only what is on this device'))
+    alice.app.network(true)
+    alice.app.fetch = fetch
+
+    // Bob blocks Alice: what he writes from then on is not for her, and the search says nothing of it.
+    await bob.app.sqlite.sql`insert into blocks (workspace, blocker, blocked) values (${`workspaces/${bob.workspace}`}, 'bob', 'alice')`
+    await bob.actor.waitForPendingWrites()
+    await bob.write('a word behind her back')
+    await bob.search('behind her back')
+    await until('he finds it', () => bob.found.includes('That is all there is.'))
+    await alice.search('behind her back')
+    await until('she does not', () => alice.found.includes('Nothing was found.'))
+    // Removed, he is told nothing.
+    await w.tell('remove', { who: 'bob' })
+    await bob.search('line 1')
+    await until('he is not answered', () => bob.found.at(-1)?.startsWith('Only what is on this device'))
+    for (const d of [alice, bob]) await d.close()
   },
   async 'signing out takes the database off the device, and another who signs in begins with one of their own'() {
     const w = await workspace()

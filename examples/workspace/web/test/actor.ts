@@ -38,8 +38,8 @@ export default {
     // As `server/worker.ts` has them.
     if (what === '/sync') return toActor(request, { actor, identity })
     if (what === '') {
-      const unread = await actor.unreadIn(identity)
-      return unread ? Response.json(unread) : new Response(null, { status: 403 })
+      const said = more === 'search' ? await actor.search(identity, url.searchParams.get('q') ?? '') : await actor.unreadIn(identity)
+      return said ? Response.json(said) : new Response(null, { status: 403 })
     }
     return Response.json((await actor.do(more!, await request.json())) ?? null)
   },
