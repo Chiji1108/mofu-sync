@@ -73,6 +73,9 @@ In the app's database, for each actor it syncs:
   the moment they are sent until a message from the actor says they were
   applied. That seq is the batch's **number**. At most one batch is in
   flight per actor.
+- **own versions**: of each batch confirmed while operations waited behind it, the actor's version before it and after
+  it. What waits was made knowing of what those batches wrote. Empty while the outbox is, and after a reset
+  ([When a batch is confirmed](/docs/spec/sending#when-a-batch-is-confirmed)).
 - **last batch**: the number of the last batch sent to this actor. It is
   written in the transaction that makes the batch, before it is sent, and is
   kept through a reset. Where the device begins to sync an actor it is *last seq*:

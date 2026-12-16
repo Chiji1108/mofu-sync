@@ -257,7 +257,7 @@ for (const partBytes of [undefined, 1]) test(`reactions that change while the pa
   assert.deepEqual(p.sees, ['b c d', '', ''])
 })
 
-test('a write made on what was sent before, and confirmed as the device began again, is made on that once its row is here', async () => {
+test('a write made on what was sent before, and confirmed as the device began again, is known to be made on that', async () => {
   const w = new ClientWorld(1)
   const at = { d: 0, table: 'm' as const, key: 'k' }
   const go = async (...what: string[]) => { for (const s of what) await w.step({ do: s, d: 0 } as never) }

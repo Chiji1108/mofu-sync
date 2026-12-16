@@ -173,7 +173,7 @@ export class ClientWorld {
         assert.equal(!!pushed, !!p, 'whether there was something to push')
         if (pushed && p) {
           this.pushed++
-          assert.deepEqual(plain({ batch: pushed.batch, ops: pushed.ops.map((o) => twin.op(o)) }), plain({ batch: p.batch, ops: p.ops.map(modelOp) }))
+          assert.deepEqual(plain({ batch: pushed.batch, ops: pushed.ops.map((o) => twin.op(o)), own: pushed.own }), plain({ batch: p.batch, ops: p.ops.map(modelOp), own: p.own.map((o) => [o.after, o.version]) }))
         }
         break
       }
@@ -302,7 +302,7 @@ export class ClientWorld {
     assert.deepEqual(db.prepare('select "key" from mofu_asked order by "key"').all().map((r) => JSON.parse(r.key as string)[0]), [...dev.fetching].sort(), 'what is to be fetched')
     assert.deepEqual(twin.told, dev.told.filter(([, outcome]) => outcome !== 'applied'), 'what the app was told')
     const a = db.prepare('select * from mofu_actors').get()
-    if (a) assert.deepEqual([a.id, a.cursor, a.seen, a.sent, a.last_batch], [dev.actorId === null ? null : String(dev.actorId), dev.cursor, dev.seen, dev.sent, dev.lastBatch], 'where it stands')
+    if (a) assert.deepEqual([a.id, a.cursor, a.seen, a.sent, a.last_batch, JSON.parse(a.own as string)], [dev.actorId === null ? null : String(dev.actorId), dev.cursor, dev.seen, dev.sent, dev.lastBatch, dev.own.map((o) => [o.after, o.version])], 'where it stands')
     else assert.deepEqual([dev.actorId, dev.outbox.length], [null, 0])
     assert.deepEqual(db.prepare('select client, seq, quiet from mofu_client').get(), Object.assign(Object.create(null), { client: String(dev.id), seq: dev.lastSeq, quiet: 0 }))
   }

@@ -184,6 +184,8 @@ What a device keeps, for each actor it syncs
 - **Base version**: the version of a column's value that an update was
   made on: the version the device held for that column, in the row the
   app saw, when the operation was recorded.
+- **Own versions**: the versions a device's earlier batches took, of those
+  confirmed while operations waited behind them.
 - **Cursor**: the version up to which the device has everything it holds.
   A device with no cursor has nothing to continue from.
 - **Seen-through version**: the greatest version the device has received
@@ -248,7 +250,7 @@ through it, and says what an insert recorded meanwhile knew of.
 ## Conflicts and outcomes
 
 - **Conflict**: an update of a value column whose base version is not the
-  version the actor holds for it. Under *reject* the write is refused;
+  version the actor holds for it, where that version is none of the device's own. Under *reject* the write is refused;
   under *latest edit* the edit times say which of the two stands; a
   *server* function is told of it.
 - **Edit time**: when a value was written, by the clock of the device that
