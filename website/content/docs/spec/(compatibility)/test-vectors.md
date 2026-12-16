@@ -407,6 +407,7 @@ Catch-up and tombstone expiry:
 - a transaction, a catch-up and a full resync of more than one message holds: parts with
   *more* on all but the last; a device applies them at once, and nothing of them
   where its socket closes before the last;
+- a row made with one that follows it, deleted and made again, all in one batch: no device is told of the row that followed, and none has it;
 - rows written, deleted and made again between two parts: the device ends as the actor is at the last;
 - tombstones that had expired before the parts began do not stop them; ones that expire meanwhile, past where they had come to, do;
 - a write of the app's on the server is sent like a batch's; one that

@@ -766,10 +766,14 @@ export class Actor {
   /** One transaction: a message down every line, and an entry for whoever is told of every change. */
   protected record(e: Entry) {
     if (e.version > e.after) this.eventLog.push(e)
+    // Whoever is told of every change is told of this too. A device is told what the rows have come to: of one made here and gone by the end, nothing.
+    const life = (c: Change) => `${c.table}/${c.key}/${c.gen}`
+    const made = new Set(e.changes.flatMap(({ change: c }) => (c.kind === 'insert' ? [life(c)] : [])))
+    const told = { ...e, changes: e.changes.filter(({ change: c }) => !made.has(life(c)) || this.db[c.table].get(c.key)?.gens.includes(c.gen)) }
     for (const [client, sock] of this.sockets) {
       if (!sock.open || !sock.welcomed) continue
       // A batch that changed nothing is still told to the device that sent it.
-      if (e.version > e.after || e.client === client) this.send(sock, this.message(e, client, sock))
+      if (e.version > e.after || e.client === client) this.send(sock, this.message(told, client, sock))
     }
   }
 

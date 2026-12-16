@@ -29,6 +29,9 @@ A transaction whose row changes are more than a message may hold is sent [in par
 `batch` on the last alone. The device applies
 them in one transaction of its own, and its cursor moves once. So no app sees half of it.
 
+A row that was made in the transaction and is gone by its end is not told of: neither its insert nor its delete, nor any row that
+followed it. It was on no device. So a row a message inserts is one the actor held when the message was made.
+
 A message may carry no row change at all: a batch that changed nothing is
 still told to its sender, and a message all of whose changes are kept
 from a socket is still sent ([Rows that exclude an identity](#rows-that-exclude-an-identity)).
