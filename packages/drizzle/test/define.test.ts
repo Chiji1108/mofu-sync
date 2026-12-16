@@ -158,6 +158,7 @@ test('what cannot be synced is refused when the definition is made', () => {
   define({ actor: 'a', schema: { wide: wide(96) }, tables: { wide: {} } })
   bad({ messages: { partitionBy: tasks.id } }, /a column of another table/)
   bad({ tasks: { partitionBy: tasks.assignee } }, /never null/)
+  bad({ tasks: { partitionBy: tasks.votes, columns: [column(tasks.votes, counter())] } }, /takes no strategy/)
   bad({ tasks: { columns: [column(messages.body, replace({ onConflict: 'reject' }))] } }, /a column of another table/)
   bad({ tasks: { columns: [column(tasks.title, replace({ onConflict: 'reject' })), column(tasks.title, replace())] } }, /two strategies/)
   bad({ tasks: { columns: [column(tasks.id, replace({ onConflict: 'reject' }))] } }, /in the key/)
