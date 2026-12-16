@@ -284,10 +284,21 @@ sent to that phone, and neither is a value that was written over
 whole or not at all.
 
 **However much there is, the actor holds one part of it.** A difference larger than a message goes in parts of about 1 MB, in the order
-of the versions, each read when the device says it has the one before ([In parts](/docs/spec/connecting#in-parts)). A row
-written meanwhile has a later version and comes again at the end, so the last part leaves the device with one moment of the actor, and
-no copy of the state is held to give it that. Sent all in one turn, the first way it was built, 59 MB of rows took 130 MB of memory, where a
+of the versions, each read when the device says it has the one before ([In parts](/docs/spec/connecting#in-parts)). Sent all in one turn, the first way it was built, 59 MB of rows took 130 MB of memory, where a
 Durable Object has 128, and everyone else waited for 0.45 seconds ([measured](/docs/architecture/cost#measured)).
+
+**What is sent in parts is the rows as they were when it began.** A row that is written over, or deleted, before a device has been sent it
+is first copied as it was into a table of Mofu's, `mofu_copies`, in the same transaction (copy on write). So the sending always has an end, however much the app writes, and the
+device then shows one moment of the actor. What changed since goes after it as the next difference.
+
+- **With no one being sent parts nothing is copied**, which is nearly always. A change then costs what it did.
+- **A copy serves everyone** who has still to be sent that version of the row. It is dropped once all of them have passed it, or have gone: their sockets
+  closed, or the actor started again without them.
+- **A device holds its moment for a time, and not for as long as its socket is open.** It has two minutes from each part to ask for the next
+  (`partTimeout`). Then the alarm closes it, and what was kept for it goes.
+- **There is a limit to what is kept**, 1 GB (`copiesMaxBytes`), for a device that does ask but slowly. Past it the one that has come least far is closed, until what is
+  left is under the limit. It is looked at after each transaction, so one very large transaction may go past it.
+- **Tombstones wait too.** One that such a device has still to be told of does not expire before the device has it or is closed.
 
 So what a reconnect reads grows with what changed, not with the tables. Of time away there is one period, how long a
 delete is remembered (`tombstoneRetention`): a row that changed says so for good, and one that is gone cannot
@@ -468,7 +479,7 @@ With no access, then, the work of Mofu's waits without end where:
 - the actor stopped in the moment between a write and the alarm for it;
 - the actor was woken and could not start, as where the control plane was out of reach, for as long as Cloudflare tries.
 
-What waits is delivery downstream, a `changed` that threw, tombstones that have expired and objects to delete. Sync does not:
+What waits is delivery downstream, a `changed` that threw, tombstones that have expired, rows kept for a device that stopped asking, and objects to delete. Sync does not:
 a device that connects is an access. An app that must have an end to it calls its actors from a Cron Trigger, by
 [the registry](/docs/architecture/control-plane#the-registry). Mofu does not, since it would wake every actor there is for the few that wait.
 

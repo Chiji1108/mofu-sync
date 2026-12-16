@@ -37,8 +37,8 @@ export class Table {
   readonly name: string
   readonly columns: Map<string, ColumnDefinition>
   readonly key: string[]
-  protected sql: Sql
-  protected statements: { one: string; delete: string; since: string; where: string }
+  private sql: Sql
+  private statements: { one: string; delete: string; since: string; where: string }
 
   constructor(sql: Sql, definition: TableDefinition) {
     this.sql = sql
@@ -97,7 +97,7 @@ export class Table {
     return (first(this.sql.run(`select max(_mofu_version) as v from ${quote(this.name)}`))!.v as number | null) ?? 0
   }
 
-  protected read(row: Record<string, Value>): Row {
+  private read(row: Record<string, Value>): Row {
     const m = JSON.parse(row._mofu_metadata as string) as Metadata
     const values: Values = {}
     for (const c of this.columns.keys()) values[c] = row[c]!

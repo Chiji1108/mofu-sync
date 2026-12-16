@@ -224,15 +224,17 @@ test('sent in parts while others go on writing, a device comes to what the actor
       if (random(3) === 0) core.expire(Infinity)
       const a = connect(core, 'a', cursor)
       if (JSON.parse(a.sent[0]!).fullResync) held.clear()
+      const inbox: Changes[] = []
       for (let done = false; !done; ) {
-        const [m] = a.read()
+        inbox.push(...a.read())
+        const m = inbox.shift()
         take(m!)
-        done = !m!.more
+        done = !m!.more && m!.version === core.version
         cursor = m!.version
         if (done) break
         for (let i = random(3); i > 0; i--) write()
-        assert.deepEqual(a.read(), [], 'nothing else is sent meanwhile')
-        core.next(a.line)
+        if (m!.more) assert.deepEqual([...inbox, ...a.read()], [], 'nothing else is sent meanwhile')
+        if (m!.more) core.next(a.line)
       }
       const now = [...core.changes(null)].flatMap(({ change: c, visibility }) => (c.kind === 'insert' && visibility === null ? [[c.key[0], { gen: c.gen, values: c.values, versions: c.versions ?? {} }] as const] : []))
       assert.equal(cursor, core.version)
@@ -242,18 +244,24 @@ test('sent in parts while others go on writing, a device comes to what the actor
   }
 })
 
-test('a device still being sent parts when deletes it was to hear of are forgotten begins again', () => {
+test('a delete is remembered while a device is still to be told of it, and no longer than that one may take', () => {
   let now = 0
-  const { core } = make({ partBytes: 100, now: () => now })
+  const { core, count } = make({ partBytes: 100, partTimeout: 100, now: () => now })
   for (let i = 0; i < 5; i++) core.insert('tasks', { id: `t${i}`, title: 'One' }, `g${i}`)
-  let closed = false
-  const a = connect(core, 'a')
-  a.line.close = () => void (closed = true)
+  const { version } = core
+  for (let i = 1; i < 5; i++) core.update('tasks', [`t${i}`], { title: 'Two' })
   core.delete('tasks', ['t0'])
-  now = 10
-  core.expire(5)
-  core.next(a.line)
-  assert.deepEqual([closed, a.read().length], [true, 1])
+  let closed = false
+  const a = connect(core, 'a', version)
+  a.line.close = () => void (closed = true)
+  now = 99
+  core.lapse(), core.expire(now)
+  assert.deepEqual([closed, core.lapses, count('mofu_tombstones')], [false, 100, 1])
+  now = 100
+  core.lapse(), core.expire(now)
+  assert.deepEqual([closed, core.lapses, count('mofu_tombstones'), count('mofu_copies')], [true, undefined, 0, 0])
+  // It was away for longer than deletes are remembered: it takes everything.
+  assert.equal(JSON.parse(connect(core, 'a', version).sent[0]!).fullResync, true)
 })
 
 test('an async function is refused before it begins, as a transaction, inside one, and as `changed`', async () => {
@@ -315,4 +323,33 @@ test('a batch is said to have taken the versions of its own operations, at once 
   const [live] = a.read()
   assert.deepEqual([live!.version, live!.batch], [2, { number: 1, after: 0, version: 1 }])
   assert.deepEqual(connect(core, 'a', 0).read()[0]!.batch, live!.batch)
+})
+
+test('a write undone while a device is being sent parts leaves no copy, and what the copies take is counted as it was', () => {
+  const { core, db, events } = make({ partBytes: 100 }, (_, c) => {
+    c.update('tasks', ['t4'], { title: 'written by the app' })
+    throw new Error('a mistake of the app')
+  })
+  core.transaction(() => {
+    for (let i = 0; i < 5; i++) core.insert('tasks', { id: `t${i}`, title: '日本語' }, `g${i}`)
+  })
+  const a = connect(core, 'a')
+  const kept = () => [(core as unknown as { copies: { bytes: number } }).copies.bytes, db.prepare('select count(*) as n, coalesce(sum(length(cast(row as blob))), 0) as bytes from mofu_copies').get()] as [number, { n: number; bytes: number }]
+  assert.throws(() => core.transaction(() => {
+    core.update('tasks', ['t3'], { title: '👩‍💻' })
+    throw new Error('the app throws')
+  }))
+  assert.deepEqual([kept()[0], kept()[1].n], [0, 0])
+  // Here what `changed` did is undone, and the write itself stands.
+  core.update('tasks', ['t3'], { title: '👩‍💻' })
+  events!.drain()
+  assert.deepEqual([kept()[0], kept()[1].n], [kept()[1].bytes, 1])
+  const rows = []
+  for (let m = a.read(); ; m = a.read()) {
+    rows.push(...m[0]!.changes.map((c) => (c.kind === 'delete' ? null : c.values!.title)))
+    if (!m[0]!.more) break
+    core.next(a.line)
+  }
+  assert.deepEqual(rows, Array(5).fill('日本語'))
+  assert.deepEqual([kept()[0], kept()[1].n], [0, 0])
 })

@@ -67,7 +67,7 @@ complete ([Reset](#reset)). Until then it holds the rows, the outbox and the act
 After welcome the actor sends, in **changes** messages
 ([Receiving changes](/docs/spec/receiving)), what brings the device from
 its cursor to where the actor is. It is one message, from one reading of the actor, or, where that would be too large,
-several ([In parts](#in-parts)). The last is marked `caught up`. Changes the actor applies
+several ([In parts](#in-parts)). The last of them is marked `caught up`. Changes the actor applies
 afterwards are sent afterwards.
 
 The last message always says the last batch applied from this client
@@ -75,7 +75,7 @@ The last message always says the last batch applied from this client
 
 **Continuing**, the actor sends what the rows have come to
 since the cursor, not each change on the way. Its `after` is the device's
-cursor and its `version` is welcome's, or a later one where it took parts. It is read from the actor's rows and tombstones alone: a row whose
+cursor and its `version` is welcome's. It is read from the actor's rows and tombstones alone: a row whose
 *arrival version* is greater than the cursor is new, a column whose version is greater was written since, and a
 tombstone whose version is greater is a delete.
 
@@ -138,19 +138,24 @@ What is too large for one message, in catch-up, in a full resync or of one trans
 marked `more`, and reads the next only when the device says it has that one, with a **next** message, which has no fields. So the
 actor holds one part however much there is, and does its other work in between.
 
-- The parts go through the rows and the tombstones **in the order of the versions that last wrote them**. The `version` of a part is how far
-  it has come, and the next part is what lies after that, as the actor is by then.
-- **A row written meanwhile has a later version, so it comes again**, in a later part. An *insert* said again is the row as it is by
-  now. Of a tombstone, the actor sends those whose arrival version is not past what it had come to.
-- **The device keeps the parts aside**, and takes them in as one, in one transaction, with the last: the
-  one with no `more`. Where two parts speak of one generation of a row, the later stands. A *delete* of a row that the device does not
-  have and no part had is passed over. Until the last its rows, its cursor and its outbox are as they were.
-- **The last part is of the moment it was read**: its `version` is the actor's, and what the device then holds is what the
-  actor held at it. Nothing else is sent on the socket before it, since what is applied meanwhile is in a part to come.
-  That there is a last is not yet promised where writes never slow ([Open](/docs/spec/open)).
-- A socket that closes before the last leaves nothing of them, and the device connects and begins again.
-- Where tombstones have expired since the parts began, past where they had come to, the device might not be told of a delete. The actor closes
-  the socket.
+- **The parts are of one moment**: the rows and the tombstones as they were at the actor's version when the first was read, the *end* of
+  them all. What is written meanwhile is in none of them. How an actor still knows a row as it was is its own affair
+  ([On the server](/docs/architecture/server#what-mofu-does-there)).
+- They go **in the order of the versions that last wrote what they hold**. The `version` of a part is how far it has come, and the next is what
+  lies after that. The last, the one with no `more`, has the end as its `version`.
+- **The device keeps the parts aside**, and takes them in as one, in one transaction, with the last. Each generation of a row is spoken
+  of once, so it has only to join them. Until the last its rows, its cursor and its outbox are as they were.
+- **What has changed since the end is the next difference**: the actor sends it at once after the last part, its `after` the end of the one before, in one message or
+  in parts of its own. Nothing else is sent on the socket in between. So each difference has an end, however much is written
+  meanwhile, and the device then shows what was so when it began.
+- **`caught up` is on the last part of the first difference**, though the actor may be further by then. From there the device pushes. What it
+  writes is judged by the versions it names, as from any device that has not heard of everything yet.
+- **A batch is named once what it wrote has been sent**: by the last message of a difference that reaches the batch's versions, and not by one that
+  ends before them.
+- A socket that closes before the last leaves nothing of the parts, and the device connects and begins again from its cursor.
+- **The actor does not wait without end.** It closes the socket of a device that has not asked for the next part for a time, or for which
+  more would have to be kept than the actor allows. How long and how much are the actor's to say. The device has lost nothing but the parts it had aside.
+- **A tombstone does not expire while a device that is being sent parts has still to be told of it.**
 
 ## The in-flight batch
 

@@ -95,7 +95,7 @@ generation with the row. From then on:
   payload made on the new.
 
 In a table that is neither paged nor partitioned and whose rows follow no
-parent, an update for a row the device does not have, or a delete of one in a message that is no part, means
+parent, an update for a row the device does not have, or a delete of one, means
 the device is out of step. It gives up this actor's cursor and
 reconnects.
 
