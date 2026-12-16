@@ -5,8 +5,15 @@ import { buildSync } from 'esbuild'
 import * as workerd from 'workerd'
 import type { Ask, Change, Changes, Operation, Page, Result, Value, Welcome } from '@mofu-sync/server'
 
-let script: string | undefined
-const build = () => buildSync({ entryPoints: [new URL('./actor.ts', import.meta.url).pathname], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024' }).outputFiles[0]!.text
+/** A Worker that exports `TestActor`, and what its imports are to stand for. */
+export type Script = { entry: string; alias?: Record<string, string> }
+const ours: Script = { entry: new URL('./actor.ts', import.meta.url).pathname }
+const built = new Map<Script, string>()
+const build = (script: Script) => {
+  const { entry, alias } = script
+  if (!built.has(script)) built.set(script, buildSync({ entryPoints: [entry], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024', ...(alias && { alias }) }).outputFiles[0]!.text)
+  return built.get(script)!
+}
 
 const config = (port: number, epoch: number) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
@@ -34,10 +41,10 @@ export class Host {
   folder: string
   at = ''
   process?: ChildProcess
-  constructor(folder: string) {
+  constructor(folder: string, script = ours) {
     this.folder = folder
     mkdirSync(`${folder}/do`)
-    writeFileSync(`${folder}/actor.js`, (script ??= build()))
+    writeFileSync(`${folder}/actor.js`, build(script))
   }
   async start(epoch = 0) {
     const port = await freePort()

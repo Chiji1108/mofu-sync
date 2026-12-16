@@ -6,7 +6,9 @@ import { Celebration } from '../Celebration.tsx'
 import { SyncStatus } from '../SyncStatus.tsx'
 import { Waiting } from '../Waiting.tsx'
 import { Tasks } from '../Tasks.tsx'
+import { Badge } from '@/components/ui/badge'
 import { client, db } from '../db.ts'
+import { useUnread } from '../reading.ts'
 import { channels } from '../schema.ts'
 import { sync } from '../sync.ts'
 
@@ -20,6 +22,8 @@ export const Route = createFileRoute('/workspaces/$id')({
     await actor.connect()
     return { name, actor }
   },
+  // Another workspace is another screen: a query keeps to the one it was made for.
+  remountDeps: ({ params }) => params,
   component: Workspace,
 })
 
@@ -27,6 +31,7 @@ function Workspace() {
   const { id } = Route.useParams()
   const { name } = Route.useLoaderData()
   const { data } = useReactiveQuery(client, db.select().from(channels).where(eq(channels.workspace, name)))
+  const unread = useUnread(name)
 
   return (
     <>
@@ -54,7 +59,7 @@ function Workspace() {
                 params={{ id, channelId: channel.id }}
                 activeProps={{ className: 'font-semibold' }}
               >
-                # {channel.name}
+                # {channel.name} {unread[channel.id] ? <Badge>{unread[channel.id]}</Badge> : null}
               </Link>
             ))}
           </nav>

@@ -10,6 +10,10 @@ export async function send(workspace: string, channelId: string, body: string) {
   await db.insert(messages).values({ id: crypto.randomUUID(), workspace, channelId, author: me, body })
 }
 
+export async function edit(id: string, body: string) {
+  await db.update(messages).set({ body }).where(eq(messages.id, id))
+}
+
 export async function react(workspace: string, messageId: string, emoji: string) {
   if (!me) return
   // The key is the message, the person and the emoji: the same reaction made on two devices is one row.

@@ -49,6 +49,6 @@ jobs:
       - name: The example's server, and that its generated files are what mofu generate writes
         working-directory: examples/workspace/server
         run: pnpm check
-      - name: The example's browser app
+      - name: The example's browser app, and its channels in a browser on what is built
         working-directory: examples/workspace/web
-        run: pnpm check
+        run: pnpm check && pnpm test

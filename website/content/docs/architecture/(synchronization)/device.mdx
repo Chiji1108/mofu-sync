@@ -279,7 +279,8 @@ There is nothing to undo: the row is already as the server has it.
 <Tab value="Browser">
 
 ```ts title="web/src/outcomes.ts"
-return sync.outcomes((op) => {
+return sync.outcomes(async (op) => {
+  // ...
   switch (op.outcome.kind) {
     case 'rejected':
       return say(`${String(op.table)} was not saved: ${op.outcome.reason}`)

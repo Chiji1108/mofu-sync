@@ -88,6 +88,7 @@ export const workspace = define({
       columns: [column(files.file, attachment()), column(files.poster, attachment())],
     },
     blocks: {},
+    reads: { columns: [column(reads.readTo, max())] }, // never moves back
   },
 })
 ```

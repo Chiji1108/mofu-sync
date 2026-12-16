@@ -65,7 +65,7 @@ part of the check left out in chapter 7:
 
 ```diff title="server/workspace.ts"
    return {
-     values: { body: after.body.slice(0, 4000) },
+     values: { body: after.body.trim() },
 +    // Said where the row is made: those the author blocked never get it.
 +    exclude: before ? undefined : blockedBy(db, identity),
    }

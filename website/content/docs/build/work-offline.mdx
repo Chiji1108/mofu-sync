@@ -30,6 +30,15 @@ What this chapter adds is what the person is told.
 **A line of status.** Mofu says where a sync actor stands, and the app
 puts it in words:
 
+```ts title="web/src/workspace.ts"
+/** How this device stands with a workspace, as it changes. */
+export function useStatus(actor: Workspace) {
+  const [status, setStatus] = useState<Status>('offline')
+  useEffect(() => actor.status(setStatus), [actor])
+  return status
+}
+```
+
 ```tsx title="web/src/SyncStatus.tsx"
 const words: Record<Status, string> = {
   offline: 'Offline. Your changes are kept and sent later.',
@@ -42,8 +51,7 @@ const words: Record<Status, string> = {
 
 export function SyncStatus() {
   const { actor } = useWorkspace()
-  const [status, setStatus] = useState<Status>('offline')
-  useEffect(() => actor.status(setStatus), [actor])
+  const status = useStatus(actor)
   return (
     <Badge role="status" variant={status === 'synced' ? 'secondary' : 'outline'} className="self-start">
       {words[status]}
@@ -114,7 +122,7 @@ export const say = (text: string) => useNotices.getState().say(text)
 | In Zustand | In SQLite |
 | --- | --- |
 | what the person is told and has not dismissed | tasks |
-| what is typed and not sent (chapter 12) | messages, reactions |
+| what is typed and not sent (chapter 14) | messages, reactions |
 | anything else that is only this screen's | members, channels |
 
 Nothing in the left column is synced, and nothing in the right column

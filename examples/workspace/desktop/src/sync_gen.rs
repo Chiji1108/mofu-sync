@@ -6,7 +6,7 @@ use mofu_seaorm::{ColumnDefinition, ColumnType, Definition, Follows, Representat
 pub static WORKSPACE: Definition = Definition {
     format: 1,
     actor: "workspace",
-    digest: "e919eaa59c9520ea",
+    digest: "87aee75d6c3e35e5",
     tables: &[
         TableDefinition {
             name: "members",
@@ -90,6 +90,18 @@ pub static WORKSPACE: Definition = Definition {
             columns: &[
                 ColumnDefinition { name: "blocker", kind: ColumnType::Text, nullable: false, representation: Representation::Value, attachment: false },
                 ColumnDefinition { name: "blocked", kind: ColumnType::Text, nullable: false, representation: Representation::Value, attachment: false },
+            ],
+            partition_by: None,
+            paged: false,
+            follows: None,
+        },
+        TableDefinition {
+            name: "reads",
+            key: &["channelId", "userId"],
+            columns: &[
+                ColumnDefinition { name: "channelId", kind: ColumnType::Text, nullable: false, representation: Representation::Value, attachment: false },
+                ColumnDefinition { name: "userId", kind: ColumnType::Text, nullable: false, representation: Representation::Value, attachment: false },
+                ColumnDefinition { name: "readTo", kind: ColumnType::Integer, nullable: false, representation: Representation::Value, attachment: false },
             ],
             partition_by: None,
             paged: false,

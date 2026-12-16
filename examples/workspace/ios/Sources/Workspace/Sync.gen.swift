@@ -6,7 +6,7 @@ enum Sync {
   static let workspace = Definition(
     format: 1,
     actor: "workspace",
-    digest: "e919eaa59c9520ea",
+    digest: "87aee75d6c3e35e5",
     tables: [
       TableDefinition(
         name: "members",
@@ -76,6 +76,15 @@ enum Sync {
         columns: [
           ColumnDefinition("blocker", .text, nullable: false, representation: .value),
           ColumnDefinition("blocked", .text, nullable: false, representation: .value),
+        ]
+      ),
+      TableDefinition(
+        name: "reads",
+        key: ["channelId", "userId"],
+        columns: [
+          ColumnDefinition("channelId", .text, nullable: false, representation: .value),
+          ColumnDefinition("userId", .text, nullable: false, representation: .value),
+          ColumnDefinition("readTo", .integer, nullable: false, representation: .value),
         ]
       ),
     ]

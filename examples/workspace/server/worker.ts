@@ -49,6 +49,12 @@ app.post('/workspaces', async (c) => {
   return c.json({ name })
 })
 
+// How many messages of each channel the person has not read. The rows are counted where all of them are.
+app.get('/workspaces/:id/unread', async (c) => {
+  const unread = await c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`).unreadIn(c.get('identity'))
+  return unread ? c.json(unread) : c.body(null, 403)
+})
+
 // Messages of every workspace the person is in, from the projection.
 app.get('/search', async (c) => c.json(await search(c.env.SEARCH, c.get('identity'), c.req.query('q') ?? '')))
 

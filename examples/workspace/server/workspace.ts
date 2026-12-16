@@ -5,7 +5,7 @@ import { arrival, days, hours, mofu, reject, visibleTo, type ActorVersion, type 
 import { k2, type Stream } from '@mofu-sync/k2'
 import { attachments, r2 } from '@mofu-sync/r2'
 import * as schema from './schema.ts'
-import { blocks, channels, members, messages, tasks } from './schema.ts'
+import { blocks, channels, members, messages, reads, tasks } from './schema.ts'
 import type { PersonActor } from './person.ts'
 import { workspace } from './sync.ts'
 
@@ -57,8 +57,9 @@ export class WorkspaceActor extends DurableObject<Env> {
           if (before && before.author !== identity) return reject('a message is its author\'s')
           if (!after) return
           if (after.author !== identity) return reject('a message is written under your own name')
+          if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
           return {
-            values: { body: after.body.slice(0, 4000) },
+            values: { body: after.body.trim() },
             // Said where the row is made: those the author blocked never get it.
             exclude: before ? undefined : blockedBy(db, identity),
           }
@@ -76,6 +77,11 @@ export class WorkspaceActor extends DurableObject<Env> {
           if (before && before.blocker !== identity) return reject('a block is your own')
           if (after && after.blocker !== identity) return reject('a block is your own')
           // A block is sent to the one who made it, and to no one else.
+          if (!before && after) return { include: [identity] }
+        },
+        reads: ({ identity, before, after }) => {
+          if ((after ?? before)!.userId !== identity) return reject('how far someone has read is their own to say')
+          // Sent to their own devices, and to no one else.
           if (!before && after) return { include: [identity] }
         },
       },
@@ -150,6 +156,16 @@ export class WorkspaceActor extends DurableObject<Env> {
       ne(messages.author, reader),
       visibleTo(messages, reader),
     )).get()!.unread
+  }
+
+  // The same for every channel, for the list of them. Whoever is not a member is told nothing.
+  unreadIn(reader: Identity) {
+    const { db } = this.mofu
+    if (!roleOf(db, reader)) return null
+    const marks = new Map(db.select().from(reads).where(eq(reads.userId, reader)).all().map((r) => [r.channelId, r.readTo]))
+    return Object.fromEntries(
+      db.select().from(channels).all().map(({ id }) => [id, this.unread(id, reader, marks.get(id) ?? 0)]),
+    )
   }
 
   // The app's own write: called by a scheduled job, or by another actor.

@@ -1,9 +1,9 @@
-import { any, attachment, column, counter, define, replace } from '@mofu-sync/drizzle'
+import { any, attachment, column, counter, define, max, replace } from '@mofu-sync/drizzle'
 import { yjs } from '@mofu-sync/yjs'
 import * as personSchema from './person-schema.ts'
 import * as schema from './schema.ts'
 
-const { files, messages, reactions, tasks } = schema
+const { files, messages, reactions, reads, tasks } = schema
 
 // The tables that are synced, and the strategy of each column. The server
 // imports this file; `mofu generate` writes out for every client the part
@@ -31,6 +31,7 @@ export const workspace = define({
       columns: [column(files.file, attachment()), column(files.poster, attachment())],
     },
     blocks: {},
+    reads: { columns: [column(reads.readTo, max())] }, // never moves back
   },
 })
 

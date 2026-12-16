@@ -49,6 +49,18 @@ export const reactions = sqliteTable(
   (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
 )
 
+// How far each person has read each channel: the `arrival` of the last
+// message they have seen. A row is sent to the one it is of only.
+export const reads = sqliteTable(
+  'reads',
+  {
+    channelId: text().notNull(),
+    userId: text().notNull(),
+    readTo: integer().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.userId] })],
+)
+
 // What the app keeps of a photo or a video beside its bytes.
 export type Media = { width?: number; height?: number; seconds?: number }
 

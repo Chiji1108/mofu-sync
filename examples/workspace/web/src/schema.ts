@@ -74,6 +74,28 @@ export const reactions = sqliteTable(
   (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
 )
 
+// How far this person has read each channel.
+export const reads = sqliteTable(
+  'reads',
+  {
+    channelId: text().notNull(),
+    userId: text().notNull(),
+    workspace: text().notNull(),
+    readTo: integer().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.channelId, t.userId] })],
+)
+
+// What this person wrote and the server did not take, kept until they send
+// it again or drop it. It is this device's alone: no definition names it.
+export const unsaved = sqliteTable('unsaved', {
+  id: text().primaryKey(), // the message's
+  workspace: text().notNull(),
+  channelId: text(), // null where it is an edit of a message that is there
+  body: text().notNull(),
+  reason: text().notNull(),
+})
+
 // What the app keeps of a photo or a video beside its bytes.
 export type Media = { width?: number; height?: number; seconds?: number }
 

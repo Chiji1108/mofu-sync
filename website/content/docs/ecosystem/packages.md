@@ -97,6 +97,8 @@ How it is checked:
   use only what is built, and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put back to an
   earlier copy, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost.
+- **The example app runs in a browser**, as far as what is built goes: its own screens, queries and checks, with several devices side by side, used
+  by its buttons and boxes. It is unread messages, gaps, and messages that wait, are edited or are refused.
 - **The client runs beside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what the app sees, what it
   sends and what it tells the app must be the model's. It is then run against the core, with both sides writing between the parts of a difference and rooms taken up, scrolled back and let go of meanwhile, and over
   real sockets against the actor in workerd, which is killed as they write.
