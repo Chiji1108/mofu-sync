@@ -186,16 +186,26 @@ export class LogCore extends Core {
     return told.map(({ version, change, visibility }) => ({ version, change, visibility }))
   }
   override start(epoch: number) {
-    this.sql.run('create table if not exists mofu_log (version integer primary key, last integer not null, entry text not null)')
-    return super.start(epoch)
+    this.sql.run('create table if not exists mofu_log (version integer primary key, after integer not null, last integer not null, entry text not null)')
+    const another = super.start(epoch)
+    this.forgotten()
+    return another
+  }
+  /** What was before the oldest entry kept can be told no more, as with a tombstone that has expired. */
+  private forgotten() {
+    const [oldest] = [...this.sql.run('select after from mofu_log order by version limit 1')]
+    if (oldest) this.expiredThrough = Math.max(this.expiredThrough, oldest.after as number)
   }
   protected log(last: boolean) {
     if (this.pending.length === 0) return
-    this.sql.run('insert into mofu_log values (?, ?, ?)', this.pending.at(-1)!.version, +last, JSON.stringify(this.entry(this.pending)))
+    this.sql.run('insert into mofu_log values (?, ?, ?, ?)', this.pending.at(-1)!.version, this.pending[0]!.version - 1, +last, JSON.stringify(this.entry(this.pending)))
     this.pending = []
     this.size = 0
     this.kept++
-    if (this.kept > this.keep) this.sql.run('delete from mofu_log where version = (select min(version) from mofu_log)'), this.kept--
+    if (this.kept <= this.keep) return
+    this.sql.run('delete from mofu_log where version = (select min(version) from mofu_log)')
+    this.kept--
+    this.forgotten()
   }
   private kept = 0
   override transaction(body: () => void | undefined, push?: any) {
@@ -240,6 +250,11 @@ export class LogCore extends Core {
       if (this.version === at.through) return tell(part, this.version, null, false, last)
       return tell(part, at.through, { since, through: at.through, expired, scanned: this.version }, true)
     }
+    // What it is to be told next is kept no more: it begins again, with its next hello.
+    if (from < this.expiredThrough) {
+      this.connected.delete(c.client)
+      return c.close()
+    }
     // Then what was written since, change by change, taken in at the end of each part that ends a transaction.
     const part: string[] = []
     let bytes = 0
@@ -273,11 +288,12 @@ export class KeysCore extends LogCore {
   constructor(options: Options & { keep?: number }) {
     super(options)
     const sql: Sql = this.sql
+    const kept = (version: number) => version >= this.expiredThrough && version > 0
     for (const t of this.tables.values()) {
       t.since = function* (version: number) {
-        if (version === 0) {
+        if (!kept(version)) {
           const all = [...sql.run(`select * from "${t.name}"`)].map((r) => (t as any).read(r) as Row)
-          return yield* all.sort((a, b) => a.version - b.version)
+          return yield* all.filter((r) => r.version > version).sort((a, b) => a.version - b.version)
         }
         for (const e of sql.run('select entry from mofu_log where version > ? order by version', version)) {
           for (const [v, table, key] of JSON.parse(e.entry as string) as [number, string, Key][]) {

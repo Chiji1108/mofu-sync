@@ -26,6 +26,8 @@ class Taker {
   inbox: string[] = []
   views = 0
   line!: Connection
+  /** The actor closed the socket: it is to connect again. */
+  closed = false
   way: Way
   id: string
   constructor(way: Way, id: string) {
@@ -35,7 +37,8 @@ class Taker {
   connect() {
     this.aside = []
     this.inbox = []
-    const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(m)), close: () => {} }
+    this.closed = false
+    const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(m)), close: () => void (this.line === line && (this.closed = true)) }
     this.line = line
   }
   /** Reads one message. Says whether it asks for the next, and the version it now stands at if it took something in. */
@@ -89,15 +92,15 @@ const step = fc.oneof(
 const runs = Number(process.env.RUNS ?? 1500)
 
 for (const way of Object.keys(ways) as Way[]) {
-  for (const partBytes of [1, 250]) {
-    test(`${way}, in parts of ${partBytes}: what the device takes in is what the actor held at one moment`, () => {
+  for (const [partBytes, keep] of way === 'log' || way === 'keys' ? [[1, 1e6], [250, 1e6], [1, 3], [250, 1], [1e6, 1]] as const : [[1, 1e6], [250, 1e6]] as const) {
+    test(`${way}, in parts of ${partBytes}${keep < 1e6 ? `, with ${keep} entries kept` : ''}: what the device takes in is what the actor held at one moment`, () => {
       let between = 0
       fc.assert(fc.property(fc.array(step, { minLength: 5, maxLength: 60, size: 'max' }), (list) => {
         const db = new DatabaseSync(':memory:')
         db.exec('create table t (id text primary key not null, a integer not null, b integer not null)')
         const sql = nodeSql(db)
         const wake = () => {
-          const c = new ways[way]({ sql, manifest, partBytes, newActorId: () => 'a', now: () => 0 })
+          const c = new ways[way]({ sql, manifest, partBytes, keep, newActorId: () => 'a', now: () => 0 })
           c.start(1)
           return c
         }
@@ -116,6 +119,7 @@ for (const way of Object.keys(ways) as Way[]) {
         }
         for (const d of devices) d.connect(), connect(d)
         const read = (d: Taker) => {
+          if (d.closed) connect(d)
           if (d.inbox.length === 0) return false
           const r = d.read()
           if (r?.at !== undefined) assert.deepEqual(d.held, states.get(r.at), `at ${r.at}`)
@@ -128,7 +132,7 @@ for (const way of Object.keys(ways) as Way[]) {
           if (s.do === 'read') read(devices[s.d]!)
           if (s.do === 'restart') {
             core = wake()
-            for (const d of devices) core.resume(d.line)
+            for (const d of devices) if (!d.closed) core.resume(d.line)
           }
           if (s.do === 'write') {
             if (devices.some((d) => d.line.place)) between++
@@ -150,7 +154,7 @@ for (const way of Object.keys(ways) as Way[]) {
         }
         if (way === 'still') assert.equal(db.prepare('select count(*) as n from mofu_kept').get()!.n, 0, 'no copy is left')
       }), { numRuns: runs })
-      assert.ok(between > runs / 10, 'writes were made between two parts')
+      if (partBytes < 1e6) assert.ok(between > runs / 10, 'writes were made between two parts')
     })
   }
 }

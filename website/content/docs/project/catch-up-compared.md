@@ -35,11 +35,11 @@ On a laptop, and not on Cloudflare. 200 bytes a row. A log is trimmed by one ent
 
 | Rows read / written | rows | still | log | keys |
 | --- | --- | --- | --- | --- |
-| A device updates a column | 5 / 3 | 8 / 3 | 7 / 4 | 9 / 4 |
-| The app updates 1 row | 5 / 2 | 8 / 2 | 7 / 3 | 9 / 3 |
-| The app updates 10 | 41 / 20 | 53 / 20 | 34 / 12 | 45 / 12 |
-| The app updates 1,000 | 4,001 / 2,000 | 5,003 / 2,000 | 3,004 / 1,002 | 4,005 / 1,002 |
-| The same 10, while one is sent parts | 41 / 20 | 60 / 26 | 34 / 12 | 45 / 12 |
+| A device updates a column | 5 / 3 | 8 / 3 | 8 / 4 | 10 / 4 |
+| The app updates 1 row | 5 / 2 | 8 / 2 | 8 / 3 | 10 / 3 |
+| The app updates 10 | 41 / 20 | 53 / 20 | 35 / 12 | 46 / 12 |
+| The app updates 1,000 | 4,001 / 2,000 | 5,003 / 2,000 | 3,005 / 1,002 | 4,006 / 1,002 |
+| The same 10, while one is sent parts | 41 / 20 | 60 / 26 | 35 / 12 | 46 / 12 |
 | A device comes back that missed 10 rows | 11 / 0 | 12 / 0 | 1 / 0 | 12 / 0 |
 | Stored: 10,000 rows, each written 5 times more, no log trimmed | 3.6 MB | 3.6 MB | 25.7 MB | 5.0 MB |
 | 50,000 rows in one transaction: memory | +84 MB | +95 MB | +170 MB | +163 MB |
@@ -110,7 +110,7 @@ Still to be done for it:
 ## How it was checked
 
 `packages/server/test/ways.ts` has the three others on the core. In random histories (`ways.test.ts`, 20,000 for each way and each of two sizes of a part) the app writes between any two
-parts sent to two devices, they connect again, and the actor is begun again. Whenever a device takes something in, it must hold exactly what the actor held at
+parts sent to two devices, they connect again, the actor is begun again, and the two logs are trimmed as they go. Whenever a device takes something in, it must hold exactly what the actor held at
 that version. All four do. For *still* the device has no rule but to join the parts, and the test fails if a row is said twice.
 
 Broken on purpose in seven ways, the trials fail. One break needed two devices at once to be seen, and adding the second found a fault: an
