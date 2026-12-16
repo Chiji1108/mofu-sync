@@ -8,7 +8,7 @@ import { Device, type Session } from '../src/index.ts'
 import { nodeDatabase } from './node.ts'
 
 // Partitions and pages, between the client and the server's core. Messages wait in both directions, and what is changed is
-// sent in parts, so a request may find the actor sending them. Whenever a device takes something in, it holds of each table
+// sent in parts, so a request may find the actor sending them, and the page comes ahead of them. Whenever a device takes something in, it holds of each table
 // what the actor held at that version within the ranges it says it has, and of its identity.
 
 const value = (name: string, type: 'text' | 'integer') => ({ name, type, nullable: false, representation: 'value' as const })
@@ -70,7 +70,7 @@ class Phone {
     return this.db.prepare('select cursor from mofu_actors').get()?.cursor as number | null
   }
   ranges(table: string) {
-    return this.db.prepare('select "partition", wanted, older, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: !!r.wanted, older: r.older, ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
+    return this.db.prepare('select "partition", wanted, places, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: !!r.wanted, places: JSON.parse(r.places as string) as object[], ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
   }
   confirmed(table: string) {
     return this.db.prepare(`select r.arrival, r.pending, r.mofu, t.id, t.a, t.part from mofu_rows r left join ${table} t on r."key" = quote(t.id) where r."table" = ?`).all(table).flatMap((r) => {
@@ -97,14 +97,14 @@ const one = <T extends string>(name: T, weight: number, rest: object = {}) => ({
 const step = fc.oneof(
   one('server', 4, { writes: fc.array(write, { minLength: 1, maxLength: 8 }) }),
   one('app', 3, { d, writes: fc.array(write, { minLength: 1, maxLength: 2 }) }),
-  one('want', 3, { d, table, part }), one('unwant', 1, { d, table, part }), one('older', 3, { d, table, part }), one('fetch', 4, { d, table, id }),
+  one('want', 3, { d, table, part }), one('unwant', 1, { d, table, part }), one('older', 3, { d, table, part }), one('around', 3, { d, table, part, at: fc.integer({ min: 0, max: 40 }) }), one('fetch', 4, { d, table, id }),
   one('say', 6, { d }), one('serve', 10, { d }), one('read', 12, { d }),
   one('connect', 1, { d }), one('restart', 1, { d }), one('wait', 1, { ms: fc.constantFrom(10, 60) }),
 ) as fc.Arbitrary<any>
 const runs = Number(process.env.RUNS ?? 1000)
 
 for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions and pages is what the actor had there, in parts of ${partBytes}`, async () => {
-  const seen = { pages: 0, meanwhile: 0, taken: 0, gaps: 0, fetched: 0 }
+  const seen = { pages: 0, ahead: 0, meanwhile: 0, taken: 0, gaps: 0, fetched: 0 }
   await fc.assert(
     fc.asyncProperty(fc.array(step, { maxLength: 120, size: 'max' }), async (list) => {
       const actor = new DatabaseSync(':memory:')
@@ -130,6 +130,7 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
         const what = await p.read()
         if (!what) return
         seen[what === 'page' ? 'pages' : 'taken']++
+        if (what === 'page' && p.session.pages.length > 0) seen.ahead++
         const { cursor } = p
         for (const t of names) assert.deepEqual(p.confirmed(t), p.expected(t, at.get(cursor!)![t]!), `${t} at ${cursor}`)
         if (p.ranges('both').some((x) => x.ranges.length > 1)) seen.gaps++
@@ -168,7 +169,11 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
             else p.db.prepare(`update ${w.table} set a = ? where id = ?`).run(w.a, w.id)
           }
         } else if (s.do === 'fetch') await p.device.fetch('w', s.table, [[s.id], [`${s.id}${s.id}`]])
-        else if (s.do === 'want' || s.do === 'older') s.table !== 'whole' && (await p.device[s.do as 'want' | 'older'](of(s)))
+        else if (['want', 'older', 'around'].includes(s.do)) {
+          if (s.table === 'whole') continue
+          if (s.do !== 'older') await p.device.want(of(s))
+          if (s.do !== 'want') await p.device.read(of(s), s.do === 'around' ? [{ before: s.at }, { after: s.at }] : undefined)
+        }
         else if (s.do === 'unwant') ['both', 'parts'].includes(s.table) && (await p.device.unwant(of(s)))
         else if (s.do === 'say') await p.say()
         else if (s.do === 'serve') serve(p)
@@ -194,7 +199,7 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
         for (const t of ['both', 'parts', 'pages']) for (const x of p.ranges(t)) {
           const head = x.ranges.find(([, through]) => through === null)
           if (!x.wanted) seen.fetched++
-          else assert.ok(head && (t !== 'parts' || head[0] === 0) && (x.older === null || head[0] === 0 || head[0] < (x.older as number)), `what was wanted of ${t} is held`)
+          else assert.ok(head && (t !== 'parts' || head[0] === 0) && (t === 'parts' || x.places.length === 0), `what was wanted of ${t} is held`)
         }
         for (const t of names) assert.deepEqual(p.db.prepare(`select id, a, part from ${t} order by id`).all().map((r) => [r.id, r.a, r.part]), p.confirmed(t).map((r) => r.slice(0, 3)), 'the app sees what is confirmed')
       }
@@ -203,7 +208,7 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
     { numRuns: runs },
   )
   console.log(JSON.stringify(seen))
-  for (const [what, n] of Object.entries(seen)) if (what !== 'meanwhile' || partBytes < 1000) assert.ok(n > runs / 100, `${what}: ${n}`)
+  for (const [what, n] of Object.entries(seen)) if (!['meanwhile', 'ahead'].includes(what) || partBytes < 1000) assert.ok(n > runs / 100, `${what}: ${n}`)
 })
 
 /** One device and the actor, and what is said between them until neither has more to say. */
@@ -245,15 +250,15 @@ test('a row the app has deleted leaves with its partition, and does not come bac
   assert.equal(shown(), 'eg')
 })
 
-test('after a full resync the newest page is held again, and older ones only when asked for anew', async () => {
+test('after a full resync the newest page is held again, and of older ones what had not come', async () => {
   const { core, p, settle, shown, later, x } = await pair()
   await p.connect(core)
   await p.device.want(x)
   await settle()
-  await p.device.older(x)
+  await p.device.read(x)
   await settle()
   assert.equal(shown(), 'cdef')
-  await p.device.older(x)
+  await p.device.read(x)
   core.closed(p.line!)
   // It is away for longer than deletes are remembered.
   core.delete('both', ['d'])
@@ -261,11 +266,11 @@ test('after a full resync the newest page is held again, and older ones only whe
   core.expire(1000)
   await p.connect(core)
   await settle()
-  assert.equal(shown(), 'ef')
-  assert.deepEqual(p.ranges('both').map((r) => r.older), [null])
-  await p.device.older(x)
+  assert.equal(shown(), 'abef')
+  assert.deepEqual(p.ranges('both').map((r) => [r.places.length, r.ranges.length]), [[0, 2]])
+  await p.device.read(x)
   await settle()
-  assert.equal(shown(), 'bcef')
+  assert.equal(shown(), 'abcef')
 })
 
 test('a row stays in its partition: the app cannot write another into its column', async () => {

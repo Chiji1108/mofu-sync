@@ -340,8 +340,10 @@ export const additive = (older: Contract, newer: Contract) => older.family === n
 
 export type Hello = { type: 'hello'; contract: Contract; client: number; identity: number; syncedIdentity: number; actor: number | null; cursor: number | null }
 export type Push = { type: 'push'; batch: number; ops: Op[] }
-/** Rows of m the device does not hold: the newest of a partition, those before an arrival, or some by their keys. */
-export type Ask = { type: 'ask'; partition?: string; which: 'newest' | { before: number } | { keys: string[] } }
+/** A page of a partition at some version: the rows that arrived at it or before, or those that arrived after. */
+export type Place = { before: number } | { after: number }
+/** Rows of m the device does not hold: the newest of a partition, a page at some place in it, or some by their keys. */
+export type Ask = { type: 'ask'; partition?: string; which: 'newest' | Place | { keys: string[] } }
 /**
  * Something relayed and not stored: a presence, which replaces the last
  * this speaker said (null takes it away), or an event, said once. A socket
@@ -781,12 +783,18 @@ export class Actor {
       found = all.filter(([k, r]) => keys.includes(k) && see(r))
       gone = keys.filter((k) => !found.some(([f]) => f === k))
       for (const [, r] of found) ranges.push({ partition: r.partition!, after: r.arrival - 1, through: r.arrival })
+    } else if (typeof q.which === 'object' && 'after' in q.which) {
+      const from = Math.min(q.which.after, this.version)
+      const newer = all.filter(([, r]) => r.partition === q.partition && r.arrival > from).reverse()
+      found = newer.slice(0, PAGE).filter(([, r]) => see(r))
+      // With none left it reaches the present, and is the head.
+      ranges.push({ partition: q.partition!, after: from, through: newer[PAGE] ? newer[PAGE]![1].arrival - 1 : null })
     } else {
-      const upTo = q.which === 'newest' ? this.version : q.which.before
+      const upTo = q.which === 'newest' || q.which.before >= this.version ? this.version : q.which.before
       const older = all.filter(([, r]) => r.partition === q.partition && r.arrival <= upTo)
       // A page is the next rows of the partition, and of those the ones this identity is sent: what the actor reads is bounded, and a page may be empty.
       found = older.slice(0, PAGE).filter(([, r]) => see(r))
-      ranges.push({ partition: q.partition!, after: older[PAGE]?.[1].arrival ?? 0, through: q.which === 'newest' ? null : upTo })
+      ranges.push({ partition: q.partition!, after: older[PAGE]?.[1].arrival ?? 0, through: upTo === this.version ? null : upTo })
     }
     const rows = found.flatMap(([key, r]) => [
       { table: 'm' as const, key, row: wire(r) },
@@ -839,8 +847,8 @@ export class Device {
   /** Partitions of m the app wants, and the ranges held of each. */
   wanted = new Set<string>()
   ranges = new Map<string, Range[]>()
-  /** What the app asked for beyond that, until it is held: of a partition, what is before this arrival; and rows by their keys. */
-  wantedBefore = new Map<string, number>()
+  /** What the app asked for beyond that, until it comes: pages at some place, by partition; and rows by their keys. */
+  pages = new Map<string, Place[]>()
   fetching = new Set<string>()
   caughtUp = false
   pushedHere = false
@@ -978,7 +986,7 @@ export class Device {
   unwant(partition: string) {
     this.wanted.delete(partition)
     this.ranges.delete(partition)
-    this.wantedBefore.delete(partition)
+    this.pages.delete(partition)
     this.drop(partition)
   }
 
@@ -1064,7 +1072,7 @@ export class Device {
     for (const partition of this.wanted) {
       const head = this.head(partition)
       if (!head) ask(partition, { type: 'ask', partition, which: 'newest' })
-      else if (head.after > 0 && head.after >= (this.wantedBefore.get(partition) ?? Infinity)) ask(partition, { type: 'ask', partition, which: { before: head.after } })
+      for (const which of this.pages.get(partition) ?? []) ask(`${partition} ${JSON.stringify(which)}`, { type: 'ask', partition, which })
     }
     if (this.fetching.size > 0) ask('keys', { type: 'ask', which: { keys: [...this.fetching] } })
   }
@@ -1084,8 +1092,26 @@ export class Device {
   /** Want the rows before the head of a partition: not before a row held by itself, far from it. Asked now if it can be, or when it can. */
   older(sock: Socket | undefined, partition: string) {
     const head = this.head(partition)
-    if (head) this.wantedBefore.set(partition, head.after)
+    if (head) this.place(partition, { before: head.after })
     if (sock && this.caughtUp) this.ask(sock)
+  }
+
+  /** Want the rows on both sides of a version, and the partition with them. */
+  around(sock: Socket | undefined, partition: string, at: number) {
+    this.want(partition)
+    this.place(partition, { before: at })
+    this.place(partition, { after: at })
+    if (sock && this.caughtUp) this.ask(sock)
+  }
+
+  private place(partition: string, which: Place) {
+    const wanted = this.pages.get(partition) ?? []
+    if (!this.reaches(partition, which) && !wanted.some((w) => JSON.stringify(w) === JSON.stringify(which))) this.pages.set(partition, [...wanted, which])
+  }
+  /** Whether what is held reaches on from a place, one way or the other. At the beginning there is nothing before. */
+  private reaches(partition: string, which: Place) {
+    if ('before' in which && which.before === 0) return true
+    return (this.ranges.get(partition) ?? []).some(({ after, through }) => ('before' in which ? after < which.before && (through === null || through >= which.before) : after <= which.after && (through === null || through > which.after)))
   }
 
   /** Want one row by its key, where it is not held. */
@@ -1120,12 +1146,14 @@ export class Device {
         for (const key of [...m.rows.map((r) => r.key), ...m.gone]) this.fetching.delete(key)
       } else {
         const { partition } = m.ranges[0]!
-        this.askedHere.delete(partition)
+        const { which } = m
+        this.askedHere.delete(which === 'newest' ? partition : `${partition} ${JSON.stringify(which)}`)
         // Let go of since it was asked for.
         if (!this.wanted.has(partition)) return
       }
       for (const { table, key, row } of m.rows) this.confirmed[table].set(key, row)
       for (const { partition, ...range } of m.ranges) this.ranges.set(partition, join([...(this.ranges.get(partition) ?? []), range]))
+      for (const [partition, wanted] of this.pages) this.pages.set(partition, wanted.filter((w) => !this.reaches(partition, w)))
       return
     }
     // Rule 3: one line. A socket keeps its order, so each message follows the last.
@@ -1134,12 +1162,13 @@ export class Device {
       if (this.actorId !== null && this.welcomedBy !== this.actorId) {
         this.reset()
         this.seen = 0
+        // Places are versions of the actor's, and another counts its own.
+        this.pages = new Map()
       }
       this.actorId = this.welcomedBy
       // The actor as it stands: what the device held is replaced.
       this.confirmed = emptyDb()
       this.ranges = new Map()
-      this.wantedBefore = new Map()
       this.syncedIdentity = this.identity
     } else if (m.after !== this.cursor) throw new Error(`a message after ${m.after} reached a device at ${this.cursor}`)
     for (const c of m.changes) this.write(c)

@@ -14,6 +14,14 @@ export function join(ranges: Ranges): Ranges {
   return out
 }
 
+/** Whether what is held reaches on from a place, one way or the other. At the beginning there is nothing before. */
+export const reaches = (ranges: Ranges, place: Place): boolean =>
+  'before' in place
+    ? place.before === 0 || ranges.some(([after, through]) => after < place.before && (through === null || through >= place.before))
+    : ranges.some(([after, through]) => after <= place.after && (through === null || through > place.after))
+/** A version in a partition, and which way from it: the rows that arrived at it or before, or those that arrived after. */
+export type Place = { before: number } | { after: number }
+
 /** A row as a device has it. `versions` has the value columns written since the row arrived, `restarted` the generations of its columns. */
 export type Row = { gens: string[]; arrival: number | null; versions: Record<string, number>; restarted: Record<string, number>; values: Values }
 
@@ -28,7 +36,7 @@ export function confirm(row: Row | null, c: Change): Row | null {
   if (!row?.gens.includes(c.gen)) throw new OutOfStep(`a change to a row that is not here: ${c.table} ${mapKey(c.key)}`)
   if (c.kind === 'delete') return null
   return {
-    gens: [...row.gens, ...(c.gens ?? [])], arrival: row.arrival, versions: { ...row.versions, ...c.versions },
+    gens: [...new Set([...row.gens, ...(c.gens ?? [])])], arrival: row.arrival, versions: { ...row.versions, ...c.versions },
     restarted: { ...row.restarted, ...c.restarted }, values: { ...row.values, ...c.values },
   }
 }

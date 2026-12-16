@@ -45,7 +45,7 @@ suspend fun openChannel(mofu: Mofu) {
 
     // The person scrolls up.
     val held = channel.older()
-    if (held.fromTheFirst) {
+    if (held?.after == 0L) {
         // Nothing older to ask for: the app shows the start of the channel.
     }
 

@@ -15,7 +15,7 @@ export async function openChannel(show: (rows: (typeof messages.$inferSelect)[])
 
   // The person scrolls up.
   const held = await channel.older()
-  if (held.fromTheFirst) {
+  if (held?.after === 0) {
     // Nothing older to ask for: the app shows the start of the channel.
   }
 

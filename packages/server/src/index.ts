@@ -214,11 +214,11 @@ export class Core {
   }
 
   /**
-   * Rows a device does not hold, as they are now: it has every change up to now, so the page is in its place among them. While
-   * it is still being sent parts it has not, and is not answered.
+   * Rows a device does not hold, as they are now. It has been sent every change up to now, but where it is being sent parts: then
+   * it keeps the page aside until what it is sent has come as far.
    */
   ask(from: Connection, ask: Ask): void {
-    if (this.connected.get(from.client) !== from || from.place) return
+    if (this.connected.get(from.client) !== from) return
     const t = this.table(ask.table)
     if (t.whole) throw new Error(`"${t.name}" is held whole, and is not asked for`)
     const page: Page = { type: 'page', request: ask.request, rows: [], ranges: [], version: this.version }
@@ -241,12 +241,16 @@ export class Core {
         else break
       }
     } else {
-      const range: Range = { partition: ask.partition, after: 0, through: ask.before }
+      const newer = ask.after !== undefined
+      // A page that reaches the present is the head, and has no end.
+      const through = ask.before !== undefined && ask.before < this.version ? ask.before : undefined
+      const range: Range = { partition: ask.partition, after: newer ? Math.min(ask.after, this.version) : 0, through }
       // What is read is bounded, and not what is sent: of rows that are for others a page may have none.
       let left = this.options.pageSize?.[t.name] ?? (t.paged ? 50 : 1000)
-      for (const row of t.arrived(ask.partition, ask.before ?? this.version)) {
+      for (const row of newer ? t.arrivedAfter(ask.partition, range.after) : t.arrived(ask.partition, through ?? this.version)) {
         if (left-- > 0 && put(row)) continue
-        range.after = row.arrival
+        if (newer) range.through = row.arrival - 1
+        else range.after = row.arrival
         break
       }
       page.ranges.push(range)

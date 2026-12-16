@@ -200,7 +200,7 @@ export class BothActor extends Actor {
     if (line) {
       const at = { type: 'ask' as const, request: line.asked.push(q.which) - 1, table: 'm' }
       const { which } = q
-      this.#core.ask(line, typeof which === 'object' && 'keys' in which ? { ...at, keys: which.keys.map((k) => [k]) } : { ...at, partition: q.partition!, ...(typeof which === 'object' && { before: which.before }) })
+      this.#core.ask(line, typeof which === 'object' && 'keys' in which ? { ...at, keys: which.keys.map((k) => [k]) } : { ...at, partition: q.partition!, ...(typeof which === 'object' && which) } as Parameters<Core['ask']>[1])
     }
     this.#instead(() => super.ask(sock, q))
   }

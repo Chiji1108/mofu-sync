@@ -414,19 +414,36 @@ pub fn pending<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
 
 pub struct Partition<'a, E>(PhantomData<(&'a Mofu, E)>);
 
-/// How much of a partition this device holds.
-pub struct Held {
-    /// Every row from the first is held: there is nothing older to ask for.
-    pub from_the_first: bool,
+/// Rows of a partition that this device holds with none missing between them: those whose arrival is greater than `after`,
+/// and no greater than `through`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeldRange {
+    /// 0 where the first row of all is held: there is nothing older to ask for.
+    pub after: i64,
+    /// `None` where the newest row is held: new rows join this range as they come.
+    pub through: Option<i64>,
 }
 
+/// What asks for a page comes back with the range it is then in, and with `None` where the partition was let go of.
 impl<E: EntityTrait> Partition<'_, E> {
     /// Take the newest page, and every new row from now on.
-    pub async fn want(&self) -> Result<Held, Error> {
+    pub async fn want(&self) -> Result<Option<HeldRange>, Error> {
         todo!()
     }
-    /// Take the page before what is held.
-    pub async fn older(&self) -> Result<Held, Error> {
+    /// Take the page before a range, and with `None` the page before the newest rows held now.
+    pub async fn older(&self, _range: Option<HeldRange>) -> Result<Option<HeldRange>, Error> {
+        todo!()
+    }
+    /// Take the page after a range. Where it meets the next one the two are one.
+    pub async fn newer(&self, _range: HeldRange) -> Result<Option<HeldRange>, Error> {
+        todo!()
+    }
+    /// Take a page on each side of an arrival, and the newest page as `want` does: where someone stopped reading, say.
+    pub async fn around(&self, _arrival: i64) -> Result<Option<HeldRange>, Error> {
+        todo!()
+    }
+    /// What is held, the oldest first. Between one range and the next there may be rows this device does not have.
+    pub fn ranges(&self) -> watch::Receiver<Vec<HeldRange>> {
         todo!()
     }
     /// Stop receiving it, and remove its rows from this device. What was written to them is still sent.

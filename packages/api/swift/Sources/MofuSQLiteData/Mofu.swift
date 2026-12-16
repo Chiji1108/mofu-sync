@@ -167,10 +167,13 @@ public enum Status: Sendable {
   case clientUnconfirmed
 }
 
-/// How much of a partition this device holds.
-public struct Held: Sendable {
-  /// Every row from the first is held: there is nothing older to ask for.
-  public var fromTheFirst: Bool
+/// Rows of a partition that this device holds with none missing between them: those whose arrival is greater than `after`,
+/// and no greater than `through`.
+public struct HeldRange: Sendable, Equatable {
+  /// 0 where the first row of all is held: there is nothing older to ask for.
+  public var after: Int64
+  /// Nil where the newest row is held: new rows join this range as they come.
+  public var through: Int64?
 }
 
 /// Letting go of a sync actor would lose what only this device has. Nothing was changed.
@@ -263,11 +266,18 @@ public final class Mofu: Sendable {
     public var uploads: AsyncStream<[Upload]> { fatalError() }
   }
 
+  /// What asks for a page comes back with the range it is then in, and with nil where the partition was let go of.
   public final class Partition: Sendable {
     /// Take the newest page, and every new row from now on.
-    @discardableResult public func want() async throws -> Held { fatalError() }
-    /// Take the page before what is held.
-    @discardableResult public func older() async throws -> Held { fatalError() }
+    @discardableResult public func want() async throws -> HeldRange? { fatalError() }
+    /// Take the page before a range, and without one the page before the newest rows held now.
+    @discardableResult public func older(_ range: HeldRange? = nil) async throws -> HeldRange? { fatalError() }
+    /// Take the page after a range. Where it meets the next one the two are one.
+    @discardableResult public func newer(_ range: HeldRange) async throws -> HeldRange? { fatalError() }
+    /// Take a page on each side of an arrival, and the newest page as `want` does: where someone stopped reading, say.
+    @discardableResult public func around(_ arrival: Int64) async throws -> HeldRange? { fatalError() }
+    /// What is held, the oldest first. Between one range and the next there may be rows this device does not have.
+    public var ranges: AsyncStream<[HeldRange]> { fatalError() }
     /// Stop receiving it, and remove its rows from this device. What was written to them is still sent.
     public func letGo() async throws { fatalError() }
   }

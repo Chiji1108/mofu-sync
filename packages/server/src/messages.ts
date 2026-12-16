@@ -28,12 +28,11 @@ export type Push = { type: 'push'; batch: number; ops: Operation[] }
 /** The device has the part it was sent, and takes the next. */
 export type Next = { type: 'next' }
 /**
- * Rows of a paged or partitioned table that the device does not hold: of one partition the newest, or those that arrived at
- * a version or before it; or rows by their keys. `partition` is null in a table that is not partitioned. How many rows
- * come is the actor's to say. One that arrives while the actor is sending parts is not answered: the device asks again
- * once it has the last of them.
+ * Rows of a paged or partitioned table that the device does not hold: of one partition the newest, those that arrived at
+ * a version or before it, or those that arrived after one; or rows by their keys. `partition` is null in a table that is
+ * not partitioned. How many rows come is the actor's to say.
  */
-export type Ask = { type: 'ask'; request: number; table: string } & ({ partition: Value; before?: number } | { keys: Key[] })
+export type Ask = { type: 'ask'; request: number; table: string } & ({ partition: Value; before?: number; after?: never } | { partition: Value; after: number; before?: never } | { keys: Key[] })
 
 /** `reset`: the write was made on a generation of its column that the server has since ended. */
 export type ChangeResult = 'applied' | 'rejected' | 'gone' | 'reset'
@@ -66,7 +65,10 @@ export type Changes = {
 }
 /** Arrivals after one version and through another, in one partition. With no `through` it is the partition's head: it reaches `version` and grows. */
 export type Range = { partition: Value; after: number; through?: number }
-/** What was asked for, as it is at `version`, which is the device's cursor: a page is sent in its place among the changes. */
+/**
+ * What was asked for, as it is at `version`. That is the device's cursor, but where the actor is sending it parts: then it is
+ * later, and the device takes the page in with the changes that bring it there.
+ */
 export type Page = {
   type: 'page'
   request: number

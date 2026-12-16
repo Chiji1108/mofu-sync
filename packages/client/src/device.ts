@@ -6,7 +6,7 @@
 
 import type { Manifest, TableDefinition } from '@mofu-sync/definition'
 import type { Ask, Change, ChangeResult, Changes, Hello, Key, Operation, Page, Push, Value, Welcome } from '@mofu-sync/server'
-import { OutOfStep, confirm, join, mapKey, visible, type Ranges, type Row } from './rows.ts'
+import { OutOfStep, confirm, join, mapKey, reaches, visible, type Place, type Ranges, type Row } from './rows.ts'
 import { Table, type SyncedTable } from './table.ts'
 
 export type Run = (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]>
@@ -38,7 +38,9 @@ export type Session = {
   welcome?: Welcome
   /** The parts of a difference, until its last. */
   aside: Change[]
-  /** It has a part, and not the last. The actor answers no request meanwhile. */
+  /** Pages as of a later version than the cursor, for the changes that bring it there. */
+  pages: Aside[]
+  /** It has a part, and not the last. */
   inParts: boolean
   caughtUp: boolean
   pushed: boolean
@@ -46,6 +48,8 @@ export type Session = {
   asked: Map<number, Ask>
   requests: number
 }
+
+type Aside = { ask: Ask; page: Page }
 
 /** A partition of a table, of one actor. One that is not partitioned is one, of null. */
 export type Part = { actor: string; table: string; partition: Value }
@@ -56,10 +60,11 @@ export class ClientUnconfirmed extends Error {}
 type State = { name: string; id: string | null; cursor: number | null; seen: number; synced_identity: string | null; sent: number | null; last_batch: number }
 
 /**
- * A partition the app wants or has rows of. `older`: the app wants more than the head held then, which began after this
- * version. `ranges` has those held. What is to be asked for follows from these alone, whenever it is looked at and by whom.
+ * A partition the app wants or has rows of. `ranges` has those held, and `places` those the app wants to read on from and that
+ * have not come. What is to be asked for follows from these alone, whenever it is looked at and by whom.
  */
-type Partition = { actor: string; table: string; partition: string; wanted: 0 | 1; older: number | null; ranges: string }
+type Partition = { actor: string; table: string; partition: string; wanted: 0 | 1; places: string; ranges: string }
+const parsed = (p: Partition) => ({ ...p, places: JSON.parse(p.places) as Place[], ranges: JSON.parse(p.ranges) as Ranges })
 const headOf = (ranges: Ranges) => ranges.find(([, through]) => through === null)
 
 /** How many rows are asked for by key at once. */
@@ -98,7 +103,7 @@ export class Device {
       await sql('create table if not exists mofu_rows (actor text not null, "table" text not null, "key" text not null, arrival integer, pending integer, mofu text not null, primary key (actor, "table", "key"))')
       await sql('create table if not exists mofu_outbox (seq integer primary key, actor text not null, "table" text not null, "key" text not null, op text not null)')
       await sql('create index if not exists mofu_outbox_key on mofu_outbox (actor, "table", "key")')
-      await sql('create table if not exists mofu_partitions (actor text not null, "table" text not null, "partition" text not null, wanted integer not null, older integer, ranges text not null, primary key (actor, "table", "partition"))')
+      await sql('create table if not exists mofu_partitions (actor text not null, "table" text not null, "partition" text not null, wanted integer not null, places text not null, ranges text not null, primary key (actor, "table", "partition"))')
       await sql('create table if not exists mofu_asked (actor text not null, "table" text not null, "key" text not null, primary key (actor, "table", "key"))')
       await sql('create table if not exists mofu_outcomes (id integer primary key, outcome text not null)')
       await sql('insert into mofu_client select 1, ?, 0, 0, ? where not exists (select 1 from mofu_client)', [newClient, this.manifest])
@@ -140,7 +145,7 @@ export class Device {
       for (const t of this.tables.values()) if (!t.whole && !t.def.partitionBy) await this.mark(sql, { actor, table: t.def.name, partition: null })
       const a = await this.state(sql, actor)
       return {
-        session: { actor, aside: [], inParts: false, caughtUp: false, pushed: false, asked: new Map(), requests: 0 },
+        session: { actor, aside: [], pages: [], inParts: false, caughtUp: false, pushed: false, asked: new Map(), requests: 0 },
         hello: { type: 'hello', contract: this.contract, client: this.client, actor: a.id, cursor: a.cursor, syncedIdentity: a.synced_identity },
       }
     })
@@ -187,8 +192,6 @@ export class Device {
     }
     const changes = session.aside
     session.aside = []
-    // What was asked for and has not come may have found the actor sending parts. It is asked for again, and an answer to the first is passed over.
-    if (session.inParts) session.asked.clear()
     session.inParts = false
     await this.quietly((sql) => this.take(sql, session, changes, m))
     if (m.caughtUp) session.caughtUp = true
@@ -202,6 +205,8 @@ export class Device {
       if (a.id !== null && a.id !== session.welcome!.actor) {
         await this.reset(sql, a)
         a.seen = 0
+        // Places are versions of the old one's, and the new counts its own.
+        await sql(`update mofu_partitions set places = '[]' where actor = ?`, [a.name])
       }
       a.id = session.welcome!.actor
       a.synced_identity = session.welcome!.identity
@@ -218,11 +223,17 @@ export class Device {
     const [sent, left] = [byTable(changes) as Map<string, Change[]>, byTable(leaving) as Map<string, Operation[]>]
     if (whole) {
       await sql('delete from mofu_partitions where actor = ? and not wanted', [a.name])
-      await sql(`update mofu_partitions set older = null, ranges = '[]' where actor = ?`, [a.name])
+      await sql(`update mofu_partitions set ranges = '[]' where actor = ?`, [a.name])
+    }
+    // Pages of no later than this are taken in before the changes, which say what has come of their rows since.
+    const from = a.cursor
+    for (const p of session.pages.splice(0)) {
+      if (p.page.version > m.version) session.pages.push(p)
+      else await this.include(sql, session, p, from!)
     }
     for (const t of this.tables.values()) {
       const of = sent.get(t.def.name) ?? []
-      const heads = new Set(t.whole || of.length === 0 ? [] : (await this.partitions(sql, a.name, t)).filter((p) => headOf(p.ranges)).map((p) => p.partition))
+      const ranges = new Map(t.whole || of.length === 0 ? [] : (await this.partitions(sql, a.name, t)).map((p) => [p.partition, p.ranges]))
       const keys = new Map<string, Key>([...of, ...(left.get(t.def.name) ?? [])].map((x) => [mapKey(x.key), x.key]))
       if (whole) {
         for (const { k } of await sql(t.keys, [a.name])) keys.set(k as string, JSON.parse(k as string) as Key)
@@ -236,7 +247,7 @@ export class Device {
         for (const c of of) {
           const row = held.get(mapKey(c.key)) ?? null
           // The actor does not know what is held of these, and sends what changed in all of them.
-          if (!t.whole && !(c.kind === 'insert' ? heads.has(t.partitionOf(c.values)) : row?.gens.includes(c.gen))) continue
+          if (!t.whole && !(c.kind === 'insert' ? ranges.get(t.partitionOf(c.values))?.some(([after, through]) => c.arrival > after && (through === null || c.arrival <= through)) : row?.gens.includes(c.gen))) continue
           held.set(mapKey(c.key), confirm(row, c))
         }
       }, m.batch)
@@ -305,12 +316,18 @@ export class Device {
       await this.mark(sql, p)
     })
   }
-  /** It wants more than it holds now, from where the head begins. */
-  older(p: Part): Promise<void> {
+  /** It wants to read on from some places in a partition it wants. With none given, it is from where the head begins. */
+  read(p: Part, places?: Place[]): Promise<Place[]> {
     return this.db.transaction(async (sql) => {
       const state = await this.partition(sql, p)
-      const head = state && headOf(state.ranges)
-      if (head) await sql('update mofu_partitions set older = ? where actor = ? and "table" = ? and "partition" = ?', [head[0], p.actor, p.table, state.partition])
+      if (!state?.wanted) return []
+      // All of one that is not held by the page comes anyway.
+      if (!this.tables.get(p.table)!.def.paged) return places ?? []
+      const head = headOf(state.ranges)
+      const from = places ?? (head ? [{ before: head[0] }] : [])
+      const wanted = new Set([...state.places, ...from.filter((x) => !reaches(state.ranges, x))].map((x) => JSON.stringify(x)))
+      await sql('update mofu_partitions set places = ? where actor = ? and "table" = ? and "partition" = ?', [`[${[...wanted]}]`, p.actor, p.table, state.partition])
+      return from
     })
   }
   /** Its rows leave the device, and nothing is said to the actor. What was written to them is still sent. */
@@ -327,13 +344,18 @@ export class Device {
       })
     })
   }
-  /** How much is held of a partition: nothing while what is wanted of it has not come. `fromTheFirst` says whether there is nothing older. */
-  held(p: Part): Promise<{ fromTheFirst: boolean } | undefined> {
+  /** What is held of a partition, the oldest first. */
+  ranges(p: Part): Promise<Ranges> {
+    return this.db.transaction(async (sql) => (await this.partition(sql, p))?.ranges ?? [])
+  }
+  /** Whether its head is held, and what was wanted at these places has come. It is so too where it was let go of: nothing more will. */
+  has(p: Part, places: Place[]): Promise<boolean> {
     return this.db.transaction(async (sql) => {
       const state = await this.partition(sql, p)
-      // It was let go of, and what was waited for will not come.
-      if (!state?.wanted) return { fromTheFirst: false }
-      return due(state, this.tables.get(p.table)!.def.paged) ? undefined : { fromTheFirst: headOf(state.ranges)![0] === 0 }
+      if (!state?.wanted) return true
+      if (!this.tables.get(p.table)!.def.paged) return due(state, false).length === 0
+      const waiting = new Set(state.places.map((x) => JSON.stringify(x)))
+      return !!headOf(state.ranges) && !places.some((x) => waiting.has(JSON.stringify(x)))
     })
   }
   /** Rows by their keys. Those that are held already are not asked for. */
@@ -350,13 +372,13 @@ export class Device {
     return this.db.transaction(async (sql) => (await sql('select 1 from mofu_asked where actor = ? and "table" = ? and "key" in (select value from json_each(?)) limit 1', [actor, table, JSON.stringify(keys)])).length === 0)
   }
 
-  /** What is wanted and not held, and was not asked for on this connection: of each partition one thing at a time. */
+  /** What is wanted and not held, and was not asked for on this connection. */
   asks(session: Session): Promise<Ask[]> {
-    if (!session.caughtUp || session.inParts) return Promise.resolve([])
+    if (!session.caughtUp) return Promise.resolve([])
     const tables = [...this.tables.values()].filter((t) => !t.whole)
     if (tables.length === 0) return Promise.resolve([])
     return this.db.transaction(async (sql) => {
-      const what = (a: Ask) => ('keys' in a ? a.table : `${a.table} ${JSON.stringify(a.partition)}`)
+      const what = (a: Ask) => ('keys' in a ? a.table : `${a.table} ${JSON.stringify([a.partition, a.before, a.after])}`)
       const waiting = new Set([...session.asked.values()].map(what))
       const asks: Ask[] = []
       const ask = (a: Ask) => {
@@ -367,8 +389,7 @@ export class Device {
       for (const t of tables) {
         const table = t.def.name
         for (const p of await this.partitions(sql, session.actor, t)) {
-          const next = p.wanted && due(p, t.def.paged)
-          if (next) ask({ type: 'ask', request: session.requests++, table, partition: JSON.parse(p.partition) as Value, ...next })
+          if (p.wanted) for (const next of due(p, t.def.paged)) ask({ type: 'ask', request: session.requests++, table, partition: JSON.parse(p.partition) as Value, ...next })
         }
         const keys = (await sql('select "key" from mofu_asked where actor = ? and "table" = ? limit ?', [session.actor, table, KEYS])).map((r) => JSON.parse(r.key as string) as Key)
         if (keys.length > 0) ask({ type: 'ask', request: session.requests++, table, keys })
@@ -377,40 +398,53 @@ export class Device {
     })
   }
 
-  /** What was asked for. It is as of the cursor, so every later change comes after it. */
-  async page(session: Session, m: Page): Promise<void> {
-    const ask = session.asked.get(m.request)
+  /**
+   * What was asked for. As of the cursor it is taken in, and every later change comes after it. As of a later version, which
+   * it is where the actor is sending parts, it is kept aside for the changes that bring the device there.
+   */
+  async page(session: Session, page: Page): Promise<void> {
+    const ask = session.asked.get(page.request)
     if (!ask) return
-    session.asked.delete(m.request)
-    const t = this.tables.get(ask.table)!
-    const at = { actor: session.actor, table: ask.table }
     await this.quietly(async (sql) => {
       const { cursor } = await this.state(sql, session.actor)
-      if (m.version !== cursor) throw new OutOfStep(`a page as of ${m.version} reached a device at ${cursor}`)
-      if ('keys' in ask) {
-        const keys = [...m.rows.map((r) => r.key), ...(m.gone ?? [])]
-        await sql('delete from mofu_asked where actor = ? and "table" = ? and "key" in (select value from json_each(?))', [at.actor, at.table, JSON.stringify(keys)])
-      } else if (!(await this.partition(sql, { ...at, partition: ask.partition }))?.wanted) return
-      for (const [partition, ranges] of Map.groupBy(m.ranges, (r) => r.partition)) {
-        const was = (await this.partition(sql, { ...at, partition }))?.ranges ?? []
-        const now = join([...was, ...ranges.map((r): Ranges[number] => [r.after, r.through ?? null])])
-        await sql('insert into mofu_partitions values (?, ?, ?, 0, null, ?) on conflict do update set ranges = excluded.ranges', [at.actor, at.table, JSON.stringify(partition), JSON.stringify(now)])
-      }
-      await this.work(sql, at.actor, t, m.rows.map((r) => r.key), (held) => {
-        for (const r of m.rows) held.set(mapKey(r.key), confirm(null, r))
-      })
+      if (page.version < cursor!) throw new OutOfStep(`a page as of ${page.version} reached a device at ${cursor}`)
+      if (page.version > cursor!) session.pages.push({ ask, page })
+      else await this.include(sql, session, { ask, page }, cursor!)
+    })
+  }
+  /**
+   * Takes in a page, at a cursor that is no later than it. A row that arrived since the cursor is left out, as it may have gone again
+   * and the changes to come would not say so; if it is still there, they have it.
+   */
+  private async include(sql: Run, session: Session, { ask, page }: Aside, cursor: number): Promise<void> {
+    session.asked.delete(page.request)
+    const { actor } = session
+    const at = { actor, table: ask.table }
+    if ('keys' in ask) {
+      const keys = [...page.rows.map((r) => r.key), ...(page.gone ?? [])]
+      await sql('delete from mofu_asked where actor = ? and "table" = ? and "key" in (select value from json_each(?))', [actor, at.table, JSON.stringify(keys)])
+    } else if (!(await this.partition(sql, { ...at, partition: ask.partition }))?.wanted) return
+    for (const [partition, ranges] of Map.groupBy(page.ranges, (r) => r.partition)) {
+      const was = await this.partition(sql, { ...at, partition })
+      const now = join([...(was?.ranges ?? []), ...ranges.map((r): Ranges[number] => [r.after, r.through ?? null])])
+      const places = (was?.places ?? []).filter((x) => !reaches(now, x))
+      await sql('insert into mofu_partitions values (?, ?, ?, 0, ?, ?) on conflict do update set places = excluded.places, ranges = excluded.ranges', [actor, at.table, JSON.stringify(partition), JSON.stringify(places), JSON.stringify(now)])
+    }
+    const rows = page.rows.filter((r) => r.arrival <= cursor)
+    await this.work(sql, actor, this.tables.get(ask.table)!, rows.map((r) => r.key), (held) => {
+      for (const r of rows) held.set(mapKey(r.key), confirm(null, r))
     })
   }
 
   private async partitions(sql: Run, actor: string, t: Table) {
-    return ((await sql('select * from mofu_partitions where actor = ? and "table" = ?', [actor, t.def.name])) as Partition[]).map((p) => ({ ...p, ranges: JSON.parse(p.ranges) as Ranges }))
+    return ((await sql('select * from mofu_partitions where actor = ? and "table" = ?', [actor, t.def.name])) as Partition[]).map(parsed)
   }
   private async partition(sql: Run, p: Part) {
     const [found] = (await sql('select * from mofu_partitions where actor = ? and "table" = ? and "partition" = ?', [p.actor, p.table, JSON.stringify(p.partition)])) as Partition[]
-    return found && { ...found, ranges: JSON.parse(found.ranges) as Ranges }
+    return found && parsed(found)
   }
   private mark(sql: Run, p: Part) {
-    return sql(`insert into mofu_partitions values (?, ?, ?, 1, null, '[]') on conflict do update set wanted = 1`, [p.actor, p.table, JSON.stringify(p.partition)])
+    return sql(`insert into mofu_partitions values (?, ?, ?, 1, '[]', '[]') on conflict do update set wanted = 1`, [p.actor, p.table, JSON.stringify(p.partition)])
   }
 
   // ---- what ends ----
@@ -522,13 +556,11 @@ const written = (op: Operation): Values | null =>
 /** What `mofu_rows` has in its last column. `was` is the confirmed row of one the outbox names, with its values. */
 type Kept = Pick<Row, 'gens' | 'versions' | 'restarted'> & { was?: Row | null }
 
-/** What of a partition is to be asked for next: the newest; or, where more is wanted than is held, what is before the head. */
-function due(p: { older: number | null; ranges: Ranges }, paged: boolean): { before?: number } | undefined {
+/** What of a partition is to be asked for: the newest, and what is at the places wanted. Of one that is not held by the page, that is all before the head. */
+function due(p: { places: Place[]; ranges: Ranges }, paged: boolean): (Place | { before?: undefined })[] {
   const head = headOf(p.ranges)
-  if (!head) return {}
-  const [after] = head
-  // All of one that is not held by the page.
-  return after > 0 && (!paged || (p.older !== null && after >= p.older)) ? { before: after } : undefined
+  const on = paged ? p.places : head && head[0] > 0 ? [{ before: head[0] }] : []
+  return head ? on : [{}, ...on]
 }
 
 /** A value written over one the batch wrote was made knowing of it. */

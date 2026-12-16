@@ -4,7 +4,7 @@
 import { adds, type Definition, type Manifest } from '@mofu-sync/definition'
 import type { Ask, Changes, Incompatible, Next, Page, Push, Value, Welcome } from '@mofu-sync/server'
 import { ClientUnconfirmed, Device, type OperationOutcome, type Part, type Session, type Transactions } from './device.ts'
-import { OutOfStep } from './rows.ts'
+import { OutOfStep, type Place, type Ranges } from './rows.ts'
 
 /** What is needed of the SQLite the app runs on. A package for one gives this. */
 export type Database = Transactions & {
@@ -31,11 +31,11 @@ export type Status =
   | 'incompatible' // the server does not take this app's sync contract. Changes are kept, and Mofu tries again
   | 'clientUnconfirmed' // the database was set back, or is not the only one with its client id, until `startAsNewClient()`
 
-/** How much of a partition this device holds. */
-export type Held = {
-  /** Every row from the first is held: there is nothing older to ask for. */
-  fromTheFirst: boolean
-}
+/**
+ * Rows of a partition that this device holds with none missing between them: those whose arrival is greater than `after`, and no
+ * greater than `through`. With `after` 0 there is nothing older. With `through` null it reaches the newest, and new rows join it.
+ */
+export type HeldRange = { after: number; through: number | null }
 
 /** Letting go of a sync actor would lose what only this device has. Nothing was changed. */
 export class PendingChangesError extends Error {}
@@ -215,6 +215,15 @@ export class Mofu {
       return !left || left.first > last || undefined
     }, signal)
   }
+  /** @internal Tells what is found now, and each time it is something else. */
+  watch<T>(find: () => Promise<T>, listener: (value: T) => void): () => void {
+    const found = new Watched<T>()
+    const look = async () => found.set(await find())
+    const stop = found.listen(listener)
+    this.waiting.add(look)
+    this.look()
+    return () => (stop(), void this.waiting.delete(look))
+  }
   /** @internal Waits until there is something to say, which is looked for now and each time something was written or received. */
   until<T>(find: () => Promise<T | undefined>, signal?: AbortSignal): Promise<T> {
     return new Promise((resolve, reject) => {
@@ -240,6 +249,7 @@ export class Mofu {
   }
 }
 
+const range = ([after, through]: Ranges[number]): HeldRange => ({ after, through })
 const report = (e: unknown) => console.error('mofu:', e)
 
 /** One sync actor, as this device has it. */
@@ -410,21 +420,37 @@ export class Partition {
     this.part = part
   }
   /** Takes its newest page, or all of it where the table is not paged, and every new row from now on. */
-  async want(): Promise<Held> {
+  async want(): Promise<HeldRange | undefined> {
     await this.mofu.device.want(this.part)
-    return this.held()
+    return this.come([])
   }
-  /** Takes the page before what is held now. Asked twice before it has come, it is the same page. */
-  async older(): Promise<Held> {
-    await this.mofu.device.older(this.part)
-    return this.held()
+  /** Takes the page before a range, and without one the page before the newest range as it is now. Asked twice before it has come, it is the same page. */
+  async older(range?: HeldRange): Promise<HeldRange | undefined> {
+    return this.come(await this.mofu.device.read(this.part, range && [{ before: range.after }]))
+  }
+  /** Takes the page after a range. */
+  async newer(range: HeldRange): Promise<HeldRange | undefined> {
+    return this.come(await this.mofu.device.read(this.part, range.through === null ? [] : [{ after: range.through }]))
+  }
+  /** Takes a page on each side of an arrival, with the newest page: where someone stopped reading, say. */
+  async around(arrival: number): Promise<HeldRange | undefined> {
+    await this.mofu.device.want(this.part)
+    return this.come(await this.mofu.device.read(this.part, [{ before: arrival }, { after: arrival }]))
+  }
+  /** What is held, the oldest first, now and on each change: between one range and the next there may be rows that are not. */
+  ranges(listener: (ranges: HeldRange[]) => void): () => void {
+    return this.mofu.watch(async () => (await this.mofu.device.ranges(this.part)).map(range), listener)
   }
   /** Stops receiving it, and removes its rows from this device. What was written to them is still sent. */
   async letGo(): Promise<void> {
     await this.mofu.device.unwant(this.part)
     this.mofu.look()
   }
-  private held(): Promise<Held> {
-    return this.mofu.until(() => this.mofu.device.held(this.part))
+  /** The range that has a place, once it has come, and with no place the newest. It is none where the partition was let go of. */
+  private async come(places: Place[]): Promise<HeldRange | undefined> {
+    await this.mofu.until(async () => (await this.mofu.device.has(this.part, places)) || undefined)
+    const at = places.map((p) => ('before' in p ? p.before : p.after))[0] ?? Infinity
+    const found = (await this.mofu.device.ranges(this.part)).find(([after, through]) => after <= at && (through === null || at <= through))
+    return found && range(found)
   }
 }

@@ -100,7 +100,7 @@ const channel = useMemo(() => actor.partition('messages', id), [actor, id])
 // now, and every new message from here on. Leaving lets it go.
 useEffect(() => {
   setFromTheFirst(false)
-  void channel.want().then((held) => setFromTheFirst(held.fromTheFirst))
+  void channel.want().then((held) => setFromTheFirst(held?.after === 0))
   return () => void channel.letGo()
 }, [channel])
 ```

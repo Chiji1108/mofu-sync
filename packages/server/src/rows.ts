@@ -49,7 +49,7 @@ export class Table {
   readonly paged: boolean
   readonly partitionBy: string | undefined
   private sql: Sql
-  private statements: { one: string; delete: string; since: string; where: string; arrived: string }
+  private statements: { one: string; delete: string; since: string; where: string; arrived: string; after: string }
 
   constructor(sql: Sql, definition: TableDefinition) {
     this.sql = sql
@@ -67,6 +67,7 @@ export class Table {
       delete: `delete from ${t} where ${where}`,
       since: `select * from ${t} where _mofu_version > ? order by _mofu_version`,
       arrived: `select * from ${t} where ${this.partitionBy ? `${quote(this.partitionBy)} = ? and ` : ''}_mofu_arrival <= ? order by _mofu_arrival desc`,
+      after: `select * from ${t} where ${this.partitionBy ? `${quote(this.partitionBy)} = ? and ` : ''}_mofu_arrival > ? order by _mofu_arrival`,
     }
   }
 
@@ -122,6 +123,10 @@ export class Table {
   /** The rows of a partition that arrived at a version or before it, the newest first. They are read as they are gone through. */
   *arrived(partition: Value, through: number): Iterable<Row> {
     for (const row of this.sql.run(this.statements.arrived, ...(this.partitionBy ? [partition] : []), through)) yield this.read(row)
+  }
+  /** Those that arrived after a version, the oldest first. */
+  *arrivedAfter(partition: Value, after: number): Iterable<Row> {
+    for (const row of this.sql.run(this.statements.after, ...(this.partitionBy ? [partition] : []), after)) yield this.read(row)
   }
   greatest(): number {
     return (first(this.sql.run(`select max(_mofu_version) as v from ${quote(this.name)}`))!.v as number | null) ?? 0

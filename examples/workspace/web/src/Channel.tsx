@@ -26,7 +26,7 @@ export function Channel({ id }: { id: string }) {
   // now, and every new message from here on. Leaving lets it go.
   useEffect(() => {
     setFromTheFirst(false)
-    void channel.want().then((held) => setFromTheFirst(held.fromTheFirst))
+    void channel.want().then((held) => setFromTheFirst(held?.after === 0))
     return () => void channel.letGo()
   }, [channel])
 
@@ -57,7 +57,7 @@ export function Channel({ id }: { id: string }) {
           variant="outline"
           size="sm"
           className="self-start"
-          onClick={() => void channel.older().then((held) => setFromTheFirst(held.fromTheFirst))}
+          onClick={() => void channel.older().then((held) => setFromTheFirst(held?.after === 0))}
         >
           Older messages
         </Button>

@@ -185,10 +185,15 @@ enum class Status {
     CLIENT_UNCONFIRMED,
 }
 
-/** How much of a partition this device holds. */
-data class Held(
-    /** Every row from the first is held: there is nothing older to ask for. */
-    val fromTheFirst: Boolean,
+/**
+ * Rows of a partition that this device holds with none missing between them: those whose arrival is greater than [after],
+ * and no greater than [through].
+ */
+data class HeldRange(
+    /** 0 where the first row of all is held: there is nothing older to ask for. */
+    val after: Long,
+    /** Null where the newest row is held: new rows join this range as they come. */
+    val through: Long?,
 )
 
 /**
@@ -314,11 +319,18 @@ class Mofu private constructor() {
         val uploads: Flow<List<Upload>> get() = TODO()
     }
 
+    /** What asks for a page comes back with the range it is then in, and with null where the partition was let go of. */
     class Partition {
         /** Take the newest page, and every new row from now on. */
-        suspend fun want(): Held = TODO()
-        /** Take the page before what is held. */
-        suspend fun older(): Held = TODO()
+        suspend fun want(): HeldRange? = TODO()
+        /** Take the page before a range, and without one the page before the newest rows held now. */
+        suspend fun older(range: HeldRange? = null): HeldRange? = TODO()
+        /** Take the page after a range. Where it meets the next one the two are one. */
+        suspend fun newer(range: HeldRange): HeldRange? = TODO()
+        /** Take a page on each side of an arrival, and the newest page as [want] does: where someone stopped reading, say. */
+        suspend fun around(arrival: Long): HeldRange? = TODO()
+        /** What is held, the oldest first. Between one range and the next there may be rows this device does not have. */
+        val ranges: Flow<List<HeldRange>> get() = TODO()
         /** Stop receiving it, and remove its rows from this device. What was written to them is still sent. */
         suspend fun letGo(): Unit = TODO()
     }

@@ -249,9 +249,6 @@ title: Open questions
   - With more than one definition, which of them a sync actor's name is of.
   - How a tab that does not hold the lock has an actor connected, and hears its status.
   - How a connection that has died without closing is noticed.
-- **No page comes while an actor is written to faster than a device takes it in.** Its differences then go on in parts without an
-  end, and between parts no request is answered. A test that writes without a pause shows it. Where a difference fits one
-  message it does not happen, so it is left as it is until an app meets it.
 - **Rows brought in by a key pile up.** Nothing lets one go but letting go of its whole partition, which a table that is
   not partitioned does not have. Whether the client should drop by itself what was brought in long ago.
 - **The client marker.** Where it is kept rests on what each platform's

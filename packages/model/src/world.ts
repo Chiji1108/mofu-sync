@@ -18,6 +18,7 @@ export type Step =
   // The device's connection is lost and it connects again, while the actor still has the socket and what was sent on it; the actor reads from such a socket.
   | { do: 'reopen' | 'actorReadsEarlier'; d: number }
   | { do: 'want' | 'unwant' | 'letGo' | 'older'; d: number; partition: string }
+  | { do: 'around'; d: number; partition: string; at: number }
   | { do: 'fetch'; d: number; key: string }
   | { do: 'identity'; d: number; identity: number }
   // What is relayed and not stored. `exclude` and `bad` stand for the app's check.
@@ -212,6 +213,7 @@ export class World {
       case 'unwant': return dev.unwant(s.partition)
       case 'letGo': return dev.letGo(s.partition)
       case 'older': return dev.older(sock.open ? sock : undefined, s.partition)
+      case 'around': return dev.around(sock.open ? sock : undefined, s.partition, s.at)
       case 'fetch': return dev.fetch(sock.open ? sock : undefined, s.key)
       case 'present': return dev.present(sock.open ? sock : undefined, s.speaker, s.value, s.exclude, s.bad)
       case 'shout': {
@@ -418,10 +420,7 @@ export class World {
           quiet = false
         }
         this.step({ do: 'push', d })
-        const held = dev.fetching.size === 0 && [...dev.wanted].every((p) => {
-          const head = dev.head(p)
-          return head && (head.after === 0 || head.after < (dev.wantedBefore.get(p) ?? Infinity))
-        })
+        const held = dev.fetching.size === 0 && [...dev.wanted].every((p) => dev.head(p) && !dev.pages.get(p)?.length)
         if (this.socks[d]!.up.length > 0 || dev.outbox.length > 0 || !dev.caughtUp || !held) quiet = false
       })
       if (quiet) break

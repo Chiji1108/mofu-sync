@@ -81,7 +81,7 @@ In `packages/`, with tests. None is published.
 | `cli` | `mofu generate` |
 | `server` | the core: tables held whole, by the partition and by the page, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts, a restore; the event log and `changed` |
 | `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
-| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes kept until the app has dealt with them, pending. Tables held whole, by the partition (`want`, `letGo`) and by the page (`older`), and rows by their key (`fetch`). Values and counters, one definition |
+| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes kept until the app has dealt with them, pending. Tables held whole, by the partition (`want`, `letGo`) and by the page (`older`, `newer`, `around`, `ranges`), and rows by their key (`fetch`). Values and counters, one definition |
 | `sqlocal` | the core on SQLocal: one of the tabs of a file connects, the others write and see what arrives |
 
 Not there yet in the server: rows that follow others, sets, maps and documents, `latestEdit`, attachments, presence and
@@ -93,7 +93,7 @@ Not there yet in the client: the same parts of the protocol; rows that were ther
 How it is checked:
 
 - **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
-  to the model's devices. The two must hold the same after every step: in the 66 [vectors](/docs/spec/test-vectors) of 98 that
+  to the model's devices. The two must hold the same after every step: in the 68 [vectors](/docs/spec/test-vectors) of 100 that
   use only what is built, and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put back to an
   earlier copy, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost.
