@@ -7,6 +7,7 @@
   "scripts": {
     "test": "node --test --test-timeout=60000 'test/*.test.ts'",
     "measure": "node test/measure.ts",
+    "measure:cloudflare": "node cloudflare/measure.ts",
     "check": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,0 +1,10 @@
+{
+  // For measuring only, and deleted after: `pnpm measure:cloudflare`.
+  "name": "mofu-sync-measure",
+  "main": "worker.ts",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": true,
+  "durable_objects": { "bindings": [{ "name": "ACTORS", "class_name": "TestActor" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestActor"] }],
+  "vars": { "EPOCH": "0" }
+}
