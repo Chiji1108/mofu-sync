@@ -90,9 +90,16 @@ delete is remembered (`tombstoneRetention`, 90 days here), to tell devices that 
 **A delete wins over an edit, whichever arrives first.** An edit names the row it was made on. Where that is gone, the edit is answered
 *gone* and does not bring it back.
 
-**A message taken back before it was ever sent** is two changes in the outbox, the message and its delete. They are sent together and applied
-in order, in one transaction, so no other device is shown the message. The server does read its words:
-whatever follows the changes there is told of both.
+**A message taken back before the server had it** is two changes in the outbox, the message and its delete. Whether anyone is shown it
+depends on whether both go in one batch:
+
+- **In one batch**, they are applied in one transaction, and no other device is sent the message. So it usually is when both were written with no network.
+- **In two**, others are shown the message until the batch with the delete arrives. That is a moment, or as long as Alice's connection is gone
+  in between. It happens where the message was already on its way as the connection was lost, since a batch is sent again as it was;
+  and where more than a batch holds, about 1 MB, was written in between.
+
+Either way the server reads its words, and whatever follows the changes there is told of both. So an app does not promise that a message
+unsent offline was seen by nobody.
 
 ## Where the words have been
 
@@ -134,8 +141,9 @@ connection* beside what it has just removed, as the row is no longer there to sa
 </Accordion>
 <Accordion title="A message she unsent offline had a notification made of it.">
 
-If she also wrote it offline, the server is told of the message and of its delete in one transaction. A push sent straight away for each new message
-would show words nobody was ever to see. This is the case for which the app looks again before it sends.
+If she also wrote it offline, the server is told of the message and then of its delete, often in one transaction. A push sent straight away for each
+new message would show words that are already gone. This is the case for which the app looks again before it sends. Where the delete
+comes in a later batch, the push may have left before it.
 
 </Accordion>
 <Accordion title="The server had refused the message, and she presses Unsend on what is left.">
@@ -150,7 +158,7 @@ There is no row to delete. *Drop*, from [chapter 13](/docs/build/send-again), re
 <Quiz
   questions={[
     {"question": "Bob's edit of a task and Alice's delete of it cross. Why does the delete stand, even where the edit arrives last?", "options": ["Deletes are sent first.", "The edit names a row that is gone, and an update never makes a row.", "The server compares the two clocks."], "correct": 1, "explanation": "An edit is of one life of a row. When that life is over there is nothing for it to change.", "related": "/docs/architecture/conflicts"},
-    {"question": "Alice writes a message in a tunnel and unsends it before there is a network. Who reads it?", "options": ["Nobody at all: it never leaves her phone.", "No person, but the server does: both changes are sent, and what follows the changes is told of both.", "Everyone, for a moment."], "correct": 1, "explanation": "They are applied in one transaction, so no device is shown the message. The words did reach the server."},
+    {"question": "Alice presses Send as her train enters a tunnel, and unsends the message before there is a network again. Can Bob be shown it?", "options": ["No: what is unsent offline never leaves her phone.", "Yes, for a moment: the message may already have been in a batch, which is sent again as it was, and the delete comes in the next.", "No: a message and its delete are always applied in one transaction."], "correct": 1, "explanation": "Only where both go in one batch is nobody shown it, and the app does not choose the batches. The words reach the server in either case."},
     {"question": "Which of these still has the words an hour after a message was unsent?", "options": ["Bob's phone, which was connected.", "The row on the server.", "A history in Basin, and the backups of that day."], "correct": 2, "explanation": "Those exist to keep what was. How long they do is the app's to choose, and to say."},
     {"question": "The app wants to show \"Alice unsent a message\" in its place. What does it write?", "options": ["A delete: the tombstone can be shown.", "An update that empties the body and marks the row.", "A new message that says so."], "correct": 1, "explanation": "A deleted row has no place in the channel. An update keeps the place and removes the words."},
   ]}

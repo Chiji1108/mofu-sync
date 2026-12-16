@@ -32,6 +32,8 @@ export class App {
   pending: string[] = []
   sockets = 0
   messages = 0
+  /** What it says from now on does not arrive: the connection is gone, and the device does not know yet. */
+  lost = false
   private heard = new Set<() => void>()
   /** Who is signed in at the server, and whose the database is. */
   as: string
@@ -54,6 +56,8 @@ export class App {
         this.sockets++
         const ws = new WebSocket(`ws://${this.host.at}/?as=${this.as}`)
         ws.addEventListener('message', () => this.messages++)
+        const send = ws.send.bind(ws)
+        ws.send = (data) => void (this.lost || send(data))
         return ws
       },
     })
