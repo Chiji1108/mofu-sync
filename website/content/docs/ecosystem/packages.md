@@ -75,24 +75,33 @@ In `packages/`, with tests. None is published.
 
 | | What is there |
 | --- | --- |
-| `definition` | a definition's encoding and digest |
+| `definition` | a definition's encoding and digest, and whether one only adds to another |
 | `drizzle` | `define`, the column strategies, a device's `arrival` and `pending` |
 | `yjs` | the Yjs format |
 | `cli` | `mofu generate` |
 | `server` | the core: tables held whole, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts, a restore; the event log and `changed` |
 | `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
+| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes, pending. Tables held whole, values and counters, one definition |
+| `sqlocal` | the core on SQLocal: one of the tabs of a file connects, the others write and see what arrives |
 
 Not there yet in the server: partitions and pages, rows that follow others, sets, maps and documents, `latestEdit`, attachments, presence and
 broadcast, a check that corrects values, the control plane, the layers downstream, and the wire format: messages are JSON.
 
+Not there yet in the client: the same parts of the protocol; rows that were there before sync (`existing`); more than one definition; `migrate` and
+`kept`; the `tables` of the Drizzle part; the status *refused*; and an actor connected at the wish of a tab that is not the one that connects.
+
 How it is checked:
 
 - **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
-  to the model's devices. The two must hold the same after every step: in the 56 [vectors](/docs/spec/test-vectors) of 90 that
+  to the model's devices. The two must hold the same after every step: in the 58 [vectors](/docs/spec/test-vectors) of 92 that
   use only what is built, and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put back to an
   earlier copy, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost.
-- Nothing has run on Cloudflare itself.
+- **The client runs beside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what the app sees, what it
+  sends and what it tells the app must be the model's. It is then run against the core, with both sides writing between the parts of a difference, and over
+  real sockets against the actor in workerd, which is killed as they write.
+- **In a Chrome with no window**, the client runs on SQLocal: two devices, two tabs of one file, and a first view of 20,000 rows written to as it comes.
+- **On Cloudflare itself** the actor was run briefly, with up to 20 new devices at once ([what was seen](/docs/project/catch-up-compared#on-cloudflare)). The client has not been.
 
 ## The three parts of a client
 

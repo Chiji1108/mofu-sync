@@ -186,7 +186,8 @@ title: Open questions
   all ([Open questions](/docs/spec/open)).
 - What an actor costs on Cloudflare itself. Rows read and written, memory and time are
   [measured](/docs/architecture/cost#measured) in workerd on a laptop. To be tried there: how long a large transaction holds everyone up,
-  the memory of parts where many devices come back at once, and that an index is billed as the rows it counts.
+  the memory of parts where many devices come back at once on slow links or with a larger database
+  ([20 on a fast one lived](/docs/project/catch-up-compared#on-cloudflare)), and that an index is billed as the rows it counts.
 - Whether a device that is sent parts catches up while writes go on faster than it takes them, and the room it needs to keep the parts aside
   ([the specification's open points](/docs/spec/open)). The first is known to fail.
 - An entry of the event log is one row of SQLite's, 2 MB at most. A row near that size, changed while `changed` throws, does not fit with what
@@ -243,6 +244,12 @@ title: Open questions
   keeps the contract and changes what the server does. Whether a device
   that finds its own sync state broken should reset too: neither the
   specification nor the model has that cause.
+- **What the first client found the API does not say.**
+  - A browser is not told why a WebSocket was not opened, so *refused* looks like being offline. The
+    Worker would have to open the socket and then close it with a code of its own.
+  - With more than one definition, which of them a sync actor's name is of.
+  - How a tab that does not hold the lock has an actor connected, and hears its status.
+  - How a connection that has died without closing is noticed.
 - **The client marker.** Where it is kept rests on what each platform's
   pages say, and not all were read. Android's guide says Auto Backup
   leaves out `getNoBackupFilesDir()`, and its rule for a transfer from

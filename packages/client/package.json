@@ -1,0 +1,22 @@
+{
+  "name": "@mofu-sync/client",
+  "private": true,
+  "type": "module",
+  "description": "A device: what Mofu keeps in the app's own SQLite, and its connections",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test --test-timeout=60000 'test/*.test.ts'",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/definition": "workspace:*"
+  },
+  "devDependencies": {
+    "@mofu-sync/server": "workspace:*",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.28.0",
+    "fast-check": "^4.0.0",
+    "typescript": "^7.0.2",
+    "workerd": "^1.20261208.1"
+  }
+}

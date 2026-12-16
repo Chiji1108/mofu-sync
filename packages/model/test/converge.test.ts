@@ -392,6 +392,39 @@ vector('an edit waits while the batch before it is confirmed in catch-up and ano
   assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['applied', 'rejected'])
 })
 
+vector('an edit waits while the batch before it, of another column, is confirmed: what another wrote to its column before that batch is still in conflict with it', 2, (w) => {
+  const assign = (d: number, col: 'a' | 'b', value: number): Step => ({ do: 'set', d, table: 't', key: 'k', col, value, bad: false })
+  w.actor.rules = { a: 'overwrite', b: 'reject' }
+  w.step({ do: 'rules', rules: w.actor.rules })
+  w.step(make(0, 't', 'k'))
+  sync(w, 0)
+  sync(w, 1)
+  w.step(assign(0, 'b', 2))
+  w.step(assign(1, 'a', 3))
+  w.step({ do: 'push', d: 1 })
+  w.step(assign(1, 'b', 3))
+  // The other's is applied first, so the batch begins after it.
+  w.step({ do: 'push', d: 0 })
+  w.step({ do: 'actorReads', d: 0 })
+  ends(w)
+  assert.equal(w.actor.db.t.get('k')!.b.value, 2)
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['applied', 'rejected'])
+})
+
+vector('a row deleted and made again twice before any of it is sent is the last that was made', 2, (w) => {
+  w.step(make(0, 't', 'k', { a: 0 }))
+  sync(w, 0)
+  sync(w, 1)
+  w.step({ do: 'disconnect', d: 0 })
+  for (const a of [1, 2]) {
+    w.step({ do: 'delete', d: 0, table: 't', key: 'k', bad: false })
+    w.step(make(0, 't', 'k', { a }))
+  }
+  ends(w)
+  assert.equal(w.actor.db.t.get('k')!.a.value, 2)
+  assert.ok(w.devices[0]!.told.every(([, v]) => v === 'applied'))
+})
+
 // Under *latestEdit*. Every row begins with 0 in `a`; a device that is away writes by its own clock.
 const byEdit: Step = { do: 'rules', rules: { a: 'latestEdit', b: 'overwrite' } }
 const pass = (time: number): Step => ({ do: 'pass', time })

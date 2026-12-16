@@ -2,3 +2,7 @@ node_modules/
 .tanstack/
 .source/
 .cloudflare/
+.wrangler/
+.env
+.env.*
+.dev.vars*

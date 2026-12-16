@@ -66,6 +66,9 @@ Column strategies:
 - an edit made on top of an edit in flight is judged against that edit
   once it is confirmed: applied where the actor took the first as sent;
 - under *reject*, an edit made on top of a refused edit is refused too;
+- an edit made while the device's batch before it is in flight, to a column that another device wrote before
+  that batch was applied, is in conflict: confirming the batch raises the base of what the batch wrote, and of nothing else;
+- a row deleted and made again twice before any of it is sent is the last that was made;
 - under *server*, a second edit made while the first is in flight is
   merged again, and nothing of the other device's is lost;
 - a value corrected by the app's check, edited again while in flight;

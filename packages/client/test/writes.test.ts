@@ -1,0 +1,114 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import type { Change, Key, Operation, Value } from '@mofu-sync/server'
+import { Device, OutOfStep, type Session } from '../src/index.ts'
+import { nodeDatabase } from './node.ts'
+
+// What an app writes in ways the model has no word for: keys of every type, statements of many rows, conflict clauses.
+
+const col = (name: string, type: 'text' | 'integer' | 'real', nullable = false) => ({ name, type, nullable, representation: 'value' as const })
+const table = {
+  name: `odd "table's"`, key: ['room', 'at', 'x'], paged: false, actor: 'the actor',
+  columns: [col('room', 'text'), col('at', 'integer'), col('x', 'real'), col(`a 'col"`, 'text', true), { ...col('n', 'real'), representation: 'counter' as const }],
+}
+const make = async (count?: { statements: number }) => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table "odd ""table's""" ("the actor" text, at integer not null, room text not null, x real not null, "a 'col""" text unique, n real not null default 0, draft text, primary key ("the actor", room, at, x))`)
+  const device = new Device(nodeDatabase(() => db, count), { tables: [table], contract: 'c', manifest: 'c' })
+  await device.start('me', () => true)
+  const { session } = await device.open('w')
+  await device.welcome(session, { type: 'welcome', actor: 'a', identity: 'i', version: 0, lastBatch: 0, fullResync: true })
+  return { db, device, session }
+}
+const T = `"odd ""table's"""`
+const C = `"a 'col"""`
+const ops = (db: DatabaseSync) => db.prepare('select seq, op from mofu_outbox order by seq').all().map((r) => JSON.parse(r.op as string))
+const insert = (key: Key, c: Value, n: number, gen: string, arrival: number): Change => ({ table: table.name, kind: 'insert', key, gen, arrival, values: { room: key[0]!, at: key[1]!, x: key[2]!, [`a 'col"`]: c, n } })
+let version = 0
+const take = (device: Device, session: Session, changes: Change[], more: object = {}) => device.receive(session, { type: 'changes', changes, version: ++version, caughtUp: true, ...more })
+
+test('a key of several columns and types is the same key to the triggers and to what is received', async () => {
+  const { db, device, session } = await make()
+  const keys: Key[] = [['a', 1, 1], [`it's, "b"`, -5, 0.1], ['日本語\n', 2 ** 53 - 1, 1e300], ['', 0, -2.5]]
+  await take(device, session, keys.map((k, i) => insert(k, `${i}`, i, `g${i}`, i + 1)))
+  assert.equal(ops(db).length, 0, 'what Mofu writes is not recorded')
+  db.exec(`update ${T} set n = n + 0.5, draft = 'kept'`)
+  assert.deepEqual(ops(db).map((o) => [o.key, o.gen, o.amounts.n.amount]).sort(), keys.map((k, i) => [k, `g${i}`, 0.5]).sort())
+  assert.equal(db.prepare('select count(*) as n from mofu_rows').get()!.n, keys.length)
+  const push = (await device.push(session))!
+  const after = version
+  await take(device, session, keys.map((key, i): Change => ({ table: table.name, kind: 'update', key, gen: `g${i}`, values: { n: i + 0.5 } })), { after, batch: { number: push.batch, after, version: after + 1 }, results: push.ops.map((o: Operation) => [o.seq, 'applied']) })
+  assert.deepEqual(db.prepare(`select n, draft from ${T} order by n`).all().map((r) => [r.n, r.draft]), [0.5, 1.5, 2.5, 3.5].map((n) => [n, 'kept']))
+  assert.deepEqual([ops(db).length, db.prepare('select count(*) as n from mofu_rows where pending').get()!.n], [0, 0])
+})
+
+test('only synced columns that changed are recorded, and a statement may write many rows', async () => {
+  const { db } = await make()
+  db.exec(`insert into ${T} ("the actor", room, at, x, ${C}) values ('w', 'r', 1, 1, 'a'), ('w', 'r', 2, 1, null), (null, 'r', 3, 1, 'mine')`)
+  assert.equal(ops(db).length, 2, 'a row of no actor is the app\'s alone')
+  db.exec(`update ${T} set draft = 'x'`)
+  db.exec(`update ${T} set n = n, ${C} = ${C}`)
+  assert.equal(ops(db).length, 2)
+  db.exec(`update ${T} set ${C} = null where at = 1`)
+  assert.deepEqual(ops(db).at(-1), { kind: 'update', key: ['r', 1, 1], gen: ops(db)[0].gen, values: { [`a 'col"`]: { value: null, base: 0, on: null } }, amounts: {} })
+  assert.deepEqual(db.prepare('select distinct actor from mofu_rows').all().length, 1)
+})
+
+test('a row of the app\'s alone is an insert when it is given to a sync actor', async () => {
+  const { db } = await make()
+  db.exec(`insert into ${T} (room, at, x, ${C}) values ('r', 1, 1, 'a'); update ${T} set ${C} = 'b'`)
+  assert.equal(ops(db).length, 0)
+  db.exec(`update ${T} set "the actor" = 'w', n = 2`)
+  db.exec(`update ${T} set ${C} = 'c'`)
+  assert.deepEqual(ops(db).map((o) => [o.kind, o.values[`a 'col"`].value ?? o.values[`a 'col"`], o.values.n]), [['insert', 'b', 2], ['update', 'c', undefined]])
+})
+
+test('an upsert is an insert or an update, whatever the conflict clause', async () => {
+  const { db } = await make()
+  const upsert = (c: string) => db.exec(`insert into ${T} ("the actor", room, at, x, ${C}) values ('w', 'r', 1, 1, '${c}') on conflict do update set ${C} = excluded.${C}`)
+  upsert('a')
+  upsert('b')
+  db.exec(`insert or ignore into ${T} ("the actor", room, at, x, ${C}) values ('w', 'r', 1, 1, 'c')`)
+  db.exec(`update or ignore ${T} set ${C} = 'd'`)
+  db.exec(`update or replace ${T} set ${C} = 'e'`)
+  assert.deepEqual(ops(db).map((o) => o.kind === 'insert' ? o.values[`a 'col"`] : o.values[`a 'col"`].value), ['a', 'b', 'd', 'e'])
+  assert.equal(db.prepare('select count(*) as n from mofu_rows').get()!.n, 1)
+})
+
+test('what cannot be recorded is refused, and the app\'s write with it', async () => {
+  const { db } = await make()
+  db.exec(`insert into ${T} ("the actor", room, at, x, ${C}) values ('w', 'r', 1, 1, 'a'), ('w', 'r', 2, 1, 'b')`)
+  const before = JSON.stringify([db.prepare(`select * from ${T}`).all(), ops(db)])
+  assert.throws(() => db.exec(`replace into ${T} ("the actor", room, at, x, ${C}) values ('w', 'r', 1, 1, 'c')`), /replaced/)
+  assert.throws(() => db.exec(`update ${T} set room = 's' where at = 1`), /key/)
+  assert.throws(() => db.exec(`update ${T} set "the actor" = 'v' where at = 1`), /key/)
+  assert.equal(JSON.stringify([db.prepare(`select * from ${T}`).all(), ops(db)]), before)
+})
+
+test('a write rolled back leaves no record', async () => {
+  const { db } = await make()
+  db.exec(`begin; insert into ${T} ("the actor", room, at, x) values ('w', 'r', 1, 1); rollback`)
+  assert.deepEqual([ops(db).length, db.prepare('select seq from mofu_client').get()!.seq, db.prepare('select count(*) as n from mofu_rows').get()!.n], [0, 0, 0])
+})
+
+test('what does not follow on is refused whole', async () => {
+  const { db, device, session } = await make()
+  await take(device, session, [insert(['r', 1, 1], 'a', 0, 'g', 1)])
+  const at = version
+  await assert.rejects(take(device, session, [insert(['r', 2, 1], 'b', 0, 'h', 2), insert(['r', 1, 1], 'c', 0, 'i', 3)], { after: at }), OutOfStep)
+  assert.deepEqual([db.prepare(`select count(*) as n from ${T}`).get()!.n, db.prepare('select cursor from mofu_actors').get()!.cursor, db.prepare('select quiet from mofu_client').get()!.quiet], [1, at, 0])
+})
+
+test('the statements of a message do not grow with its rows', async () => {
+  const count = { statements: 0 }
+  const { db, device, session } = await make(count)
+  const many = (n: number) => Array.from({ length: n }, (_, i) => insert(['r', i, 1], `${i}`, 0, `g${i}`, i + 1))
+  count.statements = 0
+  const from = performance.now()
+  await take(device, session, many(50_000))
+  const first = count.statements
+  console.log(`50,000 rows: ${first} statements, ${Math.round(performance.now() - from)} ms`)
+  assert.ok(first < 20, `${first} statements`)
+  assert.equal(db.prepare(`select count(*) as n from ${T}`).get()!.n, 50_000)
+})
