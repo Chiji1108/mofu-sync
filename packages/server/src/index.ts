@@ -79,16 +79,16 @@ export class Core {
   version = 0
   /** When the oldest delete still remembered was made, by the actor's clock: what the host sets its alarm by. */
   oldestDelete: number | undefined
-  private expiredThrough = 0
-  private options: Options
-  private sql: Sql
-  private tables: Map<string, Table>
-  private connected = new Map<string, Connection>()
-  private partBytes: number
+  protected expiredThrough = 0
+  protected options: Options
+  protected sql: Sql
+  protected tables: Map<string, Table>
+  protected connected = new Map<string, Connection>()
+  protected partBytes: number
   /** In a transaction: what there is to tell an extension. */
-  private open = false
-  private telling: { after: number; bytes: number; changes: Told[]; sizes: number[] } = { after: 0, bytes: 0, changes: [], sizes: [] }
-  private inExtension = false
+  protected open = false
+  protected telling: { after: number; bytes: number; changes: Told[]; sizes: number[] } = { after: 0, bytes: 0, changes: [], sizes: [] }
+  protected inExtension = false
 
   constructor(options: Options) {
     this.options = options
@@ -158,7 +158,7 @@ export class Core {
     }
     this.catchUp(to, to.place.since, to.place.through)
   }
-  private catchUp(to: Connection, since: number | null, through: number) {
+  protected catchUp(to: Connection, since: number | null, through: number) {
     const { results, ...batch } = this.client(to.client)
     this.send([to], since, through, { caughtUp: true, batch, results })
   }
@@ -196,7 +196,7 @@ export class Core {
     }, { from, batch, results })
   }
 
-  private client(client: string): Batch & { results?: Result[] } {
+  protected client(client: string): Batch & { results?: Result[] } {
     const c = first(this.sql.run('select * from mofu_clients where client = ?', client))
     if (!c) return { number: 0, after: 0, version: 0, results: [] }
     return { number: c.batch as number, after: c.after as number, version: c.version as number, results: c.results === null ? undefined : (JSON.parse(c.results as string) as Result[]) }
@@ -236,12 +236,12 @@ export class Core {
       this.save(t, row, Object.keys(values), was)
     })
   }
-  private held(table: string, key: Key): Row {
+  protected held(table: string, key: Key): Row {
     const row = this.table(table).get(key)
     if (!row) throw new Error(`${table} has no row ${JSON.stringify(key)}`)
     return row
   }
-  private write(op: Omit<Extract<Operation, { kind: 'insert' }>, 'seq'> | Omit<Extract<Operation, { kind: 'update' }>, 'seq'> | Omit<Extract<Operation, { kind: 'delete' }>, 'seq'>, visibility?: { exclude?: string[]; include?: string[] }) {
+  protected write(op: Omit<Extract<Operation, { kind: 'insert' }>, 'seq'> | Omit<Extract<Operation, { kind: 'update' }>, 'seq'> | Omit<Extract<Operation, { kind: 'delete' }>, 'seq'>, visibility?: { exclude?: string[]; include?: string[] }) {
     this.transaction(() => {
       const { result, reason } = this.apply({ ...op, seq: 0 } as Operation, this.version, null, visibility)
       if (result !== 'applied') throw new Error(`${op.kind} of ${op.table} ${JSON.stringify(op.key)} was ${result}${reason ? `: ${reason}` : ''}`)
@@ -283,7 +283,7 @@ export class Core {
    * How one change is applied. `start` is the version before its batch, and `identity` null for a write of the app's on
    * the server.
    */
-  private apply(op: Operation, start: number, identity: string | null, said: { exclude?: string[]; include?: string[] } = {}): Judged {
+  protected apply(op: Operation, start: number, identity: string | null, said: { exclude?: string[]; include?: string[] } = {}): Judged {
     const t = this.tables.get(op.table)
     if (!t || !Array.isArray(op.key) || op.key.length !== t.key.length || !op.key.every((v, i) => v !== null && fits(t.columns.get(t.key[i]!)!, v))) return rejected('no such table or key')
     const row = t.get(op.key)
@@ -377,7 +377,7 @@ export class Core {
     return this.save(t, next, written, row.values)
   }
 
-  private resolve(t: Table, column: string, row: Row, incoming: Value, base: number, start: number, identity: string | null): Value | Rejected {
+  protected resolve(t: Table, column: string, row: Row, incoming: Value, base: number, start: number, identity: string | null): Value | Rejected {
     // A write of the app's on the server is not resolved: it sets the value.
     if (identity === null) return incoming
     const held = row.wrote[column] ?? row.arrival
@@ -387,14 +387,14 @@ export class Core {
     return value instanceof Rejected || fits(t.columns.get(column)!, value) ? value : new Rejected('the resolution gave no value of this column')
   }
 
-  private save(t: Table, row: Row, written: string[], before: Values): Judged {
+  protected save(t: Table, row: Row, written: string[], before: Values): Judged {
     row.version = this.version + 1
     const failed = this.attempt(() => t.update(row, written))
     return failed ?? this.took({ table: t.name, version: row.version, kind: 'update', row: row.values, was: Object.fromEntries(written.map((c) => [c, before[c]!])) })
   }
 
   /** A write the app's own constraints may refuse. Any other error is not the sender's, and undoes the transaction. */
-  private attempt(write: () => void): Judged | undefined {
+  protected attempt(write: () => void): Judged | undefined {
     try {
       write()
     } catch (e) {
@@ -403,7 +403,7 @@ export class Core {
     }
   }
 
-  private took(change: Told): Judged {
+  protected took(change: Told): Judged {
     this.version = change.version
     if (!this.options.extension) return applied
     this.telling.changes.push(change)
@@ -415,7 +415,7 @@ export class Core {
     return applied
   }
   /** Tells the first part of what there is to tell, cut between rows. */
-  private tell() {
+  protected tell() {
     const { after, bytes, changes, sizes } = this.telling
     let n = 1
     let told = sizes[0]!
@@ -461,7 +461,7 @@ export class Core {
       heads[least] = from[least]!.next()
     }
   }
-  private *deleted(through: number) {
+  protected *deleted(through: number) {
     // A life that began after what has been read was never sent.
     for (const d of this.sql.run('select * from mofu_tombstones where version > ? and arrival <= ? order by version', through, through)) {
       yield {
@@ -471,7 +471,7 @@ export class Core {
       }
     }
   }
-  private *written(t: Table, since: number | null, through: number) {
+  protected *written(t: Table, since: number | null, through: number) {
     for (const row of t.since(through)) yield { version: row.version, change: since === null || row.arrival > since ? inserted(t, row) : updated(t, row, since), visibility: row.visibility }
   }
 
@@ -480,7 +480,7 @@ export class Core {
    * the actor never holds more of it than a message, however much there is, and does its other work between them. What
    * many are sent alike is written once.
    */
-  private send(to: Connection[], since: number | null, from: number, last: Pick<Changes, 'caughtUp' | 'batch' | 'results'> = {}) {
+  protected send(to: Connection[], since: number | null, from: number, last: Pick<Changes, 'caughtUp' | 'batch' | 'results'> = {}) {
     if (to.length === 0) return
     const part: { json: string; visibility: Visibility }[] = []
     let bytes = 0
@@ -522,11 +522,11 @@ export class Core {
       this.oldestDelete = this.findOldest()
     })
   }
-  private findOldest() {
+  protected findOldest() {
     return first(this.sql.run('select at from mofu_tombstones order by version limit 1'))?.at as number | undefined
   }
 
-  private table(name: string): Table {
+  protected table(name: string): Table {
     const t = this.tables.get(name)
     if (!t) throw new Error(`no synced table is named "${name}"`)
     return t
@@ -560,14 +560,14 @@ const sum = (before: Value, amount: Value) => {
 
 const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
 const isValue = (t: Table, c: string) => t.columns.get(c)!.representation === 'value'
-function inserted(t: Table, row: Row): Change {
+export function inserted(t: Table, row: Row): Change {
   return {
     table: t.name, key: row.key, gen: row.gens[0]!, kind: 'insert', arrival: row.arrival,
     gens: row.gens.length > 1 ? row.gens.slice(1) : undefined, values: row.values,
     versions: some(Object.fromEntries(Object.entries(row.wrote).filter(([c]) => isValue(t, c)))), restarted: some(row.restarted),
   }
 }
-function updated(t: Table, row: Row, since: number): Change {
+export function updated(t: Table, row: Row, since: number): Change {
   const written = Object.keys(row.wrote).filter((c) => row.wrote[c]! > since)
   const gens = row.gens.slice(1).filter((_, i) => row.joined[i]! > since)
   return {

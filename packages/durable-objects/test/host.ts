@@ -5,7 +5,12 @@ import { buildSync } from 'esbuild'
 import * as workerd from 'workerd'
 import type { Change, Changes, Operation, Result, Value, Welcome } from '@mofu-sync/server'
 
-const script = buildSync({ entryPoints: [new URL('./actor.ts', import.meta.url).pathname], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024' }).outputFiles[0]!.text
+/** Builds the actor. `as` puts another core in the place of the server's, to be compared with it. */
+const build = (as?: { way: string; keep: number }) => buildSync({ entryPoints: [new URL('./actor.ts', import.meta.url).pathname], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024',
+  ...(as && { alias: { '@mofu-sync/server/events': new URL('../../server/src/events.ts', import.meta.url).pathname, '@mofu-sync/server': new URL('../../server/test/ways-entry.ts', import.meta.url).pathname }, define: { WAY: JSON.stringify(as.way), KEEP: String(as.keep) } }),
+}).outputFiles[0]!.text
+
+let script: string | undefined
 
 const config = (port: number, epoch: number) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
@@ -33,10 +38,10 @@ export class Host {
   folder: string
   at = ''
   process?: ChildProcess
-  constructor(folder: string) {
+  constructor(folder: string, as?: { way: string; keep: number }) {
     this.folder = folder
     mkdirSync(`${folder}/do`)
-    writeFileSync(`${folder}/actor.js`, script)
+    writeFileSync(`${folder}/actor.js`, as ? build(as) : (script ??= build()))
   }
   async start(epoch = 0) {
     const port = await freePort()
@@ -147,6 +152,8 @@ export class Client {
       if (this.sent <= m.batch.number) this.sent = 0
     }
     if (m.caughtUp) this.caughtUp = true
+    // Only where a log of every change is compared (`compare.ts`): a moment, with more to come.
+    if ('next' in m) this.ws!.send(JSON.stringify({ type: 'next' }))
     this.push()
   }
   private take(c: Change) {
@@ -154,6 +161,7 @@ export class Client {
     if (c.kind === 'delete') return void this.rows.delete(key)
     if (c.kind === 'insert') return void this.rows.set(key, { gens: [c.gen, ...(c.gens ?? [])], values: { ...c.values }, versions: c.versions ?? {}, arrival: c.arrival })
     const row = this.rows.get(key)!
+    if (!row && 'version' in c) return
     row.gens.push(...(c.gens ?? []))
     Object.assign(row.values, c.values)
     Object.assign(row.versions, c.versions)
