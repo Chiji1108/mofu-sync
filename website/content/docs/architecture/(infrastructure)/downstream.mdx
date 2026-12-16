@@ -196,6 +196,7 @@ A projection and a history look alike and promise different things.
   for longer than the stream keeps records, which it knows from its own
   clock. That is `since`, as one actor asks another
   ([Sync actor to sync actor](/docs/architecture/actor-to-actor)).
+- **It deletes what followed a deleted row itself.** Only the row's own delete is told, as it is to a device.
 - **It needs the latest rows, not each change.** So it could be told what the rows have come to since it was last told, as a
   device is, with no event log ([Not yet known](#not-yet-known)).
 - **A new projection starts from the actors, not from the stream.**

@@ -42,7 +42,7 @@ export class App {
   constructor(host: Host, as: string) {
     this.host = host
     this.as = this.account = as
-    this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text, draft integer); create table lines (id text primary key not null, room text not null, body text not null, workspace text)`)
+    this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text, draft integer); create table lines (id text primary key not null, room text not null, body text not null, workspace text); create table marks (line text not null, who text not null, workspace text, primary key (line, who))`)
     running.push({ stop: () => this.sync?.close() })
   }
   async open(of: Manifest = manifest, deaf = false) {

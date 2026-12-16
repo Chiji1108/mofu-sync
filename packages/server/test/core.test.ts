@@ -387,7 +387,7 @@ test('a row stays in its partition: what would move it is rejected, and what nam
   ] })
   assert.deepEqual(c.read()[0]!.results!.map(([, result]) => result), ['rejected', 'applied', 'rejected', 'applied'])
   assert.deepEqual({ ...db.prepare('select room, body from lines').get() }, { room: 'x', body: 'one row' })
-  assert.throws(() => core.update('lines', ['a'], { room: 'y' }), /stays in its partition/)
+  assert.throws(() => core.update('lines', ['a'], { room: 'y' }), /stays where it was made/)
   assert.throws(() => core.restartColumns('lines', ['a'], { room: 'y' }))
 })
 

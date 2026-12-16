@@ -132,6 +132,9 @@ Three things the rules left open, decided by what held when run.
 - **An operation needs no row on the device.** A row let go, or not
   taken again after starting over, is not kept for the operations that
   name it. They are sent as they are.
+- **The actor does not say which life of its parent a row was made on.** A device's insert does, since the parent may
+  have been deleted and made again meanwhile. But a difference always leaves the device with what the actor had, so there
+  the parent under that key is the right one.
 - **Two rules were dropped as not needed**: a tombstone remembering
   which life of its parent it followed (whoever knows the new parent has
   seen past the delete), and a tombstone not counting against someone

@@ -325,7 +325,8 @@ writes the app's row, and one index beside it.
 | `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, the generations of only those columns restarted, and the edit times of only those columns resolved by `latestEdit`, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
 
 - **Every synced table has all four**, and the index on the version. The one on the arrival is made where a table is
-  partitioned or paged. Mofu adds them when it sets the table up; the app
+  partitioned or paged. A table whose rows follow others has one on the columns that name the parent, unless its key
+  begins with them. Mofu adds them when it sets the table up; the app
   does not declare them, and a name that begins `_mofu_` is not the
   app's to use on a synced table.
 - **They are the server's alone.** No device is sent them, no contract
@@ -407,6 +408,8 @@ the commit. It runs in a savepoint of its own.
   catches the error itself. Nothing is dropped meanwhile, so the event log grows for as long as `changed` fails, and the app is told its size.
 - **A transaction that changed more than 1 MB is told in several calls**, cut between rows, so that none holds more than the actor has
   memory for. In the event log each is an entry. So `changed` does not take one call for the whole of what a write did.
+- **A delete is told once.** Rows that followed the deleted row are deleted too, and `changed` is told only of the row itself, as devices are.
+  Whatever keeps a copy deletes them from it too.
 - **What it writes to synced tables joins the transaction**, and is told in a call of its own when this one has returned. Calls
   never overlap. A `changed` that always writes never ends.
 - **Devices hear after the commit**, of the change and of what `changed` wrote to synced tables. What it broadcasts goes then too.

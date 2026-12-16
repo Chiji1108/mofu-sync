@@ -32,6 +32,14 @@ export type Row = {
 type Metadata = { g: string[]; j?: number[]; v?: Record<string, number>; r?: Record<string, number> }
 const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
 
+/** Who is sent a row that follows another: those who are sent both. */
+export function both(x: Visibility, y: Visibility): Visibility {
+  if (x === null || y === null) return x ?? y
+  if ('include' in x) return { include: x.include.filter((i) => sees(y, i)) }
+  if ('include' in y) return { include: y.include.filter((i) => sees(x, i)) }
+  return visibilityOf({ exclude: [...x.exclude, ...y.exclude] })
+}
+
 /** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
 export function fits(column: ColumnDefinition, value: Value): boolean {
   if (value === null) return column.nullable
@@ -44,12 +52,14 @@ export class Table {
   readonly name: string
   readonly columns: Map<string, ColumnDefinition>
   readonly key: string[]
-  /** Every device has all of it. Otherwise each has the partitions and the pages it asks for. */
-  readonly whole: boolean
   readonly paged: boolean
   readonly partitionBy: string | undefined
+  /** The columns that name the row each row of this follows, the table that one is in, and the tables whose rows follow this one's. */
+  readonly by: string[]
+  parent: Table | undefined
+  readonly followed: Table[] = []
   private sql: Sql
-  private statements: { one: string; delete: string; since: string; where: string; arrived: string; after: string }
+  private statements: { one: string; delete: string; following: string; deleteFollowing: string; since: string; where: string; arrived: string; after: string }
 
   constructor(sql: Sql, definition: TableDefinition) {
     this.sql = sql
@@ -57,18 +67,26 @@ export class Table {
     this.key = definition.key
     this.paged = definition.paged
     this.partitionBy = definition.partitionBy
-    this.whole = !definition.partitionBy && !definition.paged
+    this.by = definition.follows?.by ?? []
     this.columns = new Map(definition.columns.map((c) => [c.name, c]))
     const t = quote(this.name)
-    const where = this.key.map((c) => `${quote(c)} = ?`).join(' and ')
+    const is = (columns: string[]) => columns.map((c) => `${quote(c)} = ?`).join(' and ')
+    const where = is(this.key)
     this.statements = {
       where,
       one: `select * from ${t} where ${where}`,
       delete: `delete from ${t} where ${where}`,
+      following: `select * from ${t} where ${is(this.by)}`,
+      deleteFollowing: `delete from ${t} where ${is(this.by)}`,
       since: `select * from ${t} where _mofu_version > ? order by _mofu_version`,
       arrived: `select * from ${t} where ${this.partitionBy ? `${quote(this.partitionBy)} = ? and ` : ''}_mofu_arrival <= ? order by _mofu_arrival desc`,
       after: `select * from ${t} where ${this.partitionBy ? `${quote(this.partitionBy)} = ? and ` : ''}_mofu_arrival > ? order by _mofu_arrival`,
     }
+  }
+
+  /** Every device has all of it. Otherwise each has the partitions and the pages it asks for, and what follows their rows. */
+  get whole(): boolean {
+    return this.parent ? this.parent.whole : !this.partitionBy && !this.paged
   }
 
   /** Mofu's columns and index, made where the app's table has none. A table with rows of its own is not taken as it is. */
@@ -84,7 +102,9 @@ export class Table {
       this.sql.run(`alter table ${t} add column _mofu_metadata text`)
     }
     this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_version`)} on ${t} (_mofu_version)`)
-    if (!this.whole) this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_arrival`)} on ${t} (${this.partitionBy ? `${quote(this.partitionBy)}, ` : ''}_mofu_arrival)`)
+    // A key that begins with the row followed finds those that follow it already.
+    if (this.parent && this.by.some((c, i) => c !== this.key[i])) this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_follows`)} on ${t} (${this.by.map(quote).join(', ')})`)
+    if (this.paged || this.partitionBy) this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_arrival`)} on ${t} (${this.partitionBy ? `${quote(this.partitionBy)}, ` : ''}_mofu_arrival)`)
   }
 
   get(key: Key): Row | undefined {
@@ -115,7 +135,19 @@ export class Table {
   }
   /** Whether a column says where a row is: one that never changes. */
   places(column: string): boolean {
-    return this.key.includes(column) || column === this.partitionBy
+    return this.key.includes(column) || column === this.partitionBy || this.by.includes(column)
+  }
+  /** The row that one with these values follows. */
+  parentOf(values: Values): Row | undefined {
+    const key = this.by.map((c) => values[c])
+    return this.parent!.isKey(key) ? this.parent!.get(key) : undefined
+  }
+  /** The rows that follow one of the parent's. They are read as they are gone through. */
+  *following(key: Key): Iterable<Row> {
+    for (const row of this.sql.run(this.statements.following, ...key)) yield this.read(row)
+  }
+  deleteFollowing(key: Key) {
+    this.sql.run(this.statements.deleteFollowing, ...key)
   }
   partitionOf(values: Values): Value {
     return this.partitionBy ? values[this.partitionBy]! : null

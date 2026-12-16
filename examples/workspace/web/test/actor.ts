@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { toActor } from '../../../../packages/durable-objects/src/index.ts'
-import { channels, members, messages, reads } from '../../server/schema.ts'
+import { channels, members, messages, reactions, reads } from '../../server/schema.ts'
 import { WorkspaceActor } from '../../server/workspace.ts'
 
 // The example's workspace in workerd, over `proposed.ts`. The Worker before it has no sign-in: who asks is in the address.
@@ -22,6 +22,8 @@ export class TestActor extends WorkspaceActor {
     if (what === 'members') return db.select().from(members).all()
     if (what === 'delete') return this.mofu.delete(messages, { id: `${a.channelId}-${a.from}` })
     if (what === 'messages') return db.select().from(messages).where(eq(messages.channelId, a.channelId)).all()
+    if (what === 'react') return this.mofu.insert(reactions, { messageId: `${a.channelId}-${a.from}`, userId: a.who, emoji: '🎉' })
+    if (what === 'reactions') return db.select().from(reactions).all()
     if (what === 'reads') return db.select().from(reads).all()
     throw new Error(`there is no ${what}`)
   }

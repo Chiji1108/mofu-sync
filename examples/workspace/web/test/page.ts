@@ -112,6 +112,8 @@ async function workspace() {
     say: (from: number, rows: number, who = 'bob') => tell('say', { channelId, who, from, rows }),
     delete: (line: number) => tell('delete', { channelId, from: line }),
     messages: (): Promise<{ id: string; author: string; body: string }[]> => tell('messages', { channelId }),
+    react: (line: number, who: string) => tell('react', { channelId, from: line, who }),
+    reactions: (): Promise<{ messageId: string; userId: string; emoji: string }[]> => tell('reactions'),
     reads: (): Promise<{ userId: string; readTo: number }[]> => tell('reads'),
   }
 }
@@ -382,6 +384,50 @@ Object.assign(tests, {
     await until('Bob has the other', () => bob.line('this instead'))
     is(seen, false, 'what Bob saw of it')
     for (const d of [alice, bob, phone]) await d.close()
+  },
+  async 'reactions: one to a person, taken back, made while away, there with an older page, and gone with the message'() {
+    const w = await workspace()
+    await w.say(0, 120)
+    await w.react(5, 'carol')
+    const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
+    await until('both show the channel', () => alice.line('line 119') && bob.line('line 119'))
+    const kept = async (d: Device) => (await d.app.sqlite.sql<{ n: string }>`select messageId || ' ' || userId as n from reactions order by n`).map((r) => r.n.replace(`${w.channelId}-`, ''))
+    is([await kept(alice), (await w.reactions()).length], [[], 1], 'a reaction to a message that is not here')
+    await alice.press('👍', 'line 119')
+    await until('Bob sees it', async () => bob.line('line 119')?.includes('line 119 👍') && alice.button('Take 👍 back', 'line 119'))
+    await alice.press('Take 👍 back', 'line 119')
+    await until('it is taken back', async () => (await kept(bob)).length === 0 && (await w.reactions()).length === 1)
+
+    // The older page has the reaction that was not here.
+    while (!alice.line('line 5 ')) {
+      alice.button('Older messages')?.click()
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    await until('it came with its message', () => alice.line('line 5 ')?.includes('line 5 🎉'))
+
+    // Both react while away, to a message that is there and to one that is then deleted.
+    bob.app.network(false)
+    await bob.press('👍', 'line 118')
+    await bob.press('👍', 'line 117')
+    await until('they are shown here', async () => (await kept(bob)).length === 2)
+    await alice.press('👍', 'line 117')
+    await until('hers is sent', async () => (await w.reactions()).length === 2)
+    await w.delete(117)
+    await until('hers is gone with it', async () => !(await kept(alice)).some((k) => k.startsWith('117')))
+    bob.app.network(true)
+    await until('Alice sees the other', () => alice.line('line 118')?.includes('line 118 👍'))
+    await until('Bob is told of the one that is gone', () => bob.text.includes('reactions was deleted before your change arrived'))
+    is([await kept(bob), (await w.reactions()).map((r) => r.userId).sort()], [['118 bob'], ['bob', 'carol']], 'what is left')
+
+    // The message is taken back by the one who wrote it, and then she leaves the channel.
+    await bob.press('Unsend', 'line 118')
+    await until('it is gone with its reaction', async () => !alice.line('line 118') && (await w.reactions()).length === 1)
+    is([await kept(alice), await kept(bob)], [['5 carol'], []], 'the reactions on the devices')
+    await w.tell('channel', { channelId: 'random' })
+    await alice.press('# random')
+    await until('the channel is let go', async () => (await kept(alice)).length === 0)
+    is((await w.reactions()).length, 1, 'those of the server')
+    for (const d of [alice, bob]) await d.close()
   },
   async 'search: the server finds what this device has not, nothing of it is kept, and a result opens the channel there and reads nothing'() {
     const w = await workspace()

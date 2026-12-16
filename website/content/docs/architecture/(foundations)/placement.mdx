@@ -103,7 +103,7 @@ line, by the columns that hold the line's key.
   its rows.
 - **It ends with its row.** Deleting a row deletes the rows that follow
   it, on the sync actor and on every device, without a delete being sent
-  for each. An insert that names a row the sync actor does not have is
+  for each. If the sync actor refuses the delete, the device shows them all again. An insert that names a row the sync actor does not have is
   answered *gone*, so no tombstone need be remembered for it.
 - **A row may follow a row that follows another.** Its placement is found
   by following them.
@@ -113,10 +113,47 @@ line, by the columns that hold the line's key.
 - **It excludes whomever its row excludes**, and whomever its
   own check adds.
 
+**Deleting a row and letting it go are not the same.**
+
+| | The row is deleted | The device lets it go |
+| --- | --- | --- |
+| On this device | it goes, with what followed it | it goes, with what followed it |
+| On the sync actor and other devices | the same | nothing happens: they are told nothing |
+| Changes to the rows that followed it, not yet sent | are sent, and answered *gone* | are sent, and applied |
+| A row made again under its key | is another row: nothing that followed the first is seen with it | |
+| Taken up again | | it comes back with all that follows it |
+
 This is what a foreign key with "on delete cascade" says, and the app
 declares it as its library does. Mofu does not ask SQLite to enforce it:
 rows still arrive one at a time
 ([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
+
+### How many rows may follow one
+
+A page carries each of its rows with everything that follows it, in one message. Nothing
+asks for the rows that follow a row a few at a time. So the number is the app's to bound. Measured with
+one line and small rows of two text columns, the actor in workerd and the client on
+SQLite in Node, both on a laptop:
+
+| Rows that follow the line | The page | The actor: reading and sending it | Memory it took | The device: writing it | Deleting the line, on the actor |
+| --- | --- | --- | --- | --- | --- |
+| 1,000 | 0.1 MB | 7 ms | 7 MB | 8 ms | 1 ms |
+| 10,000 | 1.3 MB | 24 ms | 20 MB | 60 ms | 6 ms |
+| 50,000 | 6.5 MB | 127 ms | 54 MB | 285 ms | 25 ms |
+| 100,000 | 13 MB | 228 ms | 96 MB | not measured | 50 ms |
+| 300,000 | 40 MB | 715 ms | 195 MB | not measured | 152 ms |
+
+- **One more row costs the same however many there are**: the actor reads 8 rows and writes 3, and the device takes 0.3 ms.
+- **A page, and a delete of the line, read every one of them.** The delete writes each of them too, and is billed for it.
+- **On the device the app's table needs an index that begins with the columns that name the parent**, as for any foreign key. A reaction's key
+  begins with its message, so it has one. Without one, each delete of a message looks through the whole table.
+- **Memory is the limit.** A Durable Object has 128 MB for everything, and all that use the workspace share it. An actor that runs out is
+  stopped, the device asks for the same page again, and everyone there feels it. Nothing in Mofu prevents that.
+- **Keep to thousands for one row.** Reactions, files and a checklist are well within that. Where people could
+  make more, the app's check counts them and refuses the next one.
+- **What may grow without end is not a row that follows.** The comments on a popular post are a table
+  [partitioned](#partitions) by the post's id and paged: the device takes them up as the post is opened, a page at a time. The app then deletes them with the post
+  itself, and its check gives each comment the visibility of its post.
 
 ## Rows that exclude someone
 
@@ -219,7 +256,7 @@ nor do the reactions to it.
   every row changed since, for partitions it does not hold too,
   or it starts over. The sync actor does not skip ahead to the newest
   page of a busy partition: that took a rule of its own, and was left out.
-- The largest page, now that a page carries the rows that follow its
-  rows ([the protocol's list](/docs/spec/open)).
+- Whether the sync actor should refuse a page that is too large for it, and what the device is then told
+  ([How many rows may follow one](#how-many-rows-may-follow-one)).
 - Whether deleting a row should be able to leave the rows that follow it
   (a line taken back whose reactions are kept). This page says no.

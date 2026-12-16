@@ -103,9 +103,8 @@ excluded the identity.
   restarted since carries its new generation, and is put in place of what
   was held.
 - The device takes in the *deletes* first, then the *updates*, then the *inserts*, a row
-  after the one it follows. An *insert* may name its parent by a
-  generation that was coalesced into it since, which an *update* in the
-  same message tells.
+  after the one it follows. A parent changed last comes after its child, and may come
+  in a later part, so the order is made once all of them are there.
 
 So what was written and then written over, or made and then deleted, while
 a device was away is not sent to it. That is said of the reading: what was

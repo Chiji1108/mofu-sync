@@ -4,10 +4,10 @@ description: "A composite primary key, and rows that follow another row."
 ---
 
 <Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+The code is taken from [the app](/docs/build), which compiles against the API as declarations
+([Packages](/docs/ecosystem/packages#the-proposed-api)). What this chapter uses of it is built, and a test runs these same
+files in a real browser, against this actor
+([Scope and limitations](/docs/build#scope-and-limitations)).
 </Callout>
 
 ## Goal
@@ -89,6 +89,21 @@ export async function unreact(workspace: string, messageId: string, emoji: strin
 ```
 
 </Step>
+<Step>
+
+**One button does both**, by whether the person's own reaction is in the table:
+
+```tsx title="web/src/Channel.tsx"
+const liked = new Set(marks.filter((mark) => mark.userId === me && mark.emoji === '👍').map((mark) => mark.messageId))
+```
+
+```tsx title="web/src/Channel.tsx"
+<Button variant="ghost" size="sm" onClick={() => void (liked.has(message.id) ? unreact : react)(name, message.id, '👍')}>
+  {liked.has(message.id) ? 'Take 👍 back' : '👍'}
+</Button>
+```
+
+</Step>
 </Steps>
 
 ## What happens under the hood
@@ -99,7 +114,8 @@ export async function unreact(workspace: string, messageId: string, emoji: strin
   receives one keeps it if it has the message, and passes over it if
   not. It keeps nothing more to know this.
 - **A page of messages carries their reactions.**
-- **Letting a message go lets its reactions go.**
+- **Letting a message go lets its reactions go.** Nothing is deleted: the server still has
+  them, and they come back with the message.
 
 ## What if something goes wrong?
 
@@ -123,11 +139,22 @@ insert meets the first's row. There is one row.
 The check refuses it.
 
 </Accordion>
-<Accordion title="A reaction is made to a message the device no longer holds.">
+<Accordion title="The message is let go of before a reaction to it was sent.">
 
-It is
-sent. The device does not keep the row, since it does not hold the
+The reaction is sent all the same. The device does not keep the row, since it does not hold the
 message.
+
+</Accordion>
+<Accordion title="The server refuses to delete the message.">
+
+The message is back on the screen with its reactions, those that came meanwhile too.
+
+</Accordion>
+<Accordion title="A message gets very many reactions.">
+
+They come with it in one message, all of them. Thousands are no trouble. For what may
+grow without end, such as the comments on a post, use a partition instead
+([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
 
 </Accordion>
 </Accordions>
