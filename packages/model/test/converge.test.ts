@@ -5,7 +5,7 @@ import { World, type Step } from '../src/world.ts'
 import { expectOf, replay, vectorOf } from '../src/vectors.ts'
 import { keeper } from './keep.ts'
 import { history, many, rules, runs, steps } from './steps.ts'
-import type { Rows, Value } from '../src/model.ts'
+import type { Down, Rows, Value } from '../src/model.ts'
 
 /** The values of rows, without their versions. */
 const values = (rows: Rows) => [...rows].sort(([x], [y]) => (x < y ? -1 : 1)).map(([k, r]) => [k, r.a.value, r.b.value, r.n])
@@ -119,6 +119,25 @@ const sync = (w: World, d: number) => {
 }
 const make = (d: number, table: 't' | 'm' | 'c', k: string, v: Partial<{ a: number; b: Value; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include: number[]; bad: boolean }> = {}): Step =>
   ({ do: 'insert', d, table, key: k, bad: false, a: 1, b: 1, n: 0, doc: [], partition: 'x', parentKey: 'k', exclude: [], ...v })
+
+vector('a row made with one it follows, that was deleted and made again in the same batch, is not told of and is on no device', 2, (w) => {
+  for (const d of [0, 1]) {
+    sync(w, d)
+    w.step({ do: 'want', d, partition: 'x' })
+    sync(w, d)
+  }
+  w.step(make(0, 'm', 'k', { a: 1 }))
+  w.step(make(0, 'c', 'r'))
+  w.step({ do: 'delete', d: 0, table: 'm', key: 'k', bad: false })
+  w.step(make(0, 'm', 'k', { a: 2 }))
+  w.step({ do: 'push', d: 0 })
+  w.step({ do: 'actorReads', d: 0 })
+  for (const s of w.socks) assert.deepEqual((s.down.at(-1) as Extract<Down, { type: 'line' }>).changes.map((c) => `${c.kind} ${c.table}`), ['insert m'])
+  for (const d of [0, 1]) sync(w, d)
+  for (const d of w.devices) assert.deepEqual([d.confirmed.m.get('k')!.a.value, d.confirmed.c.size], [2, 0])
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+})
 
 vector('an insert made without knowing of a delete does not bring the row back', 2, (w) => {
   sync(w, 1)
