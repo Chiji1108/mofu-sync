@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { and, count, eq, gt, ne } from 'drizzle-orm'
+import { and, count, desc, eq, gt, ne, sql } from 'drizzle-orm'
 import { d1 } from '@mofu-sync/d1'
 import { arrival, days, hours, mofu, reject, visibleTo, type ActorVersion, type Changes, type Db } from '@mofu-sync/durable-objects'
 import { k2, type Stream } from '@mofu-sync/k2'
@@ -188,6 +188,28 @@ export class WorkspaceActor extends DurableObject<Env> {
     return Object.fromEntries(
       db.select().from(channels).all().map(({ id }) => [id, this.unread(id, reader, marks.get(id) ?? 0)]),
     )
+  }
+
+  // The newest messages with these words in them, and a little of each. Those that exclude whoever asks are not among them,
+  // and whoever is not a member is told nothing. Every message is read once for it.
+  search(reader: Identity, words: string) {
+    const { db } = this.mofu
+    if (!roleOf(db, reader)) return null
+    // Not LIKE, whose pattern may have 50 bytes here: 16 characters of Japanese.
+    const at = sql<number>`instr(lower(${messages.body}), lower(${words}))`
+    return db
+      .select({
+        id: messages.id,
+        channelId: messages.channelId,
+        author: messages.author,
+        excerpt: sql<string>`substr(${messages.body}, max(1, ${at} - 30), 120)`,
+        arrival: arrival(messages),
+      })
+      .from(messages)
+      .where(and(gt(at, 0), visibleTo(messages, reader)))
+      .orderBy(desc(arrival(messages)))
+      .limit(20)
+      .all()
   }
 
   // The app's own write: called by a scheduled job, or by another actor.

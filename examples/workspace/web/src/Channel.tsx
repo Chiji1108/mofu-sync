@@ -12,7 +12,7 @@ import { sendFile } from './files.ts'
 import { edit, react, send, unsend } from './messages.ts'
 import { say } from './notices.ts'
 import { here, typingIn } from './presence.ts'
-import { markRead, openChannel } from './reading.ts'
+import { markRead, openAt, openChannel } from './reading.ts'
 import { files, messages, reactions, unsaved } from './schema.ts'
 import { Sending } from './Sending.tsx'
 import { me } from './session.ts'
@@ -22,11 +22,11 @@ import { useStatus, useWorkspace } from './workspace.ts'
 
 const intoView = (line: HTMLLIElement | null) => line?.scrollIntoView({ block: 'center' })
 
-export function Channel({ id }: { id: string }) {
+export function Channel({ id, at }: { id: string; at?: number }) {
   const { name, actor } = useWorkspace()
   const channel = useMemo(() => actor.partition('messages', id), [actor, id])
   const [held, setHeld] = useState<HeldRange[]>([])
-  const [firstNew, setFirstNew] = useState<string | null>()
+  const [start, setStart] = useState<string | null>()
   const [changing, setChanging] = useState<string>()
   const status = useStatus(actor)
   const body = useDrafts((s) => s.drafts[id] ?? '')
@@ -43,14 +43,17 @@ export function Channel({ id }: { id: string }) {
   // The stretches of the channel this device has, the oldest first.
   useEffect(() => channel.ranges(setHeld), [channel])
 
-  // Where the new messages begin, as it was when the channel was opened: it
-  // does not move as they are read.
+  // The message the channel is opened at: the one that was searched for, or where
+  // the new messages begin, as it was then. It does not move as they are read.
   useEffect(() => {
     let open = true
-    void openChannel(channel, id).then((first) => open && setFirstNew(first))
+    void (at === undefined ? openChannel(channel, id) : openAt(channel, id, at)).then((found) => open && setStart(found))
     // Left before it had come, it says nothing of where reading stopped.
-    return () => void (open = false)
-  }, [channel, id])
+    return () => {
+      open = false
+      setStart(undefined)
+    }
+  }, [channel, id, at])
 
   // Where this tab is, and who is typing here. Neither is stored.
   useEffect(() => {
@@ -81,11 +84,11 @@ export function Channel({ id }: { id: string }) {
   // of it. The browser says nothing of a tab that is not being looked at.
   const end = useRef<HTMLLIElement>(null)
   const last = rows.findLast((message) => message.arrival !== null)?.arrival
-  // Nothing is read before the channel is shown from where the new messages begin.
+  // Nothing is read before the channel is shown from where it is opened at.
   const [shown, setShown] = useState(false)
   useEffect(() => {
-    if (firstNew === null || rows.some((message) => message.id === firstNew)) setShown(true)
-  }, [firstNew, rows])
+    if (start === null || rows.some((message) => message.id === start)) setShown(true)
+  }, [start, rows])
   useEffect(() => {
     if (!last || !shown) return
     const looking = new IntersectionObserver(([it]) => {
@@ -121,12 +124,16 @@ export function Channel({ id }: { id: string }) {
         <ul className="flex flex-col gap-1">
           {rows.map((message) => (
             <Fragment key={message.id}>
-              {message.id === firstNew && (
+              {message.id === start && at === undefined && (
                 <li ref={intoView} role="separator" className="border-b border-destructive text-xs text-destructive">
                   New
                 </li>
               )}
-              <li>
+              <li
+                id={message.id}
+                ref={message.id === start && at !== undefined ? intoView : undefined}
+                className={message.id === start && at !== undefined ? 'bg-accent' : undefined}
+              >
                 <b>{message.author}</b>{' '}
                 {changing === message.id ? (
                   <Words

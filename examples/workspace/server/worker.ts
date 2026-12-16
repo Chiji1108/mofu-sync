@@ -89,6 +89,12 @@ app.get('/workspaces/:id/unread', signedIn, async (c) => {
   return unread ? c.json(unread) : c.body(null, 403)
 })
 
+// Messages of one workspace, from the workspace itself.
+app.get('/workspaces/:id/search', signedIn, async (c) => {
+  const found = await c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`).search(c.get('identity'), c.req.query('q') ?? '')
+  return found ? c.json(found) : c.body(null, 403)
+})
+
 // Messages of every workspace the person is in, from the projection.
 app.get('/search', signedIn, async (c) => c.json(await search(c.env.SEARCH, c.get('identity'), c.req.query('q') ?? '')))
 

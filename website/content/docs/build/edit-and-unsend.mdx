@@ -79,7 +79,7 @@ to set.
   sets a column, `unsent`. The words are gone from the row as surely as with a delete, the place in the channel stays, and the
   app empties the files and reactions itself, since nothing was deleted for them to follow.
 - **"Edited."** A column the app sets with the edit. What the message said before is kept nowhere but in a history
-  ([chapter 23](/docs/build/history)).
+  ([chapter 24](/docs/build/history)).
 
 ## What happens under the hood
 
@@ -111,9 +111,10 @@ A delete reaches every place that takes part in sync. Copies made by something e
 | A device that is away | as it next connects. One that never does keeps it | nothing can be done |
 | A notification already shown | no | sends another push that withdraws it, where the platform has one. It may come late, or not at all. To be sure of it, do not put the words in the notification |
 | A notification about to be sent | no: the app was told of the message, and then of its delete | looks whether the message is still there just before sending, and says nothing where it is not |
-| The search of [chapter 22](/docs/build/search-across-workspaces) | yes, a little later | shows only what the workspace still has |
+| The search of [chapter 15](/docs/build/search) | yes, at once: it reads the workspace itself. What it found before stays on the screen until it is asked again | says so where such a message is opened |
+| The search of [chapter 23](/docs/build/search-across-workspaces) | yes, a little later | shows only what the workspace still has |
 | The stream, and what else reads it | the delete is delivered after the message, and the earlier record stays until the stream drops it | each reader removes what it kept |
-| A history ([chapter 23](/docs/build/history)) | no: it is there to keep every change | says so to the people who use the app, or leaves messages out of it |
+| A history ([chapter 24](/docs/build/history)) | no: it is there to keep every change | says so to the people who use the app, or leaves messages out of it |
 | Backups: copies in R2, and the point-in-time restore of a Durable Object, up to 30 days back | no: they are of a moment before | says how long they are kept. A workspace that is restored has the message again |
 | A screenshot, or what Bob remembers | no | |
 
