@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use sea_orm::sea_query::SimpleExpr;
-use sea_orm::{DatabaseConnection, DbErr, EntityTrait, PrimaryKeyTrait, Value};
+use sea_orm::{ColumnTrait, DatabaseConnection, DbErr, EntityTrait, PrimaryKeyTrait, Value};
 use tokio::sync::watch;
 
 type Key<E> = <<E as EntityTrait>::PrimaryKey as PrimaryKeyTrait>::ValueType;
@@ -77,34 +77,14 @@ pub struct Definition {
     pub tables: &'static [TableDefinition],
 }
 
-/// Rows that were in a table before it was first synced.
-pub enum Existing {
-    /// They are sent to the sync actor, and merge with what it has.
-    Keep,
-    /// They are removed, and the sync actor's are taken.
-    Replace,
-}
+/// A definition, and the app's entities that hold its rows. Each has one column more, named as the definition's actor is.
+pub struct SyncedTables;
 
-/// One kind of sync actor a device holds, and where its rows are in the app's tables.
-pub struct Holds;
-
-impl Holds {
+impl SyncedTables {
     pub fn of(_definition: &'static Definition) -> Self {
         todo!()
     }
-    /// One of the app's entities for the definition, found by its table name. One not given is not held on this device.
     pub fn table<E: EntityTrait>(self, _entity: E) -> Self {
-        todo!()
-    }
-    /// The column, in each of the tables, that holds the name of the sync actor a row belongs to.
-    pub fn actor(self, _column: &str) -> Self {
-        todo!()
-    }
-    /// Every row of the tables belongs to one sync actor.
-    pub fn one_actor(self, _name: impl Into<String>) -> Self {
-        todo!()
-    }
-    pub fn existing<E: EntityTrait>(self, _entity: E, _rows: Existing) -> Self {
         todo!()
     }
 }
@@ -124,8 +104,19 @@ impl Builder {
     {
         todo!()
     }
-    /// A generated definition, and the app's tables that hold it.
-    pub fn holds(self, _holds: Holds) -> Self {
+    /// Who is signed in, as the server names them.
+    pub fn identity(self, _identity: impl Into<String>) -> Self {
+        todo!()
+    }
+    pub fn tables(self, _tables: SyncedTables) -> Self {
+        todo!()
+    }
+    /// The app's own migrations, run where Mofu's triggers are off.
+    pub fn migrate<F, Fut>(self, _migrate: F) -> Self
+    where
+        F: FnOnce(DatabaseConnection) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<(), DbErr>> + Send,
+    {
         todo!()
     }
     /// Where this device keeps the bytes of attachments, and the most room they may take. One not
@@ -156,6 +147,22 @@ pub enum Error {
         /// `uploads` says which.
         uploads: bool,
     },
+    /// What was waited for will not come: Mofu has stopped trying to reach the sync actor. What was brought in before it stays.
+    Unavailable(Stopped),
+}
+
+/// Why Mofu has stopped trying by itself. The rows, the changes and the files are kept, and nothing is tried again until the app
+/// calls `retry`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Stopped {
+    /// Nobody is signed in at the server, or another than the database's.
+    Unauthenticated,
+    /// The person may not connect to this sync actor.
+    NoAccess,
+    /// The sync actor is no more.
+    Deleted,
+    /// The app took it off this device.
+    Removed,
 }
 
 /// What an attachment column holds: bytes kept outside the row, named. Mofu makes one from a
@@ -193,7 +200,7 @@ pub enum AttachmentLocation {
     /// The device that made it has not sent its bytes yet.
     Pending,
     /// Released, or not this person's to read.
-    Nowhere,
+    Unavailable,
 }
 
 /// An attachment this device made, on its way to the server.
@@ -204,8 +211,14 @@ pub struct Upload {
     pub size: u64,
     /// The bytes storage has taken.
     pub sent: u64,
-    /// The server will not take it: "too large" or "taken". The write that references it comes back rejected.
-    pub refused: Option<&'static str>,
+    /// The server will not take it. The write that references it comes back rejected.
+    pub rejected: Option<UploadRejected>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UploadRejected {
+    TooLarge,
+    IdTaken,
 }
 
 /// What is said of a file beside its bytes.
@@ -213,7 +226,7 @@ pub struct Upload {
 pub struct About<'a> {
     pub name: Option<&'a str>,
     /// The app's own part, as JSON.
-    pub app: Option<&'a str>,
+    pub meta: Option<&'a str>,
 }
 
 /// The attachments of one sync actor. An attachment belongs to the actor it was made for.
@@ -248,18 +261,27 @@ impl std::fmt::Display for Error {
 }
 impl std::error::Error for Error {}
 
-/// The outcome of an operation of the app's, where it was not applied.
+/// A change the server did not apply. The row is already as the server has it.
 #[derive(Clone, Debug)]
-pub struct OperationOutcome {
-    /// Of this database alone, and never given again: of two that name one row, the greater is of the later write.
+pub struct FailedChange {
     pub id: i64,
-    pub actor: String,
+    pub actor: ActorName,
     pub table: String,
-    pub key: Vec<Value>,
     pub change: Change,
-    /// What it wrote, by column, and for a counter of an update what it added: to write again, or not. `None` for a delete.
-    pub values: Option<Vec<(String, Value)>>,
-    pub outcome: Outcome,
+    pub failure: Failure,
+}
+
+impl FailedChange {
+    /// What was written to a column, where the change is one of this table's and wrote it.
+    pub fn value<C: ColumnTrait>(&self, _column: C) -> Option<Value> {
+        todo!()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ActorName {
+    pub kind: &'static str,
+    pub id: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -270,21 +292,30 @@ pub enum Change {
 }
 
 #[derive(Clone, Debug)]
-pub enum Outcome {
-    /// The app's check on the server refused it, with its reason; or a column's resolution did.
+pub enum Failure {
     Rejected(String),
-    /// The row was deleted, or made again, before the change arrived.
-    Gone,
-    /// No result will come (after a restore, say); whether it was applied is not known.
-    Removed,
-    /// Never sent, and it will not be: the sync actor was restored or let go of, or the app's sync contract changed what
-    /// the operation means.
-    Reset,
+    RowDeleted,
+    /// It may have been applied.
+    Unknown,
+    /// It was not applied, and will not be.
+    NotSent,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+/// Whether what is asked of is here. `Ready`: it is, and nothing there is nothing to show. `Loading`: it is coming.
+/// `Unavailable`: it is not here and cannot come now; the actor's `connection` says why.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Status {
-    /// Not connected. Changes are kept and sent later.
+    Loading,
+    Ready,
+    Unavailable,
+}
+
+/// How this device stands with a sync actor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Connection {
+    /// Not tried yet, or being tried.
+    Connecting,
+    /// Not connected. Changes are kept and sent later, and Mofu tries again.
     Offline,
     /// Connected, with changes still to send or to receive.
     Syncing,
@@ -293,25 +324,16 @@ pub enum Status {
     /// The server does not take this app's sync contract: the app must be updated, or the server is mid-deploy.
     /// Changes are kept, and Mofu tries again.
     Incompatible,
-    /// Nobody is signed in at the server, or another than the database's account. Like the two that follow it is what the server has
-    /// said: nothing is tried again until the app calls `connect`, and the rows, the changes and the files are kept.
-    Unauthenticated,
-    /// The person may not connect to this sync actor.
-    Refused,
-    /// The sync actor is no more.
-    Ended,
-    /// This database's client id is not the one this installation is known by, or the server has
-    /// applied changes it never sent: it may have come from a backup or from another machine. Nothing is sent or received until the app
-    /// calls `start_as_new_client`.
-    ClientUnconfirmed,
+    /// Mofu has stopped trying.
+    Stopped(Stopped),
 }
 
-/// What `outcomes` gives.
-pub struct Outcomes<'a>(std::marker::PhantomData<&'a ()>);
+/// What `failed_changes` gives.
+pub struct FailedChanges<'a>(std::marker::PhantomData<&'a ()>);
 
-impl Outcomes<'_> {
+impl FailedChanges<'_> {
     /// Waits for the next. The one before is kept in the database until then: where the app is closed before, it is told again.
-    pub async fn next(&mut self) -> Result<OperationOutcome, Error> {
+    pub async fn next(&mut self) -> Result<FailedChange, Error> {
         todo!()
     }
 }
@@ -319,94 +341,74 @@ impl Outcomes<'_> {
 pub struct Mofu;
 
 impl Mofu {
-    /// The database is the app's own, already open and migrated. `account` is whose it is: the person signed in, named as the
-    /// app's Worker names them to the sync actor. The first one it is opened for has it from then on, and `start` for another
-    /// fails before anything is read. Until someone is signed in the app uses its database without Mofu.
-    pub fn builder(_db: DatabaseConnection, _account: impl Into<String>) -> Builder {
+    pub fn builder(_db: DatabaseConnection) -> Builder {
         todo!()
     }
-    /// A sync actor, by its name. This alone connects to nothing and stores nothing.
-    pub fn actor(&self, _name: &str) -> Actor<'_> {
+    /// A sync actor. This alone connects to nothing and stores nothing.
+    pub fn actor(&self, _definition: &'static Definition, _id: &str) -> Actor<'_> {
         todo!()
     }
-    /// The outcomes of operations that were not applied. The rows are already as the server has them.
-    pub fn outcomes(&self) -> Outcomes<'_> {
+    pub fn failed_changes(&self) -> FailedChanges<'_> {
         todo!()
     }
-    /// The sync actors this device has something for that they may not have, by name, those not connected too:
-    /// a change of the app's they have not answered, of a row deleted or let go of as well, or a file not known
-    /// to be stored (`uploads`). It is what `let_go` fails on. Empty, nothing is lost by signing out.
-    pub fn pending(&self) -> watch::Receiver<BTreeSet<String>> {
-        todo!()
-    }
-    /// Go on as a new client, where the status is `ClientUnconfirmed`. The database takes a new
-    /// client id, and every sync actor it holds is reset: what was not confirmed leaves the outbox
-    /// and comes through `outcomes` as removed, since the database it came from may have sent it.
-    /// Rows are kept, and each actor is then taken whole.
-    pub async fn start_as_new_client(&self) -> Result<(), Error> {
-        todo!()
-    }
-    /// A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent.
-    pub async fn migrate<F, Fut>(&self, _migration: F) -> Result<(), Error>
-    where
-        F: FnOnce() -> Fut,
-        Fut: Future<Output = Result<(), DbErr>>,
-    {
+    pub fn pending(&self) -> watch::Receiver<BTreeSet<ActorName>> {
         todo!()
     }
 }
 
-/// One sync actor, as this device has it.
+/// Kept for as long as this is: let it drop to release.
+#[must_use = "dropped at once, it holds nothing"]
+pub struct Hold<'a>(PhantomData<&'a Mofu>);
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {}
+}
+
 pub struct Actor<'a>(PhantomData<&'a Mofu>);
 
-impl Actor<'_> {
-    /// Hold it, and stay connected to it: its rows arrive in the app's tables, and what the app writes
-    /// there is sent. Connects again by itself after a connection is lost. It does not wait to be
-    /// connected: `status` says.
-    pub async fn connect(&self) -> Result<(), Error> {
+impl<'a> Actor<'a> {
+    pub fn id(&self) -> &str {
         todo!()
     }
-    /// Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent
-    /// once connected again.
-    pub async fn disconnect(&self) -> Result<(), Error> {
+    /// Stay connected, for as long as what is given back is kept.
+    pub fn hold(&self) -> Hold<'a> {
         todo!()
     }
-    /// Stop holding it. Its rows and files are removed from this device; nothing is deleted on the server.
-    /// Where that would lose something, it gives `Error::PendingChanges` and changes nothing.
-    pub async fn let_go(&self) -> Result<(), Error> {
+    /// Try again now: where Mofu has stopped, or rather than wait for its next try.
+    pub fn retry(&self) {
         todo!()
     }
-    /// Stop holding it, whatever only this device has. The changes come through `outcomes`, `Reset` where
-    /// they were never sent and `Removed` where they were and may have been applied, and the files are gone.
-    pub async fn let_go_discarding(&self) -> Result<(), Error> {
-        todo!()
-    }
-    /// Wait until the actor has answered everything written on this device up to the call. What is written
-    /// after is not waited for. Answered is not accepted: what was refused comes through `outcomes`. It sends
-    /// nothing that would not be sent without it: where the device is not connected it waits, and dropping the
-    /// future ends the wait. Bytes of files are not waited for (`uploads`).
-    pub async fn wait_for_pending_writes(&self) -> Result<(), Error> {
-        todo!()
-    }
+    /// Of the tables that are held whole.
     pub fn status(&self) -> watch::Receiver<Status> {
         todo!()
     }
-    /// Bytes kept outside the rows: photos, videos, documents.
+    pub fn connection(&self) -> watch::Receiver<Connection> {
+        todo!()
+    }
+    pub fn partition<E: EntityTrait>(&self, _entity: E, _value: impl Into<Value>) -> Partition<'a, E> {
+        todo!()
+    }
+    /// It waits, and fails, as the loads of a `Partition` do.
+    pub async fn load_rows<E: EntityTrait>(&self, _entity: E, _keys: impl IntoIterator<Item = Key<E>>) -> Result<(), Error> {
+        todo!()
+    }
+    /// Until the actor has answered everything written up to the call. It waits, and fails, as the loads of a `Partition` do.
+    pub async fn wait_for_pending_writes(&self) -> Result<(), Error> {
+        todo!()
+    }
+    /// Fails with `Error::PendingChanges`, and changes nothing, where something is only on this device.
+    pub async fn remove_from_device(&self) -> Result<(), Error> {
+        todo!()
+    }
+    pub async fn remove_from_device_discarding_changes(&self) -> Result<(), Error> {
+        todo!()
+    }
     pub fn attachments(&self) -> Attachments<'_> {
-        todo!()
-    }
-    /// One partition of a table.
-    pub fn partition<E: EntityTrait>(&self, _entity: E, _value: impl Into<Value>) -> Partition<'_, E> {
-        todo!()
-    }
-    /// Rows by their keys, brought in over the socket and held from then on.
-    pub async fn fetch<E: EntityTrait>(&self, _entity: E, _keys: impl IntoIterator<Item = Key<E>>) -> Result<(), Error> {
         todo!()
     }
 }
 
 /// The order in which rows reached the sync actor, for a query of the app's: to select, to order by, or to
-/// compare. `actor` is the column that holds the name of the row's sync actor, as it was named to `Holds`. NULL
+/// compare. `actor` is the column that holds the name of the row's sync actor. NULL
 /// where the actor has not confirmed the row yet. It is for reading, and for tables that are synced.
 pub fn arrival<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
     todo!()
@@ -415,46 +417,58 @@ pub fn arrival<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
 /// Whether the app has written the row and the sync actor has not answered yet, for a query of the app's: to
 /// select, or to filter by. `actor` is as it is for `arrival`. True from the write until the result arrives,
 /// sent or not. A row the app deleted is not in its table to ask of: `Mofu::pending` counts those too.
-pub fn pending<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
+pub fn is_pending<E: EntityTrait>(_entity: E, _actor: E::Column) -> SimpleExpr {
     todo!()
 }
 
+/// One partition of a table, in one sync actor. Naming it does nothing.
+///
+/// Each `load_…` ends once the rows are in the app's table, and holds the partition until then. Where what it asks for is here
+/// already, it ends at once, connected or not. While Mofu itself goes on trying (`Connecting`, `Offline`, `Incompatible`) it waits;
+/// dropped, it ends. Where Mofu has stopped trying it fails with `Error::Unavailable`.
 pub struct Partition<'a, E>(PhantomData<(&'a Mofu, E)>);
 
 /// Rows of a partition that this device holds with none missing between them: those whose arrival is greater than `after`,
 /// and no greater than `through`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeldRange {
-    /// 0 where the first row of all is held: there is nothing older to ask for.
     pub after: i64,
     /// `None` where the newest row is held: new rows join this range as they come.
     pub through: Option<i64>,
 }
 
-/// What asks for a page comes back with the range it is then in, and with `None` where the partition was let go of.
-impl<E: EntityTrait> Partition<'_, E> {
-    /// Take the newest page, and every new row from now on.
-    pub async fn want(&self) -> Result<Option<HeldRange>, Error> {
+impl HeldRange {
+    pub fn has_older(&self) -> bool {
+        self.after > 0
+    }
+    pub fn has_newer(&self) -> bool {
+        self.through.is_some()
+    }
+}
+
+impl<'a, E: EntityTrait> Partition<'a, E> {
+    pub fn status(&self) -> watch::Receiver<Status> {
         todo!()
     }
-    /// Take the page before a range, and with `None` the page before the newest rows held now.
-    pub async fn older(&self, _range: Option<HeldRange>) -> Result<Option<HeldRange>, Error> {
+    /// Keep it on this device and up to date, and its actor connected, for as long as what is given back is kept.
+    pub fn hold(&self) -> Hold<'a> {
         todo!()
     }
-    /// Take the page after a range. Where it meets the next one the two are one.
-    pub async fn newer(&self, _range: HeldRange) -> Result<Option<HeldRange>, Error> {
+    pub async fn load_newest(&self) -> Result<(), Error> {
         todo!()
     }
-    /// Take a page on each side of an arrival, and the newest page as `want` does: where someone stopped reading, say.
-    pub async fn around(&self, _arrival: i64) -> Result<Option<HeldRange>, Error> {
+    /// The page before a range, or before the newest rows held where none is named.
+    pub async fn load_older(&self, _range: Option<HeldRange>) -> Result<(), Error> {
         todo!()
     }
-    /// What is held, the oldest first. Between one range and the next there may be rows this device does not have.
+    pub async fn load_newer(&self, _range: HeldRange) -> Result<(), Error> {
+        todo!()
+    }
+    /// A page on each side of an arrival, and the newest page.
+    pub async fn load_around(&self, _arrival: i64) -> Result<(), Error> {
+        todo!()
+    }
     pub fn ranges(&self) -> watch::Receiver<Vec<HeldRange>> {
-        todo!()
-    }
-    /// Stop receiving it, and remove its rows from this device. What was written to them is still sent.
-    pub async fn let_go(&self) -> Result<(), Error> {
         todo!()
     }
 }

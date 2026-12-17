@@ -1,0 +1,93 @@
+---
+title: Mofu in Jetpack Compose
+description: Hold a channel while its screen is shown, and show what is here and why something is not.
+---
+
+There is no package for Compose. `mofu-room` gives what a screen needs: a `hold()` that lasts as long as the coroutine it is in, and
+`StateFlow`s, which Compose reads already. This page is how the two meet.
+
+The code is the [example app's](/docs/build/native-apps), and compiles against
+[the proposed API](/docs/ecosystem/packages#the-proposed-api). The client behind it is not built, so nothing here has been run.
+
+## Hold it while it is shown
+
+`LaunchedEffect` begins when the screen is shown, and is cancelled when it goes or its key is another:
+
+```kotlin title="android/src/main/kotlin/ChannelScreen.kt"
+val workspace = remember(mofu, workspaceId) { mofu.actor(Sync.workspace, workspaceId) }
+val channel = remember(workspace, channelId) { workspace.partition<MessageEntity>(channelId) }
+// For as long as the screen is there.
+LaunchedEffect(channel) { channel.hold() }
+```
+
+`remember` keeps the same channel from one recomposition to the next, so the effect is not begun again. Naming a partition connects to
+nothing and stores nothing.
+
+There is nothing to call as the screen goes. The rows stay on the phone for seven days after the last screen let go of them, so going
+back shows them at once.
+
+A screen that shows only tables held whole, such as a list of tasks, holds the actor in the same way: `workspace.hold()`.
+
+`LaunchedEffect` goes on while the app is in the background, for as long as Android lets the process run. To let go there too, hold
+inside `repeatOnLifecycle(Lifecycle.State.STARTED)`.
+
+## Read the rows
+
+Through Room, as in any app. Begin with null and not with an empty list, so that a query that has not run yet is not taken for a
+channel with nothing in it:
+
+```kotlin title="android/src/main/kotlin/ChannelScreen.kt"
+// Reading is the app's own, through Room, as before. Null until the query has run.
+val messages by remember(db, channelId) { db.messages().inChannel(channelId) }.collectAsState(null)
+val status by channel.status.collectAsState()
+val ranges by channel.ranges.collectAsState()
+```
+
+## Say why nothing is there
+
+An empty list has three reasons, and `status` tells them apart. Show the rows whenever there are any, and look at `status` only
+where there are none:
+
+```kotlin title="android/src/main/kotlin/ChannelScreen.kt"
+if (messages?.isEmpty() == true) {
+    when (status) {
+        Status.Loading -> Text("Loading…")
+        Status.Ready -> Text("No messages yet")
+        Status.Unavailable -> Text("These messages are not on this phone yet")
+    }
+}
+```
+
+## Say how the connection is
+
+`connection` is about the server, and `status` about this phone. Offline with the rows here is `Offline` and `Ready`.
+
+```kotlin title="android/src/main/kotlin/ChannelScreen.kt"
+val connection by workspace.connection.collectAsState()
+when (connection) {
+    Connection.Synced -> {}
+    Connection.Connecting -> Text("Connecting")
+    Connection.Syncing -> Text("Syncing")
+    Connection.Offline -> Text("Offline: your changes are kept")
+    Connection.Incompatible -> Text("This version cannot sync just now. Update the app if you can")
+    Connection.Unauthenticated -> Text("Sign in again to sync")
+    Connection.NoAccess -> Text("You no longer have access to this workspace")
+    Connection.Deleted -> Text("This workspace was deleted")
+    Connection.Removed -> Text("This workspace was removed from this phone")
+}
+```
+
+In the last four Mofu has stopped trying, and goes on at `workspace.retry()`
+([Is it here, and are we connected](/docs/architecture/device#is-it-here-and-are-we-connected)).
+
+## Load older rows
+
+```kotlin title="android/src/main/kotlin/ChannelScreen.kt"
+scope.launch {
+    // Where Mofu has stopped trying, `ConnectionLine` says so already.
+    try { channel.loadOlder() } catch (_: UnavailableException) {}
+}
+```
+
+Offline, a load waits for the connection. `scope` is the screen's, so a load still waiting ends when the screen goes.
+Catch `UnavailableException` alone: a coroutine is cancelled by an exception too, and that one must pass.

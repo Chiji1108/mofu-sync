@@ -21,13 +21,13 @@ the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 ```ts title="server/workspace.ts"
 // For the search across workspaces. The sync needs none of it.
-downstream: { to: k2(this.env.CHANGES), tables: { members: true, messages: true } },
+downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true } },
 ```
 
 | Part | Package | Where it runs | What it is for |
 | --- | --- | --- | --- |
 | Sync | `@mofu-sync/server`, `@mofu-sync/durable-objects` | the actor | Sync |
-| The stream | `@mofu-sync/k2` | the actor | Its rows, for anything outside to follow |
+| The stream, of K2 | none: the `downstream` option | the actor | Its rows, for anything outside to follow |
 | A projection | `@mofu-sync/d1` | a Worker on a timer | Tables to query across sync actors |
 | Search by meaning | none: the app's code, shown in [the example](/docs/build/search-by-meaning) | a Worker | Finding what was meant, and not the words |
 
@@ -63,7 +63,7 @@ week late tells each row once.
 ### What it does not give
 
 It is not a history. Who changed what, and what a row was before, is not in it. An app that must act on each change has
-[`changed`](/docs/architecture/server#when-changed-is-called), in the actor and in the transaction.
+[`onChange`](/docs/architecture/server#when-changed-is-called), in the actor and in the transaction.
 
 ## The records
 
@@ -93,16 +93,16 @@ are in it.
 ## A projection
 
 **It is the app's tables again, in one database**, each row with `actor`, `version`, and whom it is for
-(`excluded`, `included`).
+(`hiddenFrom`, `visibleTo`).
 
 ```ts title="server/reader.ts"
-export default reader<Env>((env) => ({
-  stream: env.CHANGES,
-  // Messages of every workspace in one database, to search across them,
-  // and the members, to say whose they are to read.
-  into: projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
-  // The first time, and when it was away for too long: every workspace tells of itself again.
-  missed: () => tellAllAgain(env),
+// A Worker of its own, on a timer: it keeps the messages and the members of every workspace in one database.
+export default projection<Env>((env) => ({
+  from: env.CHANGES,
+  to: env.SEARCH,
+  definition: workspace,
+  // Whom to ask for everything again, where it is new or has missed some.
+  actors: { namespace: env.WORKSPACES, ids: () => liveWorkspaces(env) },
 }))
 ```
 
@@ -125,17 +125,17 @@ it: it holds every row, so **whatever answers from it asks whether this person m
 ## Beginning, recovering and filling again
 
 These are one operation. **The actor begins a new pass, and tells every row.**
-It is asked for with `mofu.tellAgain()`, returns at once, and is the alarm's work from there.
+It is asked for with `republish()`, returns at once, and is the alarm's work from there.
 
 | When | Who begins it |
 | --- | --- |
-| The projection is new | the app, for each of its actors |
-| The reader was away for longer than the stream keeps records | the app, for each of its actors. The reader notices by its own clock, and calls `missed` |
+| The projection is new | the projection, for each of the app's actors |
+| The reader was away for longer than the stream keeps records | the same. It notices by its own clock |
 | The projection was lost, or set back in time | the app, for each of its actors |
 | The actor was given a downstream, or other tables or columns to tell | the actor, as it starts |
-| Deletes expired in the actor before they were told, because the stream could not be reached for longer than `tombstoneRetention` | the actor |
+| Deletes expired in the actor before they were told, because the stream could not be reached for longer than tombstones are kept | the actor |
 
-The app goes through [its own list of actors](/docs/architecture/actors#the-app-keeps-the-list). The stream cannot
+The projection is given [the app's own list of actors](/docs/architecture/actors#the-app-keeps-the-list) (`ids`). The stream cannot
 name them: an actor that has been quiet for longer than the stream keeps records is not in it.
 
 **A pass ends, whatever is written meanwhile.** It goes through the rows in the order of their versions up to the one at which it
@@ -143,7 +143,7 @@ began. A row that changes moves behind that, so what is left only gets less.
 
 **The projection stays in use.** What it holds is replaced row by row, and what is no longer there is deleted at the end
 of the pass. Where it was never complete, it is incomplete until then. An app that would rather not show that fills a new database and
-switches to it when the list is done.
+switches to it when every actor has told.
 
 **An actor that ends** tells an *all* with nothing before it, and everything of it is deleted
 ([Ending one](/docs/architecture/actors#ending-one)).
@@ -157,7 +157,7 @@ seconds, and all of them together for 5.2.
 | | What limits it |
 | --- | --- |
 | One actor | 5 MB a call, and a call at a time, so that devices are answered in between |
-| All of them at once | A stream of K2 takes 30 MB a second. The app asks some at a time |
+| All of them at once | A stream of K2 takes 30 MB a second. The projection asks some at a time |
 | The projection | A D1 database holds 10 GB, and cannot be made larger. An app with more tells fewer columns or keeps several databases, by workspace for instance. Mofu does not divide it |
 | A row | 1 MB in a record of K2, 2 MB in D1 |
 

@@ -49,8 +49,8 @@ or word that the device's own change was saved, or that it was refused,
 by what the device did on reading it.
 
 A drawing has one colour for a change that was not applied. What is
-observed keeps the protocol's word for why: `rejected` by a rule, `gone`
-with its row, `removed` where no result will come, or `reset` where it was never sent. And a device
+observed keeps the protocol's word for why ([Terms](/docs/spec/terms)): rejected by a rule, gone
+with its row, no result to come, or never sent. And a device
 being offline is not an outcome at all: it is the state of a connection,
 kept apart from the outcome of any operation.
 

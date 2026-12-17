@@ -80,10 +80,9 @@ of a library, and needs them in every language the app has a client in
 | --- | --- | --- | --- |
 | The sync actor | Durable Objects, with Drizzle | Planned | `@mofu-sync/durable-objects` |
 | The sync actor | Another host of actors (Rivet Actors) | Community | If it can give what the server uses ([On the server](/docs/architecture/server)) |
-| Who is asking | Better Auth | Planned | `@mofu-sync/better-auth` |
-| Who is asking | Clerk, Auth0 | Community | Mofu takes an opaque identity from any sign-in; a package is only the wiring |
-| Files | R2 | Planned | `@mofu-sync/r2` ([Attachments](/docs/architecture/attachments)) |
-| The actors' rows, as a stream | K2 | Planned | `@mofu-sync/k2` ([Downstream](/docs/architecture/downstream)) |
+| Who is asking | Any sign-in: Better Auth, Clerk, Auth0 | No package needed | The app's Worker gives `routeSync` one string. The example does it with Better Auth |
+| Files | R2 | Planned | In `@mofu-sync/durable-objects`, which is given the bucket ([Attachments](/docs/architecture/attachments)) |
+| The actors' rows, as a stream | K2 | Planned | In `@mofu-sync/durable-objects`, which is given the stream ([Downstream](/docs/architecture/downstream)) |
 | The same | Queues, Kafka | Community | What is told may come twice and in any order, so little is asked of a stream |
 | Tables to query across actors | D1 | Planned | `@mofu-sync/d1` |
 | The same | Postgres | Community | The rule a record is written by is a few conditions on versions |
@@ -105,22 +104,24 @@ language observes things:
 
 - who else is connected and what each says of itself, and what is
   broadcast ([Presence and broadcast](/docs/architecture/presence-and-broadcast));
-- whether a sync actor is offline, syncing or synced, refused, or needs
-  the app updated;
+- whether what a screen shows is here, is coming or cannot come now (`status`);
+- how the device stands with a sync actor: offline, syncing, synced, not let in, or in need of
+  an update (`connection`);
 - a change that was not applied, and why;
 - how much of a partition is held, so that a list knows whether there is
   more to ask for.
 
 | Where | How it is given | Mark |
 | --- | --- | --- |
-| Any JavaScript | A function to subscribe with | Planned, in `@mofu-sync/client` |
-| Swift | `AsyncStream` | Planned, in `MofuSQLiteData` |
+| Any JavaScript | `Live`: what it is now, and a function to subscribe with | Planned, in `@mofu-sync/client` |
+| Swift | `Live`: observed by a view, and an `AsyncSequence` | Planned, in `MofuSQLiteData` |
 | Kotlin | `Flow` and `StateFlow` | Planned, in `mofu-room` |
 | Rust | Channels (`watch`, `broadcast`) | Planned, in `mofu-seaorm` |
-| React, Solid, Vue, Svelte | A hook, a signal, a composable, a store over the function above | Community |
-| SwiftUI | An `@Observable` over the stream | Community |
-| Jetpack Compose | Nothing more: a `StateFlow` is collected as state | |
+| React | `useLive`, `useActor`, `usePartition` | Planned, as `@mofu-sync/react` |
+| Solid | The same, as signals | After React |
+| Vue, Svelte | A composable, a store | When someone asks |
+| SwiftUI | Nothing more: `.task` holds, and a view observes `current` | [A guide](/docs/guides/swiftui) |
+| Jetpack Compose | Nothing more: `LaunchedEffect` holds, and a `StateFlow` is collected as state | [A guide](/docs/guides/compose) |
 
-These are a few lines each over what the core already gives. Whether
-they are packages, or a page of examples, is decided when the first is
-wanted.
+Beside that, a screen holds what it shows for as long as it is there. In React that takes an effect that is easily written wrong, so it is
+a package. In SwiftUI and Compose the platform has it in one line, so it is a page. None of them reads rows.

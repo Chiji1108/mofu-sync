@@ -18,28 +18,39 @@ relies on is the SQLite table itself.
 Two tables of [the example app](/docs/build)'s workspace:
 
 ```ts title="server/schema.ts"
-export const tasks = sqliteTable('tasks', {
+export const tasks = synced(sqliteTable('tasks', columns.task), {
+  columnStrategies: {
+    assignee: resolve.rejectConflict(),
+    done: resolve.any(), // once done, done
+    notes: yjs(), // edits by two people merge
+    votes: counter(),
+  },
+})
+// ...
+export const reactions = synced(
+  sqliteTable('reactions', columns.reaction, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })]),
+  (t) => ({ parent: { table: messages, by: t.messageId } }),
+)
+```
+
+Nothing of Mofu's is inside a table: `sqliteTable` is the app's, and
+would read the same without sync. `synced` around it says that it is synced, and how.
+
+The columns are written apart, in a file that the server and the browser both read:
+
+```ts title="shared/columns.ts"
+export const task = {
   id: text().primaryKey(), // made on the device
   title: text().notNull(),
   assignee: text(),
   notes: blob().$type<Uint8Array>(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
   votes: integer().notNull().default(0),
-})
-// ...
-export const reactions = sqliteTable(
-  'reactions',
-  {
-    messageId: text().notNull(),
-    userId: text().notNull(),
-    emoji: text().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
-)
+}
 ```
 
-Nothing of Mofu's is in the table definitions: they are the app's, and
-would read the same without sync.
+That is a convenience of the example and not a rule: where the two write their columns out apart, they are compared all the same
+([Telling Mofu, and the check](#telling-mofu-and-the-check)).
 
 Each device declares the same tables in its own way: a Room `@Entity`, a
 SQLiteData `@Table`, a SeaORM entity. No table is generated across
@@ -47,13 +58,9 @@ languages: only the sync definition is. The task again, in Alice's browser, wher
 server's own:
 
 ```ts title="web/src/schema.ts"
-export const tasks = sqliteTable('tasks', {
-  id: text().primaryKey(), // made here, at random
-  workspace: text().notNull(),
-  title: text().notNull(),
-  assignee: text(),
-  notes: blob().$type<Uint8Array>(), // a Yjs document
-  done: integer({ mode: 'boolean' }).notNull().default(false),
+const workspace = text().notNull()
+// ...
+export const tasks = sqliteTable('tasks', { workspace, ...columns.task })
 ```
 
 And on Bob's iPhone, Charlie's Android phone and Dana's desktop. These
@@ -157,28 +164,13 @@ grown near the limit is begun again by
 Two things are kept apart: how the app names its synced tables to Mofu, and
 how the two sides are known to agree.
 
-- **Naming them** is done once, in a sync definition
-  ([The sync definition](/docs/architecture/definition)): which tables
-  are synced, and for each what is not in the table itself. It is made
-  from the server's tables, and `mofu generate` writes it out as a file
+- **Naming them** is done once, on the server's tables: `synced` says that one is synced, and what is not in the table
+  itself ([The sync definition](/docs/architecture/definition)). `mofu generate` writes that out as a file
   for each platform, so every platform holds the same one.
-
-  ```ts title="server/sync.ts"
-  tasks: {
-    columns: [
-      column(tasks.assignee, replace({ onConflict: 'reject' })),
-      column(tasks.done, any()), // once done, done
-      column(tasks.notes, yjs()), // edits by two people merge
-      column(tasks.votes, counter()),
-    ],
-  },
-  messages: { partitionBy: messages.channelId, paged: true },
-  reactions: { follows: { table: messages, by: [reactions.messageId] } },
-  ```
 
   Columns are named by reference, not by a string. The compiler refuses
   a counter on a column that is text or may be null, a partition or a
-  strategy that names a column of another table, and a document format on a
+  parent that names a column of another table, and a document format on a
   column of another type. It cannot see that a counter's
   default is 0, or that the columns a row names its parent by are the
   parent's key: Drizzle's types do not carry a composite primary key.
@@ -200,7 +192,7 @@ The check knows the differences that are allowed:
 Some things beside the shape are compared, because a device must know them:
 how a write to each column is represented: a value, a counter, a set or a map, or a document and its format ([Column strategies](/docs/architecture/conflicts#column-strategies)); which tables
 each side holds as paged ([Partial sync](/docs/architecture/partial-sync)), and for each table its
-partition column and the row its rows follow
+partition column and its parent
 ([Where a row belongs](/docs/architecture/placement)).
 
 ## What a synced table must hold to
@@ -246,14 +238,10 @@ are not synced carry none. The check enforces the ones it can see.
 ## One device, many sync actors
 
 A group's sync actor holds one group's rows. A device holds the rows of every
-group it is in, in one table. So on the device each synced table says which
-sync actor a row belongs to: either a column holds it, or the whole table
-belongs to one fixed sync actor (the person's own). The app says which when it
-names the table to Mofu.
-
-In the example every table has a `workspace` column, and the app names
-it with the table ([On the device](/docs/architecture/device#setting-it-up)).
-Its value is the sync actor's name, as the app's Worker knows it.
+group it is in, in one table. So on the device each synced table has one column more, which says which
+sync actor a row belongs to. It is named as the kind of sync actor is, and holds the actor's id: in the example `workspace`,
+and `person` for the tasks in a person's own actor
+([On the device](/docs/architecture/device#setting-it-up)).
 
 Everything Mofu keeps on the device is kept per sync actor.
 

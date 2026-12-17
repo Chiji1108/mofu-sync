@@ -2,7 +2,7 @@
 // from that file: ```ts title="server/workspace.ts". A ```diff block is checked
 // as the file is after it. This fails when one is not.
 
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const docs = join(import.meta.dirname, '../../website/content/docs')
@@ -16,7 +16,8 @@ for (const name of readdirSync(docs, { recursive: true }) as string[]) {
     blocks++
     // Of a diff, what is checked is the file as it is after: the lines put in and those left alone.
     const code = lang === 'diff' ? body!.split('\n').filter((l) => !l.startsWith('-')).map((l) => l.slice(1)).join('\n') : body
-    const source = lines(readFileSync(join(import.meta.dirname, '../../examples/workspace', file!), 'utf8'))
+    const at = join(import.meta.dirname, '../../examples/workspace', file!)
+    const source = existsSync(at) ? lines(readFileSync(at, 'utf8')) : ''
     for (const part of code!.split(/^\s*\/\/ \.\.\.\s*$/m)) {
       if (source.includes(lines(part))) continue
       bad++

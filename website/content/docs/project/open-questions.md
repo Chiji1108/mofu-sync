@@ -23,8 +23,6 @@ title: Open questions
     a Yjs binding does with the editor that held the old one;
   - what an app shows for a write answered `reset`: the reason is plain,
     the wording is the app's;
-  - whether `restartColumns(table, key, values)`, shaped like `update`,
-    reads better than a call that names one column.
 - What writing the server's API as types turned up
   ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
   - whether the app's own writes on the server could be plain Drizzle
@@ -33,10 +31,8 @@ title: Open questions
   - how a row names its parent where the parent's key is several
     columns, since Drizzle's types do not carry such a key and the order
     of the columns is then checked only when the actor starts;
-  - whether one check for a table, given the kind of change, reads
-    better than a function for each kind: only an insert may say whom a
-    row excludes, and the types do not say so;
-  - whether who is asking is always settled in the Worker, as sketched,
+  - that only an insert may say whom a row excludes is not in the types;
+  - whether who is asking is always settled in the Worker, as it is,
     or may also be settled in the actor.
 - What writing the devices' API turned up
   ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
@@ -45,10 +41,6 @@ title: Open questions
     example declares none, leaving it to where the table is created. A
     row's key is passed to Mofu as text in two of the three sketches,
     which is not enough for such a key;
-  - the name a device knows a sync actor by, the value of the column
-    that holds a row's sync actor, and what the app's Worker routes by
-    are one string in the example. Nothing yet says they must be, or
-    checks that they are;
   - a partition is named by one text value in Swift, Kotlin and Rust. In JavaScript it may be a number too, and is
     left out for a table that is held by the page and not partitioned;
   - Room does not use a column's default when an entity is inserted, so
@@ -201,8 +193,6 @@ title: Open questions
   absence in a table of many partitions, what the actor does with a page
   of more bytes than it can send, and whether a deleted row may leave the rows
   that followed it ([What is not settled](/docs/architecture/placement#what-is-not-settled)).
-- Files (pictures and other large values). Left to the app in the first
-  version: it keeps them where it likes and syncs a reference.
 - Observing a real app ([Observing](/docs/architecture/observing)): what
   each client must expose of its pending changes, whether watching a
   Durable Object keeps it awake, and who may watch a deployed one. The
@@ -243,9 +233,18 @@ title: Open questions
   that finds its own sync state broken should reset too: neither the
   specification nor the model has that cause.
 - **What the first client found the API does not say.**
-  - With more than one definition, which of them a sync actor's name is of.
-  - How a tab that does not hold the lock has an actor connected, and hears its status.
   - How a connection that has died without closing is noticed.
+- **Holding, and what follows from it** ([Holding many, connected to some](/docs/architecture/device#holding-many-connected-to-some)). It was
+  tried on SQLocal and Node's SQLite, in a copy of the client. Not tried, or not settled:
+  - `hold()` in Swift, Kotlin and Rust, which are types only, and an iPhone app and its widget that hold from two processes;
+  - that a server which does not answer is `offline` after ten seconds;
+  - whether seven days is the right time to keep what nobody holds. It is a guess;
+  - a device whose storage is full: what `load…` says, and what is given up first;
+  - a `load` whose row is too large to send with all that follow it ([the specification's open points](/docs/spec/open));
+  - `deleted`, which was heard from a server made for the test: ending an actor is not built;
+  - going back to a channel that was left shows its rows at once, with nothing empty between: so in 50 of 50 tries in Chrome, and once not
+    in 50 on a machine busy with other work. It is not promised;
+  - hooks for Solid, which follow React's.
 - **A row made and deleted before the server had either is sent all the same.** The server reads its words, and so does whatever follows the
   changes; and where the two fall into two batches, other devices are shown the row in between ([chapter 14](/docs/build/edit-and-unsend)). A
   device could leave both out where neither is in a batch yet. It could not where the insert is in one that may have arrived, so
@@ -261,6 +260,5 @@ title: Open questions
   to be tried on devices. Whether iOS should also keep a file left out
   of backup, to catch a phone erased and restored, which the keychain
   does not. Whether a desktop marker tied to the machine is worth
-  having. How `startAsNewClient()` is offered to the person: asked, or
-  done for them with a notice.
+  having.
 - The rest of [the protocol's own list](/docs/spec/open).

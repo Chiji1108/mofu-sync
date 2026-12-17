@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
 import { asc, eq, not, sql, type SQL } from 'drizzle-orm'
 import { alias, blob, integer, primaryKey, QueryBuilder, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import { arrival, pending } from '../src/index.ts'
+import { arrival, isPending } from '../src/index.ts'
 
 // `key`, `actor` and `arrival` are columns of Mofu's table too.
 const messages = sqliteTable('messages', { id: text().primaryKey(), workspace: text().notNull(), key: text(), arrival: text() })
@@ -89,9 +89,9 @@ test('a row is pending while the app\'s write of it is not answered', () => {
     insert into messages values ('new', 'A', null, null), ('edited', 'A', null, null), ('whole', 'A', null, null), ('untold', 'A', null, null);
     insert into mofu_rows (actor, "table", "key", arrival, pending) values ('A', 'messages', quote('new'), null, 8), ('A', 'messages', quote('edited'), 5, 9), ('A', 'messages', quote('whole'), 6, null), ('B', 'messages', quote('whole'), 6, 3);
   `)
-  const waits = pending(messages, messages.workspace)
+  const waits = isPending(messages, messages.workspace)
   assert.deepEqual(all(q.select({ id: messages.id }).from(messages).where(waits).orderBy(messages.id)), [['edited'], ['new']])
   assert.deepEqual(all(q.select({ id: messages.id, waits: waits.as('waits') }).from(messages).orderBy(messages.id)), [['edited', 1], ['new', 1], ['untold', 0], ['whole', 0]])
   const m = alias(messages, 'm')
-  assert.deepEqual(all(q.select({ id: m.id }).from(m).where(not(pending(m, m.workspace))).orderBy(m.id)), [['untold'], ['whole']])
+  assert.deepEqual(all(q.select({ id: m.id }).from(m).where(not(isPending(m, m.workspace))).orderBy(m.id)), [['untold'], ['whole']])
 })

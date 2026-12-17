@@ -18,15 +18,13 @@ What that decides:
   per column, and no log.
 - **Changes sent together.** A device gathers what the app wrote over a
   short moment into one batch, so many edits wake the sync actor once and
-  write one record of the batch. How long it gathers is the app's to set; a
-  chat wants it short.
+  write one record of the batch.
 - **Asleep whenever nothing is said.** Sockets hibernate, and keepalives
   are answered without waking the sync actor.
 - **Nothing kept for good that grows with edits.** The latest state, and
   tombstones and kept answers,
   which are dropped after a period ([Conflict resolution](/docs/architecture/conflicts)).
-  What stays is one number for each device that has sent a batch, and the
-  tombstones where the app says never to expire them.
+  What stays is one number for each device that has sent a batch.
 - **What is downstream costs nothing where it is left out**, and where it is there the actor writes one row for
   each telling, not for each change ([Downstream](/docs/architecture/downstream)). What is read is each row told, once.
 - **A reconnect reads what changed.** Catch-up finds the rows that changed
@@ -49,8 +47,8 @@ counts and bills. Times and memory are this machine's, and say how things grow, 
 | A device deletes a row | 10 | 4 | the row taken out, its tombstone, the index on the tombstone's key, the client's last batch |
 | The app updates 1 row | 6 | 2 | the row, the index on its version |
 | The app updates 10 rows at once | 42 | 20 | the same, for each |
-| The same, with a `changed` | | +0 | beside what `changed` itself writes |
-| The same, where `changed` throws | | +2 | the event log's entry, and the app's own write that was undone |
+| The same, with an `onChange` | | +0 | beside what `onChange` itself writes |
+| The same, where `onChange` throws | | +2 | the event log's entry, and the app's own write that was undone |
 | A device connects that missed nothing | 3 | 0 | |
 | It missed 10 rows of 10,000 | 12 | 0 | |
 | A new device takes 10,000 rows | 10,004 | 0 | |

@@ -26,7 +26,12 @@ SQLocal needs the page to be cross-origin isolated, and its Vite plugin
 sets the two headers while developing.
 
 <Files>
+  <Folder name="shared" defaultOpen>
+    <File name="columns.ts" />
+  </Folder>
   <Folder name="web" defaultOpen>
+    <File name="drizzle.config.ts" />
+    <Folder name="drizzle" />
     <File name="index.html" />
     <File name="vite.config.ts" />
     <Folder name="src" defaultOpen>
@@ -65,21 +70,29 @@ export const Route = createFileRoute('/workspaces/$id')({
 ```
 
 A screen in it asks which workspace it is in with `useWorkspace()`, and
-is given its name, `workspaces/design-team`.
+is given its `id`, `design-team`.
 
 </Step>
 <Step>
 
-**The table**, declared in Drizzle:
+**The table**, declared in Drizzle. Its columns are in a folder beside
+`web`, as the server will have the same ones:
 
-```ts title="web/src/schema.ts"
-export const tasks = sqliteTable('tasks', {
-  id: text().primaryKey(), // made here, at random
-  workspace: text().notNull(),
+```ts title="shared/columns.ts"
+export const task = {
+  id: text().primaryKey(), // made on the device
   title: text().notNull(),
   assignee: text(),
   notes: blob().$type<Uint8Array>(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
+  votes: integer().notNull().default(0),
+}
+```
+
+```ts title="web/src/schema.ts"
+const workspace = text().notNull()
+// ...
+export const tasks = sqliteTable('tasks', { workspace, ...columns.task })
 ```
 
 The key is text made on the device, at random, so that a task can be
@@ -90,25 +103,39 @@ for later chapters.
 </Step>
 <Step>
 
-**The database**, opened and migrated as any app does it. `me` is who is signed in, which is for chapter 6: until then, read it as any name.
+**The database**, opened as any app does it. `me` is who is signed in, which is for chapter 6: until then, read it as any name.
 
 ```ts title="web/src/db.ts"
 const device = new URLSearchParams(location.search).get('device') ?? 'a'
 export const client = new SQLocalDrizzle({ databasePath: `workspace-${me}-${device}.sqlite3`, reactive: true })
 export const db = drizzle(client.driver, client.batchDriver, { schema })
-
-// The app's own migrations, run before anything reads or writes.
-await db.run(sql`
-  CREATE TABLE IF NOT EXISTS tasks (
-    id TEXT PRIMARY KEY,
-    workspace TEXT NOT NULL,
-    title TEXT NOT NULL,
-    assignee TEXT,
-    notes BLOB,
-    done INTEGER NOT NULL DEFAULT 0,
-    votes INTEGER NOT NULL DEFAULT 0
-  )`)
 ```
+
+</Step>
+<Step>
+
+**Its migrations** are Drizzle's. `drizzle-kit` writes the SQL from the
+schema, a file for each change, and the files are committed:
+
+```bash
+pnpm drizzle-kit generate
+```
+
+The app runs those this database has not had:
+
+```ts title="web/src/db.ts"
+const steps = Object.values(import.meta.glob<string>('../drizzle/*.sql', { query: '?raw', import: 'default', eager: true }))
+export async function migrate() {
+  const [held] = await client.sql<{ user_version: number }>('PRAGMA user_version')
+  for (let i = held!.user_version; i < steps.length; i++) {
+    const statements = steps[i]!.split('--> statement-breakpoint')
+    await client.batch((sql) => [...statements.map((s) => sql(s)), sql(`PRAGMA user_version = ${i + 1}`)])
+  }
+}
+```
+
+For this chapter, read `main.tsx` as awaiting `migrate()` before it draws
+anything.
 
 </Step>
 <Step>
@@ -130,7 +157,7 @@ export async function remove(id: string) {
 }
 ```
 
-Each task is written with the name of the workspace it is in.
+Each task is written with the id of the workspace it is in.
 
 </Step>
 <Step>
@@ -141,10 +168,10 @@ shadcn/ui's:
 
 ```tsx title="web/src/Tasks.tsx"
 export function Tasks() {
-  const { name } = useWorkspace()
+  const { id } = useWorkspace()
   // Reading is the app's own. The query runs again whenever the table
   // changes, whoever changed it.
-  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, name)))
+  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, id)))
   const [title, setTitle] = useState('')
 
   return (
@@ -153,7 +180,7 @@ export function Tasks() {
         onSubmit={(event) => {
           event.preventDefault()
           if (!title.trim()) return
-          void addTask(name, title)
+          void addTask(id, title)
           setTitle('')
         }}
       >
@@ -195,8 +222,8 @@ with the rows the app wrote. Nothing else:
 
 | id | workspace | title | done | votes |
 | --- | --- | --- | --- | --- |
-| `3f9c…` | `workspaces/design-team` | Write the brief | 0 | 0 |
-| `a41e…` | `workspaces/design-team` | Book the room | 1 | 2 |
+| `3f9c…` | `design-team` | Write the brief | 0 | 0 |
+| `a41e…` | `design-team` | Book the room | 1 | 2 |
 
 ## What if something goes wrong?
 

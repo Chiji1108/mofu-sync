@@ -46,27 +46,27 @@ being finished.
 
 ```ts title="web/src/presence.ts"
 /** Where a person is in the workspace, and whether they are typing there. */
-export type Here = { channel: string | null; typing: boolean }
+export const presenceOf = (workspace: Workspace) => workspace.presence<{ channel: string | null; typing: boolean }>()
+
 /** Something that happens once, for whoever is looking. */
-export type Moment = { kind: 'celebrate'; taskId: string }
+export const momentsOf = (workspace: Workspace) => workspace.broadcast<{ kind: 'celebrate'; taskId: string }>()
+```
+
+A presence is `set`, and `others` is everyone else's as last heard. A broadcast is said with `send`, and heard by whoever has subscribed:
+
+```tsx title="web/src/Channel.tsx"
+const presence = useMemo(() => presenceOf(workspace), [workspace])
+const typing = useLive(presence.others).filter((o) => o.value.channel === id && o.value.typing).map((o) => o.identity)
 // ...
-// Say where this tab is. It replaces what was said before, and is gone
-// when the tab closes or loses the network.
-export const here = (workspace: Workspace, channel: string | null, typing = false) =>
-  workspace.presence.set({ channel, typing })
+// Where this tab is. It is not stored.
+useEffect(() => {
+  presence.set({ channel: id, typing: false })
+  return () => presence.set({ channel: null, typing: false })
+}, [presence, id])
+```
 
-// Who is typing in a channel, of everyone else who is connected, as last
-// heard. Who each one is comes from the server, not from what they sent.
-export const typingIn = (workspace: Workspace, channel: string, show: (who: string[]) => void) =>
-  workspace.presence.others((others) =>
-    show(others.filter((o) => o.value.channel === channel && o.value.typing).map((o) => o.identity)),
-  )
-
-// Said once, to whoever is connected now.
-export const celebrated = (workspace: Workspace, show: (taskId: string) => void) =>
-  workspace.broadcast.on((moment) => {
-    if (moment.kind === 'celebrate') show(moment.taskId)
-  })
+```tsx title="web/src/Celebration.tsx"
+useEffect(() => momentsOf(workspace).subscribe((moment) => setTaskId(moment.taskId)), [workspace])
 ```
 
 - **Who said it is the server's word.** The actor adds the identity it
@@ -83,12 +83,13 @@ On the server the app may check what is said, as it checks a write
 ([Access control](/docs/architecture/access)), and name who is not sent it:
 
 ```ts title="server/workspace.ts"
-passedOn: {
+relay: {
   // Where someone is and whether they are typing: small, and not shown to those they blocked.
   presence: (identity, value, db) => {
     if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
-    return { exclude: blockedBy(db, identity) }
+    return { hiddenFrom: blockedBy(db, identity) }
   },
+},
 ```
 
 Left out, any identity that may connect may say anything to all the
@@ -97,7 +98,7 @@ example it is the server that cheers a finished task, so that no device
 can cheer one that is not:
 
 ```ts title="server/workspace.ts"
-celebrate(changes: Changes<typeof schema>) {
+celebrate(changes: Changes<typeof workspace>) {
   for (const c of changes.changes) {
     if (c.table === 'tasks' && c.kind === 'update' && c.row.done && c.was.done === false) {
       this.mofu.broadcast({ kind: 'celebrate', taskId: c.row.id })

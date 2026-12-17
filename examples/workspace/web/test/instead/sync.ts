@@ -1,8 +1,9 @@
-import { mofu } from '@mofu-sync/client'
+import { mofu } from '../../../../../packages/client/src/index.ts'
 import { sqlocal } from '@mofu-sync/sqlocal'
 import { built } from '../built.ts'
-import { client } from '../../src/db.ts'
+import { client, migrate } from '../../src/db.ts'
 import { workspace } from '../../src/sync.gen.ts'
+import { over } from './client.ts'
 import { me } from './session.ts'
 
 let socket: WebSocket | undefined
@@ -21,11 +22,12 @@ const network = (on: boolean, ms = 0) => {
 }
 
 // What `src/sync.ts` makes, of the client that is built.
-export const sync = await mofu({
+await migrate()
+export const sync = over(await mofu({
   database: sqlocal(client),
   account: me,
   tables: { definition: built(workspace), actor: 'workspace' },
-  server: `ws://${location.host}/server/sync`,
+  server: `ws://${location.host}/server/sync/workspace`,
   socket: (url) => {
     if (offline) throw new Error('no network')
     const ws = new WebSocket(`${url}?as=${me}`)
@@ -33,5 +35,5 @@ export const sync = await mofu({
     ws.send = (message) => void setTimeout(() => ws.readyState === ws.OPEN && send(message), late)
     return (socket = ws)
   },
-})
+}))
 Object.assign(window, { sync, sqlite: client, network })

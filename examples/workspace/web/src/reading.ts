@@ -1,12 +1,12 @@
-import { arrival, pending } from '@mofu-sync/drizzle'
+import { arrival, isPending } from '@mofu-sync/drizzle'
 import { and, eq, gt, ne, not, sql } from 'drizzle-orm'
 import { useEffect, useState } from 'react'
+import { UnavailableError, type Partition } from '@mofu-sync/client'
 import { useReactiveQuery } from 'sqlocal/react'
 import { client, db } from './db.ts'
 import { say } from './notices.ts'
 import { messages, reads } from './schema.ts'
 import { me } from './session.ts'
-import { idOf, type Workspace } from './workspace.ts'
 
 /** Everything up to this message has been read. An ordinary write, which never moves the mark back. */
 export async function markRead(workspace: string, channelId: string, readTo: number) {
@@ -16,17 +16,21 @@ export async function markRead(workspace: string, channelId: string, readTo: num
     .onConflictDoUpdate({ target: [reads.channelId, reads.userId], set: { readTo: sql`max(${reads.readTo}, excluded.readTo)` } })
 }
 
+/** For a load: where Mofu has stopped trying, the screen says so already (SyncStatus.tsx), and there is nothing to add. */
+export function unlessStopped(error: unknown) {
+  if (!(error instanceof UnavailableError)) throw error
+}
+
 /**
- * Hold a channel around one message, with its newest page. What comes back is the message, or null where it
- * is not there any more.
+ * Bring a channel around one message. What comes back is the message, or null where it is not there any more.
  */
-export async function openAt(channel: ReturnType<Workspace['partition']>, channelId: string, at: number) {
+export async function openAt(channel: Partition, channelId: string, at: number, signal: AbortSignal) {
   const find = () =>
     db.select({ id: messages.id }).from(messages).where(and(eq(messages.channelId, channelId), eq(arrival(messages, messages.workspace), at)))
   // With it here already there is nothing to wait for, which with no network would be long.
   let [found] = await find()
   if (!found) {
-    await channel.around(at)
+    await channel.loadAround(at, { signal })
     ;[found] = await find()
   }
   if (!found) say('That message is not there any more')
@@ -34,17 +38,17 @@ export async function openAt(channel: ReturnType<Workspace['partition']>, channe
 }
 
 /**
- * Hold a channel from where the person stopped reading, and its newest page.
+ * Bring a channel from where the person stopped reading, and its newest page.
  * What comes back is the first message they have not read, if there is one.
  */
-export async function openChannel(channel: ReturnType<Workspace['partition']>, channelId: string) {
+export async function openChannel(channel: Partition, channelId: string, signal: AbortSignal) {
   // A page is asked for once this device has caught up, so by then it has the
   // mark another device made.
-  await channel.want()
+  await channel.loadNewest({ signal })
   const [mark] = await db.select().from(reads).where(and(eq(reads.channelId, channelId), eq(reads.userId, me)))
   // Someone who has never been here begins at the newest.
   if (!mark) return null
-  await channel.around(mark.readTo)
+  await channel.loadAround(mark.readTo, { signal })
   const arrived = arrival(messages, messages.workspace)
   const [first] = await db
     .select({ id: messages.id })
@@ -64,12 +68,12 @@ export function useUnread(workspace: string) {
     db
       .select({ channelId: reads.channelId, readTo: reads.readTo })
       .from(reads)
-      .where(and(eq(reads.workspace, workspace), not(pending(reads, reads.workspace)))),
+      .where(and(eq(reads.workspace, workspace), not(isPending(reads, reads.workspace)))),
   )
   const moved = JSON.stringify(marks)
   useEffect(() => {
     const ask = async () => {
-      const response = await fetch(`https://workspace.example/workspaces/${idOf(workspace)}/unread`)
+      const response = await fetch(`https://workspace.example/workspaces/${workspace}/unread`)
       if (response.ok) setUnread(await response.json())
     }
     // With no network, what was last heard stays.

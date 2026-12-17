@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blob, integer, numeric, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { blob, getTableConfig, integer, numeric, primaryKey, QueryBuilder, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { digest } from '@mofu-sync/definition'
-import { all, any, attachment, column, counter, define, first, type Reference, map, max, min, reject, Rejected, replace, resolve, set } from '../src/index.ts'
+import { attachment, counter, define, type Reference, map, reject, Rejected, resolve, set, synced } from '../src/index.ts'
 
-const messages = sqliteTable('messages', { id: text().primaryKey(), channelId: text().notNull(), body: text().notNull() })
-const reactions = sqliteTable(
+// Each test makes the tables it speaks of: what is said of one is kept on it.
+const messages = () => sqliteTable('messages', { id: text().primaryKey(), channelId: text().notNull(), body: text().notNull() })
+const reactions = () => sqliteTable(
   'reactions',
   { messageId: text().notNull(), userId: text().notNull(), emoji: text().notNull() },
   (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
 )
-const tasks = sqliteTable('tasks', {
+const tasks = () => sqliteTable('tasks', {
   id: text().primaryKey(),
   title: text().notNull(),
   assignee: text(),
@@ -23,30 +24,26 @@ const tasks = sqliteTable('tasks', {
   fields: text({ mode: 'json' }).$type<Record<string, string>>().notNull().default({}),
 })
 const local = sqliteTable('local_only', { id: text().primaryKey() })
-const schema = { messages, reactions, tasks, local }
 
 const doc = { representation: 'payload' as const, format: 'doc', merge: (a: Buffer, _b: Buffer) => a }
 
 test('a definition is read from the tables: names, keys, types, and the strategies that were said', () => {
-  const d = define({
-    actor: 'workspace',
-    schema,
-    tables: {
-      tasks: {
-        columns: [
-          column(tasks.assignee, replace({ onConflict: 'reject' })),
-          column(tasks.done, resolve(({ current, incoming, conflict }) => (conflict ? current || incoming : incoming))),
-          column(tasks.notes, doc),
-          column(tasks.votes, counter()),
-          column(tasks.progress, max()),
-          column(tasks.tags, set()),
-          column(tasks.fields, map()),
-        ],
+  const said = {
+    tasks: synced(tasks(), {
+      columnStrategies: {
+        assignee: resolve.rejectConflict(),
+        done: resolve(({ current, incoming, conflict }) => (conflict ? current || incoming : incoming)),
+        notes: doc,
+        votes: counter(),
+        progress: resolve.max(),
+        tags: set(),
+        fields: map(),
       },
-      messages: { partitionBy: messages.channelId, paged: true },
-      reactions: { follows: { table: messages, by: [reactions.messageId] } },
-    },
-  })
+    }),
+    messages: synced(messages(), (t) => ({ partitionBy: t.channelId, paged: true })),
+  }
+  const schema = { ...said, reactions: synced(reactions(), (t) => ({ parent: { table: said.messages, by: t.messageId } })), local }
+  const d = define('workspace', { ...schema, roles: ['owner'], helper: () => {} })
   assert.deepEqual(d.manifest, {
     actor: 'workspace',
     tables: [
@@ -94,86 +91,107 @@ test('a definition is read from the tables: names, keys, types, and the strategi
   assert.equal(d.format, 1)
   assert.equal(d.digest, digest(d.manifest))
   assert.deepEqual(d.formats, [doc])
-  assert.equal(d.schema, schema)
+  assert.deepEqual(Object.keys(d.schema), Object.keys(schema), 'the tables, and nothing else that the file exports')
+  for (const [name, table] of Object.entries(schema)) assert.equal(d.schema[name as keyof typeof schema], table)
   // What is the server's alone is beside the contract, not in it.
   assert.deepEqual(Object.keys(d.resolutions.tasks!).sort(), ['assignee', 'done', 'progress'])
 })
 
+test('to Drizzle a synced table is the table it was', () => {
+  const plain = messages()
+  const said = synced(plain, (t) => ({ partitionBy: t.channelId }))
+  assert.equal(said, plain)
+  const row: typeof plain.$inferSelect = { id: 'a', channelId: 'b', body: 'c' } satisfies typeof said.$inferInsert
+  assert.deepEqual(getTableConfig(said), getTableConfig(plain))
+  assert.deepEqual([new QueryBuilder().select().from(said).toSQL(), Object.keys(said)], [new QueryBuilder().select().from(messages()).toSQL(), Object.keys(messages())])
+  assert.ok(row)
+  assert.throws(() => synced(said), /messages: it was given to `synced` already/)
+})
+
 test('how a value is resolved is no part of the contract: changing it leaves the digest as it was', () => {
-  const with_ = (...columns: object[]) =>
-    define({ actor: 'a', schema, tables: { tasks: { columns: columns.map((s, i) => column([tasks.progress, tasks.done][i]!, s as never)) } } })
-  const plain = define({ actor: 'a', schema, tables: { tasks: {} } })
-  for (const d of [with_(max()), with_(min()), with_(first()), with_(replace(), first()), with_(resolve(() => 1)), with_(replace({ onConflict: 'reject' })), with_(replace({ onConflict: 'latestEdit' })), with_(replace({ onConflict: 'overwrite' })), with_(replace(), any()), with_(replace(), all())]) {
-    assert.equal(d.digest, plain.digest)
-    assert.deepEqual(d.manifest, plain.manifest)
-  }
+  const with_ = (columnStrategies: Parameters<typeof synced<ReturnType<typeof tasks>>>[1] & object) => define('a', { tasks: synced(tasks(), columnStrategies) })
+  const plain = with_({})
+  for (const progress of [resolve.max(), resolve.min(), resolve.first(), resolve(() => 1), resolve.rejectConflict(), resolve.latestEdit()]) assert.deepEqual(with_({ columnStrategies: { progress } }).manifest, plain.manifest)
+  for (const done of [resolve.any(), resolve.all()]) assert.equal(with_({ columnStrategies: { done } }).digest, plain.digest)
   // How a write is represented is: a counter is another contract.
-  assert.notEqual(define({ actor: 'a', schema, tables: { tasks: { columns: [column(tasks.votes, counter())] } } }).digest, plain.digest)
+  assert.notEqual(with_({ columnStrategies: { votes: counter() } }).digest, plain.digest)
 })
 
 test('the first value may be asked to stand in a column of any type, null or not', () => {
-  const claims = sqliteTable('claims', { id: text().primaryKey(), by: text(), madeBy: text().notNull(), at: real(), photo: blob() })
-  const d = define({ actor: 'a', schema: { claims }, tables: { claims: { columns: [column(claims.by, first()), column(claims.madeBy, first()), column(claims.at, first()), column(claims.photo, first())] } } })
-  assert.deepEqual(Object.keys(d.resolutions.claims!), ['by', 'madeBy', 'at', 'photo'])
+  const claims = synced(sqliteTable('claims', { id: text().primaryKey(), by: text(), madeBy: text('made_by').notNull(), at: real(), photo: blob() }), {
+    columnStrategies: { by: resolve.first(), madeBy: resolve.first(), at: resolve.first(), photo: resolve.first() },
+  })
+  // By the names the database has.
+  assert.deepEqual(Object.keys(define('a', { claims }).resolutions.claims!), ['by', 'made_by', 'at', 'photo'])
 })
 
 test('a resolution is a function of what is held and what arrives', () => {
   const to = (strategy: { resolution: unknown }, current: unknown, incoming: unknown, conflict = true) => (strategy.resolution as (w: object) => unknown)({ current, incoming, conflict })
-  assert.equal(to(replace(), 1, 2), 2)
-  assert.equal(to(replace({ onConflict: 'reject' }), 1, 2, false), 2)
-  assert.ok(to(replace({ onConflict: 'reject' }), 1, 2) instanceof Rejected)
-  assert.deepEqual([to(first(), null, 2), to(first(), 0, 2)], [2, 0])
-  assert.deepEqual([to(max(), 1, 2), to(max(), 2, 1), to(min(), 1, 2)], [2, 2, 1])
-  assert.deepEqual([to(any(), true, false), to(any(), false, false), to(all(), true, false), to(all(), true, true)], [true, false, false, true])
+  assert.equal(to(resolve.rejectConflict(), 1, 2, false), 2)
+  assert.ok(to(resolve.rejectConflict(), 1, 2) instanceof Rejected)
+  assert.deepEqual([to(resolve.first(), null, 2), to(resolve.first(), 0, 2)], [2, 0])
+  assert.deepEqual([to(resolve.max(), 1, 2), to(resolve.max(), 2, 1), to(resolve.min(), 1, 2)], [2, 2, 1])
+  assert.deepEqual([to(resolve.any(), true, false), to(resolve.any(), false, false), to(resolve.all(), true, false), to(resolve.all(), true, true)], [true, false, false, true])
   const taken = resolve<string | null>(({ current, incoming }) => (current === null ? incoming : reject('someone has taken it')))
   assert.deepEqual([to(taken, null, 'a'), to(taken, 'b', 'a')], ['a', reject('someone has taken it')])
   // The one that needs the time of an edit is the actor's own to work out.
-  assert.equal(replace({ onConflict: 'latestEdit' }).resolution, 'latestEdit')
+  assert.equal(resolve.latestEdit().resolution, 'latestEdit')
 })
 
 test('an attachment column is marked in the contract, and is text', () => {
-  const files = sqliteTable('files', { id: text().primaryKey(), file: text({ mode: 'json' }).$type<Reference>(), kept: text({ mode: 'json' }).$type<Reference>().notNull(), size: integer() })
-  const made = define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.file, attachment({ onConflict: 'reject' }))] } } })
-  assert.deepEqual(made.manifest.tables[0]!.columns.find((c) => c.name === 'file'), { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true })
-  assert.deepEqual(Object.keys(made.resolutions.files!), ['file'])
-  const kept = define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.kept, attachment())] } } })
-  assert.deepEqual(kept.manifest.tables[0]!.columns.find((c) => c.name === 'kept'), { name: 'kept', type: 'text', nullable: false, representation: 'value', attachment: true })
+  const files = () => sqliteTable('files', { id: text().primaryKey(), file: text({ mode: 'json' }).$type<Reference>(), kept: text({ mode: 'json' }).$type<Reference>().notNull(), size: integer() })
+  const made = define('a', { files: synced(files(), { columnStrategies: { file: attachment(), kept: attachment() } }) })
+  const column = (name: string) => made.manifest.tables[0]!.columns.find((c) => c.name === name)
+  assert.deepEqual(column('file'), { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true })
+  assert.deepEqual(column('kept'), { name: 'kept', type: 'text', nullable: false, representation: 'value', attachment: true })
   // @ts-expect-error a reference is not a number
-  assert.throws(() => define({ actor: 'a', schema: { files }, tables: { files: { columns: [column(files.size, attachment())] } } }), /"size" is an attachment, so it is text/)
+  assert.throws(() => define('a', { files: synced(files(), { columnStrategies: { size: attachment() } }) }), /"size" is an attachment, so it is text/)
 })
 
-test('what cannot be synced is refused when the definition is made', () => {
-  const bad = (tables: object, message: RegExp) => assert.throws(() => define({ actor: 'a', schema, tables } as never), message)
-  const noKey = sqliteTable('no_key', { a: text() })
-  const odd = sqliteTable('odd', { id: text().primaryKey(), n: numeric() })
-  const more = (extra: object, tables: object, message: RegExp) =>
-    assert.throws(() => define({ actor: 'a', schema: { ...schema, ...extra }, tables } as never), message)
+test('what cannot be synced is refused when the definition is made, and most of it by the types before that', () => {
+  const bad = (schema: Record<string, unknown>, message: RegExp) => assert.throws(() => define('a', schema), message)
 
-  assert.throws(() => define({ actor: 'Work space', schema, tables: {} }), /actor's name/)
-  bad({ nothing: {} }, /not one of the schema's tables/)
-  more({ noKey }, { noKey: {} }, /primary key/)
-  more({ odd }, { odd: {} }, /stored as numeric/)
-  const wide = (n: number) => sqliteTable(`wide${n}`, { id: text().primaryKey(), ...Object.fromEntries(Array.from({ length: n - 1 }, (_, i) => [`c${i}`, text()])) })
-  more({ wide: wide(97) }, { wide: {} }, /at most 96 columns, and this one has 97/)
-  define({ actor: 'a', schema: { wide: wide(96) }, tables: { wide: {} } })
-  bad({ messages: { partitionBy: tasks.id } }, /a column of another table/)
-  bad({ tasks: { partitionBy: tasks.assignee } }, /never null/)
-  bad({ tasks: { partitionBy: tasks.votes, columns: [column(tasks.votes, counter())] } }, /takes no strategy/)
-  bad({ tasks: { columns: [column(messages.body, replace({ onConflict: 'reject' }))] } }, /a column of another table/)
-  bad({ tasks: { columns: [column(tasks.title, replace({ onConflict: 'reject' })), column(tasks.title, replace())] } }, /two strategies/)
-  bad({ tasks: { columns: [column(tasks.id, replace({ onConflict: 'reject' }))] } }, /in the key/)
-  bad({ tasks: { columns: [column(tasks.weight as never, counter())] } }, /counter/)
-  bad({ tasks: { columns: [column(tasks.title as never, counter())] } }, /counter/)
-  bad({ tasks: { columns: [column(tasks.weight as never, max())] } }, /never null/)
-  bad({ tasks: { columns: [column(tasks.title as never, min())] } }, /a number/)
-  bad({ tasks: { columns: [column(tasks.title as never, any())] } }, /an integer/)
-  bad({ tasks: { columns: [column(tasks.votes as never, set())] } }, /a set, so it is text/)
-  bad({ tasks: { columns: [column(tasks.assignee as never, map())] } }, /a map, so it is text/)
-  bad({ reactions: { follows: { table: messages, by: [reactions.messageId] } } }, /is not synced/)
-  bad({ messages: {}, reactions: { follows: { table: messages, by: [reactions.messageId, reactions.userId] } } }, /key has 1 column/)
-  bad({ messages: { follows: { table: messages, by: [messages.channelId] } } }, /messages: it follows itself/)
-  bad({ tasks: { follows: { table: messages, by: [tasks.title] } }, messages: { follows: { table: tasks, by: [messages.channelId] } } }, /it follows itself, or what follows it/)
-  bad({ messages: {}, reactions: { paged: true, follows: { table: messages, by: [reactions.messageId] } } }, /neither partitioned nor paged/)
-  bad({ messages: {}, reactions: { follows: { table: messages, by: [messages.id] } } }, /a column of another table/)
-  bad({ tasks: { columns: [column(tasks.notes, doc), column(tasks.title as never, { representation: 'payload', format: 'doc', merge: (a: never) => a })] } }, /two formats/)
+  assert.throws(() => define('Work space', {}), /actor's name/)
+  bad({ t: synced(sqliteTable('no_key', { a: text() })) }, /primary key/)
+  bad({ t: synced(sqliteTable('odd', { id: text().primaryKey(), n: numeric() })) }, /stored as numeric/)
+  const wide = (n: number) => synced(sqliteTable('wide', { id: text().primaryKey(), ...Object.fromEntries(Array.from({ length: n - 1 }, (_, i) => [`c${i}`, text()])) }))
+  bad({ t: wide(97) }, /at most 96 columns, and this one has 97/)
+  define('a', { t: wide(96) })
+
+  // @ts-expect-error a column of another table
+  bad({ t: synced(messages(), { partitionBy: tasks().id }) }, /a column of another table/)
+  bad({ t: synced(tasks(), (t) => ({ partitionBy: t.assignee })) }, /never null/)
+  bad({ t: synced(tasks(), (t) => ({ partitionBy: t.votes, columnStrategies: { votes: counter() } })) }, /takes no strategy/)
+  bad({ t: synced(tasks(), { columnStrategies: { id: resolve.rejectConflict() } }) }, /in the key/)
+  // @ts-expect-error no such column
+  bad({ t: synced(tasks(), { columnStrategies: { titel: resolve.first() } }) }, /tasks: it has no column "titel"/)
+  // @ts-expect-error no such word
+  synced(tasks(), { pagd: true })
+  // @ts-expect-error a counter is never null
+  bad({ t: synced(tasks(), { columnStrategies: { weight: counter() } }) }, /counter/)
+  // @ts-expect-error nor text
+  bad({ t: synced(tasks(), { columnStrategies: { title: counter() } }) }, /counter/)
+  // @ts-expect-error
+  bad({ t: synced(tasks(), { columnStrategies: { weight: resolve.max() } }) }, /never null/)
+  // @ts-expect-error
+  bad({ t: synced(tasks(), { columnStrategies: { title: resolve.min() } }) }, /a number/)
+  // @ts-expect-error
+  bad({ t: synced(tasks(), { columnStrategies: { title: resolve.any() } }) }, /an integer/)
+  // @ts-expect-error
+  bad({ t: synced(tasks(), { columnStrategies: { votes: set() } }) }, /a set, so it is text/)
+  // @ts-expect-error
+  bad({ t: synced(tasks(), { columnStrategies: { assignee: map() } }) }, /a map, so it is text/)
+  bad({ t: synced(tasks(), { columnStrategies: { notes: doc, title: { representation: 'payload', format: 'doc', merge: (a: string) => a } } }) }, /two formats/)
+
+  const parent = synced(messages())
+  const child = (sync: Parameters<typeof synced<ReturnType<typeof reactions>>>[1]) => synced(reactions(), sync)
+  // @ts-expect-error the parent is not synced
+  bad({ local, t: child((t) => ({ parent: { table: local, by: t.messageId } })) }, /local_only, is not a synced table/)
+  bad({ t: child((t) => ({ parent: { table: parent, by: t.messageId } })) }, /messages, is not a synced table of this schema/)
+  bad({ parent, t: child((t) => ({ parent: { table: parent, by: [t.messageId, t.userId] } })) }, /key has 1 column/)
+  bad({ parent, t: child((t) => ({ paged: true, parent: { table: parent, by: t.messageId } })) }, /neither partitioned nor paged/)
+  // @ts-expect-error a column of another table
+  bad({ parent, t: child({ parent: { table: parent, by: parent.id } }) }, /a column of another table/)
+  const own = messages()
+  bad({ t: synced(own, (t) => ({ parent: { table: own as never, by: t.channelId } })) }, /messages: it is its own parent/)
 })

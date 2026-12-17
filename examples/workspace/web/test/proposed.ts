@@ -1,62 +1,90 @@
 // The server's proposed API over the one that is built, as far as `server/workspace.ts` asks for it: so what runs here is
-// the example's own actor, with its checks and its queries. What is not built does nothing.
+// the example's own actor, with its migrations, its checks and its queries. What is not built does nothing.
 
+import { DurableObject } from 'cloudflare:workers'
 import { getTableColumns, getTableName, sql, type SQL } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/durable-sqlite'
-import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core'
-import { Rejected, SyncActor, type Access, type Values } from '../../../../packages/durable-objects/src/index.ts'
+import { drizzle, type DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
+import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core'
+import { Rejected, SyncActor as Built, type Access, type Values } from '../../../../packages/durable-objects/src/index.ts'
 import { built } from './built.ts'
 
-type Check = (write: { identity: string; before: Values | null; after: Values | null }, db: unknown) => void | Rejected | { exclude?: string[]; include?: string[] }
+type Visibility = { hiddenFrom?: string[]; visibleTo?: string[] }
+type Check = (write: { identity: string; before: Values | null; after: Values | null }, db: unknown) => void | Rejected | Visibility
 type Options = {
   definition: Parameters<typeof built>[0] & { schema: Record<string, SQLiteTable>; resolutions: object }
-  tombstoneRetention: number
-  pageSize: Record<string, number>
-  policy: { connect(identity: string, db: unknown): Access; write: Record<string, Check> }
+  migrate(db: DrizzleSqliteDODatabase<Record<string, SQLiteTable>>): Promise<void>
+  connect: SQLiteColumn
+  write: Record<string, 'anyone' | 'server' | Check>
 }
 
 export const reject = (reason: string) => new Rejected(reason)
-export const hours = (n: number) => n * 60 * 60 * 1000
-export const days = (n: number) => hours(n) * 24
+export const add = () => undefined
+export const memberOf = (identity: SQLiteColumn) => identity
 export const arrival = (table: SQLiteTable): SQL<number> => sql`${table}."_mofu_arrival"`
-export const visibleTo = (table: SQLiteTable, identity: string): SQL<boolean> => {
+export const isVisibleTo = (table: SQLiteTable, identity: string): SQL<boolean> => {
   const said = sql`${table}."_mofu_visibility"`
   return sql`(${said} is null or iif(json_extract(${said}, '$.include') is not null,
     exists (select 1 from json_each(${said}, '$.include') where value = ${identity}),
     not exists (select 1 from json_each(${said}, '$.exclude') where value = ${identity})))`
 }
-// What the actor is given of other products.
-export const k2 = () => undefined
-export const attachments = () => undefined
+/** The names the server that is built has for them. */
+const visibility = ({ hiddenFrom, visibleTo }: Visibility) => ({ ...(hiddenFrom && { exclude: hiddenFrom }), ...(visibleTo && { include: visibleTo }) })
 
-export function mofu(ctx: DurableObjectState, options: Options) {
-  const { definition, policy, pageSize, tombstoneRetention } = options
-  for (const table of Object.values(definition.schema)) {
-    const { name, columns, primaryKeys } = getTableConfig(table)
-    const key = primaryKeys[0]?.columns ?? columns.filter((c) => c.primary)
-    const each = columns.map((c) => `"${c.name}" ${c.getSQLType()}${c.notNull ? ' not null' : ''}${c.default === undefined ? '' : ` default ${Number(c.default)}`}`)
-    ctx.storage.sql.exec(`create table if not exists "${name}" (${each.join(', ')}, primary key (${key.map((c) => `"${c.name}"`).join(', ')}))`)
+const handlers = new WeakMap<object, Built>()
+export class SyncActor<Env> extends DurableObject<Env> {
+  declare mofu: object
+  private get handler() {
+    return handlers.get(this.mofu)!
   }
+  override fetch(request: Request) {
+    return this.handler.fetch(request)
+  }
+  override webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
+    return this.handler.webSocketMessage(ws, message)
+  }
+  override webSocketClose(ws: WebSocket) {
+    return this.handler.webSocketClose(ws)
+  }
+  override alarm() {
+    return this.handler.alarm()
+  }
+}
+
+export function mofu(ctx: DurableObjectState, { definition, migrate, connect, write }: Options) {
   const db = drizzle(ctx.storage, { schema: definition.schema })
+  // Drizzle's own does all of it before it returns.
+  void migrate(db)
   const { digest, manifest } = built(definition)
-  const actor = new SyncActor(ctx, {
-    manifest, pageSize, tombstoneRetention,
+  const rules = new Map(Object.entries(write).map(([name, rule]) => [getTableName(definition.schema[name]!), rule]))
+  const members = connect.table as SQLiteTable
+  const actor = new Built(ctx, {
+    manifest,
+    tombstoneRetention: 90 * 24 * 60 * 60 * 1000,
+    pageSize: Object.fromEntries(manifest.tables.filter((t) => t.paged).map((t) => [t.name, 50])),
     takes: (contract) => contract === digest,
     resolutions: definition.resolutions as never,
-    connect: (identity) => policy.connect(identity, db),
+    connect: (identity): Access => {
+      const member = db.select({ since: arrival(members) }).from(members).where(sql`${connect} = ${identity}`).get()
+      return member ? { access: 'write', membership: String(member.since) } : null
+    },
     // A check that corrects what was written is not built: only what it refuses, and whom it names, is taken.
-    check: ({ table, ...write }) => policy.write[table]?.(write, db),
+    check: ({ table, ...about }) => {
+      const rule = rules.get(table)
+      if (rule === 'server') return reject('it is changed on the server')
+      const said = typeof rule === 'function' ? rule(about, db) : undefined
+      return said && !(said instanceof Rejected) ? visibility(said) : said
+    },
   })
-  return {
+  const it = {
     db,
-    fetch: (request: Request) => actor.fetch(request),
-    recheck: (identity: string) => actor.recheck(identity),
-    webSocketMessage: (ws: WebSocket, message: ArrayBuffer | string) => actor.webSocketMessage(ws, message),
-    webSocketClose: (ws: WebSocket) => actor.webSocketClose(ws),
-    alarm: () => actor.alarm(),
-    delete: (table: SQLiteTable, key: Values) => actor.delete(getTableName(table), Object.values(key)),
+    delete: (table: SQLiteTable, key: Values) => actor.transaction(() => {
+      actor.delete(getTableName(table), Object.values(key))
+      if (table === members) actor.recheck(key.userId as string)
+    }),
     transaction: (writes: () => void) => actor.transaction(writes),
-    insert: (table: SQLiteTable, row: Values, visibility?: { exclude?: string[]; include?: string[] }) =>
-      actor.insert(getTableName(table), Object.fromEntries(Object.keys(getTableColumns(table)).map((c) => [c, row[c] ?? null])), visibility),
+    insert: (table: SQLiteTable, row: Values, whom: Visibility = {}) =>
+      actor.insert(getTableName(table), Object.fromEntries(Object.keys(getTableColumns(table)).map((c) => [c, row[c] ?? null])), visibility(whom)),
   }
+  handlers.set(it, actor)
+  return it
 }

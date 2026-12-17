@@ -21,22 +21,22 @@ predicted, and a person whose change was not applied is told.
 <Steps>
 <Step>
 
-**In the definition, a strategy for each column that needs one.** A column with
+**On the server's table, a strategy for each column that needs one.** A column with
 none takes the value that arrives last.
 
-```diff title="server/sync.ts"
--tasks: {},
-+tasks: {
-+  columns: [
-+    column(tasks.assignee, replace({ onConflict: 'reject' })),
-+    column(tasks.done, any()), // once done, done
-+    column(tasks.notes, yjs()), // edits by two people merge
-+    column(tasks.votes, counter()),
-+  ],
-+},
+```diff title="server/schema.ts"
+-export const tasks = synced(sqliteTable('tasks', columns.task))
++export const tasks = synced(sqliteTable('tasks', columns.task), {
++  columnStrategies: {
++    assignee: resolve.rejectConflict(),
++    done: resolve.any(), // once done, done
++    notes: yjs(), // edits by two people merge
++    votes: counter(),
++  },
++})
 ```
 
-- `assignee` rejects on a conflict: if someone else assigned the task
+- `assignee` rejects a conflict: if someone else assigned the task
   since this person last saw it, theirs stays.
 - `done` is true once anyone has said so.
 - `votes` is a counter: what is sent is the amount added.
@@ -66,7 +66,7 @@ export async function vote(id: string) {
 }
 ```
 
-`votes` was named a counter in chapter 2, so Mofu's trigger records how
+`votes` is a counter in the definition, so Mofu's trigger records how
 much was added and not what the count became.
 
 </Step>
@@ -77,19 +77,21 @@ the row is already as the server has it; this is only for saying so. (What is le
 out is for the words of a message, in chapter 13.)
 
 ```ts title="web/src/outcomes.ts"
-return sync.outcomes(async (op) => {
-  // ...
-  switch (op.outcome.kind) {
-    case 'rejected':
-      return say(`${String(op.table)} was not saved: ${op.outcome.reason}`)
-    case 'gone':
-      return say(`${String(op.table)} was deleted before your change arrived`)
-    case 'removed':
-      return say(`a change to ${String(op.table)} may not have been saved`)
-    case 'reset':
-      return say(`a change to ${String(op.table)} was not sent, and will not be`)
-  }
-})
+export const listen = () =>
+  sync.onFailedChange(async (failed) => {
+    // ...
+    const { table, failure } = failed
+    switch (failure.kind) {
+      case 'rejected':
+        return say(`${table} was not saved: ${failure.reason}`)
+      case 'rowDeleted':
+        return say(`${table} was deleted before your change arrived`)
+      case 'unknown':
+        return say(`a change to ${table} may not have been saved`)
+      case 'notSent':
+        return say(`a change to ${table} was not sent, and will not be`)
+    }
+  })
 ```
 
 </Step>
@@ -100,10 +102,7 @@ return sync.outcomes(async (op) => {
 
 ```tsx title="web/src/routes/__root.tsx"
 function App() {
-  useEffect(() => {
-    void warn()
-    return listen()
-  }, [])
+  useEffect(listen, [])
   // ...
 
   return (
@@ -144,7 +143,7 @@ top of.
 | | Alice's device sends | The server holds | So |
 | --- | --- | --- | --- |
 | `title` | "Draft", made on version 12 | version 12 | no one changed it since: written |
-| `assignee` | "alice", made on version 12 | version 15, "bob" | changed since she saw it: a conflict, and this column rejects on one, so "bob" stays |
+| `assignee` | "alice", made on version 12 | version 15, "bob" | changed since she saw it: a conflict, and this column rejects one, so "bob" stays |
 | `votes` | add 1 | 7 | counters never meet: 8 |
 
 The versions are the server's own numbers. No device's clock is
@@ -158,7 +157,7 @@ Both offline, Alice and Bob each assign the task to themself and vote:
 
 Bob's table shows himself as the assignee until the server answers
 him, even after Alice's assignment has reached him. His device does not
-know that the column rejects on a conflict: only the server does. It
+know that the column rejects a conflict: only the server does. It
 shows what he wrote over what is confirmed, and gives way when the
 answer comes.
 
@@ -185,7 +184,7 @@ reads the tables and rejects (chapter 6).
 
 The edit does nothing, however old it is. What has a
 limit is a task *made* on a device and never sent: the server
-remembers a delete for ninety days in this app, and an insert older
+remembers a delete for ninety days, and an insert older
 than that makes the task again.
 
 </Accordion>

@@ -22,18 +22,18 @@ const instead: Plugin = {
     if (!importer || !/^(\.|@\/)/.test(source)) return
     const found = await this.resolve(source, importer, { ...options, skipSelf: true })
     const name = found && basename(found.id)
-    if (name && dirname(found.id) === src && ['sync.ts', 'session.ts', 'mine.ts', 'presence.ts', 'files.ts', 'FileOf.tsx', 'keep.ts'].includes(name)) return `${here}/instead/${name}`
+    if (name && dirname(found.id) === src && ['sync.ts', 'session.ts', 'presence.ts', 'files.ts', 'FileOf.tsx'].includes(name)) return `${here}/instead/${name}`
   },
 }
 
 const folder = mkdtempSync(`${tmpdir()}/mofu-workspace-`)
 const proposed = `${here}/proposed.ts`
-const alias = Object.fromEntries(['durable-objects', 'd1', 'r2', 'k2'].map((p) => [`@mofu-sync/${p}`, proposed]))
+const alias = { '@mofu-sync/durable-objects': proposed }
 const host = await new Host(mkdtempSync(`${folder}/h-`), { entry: `${here}/actor.ts`, alias }).start()
 const server = await createServer({
   configFile: false, root: resolve(here, '..'), logLevel: 'error', cacheDir: `${folder}/vite`,
   plugins: [instead, react(), tailwindcss(), sqlocal()],
-  resolve: { alias: { '@': src } },
+  resolve: { alias: { '@': src, '@mofu-sync/client': `${here}/instead/client.ts`, '@mofu-sync/react': `${here}/instead/react.ts` } },
   optimizeDeps: { entries: ['src/main.tsx', 'test/page.ts'] },
   server: { port: 5198, fs: { allow: [resolve(here, '../../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
 })

@@ -65,76 +65,58 @@ change before the first release ([Packages](/docs/ecosystem/packages#the-propose
 </Callout>
 
 The sync actor is the app's own Durable Object. It is given the sync
-definition, which its devices have too, and a policy, which is the
-server's alone: who may connect, and the app's checks as functions
+definition, which its devices have too, and what is the
+server's alone: who may connect, and who may write each table, with the app's checks as functions
 ([The sync definition](/docs/architecture/definition)). Here, a workspace of
 [the example app](/docs/build).
 
 ```ts title="server/workspace.ts"
-export class WorkspaceActor extends DurableObject<Env> {
-  mofu = mofu<typeof schema, Identity>(this.ctx, {
-    // What this actor and its devices agree on (sync.ts).
+export class WorkspaceActor extends SyncActor<Env> {
+  mofu = mofu(this.ctx, {
     definition: workspace,
-    tombstoneRetention: days(90), // or "never"
-    pageSize: { messages: 50 },
-    // For each transaction, as its last part.
-    changed: (changes) => {
-      this.noteAssignees(changes)
-      this.celebrate(changes)
-    },
-    // For the search across workspaces. The sync needs none of it.
-    downstream: { to: k2(this.env.CHANGES), tables: { members: true, messages: true } },
-    // ...
-    // What only the server decides.
-    policy: {
-      // A row keeps its `arrival` while its role changes, and one made again has another: so it names which time they were let in.
-      connect: (identity, db) => {
-        const member = db.select({ since: arrival(members) }).from(members).where(eq(members.userId, identity)).get()
-        return member ? { access: 'write', membership: String(member.since) } : null
-      },
-      write: {
-        // Who is in the workspace is changed on the server (`invite`, `remove`), and no device writes it.
-        members: () => reject('members are changed on the server'),
-        messages: ({ identity, before, after }, db) => {
-          if (before && before.author !== identity) return reject('a message is its author\'s')
-          if (!after) return
-          if (after.author !== identity) return reject('a message is written under your own name')
-          if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
-          return {
-            values: { body: after.body.trim() },
-            // Said where the row is made: those the author blocked never get it.
-            exclude: before ? undefined : blockedBy(db, identity),
-          }
-        },
-        // ...
+    migrate: (db) => migrate(db, migrations),
+    // Whoever has a row in `members`, for as long as it is there.
+    connect: memberOf(members.userId),
+    write: {
+      members: 'server', // by `invite` and `remove`
+      channels: 'anyone',
+      tasks: 'anyone',
+      messages: ({ identity, before, after }, db) => {
+        if (before && before.author !== identity) return reject('a message is its author\'s')
+        if (!after) return
+        if (after.author !== identity) return reject('a message is written under your own name')
+        if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
+        // Whom it is hidden from is said where the row is made: those the author blocked never get it.
+        return { values: { body: after.body.trim() }, hiddenFrom: before ? undefined : blockedBy(db, identity) }
       },
       // ...
     },
+    // ...
+    onChange: (changes) => {
+      this.noteAssignees(changes)
+      this.celebrate(changes)
+    },
+    // ...
+    // For the search across workspaces. The sync needs none of it.
+    downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true } },
   })
 
-  fetch(request: Request) {
-    return this.mofu.fetch(request)
-  }
-  webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
-    this.mofu.webSocketMessage(ws, message)
-  }
-  webSocketClose(ws: WebSocket) {
-    this.mofu.webSocketClose(ws)
-  }
-  async alarm() {
-    await this.mofu.alarm()
+  override async alarm() {
+    await super.alarm()
     await this.tellPeople()
   }
 ```
 
-- **`changed`** is for [other sync actors](/docs/architecture/actor-to-actor) and for what must follow each change, and
+- **`SyncActor` is a Durable Object** that gives Mofu its requests, its sockets and its alarm. The app adds methods of its own.
+- **`onChange`** is for [other sync actors](/docs/architecture/actor-to-actor) and for what must follow each change, and
   **`downstream`** for [what follows the rows](/docs/architecture/downstream).
 - **What is left out there** is where files are kept
   ([Attachments](/docs/architecture/attachments#in-the-app)), and the
   check on what is relayed and not stored
   ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
+- **Every synced table is named under `write`**: `anyone` who may write to the actor, `server` for no device, or a check.
 - **A check returns nothing to accept**, `reject(reason)` to refuse, or
-  the values to write instead and whom the row excludes
+  the values to write instead and whom the row is hidden from or visible to
   ([Access control](/docs/architecture/access)).
 - **`db` is the actor's own database through Drizzle**, inside the
   transaction that applies the change. The functions are synchronous.
@@ -143,31 +125,27 @@ export class WorkspaceActor extends DurableObject<Env> {
 
 A device does not reach a sync actor directly. The app's Worker says who
 is asking and which actor they want, and Mofu sends the request on.
-In the example the Worker is a Hono app; `toActor` takes a `Request` and
+In the example the Worker is a Hono app; `routeSync` takes a `Request` and
 needs no framework.
 
 ```ts title="server/worker.ts"
 // Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  c.set('identity', await identityOf(auth(c.env), c.req.raw))
+  c.set('identity', (await auth(c.env).api.getSession({ headers: c.req.raw.headers }))?.user.id ?? null)
   await next()
 })
 
-// A device is sent on whoever asks: where nobody is signed in, Mofu tells it so.
-// A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
-// actor named workspaces/3f9c…. The request goes on to it, with who is asking.
-// Its files are under the same address, and their bytes stop here.
-app.all('/sync/workspaces/:id/*', (c) =>
-  toActor(c.req.raw, {
-    actors: c.env.WORKSPACES,
-    name: `workspaces/${c.req.param('id')}`,
+// A device's socket, and its files: /sync/workspace/3f9c… is the workspace 3f9c….
+app.all('/sync/*', (c) =>
+  routeSync(c.req.raw, {
+    actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
     identity: c.get('identity'),
-    // ...
+    bucket: c.env.FILES,
   }),
 )
 ```
 
-A request with no session is sent on too, as `null`: `toActor` then tells the device that nobody is signed in,
+A request with no session is sent on too, as `null`: `routeSync` then tells the device that nobody is signed in,
 and does not wake the actor. A 401 would not do, since a browser is not told why a socket was not opened.
 
 So who is asking is settled in the Worker, where the network may be
@@ -178,15 +156,15 @@ its tables.
 
 ```ts title="server/workspace.ts"
 closeVoting(taskId: string) {
-  this.mofu.update(tasks, { id: taskId }, { title: 'Closed' })
-  this.mofu.add(tasks, { id: taskId }, { votes: 1 })
+  this.mofu.update(tasks, { id: taskId }, { title: 'Closed', votes: add(1) })
 }
 ```
 
-A row is named by its key's columns. A counter is added to, never set.
+A row is named by its key's columns. A counter is added to, and set only by `reset`
+([Restarting a column](/docs/architecture/conflicts#restarting-a-column)).
 
 No check is asked of these. So where a row the server makes is not for
-everyone, the write says so, as a check would: `insert(messages, row, { exclude: [bob] })`.
+everyone, the write says so, as a check would: `insert(messages, row, { hiddenFrom: [bob] })`.
 
 ## The order rows arrived in
 
@@ -196,13 +174,13 @@ to cut pages by, and `arrival` gives the app that number inside a query
 of its own:
 
 ```ts title="server/workspace.ts"
-unread(channelId: string, reader: Identity, readTo: number) {
+unread(channelId: string, reader: string, readTo: number) {
   const { db } = this.mofu
   return db.select({ unread: count() }).from(messages).where(and(
     eq(messages.channelId, channelId),
     gt(arrival(messages), readTo),
     ne(messages.author, reader),
-    visibleTo(messages, reader),
+    isVisibleTo(messages, reader),
   )).get()!.unread
 }
 ```
@@ -218,7 +196,7 @@ like a column.
 - **It is the order of arrival, not of writing.** A message written offline
   arrives when its device is back, after what others sent meanwhile.
 - **How far someone has read** is a column of a table of the app's, resolved by
-  [`max()`](/docs/architecture/conflicts#column-strategies): reports from
+  [`resolve.max()`](/docs/architecture/conflicts#column-strategies): reports from
   several devices, late or repeated, never move it back.
 - **The numbers are one actor's.** They say nothing beside another actor's.
 
@@ -227,7 +205,7 @@ like a column.
 The app's queries on the server see every row, those that exclude someone
 too ([Rows that exclude someone](/docs/architecture/placement#rows-that-exclude-someone)).
 A count for one person must leave those out, or a badge says 3 where their
-device shows 2. `visibleTo(messages, reader)`, in the query above, is true of the rows
+device shows 2. `isVisibleTo(messages, reader)`, in the query above, is true of the rows
 the actor sends that person.
 
 - **It asks what the sync actor asks** before it sends a row, of the same record.
@@ -288,14 +266,14 @@ device then shows one moment of the actor. What changed since goes after it as t
 - **With no one being sent parts nothing is copied**, which is nearly always. A change then costs what it did.
 - **A copy serves everyone** who has still to be sent that version of the row. It is dropped once all of them have passed it, or have gone: their sockets
   closed, or the actor started again without them.
-- **A device holds its moment for a time, and not for as long as its socket is open.** It has two minutes from each part to ask for the next
-  (`partTimeout`). Then the alarm closes it, and what was kept for it goes.
-- **There is a limit to what is kept**, 1 GB (`copiesMaxBytes`), for a device that does ask but slowly. Past it the one that has come least far is closed, until what is
+- **A device holds its moment for a time, and not for as long as its socket is open.** It has two minutes from each part to ask for the next.
+  Then the alarm closes it, and what was kept for it goes.
+- **There is a limit to what is kept**, 1 GB, for a device that does ask but slowly. Past it the one that has come least far is closed, until what is
   left is under the limit. It is looked at after each transaction, so one very large transaction may go past it.
 - **Tombstones wait too.** One that such a device has still to be told of does not expire before the device has it or is closed.
 
-So what a reconnect reads grows with what changed, not with the tables. Of time away there is one period, how long a
-delete is remembered (`tombstoneRetention`): a row that changed says so for good, and one that is gone cannot
+So what a reconnect reads grows with what changed, not with the tables. Of time away there is one period, the 90 days a
+delete is remembered: a row that changed says so for good, and one that is gone cannot
 ([Tombstone expiry](/docs/spec/actor-state#tombstone-expiry)).
 
 **A tombstone is of one life of a row.** A key deleted and made again leaves one for each time. A reaction put on and
@@ -310,7 +288,7 @@ writes the app's row, and one index beside it.
 | --- | --- | --- |
 | `_mofu_arrival` | the version at which the row was inserted. Written once | Pages are cut by it. With the partition's column it is one index, so a page is one range of that index and no join ([Partial sync](/docs/architecture/partial-sync)) |
 | `_mofu_version` | the greatest version of the row and its columns. Written with every change | Catch-up finds by it the rows that changed, through an index of its own |
-| `_mofu_visibility` | nothing, for a row everyone is sent. Otherwise the identities it is for, or those it is not for, as JSON; for a row that follows a parent, with the parent's taken in. Written once | The app's queries look at it, through `visibleTo`, as the actor does before it sends a row |
+| `_mofu_visibility` | nothing, for a row everyone is sent. Otherwise the identities it is for, or those it is not for, as JSON; for a row that follows a parent, with the parent's taken in. Written once | The app's queries look at it, through `isVisibleTo`, as the actor does before it sends a row |
 | `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, the generations of only those columns restarted, and the edit times of only those columns resolved by `latestEdit`, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
 
 - **Every synced table has all four**, and the index on the version. The one on the arrival is made where a table is
@@ -338,14 +316,13 @@ the actor before it used Mofu. A synced table begins empty, and the rows are wri
 into it from the table they were in, by the app's own `insert`, as the actor starts:
 
 - **It needs nothing of Mofu's.** `mofu()` holds every event back until it has started, with the
-  Durable Object's own `blockConcurrencyWhile`. What the app holds back before it is
-  done before, its migrations; what it holds back after is done after, the copy; and the first request
-  waits for all three.
+  Durable Object's own `blockConcurrencyWhile`. The app's migrations are run in it (`migrate`); what the app holds back after is
+  done after, the copy; and the first request waits for all of it.
 - **It is a part at a time, each part a transaction** that deletes the old rows it copied. So what is
   left of the old table says where to go on from.
 - **The app says the order and whom each row is for.** The order of the writes is the order of
   [arrival](#the-order-rows-arrived-in), and so of pages.
-- **`changed` is told of it, as of any write.** Another actor that follows these rows needs that. A
+- **`onChange` is told of it, as of any write.** Another actor that follows these rows needs that. A
   notification to a person does not, and the app leaves those out until the copy is done, which it
   notes in the actor's storage ([how](/docs/guides/existing-data#on-the-server)).
 - **A synced table that has rows when Mofu first sets it up stops the actor**, with the
@@ -359,7 +336,7 @@ gives the change a version and sends it like any other. A plain SQL write
 to a synced table on the server would reach no device.
 
 **The app is told.** At the end of every transaction that changed synced tables, Mofu calls a function of the app's with what
-changed ([When `changed` is called](#when-changed-is-called)). What the rows are now, the app reads from its own tables.
+changed ([When `onChange` is called](#when-changed-is-called)). What the rows are now, the app reads from its own tables.
 
 ### The event log
 
@@ -370,15 +347,15 @@ a task is done, or a note that another actor has something to take. For them the
 | | Needs | Kept for it |
 | --- | --- | --- |
 | **Devices**, and what is [downstream](/docs/architecture/downstream) | what rows have come to | nothing beside the state |
-| **`changed`** | each change, once, in order | nothing, until it throws |
+| **`onChange`** | each change, once, in order | nothing, until it throws |
 
-The **event log** is the table behind `changed`: a transactional outbox, written in the transaction of the change where `changed`
-threw, and emptied as each is told. An app that names no `changed` has none. Nothing in sync
+The **event log** is the table behind `onChange`: a transactional outbox, written in the transaction of the change where `onChange`
+threw, and emptied as each is told. An app that names no `onChange` has none. Nothing in sync
 reads it, so however long it grows, no device ends in another state.
 
-### When `changed` is called
+### When `onChange` is called [#when-changed-is-called]
 
-`changed` is the last part of the transaction that changed something: after the app's checks and writes, and before
+`onChange` is the last part of the transaction that changed something: after the app's checks and writes, and before
 the commit. It runs in a savepoint of its own.
 
 - **What it writes to the actor's database is kept with the change, or not at all.** So for rows of the actor's own,
@@ -388,28 +365,28 @@ the commit. It runs in a savepoint of its own.
 - **Then it is told from there, in order.** Later changes are added behind, and none is told before those ahead of it. Mofu tries
   after the next transaction, at its next alarm and as the actor next starts, each entry in a transaction that removes it.
   A mistake in the code therefore stops the telling, and not the syncing, until it is mended; an app that would rather go on
-  catches the error itself. Nothing is dropped meanwhile, so the event log grows for as long as `changed` fails, and the app is told its size.
+  catches the error itself. Nothing is dropped meanwhile, so the event log grows for as long as `onChange` fails, and the app is told its size.
 - **A transaction that changed more than 1 MB is told in several calls**, cut between rows, so that none holds more than the actor has
-  memory for. In the event log each is an entry. So `changed` does not take one call for the whole of what a write did.
-- **A delete is told once.** Rows that followed the deleted row are deleted too, and `changed` is told only of the row itself, as devices are.
+  memory for. In the event log each is an entry. So `onChange` does not take one call for the whole of what a write did.
+- **A delete is told once.** Rows that followed the deleted row are deleted too, and `onChange` is told only of the row itself, as devices are.
   Whatever keeps a copy deletes them from it too.
 - **What it writes to synced tables joins the transaction**, and is told in a call of its own when this one has returned. Calls
-  never overlap. A `changed` that always writes never ends.
-- **Devices hear after the commit**, of the change and of what `changed` wrote to synced tables. What it broadcasts goes then too.
+  never overlap. A `onChange` that always writes never ends.
+- **Devices hear after the commit**, of the change and of what `onChange` wrote to synced tables. What it broadcasts goes then too.
 - **Writes inside `mofu.transaction` are told at its end**, and not at all if it throws. A transaction begun on the storage itself is not known to Mofu, so
   Mofu's writes are not put inside one.
 - **If it brings the actor down**, by memory or by time, the change is undone with it: nothing had been committed. A device
-  sends the batch again, and meets the same. `changed` should do little, and leave the rest to a row and the alarm.
-- **It is synchronous**, and an async function is refused, as for every transaction. A `changed` that is added to an app later begins with
+  sends the batch again, and meets the same. `onChange` should do little, and leave the rest to a row and the alarm.
+- **It is synchronous**, and an async function is refused, as for every transaction. A `onChange` that is added to an app later begins with
   what changes from then on.
 
 ### Work outside the actor
 
 A push notification, or a call to another actor, cannot be in a transaction. It may fail after the change was told,
-and Mofu does not try it again. So where it must happen, `changed` writes down that it is to be done:
+and Mofu does not try it again. So where it must happen, `onChange` writes down that it is to be done:
 
-1. `changed` puts a row in a table of the app's that is not synced. It is kept with the change, so it is not lost;
-2. the work is begun from the row, after `changed` and at each alarm while the row is there ([The one alarm](#the-one-alarm));
+1. `onChange` puts a row in a table of the app's that is not synced. It is kept with the change, so it is not lost;
+2. the work is begun from the row, after `onChange` and at each alarm while the row is there ([The one alarm](#the-one-alarm));
 3. the row is deleted when the work has succeeded.
 
 The work may be done twice: the actor may stop between 2 and 3. So the other end is given a key to know it by, and drops what it has had:
@@ -423,7 +400,7 @@ How this compares with a transactional outbox of the app's own:
 | | The app's row and the change | Where writing the row fails |
 | --- | --- | --- |
 | **A transactional outbox** | one transaction | the change fails too |
-| **A row written in `changed`** | one transaction | the change stands, and the row is written when `changed` is told it again, from the event log |
+| **A row written in `onChange`** | one transaction | the change stands, and the row is written when `onChange` is told it again, from the event log |
 | **A row written beside a write of the app's, in one `mofu.transaction`** | one transaction | the change fails too |
 
 In none is the row lost. The second is for what devices write too: a person's edit is
@@ -437,7 +414,7 @@ whoever is woken looks at what is due.**
 
 ```ts
 async alarm() {
-  await this.mofu.alarm() // Does what is due of Mofu's, and sets the alarm for what is next.
+  await super.alarm() // Does what is due of Mofu's, and sets the alarm for what is next.
   await this.sendDue() // The app's, in the same way: from its own rows, which say when.
 }
 
@@ -458,8 +435,8 @@ What is promised, of the data and of the work:
 
 | | |
 | --- | --- |
-| **Nothing is lost** | Always, whatever becomes of the alarm. What is owed is in the actor's database: what `changed` has not had, how far what is downstream was told, and objects to delete |
-| **What is owed is done in time** | While the app forwards `alarm` and only brings the alarm forward. Then no request is needed |
+| **Nothing is lost** | Always, whatever becomes of the alarm. What is owed is in the actor's database: what `onChange` has not had, how far what is downstream was told, and objects to delete |
+| **What is owed is done in time** | While an `alarm` of the app's calls `super.alarm()` and only brings the alarm forward. Then no request is needed |
 | **What is owed is done at the next access** | Otherwise. Any request, write or start sets the alarm again |
 
 With no access, then, the work of Mofu's waits without end where:
@@ -468,7 +445,7 @@ With no access, then, the work of Mofu's waits without end where:
 - the actor stopped in the moment between a write and the alarm for it;
 - the actor was woken and could not start, as where its own migration failed, for as long as Cloudflare tries.
 
-What waits is telling what is downstream, a `changed` that threw, tombstones that have expired, rows kept for a device that stopped asking, and objects to delete. Sync does not:
+What waits is telling what is downstream, a `onChange` that threw, tombstones that have expired, rows kept for a device that stopped asking, and objects to delete. Sync does not:
 a device that connects is an access. An app that must have an end to it calls its actors from a Cron Trigger, by
 [its own list](/docs/architecture/actors#the-app-keeps-the-list). Mofu does not, since it would wake every actor there is for the few that wait.
 
@@ -483,13 +460,12 @@ was deleted from it; that is its format's.
 There is no moment at which every sync actor is migrated: there may be very
 many, and most are asleep.
 
-- **A sync actor changes its tables when it next wakes.** The app runs its own
-  migration there, as Durable Objects already do, in `blockConcurrencyWhile` before it
-  calls `mofu()`, which then waits for it.
+- **A sync actor changes its tables when it next wakes.** The app gives its own
+  migrations to `mofu()` (`migrate`), which runs them before the actor takes anything.
 - **Mofu then makes its own records match.** It drops the versions it kept
   for a column or table that is gone. A new column needs none: every row
   holds the default, as it does on every device, and the column gets a
   version when someone first sets it.
-- **Which older definitions a sync actor takes is the app's to say.** One
+- **Which older definitions a sync actor takes is the app's to say** (`alsoAccept`). One
   is dropped from the list before a column or table is removed, so that no app still sending
   it can connect.

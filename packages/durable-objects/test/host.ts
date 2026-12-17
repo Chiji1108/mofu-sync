@@ -11,7 +11,7 @@ const ours: Script = { entry: new URL('./actor.ts', import.meta.url).pathname }
 const built = new Map<Script, string>()
 const build = (script: Script) => {
   const { entry, alias } = script
-  if (!built.has(script)) built.set(script, buildSync({ entryPoints: [entry], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024', ...(alias && { alias }) }).outputFiles[0]!.text)
+  if (!built.has(script)) built.set(script, buildSync({ entryPoints: [entry], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024', loader: { '.sql': 'text' }, ...(alias && { alias }) }).outputFiles[0]!.text)
   return built.get(script)!
 }
 

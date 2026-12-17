@@ -19,7 +19,7 @@ title: Open questions
   - **Refuse the write** that would make the family too large. The size must then be known at each write, which is a count kept beside every parent
     and wrong for a family whose rows are sent to some only.
 
-  The first is needed whichever is chosen, as the parts of a device that keeps them aside have an end too. Whether the second is worth its
+  The first is what version 1 is to have, as *too large*. It is neither built nor tried, and no message for it is written. It is needed whichever is chosen, as the parts of a device that keeps them aside have an end too. Whether the second is worth its
   rules depends on whether apps have such rows; a partition of its own serves those that grow.
 - **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
   tables. To be measured on phones and in browsers, with what a device does where there is

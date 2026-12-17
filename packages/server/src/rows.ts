@@ -51,11 +51,11 @@ export function fits(column: ColumnDefinition, value: Value): boolean {
 export class Table {
   readonly name: string
   readonly columns: Map<string, ColumnDefinition>
-  readonly key: string[]
+  readonly key: readonly string[]
   readonly paged: boolean
   readonly partitionBy: string | undefined
   /** The columns that name the row each row of this follows, the table that one is in, and the tables whose rows follow this one's. */
-  readonly by: string[]
+  readonly by: readonly string[]
   parent: Table | undefined
   readonly followed: Table[] = []
   private sql: Sql
@@ -70,7 +70,7 @@ export class Table {
     this.by = definition.follows?.by ?? []
     this.columns = new Map(definition.columns.map((c) => [c.name, c]))
     const t = quote(this.name)
-    const is = (columns: string[]) => columns.map((c) => `${quote(c)} = ?`).join(' and ')
+    const is = (columns: readonly string[]) => columns.map((c) => `${quote(c)} = ?`).join(' and ')
     const where = is(this.key)
     this.statements = {
       where,

@@ -13,50 +13,58 @@ yet. The code is taken from [the example app](/docs/build) and may change
 before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
+The migrations are the app's own, on both sides: Mofu writes none. In the example Drizzle Kit writes the SQL
+from the tables (`pnpm migrations`), and the files are committed. Each side is told how to run them:
+
+```ts title="server/workspace.ts"
+migrate: (db) => migrate(db, migrations),
+```
+
+```ts title="web/src/sync.ts"
+export const sync = await mofu({
+  database: sqlocal(client),
+  migrate,
+```
+
+Mofu runs them first, before it reads the tables and makes its triggers.
+
 ## Add a column or a table
 
-1. Add it on the server and deploy. The column is nullable or has a
+1. Add it on the server, write the migration and deploy. The column is nullable or has a
    default.
-2. Add it to the app and release: the app is built with the new sync
-   definition, and the server keeps taking the one before. The
-   app migrates its database as it always has, before it names its
-   tables to Mofu.
+2. Run `mofu generate`, add it to the app's tables, write the device's migration, and release. The server lists the manifest
+   the older apps were built with in `alsoAccept`, and so keeps taking them.
 
 Nothing else is needed. Older apps neither send the column nor keep it,
 and take it when they are updated.
 
 ## Remove a column or a table
 
-1. Release an app that no longer uses it. The server still holds it.
-2. In that app, drop it inside Mofu's call, which takes the triggers off
-   the table and puts them back after:
-
-```ts title="web/src/migrate.ts"
-export async function dropPriority() {
-  await sync.migrate(async () => {
-    await db.run(sql`ALTER TABLE tasks DROP COLUMN priority`)
-  })
-}
-```
-
-3. When the server no longer takes the older apps' definition, remove
+1. Release an app that no longer uses it, with a migration that drops it on the device. The server still holds it.
+2. When the server no longer takes the older apps' manifest, remove
    it on the server.
 
-Outside that call, SQLite drops the column and leaves the trigger that
-names it, and every later write to the table fails.
+On a device such a migration **must run inside Mofu's `migrate`**, where the triggers are off. Outside it, SQLite drops
+the column and leaves the trigger that names it, and every later write to the table fails.
+
+On Android Room runs the migrations itself, as the database opens. How Mofu's triggers are off by then is not settled.
 
 ## Rename a column, or change its type
 
 Not in place: some device always holds the old name.
 
 1. Add the new column, as above.
-2. Copy the values once, on the server, by a write through Mofu.
+2. Copy the values once, on the server, by a write through Mofu (`this.mofu.update`).
 3. Remove the old column, as above.
+
+What a device's migration writes is not sent, so it is no way to change values for everyone.
 
 ## What cannot be changed
 
 - **The key.** A table that needs another key is a new table.
 - **A column into a counter, or back.**
+
+How a value is resolved can change at any time: it is the server's alone, and no app is released for it.
 
 Why each step is as it is:
 [Changing the tables later](/docs/architecture/tables#changing-the-tables-later),

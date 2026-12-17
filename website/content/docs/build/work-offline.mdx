@@ -27,35 +27,27 @@ What this chapter adds is what the person is told.
 <Steps>
 <Step>
 
-**A line of status.** Mofu says where a sync actor stands, and the app
-puts it in words:
-
-```ts title="web/src/workspace.ts"
-/** How this device stands with a workspace, as it changes. */
-export function useStatus(actor: Workspace) {
-  const [status, setStatus] = useState<Status>('offline')
-  useEffect(() => actor.status(setStatus), [actor])
-  return status
-}
-```
+**A line of status.** Mofu says how the device stands with a sync actor,
+and the app puts it in words. `useLive` gives a component what something
+is now, and again whenever it changes:
 
 ```tsx title="web/src/SyncStatus.tsx"
-const words: Record<Status, string> = {
+const words: Record<Connection, string> = {
+  connecting: 'Connecting…',
   offline: 'Offline. Your changes are kept and sent later.',
   syncing: 'Syncing…',
   synced: 'Up to date',
   incompatible: 'This version cannot sync just now. Update the app if you can.',
-  clientUnconfirmed: 'This database was restored or copied, and has stopped syncing.',
   // ...
 }
 
 export function SyncStatus() {
-  const { name, actor } = useWorkspace()
+  const workspace = useWorkspace()
   // ...
-  const status = useStatus(actor)
+  const connection = useLive(workspace.connection)
   // ...
-      <Badge role="status" variant={status === 'synced' ? 'secondary' : 'outline'}>
-        {words[status]}
+      <Badge role="status" variant={connection === 'synced' ? 'secondary' : 'outline'}>
+        {words[connection]}
       </Badge>
   // ...
 }
@@ -65,17 +57,17 @@ export function SyncStatus() {
 <Step>
 
 **Which tasks are waiting.** `offline` does not say whether there is anything to
-send. `pending`, in the app's own query, is true of a row until the server has answered
+send. `isPending`, in the app's own query, is true of a row until the server has answered
 what the person did to it
 ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)):
 
 ```tsx title="web/src/Waiting.tsx"
 export function Waiting() {
-  const { name } = useWorkspace()
+  const { id } = useWorkspace()
   // Those with a change the server has not answered.
   const { data: waiting } = useReactiveQuery(
     client,
-    db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, name), pending(tasks, tasks.workspace))),
+    db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, id), isPending(tasks, tasks.workspace))),
   )
   if (waiting.length === 0) return null
   return <p className="text-sm text-muted-foreground">Not synced yet: {waiting.map((task) => task.title).join(', ')}</p>
@@ -88,13 +80,12 @@ export function Waiting() {
 **A promise from the browser** not to clear the database, since changes
 made offline now wait in it:
 
-```ts title="web/src/keep.ts"
-// A browser may clear a site's storage, and what was not yet sent with
-// it. The app asks the browser to keep it, and says so if it will not.
-if (!(await sync.kept()) && !(await navigator.storage.persist())) {
-  say('Changes made offline may be lost if the browser clears this site')
-}
+```tsx title="web/src/main.tsx"
+// A browser may clear a site's storage, and what was not sent yet with it.
+void navigator.storage.persist().then((kept) => kept || say('Changes made offline may be lost if the browser clears this site'))
 ```
+
+`say` is the next step's.
 
 </Step>
 <Step>

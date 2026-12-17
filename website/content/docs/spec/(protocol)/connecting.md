@@ -293,6 +293,9 @@ transaction has committed, and where the device stops before that is done, when 
 Letting go of a partition is another thing: the actor is still held, and what
 the outbox holds is sent ([Device state](/docs/spec/device-state)).
 
+The socket is closed before the rows are removed, whichever process or tab of the device has it, and nothing that was still to be read from it is
+taken in: it would be changes to rows the device no longer has.
+
 The actor is told nothing. A device that takes it up again begins as one
 that never held it, with the client id and the *last seq* it has. *Last seq*
 is not begun again: the actor still has the number of the last batch it applied

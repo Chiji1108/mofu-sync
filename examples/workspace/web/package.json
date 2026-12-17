@@ -5,6 +5,7 @@
   "description": "The example app in a browser: Alice's. A Vite app, type-checked against the proposed API. A test runs its channels on what is built",
   "scripts": {
     "dev": "vite",
+    "migrations": "drizzle-kit generate",
     "check": "tsr generate && tsc --noEmit && tsc --noEmit -p test",
     "test": "node --test --test-timeout=120000 'test/*.test.ts'",
     "open": "OPEN=1 node test/browser.test.ts"
@@ -26,6 +27,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "better-auth": "^1.7.0",
+    "drizzle-kit": "0.31.11",
     "drizzle-orm": "^0.44.0",
     "esbuild": "^0.28.0",
     "react": "^19.0.0",

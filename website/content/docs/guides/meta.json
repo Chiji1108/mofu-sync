@@ -5,6 +5,8 @@
     "existing-data",
     "change-tables",
     "keep-browser-data",
-    "reach-every-actor"
+    "reach-every-actor",
+    "swiftui",
+    "compose"
   ]
 }

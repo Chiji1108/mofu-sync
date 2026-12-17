@@ -28,7 +28,7 @@ matter of sync.
 ```ts title="server/workspace.ts"
 // The newest messages with these words in them, and a little of each. Those that exclude whoever asks are not among them,
 // and whoever is not a member is told nothing. Every message is read once for it.
-search(reader: Identity, words: string) {
+search(reader: string, words: string) {
   const { db } = this.mofu
   if (!roleOf(db, reader)) return null
   // Not LIKE, whose pattern may have 50 bytes here: 16 characters of Japanese.
@@ -42,7 +42,7 @@ search(reader: Identity, words: string) {
       arrival: arrival(messages),
     })
     .from(messages)
-    .where(and(gt(at, 0), visibleTo(messages, reader)))
+    .where(and(gt(at, 0), isVisibleTo(messages, reader)))
     .orderBy(desc(arrival(messages)))
     .limit(21) // one more than is shown, which says that there are more
     .all()
@@ -50,7 +50,7 @@ search(reader: Identity, words: string) {
 ```
 
 - **It asks what `connect` asks.** The search does not go through the socket, so nothing has looked whether this person is a member.
-- **`visibleTo` leaves out what excludes them** ([chapter 10](/docs/build/block-someone)). Forgotten, the search would show what their device was never sent.
+- **`isVisibleTo` leaves out what excludes them** ([chapter 10](/docs/build/block-someone)). Forgotten, the search would show what their device was never sent.
 - **`instr` and not `LIKE`.** A pattern of `LIKE` may have
   [50 bytes](https://developers.cloudflare.com/durable-objects/platform/limits/#sql-storage-limits) in a Durable Object. Japanese takes three
   for a character, so the 17th is an error. In `instr` a `%` is also only a `%`.
@@ -63,7 +63,7 @@ search(reader: Identity, words: string) {
 ```ts title="server/worker.ts"
 // Messages of one workspace, from the workspace itself.
 app.get('/workspaces/:id/search', signedIn, async (c) => {
-  const found = await c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`).search(c.get('identity'), c.req.query('q') ?? '')
+  const found = await c.env.WORKSPACES.getByName(c.req.param('id')).search(c.get('identity'), c.req.query('q') ?? '')
   return found ? c.json(found) : c.body(null, 403)
 })
 ```
@@ -93,9 +93,9 @@ function onDevice(workspace: string, words: string) {
 }
 ```
 
-What has not been sent is in it, and comes first. This is all there is with no network. Since the app lets go of a channel as
-the person leaves it ([chapter 7](/docs/build/channels-and-messages)), it is little more than the channel on the screen. An app that
-wants more to be found offline keeps more channels.
+What has not been sent is in it, and comes first. This is all there is with no network. Of the channels
+opened in the last week the device has a few pages each ([chapter 7](/docs/build/channels-and-messages)). An app that
+wants more to be found offline holds more channels.
 
 </Step>
 <Step>
@@ -115,7 +115,7 @@ export function useSearch(workspace: string, words: string, composing: boolean) 
     const asking = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`https://workspace.example/workspaces/${idOf(workspace)}/search?q=${encodeURIComponent(words)}`, { signal: asking.signal })
+        const response = await fetch(`https://workspace.example/workspaces/${workspace}/search?q=${encodeURIComponent(words)}`, { signal: asking.signal })
         if (!response.ok) throw new Error(`the search was not answered: ${response.status}`)
         setAnswer({ words, hits: await response.json() })
       } catch {
@@ -147,8 +147,8 @@ Nor is it asked while `composing`: Japanese is typed as sounds and then turned i
 
 Each side is asked for one more than is shown. So it is known whether there are more, also where the server has nineteen and five were never sent.
 
-**The server's answer is the screen's, and not a row.** It could have been brought into the table, by `fetch` with each key. Then
-every search would leave rows behind that nobody opened, received and kept up from then on, and there is no letting go of them one by one.
+**The server's answer is the screen's, and not a row.** It could have been brought into the table, by `loadRows` with each key. Then
+every search would leave rows behind that nobody opened, each alone in its channel.
 Twenty excerpts are about 3 KB, and are gone with the next word.
 
 </Step>
@@ -159,7 +159,7 @@ Twenty excerpts are about 3 KB, and are gone with the next word.
 ```tsx title="web/src/Search.tsx"
 <Link
   to="/workspaces/$id/channels/$channelId"
-  params={{ id: idOf(name), channelId: hit.channelId }}
+  params={{ id, channelId: hit.channelId }}
   search={{ at: hit.arrival ?? undefined }}
   // Opened at it already, the address does not change, and it may have been scrolled away from.
   onClick={() => document.getElementById(hit.id)?.scrollIntoView({ block: 'center' })}
@@ -176,16 +176,15 @@ Only now is something synced, the page the message is in and the one after it:
 
 ```ts title="web/src/reading.ts"
 /**
- * Hold a channel around one message, with its newest page. What comes back is the message, or null where it
- * is not there any more.
+ * Bring a channel around one message. What comes back is the message, or null where it is not there any more.
  */
-export async function openAt(channel: ReturnType<Workspace['partition']>, channelId: string, at: number) {
+export async function openAt(channel: Partition, channelId: string, at: number, signal: AbortSignal) {
   const find = () =>
     db.select({ id: messages.id }).from(messages).where(and(eq(messages.channelId, channelId), eq(arrival(messages, messages.workspace), at)))
   // With it here already there is nothing to wait for, which with no network would be long.
   let [found] = await find()
   if (!found) {
-    await channel.around(at)
+    await channel.loadAround(at, { signal })
     ;[found] = await find()
   }
   if (!found) say('That message is not there any more')
@@ -207,7 +206,7 @@ No figure here: a search is no part of the protocol. Alice types *venue*, and a 
 2. A third of a second after the last key, the request is sent. A key pressed before the answer ends it, and what is answered to other words is not shown.
 3. The actor looks whether she is a member now, reads every message, and answers with the newest twenty she may see. It says `arrival` 4,812.
 4. The answer is on the screen. Her database is as it was.
-5. She presses the result. `around(4812)` asks for a page on each side, over the socket, and they arrive as rows like any others.
+5. She presses the result. `loadAround(4812)` asks for a page on each side, over the socket, and they arrive as rows like any others.
 6. The channel scrolls to the message. From here on an edit of it reaches her, as of any message she holds.
 
 **What it costs.** Measured in workerd on one machine, with the app's own actor and messages of a few words:
@@ -258,10 +257,10 @@ made plain, written in the check, and searches that.
 
 <Quiz
   questions={[
-    {"question": "Why is the server's answer not written into the messages table?", "options": ["The table is the server's alone.", "Every search would leave rows that nobody opened, and nothing lets go of them one by one.", "An excerpt is faster to show."], "correct": 1, "explanation": "A result is for the moment it is looked at. Only the one that is opened is brought in, with what is around it.", "related": "/docs/architecture/partial-sync"},
-    {"question": "The search leaves out `visibleTo`. Who notices?", "options": ["Mofu: it never gives a row to someone it excludes.", "Nobody. Someone who was blocked is shown words their device was never sent.", "The check of the messages table."], "correct": 1, "explanation": "Mofu keeps to a row's visibility in what it syncs. A query of the app's own reads the table as it is.", "related": "/docs/architecture/server#who-a-row-is-sent-to"},
+    {"question": "Why is the server's answer not written into the messages table?", "options": ["The table is the server's alone.", "Every search would leave rows on the device that nobody opened.", "An excerpt is faster to show."], "correct": 1, "explanation": "A result is for the moment it is looked at. Only the one that is opened is brought in, with what is around it.", "related": "/docs/architecture/partial-sync"},
+    {"question": "The search leaves out `isVisibleTo`. Who notices?", "options": ["Mofu: it never gives a row to someone it excludes.", "Nobody. Someone who was blocked is shown words their device was never sent.", "The check of the messages table."], "correct": 1, "explanation": "Mofu keeps to a row's visibility in what it syncs. A query of the app's own reads the table as it is.", "related": "/docs/architecture/server"},
     {"question": "With no network, Alice searches for a word she knows was said, and the list is empty. What may the app say?", "options": ["Nothing was found.", "That only what is on this device was searched.", "That the message was deleted."], "correct": 1, "explanation": "The device holds a few pages. It can say what it has, and not what there is."},
-    {"question": "Why does a result carry an `arrival`, and not only the message's id?", "options": ["It is shorter.", "Pages are places in the order of arrival, so it says what to ask for around the message. An id says nothing of its neighbours.", "Ids change when a message is edited."], "correct": 1, "explanation": "`around` takes a place. `fetch` takes a key, and brings that one row with nothing around it.", "related": "/docs/architecture/server#the-order-rows-arrived-in"},
+    {"question": "Why does a result carry an `arrival`, and not only the message's id?", "options": ["It is shorter.", "Pages are places in the order of arrival, so it says what to ask for around the message. An id says nothing of its neighbours.", "Ids change when a message is edited."], "correct": 1, "explanation": "`loadAround` takes a place. `loadRows` takes a key, and brings that one row with nothing around it.", "related": "/docs/architecture/server#the-order-rows-arrived-in"},
   ]}
 />
 

@@ -24,7 +24,7 @@ all of them are brought together outside. No device ever waits for it, and the w
 
 ```ts title="server/workspace.ts"
 // For the search across workspaces. The sync needs none of it.
-downstream: { to: k2(this.env.CHANGES), tables: { members: true, messages: true } },
+downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true } },
 ```
 
 Until now this app needed Durable Objects alone for its rows. K2 is the first thing beside them, and this line is all the workspace
@@ -33,61 +33,33 @@ knows of it.
 </Step>
 <Step>
 
-**A reader is a Worker of its own**, on a timer. It follows the stream and puts what it reads somewhere:
+**A reader is a Worker of its own**, on a timer. It follows the stream and puts what it reads in a database:
 
 ```ts title="server/reader.ts"
-export default reader<Env>((env) => ({
-  stream: env.CHANGES,
-  // Messages of every workspace in one database, to search across them,
-  // and the members, to say whose they are to read.
-  into: projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
-  // The first time, and when it was away for too long: every workspace tells of itself again.
-  missed: () => tellAllAgain(env),
+export default projection<Env>((env) => ({
+  from: env.CHANGES,
+  to: env.SEARCH,
+  definition: workspace,
+  // Whom to ask for everything again, where it is new or has missed some.
+  actors: { namespace: env.WORKSPACES, ids: () => liveWorkspaces(env) },
 }))
 ```
 
-Where it puts it is the next chapter.
+What is there is the next chapter's.
 
 </Step>
 <Step>
 
 **Somebody must know which workspaces there are.** A stream keeps records for days, so it cannot tell a new reader of a workspace
-that has been quiet for a month. The app knows: it has written each name down since [chapter 5](/docs/build/create-a-workspace).
-`missed` goes through that list:
+that has been quiet for a month. The app knows: it has written each id down since [chapter 5](/docs/build/create-a-workspace).
 
 ```ts title="server/workspaces.ts"
-// For a projection that is new, or has missed some.
-export async function tellAllAgain(env: Pick<Env, 'DB'>) {
-  await drizzle(env.DB).update(workspaces).set({ due: 'tellAgain', dueAt: Date.now() }).where(eq(workspaces.live, true))
-}
+export const liveWorkspaces = async (env: Pick<Env, 'DB'>) =>
+  (await drizzle(env.DB).select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.live, true))).map((w) => w.id)
 ```
 
-```ts title="server/workspaces.ts"
-// On a timer, some at a time: each is asked, and then taken off. Stopped in between, it is asked twice, which does no harm.
-export async function askWorkspaces(env: Env) {
-  const db = drizzle(env.DB)
-  const next = db.select().from(workspaces).where(isNotNull(workspaces.due)).orderBy(workspaces.dueAt).limit(200)
-  for (const { name, due, dueAt } of await next) {
-    // Only what was asked of it here: something newer stays.
-    const asked = and(eq(workspaces.name, name), eq(workspaces.dueAt, dueAt))
-    try {
-      await env.WORKSPACES.getByName(name)[due!]()
-      await db.update(workspaces).set({ due: null }).where(asked)
-    } catch (error) {
-      console.error(name, error)
-      await db.update(workspaces).set({ dueAt: Date.now() }).where(asked) // To the back, so that it holds up no other.
-    }
-  }
-}
-```
-
-A workspace that is asked answers at once, and tells its rows from its alarm:
-
-```ts title="server/workspace.ts"
-tellAgain() {
-  this.mofu.tellAgain()
-}
-```
+Where the reader is new, or has missed some, it asks each of these to `republish`, which every `SyncActor` has. A workspace that is asked
+answers at once, and tells its rows from its alarm.
 
 </Step>
 </Steps>
@@ -117,7 +89,7 @@ The actor tries again from its alarm. Nothing is kept for the stream meanwhile a
 </Accordion>
 <Accordion title="The reader is away for longer than the stream keeps records.">
 
-It knows from its own clock, and calls `missed`. Every workspace tells everything again.
+It knows from its own clock, and asks every workspace to tell everything again.
 
 </Accordion>
 <Accordion title="A workspace changes while it tells everything.">
@@ -125,14 +97,14 @@ It knows from its own clock, and calls `missed`. Every workspace tells everythin
 A row that changes moves behind the version at which the telling began, and is told as it is when its turn comes. So there is always less left, and the telling ends.
 
 </Accordion>
-<Accordion title="A workspace is made, and the app stops before it has written the name down.">
+<Accordion title="A workspace is made, and the app stops before it has written the id down.">
 
-It is the other way round: the name is written down first. A name with no workspace behind it has nothing to tell.
+It is the other way round: the id is written down first. An id with no workspace behind it has nothing to tell.
 
 </Accordion>
 <Accordion title="A workspace is ended.">
 
-It says that nothing is left of it, and then deletes what it stored ([Ending one](/docs/architecture/actors#ending-one)).
+It says that nothing is left of it, and then deletes what it stored ([The app's sync actors](/docs/architecture/actors)).
 
 </Accordion>
 </Accordions>
@@ -142,9 +114,9 @@ It says that nothing is left of it, and then deletes what it stored ([Ending one
 <Quiz
   questions={[
     {"question": "Why are rows told after the commit, and not as part of it?", "options": ["It could be, but it would be slower.", "A write to something outside the actor cannot be in the actor's transaction. The actor commits, and tells after.", "The stream must be read before it is written."], "correct": 1, "explanation": "This is a constraint and not a choice. It is also why a device never waits for anything downstream.", "related": "/docs/architecture/downstream"},
-    {"question": "The stream is away for a week, and a task is renamed fifty times. What has the workspace kept for the stream?", "options": ["Fifty changes.", "Nothing but how far it had told. The task is told once, with the title it then has.", "The last change."], "correct": 1, "explanation": "The rows are what is told, and they are there anyway.", "related": "/docs/architecture/downstream#the-latest-rows-not-each-change"},
+    {"question": "The stream is away for a week, and a task is renamed fifty times. What has the workspace kept for the stream?", "options": ["Fifty changes.", "Nothing but how far it had told. The task is told once, with the title it then has.", "The last change."], "correct": 1, "explanation": "The rows are what is told, and they are there anyway.", "related": "/docs/architecture/downstream"},
     {"question": "An old record of a message is read after the record that says it was deleted. What does the reader do?", "options": ["It puts the message back.", "It asks the workspace.", "It drops it: the delete has a greater version."], "correct": 2, "explanation": "That is why nothing depends on the order the stream keeps."},
-    {"question": "Why can a new reader not begin from the stream alone?", "options": ["A stream can be read only once.", "A workspace that has been quiet for longer than the stream keeps records is not in it.", "K2 does not tell which records are old."], "correct": 1, "explanation": "The app's own list names it, and it is asked to tell again.", "related": "/docs/architecture/actors#the-app-keeps-the-list"},
+    {"question": "Why can a new reader not begin from the stream alone?", "options": ["A stream can be read only once.", "A workspace that has been quiet for longer than the stream keeps records is not in it.", "K2 does not tell which records are old."], "correct": 1, "explanation": "The app's own list names it, and it is asked to tell again.", "related": "/docs/architecture/actors"},
   ]}
 />
 
@@ -155,7 +127,5 @@ It says that nothing is left of it, and then deletes what it stored ([Ending one
   </Card>
   <Card title="The app's sync actors" href="/docs/architecture/actors">
     The list, ending one, and what must not be done to one
-  </Card>
-  <Card title="Filling a projection again" href="/docs/architecture/downstream#beginning-recovering-and-filling-again">
   </Card>
 </Cards>

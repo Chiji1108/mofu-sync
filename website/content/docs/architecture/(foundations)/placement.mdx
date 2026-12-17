@@ -69,8 +69,8 @@ work:
 The app names one column of a table as its partition: an event's calendar,
 a line's channel. Its rows with one value there are one partition.
 
-- **A device holds the partitions the app asks for**, and lets them go
-  again. Which there are is the app's to know, usually from a full table
+- **A device holds the partitions the app holds** (`hold()`, for as long as a screen shows one). Once nothing does, its rows
+  stay a while, and then leave the device. Which there are is the app's to know, usually from a full table
   that lists them (the calendars, the channels).
 - **Whole or in pages is a separate choice.** A range is always a range of
   one partition. A full table is one partition held from the start; a
@@ -84,15 +84,14 @@ a line's channel. Its rows with one value there are one partition.
   from it. That keeps the sync actor from having to remember what each
   socket holds, which a sleeping actor would have to write down.
 - **Starting over, the sync actor sends nothing of a table that is
-  partitioned or paged.** It does not know which partitions a device held. The device does: it keeps
-  the list through a full resync and asks for each again once it has caught
-  up.
+  partitioned or paged.** It does not know which partitions a device held. The device asks again, once it has caught
+  up, for those the app is holding.
 - **It is not a read rule.** An identity that may connect may ask for any
   partition.
 
 ## Rows that follow a row
 
-A table names the row each of its rows follows: a reaction names its
+A table names the row each of its rows follows, its `parent`: a reaction names its
 line, by the columns that hold the line's key.
 
 - **Such a row is held where its row is held.** A device keeps a row that
@@ -150,7 +149,7 @@ SQLite in Node, both on a laptop:
 - **Size counts, and not only the number.** 500 rows of 100 KB each make a page of 50 MB, and sending it took 216 MB, four times the page. With 2,000 of them the
   connection was lost and no page came.
 - **Memory is the limit.** A Durable Object has 128 MB for everything, and all that use the workspace share it. An actor that runs out is
-  stopped, the device asks for the same page again, and everyone there feels it. Nothing in Mofu prevents that.
+  stopped, the device asks for the same page again, and everyone there feels it. Nothing in Mofu prevents that, and nothing tells the app.
 - **Keep to thousands of small rows for one row, and to a few MB in all.** Reactions, files (whose bytes are not in the row) and a checklist are well within that. Where people could
   make more, the app's check counts them, or adds up their length, and refuses the next one.
 - **What may grow without end is not a row that follows.** The comments on a popular post are a table
@@ -160,15 +159,15 @@ SQLite in Node, both on a laptop:
 ## Rows that exclude someone
 
 When a row is inserted, the app's check may say its visibility: the
-identities that are never sent it (`exclude`), or the only identities
-that are (`include`). A row excludes everyone it is not sent to,
+identities that are never sent it (`hiddenFrom`), or the only identities
+that are (`visibleTo`). A row excludes everyone it is not sent to,
 whichever way it was said, and all that follows holds for both.
 
 | | Sent to | For |
 | --- | --- | --- |
 | nothing said | everyone connected to the sync actor | nearly every row |
-| `exclude` | everyone but those named | someone blocked |
-| `include` | those named, and no one who comes later | what was made for a few people who will not change: a block, a note to two colleagues |
+| `hiddenFrom` | everyone but those named | someone blocked |
+| `visibleTo` | those named, and no one who comes later | what was made for a few people who will not change: a block, a note to two colleagues |
 
 A sync actor is the boundary that moves: who may connect is asked each
 time. A row's visibility is a boundary that does not.
@@ -223,12 +222,15 @@ from [the example app](/docs/build), and may change before
 the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
-Where a row belongs is in the sync definition, which the server and
+Where a row belongs is said with its table, and is in the sync definition, which the server and
 every device share ([The sync definition](/docs/architecture/definition)):
 
-```ts title="server/sync.ts"
-messages: { partitionBy: messages.channelId, paged: true },
-reactions: { follows: { table: messages, by: [reactions.messageId] } },
+```ts title="server/schema.ts"
+export const messages = synced(sqliteTable('messages', columns.message), (t) => ({ partitionBy: t.channelId, paged: true }))
+export const reactions = synced(
+  sqliteTable('reactions', columns.reaction, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })]),
+  (t) => ({ parent: { table: messages, by: t.messageId } }),
+)
 ```
 
 Whom a row excludes is the server's alone to say, in its check:
@@ -239,11 +241,8 @@ messages: ({ identity, before, after }, db) => {
   if (!after) return
   if (after.author !== identity) return reject('a message is written under your own name')
   if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
-  return {
-    values: { body: after.body.trim() },
-    // Said where the row is made: those the author blocked never get it.
-    exclude: before ? undefined : blockedBy(db, identity),
-  }
+  // Whom it is hidden from is said where the row is made: those the author blocked never get it.
+  return { values: { body: after.body.trim() }, hiddenFrom: before ? undefined : blockedBy(db, identity) }
 },
 ```
 
@@ -258,7 +257,7 @@ nor do the reactions to it.
   every row changed since, for partitions it does not hold too,
   or it starts over. The sync actor does not skip ahead to the newest
   page of a busy partition: that took a rule of its own, and was left out.
-- What the sync actor does where a row and all that follow it are more bytes than it can send: it needs a bound, and either refuses beyond it or sends the
-  page in parts ([the protocol's list](/docs/spec/open)).
+- What the sync actor does where a row and all that follow it are more bytes than it can send. The plan is a bound, beyond which the actor refuses, and the
+  device and the app are told that it is too large. It is neither built nor tried, and no app should count on it ([the protocol's list](/docs/spec/open)).
 - Whether deleting a row should be able to leave the rows that follow it
   (a line taken back whose reactions are kept). This page says no.

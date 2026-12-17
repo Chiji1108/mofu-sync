@@ -22,43 +22,39 @@ answer it.
 <Steps>
 <Step>
 
-**A person has a sync actor of their own**, named `people/` and their
+**A person has a sync actor of their own**, whose id is their user
 id. It holds one table, which the server fills and the person's devices
 read:
 
+```ts title="shared/columns.ts"
+export const myTask = {
+  workspace: text().notNull(),
+  taskId: text().notNull(),
+  title: text().notNull(),
+  done: integer({ mode: 'boolean' }).notNull(),
+}
+```
+
 ```ts title="server/person-schema.ts"
-export const myTasks = sqliteTable(
-  'my_tasks',
-  {
-    workspace: text().notNull(),
-    taskId: text().notNull(),
-    title: text().notNull(),
-    done: integer({ mode: 'boolean' }).notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.workspace, t.taskId] })],
-)
+export const myTasks = synced(sqliteTable('my_tasks', columns.myTask, (t) => [primaryKey({ columns: [t.workspace, t.taskId] })]))
 ```
 
 It is a second kind of sync actor, with a definition of its own:
 
 ```ts title="server/sync.ts"
-export const person = define({
-  actor: 'person',
-  schema: personSchema,
-  tables: { myTasks: {} },
-})
+export const person = define('person', personSchema)
 ```
 
 ```ts title="server/person.ts"
 mofu = mofu(this.ctx, {
   definition: person,
-  tombstoneRetention: days(90),
-  policy: {
-    // Named people/<user id>: only that person connects, and only to read.
-    connect: (identity) => (`people/${identity}` === this.ctx.id.name ? 'read' : null),
-  },
+  migrate: (db) => migrate(db, migrations),
+  connect: (identity) => (identity === this.ctx.id.name ? 'read' : null),
+  write: { myTasks: 'server' },
 })
 ```
+
+Only that person connects, and only to read.
 
 </Step>
 <Step>
@@ -67,16 +63,15 @@ mofu = mofu(this.ctx, {
 the app's own that is not synced, in the transaction of the change:
 
 ```ts title="server/schema.ts"
-// Not synced: whose own actor is still to hear that their tasks here changed, and at which version the last of it was.
-export const tell = sqliteTable('tell', {
-  person: text().primaryKey(),
-  version: integer().notNull(),
-})
+// Not synced: whose own actor is still to hear that their tasks here changed.
+export const tell = sqliteTable('tell', { person: text().primaryKey(), version: integer().notNull() })
 ```
+
+`onChange` is called as the last part of every transaction, with what it changed:
 
 ```ts title="server/workspace.ts"
 // Whose own actor has something to take is noted in the transaction of the change, so none is forgotten.
-noteAssignees({ version, changes }: Changes<typeof schema>) {
+noteAssignees({ version, changes }: Changes<typeof workspace>) {
   const { db } = this.mofu
   const note = (person: string) =>
     db.insert(tell).values({ person, version }).onConflictDoUpdate({ target: tell.person, set: { version } }).run()
@@ -98,7 +93,7 @@ async tellPeople() {
   const { db } = this.mofu
   for (const { person, version } of db.select().from(tell).all()) {
     try {
-      await this.env.PEOPLE.getByName(`people/${person}`).pull(this.ctx.id.name!)
+      await this.env.PEOPLE.getByName(person).pull(this.ctx.id.name!)
       db.delete(tell).where(and(eq(tell.person, person), lte(tell.version, version))).run()
     } catch {
       await this.wakeBy(Date.now() + 60_000)
@@ -114,7 +109,7 @@ async tellPeople() {
 
 ```ts title="server/workspace.ts"
 // Called by a person's actor: the tasks that are theirs, all of them.
-tasksOf(person: Identity) {
+tasksOf(person: string) {
   const { db } = this.mofu
   if (!roleOf(db, person)) return []
   return db.select({ id: tasks.id, title: tasks.title, done: tasks.done }).from(tasks).where(eq(tasks.assignee, person)).all()
@@ -134,7 +129,7 @@ pull(workspace: string): Promise<void> {
 ```ts title="server/person.ts"
 // What the workspace has takes the place of what is held of it. Only what differs is written, and sent to devices.
 private async take(workspace: string) {
-  const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!.slice('people/'.length))
+  const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!)
   this.mofu.transaction(() => {
     const held = new Map(
       this.mofu.db.select().from(myTasks).where(eq(myTasks.workspace, workspace)).all().map((t) => [t.taskId, t]),
@@ -155,17 +150,10 @@ A task that did not change is not written, so no device hears of it.
 </Step>
 <Step>
 
-**The Worker sends a device to it:**
+**The Worker sends a device to it** by the kind in the address, as it does to a workspace:
 
 ```ts title="server/worker.ts"
-// A person's own sync actor.
-app.all('/sync/people/:id', (c) =>
-  toActor(c.req.raw, {
-    actors: c.env.PEOPLE,
-    name: `people/${c.req.param('id')}`,
-    identity: c.get('identity'),
-  }),
-)
+actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
 ```
 
 </Step>
@@ -175,40 +163,27 @@ app.all('/sync/people/:id', (c) =>
 sync actor:
 
 ```ts title="web/src/schema.ts"
-export const myTasks = sqliteTable(
-  'my_tasks',
-  {
-    person: text().notNull(),
-    workspace: text().notNull(),
-    taskId: text().notNull(),
-    title: text().notNull(),
-    done: integer({ mode: 'boolean' }).notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.workspace, t.taskId] })],
-)
+export const myTasks = sqliteTable('my_tasks', { person: text().notNull(), ...columns.myTask }, (t) => [primaryKey({ columns: [t.workspace, t.taskId] })])
 ```
 
 ```ts title="web/src/sync.ts"
-// Rows of the person's own sync actor, not of a workspace.
-{ definition: person, actor: 'person' },
+definitions: [workspace, person],
 ```
 
-```ts title="web/src/mine.ts"
-// The person's own sync actor, held beside whichever workspace is open.
-// Its rows arrive in my_tasks. This device only reads them.
-export const mine = sync.actor(`people/${me}`)
-await mine.connect()
-```
+The definition is of a `person`, so that is the column that says whose a
+row is. `workspace` here is only one of the row's own. The screen holds the
+person's actor while it is shown:
 
 ```tsx title="web/src/MyTasks.tsx"
 export function MyTasks() {
+  useActor(sync.actor(person, me))
   const { data } = useReactiveQuery(client, db.select().from(myTasks))
 
   return (
     <ul className="flex flex-col gap-1 text-sm">
       {data.map((task) => (
         <li key={`${task.workspace}/${task.taskId}`}>
-          <Link to="/workspaces/$id" params={{ id: idOf(task.workspace) }}>
+          <Link to="/workspaces/$id" params={{ id: task.workspace }}>
             {task.done ? '✓ ' : ''}
             {task.title}
           </Link>
@@ -228,7 +203,7 @@ There is no figure: the model has one sync actor. In order, when Bob is
 assigned a task in the design team's workspace:
 
 1. The workspace applies the change, at version 41, and in the same transaction notes: Bob, 41.
-2. After the commit it calls `pull` on `people/bob`.
+2. After the commit it calls `pull` on Bob's actor.
 3. Bob's actor asks for every task of his in that workspace.
 4. In one transaction it inserts the task that is new, and leaves the others as they are.
 5. That write is a change of Bob's actor like any other, and is sent to
@@ -263,7 +238,7 @@ Both are noted. It is added to one list and leaves the other.
 </Accordion>
 <Accordion title="The person is removed from the workspace.">
 
-That is a change of `members`, and is noted too. They are then answered with no tasks, and the list lets go of those it had.
+That is a change of `members`, and is noted too. They are then answered with no tasks, and the list loses those it had.
 
 </Accordion>
 <Accordion title="The workspace is ended.">
@@ -284,7 +259,7 @@ All are read at each change. This way is for lists a person has of their own, wh
 <Quiz
   questions={[
     {"question": "Why does the workspace send no rows, only word that there is something to take?", "options": ["Rows are too large to send between actors.", "A call can be lost or arrive twice. Whoever asks for the whole gets the right answer however often it asks.", "The person's actor may not read the workspace."], "correct": 1, "explanation": "Nothing depends on each call arriving once.", "related": "/docs/architecture/actor-to-actor"},
-    {"question": "The workspace commits a task for Bob, and is stopped before it calls his actor. Is his list wrong for good?", "options": ["Yes. The change is lost to his list.", "No. That he is to be told was written with the change, and the alarm finds it.", "No. Bob's actor asks every minute."], "correct": 1, "explanation": "What must happen outside the actor is first written down inside it.", "related": "/docs/architecture/server#work-outside-the-actor"},
+    {"question": "The workspace commits a task for Bob, and is stopped before it calls his actor. Is his list wrong for good?", "options": ["Yes. The change is lost to his list.", "No. That he is to be told was written with the change, and the alarm finds it.", "No. Bob's actor asks every minute."], "correct": 1, "explanation": "What must happen outside the actor is first written down inside it.", "related": "/docs/architecture/server"},
     {"question": "Why is the note taken off only where its version is no newer than the one that was told?", "options": ["To save a write.", "A change that came during the call may not be in the answer. Its note has to stay.", "Because the person's actor has versions too."], "correct": 1, "explanation": "The workspace tells again, and perhaps for nothing. That is the harmless way round."},
     {"question": "Could the device build this list by itself?", "options": ["Yes, always: it is a query of its tasks table.", "Only for the workspaces it holds. This list is for workspaces it may not hold.", "No: a device cannot read tasks."], "correct": 1, "explanation": "Where the device holds everything it needs, a query there is simpler.", "related": "/docs/architecture/actor-to-actor"},
   ]}

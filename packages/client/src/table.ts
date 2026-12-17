@@ -21,7 +21,7 @@ export class Table {
   parent: Table | undefined
   readonly followed: Table[] = []
   /** The columns that say where a row is, beside its key. They never change. */
-  readonly placed: string[]
+  readonly placed: readonly string[]
   private t: string
   private actor: string
   private types: Map<string, string>

@@ -1,0 +1,11 @@
+{
+  "name": "@mofu-sync/example-workspace-shared",
+  "private": true,
+  "type": "module",
+  "description": "The example app's columns, which its server and its browser app both declare their tables from",
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.0.0",
+    "@mofu-sync/drizzle": "workspace:*",
+    "drizzle-orm": "^0.44.0"
+  }
+}

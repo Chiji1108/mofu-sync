@@ -1,36 +1,31 @@
-import type { Upload } from '@mofu-sync/client'
+import { useLive } from '@mofu-sync/react'
 import type { Reference } from '@mofu-sync/drizzle'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { files } from './schema.ts'
-import { useWorkspace, type Workspace } from './workspace.ts'
+import { useWorkspace } from './workspace.ts'
 
 // Where to show a reference from: a file in this browser's store, or its
 // URL on the server. Null while that is not known, or where there is
 // nothing to show.
-function useSource(actor: Workspace, reference: Reference<unknown> | null) {
-  const [source, setSource] = useState<string | null>(null)
+function useSource(reference: Reference<unknown> | null) {
+  const workspace = useWorkspace()
+  // An attachment never changes: its id says all of it.
+  const location = useLive(useMemo(() => (reference ? workspace.attachments.location(reference) : nowhere), [workspace, reference?.id]))
+  const file = location?.at === 'device' ? location.file : null
+  const [made, setMade] = useState<string | null>(null)
   useEffect(() => {
-    if (!reference) return setSource(null)
-    let made: string | undefined
-    // Called again when the bytes reach the server: nothing here asks twice.
-    const stop = actor.attachments.location(reference, (location) => {
-      if (location.at === 'device') return setSource((made ??= URL.createObjectURL(location.file)))
-      setSource(location.at === 'server' ? location.url : null)
-    })
-    return () => {
-      stop()
-      if (made) URL.revokeObjectURL(made)
-    }
-    // An attachment never changes: its id says all of it.
-  }, [actor, reference?.id])
-  return source
+    if (!file) return
+    const url = URL.createObjectURL(file)
+    setMade(url)
+    return () => (setMade(null), URL.revokeObjectURL(url))
+  }, [file])
+  return location?.at === 'server' ? location.url : made
 }
+const nowhere = { current: undefined, subscribe: () => () => {} }
 
 // How far a file has got, on the device that sends it. Nothing on any other.
 function Sending({ id }: { id: string }) {
-  const { actor } = useWorkspace()
-  const [upload, setUpload] = useState<Upload>()
-  useEffect(() => actor.attachments.uploads((all) => setUpload(all.find((one) => one.id === id))), [actor, id])
+  const upload = useLive(useWorkspace().attachments.uploads).find((one) => one.id === id)
   return upload && <progress value={upload.sent} max={upload.size} aria-label="Sending" className="block w-40" />
 }
 
@@ -44,10 +39,9 @@ export function FileOf({ row }: { row: typeof files.$inferSelect }) {
 }
 
 function Shown({ row }: { row: typeof files.$inferSelect }) {
-  const { actor } = useWorkspace()
-  const source = useSource(actor, row.file)
-  const poster = useSource(actor, row.poster)
-  const { width, height } = row.file.app ?? {}
+  const source = useSource(row.file)
+  const poster = useSource(row.poster)
+  const { width, height } = row.file.meta ?? {}
 
   // The row is here before its bytes may be: on the device that sent it
   // they are in its store; another waits for them to reach the server.

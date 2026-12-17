@@ -1,6 +1,6 @@
 ---
 title: "5. Create a workspace"
-description: "A sync actor has a name, and the app chooses it."
+description: "A sync actor has an id, and the app chooses it."
 ---
 
 <Callout title="Proposed API" type="warn">
@@ -12,16 +12,16 @@ against the API as declarations
 
 ## Goal
 
-Until now there was one workspace, and its name was written into the
+Until now there was one workspace, and its id was written into the
 app. Now a person makes one, and the app opens whichever one its address
 names.
 
 ## Build
 
-**A workspace is a sync actor, and a sync actor is a name.** Mofu does
-not know what a workspace is. It is handed a name, here
-`workspaces/3f9c…`, and that name is one Durable Object with one
-database. The app chooses the names.
+**A workspace is a sync actor, and a sync actor is a kind and an id.**
+Mofu does not know what a workspace is. The kind is the definition's,
+`workspace`; the id, here `3f9c…`, is one Durable Object with one
+database. The app chooses the ids.
 
 <Steps>
 <Step>
@@ -32,7 +32,7 @@ made:
 
 ```ts title="server/workspace.ts"
 // Called by the Worker when a workspace is made: its first member, and a channel to start in.
-create(owner: Identity) {
+create(owner: string) {
   if (this.mofu.db.select().from(members).get()) return
   this.mofu.transaction(() => {
     this.mofu.insert(members, { userId: owner, role: 'owner' })
@@ -48,65 +48,44 @@ version and sent to devices like anyone's.
 </Step>
 <Step>
 
-**The Worker makes it** when someone asks, under a name no one can guess:
+**The Worker makes it** when someone asks, under an id no one can guess:
 
 ```ts title="server/worker.ts"
-// A workspace is made: a name no one can guess, and whoever asked as its owner.
-app.post('/workspaces', signedIn, async (c) => c.json({ name: await makeWorkspace(c.env, c.get('identity')) }))
+// A workspace is made: an id no one can guess, and whoever asked as its owner.
+app.post('/workspaces', signedIn, async (c) => c.json({ id: await makeWorkspace(c.env, c.get('identity')) }))
 ```
 
 ```ts title="server/workspaces.ts"
-// Listed first: a name with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
+// Listed first: an id with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
 export async function makeWorkspace(env: Env, owner: string) {
-  const name = `workspaces/${crypto.randomUUID()}`
-  await drizzle(env.DB).insert(workspaces).values({ name })
-  await env.WORKSPACES.getByName(name).create(owner)
-  return name
+  const id = crypto.randomUUID()
+  await drizzle(env.DB).insert(workspaces).values({ id })
+  await env.WORKSPACES.getByName(id).create(owner)
+  return id
 }
 ```
 
 For the app's own purposes a sync actor is called as any Durable Object
-is, by its name. **The name is written down first**, in a table of the app's own database. Cloudflare has no list of the names an app has
+is, its id being its name. **The id is written down first**, in a table of the app's own database. Cloudflare has no list of the names an app has
 used, and Mofu keeps none. The sync does not need one, but the day the app wants to ask something of every workspace
 (chapter 21), or to close one, it will.
 
 </Step>
 <Step>
 
-**The same Worker sends a device to the workspace it asks for.** The
-name is in the address, and the route puts it together again:
-
-```ts title="server/worker.ts"
-// A device is sent on whoever asks: where nobody is signed in, Mofu tells it so.
-// A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
-// actor named workspaces/3f9c…. The request goes on to it, with who is asking.
-// Its files are under the same address, and their bytes stop here.
-app.all('/sync/workspaces/:id/*', (c) =>
-  toActor(c.req.raw, {
-    actors: c.env.WORKSPACES,
-    name: `workspaces/${c.req.param('id')}`,
-    identity: c.get('identity'),
-    // ...
-  }),
-)
-```
+**The same Worker sends a device to the workspace it asks for.** It has
+since chapter 2: a device connects to `/sync/workspace/3f9c…`, and
+`routeSync` reads the kind and the id from that address.
 
 </Step>
 <Step>
 
-**In the app, the name has come from the address since chapter 1.**
+**In the app, the id has come from the address since chapter 1.**
 Nothing changes there: any workspace's address now works, and not only
 `/workspaces/design-team`.
 
 ```tsx title="web/src/routes/workspaces.$id.tsx"
-// Going there holds it: its rows arrive in the app's tables, and what
-// the app writes there is sent.
-loader: async ({ params }) => {
-  const name = `workspaces/${params.id}`
-  const actor = sync.actor(name)
-  await actor.connect()
-  return { name, actor }
-},
+loader: ({ params }) => sync.actor(workspace, params.id),
 ```
 
 </Step>
@@ -119,8 +98,8 @@ export async function createWorkspace() {
   const response = await fetch('https://workspace.example/workspaces', { method: 'POST' })
   if (response.status === 401) throw new Error('sign in to make a workspace')
   if (!response.ok) throw new Error(`the workspace was not made: ${response.status}`)
-  const { name } = (await response.json()) as { name: string }
-  return idOf(name)
+  const { id } = (await response.json()) as { id: string }
+  return id
 }
 ```
 
@@ -151,11 +130,11 @@ workspace is made:
 
 | Where | What |
 | --- | --- |
-| The app's list, in D1 | a row: the name |
-| The Durable Object of that name | `members`: the owner. `channels`: general |
+| The app's list, in D1 | a row: the id |
+| The Durable Object of that id | `members`: the owner. `channels`: general |
 | The person's device | nothing yet |
 
-When the app opens the name, the device connects, says it holds nothing,
+When the app opens the workspace, the device connects, says it holds nothing,
 and is sent the workspace as it stands.
 
 Rows of two workspaces sit in the same tables on a device. That is what
@@ -176,21 +155,21 @@ one cannot.
 <Accordion title="The request is sent twice.">
 
 Two workspaces are made, each with its
-own name. An app that minds can make the name on the device and send
+own id. An app that minds can make the id on the device and send
 it, so that the second request finds the first's workspace: `create`
 does nothing when there are members.
 
 </Accordion>
-<Accordion title="Someone opens a name that was never made.">
+<Accordion title="Someone opens an id that was never made.">
 
 The Durable Object comes
 into being empty, has no members, and lets no one in.
 
 </Accordion>
-<Accordion title="Someone guesses a name.">
+<Accordion title="Someone guesses an id.">
 
 They are refused all the same: who may
-connect is the members table's to say, in chapter 6. The name is not
+connect is the members table's to say, in chapter 6. The id is not
 what keeps a workspace private.
 
 </Accordion>

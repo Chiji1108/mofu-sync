@@ -513,7 +513,7 @@ export class Device {
   // ---- what ends ----
 
   /** Continuity with the actor is lost: the outbox is emptied and handed back. What was in flight may have been applied; the rest was never sent. */
-  private async reset(sql: Run, a: State, all = false, before: TableDefinition[] = []): Promise<void> {
+  private async reset(sql: Run, a: State, all = false, before: readonly TableDefinition[] = []): Promise<void> {
     const ops = (await sql('select seq, "table", op from mofu_outbox where actor = ? order by seq', [a.name])).map(operation)
     await sql('delete from mofu_outbox where actor = ?', [a.name])
     await this.work(sql, a.name, (t) => ({ keys: ops.filter((o) => o.table === t.def.name).map((o) => o.key) }))
@@ -526,7 +526,7 @@ export class Device {
    * The outcomes of operations are kept for the app in the transaction that takes them out of the outbox, so that neither is without the other.
    * It is written as the app will be told it: by then its tables may be others. `before` has those of the build before.
    */
-  private async keep(sql: Run, actor: string, ops: Operation[], of: (op: Operation) => { result: ChangeResult | 'removed' | 'reset'; reason?: string }, before: TableDefinition[] = []) {
+  private async keep(sql: Run, actor: string, ops: Operation[], of: (op: Operation) => { result: ChangeResult | 'removed' | 'reset'; reason?: string }, before: readonly TableDefinition[] = []) {
     for (const op of ops) {
       const { result, reason } = of(op)
       if (result === 'applied') continue

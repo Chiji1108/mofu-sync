@@ -7,14 +7,19 @@
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "types": ["@cloudflare/workers-types"],
+    "types": [
+      "@cloudflare/workers-types"
+    ],
     "paths": {
-      "@mofu-sync/durable-objects": ["../../../packages/api/src/server.ts"],
-      "@mofu-sync/d1": ["../../../packages/api/src/server.ts"],
-      "@mofu-sync/r2": ["../../../packages/api/src/server.ts"],
-      "@mofu-sync/k2": ["../../../packages/api/src/server.ts"],
-      "@mofu-sync/better-auth": ["../../../packages/api/src/better-auth.ts"]
+      "@mofu-sync/durable-objects": [
+        "../../../packages/api/src/server.ts"
+      ],
+      "@mofu-sync/d1": [
+        "../../../packages/api/src/d1.ts"
+      ]
     }
   },
-  "include": ["."]
+  "include": [
+    "."
+  ]
 }

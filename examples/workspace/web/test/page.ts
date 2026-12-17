@@ -1,4 +1,4 @@
-import type { Mofu } from '@mofu-sync/client'
+import type { over } from './instead/client.ts'
 import type { SQLocal } from 'sqlocal'
 
 // Devices side by side, each a frame with the app in it and a database of its own. What is done is done as a person does
@@ -13,7 +13,7 @@ const is = (found: unknown, wanted: unknown, what: string) => {
   if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
 }
 
-type App = Window & { sync: Mofu; sqlite: SQLocal; network(on: boolean, late?: number): void }
+type App = Window & { sync: ReturnType<typeof over>; sqlite: SQLocal; network(on: boolean, late?: number): void }
 class Device {
   frame = document.createElement('iframe')
   id: string
@@ -40,7 +40,7 @@ class Device {
     return this.doc.body.innerText
   }
   get actor() {
-    return this.app.sync.actor(`workspaces/${this.workspace}`)
+    return this.app.sync.actor(null, this.workspace)
   }
   /** Every line of the channel, as it is read: `— New —` and what is missing are among them. */
   get lines() {
@@ -154,13 +154,15 @@ const tests: Record<string, () => Promise<void>> = {
     await w.say(120, 200)
     phone.focus()
     await until('the phone shows how many', () => phone.unread === 200)
+    laptop.focus()
+    await until('the laptop shows how many', () => laptop.unread === 200)
 
-    // It opens at the first that is new, with what came before it and the newest, and nothing is read by that.
-    await laptop.open(w.channelId)
-    await until('the new messages begin, and what is missing is said', () => laptop.lines.includes('New') && laptop.lines.includes('Messages are missing here') && laptop.line('line 319'))
-    const { lines } = laptop
+    // The phone has none of it yet. It opens at the first that is new, with what came before it and the newest, and nothing is read by that.
+    await phone.open(w.channelId)
+    await until('the new messages begin, and what is missing is said', () => phone.lines.includes('New') && phone.lines.includes('Messages are missing here') && phone.line('line 319'))
+    const { lines } = phone
     const at = lines.indexOf('New')
-    is([lines[at - 1]!.includes('line 119'), lines[at + 1]!.includes('line 120'), laptop.inSight('New')], [true, true, true], 'where they begin')
+    is([lines[at - 1]!.includes('line 119'), lines[at + 1]!.includes('line 120'), phone.inSight('New')], [true, true, true], 'where they begin')
     const gap = lines.indexOf('Messages are missing here')
     is([lines[gap - 1]!.includes('line 169'), lines[gap + 1]!.includes('line 270')], [true, true], 'what is missing')
     await new Promise((r) => setTimeout(r, 300))
@@ -175,25 +177,25 @@ const tests: Record<string, () => Promise<void>> = {
 
     // What is missing is filled in, and then there is no gap.
     // The rows and the ranges are told apart, so for a moment the button is an old one: pressed then, it asks for nothing.
-    const numbers = () => laptop.lines.flatMap((l) => /line (\d+)/.exec(l)?.[1] ?? []).map(Number)
+    const numbers = () => phone.lines.flatMap((l) => /line (\d+)/.exec(l)?.[1] ?? []).map(Number)
     await until('none is missing', () => {
-      laptop.button('Messages are missing here')?.click()
+      phone.button('Messages are missing here')?.click()
       return numbers().every((n, i, all) => i === 0 || n === all[i - 1]! + 1)
     })
     is([numbers()[0]! < 120, numbers().at(-1)], [true, 319], 'the messages')
-    await until('nothing is said to be missing', () => !laptop.button('Messages are missing here'))
+    await until('nothing is said to be missing', () => !phone.button('Messages are missing here'))
 
     // Read to the end on one, it is read on the other, and the line stays for who is reading.
-    laptop.toEnd()
-    await until('the phone shows none', () => phone.unread === 0)
-    is(laptop.lines.includes('New'), true, 'the line')
+    phone.toEnd()
+    await until('the laptop shows none', () => laptop.unread === 0)
+    is(phone.lines.includes('New'), true, 'the line')
 
     // The message it was drawn above is deleted, and what comes after is read all the same.
     await w.delete(120)
-    await until('it is gone', () => !laptop.line('line 120'))
+    await until('it is gone', () => !phone.line('line 120'))
     await w.say(320, 1)
-    await until('the next is read', async () => laptop.line('line 320') && (await w.reads())[0]!.readTo > readTo + 201)
-    for (const d of [laptop, phone]) await d.close()
+    await until('the next is read', async () => phone.line('line 320') && (await w.reads())[0]!.readTo > readTo + 201)
+    for (const d of [phone, laptop]) await d.close()
   },
   async 'a read mark never moves back, and is nobody else\'s to see'() {
     const w = await workspace()
@@ -211,7 +213,7 @@ const tests: Record<string, () => Promise<void>> = {
     is([(await marks(phone))[0]!.readTo, (await w.reads()).find((r) => r.userId === 'alice')!.readTo], [high, high], 'the mark')
     is((await marks(bob)).map((r) => r.userId), ['bob'], 'the marks Bob has')
     // A message that is not for her is not counted.
-    await bob.app.sqlite.sql`insert into blocks (workspace, blocker, blocked) values (${`workspaces/${bob.workspace}`}, 'bob', 'alice')`
+    await bob.app.sqlite.sql`insert into blocks (workspace, blocker, blocked) values (${bob.workspace}, 'bob', 'alice')`
     await bob.actor.waitForPendingWrites()
     await laptop.open()
     await bob.write('not for alice')
@@ -350,7 +352,7 @@ Object.assign(tests, {
     await bob.press('Remove from this device')
     await until('it is gone', async () => (await bob.app.sqlite.sql`select 1 from messages`).length === 0)
     // Who is in is not a device's to write.
-    await alice.app.sqlite.sql`insert into members (workspace, userId, role) values (${`workspaces/${alice.workspace}`}, 'mallory', 'member')`
+    await alice.app.sqlite.sql`insert into members (workspace, userId, role) values (${alice.workspace}, 'mallory', 'member')`
     await alice.actor.waitForPendingWrites()
     is((await w.tell('members')).map((m: { userId: string }) => m.userId), ['alice'], 'the members')
     for (const d of [alice, bob]) await d.close()
@@ -419,13 +421,14 @@ Object.assign(tests, {
     await until('Bob is told of the one that is gone', () => bob.text.includes('reactions was deleted before your change arrived'))
     is([await kept(bob), (await w.reactions()).map((r) => r.userId).sort()], [['118 bob'], ['bob', 'carol']], 'what is left')
 
-    // The message is taken back by the one who wrote it, and then she leaves the channel.
+    // The message is taken back by the one who wrote it. She leaves the channel, and what she had of it stays a while.
     await bob.press('Unsend', 'line 118')
     await until('it is gone with its reaction', async () => !alice.line('line 118') && (await w.reactions()).length === 1)
     is([await kept(alice), await kept(bob)], [['5 carol'], []], 'the reactions on the devices')
     await w.tell('channel', { channelId: 'random' })
     await alice.press('# random')
-    await until('the channel is let go', async () => (await kept(alice)).length === 0)
+    await until('the other is shown', () => alice.text.includes('No messages yet'))
+    is(await kept(alice), ['5 carol'], 'what is on her device')
     is((await w.reactions()).length, 1, 'those of the server')
     for (const d of [alice, bob]) await d.close()
   },
@@ -517,7 +520,7 @@ Object.assign(tests, {
     alice.app.fetch = fetch
 
     // Bob blocks Alice: what he writes from then on is not for her, and the search says nothing of it.
-    await bob.app.sqlite.sql`insert into blocks (workspace, blocker, blocked) values (${`workspaces/${bob.workspace}`}, 'bob', 'alice')`
+    await bob.app.sqlite.sql`insert into blocks (workspace, blocker, blocked) values (${bob.workspace}, 'bob', 'alice')`
     await bob.actor.waitForPendingWrites()
     await bob.write('a word behind her back')
     await bob.search('behind her back')

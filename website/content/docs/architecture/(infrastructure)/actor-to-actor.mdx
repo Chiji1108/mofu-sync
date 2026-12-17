@@ -12,7 +12,7 @@ is its own**, not what changed.
 
 1. Something changes in the workspace's sync actor. Mofu tells the app's
    function in the same transaction, and again if the function fails
-   ([When `changed` is called](/docs/architecture/server#when-changed-is-called)).
+   ([When `onChange` is called](/docs/architecture/server#when-changed-is-called)).
 2. In that function the app notes, in a table of its own, which persons' actors are to hear of it. The
    note is kept with the change, so none is forgotten.
 3. It then tells them, and takes each off once it has answered. An alarm tries those that are left.
@@ -28,7 +28,7 @@ the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 
 ```ts title="server/workspace.ts"
 // Whose own actor has something to take is noted in the transaction of the change, so none is forgotten.
-noteAssignees({ version, changes }: Changes<typeof schema>) {
+noteAssignees({ version, changes }: Changes<typeof workspace>) {
   const { db } = this.mofu
   const note = (person: string) =>
     db.insert(tell).values({ person, version }).onConflictDoUpdate({ target: tell.person, set: { version } }).run()
@@ -46,7 +46,7 @@ async tellPeople() {
   const { db } = this.mofu
   for (const { person, version } of db.select().from(tell).all()) {
     try {
-      await this.env.PEOPLE.getByName(`people/${person}`).pull(this.ctx.id.name!)
+      await this.env.PEOPLE.getByName(person).pull(this.ctx.id.name!)
       db.delete(tell).where(and(eq(tell.person, person), lte(tell.version, version))).run()
     } catch {
       await this.wakeBy(Date.now() + 60_000)
@@ -68,7 +68,7 @@ pull(workspace: string): Promise<void> {
 ```ts title="server/person.ts"
 // What the workspace has takes the place of what is held of it. Only what differs is written, and sent to devices.
 private async take(workspace: string) {
-  const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!.slice('people/'.length))
+  const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!)
   this.mofu.transaction(() => {
     const held = new Map(
       this.mofu.db.select().from(myTasks).where(eq(myTasks.workspace, workspace)).all().map((t) => [t.taskId, t]),

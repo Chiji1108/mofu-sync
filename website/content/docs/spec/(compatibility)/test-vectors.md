@@ -193,6 +193,7 @@ Letting go of an actor:
   the bytes are removed: they are removed when it next starts;
 - where the app says it may be lost, with an in-flight batch and operations after it: *removed* of the first, *reset* of the
   others, and no row of the actor's is left;
+- by a process that is not the one connected: the socket is closed first, and changes on their way are not taken in;
 - taken up again: the actor is taken whole, and a batch made then is
   applied though its client has had batches applied before;
 - another actor's rows and outbox are as they were.

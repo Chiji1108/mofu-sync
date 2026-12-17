@@ -1,0 +1,99 @@
+---
+title: Mofu in SwiftUI
+description: Hold a channel while its view is on screen, and show what is here and why something is not.
+---
+
+There is no package for SwiftUI. `MofuSQLiteData` gives what a view needs: a `hold()` that lasts as long as the task it is in, and
+values a view observes. This page is how the two meet.
+
+The code is the [example app's](/docs/build/native-apps), and compiles against
+[the proposed API](/docs/ecosystem/packages#the-proposed-api). The client behind it is not built, so nothing here has been run.
+
+## Hold it while it is on screen
+
+`.task` begins when the view appears and is cancelled when it goes. That is the whole of it:
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+// For as long as the view is there.
+.task { await channel.hold() }
+```
+
+There is nothing to call as the view goes. The rows stay on the iPhone for seven days after the last view let go of them, so going back
+shows them at once.
+
+Where a view stays and its channel changes, say what the task belongs to: `.task(id: channelID) { … }`.
+
+A screen that shows only tables held whole, such as a list of tasks, holds the actor in the same way: `await workspace.hold()`.
+
+## Read the rows
+
+Through SQLiteData, as in any app. A row Mofu writes reaches `@FetchAll` as any write does:
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+_messages = FetchAll(
+  Message
+    .where { $0.channelID.eq(channelID) }
+    .order { $0.arrival(in: $0.workspace).asc(nulls: .last) }
+)
+```
+
+## Say why nothing is there
+
+An empty list has three reasons, and `status` tells them apart. Show the rows whenever there are any, and look at `status` only
+where there are none:
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+if messages.isEmpty, $messages.loadError == nil, !$messages.isLoading {
+  switch channel.status.current {
+  case .loading: ProgressView()
+  case .ready: Text("No messages yet")
+  case .unavailable: Text("These messages are not on this iPhone yet")
+  }
+}
+```
+
+`current` is observed: a view that reads it is drawn again when it changes.
+
+## Say how the connection is
+
+`connection` is about the server, and `status` about this iPhone. Offline with the rows here is `.offline` and `.ready`.
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+struct ConnectionLine: View {
+  let workspace: SyncedActor
+
+  var body: some View {
+    switch workspace.connection.current {
+    case .synced: EmptyView()
+    case .connecting: Text("Connecting")
+    case .syncing: Text("Syncing")
+    case .offline: Text("Offline: your changes are kept")
+    case .incompatible: Text("This version cannot sync just now. Update the app if you can")
+    case .unauthenticated: Text("Sign in again to sync")
+    case .noAccess: Text("You no longer have access to this workspace")
+    case .deleted: Text("This workspace was deleted")
+    case .removed: Text("This workspace was removed from this iPhone")
+    }
+  }
+}
+```
+
+In the last four Mofu has stopped trying, and goes on at `workspace.retry()`
+([Is it here, and are we connected](/docs/architecture/device#is-it-here-and-are-we-connected)).
+
+## Load older rows
+
+```swift title="ios/Sources/Workspace/ChannelView.swift"
+if channel.ranges.current.first?.hasOlder == true {
+  // It fails only where Mofu has stopped trying, and `ConnectionLine` says so already.
+  Button("Older") { SwiftUI.Task { try? await channel.loadOlder() } }
+}
+```
+
+Offline, a load waits for the connection. It ends early when its task is cancelled; the one above is of the button, not of the view,
+so it goes on after the view has gone. For a load that is to end with the view, begin it in `.task`.
+
+## Where to make the channel
+
+Make it once, in the view's `init` or in a model, and keep it. Naming a partition connects to nothing and stores nothing, so it costs
+nothing to do so before the view is shown.

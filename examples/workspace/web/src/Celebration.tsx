@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
-import { celebrated } from './presence.ts'
+import { momentsOf } from './presence.ts'
 import { useWorkspace } from './workspace.ts'
 
 // A finished task, cheered on every screen that is looking. Someone who
 // was offline sees the task done, and no cheer.
 export function Celebration() {
-  const { actor } = useWorkspace()
+  const workspace = useWorkspace()
   const [taskId, setTaskId] = useState<string | null>(null)
 
-  useEffect(() => celebrated(actor, setTaskId), [actor])
+  useEffect(() => momentsOf(workspace).subscribe((moment) => setTaskId(moment.taskId)), [workspace])
 
   // Shown for three seconds, counted from the latest cheer.
   useEffect(() => {

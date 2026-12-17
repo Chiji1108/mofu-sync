@@ -21,7 +21,7 @@ export type Merged<V> = {
 
 /**
  * A merge format as a column strategy: what `yjs()` gives. A sync
- * definition takes it for a column (`column(tasks.notes, yjs())`), and a
+ * definition takes it for a column (`columnStrategies: { notes: yjs() }`), and a
  * client is given it as the library for the format.
  */
 export type Payload<V> = Merged<V> & { readonly representation: 'payload' }

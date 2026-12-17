@@ -35,11 +35,11 @@ thousand rows at a time, and deletes them in the same transaction: what is left 
 
 ```ts title="server/old-chat.ts"
 // The next lines, oldest first, in one transaction. False when none is left.
-function takeSome(mofu: Mofu<typeof schema, string>) {
+function takeSome(mofu: WorkspaceActor['mofu']) {
   const lines = mofu.db.select().from(chatLines).orderBy(chatLines.position).limit(1000).all()
   mofu.transaction(() => {
     for (const { id, channelId, author, body, hiddenFrom } of lines) {
-      mofu.insert(messages, { id, channelId, author, body }, hiddenFrom ? { exclude: [hiddenFrom] } : {})
+      mofu.insert(messages, { id, channelId, author, body }, hiddenFrom ? { hiddenFrom: [hiddenFrom] } : {})
     }
     const last = lines.at(-1)
     if (last) mofu.db.delete(chatLines).where(lte(chatLines.position, last.position)).run()
@@ -47,7 +47,7 @@ function takeSome(mofu: Mofu<typeof schema, string>) {
   return lines.length > 0
 }
 
-export async function takeOldChat(ctx: DurableObjectState, mofu: Mofu<typeof schema, string>) {
+export async function takeOldChat(ctx: DurableObjectState, mofu: WorkspaceActor['mofu']) {
   while (takeSome(mofu)) await ctx.storage.sync() // Stored, before the next.
   ctx.storage.kv.put('oldChatCopied', true) // From here on, what changes is news.
 }
@@ -56,24 +56,24 @@ export async function takeOldChat(ctx: DurableObjectState, mofu: Mofu<typeof sch
 </Step>
 <Step>
 
-**Run it as the actor starts**, after the app's migrations and after Mofu. Each waits for the one before, and
+**Run it as the actor starts**, after Mofu, which has run the app's migrations (`migrate`) by then. Each waits for the one before, and
 the first request for them all. Where one throws, nothing is answered.
 
 ```ts
-constructor(ctx: DurableObjectState, env: Env) {
-  super(ctx, env)
-  ctx.blockConcurrencyWhile(() => migrate(drizzle(ctx.storage), migrations)) // Drizzle's own
-  this.mofu = mofu<typeof schema, Identity>(ctx, { /* ... */ })
-  ctx.blockConcurrencyWhile(() => takeOldChat(ctx, this.mofu))
+export class WorkspaceActor extends SyncActor<Env> {
+  mofu = mofu(this.ctx, { definition: workspace, migrate: (db) => migrate(db, migrations), /* ... */ })
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    ctx.blockConcurrencyWhile(() => takeOldChat(ctx, this.mofu))
+  }
 }
 ```
-
-Made in a field of the class, `mofu()` would come before the migrations.
 
 </Step>
 <Step>
 
-**Leave the old table in the app's schema.** An actor copies when it next wakes, and that may be in a year.
+**Leave the old table in the app's schema**, outside `synced`. An actor copies when it next wakes, and that may be in a year.
 Migrations run before the copy, so a release that drops the table loses the rows of every actor that
 has slept since. Empty, it costs nothing. To be rid of it, the app first wakes every actor it has.
 
@@ -101,7 +101,7 @@ What refers to a row, and what stood for its place:
 | a reaction, a vote, a reply by the number of a line | the key of that line |
 | how far someone has read, as the number of a line | the [arrival](/docs/architecture/server#the-order-rows-arrived-in) of that line, asked in the same transaction: an inserted row has it at once |
 | the order of reactions, votes or pins, as a number | nothing: they are inserted in that order |
-| a chat only two people see | `include`, with the two |
+| a chat only two people see | `visibleTo`, with the two |
 
 Where lines are looked up by what refers to them, they are deleted last: the copy then goes on from the newest
 line already copied, and not from the oldest left.
@@ -113,10 +113,10 @@ What to watch for:
   at a time took 33.
 - **All the parts together have 30 seconds**, which is what a Durable Object has to start. Past that it is reset. Whether it then goes on from the
   parts already stored has [not been tried on Cloudflare](/docs/project/open-questions).
-- **Old messages are not news.** `changed` is told of every row copied. Where it notifies people, it first asks
+- **Old messages are not news.** `onChange` is told of every row copied. Where it notifies people, it first asks
   `ctx.storage.kv.get('oldChatCopied')`, and notifies no one until that is there. Nothing but the copy can change the
   actor before then, since no request is answered, so no news is lost.
-- **That it is done is stored, not kept in a field.** What `changed` threw on is told it again later, after a stop too. A field that begins true at every start would silence that too, long after the copy.
+- **That it is done is stored, not kept in a field.** What `onChange` threw on is told it again later, after a stop too. A field that begins true at every start would silence that too, long after the copy.
 - **What was taken back is not brought back.** Where a device may still send such a row again, the server
   keeps its id, in a table of its own or as a row that says so, and the check refuses it.
 - **Old files stay where they are.** A column of attachments names only files Mofu has stored.
@@ -141,7 +141,7 @@ The device has rows, and may have changes the old sync has not sent. Both are ke
 1. The synced tables are new ones, with names of their own. They begin empty, and Mofu asks nothing.
 2. The app goes on with its old tables and its old sync, as if nothing had changed. Started offline, it shows what it did, and
    what is written waits where it did.
-3. Online, the old sync sends all it has, to the old handlers. Then the app connects Mofu's actor and waits for `synced`.
+3. Online, the old sync sends all it has, to the old handlers. Then the app holds Mofu's actor and waits for `synced`.
 4. In one transaction, the app looks whether the old sync has anything waiting and, if not, notes that it has moved. From then on it shows the new
    tables and writes to them. If something was written meanwhile, it goes back to 3.
 
@@ -150,32 +150,27 @@ The old changes are not written again into the new tables: they would count as m
 ### Where the app had no sync
 
 Rows that were in a table before Mofu's triggers are not in its outbox, and
-would never be sent. So the app says, for each table, what becomes of
-them when the table is first joined to a sync actor.
+would never be sent. So the synced table is a new one here too: it begins empty, and the app says what becomes of the old rows.
 
 <Steps>
 <Step>
 
-**Decide for each table.** `keep` if the rows on the device are the
-person's and must reach their other devices. `replace` if the server
-is right and the device's rows are a copy it can do without until it has connected.
+**Decide for each table.** Are the rows on the device the
+person's, which must reach their other devices? Or is the server
+right, and the device's rows a copy it can do without until it has connected?
 
 </Step>
 <Step>
 
-**Say so where the table is named**, with `existing: 'keep'` or
-`existing: 'replace'` beside the table's other options
-([Tables](/docs/architecture/tables#telling-mofu-and-the-check)).
-Mofu does neither without being told.
-
-</Step>
-<Step>
-
-**Open the sync actor.** With `keep`, every row already there goes
-into the outbox as an insert and is sent; where the server has a row
+**If they are the person's, write them into the new table** once `mofu()` has returned, with the actor they are to belong to, and delete them from the old one in the same
+transaction. They are ordinary writes: they are kept and sent as any others, and where the server has a row
 with the same key, the two meet as any two changes do
-([Conflict resolution](/docs/architecture/conflicts)). With
-`replace`, the rows are removed and the server's are taken.
+([Conflict resolution](/docs/architecture/conflicts)). Done inside `migrate`, they would not be sent.
+
+</Step>
+<Step>
+
+**If they are a copy, drop the old table** in a migration. The server's rows arrive in the new one.
 
 </Step>
 </Steps>
@@ -183,11 +178,9 @@ with the same key, the two meet as any two changes do
 What to watch for:
 
 - **Keys.** Two devices that each made "the same" row offline with
-  different keys have made two rows. `keep` sends both.
-- **`replace` deletes on the device only.** Nothing is deleted on the
+  different keys have made two rows, and both are sent.
+- **Dropping the table deletes on the device only.** Nothing is deleted on the
   server.
-- **It is asked once**, when the table first joins that sync actor. It
-  does not run again on a later start.
 
 Why it works this way:
 [Turning sync on where there is already data](/docs/architecture/device#turning-sync-on-where-there-is-already-data).

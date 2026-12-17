@@ -34,8 +34,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     if (url.pathname === '/up') return new Response('yes')
-    const [, what, id, more] = /^(.*)\/workspaces\/([^/]+)\/?(.*)$/.exec(url.pathname)!
-    const actor = env.ACTORS.getByName(`workspaces/${id}`)
+    const [, what, id, more] = /^(.*)\/workspaces?\/([^/]+)\/?(.*)$/.exec(url.pathname)!
+    const actor = env.ACTORS.getByName(id!)
     const identity = url.searchParams.get('as')!
     // As `server/worker.ts` has them.
     if (what === '/sync') return toActor(request, { actor, identity })

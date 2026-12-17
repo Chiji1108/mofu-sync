@@ -92,10 +92,11 @@ In the app's database, for each actor it syncs:
   the partition's **head**. A device **holds** a partition that has a
   head.
 - **wanted partitions**, for each table that is paged or partitioned: the
-  partitions the app has asked the device to hold. They are kept through
-  a full resync. A table that is not partitioned is one partition, which every
-  device wants. A wanted partition is held once its first page has
-  arrived ([Taking up a partition](/docs/spec/receiving#taking-up-a-partition)).
+  partitions the device is to hold, each with when the app last had a use for it. They are kept through
+  a full resync. One the app has had no use for during a time is let go of, where the app allows it: only
+  while the device has caught up and the outbox holds nothing for the actor ([Letting go](/docs/spec/receiving#letting-go)).
+  A wanted partition is held once its first page has
+  arrived ([Taking up a partition](/docs/spec/receiving#taking-up-a-partition)). A table that is not partitioned is one partition.
 - **wanted rows**: of a wanted partition, the places the app asked to read on from, each an arrival version and which way; and the keys of rows the app has asked for and that have not come
   ([What is asked for](/docs/spec/receiving#what-is-asked-for)).
 

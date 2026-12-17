@@ -9,9 +9,7 @@ Nothing is implemented. These tables are made from the declarations in
 when the declarations do ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
-A client is three packages in JavaScript: the core, one for the SQLite
-the app runs on, and one for the library its tables are declared in
-([Packages](/docs/ecosystem/packages)). How they are used is in
+How it is used is in
 [On the device](/docs/architecture/device); this page lists what there is.
 
 ## Functions
@@ -19,14 +17,12 @@ the app runs on, and one for the library its tables are declared in
 | Function | From | Gives |
 | --- | --- | --- |
 | `mofu(options)` | `@mofu-sync/client` | the client, once the app's database is open |
-| `passedOn<Presence, Event>()` | `@mofu-sync/client` | the shapes of what the app relays and does not store |
 | `sqlocal(client)` | `@mofu-sync/sqlocal` | the `database` option, from a SQLocal client |
-| `tables(schema, holds)` | `@mofu-sync/drizzle` | the `tables` option: the device's Drizzle tables, and the generated definitions they hold |
-| `arrival(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
-| `pending(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: whether the server has yet to answer a write of the row ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)) |
-| `opfs()` | `@mofu-sync/opfs` | for the `attachments` option: the browser's own file system, as where the bytes of attachments are kept |
+| `opfs(options)` | `@mofu-sync/opfs` | the `attachments` option: a directory in the browser's own file system |
 | `yjs()` | `@mofu-sync/yjs` | for the `formats` option: the library for columns that merge as Yjs documents |
-| `token(authClient)` | `@mofu-sync/better-auth` | the `token` option, from a Better Auth client, for a browser whose app is not on its Worker's site |
+| `arrival(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
+| `isPending(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: whether the server has yet to answer a write of the row ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)) |
+| `usePartition`, `useActor`, `useLive` | `@mofu-sync/react` | [for a React screen](#in-react) |
 
 ## `mofu(options)`
 
@@ -36,30 +32,81 @@ It gives back:
 
 <auto-type-table path="../../../../packages/api/src/client.ts" name="Mofu" />
 
+## A value that changes
+
+`status`, `connection`, `ranges`, `pending` and whatever else changes by itself is a `Live`:
+
+<auto-type-table path="../../../../packages/api/src/client.ts" name="Live" />
+
 ## A sync actor
 
-What `actor` gives. Naming one connects to nothing
+What `actor(definition, id)` gives. Naming one connects to nothing
 ([Holding many, connected to some](/docs/architecture/device#holding-many-connected-to-some)).
 
 <auto-type-table path="../../../../packages/api/src/client.ts" name="Actor" />
 
-What `letGo` fails with, where something is only on this device:
+### `connection`
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="PendingChangesError" />
+How this device stands with the actor.
+
+| | Meaning | Mofu tries by itself |
+| --- | --- | --- |
+| `connecting` | not tried yet, or being tried | yes |
+| `offline` | not connected; changes are kept and sent later | yes |
+| `syncing` | connected, with changes still to send or to receive | |
+| `synced` | nothing to send, and everything received | |
+| `incompatible` | the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept | yes |
+| `unauthenticated` | nobody is signed in at the server, or another than this database's | no |
+| `noAccess` | the person may not connect to this sync actor | no |
+| `deleted` | the sync actor is no more | no |
+| `removed` | the app took it off this device, in this tab or another | no |
+
+Where Mofu does not try by itself, nothing happens until the app calls `retry()`. At `removed` nothing is left here. At the other three the rows, the
+changes and the files are kept ([What stays on the device](/docs/architecture/access#what-stays-on-the-device)).
+
+### `status`
+
+Whether what is asked of is on this device. An actor has one for the tables it holds whole, and each partition has its own.
+
+| | Meaning |
+| --- | --- |
+| `ready` | it is, whatever the connection, and no rows means that there are none |
+| `loading` | it is not yet, and is coming |
+| `unavailable` | it is not, and cannot come now; `connection` says why |
 
 ### A partition
 
 <auto-type-table path="../../../../packages/api/src/client.ts" name="Partition" />
 
-What asks for a page answers with the range it is then in, and `ranges` tells of all there are:
+`ranges` tells of what is here:
 
 <auto-type-table path="../../../../packages/api/src/client.ts" name="HeldRange" />
 
+### What waits for the actor
+
+One rule holds for `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`, `loadRows`, `waitForPendingWrites` and `attachments.download`:
+
+| When | It |
+| --- | --- |
+| what it asks for is here already | ends at once, connected or not |
+| `connecting`, `offline`, `incompatible` | waits, until the app ends the wait with `signal` |
+| `unauthenticated`, `noAccess`, `deleted`, `removed`, then or while it waits | rejects with `UnavailableError`, whose `reason` is that word |
+
+So it fails exactly where Mofu has stopped trying. What was brought in before it failed stays.
+
+What happens to a page that is larger than the actor can send is [not settled](/docs/architecture/placement#how-many-rows-may-follow-one).
+
+### Removing one from the device
+
+`removeFromDevice()` fails with this, and changes nothing, where something is only on this device:
+
+<auto-type-table path="../../../../packages/api/src/client.ts" name="PendingChangesError" />
+
 ### Presence and broadcast
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Presence" />
-
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Broadcast" />
+`presence<P>()` gives `set(value)`, and `others`, a `Live` of everyone else connected, each with their `identity` and `value`.
+`broadcast<E>()` gives `send(event)`, and `subscribe(listener)`, whose listener is told the event and who sent it. Neither is stored, and neither is promised to arrive
+([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 
 ### Attachments
 
@@ -78,7 +125,7 @@ Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the
 | `device` | `file` | here, and whole |
 | `server` | `url` | on the server, at a URL that does not change. Each request to it says who is asking ([Who is asking](/docs/architecture/attachments#who-is-asking)) |
 | `pending` | | the device that made it has not sent its bytes yet |
-| `nowhere` | | released, or not this person's to read |
+| `unavailable` | | released, or not this person's to read |
 
 `uploads` lists the attachments this device made that are on their way:
 
@@ -86,33 +133,51 @@ Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the
 
 ## A change that was not applied
 
-What a listener given to `outcomes` receives.
+What a listener given to `onFailedChange` receives. The row is already as the server has it.
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="OperationOutcome" />
-
-## The status of a sync actor
-
-| Status | Meaning |
+| | |
 | --- | --- |
-| `offline` | not connected; changes are kept and sent later |
-| `syncing` | connected, with changes still to send or to receive |
-| `synced` | nothing to send, and everything received |
-| `incompatible` | the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again |
-| `unauthenticated` | nobody is signed in at the server, or another than the database's account |
-| `refused` | the person may not connect to this sync actor |
-| `ended` | the sync actor is no more |
-| `clientUnconfirmed` | the database was set back to an earlier state, or may not be the only one with its client id. Nothing is sent or received until the app calls `startAsNewClient()` ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)) |
+| `id` | of this database alone, and never given again |
+| `actor` | `{ kind, id }` |
+| `table` | which of the app's tables, by its name in the schema |
+| `key` | the row's key |
+| `change` | `insert`, `update` or `delete` |
+| `values` | what was written: the whole row, or the columns that were set. Of a counter, what was added. Null for a delete |
+| `failure` | why |
 
-At `unauthenticated`, `refused` and `ended` the rows, the changes and the files are kept, and nothing is tried until the app calls
-`connect()` ([What a device is told](/docs/architecture/access#what-a-device-is-told)).
+| `failure.kind` | Meaning |
+| --- | --- |
+| `rejected` | refused by the app's check on the server, or a column's resolution. `reason` is what it said |
+| `rowDeleted` | the row was deleted, or made again, before the change arrived |
+| `unknown` | no answer will come: it may have been applied |
+| `notSent` | it was not applied, and will not be: the actor was removed from this device, the person was let in anew, or the app's sync contract changed what it means |
 
-## What a device holds
+## In React
 
-The second argument of `tables`: one for each kind of sync actor the
-device holds. What is synced, and how, is in the definition
-([the server's reference](/docs/reference/server#the-sync-definition)).
+```ts title="web/src/Channel.tsx"
+// While the channel is on screen the device keeps its newest page, and every new message.
+const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
+```
 
-<auto-type-table path="../../../../packages/drizzle/src/index.ts" name="Holds" />
+| | Holds, while the component is shown | Gives |
+| --- | --- | --- |
+| `usePartition(actor, table, value)` | the partition, and its actor with it | `status`, `ranges`, `hasOlder`; `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`; and the `partition` itself |
+| `useActor(actor)` | the actor | `status`, `connection` |
+| `useLive(live)` | nothing | what a `Live` is now |
+
+The functions are the partition's own, and may be taken off it. What they reject with is the app's to catch, and an event is not an argument of theirs, so a
+button calls one in a function of its own:
+
+```tsx title="web/src/Channel.tsx"
+<Button variant="outline" size="sm" className="self-start" onClick={() => void loadOlder().catch(unlessStopped)}>
+```
+
+```ts title="web/src/reading.ts"
+/** For a load: where Mofu has stopped trying, the screen says so already (SyncStatus.tsx), and there is nothing to add. */
+export function unlessStopped(error: unknown) {
+  if (!(error instanceof UnavailableError)) throw error
+}
+```
 
 ## For a package that sits inside another SQLite
 
@@ -120,3 +185,7 @@ What the core needs of the SQLite an app runs on. `sqlocal()` gives one;
 a package for another SQLite gives the same.
 
 <auto-type-table path="../../../../packages/api/src/client.ts" name="Database" />
+
+And of where the bytes of attachments are kept, as `opfs()` gives it:
+
+<auto-type-table path="../../../../packages/api/src/client.ts" name="Files" />

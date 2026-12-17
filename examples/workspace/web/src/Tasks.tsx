@@ -10,10 +10,10 @@ import { addTask, remove, setDone, vote } from './tasks.ts'
 import { useWorkspace } from './workspace.ts'
 
 export function Tasks() {
-  const { name } = useWorkspace()
+  const { id } = useWorkspace()
   // Reading is the app's own. The query runs again whenever the table
   // changes, whoever changed it.
-  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, name)))
+  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, id)))
   const [title, setTitle] = useState('')
 
   return (
@@ -22,7 +22,7 @@ export function Tasks() {
         onSubmit={(event) => {
           event.preventDefault()
           if (!title.trim()) return
-          void addTask(name, title)
+          void addTask(id, title)
           setTitle('')
         }}
       >

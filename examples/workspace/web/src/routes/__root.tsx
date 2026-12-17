@@ -2,10 +2,8 @@ import { Button } from '@/components/ui/button'
 import { Link, Outlet, createRootRoute, retainSearchParams } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
 import { Notices } from '../Notices.tsx'
-import { warn } from '../keep.ts'
 import { listen } from '../outcomes.ts'
 import { signOut } from '../sign-out.ts'
-import { sendWhatWaits } from '../unsent.ts'
 
 // The frame every screen is in.
 export const Route = createRootRoute({
@@ -17,11 +15,7 @@ export const Route = createRootRoute({
 })
 
 function App() {
-  useEffect(() => {
-    void warn()
-    return listen()
-  }, [])
-  useEffect(sendWhatWaits, [])
+  useEffect(listen, [])
   const [sure, setSure] = useState(false)
 
   return (

@@ -11,8 +11,8 @@ export type Found = { workspace: string; channelId: string; id: string }
 // The projection holds every row, and Mofu does not stand in front of it.
 export const readable = `
   EXISTS (SELECT 1 FROM members who WHERE who.actor = m.actor AND who.userId = ?1)
-  AND NOT EXISTS (SELECT 1 FROM json_each(m.excluded) WHERE value = ?1)
-  AND (m.included IS NULL OR EXISTS (SELECT 1 FROM json_each(m.included) WHERE value = ?1))`
+  AND NOT EXISTS (SELECT 1 FROM json_each(m.hiddenFrom) WHERE value = ?1)
+  AND (m.visibleTo IS NULL OR EXISTS (SELECT 1 FROM json_each(m.visibleTo) WHERE value = ?1))`
 
 export async function search(database: D1Database, identity: string, words: string) {
   const { results } = await database

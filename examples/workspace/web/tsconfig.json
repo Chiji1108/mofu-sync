@@ -3,21 +3,41 @@
     "target": "es2024",
     "module": "esnext",
     "moduleResolution": "bundler",
-    "lib": ["es2024", "dom"],
+    "lib": [
+      "es2024",
+      "dom"
+    ],
     "strict": true,
     "jsx": "react-jsx",
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "types": ["vite/client", "node"],
+    "types": [
+      "vite/client",
+      "node"
+    ],
     "paths": {
-      "@/*": ["./src/*"],
-      "@mofu-sync/client": ["../../../packages/api/src/client.ts"],
-      "@mofu-sync/sqlocal": ["../../../packages/api/src/sqlocal.ts"],
-      "@mofu-sync/opfs": ["../../../packages/api/src/opfs.ts"],
-      "@mofu-sync/better-auth": ["../../../packages/api/src/better-auth.ts"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@mofu-sync/client": [
+        "../../../packages/api/src/client.ts"
+      ],
+      "@mofu-sync/react": [
+        "../../../packages/api/src/react.ts"
+      ],
+      "@mofu-sync/sqlocal": [
+        "../../../packages/api/src/sqlocal.ts"
+      ],
+      "@mofu-sync/opfs": [
+        "../../../packages/api/src/opfs.ts"
+      ]
     }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": [
+    "src",
+    "vite.config.ts",
+    "drizzle.config.ts"
+  ]
 }

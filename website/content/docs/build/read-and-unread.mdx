@@ -27,28 +27,21 @@ table.
 ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)). Not a time, which each device has its own
 of, and not a flag on each message, which would be a row for every reader of every message.
 
-```ts title="server/schema.ts"
-// How far each person has read each channel: the `arrival` of the last
-// message they have seen. A row is sent to the one it is of only.
-export const reads = sqliteTable(
-  'reads',
-  {
-    channelId: text().notNull(),
-    userId: text().notNull(),
-    readTo: integer().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.channelId, t.userId] })],
-)
+```ts title="shared/columns.ts"
+// `readTo` is the `arrival` of the last message seen.
+export const read = { channelId: text().notNull(), userId: text().notNull(), readTo: integer().notNull() }
 ```
 
 </Step>
 <Step>
 
-**It only goes forward.** A phone that was away reports where it was an hour ago. `max()` keeps the greater
+**It only goes forward.** A phone that was away reports where it was an hour ago. `resolve.max()` keeps the greater
 ([Conflicts](/docs/architecture/conflicts#column-strategies)), whichever comes last:
 
-```ts title="server/sync.ts"
-reads: { columns: [column(reads.readTo, max())] }, // never moves back
+```ts title="server/schema.ts"
+export const reads = synced(sqliteTable('reads', columns.read, (t) => [primaryKey({ columns: [t.channelId, t.userId] })]), {
+  columnStrategies: { readTo: resolve.max() }, // never moves back
+})
 ```
 
 </Step>
@@ -60,12 +53,11 @@ reads: { columns: [column(reads.readTo, max())] }, // never moves back
 ```ts title="server/workspace.ts"
 reads: ({ identity, before, after }) => {
   if ((after ?? before)!.userId !== identity) return reject('how far someone has read is their own to say')
-  // Sent to their own devices, and to no one else.
-  if (!before && after) return { include: [identity] }
+  if (!before) return { visibleTo: [identity] }
 },
 ```
 
-An app that shows who has seen a message leaves `include` out, and everyone holds everyone's mark.
+An app that shows who has seen a message leaves `visibleTo` out, and everyone holds everyone's mark.
 
 </Step>
 <Step>
@@ -86,17 +78,17 @@ export async function markRead(workspace: string, channelId: string, readTo: num
 <Step>
 
 **A channel opens where reading stopped.** That may have been on another device, so the mark is looked at after the newest page
-has come. `around` then takes a page on each side of it, and what is there says which message is the first that is new:
+has come. `loadAround` then takes a page on each side of it, and what is there says which message is the first that is new:
 
 ```ts title="web/src/reading.ts"
-export async function openChannel(channel: ReturnType<Workspace['partition']>, channelId: string) {
+export async function openChannel(channel: Partition, channelId: string, signal: AbortSignal) {
   // A page is asked for once this device has caught up, so by then it has the
   // mark another device made.
-  await channel.want()
+  await channel.loadNewest({ signal })
   const [mark] = await db.select().from(reads).where(and(eq(reads.channelId, channelId), eq(reads.userId, me)))
   // Someone who has never been here begins at the newest.
   if (!mark) return null
-  await channel.around(mark.readTo)
+  await channel.loadAround(mark.readTo, { signal })
   const arrived = arrival(messages, messages.workspace)
   const [first] = await db
     .select({ id: messages.id })
@@ -108,7 +100,7 @@ export async function openChannel(channel: ReturnType<Workspace['partition']>, c
 }
 ```
 
-The screen keeps that message for as long as the channel is open, and draws the line above it. The mark moves as the person
+`signal` ends the wait where the person leaves the channel first. The screen keeps that message for as long as the channel is open, and draws the line above it. The mark moves as the person
 reads; the line does not.
 
 </Step>
@@ -129,11 +121,11 @@ useEffect(() => {
 useEffect(() => {
   if (!last || !shown) return
   const looking = new IntersectionObserver(([it]) => {
-    if (it?.isIntersecting) void markRead(name, id, last)
+    if (it?.isIntersecting) void markRead(workspace.id, id, last)
   })
   looking.observe(end.current!)
   return () => looking.disconnect()
-}, [name, id, last, shown])
+}, [workspace, id, last, shown])
 ```
 
 What counts as read is the app's to say. This one takes a person who went past a gap to the newest to have read the channel,
@@ -143,12 +135,12 @@ as most chats do.
 <Step>
 
 **Between the two pages something may be missing**, and the app has to say so, or the conversation reads as if nobody had
-spoken. `ranges` gives the stretches that are held, as in [chapter 8](/docs/build/older-messages), and now there may be two:
+spoken. `ranges`, of `usePartition`, has the stretches that are held, the oldest first, and now there may be two:
 
 ```tsx title="web/src/Channel.tsx"
 // After which message something is missing: the last of each stretch but the newest.
 const gaps = new Map(
-  held.flatMap((range) => {
+  ranges.flatMap((range) => {
     const { through } = range
     const before = through !== null && rows.findLast((message) => message.arrival !== null && message.arrival <= through)
     return before ? [[before.id, range] as const] : []
@@ -159,7 +151,7 @@ const gaps = new Map(
 ```tsx title="web/src/Channel.tsx"
 {gaps.has(message.id) && (
   <li>
-    <Button variant="outline" size="sm" onClick={() => void channel.newer(gaps.get(message.id)!)}>
+    <Button variant="outline" size="sm" onClick={() => void loadNewer(gaps.get(message.id)!).catch(unlessStopped)}>
       Messages are missing here
     </Button>
   </li>
@@ -171,12 +163,12 @@ Each press brings the page after the stretch. When it meets the next one the two
 </Step>
 <Step>
 
-**The number beside a channel is counted on the server.** A device holds the messages of the channels it has open, and few of
+**The number beside a channel is counted on the server.** A device holds the messages of the channels it has had open, and few of
 those, so it cannot count. The actor has them all, and the query of
-[Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to):
+[chapter 10](/docs/build/block-someone):
 
 ```ts title="server/workspace.ts"
-unreadIn(reader: Identity) {
+unreadIn(reader: string) {
   const { db } = this.mofu
   if (!roleOf(db, reader)) return null
   const marks = new Map(db.select().from(reads).where(eq(reads.userId, reader)).all().map((r) => [r.channelId, r.readTo]))
@@ -189,7 +181,7 @@ unreadIn(reader: Identity) {
 ```ts title="server/worker.ts"
 // How many messages of each channel the person has not read. The rows are counted where all of them are.
 app.get('/workspaces/:id/unread', signedIn, async (c) => {
-  const unread = await c.env.WORKSPACES.getByName(`workspaces/${c.req.param('id')}`).unreadIn(c.get('identity'))
+  const unread = await c.env.WORKSPACES.getByName(c.req.param('id')).unreadIn(c.get('identity'))
   return unread ? c.json(unread) : c.body(null, 403)
 })
 ```
@@ -206,7 +198,7 @@ const { data: marks } = useReactiveQuery(
   db
     .select({ channelId: reads.channelId, readTo: reads.readTo })
     .from(reads)
-    .where(and(eq(reads.workspace, workspace), not(pending(reads, reads.workspace)))),
+    .where(and(eq(reads.workspace, workspace), not(isPending(reads, reads.workspace)))),
 )
 ```
 
@@ -216,13 +208,13 @@ const { data: marks } = useReactiveQuery(
 ## What happens under the hood
 
 Alice has read to 120 of a channel that is now at 320, where a page is 50 messages. To keep the numbers simple, every arrival
-here is a message of this channel. Her laptop opens it:
+here is a message of this channel. Her laptop, which has none of it yet, opens it:
 
 | | What the laptop holds | What is shown |
 | --- | --- | --- |
 | The mark is in its table already | | |
-| `around(120)` | 71 to 170, and 271 to 320 | the line after 120, and a gap after 170 |
-| `newer`, twice | 71 to 270, and 271 to 320: one stretch | no gap |
+| `loadAround(120)` | 71 to 170, and 271 to 320 | the line after 120, and a gap after 170 |
+| `loadNewer`, twice | 71 to 270, and 271 to 320: one stretch | no gap |
 | The end comes into sight | `readTo` is 320, written here | the line stays |
 | The actor answers | | the laptop asks for the numbers |
 | The phone is sent the row | | the phone asks for them too, and shows none |
@@ -242,12 +234,12 @@ last one heard until she is back.
 </Accordion>
 <Accordion title="The phone was away for a week, and comes back with its old mark.">
 
-Its write is answered *applied* and changes nothing, since `max()` keeps the greater. The phone is then shown what the server has.
+Its write is answered *applied* and changes nothing, since the greater is kept. The phone is then shown what the server has.
 
 </Accordion>
 <Accordion title="Someone Alice should not see has written.">
 
-The message excludes her, so it is on none of her devices. `visibleTo` leaves it out of the number as well. Without it she would
+The message excludes her, so it is on none of her devices. `isVisibleTo` leaves it out of the number as well. Without it she would
 have one unread message and nothing to read.
 
 </Accordion>
@@ -259,14 +251,14 @@ the first that is new.
 </Accordion>
 <Accordion title="She wants to mark a message as unread.">
 
-A mark under `max()` does not go back by a device's write. That is a decision of another kind, and the actor's to carry out:
+A mark under `resolve.max()` does not go back by a device's write. That is a decision of another kind, and the actor's to carry out:
 the app asks it, and it restarts the column at the lower place
-([Restarting a column](/docs/architecture/conflicts#restarting-a-column)).
+([Conflict resolution](/docs/architecture/conflicts)).
 
 </Accordion>
 <Accordion title="Bob writes while Alice looks at another channel.">
 
-Her device holds no row of it, so nothing tells it, and the number is old until she comes back to the window. To have it move
+Her device may hold nothing of it, so nothing tells it, and the number is old until she comes back to the window. To have it move
 at once, the actor can say that the channel has something new to whoever is connected: a broadcast, as in
 [chapter 16](/docs/build/who-is-typing).
 
@@ -277,10 +269,10 @@ at once, the actor can say that the channel has something new to whoever is conn
 
 <Quiz
   questions={[
-    {"question": "The laptop has read to 300. The phone, offline since 120, reads to 150 and then connects. What does the server hold?", "options": ["150, which arrived last.", "300.", "Both, one for each device."], "correct": 1, "explanation": "The phone's write is applied, and max() resolves it to the greater. The phone is then sent nothing new and shows 300.", "related": "/docs/architecture/conflicts"},
-    {"question": "Why is the number of unread messages not counted on the device?", "options": ["SQLite is slow at counting.", "The device does not hold the messages: of a channel that is not open it has none, and of one that is, a few pages.", "The device does not know who wrote them."], "correct": 1, "explanation": "A count is right only where every row is. Here that is the server."},
-    {"question": "After `around`, the device holds 71 to 170 and 271 to 320. What tells the app that something is missing?", "options": ["The arrivals are not consecutive.", "`ranges`: there are two stretches.", "The server, in the page."], "correct": 1, "explanation": "Arrivals are never consecutive, so a jump in them says nothing. Only the device knows which stretches it holds whole.", "related": "/docs/architecture/partial-sync"},
-    {"question": "Why does the line above the new messages not move as Alice reads?", "options": ["The app found its message once, when the channel was opened, and draws it there.", "The mark is written only when she leaves.", "max() keeps it."], "correct": 0, "explanation": "The mark moves at once, and the line is the app's own state. Were it drawn from the mark, it would go the moment she saw it."},
+    {"question": "The laptop has read to 300. The phone, offline since 120, reads to 150 and then connects. What does the server hold?", "options": ["150, which arrived last.", "300.", "Both, one for each device."], "correct": 1, "explanation": "The phone's write is applied, and resolve.max() keeps the greater. The phone is then sent nothing new and shows 300.", "related": "/docs/architecture/conflicts"},
+    {"question": "Why is the number of unread messages not counted on the device?", "options": ["SQLite is slow at counting.", "The device does not hold the messages: of a channel nobody opened on it it has none, and of any other a few pages.", "The device does not know who wrote them."], "correct": 1, "explanation": "A count is right only where every row is. Here that is the server."},
+    {"question": "After `loadAround`, the device holds 71 to 170 and 271 to 320. What tells the app that something is missing?", "options": ["The arrivals are not consecutive.", "`ranges`: there are two stretches.", "The server, in the page."], "correct": 1, "explanation": "Arrivals are never consecutive, so a jump in them says nothing. Only the device knows which stretches it holds whole.", "related": "/docs/architecture/partial-sync"},
+    {"question": "Why does the line above the new messages not move as Alice reads?", "options": ["The app found its message once, when the channel was opened, and draws it there.", "The mark is written only when she leaves.", "resolve.max() keeps it."], "correct": 0, "explanation": "The mark moves at once, and the line is the app's own state. Were it drawn from the mark, it would go the moment she saw it."},
   ]}
 />
 

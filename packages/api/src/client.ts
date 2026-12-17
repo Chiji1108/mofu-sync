@@ -4,36 +4,49 @@
 //
 // A client is three parts. This one is the core: the protocol, the outbox,
 // the one rule for applying a change. It is given a database by a package
-// for the SQLite the app runs on (`@mofu-sync/sqlocal`), and the app's
-// tables by a package for the library they are declared in
-// (`@mofu-sync/drizzle`).
+// for the SQLite the app runs on (`@mofu-sync/sqlocal`), and reads the app's
+// tables as Drizzle declares them.
 
+import type { Definition, Reference } from './definition.ts'
 import type { Merged } from './merge.ts'
-
-import type { Reference } from './definition.ts'
 
 export type { Definition, Manifest, Reference } from './definition.ts'
 
-/** One synced table as the core sees it, whatever declared it. */
-export type TableInfo = {
-  name: string
-  /** The key's columns, in the key's order. */
-  key: string[]
-  columns: string[]
-  /** The column that holds the name of the sync actor a row belongs to. */
-  actor: string
-  counters: string[]
-  sets: string[]
-  maps: string[]
-  merged: Record<string, { merge(held: unknown, arriving: unknown): unknown; diff?(current: unknown, confirmed: unknown): unknown }>
-  partitionBy?: string
-  paged: boolean
-  follows?: { table: string; by: string[] }
-  existing?: 'keep' | 'replace'
+/**
+ * A value that changes: what it is now, and a call on each change. It is
+ * what React's `useSyncExternalStore` takes. An actor's `connection` and
+ * `pending` are right whenever they are read. What is read from the database or
+ * heard from others, such as a partition's `status` and `ranges`, follows the
+ * changes while someone has subscribed or holds it.
+ */
+export type Live<T> = {
+  readonly current: T
+  /** The function returned stops it. */
+  subscribe(changed: () => void): () => void
 }
 
-/** The app's synced tables, from the library they are declared in. `S` is that library's own type for them. */
-export type Tables<S> = { tables: TableInfo[]; readonly schema?: S }
+// ------------------------------------------------------------- tables
+
+/** What is read of a Drizzle table's type. */
+export type Table = { readonly $inferSelect: object; readonly _: { readonly name: string; readonly columns: object } }
+type TableIn<D extends Definition> = D['manifest']['tables'][number]
+type SyncedName<D extends Definition> = TableIn<D>['name']
+type DefinitionOf<D extends Definition, T extends Table> = Extract<TableIn<D>, { readonly name: T['_']['name'] }>
+type ActorColumn<D extends Definition> = D['manifest']['actor']
+
+/** Says where the app's tables do not fit the definitions: the columns by name, with the one for the sync actor. */
+type Fits<S, D extends Definition> = {
+  [K in keyof S]: S[K] extends Table
+    ? S[K]['_']['name'] extends SyncedName<D>
+      ? [Misfit<S[K], Holding<D, S[K]['_']['name']>>] extends [never] ? S[K] : { 'does not fit the definition': Misfit<S[K], Holding<D, S[K]['_']['name']>> }
+      : S[K]
+    : S[K]
+}
+type Holding<D extends Definition, N> = D extends Definition ? (N extends SyncedName<D> ? D : never) : never
+type Misfit<T extends Table, D extends Definition> = Differ<keyof T['_']['columns'], DefinitionOf<D, T>['columns'][number]['name'] | ActorColumn<D>>
+type Differ<A, B> = Exclude<A, B> | Exclude<B, A>
+
+// ------------------------------------------------------ what it sits on
 
 /** What the core needs of the SQLite the app runs on. A package for one gives this. */
 export type Database = {
@@ -45,12 +58,12 @@ export type Database = {
   alone(run: () => Promise<void>): Promise<void>
   /** Tell whatever watches the database that these tables were written. Not given where it notices by itself. */
   wrote?(tables: string[]): void
-  /** Whether the database will be kept. Not given where nothing can clear it. */
-  kept?(): Promise<boolean>
 }
 
 /** What the core needs of where a device keeps the bytes of attachments. A package for one gives this (`opfs()`). */
 export type Files = {
+  /** The most room they may take. */
+  readonly maxBytes?: number
   write(id: string, file: Blob): Promise<void>
   read(id: string): Promise<Blob | null>
   remove(id: string): Promise<void>
@@ -58,34 +71,25 @@ export type Files = {
   list(): Promise<{ id: string; size: number; read: Date }[]>
 }
 
-/** The shapes of what this app relays: a presence, and an event. They are types only. */
-export type PassedOn<P, E> = { readonly presence?: P; readonly event?: E }
-export declare function passedOn<P, E = never>(): PassedOn<P, E>
-
 /** What `mofu()` is given, once, where the app starts. */
-export type Options<S, P = never, E = never> = {
+export type Options<S, D extends readonly Definition[]> = {
   /** The database the app already has open, from the package for the SQLite it runs on. */
   database: Database
   /**
-   * Whose the database is: the person signed in, named as the app's Worker names them to the sync actor. The first one it is opened for
-   * has it from then on, and opening it for another fails before anything is read. Until someone is signed in there is nobody to
-   * sync for: the app uses its database without Mofu, and calls `mofu()` once there is.
+   * The app's own migrations, run before anything else and where Mofu's triggers are off: what they write is not sent. Left out,
+   * the database is migrated already.
    */
-  account: string
-  /** The app's synced tables, from the package for the library they are declared in. */
-  tables: Tables<S>
-  /** A library for each format a payload column names (`yjs()`). Opening fails where one is missing. */
-  formats?: Merged<any>[]
-  /** What is relayed and not stored. Left out, the app relays nothing. */
-  passedOn?: PassedOn<P, E>
+  migrate?(): Promise<unknown>
   /**
-   * Where this device keeps the bytes of attachments, and the most room
-   * they may take. One the server does not have yet, or that a write still
-   * to send references, is never removed to make room. Left out, the app
-   * has no attachments.
+   * Whose the database is: the person signed in, as the server's `identity` names them. The first one it is opened for
+   * has it from then on, and opening it for another fails before anything is read.
    */
-  attachments?: { files: Files; maxBytes?: number }
-  /** Where the app's Worker is. A sync actor's name is added to it. */
+  identity: string
+  /** The app's tables. Each that a definition names has one column more, named as the definition's actor is: whose row it is. */
+  schema: S & Fits<S, D[number]>
+  /** What `mofu generate` wrote for this app. */
+  definitions: D
+  /** Where the app's Worker has `routeSync`. */
   server: string
   /**
    * What the app's Worker knows the person by, asked for before each
@@ -93,106 +97,125 @@ export type Options<S, P = never, E = never> = {
    * has for `server`, as it does with any request to the app's own site.
    */
   token?(): Promise<string | null>
+  /** A library for each format a payload column names (`yjs()`). Opening fails where one is missing. */
+  formats?: Merged<any>[]
+  /** Where this device keeps the bytes of attachments. Left out, the app has no attachments. */
+  attachments?: Files
+  /** How many days a partition that nothing holds stays on this device. Left out, 7. */
+  keepDays?: number
 }
 
-type Row<S, K extends keyof S> = S[K] extends { $inferSelect: infer R } ? R : Record<string, unknown>
+// -------------------------------------------------------------- states
 
-/** The outcome of an operation of the app's, where it was not applied: the app is not told of one that was. */
-export type OperationOutcome<S> = {
-  /** Of this database alone, and never given again: of two that name one row, the greater is of the later write. */
-  id: number
-  /** The sync actor the row belongs to. */
-  actor: string
-  /** The table the operation was on. */
-  table: keyof S
-  /** The row's key, by column. */
-  key: Record<string, unknown>
-  /** What the operation was. */
-  change: 'insert' | 'update' | 'delete'
-  /** What it wrote, by column, and for a counter of an update what it added: to write again, or not. Null for a delete. */
-  values: Record<string, unknown> | null
-  /** The outcome. The row is already as the server has it. */
-  outcome:
-    | { kind: 'rejected'; reason: string } // the app's check on the server, or a column's resolution
-    | { kind: 'gone' } // the row was deleted, or made again, before the change arrived
-    | { kind: 'removed' } // no result will come (after a restore, say); whether it was applied is not known
-    // Never sent, and it will not be: the sync actor was restored or let go of, the person was let in anew, or the app's
-    // sync contract changed what the operation means.
-    | { kind: 'reset' }
-}
+/**
+ * Whether what is asked of is on this device.
+ * `ready`: it is, whatever the connection, and no rows means that there are none.
+ * `loading`: it is not yet, and is coming.
+ * `unavailable`: it is not, and cannot come now; the actor's `connection` says why.
+ */
+export type Status = 'loading' | 'ready' | 'unavailable'
 
-export type Status =
-  | 'offline' // not connected; changes are kept and sent later
+/**
+ * Why Mofu has stopped trying by itself. The rows, the changes and the files
+ * are kept, and nothing is tried again until the app calls `retry()`.
+ */
+export type Stopped =
+  | 'unauthenticated' // nobody is signed in at the server, or another than this database's
+  | 'noAccess' // the person may not connect to this sync actor
+  | 'deleted' // the sync actor is no more
+  | 'removed' // the app took it off this device, in this tab or another
+
+/** How this device stands with a sync actor. */
+export type Connection =
+  | 'connecting' // not tried yet, or being tried
+  | 'offline' // not connected; changes are kept and sent later. Mofu tries again
   | 'syncing' // connected, with changes still to send or to receive
   | 'synced' // nothing to send, and everything received
   | 'incompatible' // the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again
-  // These three the server has said. Nothing is tried again until the app calls `connect()`: the rows, the changes and the files are kept
-  | 'unauthenticated' // nobody is signed in at the server, or another than the database's account
-  | 'refused' // the person may not connect to this sync actor
-  | 'ended' // the sync actor is no more
-  // The database was set back to an earlier state, or may not be the only one with its client id: the server has
-  // applied changes it never sent. Nothing is sent or received, for any sync actor, until the app calls `startAsNewClient()`
-  | 'clientUnconfirmed'
+  | Stopped
 
 /**
- * Rows of a partition that this device holds with none missing between them: those whose `arrival` is greater than `after`,
+ * What was waited for will not come: Mofu has stopped trying to reach the
+ * sync actor. What was brought in before it stays.
+ */
+export declare class UnavailableError extends Error {
+  readonly reason: Stopped
+}
+
+/** What only this device has would be lost. Nothing was changed. */
+export declare class PendingChangesError extends Error {
+  /** A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it. */
+  readonly writes: boolean
+  /** A file the server is not known to have: on its way, or rejected, for which no wait helps. `uploads` says which. */
+  readonly uploads: boolean
+}
+
+/** The database is another person's. Nothing was read or changed. */
+export declare class AnotherIdentityError extends Error {}
+
+/** Ends a wait, and nothing else. */
+export type Waiting = { signal?: AbortSignal }
+
+// ---------------------------------------------------------- partitions
+
+/**
+ * Rows of a partition that this device has with none missing between them: those whose `arrival` is greater than `after`,
  * and no greater than `through`.
  */
 export type HeldRange = {
-  /** 0 where the first row of all is held: there is nothing older to ask for. */
   after: number
   /** Null where the newest row is held: new rows join this range as they come. */
   through: number | null
-}
-
-/** One partition of a table, in one sync actor: a channel's messages. What asks for a page comes back with the range it is then in. */
-export type Partition = {
-  /** Take the newest page, or every row where the table is not paged, and every new row from now on. Offline it waits; what is wanted is kept. */
-  want(): Promise<HeldRange | undefined>
-  /** Take the page before a range, and without one the page before the newest rows held now. Asked twice before it has come, it is the same page. Offline it waits. */
-  older(range?: HeldRange): Promise<HeldRange | undefined>
-  /** Take the page after a range. Where it meets the next one the two are one. */
-  newer(range: HeldRange): Promise<HeldRange | undefined>
-  /** Take a page on each side of an arrival, and the newest page as `want` does: where someone stopped reading, say. */
-  around(arrival: number): Promise<HeldRange | undefined>
-  /**
-   * What is held, the oldest first. Between one range and the next there may be rows this device does not have. The listener is
-   * called now and on each change; the function returned stops it.
-   */
-  ranges(listener: (ranges: HeldRange[]) => void): () => void
-  /**
-   * Stop receiving it, and remove its rows from this device, those brought in by `fetch` too. What was written to them is
-   * still sent. What waits for a page comes back with no range. A table that is not
-   * partitioned cannot be let go of.
-   */
-  letGo(): Promise<void>
+  hasOlder: boolean
+  hasNewer: boolean
 }
 
 /**
- * Where one connection is and what it is doing, for as long as it is
- * connected. Not stored, and not promised to arrive.
+ * One partition of a table, in one sync actor: a channel's messages. Naming
+ * it does nothing.
+ *
+ * Each `load…` ends once the rows are in the app's table, and holds the
+ * partition until then, so it needs no `hold` of the app's. Where what it
+ * asks for is here already, it ends at once, connected or not. While Mofu
+ * itself goes on trying (`connecting`, `offline`, `incompatible`) it waits, until
+ * `signal` ends the wait. Where Mofu has stopped trying it rejects with
+ * `UnavailableError`. None of them needs `this`.
  */
-export type Presence<P> = {
-  /** Say it. It replaces what was said before, and is gone when this connection closes. */
-  set(value: P): void
-  /** Everyone else connected to this sync actor, as last heard. Who each is, is the server's word. */
-  others(listener: (others: { identity: string; value: P }[]) => void): () => void
+export type Partition = {
+  /**
+   * Keep it on this device and up to date, and its actor connected, until
+   * the function returned is called. There is nothing to wait for: `status`
+   * says. Held twice, it is held until both are let go of. Its rows then stay a
+   * while, and are removed once nothing has held it for `keepDays`.
+   */
+  hold: () => () => void
+  status: Live<Status>
+  /** What is here, the oldest first. Between one range and the next there may be rows this device does not have. */
+  ranges: Live<HeldRange[]>
+  /** The newest page, or every row where the table is not paged. */
+  loadNewest: (options?: Waiting) => Promise<void>
+  /** The page before `range`, or before the newest rows held where none is named. Asked twice before it has come, it is the same page. */
+  loadOlder: (options?: { range?: HeldRange } & Waiting) => Promise<void>
+  /** The page after `range`. Where it meets the next one the two are one. */
+  loadNewer: (range: HeldRange, options?: Waiting) => Promise<void>
+  /** A page on each side of an `arrival`, and the newest page: where someone stopped reading, say. */
+  loadAround: (arrival: number, options?: Waiting) => Promise<void>
 }
 
-/** Something said once to whoever is connected now. Not stored, and not promised to arrive. */
-export type Broadcast<E> = {
-  /** Say it. A device that is offline does not say it later. */
-  send(event: E): void
-  /** `from` is the server's word for who sent it, or null where the app's server did. */
-  on(listener: (event: E, from: string | null) => void): () => void
-}
+/** A table that is partitioned or held by the page, and which partition of it. */
+export type PartitionOf<D extends Definition, T extends Table> = [
+  table: DefinitionOf<D, T> extends { readonly partitionBy: string } | { readonly paged: true } ? T : { 'held whole, or not of this actor': T['_']['name'] },
+  ...value: DefinitionOf<D, T> extends { readonly partitionBy: string } ? [value: string | number] : [],
+]
+
+// --------------------------------------------- what is not in a table
 
 /** Where the bytes of a reference are, for this device. */
 export type AttachmentLocation =
   | { at: 'device'; file: Blob } // here, and whole
   | { at: 'server'; url: string } // on the server, at a URL that does not change. Each request says who is asking
   | { at: 'pending' } // the device that made it has not sent its bytes yet
-  | { at: 'nowhere' } // released, or not this person's to read
+  | { at: 'unavailable' } // released, or not this person's to read
 
 /** An attachment this device made, on its way to the server. */
 export type Upload = {
@@ -201,116 +224,132 @@ export type Upload = {
   size: number
   /** The bytes storage has taken. */
   sent: number
-  /** The server will not take it. The write that references it comes back *rejected*. */
-  refused?: 'too large' | 'taken'
+  /** The server will not take it. The write that references it comes back rejected. */
+  rejected?: 'tooLarge' | 'idTaken'
 }
 
 /** The attachments of one sync actor. An attachment belongs to the actor it was made for. */
 export type Attachments = {
   /**
-   * Make an attachment from a file. The file is copied into this device's
-   * store, and sending begins when there is a connection. What
-   * comes back is written into a row like any value. The row does not wait
-   * for the bytes, nor the bytes for the row. Fails where the file is
-   * empty, or this device has no room for it.
+   * Make an attachment from a file. It is copied into this device's store,
+   * and sending begins when there is a connection. What comes back is
+   * written into a row like any value. `name` and the type are the file's own
+   * where nothing is said. `meta` is the app's: a width, a duration. Fails where
+   * the file is empty, or this device has no room for it.
    */
-  create<A = undefined>(file: Blob, about?: { name?: string; type?: string; app?: A }): Promise<Reference<A>>
-  /**
-   * Where the bytes are, from now on. No bytes are fetched. The listener is
-   * called once it is known, on each change (the bytes reached the server,
-   * or were brought to this device), and again when the device is back
-   * online, so what failed meanwhile can be tried again. The function
-   * returned stops it.
-   */
-  location(reference: Reference<unknown>, listener: (location: AttachmentLocation) => void): () => void
-  /** Bring the bytes to this device, and keep them while there is room. */
-  download(reference: Reference<unknown>): Promise<Blob>
-  /** The attachments on their way. The listener is called now and on each change; the function returned stops it. */
-  uploads(listener: (uploads: Upload[]) => void): () => void
+  create<A = undefined>(file: Blob, options?: { name?: string; meta?: A }): Promise<Reference<A>>
+  /** Where the bytes are. Undefined until it is known. No bytes are fetched. */
+  location(reference: Reference<any>): Live<AttachmentLocation | undefined>
+  /** Bring the bytes to this device, and keep them while there is room. It waits, and rejects, as `load…` does. */
+  download(reference: Reference<any>, options?: Waiting): Promise<Blob>
+  /** The attachments on their way. */
+  uploads: Live<Upload[]>
 }
 
-/** The database is another account's. Nothing was read or changed. */
-export declare class AnotherAccountError extends Error {}
+// --------------------------------------------------------------- actor
 
-/** Letting go of a sync actor would lose what only this device has. Nothing was changed. */
-export declare class PendingChangesError extends Error {
-  /** A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it. */
-  readonly writes: boolean
-  /** A file the server is not known to have: on its way, or refused, for which no wait helps. `uploads` says which. */
-  readonly uploads: boolean
-}
-
-/** One sync actor, as this device has it. */
-export type Actor<S, P = never, E = never> = {
+/** One sync actor, as this device has it. Naming it connects to nothing and stores nothing. */
+export type Actor<D extends Definition> = {
+  readonly id: string
   /**
-   * Hold it, and stay connected to it: its rows arrive in the app's tables,
-   * and what the app writes there is sent. Connects again by itself after a
-   * connection is lost. It does not wait to be connected: `status` says.
+   * Stay connected to it, until the function returned is called: its rows
+   * arrive in the app's tables, and what the app writes there is sent. What
+   * was written and not yet answered is sent whether anyone holds it or not.
+   * Once no one does, the rows stay.
    */
-  connect(): Promise<void>
-  /** Disconnect, and stay so. Its rows stay, and what the app writes to them is recorded, and sent once connected again. */
-  disconnect(): Promise<void>
+  hold: () => () => void
   /**
-   * Stop holding it. Its rows and files are removed from this device; nothing
-   * is deleted on the server. Where that would lose something, it fails with
-   * `PendingChangesError` and changes nothing. With `discard` it goes on:
-   * the changes come through `outcomes`, `reset` where they were never sent and
-   * `removed` where they were and may have been applied, and the files are gone.
+   * Try again now: where Mofu has stopped, or rather than wait for its next try.
+   * Changes still to send are sent if the server lets the person in.
    */
-  letGo(options?: { discard?: boolean }): Promise<void>
+  retry: () => void
+  /** Of the tables that are held whole. */
+  status: Live<Status>
+  connection: Live<Connection>
+  /** One partition of a table. The value is left out where the table is held by the page and is not partitioned. */
+  partition<T extends Table>(...of: PartitionOf<D, T>): Partition
+  /** Rows by their keys, brought in and kept as the rows of their partition are. A key of no row is passed over. It waits, and rejects, as `load…` does. */
+  loadRows<T extends Table>(
+    table: T['_']['name'] extends SyncedName<D> ? T : never,
+    keys: { [C in DefinitionOf<D, T>['key'][number] & keyof T['$inferSelect']]: T['$inferSelect'][C] }[],
+    options?: Waiting,
+  ): Promise<void>
+  /**
+   * Wait until the actor has answered everything written on this device up to the call. Answered is not accepted: what was
+   * refused comes through `onFailedChange`. It sends nothing that would not be sent without it. Bytes of files are not waited for
+   * (`uploads`). It waits, and rejects, as `load…` does.
+   */
+  waitForPendingWrites(options?: Waiting): Promise<void>
+  /**
+   * Remove its rows and files from this device, in every tab. Nothing is deleted on the server. Where that would lose something, it
+   * fails with `PendingChangesError` and changes nothing. With `discardChanges` it goes on: the changes come through
+   * `onFailedChange`, `notSent` where they were never sent and `unknown` where they may have been applied, and the files are gone.
+   * What still holds the actor sees `connection` as `removed`. It comes back when it is held anew, or at `retry()`.
+   */
+  removeFromDevice(options?: { discardChanges?: boolean }): Promise<void>
+  /** Where each connection is and what it is doing, for as long as it is connected. Not stored, and not promised to arrive. */
+  presence<P>(): {
+    /** Say it. It replaces what was said before, and is gone when this connection closes. */
+    set(value: P): void
+    /** Everyone else connected to this sync actor, as last heard. Who each is, is the server's word. */
+    others: Live<{ identity: string; value: P }[]>
+  }
+  /** Something said once to whoever is connected now. Not stored, and not promised to arrive. */
+  broadcast<E>(): {
+    /** Say it. A device that is offline does not say it later. */
+    send(event: E): void
+    /** `from` is the server's word for who sent it, or null where the app's server did. The function returned stops it. */
+    subscribe(listener: (event: E, from: string | null) => void): () => void
+  }
   /** Bytes kept outside the rows: photos, videos, documents. */
   attachments: Attachments
-  /** Where each connection is, as last said. */
-  presence: Presence<P>
-  /** Things said once to whoever is connected. */
-  broadcast: Broadcast<E>
-  /**
-   * Wait until the actor has answered everything written on this device up to the call. What is written after
-   * is not waited for. Answered is not accepted: what was refused comes through `outcomes`. It sends
-   * nothing that would not be sent without it: where the device is not connected it waits, until `signal`
-   * ends the wait and it throws. Bytes of files are not waited for (`uploads`).
-   */
-  waitForPendingWrites(options?: { signal?: AbortSignal }): Promise<void>
-  /** Where this device stands with the actor. The listener is called now and on each change; the function returned stops it. */
-  status(listener: (status: Status) => void): () => void
-  /** One partition of a table. The value is left out where the table is held by the page and is not partitioned. */
-  partition<K extends keyof S>(table: K, value?: string | number): Partition
-  /** Rows by their keys, brought in over the socket and held from then on. A key of no row is passed over. Offline it waits. */
-  fetch<K extends keyof S>(table: K, keys: Partial<Row<S, K>>[]): Promise<void>
 }
+
+// ---------------------------------------------------------------- mofu
+
+/** A change the server did not apply. The row is already as the server has it. */
+export type FailedChange<S> = {
+  [K in keyof S]: S[K] extends Table
+    ? {
+        /** Of this database alone, and never given again: of two that name one row, the greater is of the later write. */
+        id: number
+        actor: { kind: string; id: string }
+        table: K
+        key: Partial<S[K]['$inferSelect']>
+        failure: Failure
+      } & (
+        | { change: 'insert'; values: S[K]['$inferSelect'] }
+        /** Of a counter, what was added. */
+        | { change: 'update'; values: Partial<S[K]['$inferSelect']> }
+        | { change: 'delete'; values: null }
+      )
+    : never
+}[keyof S]
+
+export type Failure =
+  | { kind: 'rejected'; reason: string } // by the app's check on the server, or a column's resolution
+  | { kind: 'rowDeleted' } // the row was deleted, or made again, before the change arrived
+  | { kind: 'unknown' } // no answer will come (after a restore, say): it may have been applied
+  // It was not applied, and will not be: the sync actor was restored or removed from this device, the person was let in anew, or
+  // the app's sync contract changed what the operation means.
+  | { kind: 'notSent' }
 
 /** What `mofu()` gives back. */
-export type Mofu<S, P = never, E = never> = {
-  /** A sync actor, by its name. This alone connects to nothing and stores nothing. */
-  actor(name: string): Actor<S, P, E>
+export type Mofu<S, D extends readonly Definition[]> = {
+  /** The sync actor of this kind and this id. */
+  actor<K extends D[number]>(definition: K, id: string): Actor<K>
   /**
-   * The outcomes of operations that were not applied, one at a time. The rows are already as the server has them. Each is
+   * The changes the server did not apply, one at a time. Each is
    * kept in the database until the listener has returned, or the promise it returned has ended well: where the app is closed before, it
-   * is told again. So what the listener writes should be the same written twice. Of several tabs, the one that sends is told.
+   * is told again. So what the listener writes should be the same written twice. Of several tabs, one is told.
    */
-  outcomes(listener: (outcome: OperationOutcome<S>) => unknown): () => void
+  onFailedChange(listener: (failed: FailedChange<S>) => unknown): () => void
   /**
-   * The sync actors this device has something for that they may not have, by name, those not connected too: a change of the app's they
-   * have not answered, of a row deleted or let go of as well, or a file not known to be stored (`uploads`). It is what `letGo` fails on.
-   * The listener is called now and on each change; the function returned stops it. Empty, nothing is lost by signing out.
+   * The sync actors this device has something for that they may not have: a change they
+   * have not answered, or a file not known to be stored. Empty, nothing is lost by signing out.
    */
-  pending(listener: (actors: string[]) => void): () => void
-  /**
-   * Go on as a new client, where the status is `clientUnconfirmed`. The
-   * database takes a new client id, and every sync actor it holds is reset:
-   * what was not confirmed leaves the outbox and comes through `outcomes` as
-   * removed, since the database as it was may have sent it. Rows are kept,
-   * and each actor is then taken whole.
-   */
-  startAsNewClient(): Promise<void>
-  /** A migration that drops a column, or rebuilds or drops a synced table. What it writes is not sent. */
-  migrate(migration: () => Promise<void>): Promise<void>
-  /** Whether the browser has promised to keep the database (`navigator.storage.persist()`). */
-  kept(): Promise<boolean>
+  pending: Live<{ kind: string; id: string }[]>
 }
 
-/**
- * The database is the app's own, already open and migrated. Mofu's tables
- * and triggers are made to match the app's tables here.
- */
-export declare function mofu<S, P = never, E = never>(options: Options<S, P, E>): Promise<Mofu<S, P, E>>
+/** Runs the app's migrations, and makes Mofu's tables and triggers match the app's tables. It does not wait for a connection. */
+export declare function mofu<S, const D extends readonly Definition[]>(options: Options<S, D>): Promise<Mofu<S, D>>

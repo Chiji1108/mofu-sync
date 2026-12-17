@@ -1,4 +1,4 @@
-import type { Media } from './schema.ts'
+import type { Media } from '../../shared/columns.ts'
 
 // What a browser can tell of a file before it is sent: what kind it is,
 // how large it is on screen and how long it lasts, and a small image to

@@ -29,15 +29,7 @@ row that must not reach someone, the server does not send it.
 **Whom each person has blocked is a table:**
 
 ```ts title="server/schema.ts"
-// Whom each person has blocked. A row is sent to the one who made it only.
-export const blocks = sqliteTable(
-  'blocks',
-  {
-    blocker: text().notNull(),
-    blocked: text().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.blocker, t.blocked] })],
-)
+export const blocks = synced(sqliteTable('blocks', columns.block, (t) => [primaryKey({ columns: [t.blocker, t.blocked] })]))
 ```
 
 </Step>
@@ -45,15 +37,13 @@ export const blocks = sqliteTable(
 
 **A block is your own, and no one else is told of it**: not the person
 blocked, and not the rest of the workspace. The check says who the row
-is sent to. Naming the only identities a row is for is `include`; the
+is sent to. `visibleTo` names the only identities a row is for; the
 writer must be one of them, or the write is refused:
 
 ```ts title="server/workspace.ts"
 blocks: ({ identity, before, after }) => {
-  if (before && before.blocker !== identity) return reject('a block is your own')
-  if (after && after.blocker !== identity) return reject('a block is your own')
-  // A block is sent to the one who made it, and to no one else.
-  if (!before && after) return { include: [identity] }
+  if ((after ?? before)!.blocker !== identity) return reject('a block is your own')
+  if (!before) return { visibleTo: [identity] }
 },
 ```
 
@@ -64,16 +54,14 @@ blocks: ({ identity, before, after }) => {
 part of the check left out in chapter 7:
 
 ```diff title="server/workspace.ts"
-   return {
-     values: { body: after.body.trim() },
-+    // Said where the row is made: those the author blocked never get it.
-+    exclude: before ? undefined : blockedBy(db, identity),
-   }
+-return { values: { body: after.body.trim() } }
++// Whom it is hidden from is said where the row is made: those the author blocked never get it.
++return { values: { body: after.body.trim() }, hiddenFrom: before ? undefined : blockedBy(db, identity) }
 ```
 
 ```ts title="server/workspace.ts"
-// Those this person has blocked. What they write, and where they are, excludes them.
-const blockedBy = (db: Db<typeof schema>, identity: Identity) =>
+// Those this person has blocked. What they write, and where they are, is hidden from them.
+const blockedBy = (db: Db<typeof schema>, identity: string) =>
   db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
 ```
 
@@ -95,16 +83,16 @@ blocked, because there is nothing for it to leave out.
 </Steps>
 
 **And a count made on the server leaves the same rows out.** The number on
-Bob's notification is counted where every row is. `visibleTo` asks of each
+Bob's notification is counted where every row is. `isVisibleTo` asks of each
 message what the server asks before it sends one
-([Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to)):
+([On the server](/docs/architecture/server)):
 
 ```ts title="server/workspace.ts"
 return db.select({ unread: count() }).from(messages).where(and(
   eq(messages.channelId, channelId),
   gt(arrival(messages), readTo),
   ne(messages.author, reader),
-  visibleTo(messages, reader),
+  isVisibleTo(messages, reader),
 )).get()!.unread
 ```
 
@@ -124,8 +112,8 @@ In the figure, "excluding" stands for the check's answer.
 - **To Bob the row is not there.** If he asks for it by key, or changes
   it, he is answered as for a row that does not exist.
 - **A row's visibility is one of three**: everyone, everyone but those
-  named (`exclude`, as for Alice's messages), or those named and no
-  other (`include`, as for her block). It is fixed when the row is made,
+  named (`hiddenFrom`, as for Alice's messages), or those named and no
+  other (`visibleTo`, as for her block). It is fixed when the row is made,
   whichever it is.
 
 ## What if something goes wrong?
@@ -159,7 +147,7 @@ happened, and not what. A message may arrive empty.
 </Accordion>
 <Accordion title="The check leaves the writer out.">
 
-A list for `include` without the writer, or one for `exclude` with them,
+A list for `visibleTo` without the writer, or one for `hiddenFrom` with them,
 is a mistake in the check. The write is refused and the server reports
 it. Mofu does not add the writer: it never makes a row visible to
 someone the check did not name.

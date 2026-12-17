@@ -11,3 +11,6 @@ window.fetch = (to, init) => {
 
 // Signing out, of which only the app's own part is here to be tried.
 export const authClient = { signOut: async () => ({ error: null }) }
+
+// A browser without a window would say no, and the app would say that.
+navigator.storage.persist = async () => true

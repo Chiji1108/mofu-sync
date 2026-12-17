@@ -40,7 +40,7 @@ export type ColumnDefinition = {
 /**
  * What an attachment column holds: bytes kept outside the row, named. A
  * client makes one from a file, and the app writes it like any value.
- * `app` is the app's own: a width, a duration, a placeholder.
+ * `meta` is the app's own: a width, a duration, a placeholder.
  */
 export type Reference<A = undefined> = {
   /** The attachment id: 32 hex digits, made on the device. */
@@ -50,7 +50,7 @@ export type Reference<A = undefined> = {
   /** The media type, as the device said it. */
   type: string
   name?: string
-  app?: A
+  meta?: A
 }
 
 /** One synced table. */
@@ -58,8 +58,8 @@ export type TableDefinition = {
   /** The table's name in SQLite, on the actor and on every device. */
   name: string
   /** The key's columns, in the key's order. */
-  key: string[]
-  columns: ColumnDefinition[]
+  key: readonly string[]
+  columns: readonly ColumnDefinition[]
   /** The column that says which partition a row is in. It never changes. */
   partitionBy?: string
   /** Held by the page: the newest rows, and older ones as a device asks. */
@@ -70,14 +70,14 @@ export type TableDefinition = {
    * it excludes whoever its parent excludes; and it is deleted
    * with its parent.
    */
-  follows?: { table: string; by: string[] }
+  follows?: { table: string; by: readonly string[] }
 }
 
 /** A sync contract as data: what can be written to a file and read in any language. */
 export type Manifest = {
   /** The name of this kind of sync actor: `workspace`, `person`. */
   actor: string
-  tables: TableDefinition[]
+  tables: readonly TableDefinition[]
 }
 
 /**

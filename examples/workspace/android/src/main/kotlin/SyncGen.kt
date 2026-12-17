@@ -16,11 +16,11 @@ object Sync {
         digest = "87aee75d6c3e35e5",
         tables = listOf(
             TableDefinition(
-                name = "members",
-                key = listOf("userId"),
+                name = "blocks",
+                key = listOf("blocker", "blocked"),
                 columns = listOf(
-                    ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
-                    ColumnDefinition("role", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("blocker", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("blocked", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                 ),
             ),
             TableDefinition(
@@ -32,15 +32,23 @@ object Sync {
                 ),
             ),
             TableDefinition(
-                name = "tasks",
+                name = "files",
                 key = listOf("id"),
                 columns = listOf(
                     ColumnDefinition("id", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
-                    ColumnDefinition("title", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
-                    ColumnDefinition("assignee", ColumnType.TEXT, nullable = true, representation = Representation.VALUE),
-                    ColumnDefinition("notes", ColumnType.BLOB, nullable = true, representation = Representation.PAYLOAD, format = "yjs"),
-                    ColumnDefinition("done", ColumnType.INTEGER, nullable = false, representation = Representation.VALUE),
-                    ColumnDefinition("votes", ColumnType.INTEGER, nullable = false, representation = Representation.COUNTER),
+                    ColumnDefinition("messageId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("kind", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("file", ColumnType.TEXT, nullable = false, representation = Representation.VALUE, attachment = true),
+                    ColumnDefinition("poster", ColumnType.TEXT, nullable = true, representation = Representation.VALUE, attachment = true),
+                ),
+                follows = Follows(table = "messages", by = listOf("messageId")),
+            ),
+            TableDefinition(
+                name = "members",
+                key = listOf("userId"),
+                columns = listOf(
+                    ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("role", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                 ),
             ),
             TableDefinition(
@@ -66,32 +74,24 @@ object Sync {
                 follows = Follows(table = "messages", by = listOf("messageId")),
             ),
             TableDefinition(
-                name = "files",
-                key = listOf("id"),
-                columns = listOf(
-                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
-                    ColumnDefinition("messageId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
-                    ColumnDefinition("kind", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
-                    ColumnDefinition("file", ColumnType.TEXT, nullable = false, representation = Representation.VALUE, attachment = true),
-                    ColumnDefinition("poster", ColumnType.TEXT, nullable = true, representation = Representation.VALUE, attachment = true),
-                ),
-                follows = Follows(table = "messages", by = listOf("messageId")),
-            ),
-            TableDefinition(
-                name = "blocks",
-                key = listOf("blocker", "blocked"),
-                columns = listOf(
-                    ColumnDefinition("blocker", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
-                    ColumnDefinition("blocked", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
-                ),
-            ),
-            TableDefinition(
                 name = "reads",
                 key = listOf("channelId", "userId"),
                 columns = listOf(
                     ColumnDefinition("channelId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                     ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                     ColumnDefinition("readTo", ColumnType.INTEGER, nullable = false, representation = Representation.VALUE),
+                ),
+            ),
+            TableDefinition(
+                name = "tasks",
+                key = listOf("id"),
+                columns = listOf(
+                    ColumnDefinition("id", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("title", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("assignee", ColumnType.TEXT, nullable = true, representation = Representation.VALUE),
+                    ColumnDefinition("notes", ColumnType.BLOB, nullable = true, representation = Representation.PAYLOAD, format = "yjs"),
+                    ColumnDefinition("done", ColumnType.INTEGER, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("votes", ColumnType.INTEGER, nullable = false, representation = Representation.COUNTER),
                 ),
             ),
         ),
@@ -113,4 +113,85 @@ object Sync {
             ),
         ),
     )
+}
+
+/** For the app's own queries of `blocks`, by that name. */
+object BlocksSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = blocks.workspace AND \"table\" = 'blocks' AND \"key\" = quote(blocks.blocker) || ',' || quote(blocks.blocked)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `channels`, by that name. */
+object ChannelsSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = channels.workspace AND \"table\" = 'channels' AND \"key\" = quote(channels.id)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `files`, by that name. */
+object FilesSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = files.workspace AND \"table\" = 'files' AND \"key\" = quote(files.id)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `members`, by that name. */
+object MembersSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = members.workspace AND \"table\" = 'members' AND \"key\" = quote(members.userId)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `messages`, by that name. */
+object MessagesSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = messages.workspace AND \"table\" = 'messages' AND \"key\" = quote(messages.id)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `reactions`, by that name. */
+object ReactionsSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = reactions.workspace AND \"table\" = 'reactions' AND \"key\" = quote(reactions.messageId) || ',' || quote(reactions.userId) || ',' || quote(reactions.emoji)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `reads`, by that name. */
+object ReadsSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = reads.workspace AND \"table\" = 'reads' AND \"key\" = quote(reads.channelId) || ',' || quote(reads.userId)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `tasks`, by that name. */
+object TasksSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = tasks.workspace AND \"table\" = 'tasks' AND \"key\" = quote(tasks.id)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `my_tasks`, by that name. */
+object MyTasksSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = my_tasks.person AND \"table\" = 'my_tasks' AND \"key\" = quote(my_tasks.workspace) || ',' || quote(my_tasks.taskId)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
 }

@@ -68,26 +68,11 @@ interface MessageDao {
     suspend fun insert(message: MessageEntity)
 
     // In the order they reached the server, and last what it has not confirmed.
-    @Query(
-        """
-        SELECT m.* FROM messages m
-        LEFT JOIN mofu_rows r
-          ON r.actor = m.workspace AND r."table" = 'messages' AND r."key" = quote(m.id)
-        WHERE m.channelId = :channel
-        ORDER BY r.arrival NULLS LAST
-        """
-    )
+    @Query("SELECT * FROM messages WHERE channelId = :channel ORDER BY ${MessagesSync.ARRIVAL} NULLS LAST")
     fun inChannel(channel: String): Flow<List<MessageEntity>>
 
     // Those with a change the server has not answered.
-    @Query(
-        """
-        SELECT m.id FROM messages m
-        JOIN mofu_rows r
-          ON r.actor = m.workspace AND r."table" = 'messages' AND r."key" = quote(m.id)
-        WHERE m.channelId = :channel AND r.pending IS NOT NULL
-        """
-    )
+    @Query("SELECT id FROM messages WHERE channelId = :channel AND ${MessagesSync.IS_PENDING}")
     fun waiting(channel: String): Flow<List<String>>
 }
 

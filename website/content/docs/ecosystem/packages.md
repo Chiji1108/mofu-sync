@@ -5,18 +5,16 @@ title: Packages
 | Where | Name | Sits inside |
 | --- | --- | --- |
 | npm | `@mofu-sync/server` | nothing: the server's core, apart from any host |
-| npm | `@mofu-sync/durable-objects` | Durable Objects, with Drizzle tables |
+| npm | `@mofu-sync/durable-objects` | Durable Objects, with Drizzle tables; and where an app has files or a stream, the R2 bucket or K2 stream it is given |
 | npm | `@mofu-sync/definition` | nothing: a sync definition as data, its encoding and its digest |
 | npm | `@mofu-sync/cli` | the `mofu` command: `generate` writes the sync definition for every client, `check` and `breaking` compare ([Generating it](/docs/architecture/definition#generating-it)) |
-| npm | `@mofu-sync/better-auth` | Better Auth: its session becomes the identity |
 | npm | `@mofu-sync/yjs` | Yjs: a column that holds a document and merges, on the server and in a JavaScript client |
-| npm | `@mofu-sync/r2` | R2: where an actor keeps files ([Attachments](/docs/architecture/attachments#in-the-app)) |
 | npm | `@mofu-sync/opfs` | a browser's own file system: where a JavaScript client keeps the bytes of attachments. The native clients keep them in a directory |
-| npm | `@mofu-sync/k2` | K2: the stream an actor tells of its rows, and the reader of it |
-| npm | `@mofu-sync/d1` | D1: tables to query across sync actors |
+| npm | `@mofu-sync/d1` | D1: the reader that keeps the actors' rows as tables to query across them |
 | npm | `@mofu-sync/client` | nothing: the core of a JavaScript client |
+| npm | `@mofu-sync/react` | React: hooks that hold what a screen shows |
 | npm | `@mofu-sync/sqlocal` | SQLocal: SQLite in a browser |
-| npm | `@mofu-sync/drizzle` | Drizzle: the sync definition, written from the server's tables, and a device's tables for a generated one |
+| npm | `@mofu-sync/drizzle` | Drizzle: `synced()`, which says beside a table how it is synced, and `define()`, which makes the sync definition of a schema |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
 | crates.io | `mofu-seaorm` | SeaORM 2.0 and later, and its entities |
 | Swift | `MofuSQLiteData`, from this repository | SQLiteData and its `@Table` |
@@ -27,17 +25,16 @@ app, so its insides are GRDB. Its API is SQLiteData's all the same. A package
 for apps that use GRDB alone can be cut out of it when someone needs one.
 `mofu-seaorm` stands the same way to sqlx, which SeaORM sits on.
 
-Sync needs `@mofu-sync/server` and `@mofu-sync/durable-objects` on the server, and nothing else. `@mofu-sync/r2` is
-for an app with files, `k2` and `d1` for one that asks across its actors
-([Downstream](/docs/architecture/downstream)).
+Sync needs `@mofu-sync/durable-objects` on the server, and `@mofu-sync/drizzle` to say what is synced. `@mofu-sync/d1` is
+for an app that asks across its actors ([Downstream](/docs/architecture/downstream)).
 
-`@mofu-sync/better-auth` is optional and uses only what any app can use.
-Mofu still takes an opaque identity from whatever sign-in the app has
-([Sync actors and identities](/docs/architecture/concepts)); this package is the wiring for one common choice. It turns a
-Better Auth session into the identity before a request reaches a sync
-actor, gives a device a way to open its WebSocket as that session, and
-turns an identity away when Better Auth says the session or membership has
-ended. Packages for other sign-ins can stand beside it.
+There is no package for R2, K2 or a sign-in. A bucket and a stream are bindings the app has already, and are given to `mofu()` as they
+are. Who is asking is one string, which the app's Worker has from whatever sign-in it uses and gives to `routeSync`
+([Sync actors and identities](/docs/architecture/concepts)): with Better Auth it is a line.
+
+`@mofu-sync/react` is a few lines over the client. Solid is to follow it, and Vue and Svelte when someone asks. SwiftUI and Compose need no
+package, since the platform's own ways to begin and end a task are all there is to it: [SwiftUI](/docs/guides/swiftui),
+[Compose](/docs/guides/compose).
 
 The four clients (`@mofu-sync/client` with `sqlocal` and `drizzle`,
 `MofuSQLiteData`, `mofu-room`, `mofu-seaorm`) have one API: the same calls, with the same names and the
@@ -73,19 +70,23 @@ In `packages/`, with tests. None is published.
 | | What is there |
 | --- | --- |
 | `definition` | a definition's encoding and digest, and whether one only adds to another |
-| `drizzle` | `define`, the column strategies, a device's `arrival` and `pending` |
+| `drizzle` | `synced`, `define`, the column strategies, a device's `arrival` and `isPending` |
 | `yjs` | the Yjs format |
 | `cli` | `mofu generate` |
 | `server` | the core: tables held whole, by the partition and by the page, rows that follow a row, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts; who may connect and write, asked again where the app says, and memberships; the event log and `changed` |
 | `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
-| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes kept until the app has dealt with them, pending; a database of one account, and the statuses that say why it may not connect. Tables held whole, by the partition (`want`, `letGo`) and by the page (`older`, `newer`, `around`, `ranges`), rows that follow a row, and rows by their key (`fetch`). Values and counters, one definition |
+| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes kept until the app has dealt with them, pending; a database of one identity, and the statuses that say why it may not connect. Tables held whole, by the partition (`want`, `letGo`) and by the page (`older`, `newer`, `around`, `ranges`), rows that follow a row, and rows by their key (`fetch`). Values and counters, one definition |
 | `sqlocal` | the core on SQLocal: one of the tabs of a file connects, the others write and see what arrives |
 
 Not there yet in the server: sets, maps and documents, `latestEdit`, attachments, presence and
 broadcast, a check that corrects values, telling what is downstream, ending an actor, and the wire format: messages are JSON.
 
-Not there yet in the client: the same parts of the protocol; rows that were there before sync (`existing`); more than one definition; `migrate` and
-`kept`; the `tables` of the Drizzle part; and an actor connected at the wish of a tab that is not the one that connects.
+Not there yet in the client: the same parts of the protocol; the proposed API (`hold`, `status` beside `connection`, loads that end with
+`UnavailableError`, `keepDays`), which was tried in a copy of the client and is not in `packages/`; more than one definition; `migrate`; and an actor connected at the wish of a tab that is not the one that connects.
+
+**Known to be wrong in the client:** where one tab lets go of an actor and another is the one that is connected, the other goes on receiving.
+The rows come back by themselves, and a partition asked for after that does not come until the actor is taken whole. Nothing is lost on the server. In the proposed
+API letting go is said to every tab, and the one that is connected closes first; tried in the copy, the rows stay away.
 
 How it is checked:
 
@@ -95,7 +96,8 @@ How it is checked:
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a
   transaction that fails.
 - **The example app runs in a browser**, as far as what is built goes: its own screens, queries and checks, with several devices side by side, used
-  by its buttons and boxes. It is unread messages, gaps, reactions, and messages that wait, are edited or are refused.
+  by its buttons and boxes. It is unread messages, gaps, reactions, and messages that wait, are edited or are refused. The proposed
+  API is put over what is built for it, in the test.
 - **The client runs beside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what the app sees, what it
   sends and what it tells the app must be the model's. It is then run against the core, with both sides writing between the parts of a difference and rooms taken up, scrolled back and let go of meanwhile, and over
   real sockets against the actor in workerd, which is killed as they write.
@@ -131,7 +133,7 @@ SQLite brings every library that runs on it.
 ## What a client does, and what it leaves
 
 A client does a great deal inside and shows little outside. The app
-starts it once, connects to the sync actors it wants, and from then on reads
+starts it once, holds the sync actors it wants, and from then on reads
 and writes its own tables through its own library.
 
 | | What a client does |
@@ -143,10 +145,9 @@ and writes its own tables through its own library.
 | Connecting | the socket, connecting again, waiting longer each time; whether the server takes its protocol and its contract |
 | Receiving | writes confirmed changes, and shows the app its own pending changes over them |
 | Partial sync | which partitions and ranges are held |
-| A sync actor's life | connecting to one, disconnecting with its rows kept, letting go of one, a reset |
-| Telling the app | each actor's status, and the outcome of every change that was not applied |
+| A sync actor's life | staying connected while it is held, keeping its rows after, removing them from the device when told to, a reset |
+| Telling the app | whether what is asked of is here, how it stands with each actor, and the outcome of every change that was not applied |
 | Changing tables | runs a migration that rebuilds a synced table without recording what it writes |
-| Rows already there | keeps or replaces them when sync is turned on, as the app says |
 | Presence and broadcast | sends what is to be relayed and gives the app what arrives, which is not sync and promises none of it ([Presence and broadcast](/docs/architecture/presence-and-broadcast)) |
 
 How a value is resolved is not on the list: that is the server's alone
@@ -155,7 +156,7 @@ How a value is resolved is not on the list: that is the server's alone
 | Not a client's | Whose it is |
 | --- | --- |
 | Models, queries, a query builder | the data library the app chose |
-| The app's schema and its migrations | the app, with that library |
+| The app's schema and its migrations, and bringing in rows from before sync | the app, with that library |
 | Signing in, and issuing tokens | the app and its auth. A client is given a function that returns a token, and depends on no auth library |
 | What the app does about a change that was not applied | the app |
 | What the screen holds | SwiftUI, React, Compose |
