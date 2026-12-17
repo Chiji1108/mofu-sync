@@ -49,7 +49,7 @@ pub struct ColumnDefinition {
 
 /// The row each row of a table follows, and the columns that hold its key.
 #[derive(Debug)]
-pub struct Follows {
+pub struct Parent {
     pub table: &'static str,
     pub by: &'static [&'static str],
 }
@@ -62,7 +62,7 @@ pub struct TableDefinition {
     pub columns: &'static [ColumnDefinition],
     pub partition_by: Option<&'static str>,
     pub paged: bool,
-    pub follows: Option<Follows>,
+    pub parent: Option<Parent>,
 }
 
 /// A sync definition: what `mofu generate` writes. The app does not write one.

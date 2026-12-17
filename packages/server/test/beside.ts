@@ -20,7 +20,7 @@ export const manifest: Manifest = {
   tables: [
     { name: 't', key: ['id'], columns, paged: false },
     { name: 'm', key: ['id'], columns: [...columns, text('part')], partitionBy: 'part', paged: true },
-    { name: 'c', key: ['id'], columns: [...columns, text('parent')], follows: { table: 'm', by: ['parent'] }, paged: false },
+    { name: 'c', key: ['id'], columns: [...columns, text('parent')], parent: { table: 'm', by: ['parent'] }, paged: false },
   ],
 }
 

@@ -246,7 +246,7 @@ export function define<S extends Record<string, unknown>>(actor: string, exporte
       columns,
       ...(partitionBy ? { partitionBy } : {}),
       paged: options.paged ?? false,
-      ...(options.parent ? { follows: { table: getTableConfig(options.parent.table).name, by: by.map((c) => own(c, 'a column that holds the parent\'s key')) } } : {}),
+      ...(options.parent ? { parent: { table: getTableConfig(options.parent.table).name, by: by.map((c) => own(c, 'a column that holds the parent\'s key')) } } : {}),
     })
   }
 
@@ -260,7 +260,7 @@ export function define<S extends Record<string, unknown>>(actor: string, exporte
     if (parent.length !== by) throw new Error(`${child}: the parent's key has ${parent.length} column(s), and \`by\` names ${by}`)
   }
   // Every chain ends at a row that follows none, which says where all of it is held.
-  const follows = new Map(tables.map((t) => [t.name, t.follows?.table]))
+  const follows = new Map(tables.map((t) => [t.name, t.parent?.table]))
   for (const { name } of tables) {
     const seen = new Set<string>()
     for (let of: string | undefined = name; of; of = follows.get(of)) {

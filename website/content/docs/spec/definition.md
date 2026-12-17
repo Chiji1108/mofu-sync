@@ -31,7 +31,7 @@ A table:
 | columns | the synced columns |
 | partition by | the partition column, if the table is partitioned. It is never null, and its representation is *value* |
 | paged | whether the table's mode is paged |
-| follows | the parent's table, and the columns that hold the parent's key, in that key's order |
+| parent | the parent's table, and the columns that hold the parent's key, in that key's order |
 
 A column:
 

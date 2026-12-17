@@ -5,7 +5,7 @@ package dev.mofusync.example.workspace
 import dev.mofusync.room.ColumnDefinition
 import dev.mofusync.room.ColumnType
 import dev.mofusync.room.Definition
-import dev.mofusync.room.Follows
+import dev.mofusync.room.Parent
 import dev.mofusync.room.Representation
 import dev.mofusync.room.TableDefinition
 
@@ -41,7 +41,7 @@ object Sync {
                     ColumnDefinition("file", ColumnType.TEXT, nullable = false, representation = Representation.VALUE, attachment = true),
                     ColumnDefinition("poster", ColumnType.TEXT, nullable = true, representation = Representation.VALUE, attachment = true),
                 ),
-                follows = Follows(table = "messages", by = listOf("messageId")),
+                parent = Parent(table = "messages", by = listOf("messageId")),
             ),
             TableDefinition(
                 name = "members",
@@ -71,7 +71,7 @@ object Sync {
                     ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                     ColumnDefinition("emoji", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
                 ),
-                follows = Follows(table = "messages", by = listOf("messageId")),
+                parent = Parent(table = "messages", by = listOf("messageId")),
             ),
             TableDefinition(
                 name = "reads",

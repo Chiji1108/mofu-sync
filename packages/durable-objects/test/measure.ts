@@ -229,7 +229,7 @@ const following = async (marks: number) => {
 const only = process.argv[2]
 if (!only || only === 'following') {
   const out = []
-  for (const marks of [10, 1000, 10_000, 50_000, 100_000, 200_000]) out.push(await following(marks))
+  for (const marks of [10, 1000, 5000]) out.push(await following(marks))
   console.table(out)
 }
 if (!only || only === 'rows') console.table((await rows()).map((r) => ({ ...r, ...('rows' in r && { rows: JSON.stringify(r.rows) }) })))

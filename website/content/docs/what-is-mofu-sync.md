@@ -26,7 +26,7 @@ own. It sits inside the one the app chose.
   keeps (versions, an outbox of unsent changes, cursors) is in tables of its own, prefixed
   `mofu_`, and they are the same few however many tables the app syncs. The
   app's models need no field for sync. On the server, where every write
-  goes through Mofu, it keeps four columns of its own on each synced table
+  goes through Mofu, it keeps columns of its own on each synced table
   ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)). What Mofu does put on a synced table
   is its triggers, and the rules of [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to).
 

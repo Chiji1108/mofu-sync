@@ -28,7 +28,7 @@ public struct ColumnDefinition: Sendable {
 }
 
 /// The row each row of a table follows, and the columns that hold its key.
-public struct Follows: Sendable {
+public struct Parent: Sendable {
   public init(table: String, by: [String]) { fatalError() }
 }
 
@@ -40,7 +40,7 @@ public struct TableDefinition: Sendable {
     columns: [ColumnDefinition],
     partitionBy: String? = nil,
     paged: Bool = false,
-    follows: Follows? = nil
+    parent: Parent? = nil
   ) { fatalError() }
 }
 

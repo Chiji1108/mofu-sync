@@ -5,29 +5,14 @@ title: Open questions
 - The largest message, in bytes. A row is
   2 MB at most ([Terms](/docs/spec/terms#data-model)), and a host takes a
   message of 32 MiB. What the implementations do: a device closes a batch at about 1 MB of operations as UTF-8, with what their documents send, and an
-  operation alone may be larger, though not past 32 MiB, as its values are a row's; a batch sent again is sent as it was the first time. An actor sends a difference and a page in parts of about 1 MB, a row with all that follow it alone. The protocol
-  names no figure. A page carries the rows that
-  follow its rows, all of them, so one row with very many has a page as large as they are
+  operation alone may be larger, though not past 32 MiB, as its values are a row's; a batch sent again is sent as it was the first time. An actor sends a difference in parts of about 1 MB as UTF-8, and ends a page before a row that has no room in it with all that follow it; a row with all that follow it is never more than itself and 2 MB
+  ([Terms](/docs/spec/terms#data-model)). The protocol names no figure for a message.
+- **A page in parts.** It was built and taken out again: the actor kept a place within one row's family with each connection, a difference in flight waited for it,
+  and a device still had to hold every part. A bound on what follows a row took its place
   ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
-- **A page too large for the actor.** A row and all that follow it are one message, however large together. Few rows are enough: 500 of 100 KB each took
-  216 MB ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)). The actor needs a bound in
-  bytes, since running out of memory stops it for everyone, and the device asks for the same again. What is considered:
-  - **Refuse.** The actor counts the bytes as it reads, stops at the bound, and answers that this row is too large to send. Small, and it protects everyone
-    else. The device has to know not to ask again, the app has to be told, and the row cannot be reached.
-  - **Send the page in parts**, as a difference is, each asked for with *next*. The actor then holds one part at a time, and nothing is out of reach. It
-    needs the rows as they were when the page was begun, and the place reached within one row's family. The device
-    still keeps all of it aside.
-  - **Refuse the write** that would make the family too large. The size must then be known at each write, which is a count kept beside every parent
-    and wrong for a family whose rows are sent to some only.
-
-  Tried in `workerd` on a laptop, one row with 800,000 that follow it was one page of 107 MB, sent in 1.8 s, and the process grew by 180 MB. Cloudflare
-  gives an isolate 128 MB, and says nothing of how large a message it sends may be: that it fails there is not tried. Where it fails, the socket closes,
-  and as a device asks before it pushes, it asks for the same page again on the next and its writes are not sent.
-
-  The first leaves a row that was read unread once enough follow it, and the third refuses a write for what others wrote; the second keeps all that
-  holds now and bounds every message. The second is what is proposed. Nothing of it is built.
-- **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
-  tables. To be measured on phones and in browsers, with what a device does where there is
+- **The room a device needs for a difference it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
+  tables. Tried on SQLite in Node, 100,000 small rows held 186 MB of memory as they were taken in, and 400,000 held 725 MB. Keeping the parts in a table of the
+  database and taking them in a table at a time held about 10 MB for either, in a trial that is not built. To be measured on phones and in browsers, with what a device does where there is
   no room: it must keep its rows and its outbox, and tell the app.
 - **A device too slow for the room an actor gives it.** Where the rows are written over faster than it takes them, and more would have to be kept for it than the
   actor allows, it is closed and begins again, and may be closed again. Whether it should be told, so that the app can say so, is not settled.

@@ -105,7 +105,7 @@ export class Device {
         const there = this.tables.get(def.name)
         if (there?.def.actor === actor) return there
         if (there) throw new Error(`"${def.name}" is in the definitions of both "${there.def.actor}" and "${actor}"`)
-        const parent = def.follows && add(tables.find((t) => t.name === def.follows!.table)!)
+        const parent = def.parent && add(tables.find((t) => t.name === def.parent!.table)!)
         const t = new Table({ ...def, actor }, formats)
         t.parent = parent
         parent?.followed.push(t)

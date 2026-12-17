@@ -84,7 +84,7 @@
         }
       ],
       "paged": false,
-      "follows": {
+      "parent": {
         "table": "messages",
         "by": [
           "messageId"
@@ -174,7 +174,7 @@
         }
       ],
       "paged": false,
-      "follows": {
+      "parent": {
         "table": "messages",
         "by": [
           "messageId"

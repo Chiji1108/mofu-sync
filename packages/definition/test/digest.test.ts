@@ -25,7 +25,7 @@ test('every field is written, and a default is left out', () => {
         columns: [{ name: 'n', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }],
         partitionBy: 'p',
         paged: true,
-        follows: { table: 'u', by: ['p'] },
+        parent: { table: 'u', by: ['p'] },
       },
     ],
   }

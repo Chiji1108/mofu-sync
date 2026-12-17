@@ -399,7 +399,7 @@ function membersOf(column: SQLiteColumn, manifest: Manifest) {
   const table = sqlNameOf(column.table as SQLiteTable)
   const of = manifest.tables.find((t) => t.name === table) ?? fail(`\`memberOf\` names a column of "${table}", which is not synced`)
   // What follows a deleted row goes without a word of it.
-  if (of.follows) fail(`\`memberOf\` names a column of "${table}", whose rows have a parent`)
+  if (of.parent) fail(`\`memberOf\` names a column of "${table}", whose rows have a parent`)
   const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`
   const query = `select min(_mofu_arrival) as since from ${quoted(table)} where ${quoted(column.name)} = ?`
   return {

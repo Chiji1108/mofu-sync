@@ -280,7 +280,7 @@ taken off a thousand times leaves a thousand, until they expire.
 
 **Mofu's record of a row is in the row.** A Durable Object is billed by the
 row written, and holds 10 GB at most. So on the server Mofu keeps what it
-knows of a row in four columns of its own on the app's table, and an update
+knows of a row in columns of its own on the app's table, and an update
 writes the app's row, and one index beside it.
 
 | Column | Holds | Why a column of its own |
@@ -289,8 +289,10 @@ writes the app's row, and one index beside it.
 | `_mofu_version` | the greatest version of the row and its columns. Written with every change | Catch-up finds by it the rows that changed, through an index of its own |
 | `_mofu_visibility` | nothing, for a row everyone is sent. Otherwise the identities it is for, or those it is not for, as JSON; for a row that follows a parent, with the parent's taken in. Written once | The app's queries look at it, through `isVisibleTo`, as the actor does before it sends a row |
 | `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, the generations of only those columns restarted, and the edit times of only those columns resolved by `latestEdit`, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
+| `_mofu_bytes` | on a table whose rows have a parent: the bytes the row was counted as among what follows those above it, when it was last written | What is taken away when it goes is what was added, whatever the definition is by then |
+| `_mofu_following` | on a table whose rows others follow: the bytes of all that follows the row. Written with each of those, and never with the row's version | No more follows a row than is sent with it, and no write reads them to know ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)) |
 
-- **Every synced table has all four**, and the index on the version. The one on the arrival is made where a table is
+- **Every synced table has the first four**, and the index on the version. The one on the arrival is made where a table is
   partitioned or paged. A table whose rows follow others has one on the columns that name the parent, unless its key
   begins with them. Mofu adds them when it sets the table up; the app
   does not declare them, and a name that begins `_mofu_` is not the

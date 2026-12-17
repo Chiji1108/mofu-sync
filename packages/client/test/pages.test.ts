@@ -16,15 +16,15 @@ import { definitionOf, nodeDatabase } from './node.ts'
 const value = (name: string, type: 'text' | 'integer') => ({ name, type, nullable: false, representation: 'value' as const })
 const columns = [value('id', 'text'), value('a', 'integer'), value('part', 'text')]
 const tables = [
-  { name: 'both', key: ['id'], columns, partitionBy: 'part', paged: true, follows: undefined },
+  { name: 'both', key: ['id'], columns, partitionBy: 'part', paged: true, parent: undefined },
   { name: 'parts', key: ['id'], columns, partitionBy: 'part', paged: false },
   { name: 'pages', key: ['id'], columns, paged: true },
   { name: 'whole', key: ['id'], columns, paged: false },
-  { name: 'grandchildren', key: ['id'], columns, paged: false, follows: { table: 'children', by: ['part'] } },
-  { name: 'children', key: ['id'], columns, paged: false, follows: { table: 'both', by: ['part'] } },
-  { name: 'notes', key: ['id'], columns, paged: false, follows: { table: 'whole', by: ['part'] } },
+  { name: 'grandchildren', key: ['id'], columns, paged: false, parent: { table: 'children', by: ['part'] } },
+  { name: 'children', key: ['id'], columns, paged: false, parent: { table: 'both', by: ['part'] } },
+  { name: 'notes', key: ['id'], columns, paged: false, parent: { table: 'whole', by: ['part'] } },
 ]
-const followed = (t: string) => tables.find((x) => x.name === t)!.follows?.table
+const followed = (t: string) => tables.find((x) => x.name === t)!.parent?.table
 const names = tables.map((t) => t.name)
 const manifest = { actor: 'w', tables }
 const create = (more = '') => names.map((t) => `create table ${t} (id text primary key not null, a integer not null, part text not null${more});`).join('')

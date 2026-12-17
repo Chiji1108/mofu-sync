@@ -7,7 +7,7 @@ const manifest: Manifest = {
   actor: 'teamSpace',
   tables: [
     { name: 'notes', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, representation: 'value' }, { name: 'body', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }], partitionBy: 'id', paged: true },
-    { name: 'stars', key: ['noteId', 'by'], columns: [{ name: 'noteId', type: 'text', nullable: false, representation: 'value' }, { name: 'by', type: 'text', nullable: false, representation: 'value' }, { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true }], paged: false, follows: { table: 'notes', by: ['noteId'] } },
+    { name: 'stars', key: ['noteId', 'by'], columns: [{ name: 'noteId', type: 'text', nullable: false, representation: 'value' }, { name: 'by', type: 'text', nullable: false, representation: 'value' }, { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true }], paged: false, parent: { table: 'notes', by: ['noteId'] } },
   ],
 }
 const definition: Definition = { format: 1, digest: digest(manifest), manifest }

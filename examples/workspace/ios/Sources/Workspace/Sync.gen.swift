@@ -34,7 +34,7 @@ enum Sync {
           ColumnDefinition("file", .text, nullable: false, representation: .value, attachment: true),
           ColumnDefinition("poster", .text, nullable: true, representation: .value, attachment: true),
         ],
-        follows: Follows(table: "messages", by: ["messageId"])
+        parent: Parent(table: "messages", by: ["messageId"])
       ),
       TableDefinition(
         name: "members",
@@ -64,7 +64,7 @@ enum Sync {
           ColumnDefinition("userId", .text, nullable: false, representation: .value),
           ColumnDefinition("emoji", .text, nullable: false, representation: .value),
         ],
-        follows: Follows(table: "messages", by: ["messageId"])
+        parent: Parent(table: "messages", by: ["messageId"])
       ),
       TableDefinition(
         name: "reads",

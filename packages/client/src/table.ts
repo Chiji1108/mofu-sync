@@ -46,7 +46,7 @@ export class Table {
     this.def = def
     this.t = name(def.name)
     this.actor = name(def.actor)
-    this.placed = def.partitionBy ? [def.partitionBy] : (def.follows?.by ?? [])
+    this.placed = def.partitionBy ? [def.partitionBy] : (def.parent?.by ?? [])
     this.columns = def.columns.map((c) => c.name)
     this.counters = new Set(def.columns.filter((c) => c.representation === 'counter').map((c) => c.name))
     this.types = new Map(def.columns.map((c) => [c.name, c.type]))

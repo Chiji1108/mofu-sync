@@ -41,7 +41,7 @@ data class ColumnDefinition(
 )
 
 /** The row each row of a table follows, and the columns that hold its key. */
-data class Follows(val table: String, val by: List<String>)
+data class Parent(val table: String, val by: List<String>)
 
 /** One synced table. */
 data class TableDefinition(
@@ -50,7 +50,7 @@ data class TableDefinition(
     val columns: List<ColumnDefinition>,
     val partitionBy: String? = null,
     val paged: Boolean = false,
-    val follows: Follows? = null,
+    val parent: Parent? = null,
 )
 
 /** A sync definition: what `mofu generate` writes. The app does not write one. */

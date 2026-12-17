@@ -23,6 +23,12 @@ const representations = ['value', 'counter', 'set', 'map', 'payload'] as const
  * themselves, a number as 8 and a null as nothing. So D1 holds any of them.
  */
 export const rowMax = 2_000_000
+/**
+ * The most that may follow one row, in bytes: the rows that have it as their parent, and those that have them, as the JSON they
+ * are sent in. The row itself is not counted, so it is written as freely with many following it as with none. A page carries a row
+ * with all that follow it, and so is no more than a row and this.
+ */
+export const followingMax = 2_000_000
 /** The most one connection may have relayed at once: an event, or what it says of itself, all its speakers together. */
 export const relayMax = 4_000
 /**
@@ -91,7 +97,7 @@ export type TableDefinition = {
    * it excludes whoever its parent excludes; and it is deleted
    * with its parent.
    */
-  follows?: { table: string; by: readonly string[] }
+  parent?: { table: string; by: readonly string[] }
 }
 
 /** A sync contract as data: what can be written to a file and read in any language. */
@@ -121,7 +127,7 @@ export type Definition = {
 export function adds(older: Manifest, newer: Manifest): boolean {
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
   const column = (c: ColumnDefinition) => [c.name, c.type, c.nullable, c.representation, c.format ?? '', c.attachment ?? false]
-  const about = (t: TableDefinition) => [t.key, t.partitionBy ?? '', t.paged, t.follows?.table, t.follows?.by]
+  const about = (t: TableDefinition) => [t.key, t.partitionBy ?? '', t.paged, t.parent?.table, t.parent?.by]
   return older.actor === newer.actor && older.tables.every((was) => {
     const now = newer.tables.find((t) => t.name === was.name)
     const had = new Map(was.columns.map((c) => [c.name, c]))
@@ -168,7 +174,7 @@ const table = (t: TableDefinition) => [
   ...t.columns.toSorted(byName).flatMap((c) => bytes(3, column(c))),
   ...(t.partitionBy === undefined ? [] : string(4, t.partitionBy)),
   ...number(5, t.paged ? 1 : 0),
-  ...(t.follows === undefined ? [] : bytes(6, [...string(1, t.follows.table), ...t.follows.by.flatMap((b) => string(2, b))])),
+  ...(t.parent === undefined ? [] : bytes(6, [...string(1, t.parent.table), ...t.parent.by.flatMap((b) => string(2, b))])),
 ]
 
 /**

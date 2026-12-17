@@ -37,7 +37,7 @@ export const workspace = {
           { name: 'poster', type: 'text', nullable: true, representation: 'value', attachment: true },
         ],
         paged: false,
-        follows: { table: 'messages', by: ['messageId'] },
+        parent: { table: 'messages', by: ['messageId'] },
       },
       {
         name: 'members',
@@ -69,7 +69,7 @@ export const workspace = {
           { name: 'emoji', type: 'text', nullable: false, representation: 'value' },
         ],
         paged: false,
-        follows: { table: 'messages', by: ['messageId'] },
+        parent: { table: 'messages', by: ['messageId'] },
       },
       {
         name: 'reads',

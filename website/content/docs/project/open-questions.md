@@ -240,7 +240,6 @@ title: Open questions
   - that a server which does not answer is `offline` after ten seconds;
   - whether seven days is the right time to keep what nobody holds. It is a guess;
   - a device whose storage is full: what `load…` says, and what is given up first;
-  - a `load` whose row is too large to send with all that follow it ([the specification's open points](/docs/spec/open));
   - going back to a channel that was left shows its rows at once, with nothing empty between: so in 50 of 50 tries in Chrome, and once not
     in 50 on a machine busy with other work. It is not promised;
   - hooks for Solid, which follow React's.

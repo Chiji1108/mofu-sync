@@ -8,6 +8,6 @@ export const manifest: Manifest = {
     // A chat's: many rooms, each held by the page.
     { name: 'lines', key: ['id'], partitionBy: 'room', paged: true, columns: [text('id'), text('room'), text('body')] },
     // The marks people put on a line, which go where it goes.
-    { name: 'marks', key: ['line', 'who'], follows: { table: 'lines', by: ['line'] }, paged: false, columns: [text('line'), text('who')] },
+    { name: 'marks', key: ['line', 'who'], parent: { table: 'lines', by: ['line'] }, paged: false, columns: [text('line'), text('who')] },
   ],
 }

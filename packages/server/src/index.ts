@@ -5,11 +5,11 @@
 // tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: sets, maps,
 // `latestEdit`, attachments.
 
-import { Rejected, relayed, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
+import { Rejected, followingMax, relayed, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
 import { merged, type Merged } from '@mofu-sync/definition/merge'
 import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
-import { Table, TooLarge, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
+import { Table, TooLarge, TooMuch, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
 
 export { Rejected } from '@mofu-sync/definition'
@@ -75,6 +75,8 @@ export type Options = {
   pageSize?: Record<string, number>
   /** How large a message is let grow, and a part of what an extension is told. */
   partBytes?: number
+  /** The most that may follow one row, where it is another than `followingMax`: for a test. */
+  followingMax?: number
   /** How long one that is sent much may take over a part before its connection is closed, in milliseconds. */
   partTimeout?: number
   /** How much may be kept, in bytes of UTF-8, of rows written over while they are being sent. Past it whoever holds most back is closed. */
@@ -99,6 +101,7 @@ export interface Connection {
 const overwrite: Resolution = ({ incoming }) => incoming
 const gone = { result: 'gone' } as const
 const tooLarge = { result: 'rejected', reason: 'the row would be over 2,000,000 bytes' } as const
+const tooMuch = { result: 'rejected', reason: 'more would follow a row than is sent with it' } as const
 const applied = { result: 'applied' } as const
 const rejected = (reason?: string) => ({ result: 'rejected' as const, reason })
 type Last = Pick<Changes, 'caughtUp' | 'batch' | 'results'>
@@ -117,6 +120,7 @@ export class Core {
   private tables: Map<string, Table>
   private connected = new Map<string, Connection>()
   private partBytes: number
+  private followingMax: number
   private copies: Copies
   /** In a transaction: what there is to tell an extension. */
   private open = false
@@ -132,6 +136,7 @@ export class Core {
     this.options = options
     this.sql = options.sql
     this.partBytes = options.partBytes ?? 1_000_000
+    this.followingMax = options.followingMax ?? followingMax
     this.copies = new Copies(this.sql)
     this.tables = new Map(options.manifest.tables.map((t) => [t.name, new Table(this.sql, t)]))
     this.formats = new Map((options.formats ?? []).map((f) => [f.format, f]))
@@ -140,9 +145,9 @@ export class Core {
       if (missing) throw new Error(`"${t.name}" has a column in the format "${missing.format}", which this server was not given`)
       const not = t.columns.some((c) => !['value', 'counter', 'payload'].includes(c.representation) || (c.type === 'blob') !== (c.representation === 'payload'))
       if (not) throw new Error(`"${t.name}" is synced in a way this server does not have yet`)
-      if (!t.follows) continue
+      if (!t.parent) continue
       const child = this.table(t.name)
-      child.parent = this.table(t.follows.table)
+      child.parent = this.table(t.parent.table)
       child.parent.followed.push(child)
     }
   }
@@ -361,14 +366,19 @@ export class Core {
     const page: Omit<Page, 'rows'> = { type: 'page', request: ask.request, ranges: [], version: this.version }
     /** The rows as JSON, each written once and not held beside it: many may follow one. */
     let rows = ''
+    let bytes = 0
     /** Puts a row in the page with all that follow it, where the device may see it and there is room. The first always has room. */
     const put = (row: Row): boolean => {
       let more = rows
+      let size = bytes
       for (const [of, r] of this.family(t, row, from.identity)) {
-        more += (more && ',') + JSON.stringify(inserted(of, r))
-        if (rows && more.length > this.partBytes) return false
+        const json = JSON.stringify(inserted(of, r))
+        size += bytesOf(json)
+        if (rows && size > this.partBytes) return false
+        more += (more && ',') + json
       }
       rows = more
+      bytes = size
       return true
     }
     if ('keys' in ask) {
@@ -453,7 +463,8 @@ export class Core {
         row.values[c] = held
         row.wrote[c] = row.restarted[c] = ver
       }
-      this.save(t, row, Object.keys(values), before)
+      const { result, reason } = this.save(t, row, Object.keys(values), before)
+      if (result !== 'applied') throw new Error(`${table} ${JSON.stringify(key)} was not restarted${reason ? `: ${reason}` : ''}`)
     })
   }
   private held(table: string, key: Key): Row {
@@ -591,8 +602,17 @@ export class Core {
       const visibility = of(answer)
       // A writer is always sent its own row: a check that says otherwise is refused, not mended.
       if (identity !== null && !sees(visibility, identity)) return rejected(this.fault(`the check of "${t.name}" leaves the writer out`).reason)
-      const made: Row = { key: op.key, values, arrival: ver, version: ver, visibility, gens: [op.gen], joined: [], wrote: {}, restarted: {} }
-      return this.attempt(() => t.insert(made)) ?? this.took({ table: t.name, version: ver, kind: 'insert', row: values })
+      const made: Row = { key: op.key, values, arrival: ver, version: ver, visibility, gens: [op.gen], joined: [], wrote: {}, restarted: {}, following: 0 }
+      if (t.parent) made.bytes = sentAs(t, made)
+      const insert = () => {
+        t.insert(made)
+        if (!t.parent) return
+        // With the table's defaults, which are known only now.
+        const bytes = sentAs(t, made)
+        if (bytes !== made.bytes) t.count(made.key, (made.bytes = bytes))
+        this.follow(t, made.values, bytes)
+      }
+      return this.attempt(() => (t.parent ? this.sql.transaction(insert) : insert())) ?? this.took({ table: t.name, version: ver, kind: 'insert', row: values })
     }
 
     // An update or a delete touches the generation it names and no other.
@@ -604,6 +624,7 @@ export class Core {
       const failed = this.attempt(() => this.sql.transaction(() => {
         this.deleteFollowing(t, row.key, ver)
         t.delete(row.key)
+        if (t.parent) this.follow(t, row.values, -(row.bytes ?? 0) - row.following)
       }))
       if (failed) {
         this.copies.bytes = bytes
@@ -698,7 +719,14 @@ export class Core {
   private save(t: Table, row: Row, written: string[], before: Row): Judged {
     if (t.size(row.values) > rowMax) return tooLarge
     row.version = this.version + 1
-    const failed = this.attempt(() => t.update(row, written))
+    const failed = this.attempt(() => {
+      if (!t.parent) return t.update(row, written)
+      row.bytes = sentAs(t, row)
+      this.sql.transaction(() => {
+        t.update(row, written)
+        this.follow(t, row.values, row.bytes! - (before.bytes ?? 0))
+      })
+    })
     if (failed) return failed
     this.copies.keep(t, before, row.version)
     return this.took({ table: t.name, version: row.version, kind: 'update', row: row.values, was: Object.fromEntries(written.map((c) => [c, before.values[c]!])) })
@@ -710,16 +738,34 @@ export class Core {
       write()
     } catch (e) {
       if (e instanceof TooLarge) return tooLarge
+      if (e instanceof TooMuch) return tooMuch
       if (!/constraint|too big/i.test(String(e))) throw e
       return rejected('a constraint of the table, or the size of a row')
     }
+  }
+
+  /**
+   * Counts bytes among what follows each row above one, or takes them away. Where the first of those would then have more following
+   * it than may, it throws, and the write is not made. Those rows are not written for it: their versions stand.
+   */
+  private follow(t: Table, values: Values, bytes: number): void {
+    if (bytes === 0) return
+    const above: [Table, Row][] = []
+    for (let of = t, v = values; of.parent; ) {
+      const row = of.parentOf(v)
+      if (!row) return
+      above.push([of.parent, row])
+      ;[of, v] = [of.parent, row.values]
+    }
+    if (bytes > 0 && above.at(-1)![1].following + bytes > this.followingMax) throw new TooMuch()
+    for (const [of, row] of above) of.follow(row.key, bytes)
   }
 
   private took(change: Told): Judged {
     this.version = change.version
     if (!this.options.extension) return applied
     this.telling.changes.push(change)
-    const size = JSON.stringify(change).length
+    const size = bytesOf(JSON.stringify(change))
     this.telling.sizes.push(size)
     this.telling.bytes += size
     // Told as it grows, so that a large transaction is never held whole. What the extension itself writes waits for its turn.
@@ -813,12 +859,12 @@ export class Core {
     let more = false
     for (const { version, change, visibility } of to.length === 0 ? [] : this.changes(since, through, end)) {
       const json = JSON.stringify(change)
-      if (bytes > 0 && bytes + json.length > this.partBytes) {
+      if (bytes > 0 && bytes + bytesOf(json) > this.partBytes) {
         more = true
         break
       }
       part.push({ json, visibility })
-      bytes += json.length
+      bytes += bytesOf(json)
       through = version
     }
     const all = part.every((c) => c.visibility === null) ? part.map((c) => c.json).join(',') : undefined
@@ -904,6 +950,12 @@ const sum = (before: Value, amount: Value) => {
 
 const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
 const isValue = (t: Table, c: string) => t.columns.get(c)!.representation === 'value'
+const utf8 = new TextEncoder()
+/** The bytes a message's JSON is sent in. */
+const bytesOf = (json: string) => utf8.encode(json).length
+/** The bytes a row is in a page: what it is counted as among those that follow another. */
+const sentAs = (t: Table, row: Row) => bytesOf(JSON.stringify(inserted(t, row))) + 1
+
 function inserted(t: Table, row: Row): Extract<Change, { kind: 'insert' }> {
   return {
     table: t.name, key: row.key, gen: row.gens[0]!, kind: 'insert', arrival: row.arrival,

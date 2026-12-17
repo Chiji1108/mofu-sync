@@ -88,7 +88,7 @@ What an app asks for of these is refused as it starts, with a message that names
 
 And these are not refused, but missing:
 
-- **A bound on a page.** A row and all that follow it are sent in one message, however large they are together
+- **A bound on what a device takes in at once.** A difference sent in parts is held in memory until its last, and taken in whole
   ([Open questions](/docs/spec/open)).
 - **The wire format**: messages are JSON.
 - **Drizzle's `casing` option**, on a device. A column is written under the name it has in SQLite.

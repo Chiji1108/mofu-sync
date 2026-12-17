@@ -52,7 +52,7 @@ const typescript = (definitions: Definition[]) => {
       '        ],',
       ...(t.partitionBy === undefined ? [] : [`        partitionBy: '${t.partitionBy}',`]),
       `        paged: ${t.paged},`,
-      ...(t.follows ? [`        follows: { table: '${t.follows.table}', by: ${list(t.follows.by)} },`] : []),
+      ...(t.parent ? [`        parent: { table: '${t.parent.table}', by: ${list(t.parent.by)} },`] : []),
       '      },',
     ].join('\n')
   return [
@@ -90,7 +90,7 @@ const swift = (definitions: Definition[]) => {
         ['        columns: [', ...t.columns.map((c) => `          ColumnDefinition("${c.name}", .${c.type}, nullable: ${c.nullable}, representation: ${representation(c)}${c.attachment ? ', attachment: true' : ''}),`), '        ]'].join('\n'),
         ...(t.partitionBy === undefined ? [] : [`        partitionBy: "${t.partitionBy}"`]),
         ...(t.paged ? ['        paged: true'] : []),
-        ...(t.follows ? [`        follows: Follows(table: "${t.follows.table}", by: ${list(t.follows.by)})`] : []),
+        ...(t.parent ? [`        parent: Parent(table: "${t.parent.table}", by: ${list(t.parent.by)})`] : []),
       ].join(',\n'),
       '      ),',
     ].join('\n')
@@ -130,14 +130,14 @@ const kotlin = (definitions: Definition[], pkg: string) => {
       '                ),',
       ...(t.partitionBy === undefined ? [] : [`                partitionBy = "${t.partitionBy}",`]),
       ...(t.paged ? ['                paged = true,'] : []),
-      ...(t.follows ? [`                follows = Follows(table = "${t.follows.table}", by = ${list(t.follows.by)}),`] : []),
+      ...(t.parent ? [`                parent = Parent(table = "${t.parent.table}", by = ${list(t.parent.by)}),`] : []),
       '            ),',
     ].join('\n')
   return [
     header,
     `package ${pkg}`,
     '',
-    ...['ColumnDefinition', 'ColumnType', 'Definition', 'Follows', 'Representation', 'TableDefinition'].map((n) => `import dev.mofusync.room.${n}`),
+    ...['ColumnDefinition', 'ColumnType', 'Definition', 'Parent', 'Representation', 'TableDefinition'].map((n) => `import dev.mofusync.room.${n}`),
     '',
     'object Sync {',
     ...definitions.map((d) =>
@@ -188,14 +188,14 @@ const rust = (definitions: Definition[]) => {
       '            ],',
       `            partition_by: ${t.partitionBy === undefined ? 'None' : `Some("${t.partitionBy}")`},`,
       `            paged: ${t.paged},`,
-      `            follows: ${t.follows ? `Some(Follows { table: "${t.follows.table}", by: ${list(t.follows.by)} })` : 'None'},`,
+      `            parent: ${t.parent ? `Some(Parent { table: "${t.parent.table}", by: ${list(t.parent.by)} })` : 'None'},`,
       '        },',
     ].join('\n')
   // SCREAMING_SNAKE_CASE, as a static is named.
   const name = (actor: string) => actor.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()
   return [
     header,
-    'use mofu_seaorm::{ColumnDefinition, ColumnType, Definition, Follows, Representation, TableDefinition};',
+    'use mofu_seaorm::{ColumnDefinition, ColumnType, Definition, Parent, Representation, TableDefinition};',
     ...definitions.map((d) =>
       [
         '',

@@ -84,7 +84,7 @@ test('a definition is read from the tables: names, keys, types, and the strategi
           { name: 'emoji', type: 'text', nullable: false, representation: 'value' },
         ],
         paged: false,
-        follows: { table: 'messages', by: ['messageId'] },
+        parent: { table: 'messages', by: ['messageId'] },
       },
     ],
   })

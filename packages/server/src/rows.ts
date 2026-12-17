@@ -28,6 +28,10 @@ export type Row = {
   wrote: Record<string, number>
   /** The generation of each column restarted: the version at which it last was. */
   restarted: Record<string, number>
+  /** Of a row that has a parent: the bytes it was counted as among what follows those above it, when it was last written. None, of a row written before its table had one: it is counted when it is next written. */
+  bytes?: number
+  /** The bytes of all that follows the row, each as it was counted. Mofu's alone: writing it is no write of the row. */
+  following: number
 }
 
 type Metadata = { g: string[]; j?: number[]; v?: Record<string, number>; r?: Record<string, number> }
@@ -45,6 +49,8 @@ const utf8 = new TextEncoder()
 
 /** A row would be over `rowMax`. Nothing of it was kept. */
 export class TooLarge extends Error {}
+/** More would follow a row than `followingMax`. */
+export class TooMuch extends Error {}
 
 /** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
 export function fits(column: ColumnDefinition, value: Value): boolean {
@@ -76,7 +82,7 @@ export class Table {
     this.key = definition.key
     this.paged = definition.paged
     this.partitionBy = definition.partitionBy
-    this.by = definition.follows?.by ?? []
+    this.by = definition.parent?.by ?? []
     this.columns = new Map(definition.columns.map((c) => [c.name, c]))
     const t = quote(this.name)
     const is = (columns: readonly string[]) => columns.map((c) => `${quote(c)} = ?`).join(' and ')
@@ -110,6 +116,9 @@ export class Table {
       this.sql.run(`alter table ${t} add column _mofu_visibility text`)
       this.sql.run(`alter table ${t} add column _mofu_metadata text`)
     }
+    // Where a table is given a parent, or rows to follow its own, after it was synced, there is nothing yet to count.
+    if (this.followed.length > 0 && !has.has('_mofu_following')) this.sql.run(`alter table ${t} add column _mofu_following integer`)
+    if (this.parent && !has.has('_mofu_bytes')) this.sql.run(`alter table ${t} add column _mofu_bytes integer`)
     this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_version`)} on ${t} (_mofu_version)`)
     // A key that begins with the row followed finds those that follow it already.
     if (this.parent && this.by.some((c, i) => c !== this.key[i])) this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_follows`)} on ${t} (${this.by.map(quote).join(', ')})`)
@@ -133,8 +142,8 @@ export class Table {
   /** Columns with no value take the table's defaults, and the row is given what they are. */
   insert(row: Row) {
     const given = Object.keys(row.values)
-    const all = [...given, '_mofu_arrival', '_mofu_version', '_mofu_visibility', '_mofu_metadata']
-    this.sql.run(`insert into ${quote(this.name)} (${all.map(quote).join(', ')}) values (${all.map(() => '?').join(', ')})`, ...given.map((c) => this.stored(c, row.values[c]!)), row.arrival, row.version, row.visibility && JSON.stringify(row.visibility), metadata(row))
+    const all = [...given, '_mofu_arrival', '_mofu_version', '_mofu_visibility', '_mofu_metadata', ...(this.parent ? ['_mofu_bytes'] : [])]
+    this.sql.run(`insert into ${quote(this.name)} (${all.map(quote).join(', ')}) values (${all.map(() => '?').join(', ')})`, ...given.map((c) => this.stored(c, row.values[c]!)), row.arrival, row.version, row.visibility && JSON.stringify(row.visibility), metadata(row), ...(this.parent ? [row.bytes ?? null] : []))
     if (given.length < this.columns.size) Object.assign(row.values, this.get(row.key)!.values)
     // With the table's defaults, which are known only now.
     if (this.size(row.values) > rowMax) {
@@ -144,11 +153,19 @@ export class Table {
   }
   /** Writes the columns named, and Mofu's record of the row. */
   update(row: Row, written: string[]) {
-    const set = [...written.map(quote), '_mofu_version', '_mofu_metadata'].map((c) => `${c} = ?`).join(', ')
-    this.sql.run(`update ${quote(this.name)} set ${set} where ${this.statements.where}`, ...written.map((c) => this.stored(c, row.values[c]!)), row.version, metadata(row), ...row.key)
+    const set = [...written.map(quote), '_mofu_version', '_mofu_metadata', ...(this.parent ? ['_mofu_bytes'] : [])].map((c) => `${c} = ?`).join(', ')
+    this.sql.run(`update ${quote(this.name)} set ${set} where ${this.statements.where}`, ...written.map((c) => this.stored(c, row.values[c]!)), row.version, metadata(row), ...(this.parent ? [row.bytes ?? null] : []), ...row.key)
   }
   delete(key: Key) {
     this.sql.run(this.statements.delete, ...key)
+  }
+  /** What a row is counted as, where the table's defaults made it another than it was written as. */
+  count(key: Key, bytes: number) {
+    this.sql.run(`update ${quote(this.name)} set _mofu_bytes = ? where ${this.statements.where}`, bytes, ...key)
+  }
+  /** Adds to what follows a row. Its version is as it was: nobody is sent the row for it. */
+  follow(key: Key, bytes: number) {
+    this.sql.run(`update ${quote(this.name)} set _mofu_following = coalesce(_mofu_following, 0) + ? where ${this.statements.where}`, bytes, ...key)
   }
   /** The rows written after a version, oldest write first. They are read as they are gone through. */
   *since(version: number): Iterable<Row> {
@@ -205,6 +222,8 @@ export class Table {
       joined: m.j ?? [],
       wrote: m.v ?? {},
       restarted: m.r ?? {},
+      bytes: (row._mofu_bytes as number | null | undefined) ?? undefined,
+      following: (row._mofu_following as number | null | undefined) ?? 0,
     }
   }
 }

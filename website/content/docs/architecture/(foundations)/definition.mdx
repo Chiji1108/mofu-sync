@@ -206,7 +206,7 @@ TableDefinition(
         ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
         ColumnDefinition("emoji", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
     ),
-    follows = Follows(table = "messages", by = listOf("messageId")),
+    parent = Parent(table = "messages", by = listOf("messageId")),
 ),
 ```
 

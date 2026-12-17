@@ -12,8 +12,8 @@ import { ClientWorld } from './beside.ts'
 
 const text = (name: string) => ({ name, type: 'text' as const, nullable: false, representation: 'value' as const })
 const tables = [
-  { name: 'notes', key: ['id'], columns: [text('id'), text('messageId'), text('emoji')], paged: false, follows: { table: 'reactions', by: ['messageId', 'emoji'] } },
-  { name: 'reactions', key: ['messageId', 'emoji'], columns: [text('messageId'), text('emoji'), text('by')], paged: false, follows: { table: 'messages', by: ['messageId'] } },
+  { name: 'notes', key: ['id'], columns: [text('id'), text('messageId'), text('emoji')], paged: false, parent: { table: 'reactions', by: ['messageId', 'emoji'] } },
+  { name: 'reactions', key: ['messageId', 'emoji'], columns: [text('messageId'), text('emoji'), text('by')], paged: false, parent: { table: 'messages', by: ['messageId'] } },
   { name: 'messages', key: ['id'], columns: [text('id'), text('channel'), text('body')], partitionBy: 'channel', paged: true },
 ]
 const create = (more = '') => `create table messages (id text not null primary key, channel text not null, body text not null${more});
