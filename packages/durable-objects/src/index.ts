@@ -12,6 +12,9 @@ import { adds, digest, type Manifest } from '@mofu-sync/definition'
 import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import { Rejected, type Defined, type Resolution, type Schema } from '@mofu-sync/drizzle'
 import { SyncActor as Host, toActor, type Entry, type Key, type Value, type Values } from './actor.ts'
+import { Copies, type Bound } from './copy.ts'
+
+export { copy, type Copy } from './copy.ts'
 
 export { reject, type Rejected, type Schema } from '@mofu-sync/drizzle'
 export { custom, type Merged, type Payload } from '@mofu-sync/definition/merge'
@@ -134,6 +137,12 @@ export type Options<S extends Schema, K extends keyof S> = {
    * cannot be reached nothing is kept for it, and the rows are told as they are once it can.
    */
   downstream?: { stream: Stream; tables: { [T in K]?: true | { without: Col<S[T]>[] } } }
+  /**
+   * A trial. The copies this actor is an end of, each with the namespace of the actors at its other end: `assigned.with(env.PEOPLE)`.
+   * The actor the rows are in sends each actor a row names the rows that are its, as a device of that name would be sent them; the
+   * other keeps them in a table only the server writes.
+   */
+  copies?: Bound[]
 }
 
 /** One row as it changed: the whole row; and for an update what the columns that were set held before. */
@@ -270,6 +279,7 @@ function toDriver(column: SQLiteColumn, value: unknown): Value {
 
 /** The actor behind what `mofu()` gave. */
 const hosts = new WeakMap<object, Host>()
+const taking = new WeakMap<object, Copies>()
 const hostOf = (mofu: object): Host => hosts.get(mofu) ?? fail('`mofu` of a SyncActor is what `mofu(this.ctx, …)` gives')
 const fail = (what: string): never => {
   throw new Error(what)
@@ -326,8 +336,18 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
       return answer instanceof Rejected || !answer ? answer : { exclude: answer.hiddenFrom }
     })
 
-  const host = new Host(ctx, {
+  const copies = options.copies?.length ? new Copies(ctx, {
+    copies: options.copies,
+    synced: (table) => [...tables.values()].some((t) => t.table === table),
+    serverOnly: (table) => writes[mappedOf(table).property] === 'server',
+    may: (identity) => (members ? members.access(ctx, identity) : (connect as Exclude<typeof connect, Members>)(identity, db)) != null,
+    writer: () => host,
+    keys: (table) => manifest.tables.find((t) => t.name === table)!.key,
+  }) : undefined
+
+  const host: Host = new Host(ctx, {
     manifest,
+    deliver: copies && (() => copies.deliver()),
     resolutions,
     formats: definition.formats,
     tombstoneRetention: RETENTION,
@@ -335,7 +355,10 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
     migrate: options.migrate && (() => options.migrate!(whole)),
     connect: members ? (identity) => members.access(ctx, identity) : (identity) => (connect as Exclude<typeof connect, Members>)(identity, db),
     // Whoever is a member no longer is looked at again, where what ended it is kept.
-    within: members && ((entry) => { for (const who of members.changed(entry)) host.recheck(who) }),
+    within: (members || copies) && ((entry) => {
+      for (const who of members?.changed(entry) ?? []) host.recheck(who)
+      copies?.note(entry, members?.touched(entry))
+    }),
     check({ table, identity, before, after, changed }) {
       const of = tables.get(table)!
       const may = writes[of.property]!
@@ -379,10 +402,14 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
       host.delete(of.name, of.keyOf(key, 'a delete'))
     },
     transaction: (writes) => host.transaction(writes),
-    recheckAccess: (identity) => host.recheck(identity),
+    recheckAccess: (identity) => {
+      host.recheck(identity)
+      copies?.noteIdentity(identity)
+    },
     broadcast: (event) => host.broadcast(event),
   }
   hosts.set(made, host)
+  if (copies) taking.set(made, copies)
   return made
 }
 
@@ -411,6 +438,14 @@ function membersOf(column: SQLiteColumn, manifest: Manifest) {
       for (const c of changes) {
         if (c.table !== table) continue
         if (c.kind === 'delete') yield c.row[column.name] as string
+        if (c.kind === 'update' && column.name in c.was) yield c.was[column.name] as string
+      }
+    },
+    /** Whoever came, went, or is another than they were. */
+    *touched({ changes }: Entry) {
+      for (const c of changes) {
+        if (c.table !== table) continue
+        yield c.row[column.name] as string
         if (c.kind === 'update' && column.name in c.was) yield c.was[column.name] as string
       }
     },
@@ -445,6 +480,14 @@ export abstract class SyncActor<Env = unknown> extends DurableObject<Env> {
    * Without `downstream` it does nothing.
    */
   republish(): void {}
+  /** Called by the actor at the other end of a copy, with what it has for this one. A trial. */
+  copied(name: string, source: string, version: number, rows: Values[]): void {
+    ;(taking.get(this.mofu) ?? fail('this actor takes no copies')).take(name, source, version, rows)
+  }
+  /** How many times this actor has sent what it owed of its copies, since it woke: for a test. */
+  get copiesSent(): number {
+    return taking.get(this.mofu)?.sent ?? 0
+  }
   /**
    * End this actor, for good. Every device is told that it is deleted, whatever is downstream is told that nothing is left,
    * and then what it stored is deleted but for the mark that it ended: so an actor of this name does not begin again.

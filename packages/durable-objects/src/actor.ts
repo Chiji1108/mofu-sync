@@ -22,6 +22,8 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | '
   within?: (entry: Entry) => void
   /** The app's migrations, run before the actor starts. */
   migrate?: () => Promise<void>
+  /** What is owed to other actors is sent. Whether some of it is still owed, to be tried again. */
+  deliver?: () => Promise<boolean>
 }
 
 /**
@@ -196,7 +198,8 @@ export class SyncActor {
     // Deletes are dropped a day's worth at a time, so that the actor is not woken for each.
     // While someone is being sent parts they may have to stay, so the actor looks again when that one would lapse.
     const expiry = oldestDelete === undefined || lapses < Infinity ? Infinity : oldestDelete + this.options.tombstoneRetention + DAY
-    const next = Math.min(expiry, lapses, this.events?.waits ? Date.now() + 60_000 : Infinity)
+    const owed = (await this.options.deliver?.()) ?? false
+    const next = Math.min(expiry, lapses, this.events?.waits || owed ? Date.now() + 60_000 : Infinity)
     if (next >= this.alarmAt) return
     this.alarmAt = next
     const set = await this.ctx.storage.getAlarm()
