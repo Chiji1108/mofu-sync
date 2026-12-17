@@ -2,10 +2,11 @@
 title: Open questions
 ---
 
-- The largest message and page, in bytes. A row is
-  2 MB at most ([Terms](/docs/spec/terms#data-model)), a host takes a
-  message of 32 MiB, and the numbers follow from how many rows a batch,
-  a page and a transaction may hold. A page also carries the rows that
+- The largest message, in bytes. A row is
+  2 MB at most ([Terms](/docs/spec/terms#data-model)), and a host takes a
+  message of 32 MiB. What the implementations do: a device closes a batch at about 1 MB of operations, with what their documents send, and an
+  operation alone may be larger; an actor sends a difference and a page in parts of about 1 MB, a row with all that follow it alone. The protocol
+  names no figure. A page carries the rows that
   follow its rows, all of them, so one row with very many has a page as large as they are
   ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
 - **A page too large for the actor.** A row and all that follow it are one message, however large together. Few rows are enough: 500 of 100 KB each took
@@ -26,8 +27,6 @@ title: Open questions
   no room: it must keep its rows and its outbox, and tell the app.
 - **A device too slow for the room an actor gives it.** Where the rows are written over faster than it takes them, and more would have to be kept for it than the
   actor allows, it is closed and begins again, and may be closed again. Whether it should be told, so that the app can say so, is not settled.
-- How a row's size is counted alike on a device and on the actor, so
-  that a device can tell before it sends.
 - How a device learns that a merging column's document is near the
   largest row, in time for the app to have the column restarted.
 - What it costs an actor to find a partition's rows in the order they

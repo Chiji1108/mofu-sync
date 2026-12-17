@@ -5,11 +5,11 @@
 // tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: sets, maps,
 // `latestEdit`, attachments.
 
-import { Rejected, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
+import { Rejected, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
 import { merged, type Merged } from '@mofu-sync/definition/merge'
 import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
-import { Table, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
+import { Table, TooLarge, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
 
 export { Rejected } from '@mofu-sync/definition'
@@ -95,11 +95,10 @@ export interface Connection {
   close(): void
 }
 
-/** The most all that is kept with a connection of its presences may take, as JSON: a host keeps little with a socket. */
-const presencesMax = 4000
 
 const overwrite: Resolution = ({ incoming }) => incoming
 const gone = { result: 'gone' } as const
+const tooLarge = { result: 'rejected', reason: 'the row would be over 2,000,000 bytes' } as const
 const applied = { result: 'applied' } as const
 const rejected = (reason?: string) => ({ result: 'rejected' as const, reason })
 type Last = Pick<Changes, 'caughtUp' | 'batch' | 'results'>
@@ -286,6 +285,7 @@ export class Core {
     const { relay } = this.options
     const ask = (check: Relaying | undefined, what: unknown) => (check && call(check, from.identity, what)) ?? {}
     if ('event' in m) {
+      if ((JSON.stringify(m.event) ?? '').length > relayMax) return this.failed(`mofu: an event of ${from.identity} was passed over: it is too large`)
       const answer = ask(relay?.broadcast, m.event)
       if (answer instanceof Rejected) return
       for (const other of this.others(from)) if (!answer.exclude?.includes(other.identity)) other.send(JSON.stringify({ type: 'said', identity: from.identity, event: m.event } satisfies Said))
@@ -297,7 +297,7 @@ export class Core {
     const { exclude = [] } = answer
     const { [m.speaker]: was, ...presences } = from.presences ?? {}
     if (m.presence !== null) presences[m.speaker] = { value: m.presence, exclude }
-    if (JSON.stringify(presences).length > presencesMax) return this.failed(`mofu: a presence of ${from.identity} was passed over: there is no room for it`)
+    if (JSON.stringify(presences).length > relayMax) return this.failed(`mofu: a presence of ${from.identity} was passed over: there is no room for it`)
     from.presences = presences
     for (const other of this.others(from)) {
       const sees = m.presence !== null && !exclude.includes(other.identity)
@@ -696,6 +696,7 @@ export class Core {
   }
 
   private save(t: Table, row: Row, written: string[], before: Row): Judged {
+    if (t.size(row.values) > rowMax) return tooLarge
     row.version = this.version + 1
     const failed = this.attempt(() => t.update(row, written))
     if (failed) return failed
@@ -708,6 +709,7 @@ export class Core {
     try {
       write()
     } catch (e) {
+      if (e instanceof TooLarge) return tooLarge
       if (!/constraint|too big/i.test(String(e))) throw e
       return rejected('a constraint of the table, or the size of a row')
     }

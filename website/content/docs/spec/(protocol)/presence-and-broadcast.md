@@ -26,7 +26,8 @@ An **event**: said once.
 | --- | --- |
 | event | bytes the app made |
 
-Mofu does not read the bytes.
+Mofu does not read the bytes. An actor may pass over what is larger than it keeps; the one that is built passes over an
+event of more than 4,000 characters as JSON, and a presence where all a socket's would then be more.
 
 ## What the actor does with it
 

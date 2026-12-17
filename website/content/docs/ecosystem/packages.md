@@ -88,7 +88,8 @@ What an app asks for of these is refused as it starts, with a message that names
 
 And these are not refused, but missing:
 
-- **A limit to what one message may hold.** A batch is closed at about 1 MB of what the outbox has, and documents are not counted in it.
+- **A bound on a page.** A row and all that follow it are sent in one message, however large they are together
+  ([Open questions](/docs/spec/open)).
 - **The wire format**: messages are JSON.
 - **Drizzle's `casing` option**, on a device. A column is written under the name it has in SQLite.
 

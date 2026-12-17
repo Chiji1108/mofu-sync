@@ -526,3 +526,42 @@ test('an actor that is no more says so to whoever is connected, and to whoever c
   assert.deepEqual([...a.sent, ...b.sent].map((m) => JSON.parse(m)), Array(2).fill({ type: 'refused', reason: 'ended' }))
   assert.equal(core.connections, 0)
 })
+
+test('a row is 2,000,000 bytes at most, counted alike for text, bytes and numbers, from a device and from the server', () => {
+  const { core, count } = make({ partBytes: 10_000_000 })
+  const a = connect(core, 'a')
+  a.read()
+  // Each "é" is two bytes, and the rest of the row 2 + 4 + 8.
+  const just = 'é'.repeat((2_000_000 - 14) / 2)
+  core.push(a.line, { type: 'push', batch: 2, ops: [insert(1, 't1', { title: just }), insert(2, 't2', { title: `${just}é` })] })
+  assert.deepEqual(a.read().find((m) => m.results)!.results!.map(([, r, reason]) => [r, reason]), [['applied', undefined], ['rejected', 'the row would be over 2,000,000 bytes']])
+  const update = (seq: number, title: string): Operation => ({ seq, table: 'tasks', key: ['t1'], gen: 'g1', kind: 'update', values: { title: { value: title, base: 1 } } })
+  core.push(a.line, { type: 'push', batch: 3, ops: [update(3, `${just}x`)] })
+  assert.deepEqual(a.read().find((m) => m.results)!.results!.map(([, r]) => r), ['rejected'])
+  assert.equal(count('tasks'), 1)
+  assert.throws(() => core.insert('tasks', { id: 't3', title: `${just}é` }, 'g'), /over 2,000,000 bytes/)
+})
+
+test('a document that would grow past what a row may hold is refused, and an event that is too large is passed over', () => {
+  // The longer stands.
+  const format = { format: 'odd', merge: (held: Uint8Array, arriving: Uint8Array) => (arriving.length > held.length ? arriving : held) }
+  const notes = { name: 'notes', type: 'blob' as const, nullable: true, representation: 'payload' as const, format: 'odd' }
+  const manifest = { actor: 'workspace', tables: [{ name: 'pages', key: ['id'], paged: false, columns: [definition.tables[0]!.columns[0]!, notes] }] }
+  const failed: unknown[] = []
+  const { db, sql } = make()
+  db.exec('create table pages (id text primary key not null, notes blob)')
+  const core = new Core({ sql, manifest, formats: [format], newActorId: () => 'x', now: () => 0, failed: (e) => void failed.push(e) })
+  core.start()
+  const bytes = (n: number) => Buffer.alloc(n, 1).toString('base64')
+  core.insert('pages', { id: 'p', notes: bytes(1_500_000) }, 'g')
+  const [a, b] = [connect(core, 'a'), connect(core, 'b')]
+  a.read()
+  core.push(a.line, { type: 'push', batch: 1, ops: [{ seq: 1, table: 'pages', key: ['p'], gen: 'g', kind: 'update', payloads: { notes: { payload: bytes(1_999_999) } } }] })
+  core.push(a.line, { type: 'push', batch: 2, ops: [{ seq: 2, table: 'pages', key: ['p'], gen: 'g', kind: 'update', payloads: { notes: { payload: bytes(2_000_000) } } }] })
+  assert.deepEqual(a.read().flatMap((m) => m.results ?? []).map(([, r]) => r), ['applied', 'rejected'])
+  b.sent.splice(0)
+  core.say(a.line, { type: 'say', event: 'x'.repeat(3_990) })
+  core.say(a.line, { type: 'say', event: 'x'.repeat(4_000) })
+  assert.deepEqual(b.sent.map((m) => JSON.parse(m).event.length), [3_990])
+  assert.equal(failed.length, 1)
+})

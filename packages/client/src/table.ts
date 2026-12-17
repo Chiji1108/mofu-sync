@@ -1,4 +1,4 @@
-import type { TableDefinition } from '@mofu-sync/definition'
+import { rowMax, type TableDefinition } from '@mofu-sync/definition'
 import type { Merged } from '@mofu-sync/definition/merge'
 import type { Operation, Value, Values } from '@mofu-sync/server'
 
@@ -240,7 +240,13 @@ export class Table {
       update mofu_rows set mofu = json_set(mofu, '$.gens', json_array((select op ->> '$.gen' from mofu_outbox where seq = ${seq})), '$.versions', json('{}'), '$.restarted', json('{}')) where ${here('NEW')};
       insert into mofu_rows select ${this.named('NEW')}, ${t}, ${this.keyOf('NEW')}, null, 1, json_object('gens', json_array(op ->> '$.gen'), 'versions', json('{}'), 'restarted', json('{}'), 'was', null)
         from mofu_outbox where seq = ${seq} and not exists (select 1 from mofu_rows where ${here('NEW')});`
+    /** The bytes of the row, as `rowMax` counts them: SQLite gives the length of a text in UTF-8 as that of its bytes. */
+    const size = this.columns.map((c) => `case typeof(NEW.${name(c)}) when 'null' then 0 when 'integer' then 8 when 'real' then 8 else length(cast(NEW.${name(c)} as blob)) end`).join(' + ')
+    const large = `select raise(abort, 'a synced row of "${this.def.name.replaceAll("'", "''")}" would be over ${rowMax.toLocaleString('en')} bytes');`
     return [
+      // The server would refuse it. It is refused at once, as the app writes it, and never sent.
+      make('large', 'insert', `NEW.${this.actor} is not null and ${size} > ${rowMax}`, large),
+      make('larger', 'update', `NEW.${this.actor} is not null and ${size} > ${rowMax}`, large),
       make('insert', 'insert', `NEW.${this.actor} is not null`, insert),
       // A row that was the app's alone is given to a sync actor.
       make('join', 'update', `OLD.${this.actor} is null and NEW.${this.actor} is not null`, insert),

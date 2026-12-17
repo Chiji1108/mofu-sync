@@ -18,6 +18,14 @@ const types = ['integer', 'real', 'text', 'blob'] as const
 const representations = ['value', 'counter', 'set', 'map', 'payload'] as const
 
 /** One column of a synced table, and how a change to it is represented. */
+/**
+ * The largest row that is synced, in bytes: the values of its synced columns together. A text is counted as its UTF-8, bytes as
+ * themselves, a number as 8 and a null as nothing. So D1 holds any of them.
+ */
+export const rowMax = 2_000_000
+/** The most one connection may have relayed at once, as JSON: an event, or what it says of itself, all its speakers together. */
+export const relayMax = 4_000
+
 export type ColumnDefinition = {
   name: string
   /** What SQLite stores in it. */

@@ -203,18 +203,23 @@ export class Device {
       const a = await this.state(sql, session.actor)
       if (a.sent !== null && session.pushed) return undefined
       const ops: Operation[] = []
-      if (a.sent !== null) ops.push(...(await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, a.sent])).map(operation))
-      else {
-        // As many as one message may hold, and one at least.
+      if (a.sent !== null) {
+        ops.push(...(await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, a.sent])).map(operation))
+        await this.write(sql, a.name, ops)
+      } else {
+        // As many as one message may hold, and one at least. What a document has to send is known once it is worked out.
         const some = await sql('select seq, "table", op from (select *, sum(length(op)) over (order by seq) - length(op) as before from mofu_outbox where actor = ?) where before < ? order by seq', [a.name, BATCH])
         if (some.length === 0) return undefined
         ops.push(...some.map(operation))
+        await this.write(sql, a.name, ops)
+        let bytes = 0
+        const fits = ops.findIndex((op, i) => (bytes += JSON.stringify(op).length) > BATCH && i > 0)
+        if (fits > 0) ops.length = fits
         a.sent = ops.at(-1)!.seq
         // Written before it is sent, so that it is this batch that is sent again.
         await sql('update mofu_actors set sent = ?, last_batch = ? where name = ?', [a.sent, a.sent, a.name])
       }
       session.pushed = true
-      await this.write(sql, a.name, ops)
       return { type: 'push', batch: a.sent, ops: ops.map((op) => this.tables.get(op.table)!.said(op)), own: (JSON.parse(a.own) as Known[]).map(([after, version]): Own[number] => [after, version]) } satisfies Push
     })
   }

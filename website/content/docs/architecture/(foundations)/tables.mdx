@@ -147,7 +147,9 @@ rounded.
 | A synced table's columns | 96 | SQLite on the server takes 100, and four are Mofu's ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)) |
 
 A change that breaks one of the first three is *rejected*, with the
-reason, and the app is told as for any rejected change. A client in a
+reason, and the app is told as for any rejected change. A row is counted alike on both sides, of its synced columns only: a text as its
+UTF-8, bytes as themselves, a number as 8. So a device refuses a write that would make its row too large as the app makes it, and the app's
+statement fails, as with a constraint of its own; the actor still checks, as another device may have written more to the same row. A client in a
 language whose integers are 64 bits checks before it sends. The fourth
 is found when the definition is made.
 

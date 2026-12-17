@@ -373,3 +373,10 @@ test('what was written to a table the next build no longer syncs is handed back 
   const [{ id, ...told }] = a.failed as [Failed]
   assert.deepEqual(told, { actor: { kind: 'workspace', id: 'one' }, table: 'lines', key: { id: 'l' }, change: 'insert', values: { id: 'l', room: 'a', body: 'written away', workspace: 'one' }, failure: { kind: 'notSent' } })
 })
+
+test('what is relayed is small: the app is told as it says more, and nothing is sent', async () => {
+  const a = await new App(await host(), 'alice').open()
+  assert.throws(() => a.actor.presence().set({ note: 'x'.repeat(4_000) }), RangeError)
+  assert.throws(() => a.actor.broadcast().send('x'.repeat(4_000)), RangeError)
+  a.actor.broadcast().send('x'.repeat(3_000))
+})

@@ -33,8 +33,8 @@ a language spells one in its own way (`full_resync` on the wire,
 - **Value**: what SQLite stores: null, an integer, a 64-bit float, text
   (UTF-8) or a blob. A synced integer is from −(2^53 − 1) to 2^53 − 1,
   and a synced float is not NaN.
-- **Row size**: the bytes of a row's values together. A synced row is 2 MB
-  at most (2,000,000 bytes).
+- **Row size**: the bytes of the values of a row's synced columns together: a text as its UTF-8, a blob as itself, an integer or a float
+  as 8, a null as nothing. A synced row is 2 MB at most (2,000,000 bytes). A device and an actor count it alike, each of the row it holds.
 - **Attachment**: bytes kept in object storage, outside every row: one
   upload, which never changes. Its **attachment id** is 16 random bytes
   its device made. An actor has an attachment as **granted** (a device

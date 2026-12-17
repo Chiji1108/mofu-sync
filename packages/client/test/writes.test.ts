@@ -125,3 +125,40 @@ test('rows that name a sync actor before their table was synced would never be s
   db.exec(`update ${T} set "the actor" = 'w'`)
   assert.deepEqual(ops(db).map((o) => o.kind), ['insert'])
 })
+
+test('a synced row of more than 2,000,000 bytes is refused as the app writes it, counted as the server counts it', async () => {
+  const { db } = await make()
+  const row = (title: string) => db.exec(`insert into ${T} ("the actor", room, at, x, ${C}) values ('w', '${title}', 1, 1, null)`)
+  // Each "é" is two bytes, and the rest of the row 8 + 8 + 8.
+  const just = 'é'.repeat((2_000_000 - 24) / 2)
+  assert.throws(() => row(`${just}é`), /would be over 2,000,000 bytes/)
+  assert.equal(ops(db).length, 0)
+  row(just)
+  // A column only the device has is not counted.
+  db.exec(`update ${T} set draft = '${'x'.repeat(10)}'`)
+  assert.throws(() => db.exec(`update ${T} set ${C} = 'x'`), /would be over/)
+  assert.deepEqual(ops(db).map((op) => op.kind), ['insert'])
+  // Nor a row that is the app's alone.
+  db.exec(`insert into ${T} (room, at, x, ${C}) values ('${just}é', 2, 1, null)`)
+})
+
+test('a batch is about as large as a message may be, with what its documents send', async () => {
+  const longest = { format: 'longest', merge: (held: Uint8Array, arriving: Uint8Array) => (arriving.length > held.length ? arriving : held) }
+  const pages = { name: 'pages', key: ['id'], paged: false, columns: [col('id', 'text'), { name: 'notes', type: 'blob' as const, nullable: true, representation: 'payload' as const, format: 'longest' }] }
+  const db = new DatabaseSync(':memory:')
+  db.exec('create table pages (actor text, id text primary key, notes blob)')
+  const device = new Device(nodeDatabase(() => db), { identity: 'me', definitions: [definitionOf([pages], 'c', 'actor')], formats: [longest] })
+  await device.start('me')
+  const { session } = await device.open('actor/w')
+  await device.welcome(session, { type: 'welcome', actor: 'a', identity: 'i', version: 0, lastBatch: 0, fullResync: true })
+  const ids = ['p1', 'p2', 'p3']
+  await device.receive(session, { type: 'changes', version: 1, caughtUp: true, changes: ids.map((id, i) => ({ table: 'pages', kind: 'insert', key: [id], gen: `g${i}`, arrival: 1, values: { id, notes: null } })) })
+  // Each is 400,000 characters as the device holds it, and nothing in the outbox.
+  db.exec(`update pages set notes = randomblob(200000)`)
+  const sizes: number[] = []
+  for (let push, v = 1; (push = await device.push(session)) && sizes.length < 5; v++) {
+    sizes.push(push.ops.length)
+    await device.receive(session, { type: 'changes', after: v, version: v + 1, caughtUp: true, changes: [], batch: { number: push.batch, after: v, version: v + 1 }, results: push.ops.map((op): [number, 'applied'] => [op.seq, 'applied']) })
+  }
+  assert.deepEqual(sizes, [2, 1])
+})

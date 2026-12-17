@@ -153,6 +153,10 @@ device works out again the rows the outbox names, and writes them with its
 triggers told to record nothing. Columns of the app's table that are not
 synced are left as they are.
 
+A write of the app's that would make a synced row larger than a row may be ([Row size](/docs/spec/terms#data-model)) is
+refused as it is made, and nothing of it is recorded: the actor would reject it. The rows the device writes itself are not
+counted. A row within the limit here may still be over it at the actor, where another column holds more.
+
 ## A column that merges
 
 The app writes a whole document to a merging column, as it writes any

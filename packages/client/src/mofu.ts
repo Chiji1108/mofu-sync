@@ -1,7 +1,7 @@
 // What an app is given: its sync actors, connected for as long as it wants them so. The rules are the device's
 // (device.ts); here are its sockets, and who is told what.
 
-import type { Definition } from '@mofu-sync/definition'
+import { relayMax, type Definition } from '@mofu-sync/definition'
 import type { Ask, Changes, Incompatible, Next, Page, Push, Refused, Said, Say, Value, Values, Welcome } from '@mofu-sync/server'
 import { ClientUnconfirmed, Device, type OperationOutcome, type Part, type Session } from './device.ts'
 import { OutOfStep, type Place, type Ranges } from './rows.ts'
@@ -345,6 +345,10 @@ const range = ([after, through]: Ranges[number]): HeldRange => ({ after, through
 const refOf = (name: string) => ({ kind: name.slice(0, name.indexOf('/')), id: name.slice(name.indexOf('/') + 1) })
 /** What a tab says of itself, or says once. */
 type Spoken = { presence: unknown } | { event: unknown }
+/** The server passes over what is larger, and the app would not know. What every tab says together may still be. */
+const fitsRelay = (value: unknown) => {
+  if ((JSON.stringify(value) ?? '').length > relayMax) throw new RangeError(`what is relayed is ${relayMax.toLocaleString('en')} characters of JSON at most`)
+}
 type Heard = {
   who?: true; held?: true; leads?: true; retry?: string; removed?: string; gone?: string; connection?: [string, Connection][]
   speak?: [actor: string, tab: string, what: Spoken]
@@ -459,6 +463,7 @@ export class Actor {
   private hearing = new Set<(event: unknown, from: string | null) => void>()
   private readonly present = {
     set: (value: unknown) => {
+      fitsRelay(value)
       const { mine } = this
       mine.value = value ?? null
       if (mine.timer) return
@@ -473,7 +478,7 @@ export class Actor {
     return this.present
   }
   private readonly moments = {
-    send: (event: unknown) => this.mofu.speak(this.name, { event }),
+    send: (event: unknown) => (fitsRelay(event), this.mofu.speak(this.name, { event })),
     subscribe: (listener: (event: any, from: string | null) => void) => {
       const own = (event: unknown, from: string | null) => listener(event, from)
       this.hearing.add(own)

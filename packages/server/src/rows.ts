@@ -1,4 +1,4 @@
-import type { ColumnDefinition, TableDefinition } from '@mofu-sync/definition'
+import { rowMax, type ColumnDefinition, type TableDefinition } from '@mofu-sync/definition'
 import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import type { Key, Value, Values } from './messages.ts'
 import { first, quote, type Sql } from './sql.ts'
@@ -40,6 +40,11 @@ export function both(x: Visibility, y: Visibility): Visibility {
   if ('include' in y) return { include: y.include.filter((i) => sees(x, i)) }
   return visibilityOf({ exclude: [...x.exclude, ...y.exclude] })
 }
+
+const utf8 = new TextEncoder()
+
+/** A row would be over `rowMax`. Nothing of it was kept. */
+export class TooLarge extends Error {}
 
 /** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
 export function fits(column: ColumnDefinition, value: Value): boolean {
@@ -111,6 +116,16 @@ export class Table {
     if (this.paged || this.partitionBy) this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_arrival`)} on ${t} (${this.partitionBy ? `${quote(this.partitionBy)}, ` : ''}_mofu_arrival)`)
   }
 
+  /** The bytes of a row's values, as `rowMax` counts them. */
+  size(values: Values): number {
+    let bytes = 0
+    for (const [c, column] of this.columns) {
+      const v = values[c]
+      if (typeof v === 'number') bytes += 8
+      else if (typeof v === 'string') bytes += column.type === 'blob' ? Math.floor((v.length * 3) / 4) - (v.endsWith('==') ? 2 : v.endsWith('=') ? 1 : 0) : utf8.encode(v).length
+    }
+    return bytes
+  }
   get(key: Key): Row | undefined {
     const row = first(this.sql.run(this.statements.one, ...key))
     return row && this.read(row)
@@ -121,6 +136,11 @@ export class Table {
     const all = [...given, '_mofu_arrival', '_mofu_version', '_mofu_visibility', '_mofu_metadata']
     this.sql.run(`insert into ${quote(this.name)} (${all.map(quote).join(', ')}) values (${all.map(() => '?').join(', ')})`, ...given.map((c) => this.stored(c, row.values[c]!)), row.arrival, row.version, row.visibility && JSON.stringify(row.visibility), metadata(row))
     if (given.length < this.columns.size) Object.assign(row.values, this.get(row.key)!.values)
+    // With the table's defaults, which are known only now.
+    if (this.size(row.values) > rowMax) {
+      this.delete(row.key)
+      throw new TooLarge()
+    }
   }
   /** Writes the columns named, and Mofu's record of the row. */
   update(row: Row, written: string[]) {
