@@ -268,6 +268,12 @@ test('a row worked out that is too large for a row, of a table with no parent: p
   assert.deepEqual(await tell('check'), [])
 })
 
+test('a value over what SQLite itself holds is too large, as a row over its bound is, and not a mistake', async () => {
+  const { tell } = await world()
+  await assert.rejects(tell('shout', { id: '1', channel: 'general', who: 'bob', size: 16_000_000 }), /the row would be over 2,000,000 bytes/)
+  assert.deepEqual([await tell('shouts'), await tell('waiting')], [[], 0])
+})
+
 test('a mistake in a rule is not passed over: `onChange` waits, and is told again once the rule is mended', async () => {
   const { tell } = await world()
   await tell('shout', { id: '1', channel: 'general', who: 'bob', size: 10 })

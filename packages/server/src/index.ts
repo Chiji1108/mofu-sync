@@ -759,8 +759,11 @@ export class Core {
     } catch (e) {
       if (e instanceof TooLarge) return tooLarge
       if (e instanceof TooMuch) return tooMuch
-      if (!/constraint|too big/i.test(String(e))) throw e
-      return rejected('a constraint of the table, or the size of a row')
+      // SQLite's own bound on a value is far over a row's, and is met first only by a value that large: it is the size all the same.
+      // A constraint says `constraint failed`, whatever it is named, and its own bound does not.
+      if (/constraint/i.test(String(e))) return rejected('a constraint of the table')
+      if (/too big/i.test(String(e))) return tooLarge
+      throw e
     }
   }
 
