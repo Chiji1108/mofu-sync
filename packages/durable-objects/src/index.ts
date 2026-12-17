@@ -15,6 +15,7 @@ import { SyncActor as Host, toActor, type Entry, type Key, type Value, type Valu
 import { Copies, type Bound } from './copy.ts'
 
 export { copy, type Copy } from './copy.ts'
+import { call } from '@mofu-sync/server'
 export { NotApplied } from '@mofu-sync/server'
 
 export { reject, type Rejected, type Schema } from '@mofu-sync/drizzle'
@@ -353,8 +354,13 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
     })
 
   const writers = options.writers ?? []
+  const written = new Set<SQLiteTable>()
   for (const writer of writers) for (const table of writer.tables) {
     if (writes[mappedOf(table).property] !== 'server') fail(`"${sqlNameOf(table)}" is written by one of \`writers\`, and by the server alone: \`write\` says \`'server'\` of it`)
+    // Each would delete the rows of the other, as rows that are not its own.
+    if (written.has(table)) fail(`"${sqlNameOf(table)}" is written by two of \`writers\`: a table is one writer's`)
+    if (options.copies?.some((c) => c.copy.into === table)) fail(`"${sqlNameOf(table)}" is written by one of \`writers\`, and is the copy of another actor's table: it is one or the other`)
+    written.add(table)
   }
 
   const copies = options.copies?.length ? new Copies(ctx, {
@@ -402,8 +408,9 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
           return { table: of.property, kind: c.kind, row: of.row(c.row), ...(c.kind === 'update' && { was: of.some(c.was) }) }
         }) as unknown as RowChange<S, K>[],
       }
-      for (const writer of writers) writer.onChange(told, made)
-      onChange?.call(options, told, made)
+      // Each is called as what runs in a transaction is: one that is asynchronous is refused, and what it gives back is looked at.
+      for (const writer of writers) call(writer.onChange.bind(writer), told, made)
+      if (onChange) call(onChange.bind(options), told, made)
     } : undefined),
   })
 

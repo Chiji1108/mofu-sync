@@ -164,7 +164,7 @@ export function derived<S extends Schema, K extends keyof S>(definition: Defined
       try {
         write()
       } catch (e) {
-        if (!(e instanceof NotApplied) || e.cause === 'mistake') throw e
+        if (!(e instanceof NotApplied) || e.kind === 'mistake') throw e
         notWritten({ table: nameOf(table), key: Object.fromEntries(keyOf(table).map((c) => [c, key[c]])), reason: e.reason ?? e.result })
         throw passed
       }

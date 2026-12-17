@@ -113,18 +113,18 @@ type Judged = { result: ChangeResult; reason?: string }
 
 /**
  * A write of the server's own that the actor did not make, and why: it would not make it another time either, as the rows are.
- * `cause` says whether that is for the rows: `'size'`, where the row is too large or its parent has no room for it, and `'gone'`,
+ * `kind` says whether that is for the rows: `'size'`, where the row is too large or its parent has no room for it, and `'gone'`,
  * where the row it is of or its parent is not there. Anything else is `'mistake'`: no rows would have it made.
  */
 export class NotApplied extends Error {
   readonly result: string
   readonly reason?: string
-  readonly cause: 'size' | 'gone' | 'mistake'
+  readonly kind: 'size' | 'gone' | 'mistake'
   constructor(message: string, result: string, reason?: string) {
     super(message)
     this.result = result
     this.reason = reason
-    this.cause = result === 'gone' ? 'gone' : reason === tooLarge.reason || reason === tooMuch.reason ? 'size' : 'mistake'
+    this.kind = result === 'gone' ? 'gone' : reason === tooLarge.reason || reason === tooMuch.reason ? 'size' : 'mistake'
   }
 }
 

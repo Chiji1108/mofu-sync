@@ -388,7 +388,36 @@ test('a rule that cannot be kept is refused where the rules are said', async () 
 
 test('an actor whose `write` lets a device write a table that is worked out does not start', async () => {
   const { ask } = await world()
-  await assert.rejects(ask('wrong/a/any'), /"item_counts" is written by one of `writers`, and by the server alone: `write` says `'server'` of it/)
+  await assert.rejects(ask('wrong/anyone/counts'), /"item_counts" is written by one of `writers`, and by the server alone: `write` says `'server'` of it/)
+})
+
+test('a table is written by one writer, and is not the copy of another actor\'s table too: such an actor does not start', async () => {
+  const { ask } = await world()
+  await assert.rejects(ask('wrong/twice/counts'), /"item_counts" is written by two of `writers`: a table is one writer's/)
+  await assert.rejects(ask('wrong/copied/counts'), /"my_talks" is written by one of `writers`, and is the copy of another actor's table: it is one or the other/)
+})
+
+test('an `onChange` or a writer that is asynchronous is refused, beside other writers too: nothing of any of them is kept, and the change waits', async () => {
+  const { ask } = await world()
+  for (const as of ['asynchronous', 'promise', 'asynchronous writer']) {
+    await ask(`wrong/${as}/add`, { id: '1', kind: 'pen' })
+    // The row stands; what the writer before wrote for it is undone with the rest.
+    assert.deepEqual([as, await ask(`wrong/${as}/items`), await ask(`wrong/${as}/counts`), await ask(`wrong/${as}/waiting`)], [as, 1, [], 1])
+  }
+})
+
+test('the second of two writers throws: what the first wrote is undone, and both are told again, once', async () => {
+  const { ask } = await world()
+  const to = (what: string, about: object = {}) => ask(`wrong/stumbling/${what}`, about)
+  await to('add', { id: '1', kind: 'pen' })
+  assert.deepEqual([await to('counts'), await to('waiting')], [[{ kind: 'pen', count: 1 }], 0])
+  await to('stumble', { times: 1_000_000 })
+  await to('add', { id: '2', kind: 'pen' })
+  assert.deepEqual([await to('items'), await to('counts'), await to('waiting')], [2, [{ kind: 'pen', count: 1 }], 1])
+  await to('stumble', { times: 0 })
+  await to('add', { id: '3', kind: 'ink' })
+  for (const end = Date.now() + 5000; (await to('waiting')) > 0; await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end)
+  assert.deepEqual((await to('counts')).sort((a: any, b: any) => a.kind.localeCompare(b.kind)), [{ kind: 'ink', count: 1 }, { kind: 'pen', count: 2 }])
 })
 
 test('a rule that says otherwise whom its rows are sent to: the rows made before are found, and made again', async () => {

@@ -62,12 +62,12 @@ const stuck = synced(sqliteTable('stuck', { id: text().primaryKey(), list: text(
 // An actor whose `write` lets a device write what is worked out: it does not start.
 const items = synced(sqliteTable('items', { id: text().primaryKey(), kind: text().notNull() }))
 const itemCounts = synced(sqliteTable('item_counts', { kind: text().primaryKey(), count: integer().notNull() }))
-const wrong = define('wrong', { items, itemCounts })
-const counted = derived(wrong, (d) => [d.aggregate({ from: items, into: itemCounts, groupBy: { kind: items.kind }, values: { count: count() } })])
 
 // The person's, and what is between the two.
 const myTalks = synced(sqliteTable('my_talks', { workspace: text().notNull(), channel: text().notNull(), last: text().notNull(), unread: integer().notNull() }, (t) => [primaryKey({ columns: [t.workspace, t.channel] })]))
 const talking = copy('talking', { from: talks, into: myTalks, actor: talks.userId, source: myTalks.workspace, columns: { channel: talks.channel, last: talks.last, unread: talks.unread } })
+const wrong = define('wrong', { items, itemCounts, myTalks })
+const counted = derived(wrong, (d) => [d.aggregate({ from: items, into: itemCounts, groupBy: { kind: items.kind }, values: { count: count() } })])
 
 export const workspace = define('workspace', { members, messages, reactions, reads, tasks, scores, laps, reactionCounts, progress, sizes, talks, latest, top, high, fastest, records, recent, podium, notes, lastNotes, lastReactions, papers, digests, shouts, digestMarks })
 export const person = define('person', { myTalks })
@@ -339,16 +339,37 @@ export class PersonActor extends SyncActor<Env> {
   }
 }
 
+/** How many times the second of two writers throws before it takes a change: for a test. */
+let stumbling = 0
+/** An actor that is given its writers as its name says: most of them wrongly, for a test. */
 export class WrongActor extends SyncActor<Env> {
+  private as = this.ctx.id.name!
   mofu = mofu(this.ctx, {
     definition: wrong,
-    migrate: create(this.ctx, ['items (id text primary key not null, kind text not null)', 'item_counts (kind text primary key not null, count integer not null)']),
+    migrate: create(this.ctx, [
+      'items (id text primary key not null, kind text not null)',
+      'item_counts (kind text primary key not null, count integer not null)',
+      'my_talks (workspace text not null, channel text not null, last text not null, unread integer not null, primary key (workspace, channel))',
+    ]),
     connect: () => 'write',
-    write: { items: 'anyone', itemCounts: 'anyone' },
-    writers: [counted],
+    write: { items: 'anyone', itemCounts: this.as === 'anyone' ? 'anyone' : 'server', myTalks: 'server' },
+    writers: [
+      ...(this.as === 'copied' ? [{ tables: [myTalks], onChange() {} }] : [counted]),
+      ...(this.as === 'twice' ? [{ tables: [itemCounts], onChange() {} }] : []),
+      ...(this.as === 'asynchronous writer' ? [{ tables: [], onChange: (async () => {}) as unknown as () => undefined }] : []),
+      ...(this.as === 'stumbling' ? [{ tables: [], onChange() { if (stumbling-- > 0) throw new Error('not now') } }] : []),
+    ],
+    ...(this.as === 'asynchronous' && { onChange: (async () => {}) as unknown as () => undefined }),
+    ...(this.as === 'promise' && { onChange: () => Promise.resolve() as unknown as undefined }),
+    ...(this.as === 'copied' && { copies: [talking.with(this.env.WORKSPACES)] }),
   })
-  async run(): Promise<unknown> {
-    return 'started'
+  async run(what: string, a: any): Promise<unknown> {
+    if (what === 'add') return this.mofu.insert(items, { id: a.id, kind: a.kind })
+    if (what === 'stumble') return void (stumbling = a.times)
+    if (what === 'counts') return this.mofu.db.select().from(itemCounts).all()
+    if (what === 'items') return this.mofu.db.select().from(items).all().length
+    if (what === 'waiting') return this.ctx.storage.sql.exec('select count(*) as n from mofu_events').one().n
+    throw new Error(`there is no ${what}`)
   }
 }
 
