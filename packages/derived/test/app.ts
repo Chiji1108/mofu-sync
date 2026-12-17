@@ -55,17 +55,28 @@ const digests = synced(sqliteTable('digests', { messageId: text('message_id').pr
 // All that was said loudly in a channel as one text: a row with no parent, that may come to be too large for a row.
 const shouts = synced(sqliteTable('shouts', { channel: text().primaryKey(), text: text().notNull() }))
 
+// What is worked out of what is worked out: whether a message has the text of its notes.
+const digestMarks = synced(sqliteTable('digest_marks', { messageId: text('message_id').primaryKey(), digests: integer().notNull() }), (t) => ({ parent: { table: messages, by: t.messageId } }))
+// A row of the app's own that has a row that is worked out as its parent: refused.
+const stuck = synced(sqliteTable('stuck', { id: text().primaryKey(), list: text().notNull() }), (t) => ({ parent: { table: progress, by: t.list } }))
+// An actor whose `write` lets a device write what is worked out: it does not start.
+const items = synced(sqliteTable('items', { id: text().primaryKey(), kind: text().notNull() }))
+const itemCounts = synced(sqliteTable('item_counts', { kind: text().primaryKey(), count: integer().notNull() }))
+const wrong = define('wrong', { items, itemCounts })
+const counted = derived(wrong, (d) => [d.aggregate({ from: items, into: itemCounts, groupBy: { kind: items.kind }, values: { count: count() } })])
+
 // The person's, and what is between the two.
 const myTalks = synced(sqliteTable('my_talks', { workspace: text().notNull(), channel: text().notNull(), last: text().notNull(), unread: integer().notNull() }, (t) => [primaryKey({ columns: [t.workspace, t.channel] })]))
 const talking = copy('talking', { from: talks, into: myTalks, actor: talks.userId, source: myTalks.workspace, columns: { channel: talks.channel, last: talks.last, unread: talks.unread } })
 
-export const workspace = define('workspace', { members, messages, reactions, reads, tasks, scores, laps, reactionCounts, progress, sizes, talks, latest, top, high, fastest, records, recent, podium, notes, lastNotes, lastReactions, papers, digests, shouts })
+export const workspace = define('workspace', { members, messages, reactions, reads, tasks, scores, laps, reactionCounts, progress, sizes, talks, latest, top, high, fastest, records, recent, podium, notes, lastNotes, lastReactions, papers, digests, shouts, digestMarks })
 export const person = define('person', { myTalks })
-type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor>; PEOPLE: DurableObjectNamespace<PersonActor> }
+type Env = { WORKSPACES: DurableObjectNamespace<WorkspaceActor>; PEOPLE: DurableObjectNamespace<PersonActor>; WRONG: DurableObjectNamespace<WrongActor> }
 const create = (ctx: DurableObjectState, tables: string[]) => async () => void tables.forEach((t) => ctx.storage.sql.exec(t.startsWith('create') ? t : `create table if not exists ${t}`))
 
 /** Whether a message that is added is counted without asking for all of them: for a test. */
 let quick = true
+let broken = false
 /** Whether each member's list of channels is said to be for everyone: a rule that was changed, for a test. */
 let wide = false
 /** How many times `onChange` throws before it takes a change: for a test. */
@@ -95,11 +106,14 @@ const kept = derived(workspace, (d) => [
   d.top({ from: reactions, into: lastReactions, groupBy: { messageId: reactions.messageId }, orderBy: [desc(arrival(reactions))], limit: 2, columns: { userId: reactions.userId, emoji: reactions.emoji } }),
   d.top({ from: laps, into: podium, groupBy: { track: laps.track }, orderBy: [laps.ms], limit: 100, columns: { lap: laps.id, ms: laps.ms } }),
   d.aggregate({ from: notes, into: digests, groupBy: { messageId: notes.messageId }, values: { text: sql<string>`group_concat(${notes.text}, '')` } }),
+  d.aggregate({ from: digests, into: digestMarks, groupBy: { messageId: digests.messageId }, values: { digests: count() } }),
   d.materialize({
     into: shouts,
     touched: { messages: (row) => (row.body.startsWith('LOUD') ? [{ channel: row.channel }] : []) },
     row: ({ channel }, db) => {
       const said = db.select({ body: messages.body }).from(messages).where(and(eq(messages.channel, channel), like(messages.body, 'LOUD%'), isVisibleToEveryone(messages))).orderBy(messages.id).all()
+      // A mistake in a rule, for a test: a number where the column holds text.
+      if (broken) return { text: 5 as unknown as string }
       return said.length > 0 ? { text: said.map((m) => m.body).join('') } : undefined
     },
     visibility: 'everyone',
@@ -179,15 +193,16 @@ export class WorkspaceActor extends SyncActor<Env> {
       'papers (id text primary key not null, message_id text not null, text text not null)',
       'digests (message_id text primary key not null, text text not null)',
       'shouts (channel text primary key not null, text text not null)',
+      'digest_marks (message_id text primary key not null, digests integer not null)',
       'records (track text primary key not null, holder text not null, at integer not null, seen integer, tags text, day integer)',
       'fastest (track text primary key not null, place text not null, n integer not null)',
       'talks (channel text not null, user_id text not null, last text not null, unread integer not null, primary key (channel, user_id))',
     ]),
     connect: memberOf(members.userId),
-    write: { members: 'server', messages: 'anyone', reactions: 'anyone', reads: 'anyone', tasks: 'anyone', scores: 'anyone', laps: 'anyone', reactionCounts: 'server', progress: 'server', sizes: 'server', talks: 'server', latest: 'server', top: 'server', high: 'server', fastest: 'server', records: 'server', recent: 'server', podium: 'server', notes: 'anyone', lastNotes: 'server', lastReactions: 'server', papers: 'anyone', digests: 'server', shouts: 'server' },
-    onChange: (changes, mofu) => {
+    write: { members: 'server', messages: 'anyone', reactions: 'anyone', reads: 'anyone', tasks: 'anyone', scores: 'anyone', laps: 'anyone', reactionCounts: 'server', progress: 'server', sizes: 'server', talks: 'server', latest: 'server', top: 'server', high: 'server', fastest: 'server', records: 'server', recent: 'server', podium: 'server', notes: 'anyone', lastNotes: 'server', lastReactions: 'server', papers: 'anyone', digests: 'server', shouts: 'server', digestMarks: 'server' },
+    writers: [kept],
+    onChange: () => {
       if (failing-- > 0) throw new Error('not now')
-      kept.onChange(changes, mofu)
     },
     copies: [talking.with(this.env.PEOPLE)],
   })
@@ -229,6 +244,8 @@ export class WorkspaceActor extends SyncActor<Env> {
     if (what === 'progress') return db.select().from(progress).orderBy(progress.list).all()
     if (what === 'sizes') return db.select().from(sizes).orderBy(sizes.channel).all()
     if (what === 'fail') return void (failing = a.times)
+    if (what === 'broken') return void (broken = a.on)
+    if (what === 'digest marks') return db.select().from(digestMarks).all()
     if (what === 'quick') return void (quick = a.on)
     if (what === 'spoil') return void this.ctx.storage.sql.exec(`update progress set done = 99; delete from reaction_counts; delete from talks where user_id = 'bob'; insert into sizes (channel, messages, _mofu_arrival, _mofu_version, _mofu_metadata) select 'ghost', 5, 1, 1, '{"g":["x"]}'`)
     if (what === 'lap') return this.mofu.insert(laps, { id: a.id, track: a.track, ms: a.ms, at: a.at, tags: a.tags, day: a.day === undefined ? undefined : new Date(a.day) })
@@ -272,6 +289,13 @@ export class WorkspaceActor extends SyncActor<Env> {
         said((d) => [d.aggregate({ from: laps, into: fastest, groupBy: { track: laps.track }, values: { n: count() }, first: { orderBy: [laps.ms], columns: { place: laps.id, n: laps.ms } } })]),
         said((d) => [d.aggregate({ from: laps, into: fastest, groupBy: { track: laps.track, place: laps.id }, values: { n: count() } })]),
         said((d) => [d.aggregate({ from: reactions, into: progress, groupBy: { list: reactions.emoji }, values: { total: count(), done: count() } })]),
+        (() => {
+          try {
+            return derived(define('orphans', { tasks, progress, stuck }), (d) => [d.aggregate({ from: tasks, into: progress, groupBy: { list: tasks.list }, values: { total: count(), done: count() } })]), 'taken'
+          } catch (e) {
+            return (e as Error).message
+          }
+        })(),
         said((d) => [d.aggregate({ from: tasks, into: progress, groupBy: { list: tasks.list }, values: { total: count(), done: count() } }), d.aggregate({ from: tasks, into: progress, groupBy: { list: tasks.list }, values: { total: count(), done: count() } })]),
       ]
     }
@@ -315,6 +339,19 @@ export class PersonActor extends SyncActor<Env> {
   }
 }
 
+export class WrongActor extends SyncActor<Env> {
+  mofu = mofu(this.ctx, {
+    definition: wrong,
+    migrate: create(this.ctx, ['items (id text primary key not null, kind text not null)', 'item_counts (kind text primary key not null, count integer not null)']),
+    connect: () => 'write',
+    write: { items: 'anyone', itemCounts: 'anyone' },
+    writers: [counted],
+  })
+  async run(): Promise<unknown> {
+    return 'started'
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -322,7 +359,7 @@ export default {
     const [, kind, name, what] = url.pathname.split('/').map(decodeURIComponent)
     if (kind === 'sync') return routeSync(request, { actors: { workspace: env.WORKSPACES, person: env.PEOPLE }, identity: url.searchParams.get('as') })
     try {
-      const actor = (kind === 'workspace' ? env.WORKSPACES : env.PEOPLE).getByName(name!) as unknown as { run(what: string, a: unknown): Promise<unknown> }
+      const actor = (kind === 'workspace' ? env.WORKSPACES : kind === 'wrong' ? env.WRONG : env.PEOPLE).getByName(name!) as unknown as { run(what: string, a: unknown): Promise<unknown> }
       return Response.json((await actor.run(what!, await request.json())) ?? null)
     } catch (e) {
       return Response.json({ error: String(e) })

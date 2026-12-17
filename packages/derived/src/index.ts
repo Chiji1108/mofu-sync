@@ -47,12 +47,15 @@ type Rule = {
 export type Differing = { table: string; key: Values; held: Values | undefined; now: Values | undefined; sentTo?: { held: Visibility | undefined; now: Visibility | undefined } }
 export type Options = {
   /**
-   * Told of a row that was worked out and that the actor did not write: with no room left beside its parent's other rows, or too
-   * large. The rows it is worked out of stand, and `check` reports it. Left out, it is logged.
+   * Told of a row that was worked out and that the actor did not write, for the rows as they are: with no room left beside its
+   * parent's other rows, too large, or of a parent that is not there. The rows it is worked out of stand; what was held of it is
+   * deleted, so that no row held is another than its rule says; and `check` reports it. Left out, it is logged.
    */
   notWritten?: (row: { table: string; key: Values; reason: string }) => void
 }
 export type Derived<S extends Schema, K extends keyof S> = {
+  /** The tables the rules keep their rows in: `writers: [kept]` of the actor has it make sure that `write` says `'server'` of each. */
+  tables: SQLiteTable[]
   /** In `onChange`: the rows these changes touched are worked out again, and written where they differ. */
   onChange(changes: { late: boolean; changes: RowChange<S, K>[] }, mofu: Mofu<S, K>): void
   /**
@@ -150,20 +153,23 @@ export function derived<S extends Schema, K extends keyof S>(definition: Defined
   type Writes = { insert(table: SQLiteTable, row: Values, visibility?: Visibility): void; update(table: SQLiteTable, key: Values, values: Values): void; delete(table: SQLiteTable, key: Values): void }
   type Server = Writes & { db: { select(columns?: Values): any }; transaction(writes: () => void): void }
   /**
-   * The writes of an actor, where one it does not make is told and passed over: a row with no room left beside its parent's others, or
-   * too large. It would not be made another time either, and to throw for it would keep `onChange` from every change after it.
+   * The writes of an actor, where one it does not make for the rows as they are is told and passed over: a row with no room left
+   * beside its parent's others, too large, or of a parent that is not there. It would not be made another time either, and to throw
+   * for it would keep `onChange` from every change after it. One it does not make whatever the rows is a mistake in a rule, and is
+   * thrown: `onChange` is told again once it is mended.
    */
-  const careful = (s: Server): Server => {
+  type Careful = Server & { plain: Server }
+  const careful = (s: Server): Careful => {
     const attempt = (table: SQLiteTable, key: Values, write: () => void) => {
       try {
         write()
       } catch (e) {
-        if (!(e instanceof NotApplied)) throw e
+        if (!(e instanceof NotApplied) || e.cause === 'mistake') throw e
         notWritten({ table: nameOf(table), key: Object.fromEntries(keyOf(table).map((c) => [c, key[c]])), reason: e.reason ?? e.result })
         throw passed
       }
     }
-    return { db: s.db, transaction: (writes) => s.transaction(writes), insert: (t, row, v) => attempt(t, row, () => s.insert(t, row, v)), update: (t, key, values) => attempt(t, key, () => s.update(t, key, values)), delete: (t, key) => attempt(t, key, () => s.delete(t, key)) }
+    return { plain: s, db: s.db, transaction: (writes) => s.transaction(writes), insert: (t, row, v) => attempt(t, row, () => s.insert(t, row, v)), update: (t, key, values) => attempt(t, key, () => s.update(t, key, values)), delete: (t, key) => attempt(t, key, () => s.delete(t, key)) }
   }
   /** Thrown for a write that was told and passed over, and caught where the row was to be written. */
   const passed = Symbol('passed')
@@ -279,6 +285,11 @@ export function derived<S extends Schema, K extends keyof S>(definition: Defined
   }
   const all = rules(builders)
   if (new Set(all.map((r) => r.into)).size < all.length) fail('two rules keep their rows in one table')
+  // A row that is kept is deleted where its group has no rows, or where it cannot be written: nothing of the app's own is deleted with it.
+  for (const table of properties.keys()) {
+    const parent = parentOf(table)
+    if (parent && all.some((r) => r.into === parent) && !all.some((r) => r.into === table)) fail(`"${nameOf(table)}" has "${nameOf(parent)}" as its parent, whose rows are worked out and deleted as they are no longer so: only what is worked out has such a parent`)
+  }
 
   const held = (rule: Rule, key: Values, db: Server['db']) => {
     const columns = getTableColumns(rule.into) as Record<string, SQLiteColumn>
@@ -290,11 +301,13 @@ export function derived<S extends Schema, K extends keyof S>(definition: Defined
   /** Whom a row is sent to, in one form: everyone, or the names in order. */
   const audience = (v: Visibility | undefined) => (v?.visibleTo ? `to ${JSON.stringify([...v.visibleTo].sort())}` : v?.hiddenFrom?.length ? `but ${JSON.stringify([...v.hiddenFrom].sort())}` : '')
   /** Writes the row of a key where it is another than is held, or made again where it is sent to others. Whether it wrote. */
-  const write = (s: Server, rule: Rule, key: Values, now: Values | undefined, was: Values | undefined, again = false): boolean => {
+  const write = (s: Careful, rule: Rule, key: Values, now: Values | undefined, was: Values | undefined, again = false): boolean => {
     try {
       return put(s, rule, key, now, was, again)
     } catch (e) {
       if (e !== passed) throw e
+      // What was held is not what the rule says now, and what it says cannot be written: no row, then, and not the row of before.
+      if (was && held(rule, key, s.db)) s.plain.delete(rule.into, key)
       return false
     }
   }
@@ -330,6 +343,7 @@ export function derived<S extends Schema, K extends keyof S>(definition: Defined
   const valuesOf = (rule: Rule, now: Values | undefined) => now && Object.fromEntries(Object.entries(now).filter(([c]) => !keyOf(rule.into).includes(c)))
 
   return {
+    tables: all.map((r) => r.into),
     onChange({ changes, late }, mofu) {
       const s = careful(mofu as unknown as Server)
       const { db } = s

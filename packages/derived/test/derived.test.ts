@@ -10,7 +10,7 @@ import { Host } from '../../durable-objects/test/host.ts'
 
 const all: Host[] = []
 const world = async () => {
-  const w = new Host(mkdtempSync(join(tmpdir(), 'mofu-')), { entry: new URL('./app.ts', import.meta.url).pathname, actors: { WORKSPACES: 'WorkspaceActor', PEOPLE: 'PersonActor' }, flags: ['nodejs_compat'] })
+  const w = new Host(mkdtempSync(join(tmpdir(), 'mofu-')), { entry: new URL('./app.ts', import.meta.url).pathname, actors: { WORKSPACES: 'WorkspaceActor', PEOPLE: 'PersonActor', WRONG: 'WrongActor' }, flags: ['nodejs_compat'] })
   all.push(w)
   await w.start()
   const ask = async (path: string, about: object = {}) => {
@@ -223,8 +223,9 @@ const full = async () => {
 
 test('a row that has room, and what is worked out of it has none: the row stands, what is worked out is as it was, and nothing waits', async () => {
   const { tell } = await full()
-  // The rows worked out are those of before, whole: none is half of one and half of the other.
-  assert.deepEqual([await tell('last notes'), await tell('digests')], [['1'], [{ messageId: 'm', size: 300_000 }]])
+  // No row held is another than its rule says: the note that is still among the last two is there, and the text of the notes, which
+  // would be of both, is not the text of one. What is worked out of that text has no row either.
+  assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('digest marks')], [['1'], [], []])
   assert.deepEqual((await tell('check')).map((d: any) => d.table), ['last_notes', 'digests'])
   assert.equal(await tell('waiting'), 0)
   // What is changed after it is told, of this message and of anything else.
@@ -233,7 +234,7 @@ test('a row that has room, and what is worked out of it has none: the row stands
   assert.deepEqual([await tell('progress'), await tell('counts')], [[{ list: 'now', done: 0, total: 1 }], [{ messageId: 'm', emoji: '+', count: 1 }]])
   // Room made by what the rows are worked out of: they are worked out again with it.
   await tell('unnote', { id: '1' })
-  assert.deepEqual([await tell('last notes'), await tell('digests')], [['2'], [{ messageId: 'm', size: 200_000 }]])
+  assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('digest marks')], [['2'], [{ messageId: 'm', size: 200_000 }], [{ messageId: 'm', digests: 1 }]])
   assert.deepEqual([await tell('check'), await tell('passed over')], [[], []])
 })
 
@@ -248,9 +249,10 @@ test('room made by rows that nothing is worked out of touches nothing: what was 
 
 test('all of it worked out again where there is still no room: what can be written is, and the rest is told', async () => {
   const { tell } = await full()
-  assert.equal((await tell('rebuild')).written, 0)
-  assert.equal((await tell('passed over')).length, 2)
-  assert.deepEqual((await tell('check')).map((d: any) => d.table), ['last_notes', 'digests'])
+  // The text of the notes that was held is deleted, and with the room of it the second of the last two notes is written.
+  assert.equal((await tell('rebuild')).written, 1)
+  assert.deepEqual(await tell('passed over'), ['digests {"messageId":"m"}: more would follow a row than is sent with it'])
+  assert.deepEqual([await tell('last notes'), (await tell('check')).map((d: any) => d.table)], [['1', '2'], ['digests']])
 })
 
 test('a row worked out that is too large for a row, of a table with no parent: passed over, and written once it is smaller', async () => {
@@ -259,10 +261,84 @@ test('a row worked out that is too large for a row, of a table with no parent: p
   assert.deepEqual(await tell('shouts'), [{ channel: 'general', size: 1_200_004 }])
   await tell('shout', { id: '2', channel: 'general', who: 'bob', size: 1_100_000 })
   assert.deepEqual(await tell('passed over'), ['shouts {"channel":"general"}: the row would be over 2,000,000 bytes'])
-  assert.deepEqual([await tell('shouts'), await tell('waiting')], [[{ channel: 'general', size: 1_200_004 }], 0])
+  // Not the text of the first alone: no row.
+  assert.deepEqual([await tell('shouts'), await tell('waiting')], [[], 0])
   await tell('unsay', { id: '1' })
   assert.deepEqual(await tell('shouts'), [{ channel: 'general', size: 1_100_004 }])
   assert.deepEqual(await tell('check'), [])
+})
+
+test('a mistake in a rule is not passed over: `onChange` waits, and is told again once the rule is mended', async () => {
+  const { tell } = await world()
+  await tell('shout', { id: '1', channel: 'general', who: 'bob', size: 10 })
+  await tell('broken', { on: true })
+  await tell('shout', { id: '2', channel: 'general', who: 'bob', size: 10 })
+  assert.deepEqual([await tell('shouts'), await tell('passed over'), (await tell('waiting')) > 0], [[{ channel: 'general', size: 14 }], [], true])
+  await tell('broken', { on: false })
+  await tell('task', { id: 't', list: 'now' })
+  for (const end = Date.now() + 5000; (await tell('waiting')) > 0; await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end)
+  assert.deepEqual([await tell('shouts'), await tell('progress'), await tell('check')], [[{ channel: 'general', size: 28 }], [{ list: 'now', done: 0, total: 1 }], []])
+})
+
+const LONG = 'L'.repeat(300)
+/** A member with a long name, and a message so large that the row of their list of channels is too large with it. */
+const tooLargeForOne = async () => {
+  const w = await world()
+  const { tell } = w
+  await tell('join', { who: LONG })
+  await tell('say', { id: '1', channel: 'general', who: 'bob', body: 'hello' })
+  await tell('say', { id: '2', channel: 'general', who: 'bob', body: 'x'.repeat(1_999_700) })
+  assert.equal((await tell('passed over')).filter((p: string) => p.startsWith('talks')).length, 1)
+  return w
+}
+const of = (rows: any[], userId: string) => rows.filter((t) => t.userId === userId).map((t) => [t.last.length > 20 ? 'large' : t.last, t.unread])
+
+test('a row that is added to what is held, after one that could not be written: worked out whole, and not counted from the row of before', async () => {
+  const { tell } = await tooLargeForOne()
+  assert.deepEqual([of(await tell('talks'), LONG), of(await tell('talks'), 'ann')], [[], [['large', 2]]])
+  await tell('say', { id: '3', channel: 'general', who: 'bob', body: 'after' })
+  assert.deepEqual([of(await tell('talks'), LONG), of(await tell('talks'), 'ann')], [[['after', 3]], [['after', 3]]])
+  assert.deepEqual(await tell('check'), [])
+})
+
+test('a row that could not be written is not in what is copied to another actor either', async () => {
+  const { tell, ask, comes } = await tooLargeForOne()
+  await comes(`person/${LONG}/talks`, [])
+  await tell('say', { id: '3', channel: 'general', who: 'bob', body: 'after' })
+  await comes(`person/${LONG}/talks`, [{ workspace: 'a', channel: 'general', last: 'after', unread: 3 }])
+  assert.equal((await ask('person/ann/talks')).length, 1)
+})
+
+test('rows made again for whom their rule says now, where one of them cannot be written: it is deleted, and not left for those of before', async () => {
+  const { tell } = await tooLargeForOne()
+  await tell('unsay', { id: '2' })
+  await tell('say', { id: '4', channel: 'general', who: 'bob', body: 'x'.repeat(1_999_700) })
+  await tell('unsay', { id: '4' })
+  // Held again, for the one it is of. Now the rule says everyone, and the row has become too large.
+  assert.deepEqual(of(await tell('talks'), LONG), [['hello', 1]])
+  await tell('quick', { on: false })
+  await tell('say', { id: '5', channel: 'random', who: 'bob', body: 'x'.repeat(1_999_700) })
+  await tell('passed over')
+  await tell('wide', { on: true })
+  await tell('rebuild')
+  assert.deepEqual((await tell('seen', { who: 'ann' })).map((u: string) => u.slice(0, 3)).sort(), ['LLL', 'ann', 'ann', 'bob', 'bob'])
+  assert.deepEqual((await tell('check')).map((d: any) => [d.key.channel, d.key.userId.slice(0, 3), d.held ?? null]), [['random', 'LLL', null]])
+  await tell('wide', { on: false })
+})
+
+test('one of the first rows takes the place of another and cannot be written: the other is deleted all the same, and fewer are held', async () => {
+  const { tell } = await world()
+  await tell('say', { id: 'm', channel: 'general', who: 'ann', body: 'hello' })
+  await tell('paper', { id: 'p', message: 'm', size: 1_200_000 })
+  for (const id of ['1', '2']) await tell('note', { id, message: 'm', size: 100_000 })
+  assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('passed over')], [['1', '2'], [{ messageId: 'm', size: 200_000 }], []])
+  await tell('note', { id: '3', message: 'm', size: 160_000 })
+  // Of the last two notes, 2 and 3, the one that could be written is held; 1 is not among them, and is not held.
+  assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('waiting')], [['2'], [], 0])
+  assert.deepEqual((await tell('check')).map((d: any) => `${d.table} ${d.held ? 'held' : 'missing'}`), ['last_notes missing', 'digests missing'])
+  await tell('unpaper', { id: 'p' })
+  await tell('rebuild')
+  assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('check')], [['2', '3'], [{ messageId: 'm', size: 360_000 }], []])
 })
 
 test('the first rows of a group, after the rule says more of them or fewer: found, and made or deleted', async () => {
@@ -305,8 +381,14 @@ test('a rule that cannot be kept is refused where the rules are said', async () 
     'the rows of "fastest": a column is said in `values` and in `first`',
     'the rows of "fastest": `groupBy` says the columns of its key, track, and no others',
     '"progress" is worked out of "reactions", whose rows are deleted with their parent and nothing is told of it: so it has the same parent, "messages"',
+    '"stuck" has "progress" as its parent, whose rows are worked out and deleted as they are no longer so: only what is worked out has such a parent',
     'two rules keep their rows in one table',
   ])
+})
+
+test('an actor whose `write` lets a device write a table that is worked out does not start', async () => {
+  const { ask } = await world()
+  await assert.rejects(ask('wrong/a/any'), /"item_counts" is written by one of `writers`, and by the server alone: `write` says `'server'` of it/)
 })
 
 test('a rule that says otherwise whom its rows are sent to: the rows made before are found, and made again', async () => {

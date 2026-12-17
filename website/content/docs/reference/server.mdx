@@ -97,7 +97,8 @@ not sent to, or `visibleTo`, the only ones it is sent to.
 ## What changed
 
 What `onChange` is given for each transaction (several times for one of more than 1 MB): the `version`, `late`, and `changes`, one for each row.
-Its second argument is the actor's `mofu`.
+Its second argument is the actor's `mofu`. Each of `writers` is told the same, before `onChange`: something that writes tables of its own
+for each change. It says those tables, and the actor does not start unless `write` says `'server'` of each.
 
 `late` is `false` where `onChange` is called in the transaction that made the change, and `true` where it is called from
 [the event log](/docs/architecture/server#the-event-log): for a change it threw on, and for every change added behind that one, though

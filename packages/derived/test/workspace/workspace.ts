@@ -79,10 +79,9 @@ export class WorkspaceActor extends SyncActor<Env> {
         return { hiddenFrom: blockedBy(db, identity) }
       },
     },
-    onChange: (changes, mofu) => {
-      kept.onChange(changes, mofu)
-      this.celebrate(changes)
-    },
+    // What is worked out is written first, and `write` says `'server'` of its tables, or the actor does not start.
+    writers: [kept],
+    onChange: (changes) => this.celebrate(changes),
     // Each member's tasks are kept in their own actor too.
     copies: [assigned.with(this.env.PEOPLE)],
   })

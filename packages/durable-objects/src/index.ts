@@ -127,6 +127,12 @@ export type Options<S extends Schema, K extends keyof S> = {
    */
   onChange?(changes: { version: number; late: boolean; changes: RowChange<S, K>[] }, mofu: Mofu<S, K>): void | undefined
   /**
+   * What else is told of each change, as `onChange` is and before it, and writes tables of its own for it: rows worked out from
+   * other rows. Each says the tables it writes, and `write` says `'server'` of every one of them, or the actor does not start: a device
+   * that wrote one would be written over.
+   */
+  writers?: Writer<S, K>[]
+  /**
    * The bucket the bytes of attachments are kept in, and the largest one taken. The Worker writes to it and reads from it, and
    * no one else needs to: it has no public address, no CORS rules and no API token. Left out, the actor takes
    * no attachment, and a reference in a row is refused.
@@ -146,6 +152,12 @@ export type Options<S extends Schema, K extends keyof S> = {
    * other keeps them in a table only the server writes.
    */
   copies?: Bound[]
+}
+
+/** Something that is told of each change and writes tables of its own for it. */
+export type Writer<S extends Schema, K extends keyof S> = {
+  tables: SQLiteTable[]
+  onChange(changes: { version: number; late: boolean; changes: RowChange<S, K>[] }, mofu: Mofu<S, K>): void | undefined
 }
 
 /** One row as it changed: the whole row; and for an update what the columns that were set held before. */
@@ -340,6 +352,11 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
       return answer instanceof Rejected || !answer ? answer : { exclude: answer.hiddenFrom }
     })
 
+  const writers = options.writers ?? []
+  for (const writer of writers) for (const table of writer.tables) {
+    if (writes[mappedOf(table).property] !== 'server') fail(`"${sqlNameOf(table)}" is written by one of \`writers\`, and by the server alone: \`write\` says \`'server'\` of it`)
+  }
+
   const copies = options.copies?.length ? new Copies(ctx, {
     copies: options.copies,
     synced: (table) => [...tables.values()].some((t) => t.table === table),
@@ -376,14 +393,18 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
       return { values: answer.values && of.values(answer.values, 'the check'), ...visibilityOf(answer) }
     },
     relay: { presence: asked(relay?.presence?.bind(relay)), broadcast: asked(relay?.broadcast?.bind(relay)) },
-    changed: onChange && (({ version, changes, late }) => onChange.call(options, {
-      version,
-      late: late ?? false,
-      changes: changes.map((c) => {
-        const of = tables.get(c.table)!
-        return { table: of.property, kind: c.kind, row: of.row(c.row), ...(c.kind === 'update' && { was: of.some(c.was) }) }
-      }) as unknown as RowChange<S, K>[],
-    }, made)),
+    changed: (onChange || writers.length > 0 ? ({ version, changes, late }) => {
+      const told = {
+        version,
+        late: late ?? false,
+        changes: changes.map((c) => {
+          const of = tables.get(c.table)!
+          return { table: of.property, kind: c.kind, row: of.row(c.row), ...(c.kind === 'update' && { was: of.some(c.was) }) }
+        }) as unknown as RowChange<S, K>[],
+      }
+      for (const writer of writers) writer.onChange(told, made)
+      onChange?.call(options, told, made)
+    } : undefined),
   })
 
   const made: Mofu<S, K> = {
