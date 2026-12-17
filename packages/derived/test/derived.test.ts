@@ -303,7 +303,7 @@ test('a rule that cannot be kept is refused where the rules are said', async () 
   assert.deepEqual(await tell('refused'), [
     'the rows of "fastest": "track" is grouped by a column that may hold nothing, and a key holds something',
     'the rows of "fastest": a column is said in `values` and in `first`',
-    'the rows of "fastest": `by` says the columns of its key, track, and no others',
+    'the rows of "fastest": `groupBy` says the columns of its key, track, and no others',
     '"progress" is worked out of "reactions", whose rows are deleted with their parent and nothing is told of it: so it has the same parent, "messages"',
     'two rules keep their rows in one table',
   ])

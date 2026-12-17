@@ -67,12 +67,12 @@ export type Derived<S extends Schema, K extends keyof S> = {
 
 type Builders<S extends Schema, K extends keyof S> = {
   /**
-   * Rows of `from`, grouped: `by` says each column of the key of `into` by the column of `from` it holds, and `values` each other
+   * Rows of `from`, grouped: `groupBy` says each column of the key of `into` by the column of `from` it holds, and `values` each other
    * column by what is worked out of the group, as `count()`. A group with no rows has no row. `where` says which rows are counted at all.
    *
    * `first` takes columns from one row of the group: the first in the order of `orderBy`, which is said with `asc` and `desc`, and
    * where that says two rows alike, the one whose key is first. So the last message of a channel, and who has the most points.
-   * It is one row read, where the table has an index on the columns of `by`, then those of `orderBy` in their order, then its key:
+   * It is one row read, where the table has an index on the columns of `groupBy`, then those of `orderBy` in their order, then its key:
    * `(track, ms, id)`. With none, every row of the group is read for it at each change.
    *
    * Where `from` has a parent, `into` has the same one: its rows are deleted with it and sent to whoever is sent it. Otherwise
@@ -81,7 +81,7 @@ type Builders<S extends Schema, K extends keyof S> = {
   aggregate<F extends Synced<S, K>, T extends Synced<S, K>>(of: {
     from: F
     into: T
-    by: { [P in keyof Row<T>]?: ColumnsOf<F>[keyof ColumnsOf<F>] }
+    groupBy: { [P in keyof Row<T>]?: ColumnsOf<F>[keyof ColumnsOf<F>] }
     values?: { [P in keyof Row<T>]?: SQL<Row<T>[P]> }
     first?: { orderBy: (SQL | ColumnsOf<F>[keyof ColumnsOf<F>])[]; columns: { [P in keyof Row<T>]?: SQL<Row<T>[P]> | Extract<ColumnsOf<F>[keyof ColumnsOf<F>], { _: { data: NonNullable<Row<T>[P]> } }> } }
     where?: SQL
@@ -89,15 +89,15 @@ type Builders<S extends Schema, K extends keyof S> = {
   }): Rule
   /**
    * A trial of a trial. The first `limit` rows of each group of `from`, in the order of `orderBy`, each kept as a row of its own:
-   * the last three messages of a channel, the hundred with the most points. The key of `into` is the columns of `by` and those
+   * the last three messages of a channel, the hundred with the most points. The key of `into` is the columns of `groupBy` and those
    * that hold the key of `from`, so a row is the row it is of, and no place is kept: one that comes among them is one row made and
    * one deleted, whatever its place. A device puts them in order by the columns it is sent. A column of the key of `from` that
-   * the rows are grouped by is said in `by` alone.
+   * the rows are grouped by is said in `groupBy` alone.
    */
   top<F extends Synced<S, K>, T extends Synced<S, K>>(of: {
     from: F
     into: T
-    by: { [P in keyof Row<T>]?: ColumnsOf<F>[keyof ColumnsOf<F>] }
+    groupBy: { [P in keyof Row<T>]?: ColumnsOf<F>[keyof ColumnsOf<F>] }
     orderBy: (SQL | ColumnsOf<F>[keyof ColumnsOf<F>])[]
     limit: number
     columns: { [P in keyof Row<T>]?: SQL<Row<T>[P]> | Extract<ColumnsOf<F>[keyof ColumnsOf<F>], { _: { data: NonNullable<Row<T>[P]> } }> }
@@ -169,9 +169,9 @@ export function derived<S extends Schema, K extends keyof S>(definition: Defined
   const passed = Symbol('passed')
 
   /** What `aggregate` and `top` share: the rows of a table that are counted, by group, and the first of each in an order. */
-  const grouping = (of: { from: SQLiteTable; into: SQLiteTable; by: object; where?: SQL; hidden?: 'counted' | 'left out' }, orderBy?: (SQL | SQLiteColumn)[]) => {
+  const grouping = (of: { from: SQLiteTable; into: SQLiteTable; groupBy: object; where?: SQL; hidden?: 'counted' | 'left out' }, orderBy?: (SQL | SQLiteColumn)[]) => {
     const from = propertyOf(of.from)
-    const by = Object.entries(of.by) as [string, SQLiteColumn][]
+    const by = Object.entries(of.groupBy) as [string, SQLiteColumn][]
     const columns = Object.entries(getTableColumns(of.from) as Record<string, SQLiteColumn>)
     /** The name the app has for a column of `from`. */
     const read = by.map(([into, column]) => [into, columns.find(([, c]) => c === column)?.[0] ?? fail(`the rows of "${nameOf(of.into)}": "${into}" is grouped by a column that is not of "${nameOf(of.from)}"`)] as const)
@@ -209,10 +209,10 @@ export function derived<S extends Schema, K extends keyof S>(definition: Defined
     aggregate(of) {
       const key = keyOf(of.into)
       const g = grouping(of, of.first?.orderBy)
-      if (key.length !== g.by.length || key.some((k) => !(k in of.by))) fail(`the rows of "${nameOf(of.into)}": \`by\` says the columns of its key, ${key.join(', ')}, and no others`)
+      if (key.length !== g.by.length || key.some((k) => !(k in of.groupBy))) fail(`the rows of "${nameOf(of.into)}": \`groupBy\` says the columns of its key, ${key.join(', ')}, and no others`)
       const said = { ...of.values, ...of.first?.columns }
       if (Object.keys(of.values ?? {}).length + Object.keys(of.first?.columns ?? {}).length > Object.keys(said).length) fail(`the rows of "${nameOf(of.into)}": a column is said in \`values\` and in \`first\``)
-      if (Object.keys(said).some((v) => key.includes(v))) fail(`the rows of "${nameOf(of.into)}": a column of the key is said in \`by\``)
+      if (Object.keys(said).some((v) => key.includes(v))) fail(`the rows of "${nameOf(of.into)}": a column of the key is said in \`groupBy\``)
       const values = of.values && Object.keys(of.values).length > 0 ? of.values : undefined
       const firstOf = (k: Values, db: Server['db']) => of.first && (g.first(db, k, of.first.columns, 1)[0] as Values | undefined)
       return {
@@ -240,11 +240,11 @@ export function derived<S extends Schema, K extends keyof S>(definition: Defined
       const key = keyOf(of.into)
       const columns = getTableColumns(of.from) as Record<string, SQLiteColumn>
       const scope = g.by.map(([into]) => into)
-      if (Object.keys(of.columns).some((c) => scope.includes(c))) fail(`the rows of "${nameOf(of.into)}": a column of \`by\` is not said in \`columns\` too`)
-      /** The column of `into` that holds each column of the key of `from`: said in `by`, where the rows are grouped by it, or in `columns`. */
+      if (Object.keys(of.columns).some((c) => scope.includes(c))) fail(`the rows of "${nameOf(of.into)}": a column of \`groupBy\` is not said in \`columns\` too`)
+      /** The column of `into` that holds each column of the key of `from`: said in `groupBy`, where the rows are grouped by it, or in `columns`. */
       const of_ = keyOf(of.from).map((c) => [...g.by, ...Object.entries(of.columns)].find(([, v]) => v === columns[c])?.[0])
       const named = new Set([...scope, ...of_])
-      if (of_.includes(undefined) || key.length !== named.size || key.some((k) => !named.has(k))) fail(`the rows of "${nameOf(of.into)}": its key is the columns of \`by\` and those that hold the key of "${nameOf(of.from)}", each once`)
+      if (of_.includes(undefined) || key.length !== named.size || key.some((k) => !named.has(k))) fail(`the rows of "${nameOf(of.into)}": its key is the columns of \`groupBy\` and those that hold the key of "${nameOf(of.from)}", each once`)
       if (!Number.isInteger(of.limit) || of.limit < 1) fail(`the rows of "${nameOf(of.into)}": \`limit\` is a whole number, 1 or more`)
       return {
         into: of.into,

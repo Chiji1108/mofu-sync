@@ -7,8 +7,8 @@ writes and Drizzle's queries.
 
 ```ts
 const kept = derived(workspace, (d) => [
-  d.aggregate({ from: reactions, into: reactionCounts, by: { messageId: reactions.messageId, emoji: reactions.emoji }, values: { count: count() } }),
-  d.aggregate({ from: messages, into: latest, by: { channel: messages.channel },
+  d.aggregate({ from: reactions, into: reactionCounts, groupBy: { messageId: reactions.messageId, emoji: reactions.emoji }, values: { count: count() } }),
+  d.aggregate({ from: messages, into: latest, groupBy: { channel: messages.channel },
     first: { orderBy: [desc(arrival(messages))], columns: { body: messages.body, author: messages.author } } }),
   d.materialize({ into: talks, touched: { /* each table read */ }, row: (key, db) => /* any query */, visibility: ({ userId }) => ({ visibleTo: [userId] }), all: (db) => /* every key */ }),
 ])
@@ -20,7 +20,7 @@ mofu(this.ctx, { definition: workspace, write: { reactionCounts: 'server', lates
 
 | | For | Said |
 | --- | --- | --- |
-| `aggregate` | one table, grouped by some of its columns | `by`, and `values` with Drizzle's `count()`, `sum()`, `where`; `first` with `asc` and `desc` |
+| `aggregate` | one table, grouped by some of its columns | `groupBy`, and `values` with Drizzle's `count()`, `sum()`, `where`; `first` with `asc` and `desc` |
 | `materialize` | any query: several tables, one row for each member | `row`, the keys each table `touched`, `all`, `visibility` |
 | `onChange` | anything else | the app's own writes |
 
@@ -45,7 +45,7 @@ Each key touched is one query over its group, so the rows read are as many as th
 | --- | --- |
 | `values` | every row of the group |
 | `first`, with no index | every row of the group |
-| `first`, with an index on the columns of `by`, then of `orderBy`, then the key | 1 to 10 |
+| `first`, with an index on the columns of `groupBy`, then of `orderBy`, then the key | 1 to 10 |
 
 For `first: { orderBy: [laps.ms] }` grouped by `laps.track`, of a table whose key is `id`:
 

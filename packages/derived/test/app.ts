@@ -57,7 +57,7 @@ const shouts = synced(sqliteTable('shouts', { channel: text().primaryKey(), text
 
 // The person's, and what is between the two.
 const myTalks = synced(sqliteTable('my_talks', { workspace: text().notNull(), channel: text().notNull(), last: text().notNull(), unread: integer().notNull() }, (t) => [primaryKey({ columns: [t.workspace, t.channel] })]))
-const talking = copy('talking', { from: talks, to: myTalks, by: talks.userId, source: myTalks.workspace, columns: { channel: talks.channel, last: talks.last, unread: talks.unread } })
+const talking = copy('talking', { from: talks, into: myTalks, actor: talks.userId, source: myTalks.workspace, columns: { channel: talks.channel, last: talks.last, unread: talks.unread } })
 
 export const workspace = define('workspace', { members, messages, reactions, reads, tasks, scores, laps, reactionCounts, progress, sizes, talks, latest, top, high, fastest, records, recent, podium, notes, lastNotes, lastReactions, papers, digests, shouts })
 export const person = define('person', { myTalks })
@@ -74,27 +74,27 @@ let failing = 0
 let passedOver: string[] = []
 const kept = derived(workspace, (d) => [
   // How many of each reaction a message has. Rows of its message's: sent with it, and deleted with it.
-  d.aggregate({ from: reactions, into: reactionCounts, by: { messageId: reactions.messageId, emoji: reactions.emoji }, values: { count: count() } }),
+  d.aggregate({ from: reactions, into: reactionCounts, groupBy: { messageId: reactions.messageId, emoji: reactions.emoji }, values: { count: count() } }),
   // How much of each list of tasks is done.
-  d.aggregate({ from: tasks, into: progress, by: { list: tasks.list }, values: { total: count(), done: sql<number>`coalesce(sum(${tasks.done}), 0)` } }),
+  d.aggregate({ from: tasks, into: progress, groupBy: { list: tasks.list }, values: { total: count(), done: sql<number>`coalesce(sum(${tasks.done}), 0)` } }),
   // How many messages a channel has, for everyone: so only those everyone is sent.
-  d.aggregate({ from: messages, into: sizes, by: { channel: messages.channel }, values: { messages: count() } }),
+  d.aggregate({ from: messages, into: sizes, groupBy: { channel: messages.channel }, values: { messages: count() } }),
   // The last message of a channel that everyone is sent: its text, who wrote it and when, all of one row.
-  d.aggregate({ from: messages, into: latest, by: { channel: messages.channel }, first: { orderBy: [desc(arrival(messages))], columns: { body: messages.body, author: messages.author, at: arrival(messages) } } }),
+  d.aggregate({ from: messages, into: latest, groupBy: { channel: messages.channel }, first: { orderBy: [desc(arrival(messages))], columns: { body: messages.body, author: messages.author, at: arrival(messages) } } }),
   // Who has the most points of a game, and how many play it.
-  d.aggregate({ from: scores, into: top, by: { game: scores.game }, values: { players: count(), strong: sql<number>`count(*) filter (where ${gte(scores.points, 100)})` }, first: { orderBy: [desc(scores.points)], columns: { leader: scores.userId, points: scores.points } } }),
+  d.aggregate({ from: scores, into: top, groupBy: { game: scores.game }, values: { players: count(), strong: sql<number>`count(*) filter (where ${gte(scores.points, 100)})` }, first: { orderBy: [desc(scores.points)], columns: { leader: scores.userId, points: scores.points } } }),
   // How many have a hundred points or more: only those rows are counted, and a game nobody has that many in has no row.
-  d.aggregate({ from: scores, into: high, by: { game: scores.game }, values: { n: count(), rows: count() }, where: gte(scores.points, 100) }),
+  d.aggregate({ from: scores, into: high, groupBy: { game: scores.game }, values: { n: count(), rows: count() }, where: gte(scores.points, 100) }),
   // The fastest lap of a track: the first row alone, and nothing counted.
-  d.aggregate({ from: laps, into: fastest, by: { track: laps.track }, first: { orderBy: [laps.ms], columns: { place: laps.id, n: laps.ms } } }),
+  d.aggregate({ from: laps, into: fastest, groupBy: { track: laps.track }, first: { orderBy: [laps.ms], columns: { place: laps.id, n: laps.ms } } }),
   // The same with no `values` at all, an expression under the name of a column of the table read, and columns that are not plain values.
-  d.aggregate({ from: laps, into: records, by: { track: laps.track }, values: {}, first: { orderBy: [laps.ms], columns: { holder: laps.id, at: sql<number>`${laps.ms} * 2`, seen: laps.at, tags: laps.tags, day: laps.day } } }),
+  d.aggregate({ from: laps, into: records, groupBy: { track: laps.track }, values: {}, first: { orderBy: [laps.ms], columns: { holder: laps.id, at: sql<number>`${laps.ms} * 2`, seen: laps.at, tags: laps.tags, day: laps.day } } }),
   // The last three messages of a channel that everyone is sent, and the hundred fastest laps of a track.
-  d.top({ from: messages, into: recent, by: { channel: messages.channel }, orderBy: [desc(arrival(messages))], limit: 3, columns: { id: messages.id, body: messages.body, author: messages.author, at: arrival(messages) } }),
-  d.top({ from: notes, into: lastNotes, by: { messageId: notes.messageId }, orderBy: [desc(arrival(notes))], limit: 2, columns: { id: notes.id, text: notes.text } }),
-  d.top({ from: reactions, into: lastReactions, by: { messageId: reactions.messageId }, orderBy: [desc(arrival(reactions))], limit: 2, columns: { userId: reactions.userId, emoji: reactions.emoji } }),
-  d.top({ from: laps, into: podium, by: { track: laps.track }, orderBy: [laps.ms], limit: 100, columns: { lap: laps.id, ms: laps.ms } }),
-  d.aggregate({ from: notes, into: digests, by: { messageId: notes.messageId }, values: { text: sql<string>`group_concat(${notes.text}, '')` } }),
+  d.top({ from: messages, into: recent, groupBy: { channel: messages.channel }, orderBy: [desc(arrival(messages))], limit: 3, columns: { id: messages.id, body: messages.body, author: messages.author, at: arrival(messages) } }),
+  d.top({ from: notes, into: lastNotes, groupBy: { messageId: notes.messageId }, orderBy: [desc(arrival(notes))], limit: 2, columns: { id: notes.id, text: notes.text } }),
+  d.top({ from: reactions, into: lastReactions, groupBy: { messageId: reactions.messageId }, orderBy: [desc(arrival(reactions))], limit: 2, columns: { userId: reactions.userId, emoji: reactions.emoji } }),
+  d.top({ from: laps, into: podium, groupBy: { track: laps.track }, orderBy: [laps.ms], limit: 100, columns: { lap: laps.id, ms: laps.ms } }),
+  d.aggregate({ from: notes, into: digests, groupBy: { messageId: notes.messageId }, values: { text: sql<string>`group_concat(${notes.text}, '')` } }),
   d.materialize({
     into: shouts,
     touched: { messages: (row) => (row.body.startsWith('LOUD') ? [{ channel: row.channel }] : []) },
@@ -249,7 +249,7 @@ export class WorkspaceActor extends SyncActor<Env> {
     if (what === 'last reactions') return db.select().from(lastReactions).orderBy(lastReactions.userId).all()
     if (what === 'relimit') {
       // The same rule with another `limit`, as after the app's code changed.
-      const other = derived(workspace, (d) => [d.top({ from: messages, into: recent, by: { channel: messages.channel }, orderBy: [desc(arrival(messages))], limit: a.limit, columns: { id: messages.id, body: messages.body, author: messages.author, at: arrival(messages) } })])
+      const other = derived(workspace, (d) => [d.top({ from: messages, into: recent, groupBy: { channel: messages.channel }, orderBy: [desc(arrival(messages))], limit: a.limit, columns: { id: messages.id, body: messages.body, author: messages.author, at: arrival(messages) } })])
       return a.rebuild ? other.rebuild(this.mofu) : other.check(this.mofu).map((d) => [d.key.id, d.now ? 'missing' : 'not among them'])
     }
     if (what === 'recent') return db.select({ channel: recent.channel, id: recent.id, body: recent.body }).from(recent).orderBy(recent.channel, desc(recent.at)).all()
@@ -268,11 +268,11 @@ export class WorkspaceActor extends SyncActor<Env> {
         }
       }
       return [
-        said((d) => [d.aggregate({ from: laps, into: fastest, by: { track: laps.at as never }, first: { orderBy: [laps.ms], columns: { place: laps.id, n: laps.ms } } })]),
-        said((d) => [d.aggregate({ from: laps, into: fastest, by: { track: laps.track }, values: { n: count() }, first: { orderBy: [laps.ms], columns: { place: laps.id, n: laps.ms } } })]),
-        said((d) => [d.aggregate({ from: laps, into: fastest, by: { track: laps.track, place: laps.id }, values: { n: count() } })]),
-        said((d) => [d.aggregate({ from: reactions, into: progress, by: { list: reactions.emoji }, values: { total: count(), done: count() } })]),
-        said((d) => [d.aggregate({ from: tasks, into: progress, by: { list: tasks.list }, values: { total: count(), done: count() } }), d.aggregate({ from: tasks, into: progress, by: { list: tasks.list }, values: { total: count(), done: count() } })]),
+        said((d) => [d.aggregate({ from: laps, into: fastest, groupBy: { track: laps.at as never }, first: { orderBy: [laps.ms], columns: { place: laps.id, n: laps.ms } } })]),
+        said((d) => [d.aggregate({ from: laps, into: fastest, groupBy: { track: laps.track }, values: { n: count() }, first: { orderBy: [laps.ms], columns: { place: laps.id, n: laps.ms } } })]),
+        said((d) => [d.aggregate({ from: laps, into: fastest, groupBy: { track: laps.track, place: laps.id }, values: { n: count() } })]),
+        said((d) => [d.aggregate({ from: reactions, into: progress, groupBy: { list: reactions.emoji }, values: { total: count(), done: count() } })]),
+        said((d) => [d.aggregate({ from: tasks, into: progress, groupBy: { list: tasks.list }, values: { total: count(), done: count() } }), d.aggregate({ from: tasks, into: progress, groupBy: { list: tasks.list }, values: { total: count(), done: count() } })]),
       ]
     }
     if (what === 'unlap') return this.mofu.delete(laps, { id: a.id })

@@ -21,4 +21,4 @@ export const workspace = define('workspace', { ...tables, reactionCounts, unread
 export const person = define('person', personSchema)
 
 // A person's tasks, out of every workspace: kept in their own actor. Said once, for both ends.
-export const assigned = copy('assigned', { from: tasks, to: personSchema.myTasks, by: tasks.assignee, source: personSchema.myTasks.workspace, columns: { taskId: tasks.id, title: tasks.title, done: tasks.done } })
+export const assigned = copy('assigned', { from: tasks, into: personSchema.myTasks, actor: tasks.assignee, source: personSchema.myTasks.workspace, columns: { taskId: tasks.id, title: tasks.title, done: tasks.done } })

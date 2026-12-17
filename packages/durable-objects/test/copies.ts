@@ -18,8 +18,8 @@ const myTasks = synced(sqliteTable('my_tasks', { workspace: text().notNull(), ta
 const myTalks = synced(sqliteTable('my_talks', { workspace: text().notNull(), channel: text().notNull(), last: text().notNull(), unread: integer().notNull() }, (t) => [primaryKey({ columns: [t.workspace, t.channel] })]))
 
 // ---- what is between them
-const assigned = copy('assigned', { from: tasks, to: myTasks, by: tasks.assignee, source: myTasks.workspace, columns: { taskId: tasks.id, title: tasks.title, done: tasks.done } })
-const talking = copy('talking', { from: talks, to: myTalks, by: talks.userId, source: myTalks.workspace, columns: { channel: talks.channel, last: talks.last, unread: talks.unread } })
+const assigned = copy('assigned', { from: tasks, into: myTasks, actor: tasks.assignee, source: myTasks.workspace, columns: { taskId: tasks.id, title: tasks.title, done: tasks.done } })
+const talking = copy('talking', { from: talks, into: myTalks, actor: talks.userId, source: myTalks.workspace, columns: { channel: talks.channel, last: talks.last, unread: talks.unread } })
 
 export const workspace = define('workspace', { members, tasks, messages, talks })
 export const person = define('person', { myTasks, myTalks })

@@ -18,9 +18,9 @@ type Holding<F extends SQLiteTable, T extends SQLiteTable, P extends keyof Colum
 export type Copy = {
   readonly name: string
   readonly from: SQLiteTable
-  readonly to: SQLiteTable
-  /** In the names SQLite has: the column of `from` that names the actor, that of `to` that names where a row is from, and each column of `to` with the one it is of. */
-  readonly by: string
+  readonly into: SQLiteTable
+  /** In the names SQLite has: the column of `from` that names the actor, that of `into` that names where a row is from, and each column of `into` with the one it is of. */
+  readonly actor: string
   readonly source: string
   readonly columns: readonly (readonly [to: string, from: string])[]
   /** For the actor at either end: the namespace of the one at the other. */
@@ -38,40 +38,40 @@ const keyOf = (table: SQLiteTable) => {
 }
 
 /**
- * Rows of `from` are kept as rows of `to`, in the actor that `by` names: one row for each that names it. `source` is the column
- * of `to` that says which actor a row is from, and `columns` says each other column of `to` by the column of `from` it holds.
- * The key of `to` is `source` and the key of `from`, but for `by`: so rows of two actors are never one.
+ * Rows of `from` are kept as rows of `into`, in the actor that `actor` names: one row for each that names it. `source` is the column
+ * of `into` that says which actor a row is from, and `columns` says each other column of `into` by the column of `from` it holds.
+ * The key of `into` is `source` and the key of `from`, but for `actor`: so rows of two actors are never one.
  */
 export function copy<F extends SQLiteTable, T extends SQLiteTable>(name: string, of: {
   from: F
-  to: T
-  by: ColumnsOf<F>[keyof ColumnsOf<F>]
+  into: T
+  actor: ColumnsOf<F>[keyof ColumnsOf<F>]
   source: ColumnsOf<T>[keyof ColumnsOf<T>]
   columns: { [P in keyof ColumnsOf<T>]?: Holding<F, T, P> }
 }): Copy {
   const told = `the copy "${name}"`
   const own = (c: SQLiteColumn, table: SQLiteTable, what: string) => (c.table === table ? c : fail(`${told}: ${what} is a column of "${nameOf(c.table as SQLiteTable)}", and not of "${nameOf(table)}"`))
-  const to = getTableColumns(of.to) as Record<string, SQLiteColumn>
-  const by = own(of.by, of.from, '`by`')
-  const source = own(of.source, of.to, '`source`')
+  const to = getTableColumns(of.into) as Record<string, SQLiteColumn>
+  const by = own(of.actor, of.from, '`actor`')
+  const source = own(of.source, of.into, '`source`')
   const columns = Object.entries(of.columns as Record<string, SQLiteColumn>).map(([property, from]) => {
-    const into = to[property] ?? fail(`${told}: "${nameOf(of.to)}" has no column "${property}"`)
+    const into = to[property] ?? fail(`${told}: "${nameOf(of.into)}" has no column "${property}"`)
     own(from, of.from, `what "${property}" holds`)
     if (into === source) fail(`${told}: \`source\` is written by Mofu, and holds no column`)
     if (into.notNull && !from.notNull) fail(`${told}: "${property}" is never null, and "${from.name}" may be`)
     return [into.name, from.name] as const
   })
   const held = new Map(columns)
-  for (const c of Object.values(to)) if (c !== source && c.notNull && !c.hasDefault && !held.has(c.name)) fail(`${told}: "${c.name}" of "${nameOf(of.to)}" is given no value`)
+  for (const c of Object.values(to)) if (c !== source && c.notNull && !c.hasDefault && !held.has(c.name)) fail(`${told}: "${c.name}" of "${nameOf(of.into)}" is given no value`)
   // What tells two rows of `from` apart tells their copies apart, and the actor they are from tells apart those of two actors.
-  const key = new Set(keyOf(of.to))
+  const key = new Set(keyOf(of.into))
   // The column that names the actor is the same in every row it has, and tells none apart.
   const theirs = keyOf(of.from).filter((c) => c !== by.name)
   const kept = columns.filter(([, from]) => theirs.includes(from)).map(([into]) => into)
   if (!key.has(source.name) || kept.length !== theirs.length || key.size !== kept.length + 1 || kept.some((c) => !key.has(c))) {
-    fail(`${told}: the key of "${nameOf(of.to)}" is \`source\` and the columns that hold the key of "${nameOf(of.from)}" but for \`by\`, and nothing else`)
+    fail(`${told}: the key of "${nameOf(of.into)}" is \`source\` and the columns that hold the key of "${nameOf(of.from)}" but for \`actor\`, and nothing else`)
   }
-  const made: Copy = { name, from: of.from, to: of.to, by: by.name, source: source.name, columns, with: (actors) => ({ copy: made, actors }) }
+  const made: Copy = { name, from: of.from, into: of.into, actor: by.name, source: source.name, columns, with: (actors) => ({ copy: made, actors }) }
   return made
 }
 
@@ -115,16 +115,16 @@ export class Copies {
     this.writer = of.writer
     this.keys = of.keys
     this.sends = of.copies.filter((b) => of.synced(b.copy.from))
-    this.takes = of.copies.filter((b) => of.synced(b.copy.to))
+    this.takes = of.copies.filter((b) => of.synced(b.copy.into))
     for (const { copy } of of.copies) {
-      if (of.synced(copy.from) === of.synced(copy.to)) fail(`the copy "${copy.name}": one of "${nameOf(copy.from)}" and "${nameOf(copy.to)}" is a synced table of this actor, and the other is of another's`)
+      if (of.synced(copy.from) === of.synced(copy.into)) fail(`the copy "${copy.name}": one of "${nameOf(copy.from)}" and "${nameOf(copy.into)}" is a synced table of this actor, and the other is of another's`)
     }
     for (const { copy } of this.takes) {
       // A device that wrote one would be written over by the next that is taken.
-      if (!of.serverOnly(copy.to)) fail(`the copy "${copy.name}": "${nameOf(copy.to)}" is written by the server alone, so \`write\` says \`'server'\` of it`)
+      if (!of.serverOnly(copy.into)) fail(`the copy "${copy.name}": "${nameOf(copy.into)}" is written by the server alone, so \`write\` says \`'server'\` of it`)
       // No copy is made of a copy: so nothing goes round, and a row has one actor that it is true in.
-      if (this.sends.some((s) => s.copy.from === copy.to)) fail(`the copy "${copy.name}": "${nameOf(copy.to)}" is a copy, and is not copied on`)
-      if (this.takes.some((t) => t.copy !== copy && t.copy.to === copy.to)) fail(`the copy "${copy.name}": "${nameOf(copy.to)}" is the copy of another table already`)
+      if (this.sends.some((s) => s.copy.from === copy.into)) fail(`the copy "${copy.name}": "${nameOf(copy.into)}" is a copy, and is not copied on`)
+      if (this.takes.some((t) => t.copy !== copy && t.copy.into === copy.into)) fail(`the copy "${copy.name}": "${nameOf(copy.into)}" is the copy of another table already`)
     }
     if (new Set(of.copies.map((b) => b.copy.name)).size < of.copies.length) fail('two copies have one name')
   }
@@ -150,8 +150,8 @@ export class Copies {
     for (const c of entry.changes) {
       for (const { copy } of this.sends) {
         if (c.table !== nameOf(copy.from)) continue
-        this.owe(copy, c.row[copy.by], entry.version)
-        if (c.kind === 'update' && copy.by in c.was) this.owe(copy, c.was[copy.by], entry.version)
+        this.owe(copy, c.row[copy.actor], entry.version)
+        if (c.kind === 'update' && copy.actor in c.was) this.owe(copy, c.was[copy.actor], entry.version)
       }
     }
     for (const identity of touched) this.noteIdentity(identity, entry.version)
@@ -198,11 +198,11 @@ export class Copies {
   private begin() {
     const { kv } = this.ctx.storage
     const known = kv.get<Record<string, string>>('mofu-copies') ?? {}
-    const now = Object.fromEntries(this.sends.map(({ copy }) => [copy.name, JSON.stringify([nameOf(copy.from), nameOf(copy.to), copy.by, copy.source, copy.columns])]))
+    const now = Object.fromEntries(this.sends.map(({ copy }) => [copy.name, JSON.stringify([nameOf(copy.from), nameOf(copy.into), copy.actor, copy.source, copy.columns])]))
     const { version } = this.writer()
     for (const { copy } of this.sends) {
       if (known[copy.name] === now[copy.name]) continue
-      const by = quoted(copy.by)
+      const by = quoted(copy.actor)
       this.sql.exec(`insert into _mofu_copies_owed select ?, ${by}, ? from ${quoted(nameOf(copy.from))} where typeof(${by}) = 'text' and ${by} <> '' group by ${by} on conflict do update set version = excluded.version`, copy.name, version)
     }
     if (JSON.stringify(known) !== JSON.stringify(now)) kv.put('mofu-copies', now)
@@ -211,13 +211,13 @@ export class Copies {
   private rowsOf(copy: Copy, actor: string): Values[] {
     if (!this.may(actor)) return []
     const columns = copy.columns.map(([to, from]) => `${quoted(from)} as ${quoted(to)}`).join(', ')
-    return this.sql.exec<Values>(`select ${columns} from ${quoted(nameOf(copy.from))} where ${quoted(copy.by)} = ?1 and ${VISIBLE}`, actor, actor).toArray()
+    return this.sql.exec<Values>(`select ${columns} from ${quoted(nameOf(copy.from))} where ${quoted(copy.actor)} = ?1 and ${VISIBLE}`, actor, actor).toArray()
   }
 
   /** What another actor has of a copy for this one takes the place of what is held of that actor. An older one than was taken is left. */
   take(name: string, source: string, version: number, rows: Values[]) {
     const { copy } = this.takes.find((t) => t.copy.name === name) ?? fail(`this actor takes no copy "${name}"`)
-    const table = nameOf(copy.to)
+    const table = nameOf(copy.into)
     const key = this.keys(table)
     const [taken] = this.sql.exec<{ version: number }>('select version from _mofu_copies_taken where copy = ? and source = ?', name, source).toArray()
     if (taken && version < taken.version) return

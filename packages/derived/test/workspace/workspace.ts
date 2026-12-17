@@ -12,7 +12,7 @@ const roleOf = (db: Db<Schema>, identity: string) => db.select().from(members).w
 const blockedBy = (db: Db<Schema>, identity: string) => db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
 
 export const kept = derived(workspace, (d) => [
-  d.aggregate({ from: reactions, into: reactionCounts, by: { messageId: reactions.messageId, emoji: reactions.emoji }, values: { count: count() } }),
+  d.aggregate({ from: reactions, into: reactionCounts, groupBy: { messageId: reactions.messageId, emoji: reactions.emoji }, values: { count: count() } }),
   // For the list of channels: the messages after the one this member read to, that are not their own and that they are sent.
   d.materialize({
     into: unreads,
