@@ -905,7 +905,7 @@ export class Device {
    */
   logged(): Op[] {
     return this.outbox.map((op) => {
-      if (op.kind !== 'merge') return op
+      if (op.kind !== 'merge' || (this.sent !== null && op.seq <= this.sent)) return op
       const row = this.confirmed[op.table].get(op.key)
       const held = row?.gens.includes(op.gen) ? row.doc : []
       return { ...op, payload: (this.wrote.get(docOf(op)) ?? []).filter((x) => !held.includes(x)) }
@@ -1102,6 +1102,9 @@ export class Device {
     this.ask(sock)
     if (this.sent === null) {
       if (this.outbox.length === 0) return
+      // What a document sends is fixed as it is first sent: the same batch is sent again the same. What is written after is another operation.
+      const sent = new Map(this.logged().map((o) => [o.seq, o]))
+      for (const op of this.outbox) if (op.kind === 'merge') op.payload = (sent.get(op.seq) as typeof op).payload
       this.sent = this.lastBatch = this.outbox[this.outbox.length - 1]!.seq
     } else if (this.pushedHere) return
     this.pushedHere = true

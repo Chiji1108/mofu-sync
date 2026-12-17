@@ -153,12 +153,35 @@ test('a batch is about as large as a message may be, with what its documents sen
   await device.welcome(session, { type: 'welcome', actor: 'a', identity: 'i', version: 0, lastBatch: 0, fullResync: true })
   const ids = ['p1', 'p2', 'p3']
   await device.receive(session, { type: 'changes', version: 1, caughtUp: true, changes: ids.map((id, i) => ({ table: 'pages', kind: 'insert', key: [id], gen: `g${i}`, arrival: 1, values: { id, notes: null } })) })
-  // Each is 400,000 characters as the device holds it, and nothing in the outbox.
-  db.exec(`update pages set notes = randomblob(200000)`)
+  // Each sends 400,000 characters of base64, and has next to nothing in the outbox.
+  db.exec(`update pages set notes = randomblob(300000)`)
+  // Sent again as it was sent first, though the documents have grown since.
+  const first = await device.push(session)
+  db.exec(`update pages set notes = randomblob(900000)`)
+  session.pushed = false
+  assert.deepEqual(await device.push(session), first)
+  session.pushed = false
+  // The third, not sent yet, is sent with all its document has now; what the first two have since goes after them, each alone.
+  assert.deepEqual(await batches(device, session, 1), [2, 1, 1, 1])
+})
+
+/** How many operations each batch has, each applied as it comes. */
+const batches = async (device: Device, session: Session, version: number) => {
   const sizes: number[] = []
-  for (let push, v = 1; (push = await device.push(session)) && sizes.length < 5; v++) {
+  for (let push, v = version; (push = await device.push(session)) && sizes.length < 9; v++) {
     sizes.push(push.ops.length)
     await device.receive(session, { type: 'changes', after: v, version: v + 1, caughtUp: true, changes: [], batch: { number: push.batch, after: v, version: v + 1 }, results: push.ops.map((op): [number, 'applied'] => [op.seq, 'applied']) })
   }
-  assert.deepEqual(sizes, [2, 1])
+  return sizes
+}
+
+test('a batch is counted in the bytes it is sent in, not in characters', async () => {
+  for (const one of ['あ', '😀']) {
+    const { db, device, session } = await make()
+    // 450,000 bytes of UTF-8 each, and a third as many characters, or half.
+    const text = one.repeat(450_000 / new TextEncoder().encode(one).length)
+    for (const at of [1, 2, 3]) db.exec(`insert into ${T} ("the actor", room, at, x, ${C}) values ('w', 'r', ${at}, 1, '${at}${text}')`)
+    await take(device, session, [])
+    assert.deepEqual(await batches(device, session, version), [2, 1], one)
+  }
 })

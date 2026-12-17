@@ -1,0 +1,186 @@
+{
+ "limit": 2000000,
+ "values": [
+  {
+   "type": "text",
+   "value": "",
+   "bytes": 0
+  },
+  {
+   "type": "text",
+   "value": "a",
+   "bytes": 1
+  },
+  {
+   "type": "text",
+   "value": "é",
+   "bytes": 2
+  },
+  {
+   "type": "text",
+   "value": "é",
+   "bytes": 3
+  },
+  {
+   "type": "text",
+   "value": "あ",
+   "bytes": 3
+  },
+  {
+   "type": "text",
+   "value": "日本語",
+   "bytes": 9
+  },
+  {
+   "type": "text",
+   "value": "😀",
+   "bytes": 4
+  },
+  {
+   "type": "text",
+   "value": "👨‍👩‍👧",
+   "bytes": 18
+  },
+  {
+   "type": "text",
+   "value": "\"\\\n",
+   "bytes": 3
+  },
+  {
+   "type": "text",
+   "value": "\u0000",
+   "bytes": 1
+  },
+  {
+   "type": "text",
+   "value": "",
+   "bytes": 1
+  },
+  {
+   "type": "text",
+   "value": "￿",
+   "bytes": 3
+  },
+  {
+   "type": "integer",
+   "value": 0,
+   "bytes": 8
+  },
+  {
+   "type": "integer",
+   "value": -9007199254740991,
+   "bytes": 8
+  },
+  {
+   "type": "real",
+   "value": 1.5,
+   "bytes": 8
+  },
+  {
+   "type": "real",
+   "value": -0.0,
+   "bytes": 8
+  },
+  {
+   "type": "null",
+   "value": null,
+   "bytes": 0
+  },
+  {
+   "type": "blob",
+   "hex": "",
+   "bytes": 0
+  },
+  {
+   "type": "blob",
+   "hex": "00",
+   "bytes": 1
+  },
+  {
+   "type": "blob",
+   "hex": "00ff10",
+   "bytes": 3
+  }
+ ],
+ "rows": [
+  {
+   "columns": [
+    {
+     "type": "text",
+     "value": "あ",
+     "repeat": 666666
+    },
+    {
+     "type": "integer",
+     "value": 1
+    }
+   ],
+   "bytes": 2000006,
+   "fits": false
+  },
+  {
+   "columns": [
+    {
+     "type": "text",
+     "value": "あ",
+     "repeat": 666664
+    },
+    {
+     "type": "integer",
+     "value": 1
+    }
+   ],
+   "bytes": 2000000,
+   "fits": true
+  },
+  {
+   "columns": [
+    {
+     "type": "text",
+     "value": "😀",
+     "repeat": 499998
+    },
+    {
+     "type": "real",
+     "value": 0.5
+    }
+   ],
+   "bytes": 2000000,
+   "fits": true
+  },
+  {
+   "columns": [
+    {
+     "type": "text",
+     "value": "😀",
+     "repeat": 499998
+    },
+    {
+     "type": "real",
+     "value": 0.5
+    },
+    {
+     "type": "text",
+     "value": "a"
+    }
+   ],
+   "bytes": 2000001,
+   "fits": false
+  },
+  {
+   "columns": [
+    {
+     "type": "blob",
+     "hex": "ab",
+     "repeat": 2000000
+    },
+    {
+     "type": "null",
+     "value": null
+    }
+   ],
+   "bytes": 2000000,
+   "fits": true
+  }
+ ]
+}

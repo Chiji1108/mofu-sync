@@ -79,6 +79,8 @@ const BATCH = 1_000_000
 /** The database is another person's. Nothing was read or changed. */
 export class AnotherIdentityError extends Error {}
 
+const utf8 = new TextEncoder()
+
 const kindOf = (actor: string) => actor.slice(0, actor.indexOf('/'))
 
 export class Device {
@@ -204,18 +206,27 @@ export class Device {
       if (a.sent !== null && session.pushed) return undefined
       const ops: Operation[] = []
       if (a.sent !== null) {
-        ops.push(...(await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, a.sent])).map(operation))
-        await this.write(sql, a.name, ops)
+        // As it was sent.
+        for (const r of await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, a.sent])) {
+          const { sent, ...op } = operation(r) as Operation & { sent?: Record<string, { payload: string }> }
+          ops.push(sent ? ({ ...op, payloads: sent } as Operation) : op)
+        }
       } else {
         // As many as one message may hold, and one at least. What a document has to send is known once it is worked out.
         const some = await sql('select seq, "table", op from (select *, sum(length(op)) over (order by seq) - length(op) as before from mofu_outbox where actor = ?) where before < ? order by seq', [a.name, BATCH])
         if (some.length === 0) return undefined
-        ops.push(...some.map(operation))
+        ops.push(...some.map((r) => {
+          const { sent, ...op } = operation(r) as Operation & { sent?: unknown }
+          return op as Operation
+        }))
+        const merging = new Set(ops.filter((op) => op.kind === 'update' && Object.keys(op.payloads ?? {}).length > 0).map((op) => op.seq))
         await this.write(sql, a.name, ops)
         let bytes = 0
-        const fits = ops.findIndex((op, i) => (bytes += JSON.stringify(op).length) > BATCH && i > 0)
+        const fits = ops.findIndex((op, i) => (bytes += utf8.encode(JSON.stringify(this.tables.get(op.table)!.said(op))).length) > BATCH && i > 0)
         if (fits > 0) ops.length = fits
         a.sent = ops.at(-1)!.seq
+        // What a document sends is fixed as it is first sent, and the batch is sent again the same. What is written after is another operation.
+        for (const op of ops) if (op.kind === 'update' && merging.has(op.seq)) await sql(`update mofu_outbox set op = json_set(op, '$.sent', json(?)) where seq = ?`, [JSON.stringify(op.payloads), op.seq])
         // Written before it is sent, so that it is this batch that is sent again.
         await sql('update mofu_actors set sent = ?, last_batch = ? where name = ?', [a.sent, a.sent, a.name])
       }

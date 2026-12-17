@@ -52,7 +52,7 @@ title: Open questions
   are in the design, the protocol ([its page](/docs/spec/presence-and-broadcast)),
   the model, the server and the browser's client. Still open:
   - a connection's presences are kept with its socket, also while the object sleeps, which was tried in `workerd`. Whether the 4,000
-    characters the server allows always fit there was not tried;
+    bytes the server allows always fit there was not tried;
   - it is not known what waking
     for each message costs beside a row written;
   - whether the actor should send only to some sockets (those with a

@@ -201,6 +201,9 @@ export class ClientWorld {
             if (o.kind !== 'merge' || (held?.gens.includes(o.gen) && held.restarted.doc === o.on)) continue
             const sent = mine[i] as { payload: number[] }
             assert.ok(o.payload.every((x) => sent.payload.includes(x)), 'a payload for a document that is no more')
+            // It is sent again as it was sent.
+            const kept = dev.outbox.find((x) => x.seq === o.seq)
+            if (kept?.kind === 'merge') kept.payload = sent.payload
             sent.payload = o.payload
           }
           assert.deepEqual(plain({ batch: pushed.batch, ops: mine, own: pushed.own }), plain({ batch: p.batch, ops: theirs, own: p.own.map((o) => [o.after, o.version]) }))
@@ -320,8 +323,8 @@ export class ClientWorld {
     if (!this.world.socks[this.twins.indexOf(twin)]!.open) twin.session = undefined
     const ops = db.prepare('select seq, "table", op from mofu_outbox order by seq').all().map((r) => {
       const o = JSON.parse(r.op as string)
-      // What was put by of a document is not compared here, but where it is sent.
-      for (const w of Object.values(o.payloads ?? {}) as { payload?: string }[]) delete w.payload
+      // What was put by of a document is not compared here, but where it is sent. What was sent of it is kept.
+      for (const [c, w] of Object.entries(o.payloads ?? {}) as [string, { payload?: string }][]) w.payload = o.sent?.[c]?.payload
       return twin.op({ seq: r.seq, table: r.table, ...o } as Operation, numbers)
     })
     const clean = (x: unknown) => JSON.parse(JSON.stringify(x), (_, v) => (v === null ? undefined : v))

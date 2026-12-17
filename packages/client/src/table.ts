@@ -24,6 +24,9 @@ export const fromHex = (hex: string): Uint8Array => bytesOf.fromHex(hex)
  * The statements for one table. Many rows are read or written by one statement, given to it as JSON: in a browser each
  * statement is a message to a worker and back.
  */
+/** The bytes of a value, as `rowMax` counts them, in SQL any SQLite runs alike. A text is counted as its bytes in a database whose encoding is UTF-8. */
+export const sizeOf = (value: string) => `case typeof(${value}) when 'null' then 0 when 'integer' then 8 when 'real' then 8 else length(cast(${value} as blob)) end`
+
 export class Table {
   readonly def: SyncedTable
   readonly columns: string[]
@@ -240,8 +243,7 @@ export class Table {
       update mofu_rows set mofu = json_set(mofu, '$.gens', json_array((select op ->> '$.gen' from mofu_outbox where seq = ${seq})), '$.versions', json('{}'), '$.restarted', json('{}')) where ${here('NEW')};
       insert into mofu_rows select ${this.named('NEW')}, ${t}, ${this.keyOf('NEW')}, null, 1, json_object('gens', json_array(op ->> '$.gen'), 'versions', json('{}'), 'restarted', json('{}'), 'was', null)
         from mofu_outbox where seq = ${seq} and not exists (select 1 from mofu_rows where ${here('NEW')});`
-    /** The bytes of the row, as `rowMax` counts them: SQLite gives the length of a text in UTF-8 as that of its bytes. */
-    const size = this.columns.map((c) => `case typeof(NEW.${name(c)}) when 'null' then 0 when 'integer' then 8 when 'real' then 8 else length(cast(NEW.${name(c)} as blob)) end`).join(' + ')
+    const size = this.columns.map((c) => sizeOf(`NEW.${name(c)}`)).join(' + ')
     const large = `select raise(abort, 'a synced row of "${this.def.name.replaceAll("'", "''")}" would be over ${rowMax.toLocaleString('en')} bytes');`
     return [
       // The server would refuse it. It is refused at once, as the app writes it, and never sent.

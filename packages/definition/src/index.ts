@@ -23,8 +23,13 @@ const representations = ['value', 'counter', 'set', 'map', 'payload'] as const
  * themselves, a number as 8 and a null as nothing. So D1 holds any of them.
  */
 export const rowMax = 2_000_000
-/** The most one connection may have relayed at once, as JSON: an event, or what it says of itself, all its speakers together. */
+/** The most one connection may have relayed at once: an event, or what it says of itself, all its speakers together. */
 export const relayMax = 4_000
+/**
+ * What a value relayed counts against `relayMax`: the bytes of its UTF-8 as JSON, written as RFC 8785 writes it. That is how
+ * `JSON.stringify` writes a value read from JSON, but for the order of the keys, which leaves the length as it is.
+ */
+export const relayed = (value: unknown): number => utf8.encode(JSON.stringify(value) ?? '').length
 
 export type ColumnDefinition = {
   name: string

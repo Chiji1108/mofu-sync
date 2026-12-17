@@ -4,8 +4,8 @@ title: Open questions
 
 - The largest message, in bytes. A row is
   2 MB at most ([Terms](/docs/spec/terms#data-model)), and a host takes a
-  message of 32 MiB. What the implementations do: a device closes a batch at about 1 MB of operations, with what their documents send, and an
-  operation alone may be larger; an actor sends a difference and a page in parts of about 1 MB, a row with all that follow it alone. The protocol
+  message of 32 MiB. What the implementations do: a device closes a batch at about 1 MB of operations as UTF-8, with what their documents send, and an
+  operation alone may be larger, though not past 32 MiB, as its values are a row's; a batch sent again is sent as it was the first time. An actor sends a difference and a page in parts of about 1 MB, a row with all that follow it alone. The protocol
   names no figure. A page carries the rows that
   follow its rows, all of them, so one row with very many has a page as large as they are
   ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
@@ -20,8 +20,12 @@ title: Open questions
   - **Refuse the write** that would make the family too large. The size must then be known at each write, which is a count kept beside every parent
     and wrong for a family whose rows are sent to some only.
 
-  The first is what version 1 is to have, as *too large*. It is neither built nor tried, and no message for it is written. It is needed whichever is chosen, as the parts of a device that keeps them aside have an end too. Whether the second is worth its
-  rules depends on whether apps have such rows; a partition of its own serves those that grow.
+  Tried in `workerd` on a laptop, one row with 800,000 that follow it was one page of 107 MB, sent in 1.8 s, and the process grew by 180 MB. Cloudflare
+  gives an isolate 128 MB, and says nothing of how large a message it sends may be: that it fails there is not tried. Where it fails, the socket closes,
+  and as a device asks before it pushes, it asks for the same page again on the next and its writes are not sent.
+
+  The first leaves a row that was read unread once enough follow it, and the third refuses a write for what others wrote; the second keeps all that
+  holds now and bounds every message. The second is what is proposed. Nothing of it is built.
 - **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
   tables. To be measured on phones and in browsers, with what a device does where there is
   no room: it must keep its rows and its outbox, and tell the app.
@@ -83,8 +87,8 @@ title: Open questions
   by its row.
 - Whether a merging column takes a version when a merge payload is merged. No
   device reads one: nothing is judged against it.
-- The largest presence. The server that is built keeps 4,000 characters of
-  JSON for all of a socket's, and passes over what does not fit; the protocol names no figure. And how
+- The largest presence. The server that is built keeps 4,000 bytes of
+  JSON for all of a socket's, each counted as [what is relayed](/docs/spec/presence-and-broadcast) is, and passes over what does not fit; the protocol names no figure. And how
   often a device may say one before the actor passes over the rest.
 - Whether a rejected `say` should be told to its sender.
 - Which differences between two manifests an actor may take

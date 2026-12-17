@@ -5,7 +5,7 @@
 // tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: sets, maps,
 // `latestEdit`, attachments.
 
-import { Rejected, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
+import { Rejected, relayed, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
 import { merged, type Merged } from '@mofu-sync/definition/merge'
 import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
@@ -285,7 +285,7 @@ export class Core {
     const { relay } = this.options
     const ask = (check: Relaying | undefined, what: unknown) => (check && call(check, from.identity, what)) ?? {}
     if ('event' in m) {
-      if ((JSON.stringify(m.event) ?? '').length > relayMax) return this.failed(`mofu: an event of ${from.identity} was passed over: it is too large`)
+      if (relayed(m.event) > relayMax) return this.failed(`mofu: an event of ${from.identity} was passed over: it is too large`)
       const answer = ask(relay?.broadcast, m.event)
       if (answer instanceof Rejected) return
       for (const other of this.others(from)) if (!answer.exclude?.includes(other.identity)) other.send(JSON.stringify({ type: 'said', identity: from.identity, event: m.event } satisfies Said))
@@ -297,7 +297,7 @@ export class Core {
     const { exclude = [] } = answer
     const { [m.speaker]: was, ...presences } = from.presences ?? {}
     if (m.presence !== null) presences[m.speaker] = { value: m.presence, exclude }
-    if (JSON.stringify(presences).length > relayMax) return this.failed(`mofu: a presence of ${from.identity} was passed over: there is no room for it`)
+    if (Object.values(presences).reduce((n, p) => n + relayed(p.value), 0) > relayMax) return this.failed(`mofu: a presence of ${from.identity} was passed over: there is no room for it`)
     from.presences = presences
     for (const other of this.others(from)) {
       const sees = m.presence !== null && !exclude.includes(other.identity)

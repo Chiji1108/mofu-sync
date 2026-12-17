@@ -111,7 +111,7 @@ celebrate(changes: Changes<typeof workspace>) {
 - **It stores nothing in its tables.** A presence is kept with its
   socket, where a Durable Object keeps a little for each socket while it
   sleeps. So a presence has a largest size, and it is small: all of one connection's, which in a browser is every tab's, are
-  4,000 characters as JSON. One that does not fit is passed over, and so is an event of more than that. The client throws
+  4,000 bytes as JSON. One that does not fit is passed over, and so is an event of more than that. The client throws
   where the app gives it more than that at once.
 - **It is woken by each message.** A hundred people moving a cursor
   sixty times a second wake it six thousand times a second and send six
