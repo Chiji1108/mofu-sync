@@ -1,7 +1,10 @@
 import type { Reference } from '@mofu-sync/drizzle'
-import { blob, integer, text } from 'drizzle-orm/sqlite-core'
+import { customType, integer, text } from 'drizzle-orm/sqlite-core'
 
 // The columns that the server and the browser both have. Each declares its tables from them.
+
+// Drizzle's own `blob()` makes a Buffer of what it reads, which a browser does not have.
+const bytes = customType<{ data: Uint8Array; driverData: ArrayBuffer | Uint8Array }>({ dataType: () => 'blob', fromDriver: (held) => new Uint8Array(held) })
 
 export type Media = { width?: number; height?: number; seconds?: number }
 
@@ -10,7 +13,7 @@ export const task = {
   id: text().primaryKey(), // made on the device
   title: text().notNull(),
   assignee: text(),
-  notes: blob().$type<Uint8Array>(), // a Yjs document
+  notes: bytes(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
   votes: integer().notNull().default(0),
 }

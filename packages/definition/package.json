@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "description": "A sync definition as data: the manifest, its encoding and its digest",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./merge": "./src/merge.ts"
+  },
   "scripts": {
     "test": "node --test 'test/*.test.ts'",
     "check": "tsc --noEmit"

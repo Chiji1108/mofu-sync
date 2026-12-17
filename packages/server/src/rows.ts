@@ -1,4 +1,5 @@
 import type { ColumnDefinition, TableDefinition } from '@mofu-sync/definition'
+import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import type { Key, Value, Values } from './messages.ts'
 import { first, quote, type Sql } from './sql.ts'
 
@@ -43,7 +44,10 @@ export function both(x: Visibility, y: Visibility): Visibility {
 /** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
 export function fits(column: ColumnDefinition, value: Value): boolean {
   if (value === null) return column.nullable
-  if (column.type === 'text') return typeof value === 'string'
+  // Attachments are not built: the actor has none, so none is referred to.
+  if (column.attachment) return false
+  // Whether its bytes are of the column's format is for the format to say.
+  if (column.type === 'text' || column.type === 'blob') return typeof value === 'string'
   return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
 }
 
@@ -115,13 +119,13 @@ export class Table {
   insert(row: Row) {
     const given = Object.keys(row.values)
     const all = [...given, '_mofu_arrival', '_mofu_version', '_mofu_visibility', '_mofu_metadata']
-    this.sql.run(`insert into ${quote(this.name)} (${all.map(quote).join(', ')}) values (${all.map(() => '?').join(', ')})`, ...Object.values(row.values), row.arrival, row.version, row.visibility && JSON.stringify(row.visibility), metadata(row))
+    this.sql.run(`insert into ${quote(this.name)} (${all.map(quote).join(', ')}) values (${all.map(() => '?').join(', ')})`, ...given.map((c) => this.stored(c, row.values[c]!)), row.arrival, row.version, row.visibility && JSON.stringify(row.visibility), metadata(row))
     if (given.length < this.columns.size) Object.assign(row.values, this.get(row.key)!.values)
   }
   /** Writes the columns named, and Mofu's record of the row. */
   update(row: Row, written: string[]) {
     const set = [...written.map(quote), '_mofu_version', '_mofu_metadata'].map((c) => `${c} = ?`).join(', ')
-    this.sql.run(`update ${quote(this.name)} set ${set} where ${this.statements.where}`, ...written.map((c) => row.values[c]!), row.version, metadata(row), ...row.key)
+    this.sql.run(`update ${quote(this.name)} set ${set} where ${this.statements.where}`, ...written.map((c) => this.stored(c, row.values[c]!)), row.version, metadata(row), ...row.key)
   }
   delete(key: Key) {
     this.sql.run(this.statements.delete, ...key)
@@ -164,10 +168,13 @@ export class Table {
     return (first(this.sql.run(`select max(_mofu_version) as v from ${quote(this.name)}`))!.v as number | null) ?? 0
   }
 
+  private stored(column: string, value: Value) {
+    return value !== null && this.columns.get(column)!.type === 'blob' ? fromBase64(value as string) : value
+  }
   private read(row: Record<string, Value>): Row {
     const m = JSON.parse(row._mofu_metadata as string) as Metadata
     const values: Values = {}
-    for (const c of this.columns.keys()) values[c] = row[c]!
+    for (const [c, { type }] of this.columns) values[c] = type === 'blob' && row[c] !== null ? toBase64(row[c] as unknown as Uint8Array | ArrayBuffer) : row[c]!
     return {
       key: this.key.map((c) => row[c]!),
       values,

@@ -9,12 +9,7 @@
     "allowImportingTsExtensions": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "types": ["@cloudflare/workers-types", "vite/client", "node"],
-    "paths": {
-      "@mofu-sync/client": ["../../packages/api/src/client.ts"],
-      "@mofu-sync/sqlocal": ["../../packages/api/src/sqlocal.ts"],
-      "@mofu-sync/durable-objects": ["../../packages/api/src/server.ts"]
-    }
+    "types": ["@cloudflare/workers-types", "vite/client", "node"]
   },
   "include": ["server", "web", "*.ts"]
 }

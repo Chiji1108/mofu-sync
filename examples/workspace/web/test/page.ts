@@ -1,5 +1,6 @@
-import type { mofu } from './instead/client.ts'
 import type { SQLocal } from 'sqlocal'
+import { workspace as definition } from '../src/sync.gen.ts'
+import type { sync } from './instead/sync.ts'
 
 // Devices side by side, each a frame with the app in it and a database of its own. What is done is done as a person does
 // it, by the buttons and the boxes, and what is looked at is what is on the screen.
@@ -13,7 +14,7 @@ const is = (found: unknown, wanted: unknown, what: string) => {
   if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
 }
 
-type App = Window & { sync: Awaited<ReturnType<typeof mofu>>; sqlite: SQLocal; network(on: boolean, late?: number): void }
+type App = Window & { sync: typeof sync & { close(): void }; sqlite: SQLocal; network(on: boolean, late?: number): void }
 class Device {
   frame = document.createElement('iframe')
   id: string
@@ -40,7 +41,11 @@ class Device {
     return this.doc.body.innerText
   }
   get actor() {
-    return this.app.sync.actor(null, this.workspace)
+    return this.app.sync.actor(definition, this.workspace)
+  }
+  /** A file of the app's that no screen of it uses, as a screen would have it. */
+  module<T>(name: string): Promise<T> {
+    return (this.app as unknown as { eval(code: string): Promise<T> }).eval(`import('/src/${name}')`)
   }
   /** Every line of the channel, as it is read: `— New —` and what is missing are among them. */
   get lines() {
@@ -116,6 +121,34 @@ async function workspace() {
     reactions: (): Promise<{ messageId: string; userId: string; emoji: string }[]> => tell('reactions'),
     reads: (): Promise<{ userId: string; readTo: number }[]> => tell('reads'),
   }
+}
+
+/** Tabs of one browser, in which Alice is signed in. Elsewhere here Alice and Bob share one, and it is said of neither. The first may be deaf to the others. */
+async function together(w: Awaited<ReturnType<typeof workspace>>, count: number, deaf = false) {
+  localStorage.setItem('me', 'alice')
+  const tabs: Device[] = []
+  if (deaf) sessionStorage.setItem('deaf', 'yes')
+  for (let i = 0; i < count; i++) {
+    tabs.push(await w.device('alice-laptop').open(w.channelId))
+    sessionStorage.removeItem('deaf')
+  }
+  for (const tab of tabs) await until('it is shown', () => tab.line('line 2'))
+  is((await bytes(tabs[0]!.id)) > 0, true, 'a database')
+  // Asked with something unsent, it would say so and stay.
+  for (const tab of tabs) await until('the mark is sent', () => tab.app.sync.pending.current.length === 0)
+  return tabs as [Device, Device]
+}
+/** Whether a tab has gone to another page. */
+const leaves = (tab: Device) => {
+  const left = { done: false }
+  tab.frame.addEventListener('load', () => (left.done = true), { once: true })
+  return left
+}
+/** What the files of a device take. SQLocal makes an empty one again for a tab that had it open. */
+async function bytes(device: string) {
+  let n = 0
+  for await (const [name, file] of (await navigator.storage.getDirectory() as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) if (name.includes(device)) n += await file.getFile().then((f) => f.size, () => 0) // it may be gone by now
+  return n
 }
 
 const tests: Record<string, () => Promise<void>> = {
@@ -310,6 +343,85 @@ const tests: Record<string, () => Promise<void>> = {
 }
 
 Object.assign(tests, {
+  async 'who is typing is seen by the others in every tab, not by those they blocked, and is gone with the tab'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    const [alice, bob, other] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
+    for (const d of [alice, bob, other]) await until('the channel is shown', () => d.line('line 2') && d.actor.connection.current === 'synced')
+    await alice.type('I am', '[placeholder="A message"]')
+    for (const d of [bob, other]) await until('it is seen', () => d.text.includes('alice typing…'))
+    is(alice.text.includes('typing…'), false, 'what she sees of herself')
+    // In the tab that does not connect.
+    await other.type('so am I', '[placeholder="A message"]')
+    await until('Alice sees him', () => alice.text.includes('bob typing…'))
+    // One who comes later is told, and one who goes without a word is gone.
+    const phone = await w.device('alice-phone').open(w.channelId)
+    await until('her phone is told', () => phone.text.includes('alice, bob typing…') || phone.text.includes('bob, alice typing…'))
+    // As a tab is closed.
+    const from = performance.now()
+    other.frame.src = 'about:blank'
+    await until('he is gone', () => !alice.text.includes('bob typing…'))
+    is(performance.now() - from < 2000, true, 'at once')
+    // He blocks her: what he says of himself from then on is not for her.
+    await bob.app.sqlite.sql`insert into blocks (workspace, blocker, blocked) values (${bob.workspace}, 'bob', 'alice')`
+    await bob.actor.waitForPendingWrites()
+    await bob.type('behind her back', '[placeholder="A message"]')
+    await new Promise((r) => setTimeout(r, 500))
+    is([alice, phone].map((d) => d.text.includes('bob typing…')), [false, false], 'what she sees of him')
+    for (const d of [alice, bob, phone]) await d.close()
+  },
+  async 'a task that is done is cheered once, by whoever is connected, and is on the list of the person it is given to'() {
+    const w = await workspace()
+    const [alice, bob, home] = [await w.device('alice-laptop').open(), await w.device('bob-laptop').open(), w.device('bob-phone')]
+    const loaded = new Promise((done) => home.frame.addEventListener('load', done, { once: true }))
+    home.frame.src = `/?device=${home.id}`
+    await loaded
+    const title = `Water the plants ${w.channelId.slice(0, 4)}`
+    await alice.write(title, '[placeholder="A task"]')
+    await until('Bob has it', () => bob.text.includes(title))
+    const [task] = await alice.app.sqlite.sql<{ id: string }>`select id from tasks where title = ${title}`
+    const { assign } = await alice.module<typeof import('../src/tasks.ts')>('tasks.ts')
+    await assign(task!.id, 'bob')
+    await until('it is on his list, on a device that does not hold the workspace', () => home.text.includes(title))
+    is((await home.app.sqlite.sql`select 1 from tasks`).length, 0, 'what that device has of the workspace')
+    alice.doc.querySelector<HTMLElement>('[role=checkbox]')!.click()
+    for (const d of [alice, bob]) await until('it is cheered', () => d.text.includes('A task is done'))
+    await until('it is done on his list', () => home.text.includes(`✓ ${title}`))
+    await until('the cheer is over', () => !bob.text.includes('A task is done'))
+    await assign(task!.id, 'alice')
+    await until('it is his no more', () => !home.text.includes(title))
+    for (const d of [alice, bob, home]) await d.close()
+  },
+  async 'notes: what two people write in one document, connected or not, is in both, and the list of tasks is as it was'() {
+    const w = await workspace()
+    const [alice, bob] = [await w.device('alice-laptop').open(), await w.device('bob-laptop').open()]
+    await alice.write('A task with notes', '[placeholder="A task"]')
+    await until('Bob has the task', () => bob.text.includes('A task with notes'))
+    const [task] = await alice.app.sqlite.sql<{ id: string }>`select id from tasks`
+    const open = async (d: Device) => (await d.module<typeof import('../src/notes.ts')>('notes.ts')).openNotes(task!.id)
+    const [hers, his] = [await open(alice), await open(bob)]
+    const words = (notes: typeof hers) => notes.doc.getText('notes').toString()
+    hers.doc.getText('notes').insert(0, 'milk')
+    await until('Bob reads it', () => words(his) === 'milk')
+    // Each writes while neither hears the other.
+    for (const d of [alice, bob]) d.app.network(false)
+    hers.doc.getText('notes').insert(4, ' and bread')
+    his.doc.getText('notes').insert(0, 'buy ')
+    // Closed before it was saved, it is saved.
+    await hers.close()
+    await his.close()
+    for (const d of [alice, bob]) d.app.network(true)
+    for (const d of [alice, bob]) {
+      const again = await open(d)
+      await until(`${d.id} has both`, () => words(again) === 'buy milk and bread')
+      await again.close()
+      is(d.text.includes('A task with notes'), true, 'the list of tasks')
+      await d.actor.waitForPendingWrites()
+    }
+    await alice.write('Another task', '[placeholder="A task"]')
+    for (const d of [alice, bob]) await until('the list goes on', () => d.text.includes('Another task'))
+    for (const d of [alice, bob]) await d.close()
+  },
   async 'removed while away: the rest goes on, what was written is kept, and after a new invitation it is the person who sends it'() {
     const w = await workspace()
     await w.say(0, 3)
@@ -579,26 +691,58 @@ Object.assign(tests, {
   async 'signing out in one tab: the others show nothing of it any more, and nothing of it is on the device'() {
     const w = await workspace()
     await w.say(0, 3)
-    // Who is signed in is one for a whole browser. Elsewhere here Alice and Bob share one, and it is said of neither.
-    localStorage.setItem('me', 'alice')
-    const tabs = [await w.device('alice-laptop').open(w.channelId), await w.device('alice-laptop').open(w.channelId)]
-    for (const tab of tabs) await until('it is shown', () => tab.line('line 2'))
-    /** What is in each file of theirs. SQLocal makes an empty one again for a tab that had it open. */
-    const bytes = async () => {
-      const sizes: number[] = []
-      for await (const [name, file] of (await navigator.storage.getDirectory() as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) if (name.includes(tabs[0]!.id)) sizes.push(await file.getFile().then((f) => f.size, () => 0)) // it may be gone by now
-      return sizes
-    }
-    is((await bytes()).some((n) => n > 0), true, 'a database')
-    // Asked with something unsent, it would say so and stay.
-    for (const tab of tabs) await until('the mark is sent', () => tab.app.sync.pending.current.length === 0)
-    const left = tabs.map((tab) => new Promise((done) => tab.frame.addEventListener('load', done, { once: true })))
-    await tabs[1]!.press('Sign out')
+    const tabs = await together(w, 2)
+    const [first, second] = tabs
+    // One of them is in the middle of a write that never ends.
+    void first.app.sqlite.transaction(() => new Promise(() => {})).catch(() => {})
+    const left = tabs.map(leaves)
+    await second.press('Sign out')
     await w.say(3, 2)
-    await Promise.race([Promise.all(left), new Promise((_, no) => setTimeout(() => no(new Error(`a tab stayed: ${JSON.stringify(tabs.map((t) => [t.app.location.pathname, t.lines]))}`)), 5000))])
-    await new Promise((r) => setTimeout(r, 1000))
-    is((await bytes()).filter((n) => n > 0), [], 'what is in the files')
+    await until('both have left', () => left.every((l) => l.done))
+    is(await bytes(first.id), 0, 'what is in the files')
     for (const tab of tabs) tab.frame.remove()
+  },
+  async 'signing out while another tab is stopped: nothing is deleted beneath it, that is said, and it is done once the tab is gone'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    const tabs = await together(w, 2, true)
+    const [stopped, second] = tabs
+    const left = tabs.map(leaves)
+    await second.press('Sign out')
+    await until('it is said', () => second.text.includes('Close the other tabs of this app'))
+    is([left.map((l) => l.done), (await bytes(second.id)) > 0, !!stopped.line('line 2')], [[false, false], true, true], 'who has left, and whether the file is there')
+    // It was not told. Shown again, it looks for itself.
+    stopped.doc.dispatchEvent(new Event('visibilitychange'))
+    await until('both have left', () => left.every((l) => l.done))
+    is(await bytes(second.id), 0, 'what is in the files')
+    for (const tab of tabs) tab.frame.remove()
+  },
+  async 'another signs in, in another tab: nothing of hers is sent as him, and it is there when she signs in again'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    const [alice] = await together(w, 1, true)
+    alice.app.network(false)
+    await alice.write('hers alone')
+    await until('it waits', () => alice.line('hers alone')?.includes('Waiting for a connection'))
+    localStorage.setItem('cookie', 'bob')
+    localStorage.setItem('me', 'bob')
+    const bob = await w.device('bob-laptop').open(w.channelId)
+    await until('his is shown', () => bob.line('line 2'))
+    is(bob.line('hers alone'), undefined, 'what he sees of it')
+    // Her tab has not heard, and connects with what is now his session.
+    alice.app.network(true)
+    await until('she is told', () => alice.text.includes('Sign in again'))
+    is((await w.messages()).length, 3, 'what was sent')
+    const left = leaves(alice)
+    alice.doc.dispatchEvent(new Event('visibilitychange'))
+    await until('her tab has left', () => left.done)
+    await bob.close()
+    alice.frame.remove()
+    localStorage.removeItem('cookie')
+    localStorage.setItem('me', 'alice')
+    const again = await w.device('alice-laptop').open(w.channelId)
+    await until('it is sent, as hers', async () => (await w.messages()).some((m) => m.body === 'hers alone' && m.author === 'alice'))
+    await again.close()
   },
 } satisfies typeof tests)
 

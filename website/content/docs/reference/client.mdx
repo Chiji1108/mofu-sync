@@ -1,12 +1,11 @@
 ---
 title: The client
-description: The proposed API of a client in TypeScript, read from its declarations.
+description: The API of the client in TypeScript, read from its types.
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented. These tables are made from the declarations in
-`packages/api`, which the example app compiles against, so they change
-when the declarations do ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+These tables are made from the types of `@mofu-sync/client`, and may change before the first release. `attachments` and `token` are
+not built ([Not there yet](/docs/ecosystem/packages#not-there-yet)).
 </Callout>
 
 How it is used is in
@@ -26,24 +25,24 @@ How it is used is in
 
 ## `mofu(options)`
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Options" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Options" />
 
 It gives back:
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Mofu" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Mofu" />
 
 ## A value that changes
 
 `status`, `connection`, `ranges`, `pending` and whatever else changes by itself is a `Live`:
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Live" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Live" />
 
 ## A sync actor
 
 What `actor(definition, id)` gives. Naming one connects to nothing
 ([Holding many, connected to some](/docs/architecture/device#holding-many-connected-to-some)).
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Actor" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Actor" />
 
 ### `connection`
 
@@ -76,11 +75,11 @@ Whether what is asked of is on this device. An actor has one for the tables it h
 
 ### A partition
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Partition" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Partition" />
 
 `ranges` tells of what is here:
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="HeldRange" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="HeldRange" />
 
 ### What waits for the actor
 
@@ -100,7 +99,7 @@ What happens to a page that is larger than the actor can send is [not settled](/
 
 `removeFromDevice()` fails with this, and changes nothing, where something is only on this device:
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="PendingChangesError" />
+<auto-type-table path="../../../../packages/client/src/mofu.ts" name="PendingChangesError" />
 
 ### Presence and broadcast
 
@@ -112,7 +111,7 @@ What happens to a page that is larger than the actor can send is [not settled](/
 
 Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the-app)).
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Attachments" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Attachments" />
 
 `create` gives a reference, which is what an attachment column holds:
 
@@ -129,7 +128,7 @@ Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the
 
 `uploads` lists the attachments this device made that are on their way:
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Upload" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Upload" />
 
 ## A change that was not applied
 
@@ -184,8 +183,8 @@ export function unlessStopped(error: unknown) {
 What the core needs of the SQLite an app runs on. `sqlocal()` gives one;
 a package for another SQLite gives the same.
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Database" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Database" />
 
 And of where the bytes of attachments are kept, as `opfs()` gives it:
 
-<auto-type-table path="../../../../packages/api/src/client.ts" name="Files" />
+<auto-type-table path="../../../../packages/client/src/types.ts" name="Files" />

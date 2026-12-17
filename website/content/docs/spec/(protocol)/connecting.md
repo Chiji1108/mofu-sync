@@ -204,10 +204,9 @@ may be ones the actor has seen under other operations, and the actor would
 take those for applied.
 
 The device then does nothing with the welcome and closes the socket. It
-connects to no actor, keeps its outbox, and tells the app. Nothing is
-stored of it: after the app is started again the next welcome says the same.
+must not send what is in its outbox under this client id.
 
-The app may have it **go on as a new client**. In one transaction the
+It **goes on as a new client**, by itself or when the app says so. In one transaction the
 device takes a new client id, and for every actor it syncs empties the
 outbox, telling the app **removed** of every operation, has no in-flight
 batch, and gives up its cursor. None is told *reset*: the database as it

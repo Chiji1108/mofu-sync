@@ -1,4 +1,4 @@
-import { toActor } from '../src/index.ts'
+import { toActor } from '../src/actor.ts'
 import type { TestActor } from '../test/actor.ts'
 
 export { TestActor } from '../test/actor.ts'

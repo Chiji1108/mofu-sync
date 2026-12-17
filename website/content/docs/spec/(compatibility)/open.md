@@ -84,8 +84,8 @@ title: Open questions
   by its row.
 - Whether a merging column takes a version when a merge payload is merged. No
   device reads one: nothing is judged against it.
-- The largest presence. All the presences of a socket must fit in what
-  the host keeps with it, which is read as 2KB and not tried. And how
+- The largest presence. The server that is built keeps 4,000 characters of
+  JSON for all of a socket's, and passes over what does not fit; the protocol names no figure. And how
   often a device may say one before the actor passes over the rest.
 - Whether a rejected `say` should be told to its sender.
 - Which differences between two manifests an actor may take

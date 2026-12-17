@@ -9,15 +9,14 @@ import { Host } from '../../../packages/durable-objects/test/host.ts'
 import { inChrome } from '../../../packages/sqlocal/test/chrome.ts'
 
 // Databases from before there was sync, opened by the app that has it: in a Chrome, with the example's own migrations, its
-// own `startSync`, the client that is built, and its actor in workerd.
+// own `startSync`, and its actor in workerd.
 
 const here = import.meta.dirname
 const folder = mkdtempSync(`${tmpdir()}/mofu-todos-`)
-const host = await new Host(mkdtempSync(`${folder}/h-`), { entry: `${here}/actor.ts`, alias: { '@mofu-sync/durable-objects': resolve(here, '../../workspace/web/test/proposed.ts') } }).start()
+const host = await new Host(mkdtempSync(`${folder}/h-`), { entry: `${here}/actor.ts` }).start()
 const server = await createServer({
   configFile: false, root: resolve(here, '..'), logLevel: 'error', cacheDir: `${folder}/vite`,
   plugins: [sqlocal()],
-  resolve: { alias: { '@mofu-sync/client': `${here}/client.ts` } },
   optimizeDeps: { entries: ['test/page.ts', 'test/app.ts'] },
   server: { port: 5197, fs: { allow: [resolve(here, '../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
 })

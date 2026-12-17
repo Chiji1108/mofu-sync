@@ -1,7 +1,7 @@
 // The proposed API of the package for a browser's own file system (OPFS),
 // as types: where a browser keeps the bytes of attachments.
 
-import type { Files } from './client.ts'
+import type { Files } from '@mofu-sync/client'
 
 /**
  * The bytes of attachments in the browser's own file system (OPFS), in a

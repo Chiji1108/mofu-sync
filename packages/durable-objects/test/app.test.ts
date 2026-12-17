@@ -1,0 +1,225 @@
+import { after, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as Y from 'yjs'
+import { digest, type Manifest } from '@mofu-sync/definition'
+import { toBase64 } from '@mofu-sync/definition/merge'
+import type { Changes, Operation, Said, Values } from '@mofu-sync/server'
+import { Host, until } from './host.ts'
+
+// An app's server in workerd, through what an app is given: its rows as Drizzle has them, its checks, its members.
+
+const all: Host[] = []
+const world = async () => {
+  // Drizzle makes a Buffer of a blob it reads.
+  const w = new Host(mkdtempSync(join(tmpdir(), 'mofu-')), { entry: new URL('./app.ts', import.meta.url).pathname, actors: { APPS: 'AppActor' }, flags: ['nodejs_compat'] })
+  all.push(w)
+  return w.start()
+}
+after(async () => {
+  for (const w of all) {
+    await w.stop()
+    rmSync(w.folder, { recursive: true })
+  }
+})
+
+const value = (name: string, type: 'text' | 'integer' = 'text', nullable = false) => ({ name, type, nullable, representation: 'value' as const })
+const manifest: Manifest = {
+  actor: 'app',
+  tables: [
+    { name: 'members', key: ['user_id'], paged: false, columns: [value('user_id'), value('role')] },
+    { name: 'tasks', key: ['id'], paged: false, columns: [value('id'), value('title'), value('due_at', 'integer', true), value('labels'), value('done', 'integer'), { ...value('votes', 'integer'), representation: 'counter' }, { name: 'notes', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }, value('size')] },
+    { name: 'log', key: ['id'], paged: false, columns: [value('id'), value('line')] },
+  ],
+}
+const older = (without: string): Manifest => ({ ...manifest, tables: manifest.tables.map((t) => ({ ...t, columns: t.columns.filter((c) => c.name !== without) })) })
+
+/** A socket, and what is heard on it. */
+class Line {
+  heard: any[] = []
+  closed = false
+  private ws!: WebSocket
+  private seq = 0
+  private host: Host
+  private who: string
+  constructor(host: Host, who: string) {
+    this.host = host
+    this.who = who
+  }
+  async open(client = this.who, contract = digest(manifest), kind = 'app') {
+    const ws = (this.ws = new WebSocket(`ws://${this.host.at}/sync/${kind}/one${this.who && `?as=${this.who}`}`))
+    ws.addEventListener('message', (e) => this.heard.push(JSON.parse(e.data as string)))
+    ws.addEventListener('close', () => (this.closed = true))
+    await new Promise((open, no) => (ws.addEventListener('open', open), ws.addEventListener('error', no)))
+    this.send({ type: 'hello', contract, client, account: this.who, actor: null, cursor: null, syncedIdentity: null })
+    await until('it is answered', () => this.heard.length > 0)
+    return this
+  }
+  send(m: object) {
+    this.ws.send(JSON.stringify(m))
+  }
+  close() {
+    this.ws.close()
+  }
+  /** One operation as a batch, and the result of it. */
+  async push(op: object): Promise<string[]> {
+    const seq = ++this.seq
+    this.send({ type: 'push', batch: seq, ops: [{ table: 'tasks', gen: 'g', ...op, seq } as Operation] })
+    const of = () => (this.heard as Changes[]).find((m) => m.batch?.number === seq && m.results?.length)
+    await until('the batch is answered', () => !!of())
+    return of()!.results![0]!.slice(1) as string[]
+  }
+  insert(id: string, values: Values, gen = `g-${id}`) {
+    return this.push({ kind: 'insert', key: [id], gen, values: { id, due_at: null, labels: '[]', done: 0, votes: 0, notes: null, ...values }, seen: 0 })
+  }
+  get rows() {
+    return this.heard.flatMap((m: Changes) => (m.type === 'changes' ? m.changes : []))
+  }
+  get said(): Said[] {
+    return this.heard.filter((m) => m.type === 'said')
+  }
+}
+const notes = (line: string) => {
+  const doc = new Y.Doc()
+  doc.getText().insert(0, line)
+  return toBase64(Y.encodeStateAsUpdate(doc))
+}
+
+test('rows are to the app what Drizzle says they are, in its checks, in what it is told and in what it writes', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice', role: 'owner' })
+  const a = await new Line(w, 'alice').open()
+  assert.deepEqual(await a.insert('t', { title: 'who am I', due_at: 5, labels: '["b"]', notes: notes('one') }), ['applied'])
+  const [t] = await w.tell('tasks')
+  assert.deepEqual({ ...t, notes: undefined }, { id: 't', title: 'owner', due: 5000, labels: ['b'], done: false, votes: 0, size: 'small', notes: undefined })
+  // A resolution of the app's own is given a list, and what it gives is stored as one.
+  await a.push({ kind: 'update', key: ['t'], gen: 'g-t', values: { labels: { value: '["a"]', base: 0 } }, payloads: { notes: { payload: notes('two') } } })
+  const [after] = await w.tell('tasks')
+  assert.deepEqual(after.labels, ['a', 'b'])
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, Uint8Array.from(after.notes))
+  assert.ok(doc.getText().toString().includes('one') && doc.getText().toString().includes('two'))
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', amounts: { votes: { amount: 2 } } }), ['rejected', 'one vote at a time'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', values: { due_at: { value: -1, base: 0 } } }), ['rejected', 'a date that is past'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', payloads: { notes: { payload: toBase64(Uint8Array.of(255, 255, 1)) } } }), ['rejected', 'not a document in the format "yjs"'])
+  assert.deepEqual(await a.push({ kind: 'insert', table: 'log', key: ['l'], values: { id: 'l', line: 'x' }, seen: 0 }), ['rejected', 'only the server writes this'])
+
+  // The server's own: a default made in code, one of the table's, and an amount.
+  await w.tell('insert', { title: 'From the server' })
+  await w.tell('update', { id: 'made by the server' })
+  await w.tell('reset', { id: 'made by the server' })
+  assert.deepEqual((await w.tell('tasks'))[1], { id: 'made by the server', title: 'From the server', due: 1000, labels: ['b', 'a'], done: true, votes: 0, notes: null, size: 'small' })
+  await until('the device has all of it', () => a.rows.some((c) => c.kind === 'update' && c.values.votes === 0))
+  assert.deepEqual(a.rows.filter((c) => c.key[0] === 'made by the server').map((c) => c.kind !== 'delete' && c.values), [
+    { id: 'made by the server', title: 'From the server', due_at: 1, labels: '[]', done: 0, votes: 0, notes: null, size: 'small' },
+    { done: 1, votes: 2, labels: '["b","a"]' }, { votes: 0 },
+  ])
+  await until('it is cheered', () => a.said.length > 0)
+  assert.deepEqual(a.said, [{ type: 'said', identity: null, event: { finished: 'made by the server' } }])
+  const heard = await w.tell('heard')
+  assert.deepEqual(heard.slice(0, 1), [{ kind: 'insert', title: 'owner', due: true, was: null }])
+  assert.deepEqual(heard[3].was, { done: false, votes: 0, labels: [] })
+
+  assert.match((await w.tell('db')).error, /is synced/)
+  assert.match((await w.tell('no key')).error, /by its key: id/)
+})
+
+test('whoever has a row among the members is let in, for as long as it is there, and one let in again is another member', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice' })
+  const no = await new Line(w, 'bob').open()
+  assert.deepEqual(no.heard, [{ type: 'refused', reason: 'refused' }])
+  await w.tell('join', { who: 'bob' })
+  const b = await new Line(w, 'bob').open()
+  assert.equal(b.heard[0].type, 'welcome')
+  await w.tell('leave', { who: 'bob' })
+  await w.tell('insert', { title: 'After he left' })
+  await until('he is told', () => b.closed)
+  assert.deepEqual(b.heard.at(-1), { type: 'refused', reason: 'refused' })
+  assert.ok(!JSON.stringify(b.heard).includes('After he left'))
+  await w.tell('join', { who: 'bob' })
+  const again = await new Line(w, 'bob').open()
+  assert.notEqual(again.heard[0].identity, b.heard[0].identity)
+})
+
+test('whom a row is for is said by the check or the server, and the app\'s own queries can ask it', async () => {
+  const w = await world()
+  for (const who of ['alice', 'bob']) await w.tell('join', { who })
+  const [a, b] = [await new Line(w, 'alice').open(), await new Line(w, 'bob').open()]
+  await a.insert('1', { title: 'secret' })
+  await a.insert('2', { title: 'not for bob' })
+  await a.insert('3', { title: 'for all' })
+  await until('bob has what is for him', () => b.rows.some((c) => c.key[0] === '3'))
+  assert.deepEqual(b.rows.filter((c) => c.table === 'tasks').map((c) => c.key[0]), ['3'])
+  const seen = async (who: string) => (await w.tell('seen by', { who })).map((r: { seen: boolean }) => r.seen)
+  assert.deepEqual([await seen('alice'), await seen('bob'), await seen('carol')], [[true, true, true], [false, false, true], [false, true, true]])
+  const arrivals = (await w.tell('seen by', { who: 'alice' })).map((r: { arrival: number }) => r.arrival)
+  assert.deepEqual(arrivals, arrivals.toSorted((x: number, y: number) => x - y))
+})
+
+test('who is here is relayed and not stored, through a sleep of the actor too, and is gone with the socket', async () => {
+  const w = await world()
+  for (const who of ['alice', 'bob']) await w.tell('join', { who })
+  const [a, b] = [await new Line(w, 'alice').open(), await new Line(w, 'bob').open()]
+  a.send({ type: 'say', speaker: 0, presence: 'here' })
+  await until('bob hears', () => b.said.length === 1)
+  a.send({ type: 'say', speaker: 0, presence: 'rude' })
+  a.send({ type: 'say', speaker: 0, presence: 'quiet' })
+  await until('it is gone for bob', () => b.said.length === 2)
+  assert.deepEqual(b.said.map((m) => ('presence' in m ? m.presence : undefined)), ['here', null])
+  a.send({ type: 'say', speaker: 0, presence: 'back' })
+  a.send({ type: 'say', event: 'hello' })
+  await until('and an event', () => b.said.length === 4)
+  assert.deepEqual(b.said.at(-1), { type: 'said', identity: 'alice', event: 'hello' })
+  assert.deepEqual(a.said, [])
+  // workerd puts it to sleep 10 seconds after the last message.
+  const born = await w.tell('born')
+  await new Promise((r) => setTimeout(r, 12_000))
+  assert.notEqual(await w.tell('born'), born)
+  a.close()
+  await until('gone with the socket', () => b.said.length === 5)
+  assert.deepEqual(b.said.at(-1), { type: 'said', connection: (b.said[0] as { connection: number }).connection, identity: 'alice', speaker: 0, presence: null })
+})
+
+test('a device of an earlier build that is taken connects, and one of another is told to update', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice' })
+  const old = await new Line(w, 'alice').open('old', digest(older('size')))
+  assert.equal(old.heard[0].type, 'welcome')
+  assert.deepEqual(await old.insert('t', { title: 'From the old one' }), ['applied'])
+  assert.equal((await w.tell('tasks'))[0].size, 'small')
+  assert.deepEqual((await new Line(w, 'alice').open('older', digest(older('title')))).heard, [{ type: 'incompatible' }])
+})
+
+test('the Worker tells one who is not signed in so, knows no other kind, and takes no page of another site', async () => {
+  const w = await world()
+  const nobody = await new Line(w, '').open()
+  assert.deepEqual(nobody.heard, [{ type: 'refused', reason: 'unauthenticated' }])
+  const get = async (path: string, headers = {}) => (await fetch(`http://${w.at}${path}`, { headers })).status
+  assert.deepEqual([await get('/sync/other/one?as=alice'), await get('/sync/toString/one?as=alice'), await get('/sync/app/one')], [404, 404, 401])
+  assert.equal(await get('/sync/app/one?as=alice', { origin: 'https://evil.example' }), 403)
+  // Let through, it is told that a socket is what is wanted.
+  assert.deepEqual([await get('/sync/app/one?as=alice', { origin: 'https://friend.example' }), await get('/sync/app/one?as=alice', { origin: `http://${w.at}` })], [426, 426])
+})
+
+test('an actor that was ended is so for good: who is connected is told, what it stored is gone, and it does not begin again', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice' })
+  const a = await new Line(w, 'alice').open()
+  await a.insert('t', { title: 'One' })
+  await w.tell('destroy')
+  await until('she is told', () => a.closed)
+  assert.deepEqual(a.heard.at(-1), { type: 'refused', reason: 'ended' })
+  let stored: { tables: string[]; kv: string[] } = { tables: ['?'], kv: [] }
+  for (let i = 0; i < 100 && stored.tables.length > 0; i++) {
+    await new Promise((r) => setTimeout(r, 50))
+    stored = await w.tell('stored')
+  }
+  assert.deepEqual(stored, { tables: [], kv: ['mofu-ended'] })
+  await w.tell('stop')
+  assert.deepEqual((await new Line(w, 'alice').open()).heard, [{ type: 'refused', reason: 'ended' }])
+  assert.match((await w.tell('join', { who: 'alice' })).error, /ended/)
+  assert.deepEqual(await w.tell('stored'), { tables: [], kv: ['mofu-ended'] })
+})

@@ -157,14 +157,19 @@ synced are left as they are.
 
 The app writes a whole document to a merging column, as it writes any
 value. A trigger cannot say what one document holds that another does
-not, so the operation records only that the column was written.
+not, so the operation records only that the column was written. While such an
+operation of the same row generation and the same column generation is in the outbox and in no batch, another write of the column adds none: the
+one that waits says it already. The row generation is the first the row lists.
 
 - **What the app sees.** For a merging column that an operation in the
   outbox names, the app's table holds the app's own document. When the rows
   are worked out again, the column is written as the confirmed document
   with the app's own merged into it. A column no operation names is
   written as confirmed. So a merge payload that arrives is under the app's
-  unanswered writes at once, and takes nothing from them.
+  unanswered writes at once, and takes nothing from them. What was merged in so
+  is of the app's own document from then on, for the app writes the whole of it: where two devices
+  made a row of one key, and the confirmed one is deleted while the app's waits, what the app was shown of its document is sent within the app's. A
+  device that was away when that row came and went was not shown it, and sends its own alone.
 - **What is sent.** When a push is made, a merging column an update names
   carries the part of the app's document that the confirmed document
   does not hold, and an insert carries the app's document. A format that

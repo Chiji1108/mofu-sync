@@ -7,10 +7,9 @@ tables, prefixed `mofu_`, in it.
 
 ## Setting it up
 
-<Callout title="Proposed API" type="warn">
-This code shows how it is meant to read. It is taken
-from [the example app](/docs/build), and may change before
-the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
+for [what is listed as missing](/docs/ecosystem/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
 The app opens its database as before, then gives Mofu its tables, its
@@ -471,10 +470,15 @@ So what Alice wrote offline is never sent as Bob, and Bob is not told of it.
   file as someone signs out, and first asks `pending` whether something would be lost:
 
 ```ts title="web/src/sign-out.ts"
-await client.deleteDatabaseFile(undefined, true)
-const kept = await navigator.storage.getDirectory()
-await kept.removeEntry(`files-${me}`, { recursive: true }).catch(() => {}) // none was ever kept
+await navigator.locks.request(open, async () => {
+  await client.deleteDatabaseFile(undefined, true)
+  const kept = await navigator.storage.getDirectory()
+  await kept.removeEntry(`files-${me}`, { recursive: true }).catch(() => {}) // none was ever kept
+})
 ```
+
+  The lock is the app's, and each of its tabs holds it while it has the file open: the file goes when the last of them has left, and
+  not when they were told to ([chapter 6](/docs/build/invite-teammates)).
 
 - **What the app copied elsewhere is the app's to remove**: an image cache, a notification, a widget's own file.
 
@@ -980,6 +984,8 @@ The app changes its tables with its own migrations, as before. Mofu follows.
   later write to the table fails. So a migration that drops a column,
   or rebuilds or drops a synced table, runs where Mofu has taken its triggers off.
   Swift's `migrate` is the same. With Room the app migrates first, and how Mofu's triggers are off for such a migration there is not settled.
+- **Mofu takes its triggers off only where the app's tables are others than at the last start.** One thing is not caught then: a tab still
+  on the old build that writes in that moment. What it writes is in the app's table, and is not recorded.
 - **What a migration writes there is not sent.** Every device
   runs the same migration; each sending its result would be the same edit
   many times over, some of them over newer values. Values that must change

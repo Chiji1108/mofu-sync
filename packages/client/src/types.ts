@@ -1,16 +1,8 @@
-// The proposed API of a JavaScript client, as types. Nothing here is
-// implemented: it is here so that the code on the site is checked by a
-// compiler, and so that what cannot be said in types shows.
-//
-// A client is three parts. This one is the core: the protocol, the outbox,
-// the one rule for applying a change. It is given a database by a package
-// for the SQLite the app runs on (`@mofu-sync/sqlocal`), and reads the app's
-// tables as Drizzle declares them.
+// What an app sees of the client, as types: its definitions and its own tables say what may be asked of what.
 
-import type { Definition, Reference } from './definition.ts'
-import type { Merged } from './merge.ts'
-
-export type { Definition, Manifest, Reference } from './definition.ts'
+import type { Definition, Reference } from '@mofu-sync/definition'
+import type { Merged } from '@mofu-sync/definition/merge'
+import type { Transactions } from './device.ts'
 
 /**
  * A value that changes: what it is now, and a call on each change. It is
@@ -36,7 +28,8 @@ type ActorColumn<D extends Definition> = D['manifest']['actor']
 
 /** Says where the app's tables do not fit the definitions: the columns by name, with the one for the sync actor. */
 type Fits<S, D extends Definition> = {
-  [K in keyof S]: S[K] extends Table
+  [K in keyof S]: string extends SyncedName<D> ? S[K] // a definition read as data, whose tables the compiler does not know
+    : S[K] extends Table
     ? S[K]['_']['name'] extends SyncedName<D>
       ? [Misfit<S[K], Holding<D, S[K]['_']['name']>>] extends [never] ? S[K] : { 'does not fit the definition': Misfit<S[K], Holding<D, S[K]['_']['name']>> }
       : S[K]
@@ -49,15 +42,30 @@ type Differ<A, B> = Exclude<A, B> | Exclude<B, A>
 // ------------------------------------------------------ what it sits on
 
 /** What the core needs of the SQLite the app runs on. A package for one gives this. */
-export type Database = {
-  /** Statements run as one transaction on the database the app writes through. */
-  transaction<T>(run: (sql: (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]>) => Promise<T>): Promise<T>
-  /** Called after a commit that may have written to Mofu's log, on this connection or another. */
+export type Database = Transactions & {
+  /**
+   * Called after a commit that may have written to the outbox or to what the device says it holds (`mofu_partitions`, `mofu_asked`,
+   * `mofu_outcomes`), on this connection or another, and after the app's own queries were told of it: what is said of rows is said
+   * no sooner than they are shown.
+   */
   committed(listener: () => void): () => void
-  /** Run by one at a time of those that have the database open: the one that sends and receives. */
+  /** Run by one at a time of those that have the database open: the one that sends and receives. It ends when the promise it gives does. */
   alone(run: () => Promise<void>): Promise<void>
-  /** Tell whatever watches the database that these tables were written. Not given where it notices by itself. */
-  wrote?(tables: string[]): void
+  /** What those that have the database open say to one another. One that has it to itself needs none. */
+  tabs?: Tabs
+}
+/**
+ * What is held is known of the tabs that are open, and is never written down: one that is closed, or is killed, holds nothing from
+ * then on, and nobody has to find that out and put it right.
+ */
+export type Tabs = {
+  /** Holds a name until the function it gives is called, or this tab is no more. */
+  hold(name: string): () => void
+  /** The names held by any tab, this one too. */
+  held(): Promise<Set<string>>
+  /** Says something to every tab, this one too. */
+  say(what: object): void
+  listen(listener: (what: any) => void): () => void
 }
 
 /** What the core needs of where a device keeps the bytes of attachments. A package for one gives this (`opfs()`). */
@@ -76,8 +84,8 @@ export type Options<S, D extends readonly Definition[]> = {
   /** The database the app already has open, from the package for the SQLite it runs on. */
   database: Database
   /**
-   * The app's own migrations, run before anything else and where Mofu's triggers are off: what they write is not sent. Left out,
-   * the database is migrated already.
+   * The app's own migrations, run before anything else. Where the app's tables are not as this database was last opened with, Mofu's
+   * triggers are off meanwhile, and what is written is not sent. Left out, the database is migrated already.
    */
   migrate?(): Promise<unknown>
   /**
@@ -97,12 +105,12 @@ export type Options<S, D extends readonly Definition[]> = {
   /**
    * What the app's Worker knows the person by, asked for before each
    * connection and each request. Left out, a browser sends the cookies it
-   * has for `server`, as it does with any request to the app's own site.
+   * has for `server`, as it does with any request to the app's own site. It is not built yet.
    */
   token?(): Promise<string | null>
   /** A library for each format a payload column names (`yjs()`). Opening fails where one is missing. */
-  formats?: Merged<any>[]
-  /** Where this device keeps the bytes of attachments. Left out, the app has no attachments. */
+  formats?: Merged[]
+  /** Where this device keeps the bytes of attachments. Left out, the app has no attachments. They are not built yet. */
   attachments?: Files
   /** How many days a partition that nothing holds stays on this device. Left out, 7. */
   keepDays?: number
@@ -136,25 +144,6 @@ export type Connection =
   | 'synced' // nothing to send, and everything received
   | 'incompatible' // the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept, and Mofu tries again
   | Stopped
-
-/**
- * What was waited for will not come: Mofu has stopped trying to reach the
- * sync actor. What was brought in before it stays.
- */
-export declare class UnavailableError extends Error {
-  readonly reason: Stopped
-}
-
-/** What only this device has would be lost. Nothing was changed. */
-export declare class PendingChangesError extends Error {
-  /** A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it. */
-  readonly writes: boolean
-  /** A file the server is not known to have: on its way, or rejected, for which no wait helps. `uploads` says which. */
-  readonly uploads: boolean
-}
-
-/** The database is another person's. Nothing was read or changed. */
-export declare class AnotherIdentityError extends Error {}
 
 /** Ends a wait, and nothing else. */
 export type Waiting = { signal?: AbortSignal }
@@ -354,6 +343,3 @@ export type Mofu<S, D extends readonly Definition[]> = {
    */
   pending: Live<{ kind: string; id: string }[]>
 }
-
-/** Runs the app's migrations, and makes Mofu's tables and triggers match the app's tables. It does not wait for a connection. */
-export declare function mofu<S, const D extends readonly Definition[]>(options: Options<S, D>): Promise<Mofu<S, D>>

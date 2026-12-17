@@ -3,11 +3,10 @@ title: "6. Invite teammates"
 description: "Sign-in is the app's own. Who is in is asked of the server, and someone removed is told so."
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
+this chapter uses of Mofu is built ([Packages](/docs/ecosystem/packages#built)). What of the app was run, and where:
+[Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
@@ -186,7 +185,7 @@ export const me = localStorage.getItem('me')!
 ```
 
 ```ts title="web/src/db.ts"
-export const client = new SQLocalDrizzle({ databasePath: `workspace-${me}-${device}.sqlite3`, reactive: true })
+const databasePath = `workspace-${me}-${device}.sqlite3`
 ```
 
 A person who signs in next has a file of their own, and Mofu, given `identity: me`, does not open one for anyone else
@@ -201,19 +200,36 @@ export async function signOut(discard = false) {
   // First, as it needs the network: without it nothing here is touched.
   const { error } = await authClient.signOut()
   // ...
-  // Every other tab leaves first. One that stayed would go on showing what is theirs, and one in the middle of a write
-  // would keep the file from being deleted.
+  // The other tabs are told to leave. That they have left is known only once each has let go of the file: a tab that is
+  // stopped, or in the middle of something, has not heard yet.
   localStorage.removeItem('me')
-  await client.deleteDatabaseFile(undefined, true)
+  letGo()
+  const waiting = setTimeout(() => say('Close the other tabs of this app: until then your data stays on this device'), 2000)
+  await navigator.locks.request(open, async () => {
+    await client.deleteDatabaseFile(undefined, true)
 ```
 
-The browser tells the other tabs, and each of them leaves:
+**Telling a tab and its having left are two things.** The browser tells the other tabs with a `storage` event, which says nothing of
+whether one heard. So each tab holds a lock from before it opens the file, and who deletes the file waits until nobody else does:
+
+```ts title="web/src/db.ts"
+// Each tab holds this from before it opens the file until it is gone. Who deletes the file (sign-out.ts) waits for all of them.
+export const open = `open:${databasePath}`
+export const letGo = await new Promise<() => void>((held) => void navigator.locks.request(open, { mode: 'shared' }, () => new Promise<void>(held)))
+```
+
+A tab the browser has stopped keeps its lock, and may not have been told. It looks for itself as it is shown again:
 
 ```ts title="web/src/sign-out.ts"
-addEventListener('storage', ({ key, newValue }) => {
-  if (key === 'me' && newValue !== me) location.assign('/')
-})
+const look = () => {
+  if (localStorage.getItem('me') !== me) location.assign('/')
+}
+addEventListener('storage', ({ key }) => key === 'me' && look())
+document.addEventListener('visibilitychange', () => document.hidden || look())
 ```
+
+While a tab stays, the person is told, and the file is deleted as soon as it goes. **If the tab that waits is closed before that, the file
+stays on the device**: the person is signed out, nobody is shown it, and whoever can read the device's storage can read it.
 
 </Step>
 <Step>

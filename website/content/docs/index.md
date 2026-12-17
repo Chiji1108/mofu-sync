@@ -7,8 +7,7 @@ Mofu Sync carries changes between the SQLite database an app already
 keeps on a device and the SQLite of a Durable Object, inside the data
 library the app already uses.
 
-**Nothing is implemented yet** ([Project status](/docs/status)). These
-pages are the design, the protocol, and the API as it is meant to read.
+**Nothing is released yet.** The server and the browser's client are built in part, and the rest is design ([Project status](/docs/status)).
 
 ## Where to go
 
@@ -18,7 +17,7 @@ pages are the design, the protocol, and the API as it is meant to read.
 | Learning it by making an app | [Build Mofu Workspace](/docs/build) | eighteen chapters of nineteen |
 | Getting one thing done | [Guides](/docs/guides/existing-data) | four, cut from the design pages |
 | How it works, and why | Architecture, from [Sync actors and identities](/docs/architecture/concepts) | written |
-| What each call takes and gives | API reference: [The client](/docs/reference/client), [The server](/docs/reference/server) | made from the declarations of the proposed API |
+| What each call takes and gives | API reference: [The client](/docs/reference/client), [The server](/docs/reference/server) | made from the packages' own types |
 | What is sent, exactly | [The protocol specification](/docs/spec) | a draft of version 1 |
 | What it sits inside | [Packages](/docs/ecosystem/packages), [Integrations](/docs/ecosystem/integrations) | written |
 | Where the project stands | [Roadmap](/docs/project/roadmap), [Decisions](/docs/project/decisions), [Open questions](/docs/project/open-questions) | written |
@@ -36,5 +35,5 @@ sync appears in more than one of them without being said twice.
   new ones arrive.
 - **The API reference and the specification** are looked things up in:
   what `mofu()` takes, what a request for a page holds. The reference is
-  made from the declarations of the proposed API, so it changes when
+  made from the packages' own types, so it changes when
   they do.

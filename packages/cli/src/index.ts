@@ -9,9 +9,9 @@
 // same files, byte for byte, with no network; the files are committed, so
 // that an iPhone or Android build needs neither Node nor this command.
 //
-// Not built: `mofu check` (each platform's tables, as SQLite reports them,
-// against the manifests) and `mofu breaking` (the manifests against those
-// of another commit).
+//   mofu check             run the devices' migrations on an empty database, and compare its tables with the definitions
+//
+// Not built: `mofu breaking` (the manifests against those of another commit).
 
 import type { ColumnDefinition, Definition, TableDefinition } from '@mofu-sync/definition'
 
@@ -28,6 +28,8 @@ export type Config = {
     kotlin?: { file: string; package: string }
     rust?: string
   }
+  /** Where the migrations of each device's database are: directories of `.sql` files, run in the order of their names. `mofu check` reads them. */
+  migrations?: string[]
 }
 
 export function config(config: Config): Config {

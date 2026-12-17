@@ -428,3 +428,101 @@ test('a page is read by an index, a device that is being sent parts has it as of
   assert.equal(ask(c, { partition: 'x' }), undefined)
   assert.ok(ask(again, { partition: 'x' }))
 })
+
+const update = (seq: number, id: string, gen: string, more: object): Operation => ({ seq, table: 'tasks', key: [id], gen, kind: 'update', ...more })
+
+test('a check gives other values for what the change carries: they are written, sent to all, and the writer is told in the same way', () => {
+  const failed: unknown[] = []
+  const { core } = make({ failed: (e) => void failed.push(e), check: ({ after }) => (after ? { values: { title: String(after.title).trim() } } : undefined) })
+  const [a, b] = [connect(core, 'a'), connect(core, 'b')]
+  a.read(), b.read()
+  const values = (m: Changes[]) => m.flatMap((x) => x.changes.map((c) => (c as { values: object }).values))
+  core.push(a.line, { type: 'push', batch: 1, ops: [insert(1, 't', { title: '  One ' })] })
+  assert.deepEqual([values(a.read())[0], values(b.read())[0]], Array(2).fill({ id: 't', title: 'One', state: 'open', votes: 0 }))
+  core.push(a.line, { type: 'push', batch: 2, ops: [update(2, 't', 'g1', { values: { title: { value: ' Two', base: 1 } } })] })
+  assert.deepEqual([values(a.read()), values(b.read())], [[{ title: 'Two' }], [{ title: 'Two' }]])
+  // What it comes to is what was there: nothing is written.
+  core.push(a.line, { type: 'push', batch: 3, ops: [update(3, 't', 'g1', { values: { title: { value: 'Two ', base: 2 } } })] })
+  assert.deepEqual(a.read()[0]!.results, [[3, 'applied']])
+  assert.deepEqual([core.version, b.read(), failed], [2, [], []])
+})
+
+test('a check that sets a column the change does not carry is not followed there, and one that gives what a column cannot hold refuses', () => {
+  const failed: unknown[] = []
+  let answer: object = { title: 'Mine' }
+  const { core } = make({ failed: (e) => void failed.push(e), check: () => ({ values: answer as { title: string } }) })
+  core.insert('tasks', { id: 't', title: 'One', state: 'open', votes: 0 }, 'g')
+  const a = connect(core, 'a')
+  a.read()
+  core.push(a.line, { type: 'push', batch: 1, ops: [update(1, 't', 'g', { values: { state: { value: 'closed', base: 1 } } })] })
+  assert.deepEqual(a.read()[0]!.changes.map((c) => (c as { values: object }).values), [{ state: 'closed' }])
+  answer = { title: 7 }
+  core.push(a.line, { type: 'push', batch: 2, ops: [update(2, 't', 'g', { values: { title: { value: 'Two', base: 1 } } })] })
+  assert.equal(a.read()[0]!.results![0]![1], 'rejected')
+  assert.equal(failed.length, 2)
+})
+
+test('the check is told what was sent, and not only what it came to', () => {
+  const asked: unknown[] = []
+  const { core } = make({ check: (w) => void asked.push(w.changed) })
+  core.insert('tasks', { id: 't', title: 'One', state: 'open', votes: 3 }, 'g')
+  const a = connect(core, 'a')
+  core.push(a.line, { type: 'push', batch: 2, ops: [update(1, 't', 'g', { values: { title: { value: 'Two', base: 1 }, state: { value: 'open', base: 1 } }, amounts: { votes: { amount: 2 } } }), { seq: 2, table: 'tasks', key: ['t'], gen: 'g', kind: 'delete' }] })
+  assert.deepEqual(asked, [{ values: { title: 'Two' }, added: { votes: 2 } }, { values: {}, added: {} }])
+})
+
+test('a document no library can read is refused wherever it comes from, and the actor holds what it held', () => {
+  const format = { format: 'odd', merge: (held: Uint8Array, arriving: Uint8Array) => { if (arriving[0] === 0) throw new Error('no'); return new Uint8Array([...new Set([...held, ...arriving])]) } }
+  const [notes] = [{ name: 'notes', type: 'blob' as const, nullable: true, representation: 'payload' as const, format: 'odd' }]
+  const manifest = { actor: 'workspace', tables: [{ name: 'pages', key: ['id'], paged: false, columns: [definition.tables[0]!.columns[0]!, notes] }] }
+  const { db, sql } = make()
+  db.exec('create table pages (id text primary key not null, notes blob)')
+  assert.throws(() => new Core({ sql, manifest, newActorId: () => 'x', now: () => 0 }), /the format "odd"/)
+  const core = new Core({ sql, manifest, formats: [format], newActorId: () => 'x', now: () => 0 })
+  core.start()
+  const of = (...x: number[]) => Buffer.from(x).toString('base64')
+  const held = () => [...(db.prepare('select notes from pages').get()!.notes as Uint8Array)]
+  core.insert('pages', { id: 'p', notes: null }, 'g')
+  core.update('pages', ['p'], { notes: of(1) })
+  const a = connect(core, 'a')
+  a.read()
+  const write = (seq: number, payload: string): Operation => ({ seq, table: 'pages', key: ['p'], gen: 'g', kind: 'update', payloads: { notes: { payload } } })
+  core.push(a.line, { type: 'push', batch: 4, ops: [write(1, of(0)), write(2, 'not base64!'), write(3, of(2)), { seq: 4, table: 'pages', key: ['q'], gen: 'h', kind: 'insert', values: { id: 'q', notes: of(0) }, seen: 0 }] })
+  assert.deepEqual(a.read()[0]!.results!.map(([, r]) => r), ['rejected', 'rejected', 'applied', 'rejected'])
+  assert.deepEqual(held(), [1, 2])
+  assert.throws(() => core.update('pages', ['p'], { notes: of(0) }), /rejected/)
+  assert.throws(() => core.restartColumns('pages', ['p'], { notes: of(0) }), /cannot be restarted/)
+  core.restartColumns('pages', ['p'], { notes: of(5) })
+  assert.deepEqual(held(), [5])
+})
+
+test('what the server says in a transaction is said once that has been kept, and not where it was not', () => {
+  const { core } = make()
+  const a = connect(core, 'a')
+  a.sent.splice(0)
+  assert.throws(() => core.transaction(() => (core.broadcast('no'), assert.fail('undone'))))
+  assert.deepEqual(a.sent, [])
+  core.transaction(() => (core.broadcast('yes'), core.insert('tasks', { id: 't', title: 'One' }, 'g')))
+  assert.deepEqual(a.sent.map((m) => JSON.parse(m).type), ['changes', 'said'])
+})
+
+test('a presence there is no room for is passed over, and the last one stands', () => {
+  const failed: unknown[] = []
+  const { core } = make({ failed: (e) => void failed.push(e) })
+  const [a, b] = [connect(core, 'a'), connect(core, 'b')]
+  b.sent.splice(0)
+  core.say(a.line, { type: 'say', speaker: 0, presence: 'here' })
+  core.say(a.line, { type: 'say', speaker: 0, presence: 'x'.repeat(5000) })
+  assert.deepEqual(b.sent.map((m) => JSON.parse(m).presence), ['here'])
+  assert.equal(failed.length, 1)
+})
+
+test('an actor that is no more says so to whoever is connected, and to whoever comes', () => {
+  const { core } = make()
+  const a = connect(core, 'a')
+  a.sent.splice(0)
+  core.destroy()
+  const b = connect(core, 'b')
+  assert.deepEqual([...a.sent, ...b.sent].map((m) => JSON.parse(m)), Array(2).fill({ type: 'refused', reason: 'ended' }))
+  assert.equal(core.connections, 0)
+})

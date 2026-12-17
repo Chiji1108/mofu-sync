@@ -1,38 +1,36 @@
-import type { Definition } from '@mofu-sync/definition'
+import { digest, type Definition } from '@mofu-sync/definition'
+import { mofu } from '@mofu-sync/client'
 import { sqlocal } from '@mofu-sync/sqlocal'
+import { yjs } from '@mofu-sync/yjs'
+import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { task } from '../../../shared/columns.ts'
 import { client, migrate } from '../../src/db.ts'
-import { workspace } from '../../src/sync.gen.ts'
-import { mofu } from './client.ts'
+import * as schema from '../../src/schema.ts'
+import { person, workspace } from '../../src/sync.gen.ts'
 import { me } from './session.ts'
 
-let socket: WebSocket | undefined
-let offline = false
-let late = 0
-/** The device's network, as the system would take it away, or a slow one: what is sent leaves so much later. */
-const network = (on: boolean, ms = 0) => {
-  offline = !on
-  late = ms
-  if (on) window.dispatchEvent(new Event('online'))
-  else {
-    socket?.close()
-    // At once, and not when the other end has answered.
-    socket?.dispatchEvent(new CloseEvent('close'))
-  }
+// What `src/sync.ts` says, but for attachments, which are not built.
+const now = { schema, definition: workspace }
+
+// The app as it was before tasks had votes. The server does not take that one.
+const before = (): typeof now => {
+  const { votes, ...columns } = task
+  const { manifest }: Definition = workspace
+  const was = { ...manifest, tables: manifest.tables.map((t) => ({ ...t, columns: t.columns.filter((c) => c.name !== 'votes') })) }
+  return {
+    schema: { ...schema, tasks: sqliteTable('tasks', { workspace: text().notNull(), ...columns }) },
+    definition: { format: 1, digest: digest(was), manifest: was },
+  } as unknown as typeof now
 }
 
-// The app as it was before tasks had votes, where the test says so. The server does not take that one.
-const { manifest } = workspace as Definition
-const before = { ...manifest, tables: manifest.tables.map((t) => ({ ...t, columns: t.columns.filter((c) => c.name !== 'votes') })) }
-const build: Definition = sessionStorage.getItem('build') === 'old' ? { ...workspace, manifest: before } : workspace
-
-// What `src/sync.ts` makes, of the client that is built.
-export const sync = await mofu({ database: sqlocal(client), migrate, identity: me, definitions: [build], server: `ws://${location.host}/server/sync` }, {
-  socket: (url) => {
-    if (offline) throw new Error('no network')
-    const ws = new WebSocket(`${url}?as=${me}`)
-    const send = ws.send.bind(ws)
-    ws.send = (message) => void setTimeout(() => ws.readyState === ws.OPEN && send(message), late)
-    return (socket = ws)
-  },
+const build = sessionStorage.getItem('build') === 'old' ? before() : now
+export const sync = await mofu({
+  database: sqlocal(client),
+  migrate,
+  identity: me,
+  schema: build.schema,
+  definitions: [build.definition, person],
+  server: 'https://workspace.example/sync',
+  formats: [yjs()],
 })
-Object.assign(window, { sync, sqlite: client, network })
+Object.assign(window, { sync, sqlite: client })

@@ -2,10 +2,9 @@
 title: The sync definition
 ---
 
-<Callout title="Proposed API" type="warn">
-This code shows how it is meant to read. It compiles
-against types in `packages/api`, nothing behind it is built, and it may
-change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
+for [what is listed as missing](/docs/ecosystem/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
 An app that syncs says three things, and each has one owner.
@@ -140,6 +139,7 @@ export default config({
     kotlin: { file: '../android/src/main/kotlin/SyncGen.kt', package: 'dev.mofusync.example.workspace' },
     rust: '../desktop/src/sync_gen.rs',
   },
+  migrations: ['../web/drizzle'],
 })
 ```
 
@@ -261,16 +261,17 @@ command writes: the example's check runs `mofu generate --check`. They
 compile with the proposed clients in TypeScript, Swift, Kotlin and Rust.
 `define` refuses, when the file is loaded, what cannot be synced: a table
 with no key, a counter that is not an integer, a strategy on a key's column,
-a parent that is not synced. Of these the types refuse what they can see: text as a counter, a column of another table. `mofu check` and `mofu breaking` are not
-built.
+a parent that is not synced. Of these the types refuse what they can see: text as a counter, a column of another table. `mofu check` is built, and `mofu breaking` is not.
 
 ## How agreement is known
 
 In three places, the earliest first.
 
-- **In CI.** `mofu check` opens the database each platform would
-  create, reads the shape of its synced tables as SQLite reports it, and
-  compares that with the manifest. `mofu breaking` compares the
+- **In CI.** `mofu check` runs the migrations of each device's database, the SQL files in `migrations`, on an empty one. It reads the shape of
+  the synced tables as SQLite reports it, and compares that with the manifest. On the way it finds a migration that copies a column
+  the old table lacks, which SQLite would otherwise take for text
+  ([an example](/docs/guides/existing-data#where-the-app-had-no-sync)). The database has no rows: what a migration does to those that are there, such as one that refuses a null
+  some row holds, is not found. Room and SQLiteData's migrations are code and not files, and are not read. `mofu breaking` (not built) would compare the
   manifests with those of another commit, and says what an app still on
   the older ones could not live with.
 - **When the database is opened.** A client does the first of those

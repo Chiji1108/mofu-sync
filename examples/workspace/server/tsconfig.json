@@ -11,9 +11,6 @@
       "@cloudflare/workers-types"
     ],
     "paths": {
-      "@mofu-sync/durable-objects": [
-        "../../../packages/api/src/server.ts"
-      ],
       "@mofu-sync/d1": [
         "../../../packages/api/src/d1.ts"
       ]

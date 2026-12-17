@@ -2,26 +2,21 @@
 // one it is given. Its rules are the protocol's (website/content/docs/spec); the model in packages/model is run beside it.
 //
 // Built: tables held whole, by the partition and by the page, values and counters, rows that exclude someone, catch-up, full resync,
-// tombstones and their expiry, restore. Not built: a check that corrects values, sets, maps and documents, `latestEdit`,
-// attachments, presence and broadcast.
+// tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: sets, maps,
+// `latestEdit`, attachments.
 
-import type { Manifest } from '@mofu-sync/definition'
-import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Value, Values, Welcome } from './messages.ts'
+import { Rejected, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
+import { merged, type Merged } from '@mofu-sync/definition/merge'
+import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
 import { Table, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
 
+export { Rejected } from '@mofu-sync/definition'
 export type * from './messages.ts'
 export type { Sql } from './sql.ts'
 export type { Visibility } from './rows.ts'
 
-/** A write refused, with the reason the person is told. */
-export class Rejected {
-  readonly reason: string
-  constructor(reason: string) {
-    this.reason = reason
-  }
-}
 /** What a value column holds after a write: a function of what it held, what arrives, and whether the two are in conflict. */
 export type Resolution = (write: { current: Value; incoming: Value; conflict: boolean }) => Value | Rejected
 
@@ -32,9 +27,18 @@ export type Resolution = (write: { current: Value; incoming: Value; conflict: bo
 export type Access = 'read' | 'write' | { access: 'read' | 'write'; membership?: string } | null
 
 /** One change of a device's, as the app's check is given it. Null for a row that is not there. */
-export type Write = { table: string; identity: string; before: Values | null; after: Values | null }
-/** What a check answers: nothing, to take it as it is; a refusal; or whom a new row is for. */
-export type Answer = void | Rejected | { exclude?: string[]; include?: string[] }
+export type Write = {
+  table: string
+  identity: string
+  before: Values | null
+  after: Values | null
+  /** What the device sent of the columns that would change: what it set, or merged in, and how much it added to each counter. */
+  changed: { values: Values; added: Record<string, number> }
+}
+/** What a check answers: nothing, to take it as it is; a refusal; or other values for columns the change carries, and whom a new row is for. */
+export type Answer = void | Rejected | { values?: Values; exclude?: string[]; include?: string[] }
+/** What a check of what is relayed answers: nothing, to let it through; a refusal; or who is not sent it. */
+export type Relaying = (identity: string, what: unknown) => void | Rejected | { exclude?: string[] }
 
 /** One row a transaction changed, for whoever is told of every change. `was` has what the columns written held before. */
 export type Told = { table: string; version: number } & ({ kind: 'insert'; row: Values } | { kind: 'update'; row: Values; was: Values } | { kind: 'delete'; row: Values })
@@ -46,6 +50,10 @@ export type Options = {
   manifest: Manifest
   /** How the writes of a value column are resolved, by table and column. One that is not named is written over. */
   resolutions?: Record<string, Record<string, Resolution>>
+  /** The library for each format a payload column names. */
+  formats?: Merged[]
+  /** The app's checks of what is relayed. Anyone may say anything, where one is left out. */
+  relay?: { presence?: Relaying; broadcast?: Relaying }
   /** The app's check on each change of a device's. */
   check?: (write: Write) => Answer
   /**
@@ -57,6 +65,8 @@ export type Options = {
   takes?: (digest: string) => boolean
   /** Told what a transaction changed, inside it and at its end, in parts of about `partBytes`. What it throws undoes the transaction. */
   extension?: (entry: Entry) => void
+  /** Told of what the app did wrong, and of what it threw where nothing is to stop for it. It is logged, where this is left out. */
+  failed?: (error: unknown) => void
   /** 16 random bytes, as text. */
   newActorId: () => string
   /** The actor's clock, in milliseconds. */
@@ -75,13 +85,18 @@ export type Options = {
 export interface Connection {
   readonly client: string
   readonly identity: string
-  /** Set as it is welcomed: who it was let in as, and the digest of its definition. */
-  as?: { identity: string; contract: string }
+  /** Set as it is welcomed: who it was let in as, the digest of its definition, and the number that names it to the others. */
+  as?: { identity: string; contract: string; number: number }
+  /** What each speaker on it last said of itself, and who is not sent that. The host keeps it while the actor sleeps. */
+  presences?: Record<string, { value: unknown; exclude: string[] }>
   /** Set while it is being sent more than a message holds. */
   place: Place | null
   send(message: string): void
   close(): void
 }
+
+/** The most all that is kept with a connection of its presences may take, as JSON: a host keeps little with a socket. */
+const presencesMax = 4000
 
 const overwrite: Resolution = ({ incoming }) => incoming
 const gone = { result: 'gone' } as const
@@ -110,6 +125,9 @@ export class Core {
   private inExtension = false
   /** In a transaction: whose access is to be looked at once it has committed. */
   private rechecks = new Set<string>()
+  /** In a transaction: what is to be said once it has committed. */
+  private saying: unknown[] = []
+  private formats: Map<string, Merged>
 
   constructor(options: Options) {
     this.options = options
@@ -117,8 +135,11 @@ export class Core {
     this.partBytes = options.partBytes ?? 1_000_000
     this.copies = new Copies(this.sql)
     this.tables = new Map(options.manifest.tables.map((t) => [t.name, new Table(this.sql, t)]))
+    this.formats = new Map((options.formats ?? []).map((f) => [f.format, f]))
     for (const t of options.manifest.tables) {
-      const not = t.columns.some((c) => (c.representation !== 'value' && c.representation !== 'counter') || c.type === 'blob' || c.attachment)
+      const missing = t.columns.find((c) => c.representation === 'payload' && !this.formats.has(c.format!))
+      if (missing) throw new Error(`"${t.name}" has a column in the format "${missing.format}", which this server was not given`)
+      const not = t.columns.some((c) => !['value', 'counter', 'payload'].includes(c.representation) || (c.type === 'blob') !== (c.representation === 'payload'))
       if (not) throw new Error(`"${t.name}" is synced in a way this server does not have yet`)
       if (!t.follows) continue
       const child = this.table(t.name)
@@ -159,6 +180,7 @@ export class Core {
     const earlier = this.connected.get(hello.client)
     if (earlier && earlier !== to) this.end(earlier)
     // The database is another's than who is asking: neither is sent what is the other's.
+    if (this.ended) return this.refuse(to, 'ended')
     if (hello.account !== to.identity) return this.refuse(to, 'unauthenticated')
     const may = this.access(to.identity)
     if (!may) return this.refuse(to, 'refused')
@@ -168,9 +190,13 @@ export class Core {
     }
     // What the device holds was sent to someone else, is of another actor, or may have a row it would not be told is gone.
     const fullResync = hello.cursor === null || hello.actor !== this.id || hello.cursor < this.expiredThrough || hello.syncedIdentity !== may.identity
-    to.as = { identity: may.identity, contract: hello.contract }
+    to.as = { identity: may.identity, contract: hello.contract, number: Math.max(0, ...[...this.connected.values()].map((c) => c.as!.number)) + 1 }
     this.connected.set(to.client, to)
     to.send(JSON.stringify({ type: 'welcome', actor: this.id, identity: may.identity, version: this.version, lastBatch: this.client(hello.client).number, fullResync } satisfies Welcome))
+    // Who is here already, as each last said.
+    for (const other of this.others(to)) {
+      for (const [speaker, p] of Object.entries(other.presences ?? {})) if (!p.exclude.includes(to.identity)) this.present(to, other, speaker, p.value)
+    }
     this.read([to], fullResync ? null : hello.cursor)
   }
 
@@ -190,7 +216,7 @@ export class Core {
       if (may.identity === c.as?.identity) return may
     } catch (e) {
       // Not known to be let in, it is not kept. It is asked again as it connects again.
-      console.error(e)
+      this.failed(e)
     }
     return void this.end(c)
   }
@@ -223,18 +249,26 @@ export class Core {
   /**
    * The connections the host kept while the actor slept, all of them, or none: each was welcomed, and has missed nothing. The app
    * may have been deployed anew meanwhile, so one it would not welcome now is closed.
-   * It is called once, after `start`. What was copied for one that is no longer among them is let go.
+   * It is called once, after `start`. What was copied for one that is no longer among them is let go. `gone` are those that closed
+   * while it slept.
    */
-  resume(connections: Connection[]) {
+  resume(connections: Connection[], gone: Connection[] = []) {
+    for (const c of gone) this.connected.set(c.client, c)
     for (const c of connections) {
       this.connected.set(c.client, c)
       if (c.place) this.copies.readers.add(c)
       if (this.still(c) && !(this.options.takes?.(c.as!.contract) ?? true)) this.end(c)
     }
+    for (const c of gone) this.closed(c)
     this.copies.release()
   }
   closed(connection: Connection) {
-    if (this.connected.get(connection.client) === connection) this.connected.delete(connection.client)
+    if (this.connected.get(connection.client) === connection) {
+      this.connected.delete(connection.client)
+      for (const [speaker, p] of Object.entries(connection.presences ?? {})) for (const other of this.others(connection)) if (!p.exclude.includes(other.identity)) this.present(other, connection, speaker, null)
+      // What the host keeps with it may be read again.
+      if (connection.presences) connection.presences = undefined
+    }
     if (this.copies.readers.delete(connection)) this.copies.release()
   }
   get connections(): number {
@@ -243,6 +277,52 @@ export class Core {
   get inTransaction(): boolean {
     return this.open
   }
+
+  // ---- what is relayed and not stored ----
+
+  /** What a device says is sent on to the others. Where it may not say it, nothing is done and it is not told. */
+  say(from: Connection, m: Say): void {
+    if (!this.still(from)) return
+    const { relay } = this.options
+    const ask = (check: Relaying | undefined, what: unknown) => (check && call(check, from.identity, what)) ?? {}
+    if ('event' in m) {
+      const answer = ask(relay?.broadcast, m.event)
+      if (answer instanceof Rejected) return
+      for (const other of this.others(from)) if (!answer.exclude?.includes(other.identity)) other.send(JSON.stringify({ type: 'said', identity: from.identity, event: m.event } satisfies Said))
+      return
+    }
+    // Nobody is asked whether a presence may be taken away.
+    const answer = m.presence === null ? {} : ask(relay?.presence, m.presence)
+    if (answer instanceof Rejected) return
+    const { exclude = [] } = answer
+    const { [m.speaker]: was, ...presences } = from.presences ?? {}
+    if (m.presence !== null) presences[m.speaker] = { value: m.presence, exclude }
+    if (JSON.stringify(presences).length > presencesMax) return this.failed(`mofu: a presence of ${from.identity} was passed over: there is no room for it`)
+    from.presences = presences
+    for (const other of this.others(from)) {
+      const sees = m.presence !== null && !exclude.includes(other.identity)
+      // One who was sent the last and is not sent this one is told it is gone.
+      if (sees || (was && !was.exclude.includes(other.identity))) this.present(other, from, String(m.speaker), sees ? m.presence : null)
+    }
+  }
+  /** The app's server says something once, to whoever is connected. In a transaction it is said once that has committed. */
+  broadcast(event: unknown): void {
+    if (this.open) return void this.saying.push(event)
+    for (const c of this.connected.values()) c.send(JSON.stringify({ type: 'said', identity: null, event } satisfies Said))
+  }
+  private others(than: Connection): Connection[] {
+    return [...this.connected.values()].filter((c) => c !== than)
+  }
+  private present(to: Connection, who: Connection, speaker: string, presence: unknown) {
+    to.send(JSON.stringify({ type: 'said', connection: who.as!.number, identity: who.identity, speaker: Number(speaker), presence } satisfies Said))
+  }
+
+  /** The actor is no more: whoever is connected, or connects from here on, is told so. The host sees to what is stored. */
+  destroy(): void {
+    this.ended = true
+    for (const c of [...this.connected.values()]) this.refuse(c, 'ended')
+  }
+  private ended = false
 
   /** A batch: applied once, each operation by the one rule, and answered. */
   push(from: Connection, push: Push): void {
@@ -343,13 +423,16 @@ export class Core {
   insert(table: string, values: Values, gen: string, visibility: { exclude?: string[]; include?: string[] } = {}) {
     this.write({ kind: 'insert', table, key: this.table(table).key.map((c) => values[c] ?? null), gen, values, seen: this.version }, visibility)
   }
-  /** Sets value columns, and adds to counters. Nothing is in conflict with it and no resolution is asked. */
+  /** Sets value columns, merges into documents, and adds to counters. Nothing is in conflict with it and no resolution is asked. */
   update(table: string, key: Key, values: Values, amounts: Record<string, number> = {}) {
     const row = this.held(table, key)
     const on = (c: string) => row.restarted[c]
+    const all = Object.entries(values)
+    const document = ([c]: [string, Value]) => this.table(table).columns.get(c)?.representation === 'payload'
     this.write({
       kind: 'update', table, key, gen: row.gens[0]!,
-      values: Object.fromEntries(Object.entries(values).map(([c, value]) => [c, { value, base: this.version, on: on(c) }])),
+      values: Object.fromEntries(all.filter((x) => !document(x)).map(([c, value]) => [c, { value, base: this.version, on: on(c) }])),
+      payloads: Object.fromEntries(all.filter((x) => document(x) && x[1] !== null).map(([c, value]) => [c, { payload: value as string, on: on(c) }])),
       amounts: Object.fromEntries(Object.entries(amounts).map(([c, amount]) => [c, { amount, on: on(c) }])),
     })
   }
@@ -365,7 +448,9 @@ export class Core {
       for (const c of Object.keys(values)) if (t.places(c) || !t.columns.has(c) || !fits(t.columns.get(c)!, values[c]!)) throw new Error(`"${c}" cannot be restarted at that value`)
       const ver = this.version + 1
       for (const [c, value] of Object.entries(values)) {
-        row.values[c] = value
+        const held = this.merge(t, c, null, value)
+        if (held instanceof Rejected) throw new Error(`"${c}" cannot be restarted at that value`)
+        row.values[c] = held
         row.wrote[c] = row.restarted[c] = ver
       }
       this.save(t, row, Object.keys(values), before)
@@ -388,6 +473,7 @@ export class Core {
    * told at its end, and the devices once it has committed.
    */
   transaction(body: () => void | undefined, push?: { from: Connection; batch: Batch; results: Result[] }): void {
+    if (this.ended) throw new Error('this sync actor was ended')
     if (this.open) return call(body)
     const after = this.version
     const { bytes } = this.copies
@@ -403,6 +489,7 @@ export class Core {
       this.version = after
       this.copies.bytes = bytes
       this.rechecks.clear()
+      this.saying = []
       throw e
     } finally {
       this.open = false
@@ -415,6 +502,7 @@ export class Core {
     if (this.version > after) this.read(others, after, {})
     // A batch that changed nothing is still answered.
     if (from && !from.place && this.connected.get(from.client) === from) this.read([from], after, { batch, results })
+    for (const event of this.saying.splice(0)) this.broadcast(event)
     while (this.copies.bytes > (this.options.copiesMaxBytes ?? 1_000_000_000) && this.copies.readers.size > 0) {
       this.end([...this.copies.readers].reduce((x, y) => (y.place!.through < x.place!.through ? y : x)))
     }
@@ -433,7 +521,21 @@ export class Core {
     // A row the sender is not sent is, for the sender, a row that is not there.
     const hidden = row && identity !== null && !sees(row.visibility, identity)
     const ver = this.version + 1
-    const check = (after: Values | null): Answer => (identity === null || !this.options.check ? said : call(this.options.check, { table: t.name, identity, before: row?.values ?? null, after }))
+    /** The app's check, and what it corrects put into `after`. It may set columns the change carries, and no other. */
+    const check = (after: Values | null, changed: Write['changed'] = { values: {}, added: {} }): Exclude<Answer, void> => {
+      if (identity === null || !this.options.check) return said
+      const answer = call(this.options.check, { table: t.name, identity, before: row?.values ?? null, after: after && { ...after }, changed }) ?? {}
+      if (answer instanceof Rejected || !answer.values) return answer
+      for (const [c, v] of Object.entries(answer.values)) {
+        const column = t.columns.get(c)
+        // Into a row that is there, only a value is written as it is.
+        if (!after || !column || !(c in changed.values) || t.places(c) || (row && column.representation !== 'value')) {
+          if (v !== after?.[c]) this.failed(`mofu: the check of "${t.name}" set "${c}", which the change does not carry: it was passed over`)
+        } else if (fits(column, v)) after[c] = v
+        else return this.fault(`the check of "${t.name}" gave "${c}" a value it cannot hold`)
+      }
+      return answer
+    }
 
     if (op.kind === 'insert') {
       const given = Object.entries(op.values)
@@ -443,24 +545,30 @@ export class Core {
       const parent = t.parent && t.parentOf(values)
       if (t.parent && (!parent || (identity !== null && !(sees(parent.visibility, identity) && parent.gens.includes(op.parent!))))) return gone
       /** Whom the row is for: those the check says, and of them who is sent the one it follows. */
-      const of = (answer: Answer) => both(visibilityOf((answer as Exclude<Answer, Rejected>) ?? {}), parent?.visibility ?? null)
+      const of = (answer: Exclude<Answer, void | Rejected>) => both(visibilityOf(answer), parent?.visibility ?? null)
       if (row) {
         if (given.some(([c, v]) => t.places(c) && v !== row.values[c])) return rejected('the row is there, in another place')
         // Two devices made one row: this insert is coalesced into it. It was made knowing of no row, so of no generation
         // of a column: it does not reach one the server has restarted.
         const next: Row = { ...row, values: { ...row.values }, gens: [...row.gens], joined: [...row.joined], wrote: { ...row.wrote } }
-        const written: string[] = []
+        const changed: Write['changed'] = { values: {}, added: {} }
         for (const [c, v] of given) {
           if (t.places(c) || row.restarted[c] !== undefined) continue
-          const value = t.columns.get(c)!.representation === 'counter' ? sum(row.values[c]!, v) : this.resolve(t, c, row, v, 0, start, [], identity)
+          const { representation } = t.columns.get(c)!
+          const value = representation === 'counter' ? sum(row.values[c]!, v) : representation === 'payload' ? this.merge(t, c, row.values[c]!, v) : this.resolve(t, c, row, v, 0, start, [], identity)
           if (value === undefined) return rejected('a counter cannot hold the sum')
-          if (value instanceof Rejected || value === row.values[c]) continue
+          if (value instanceof Rejected) {
+            if (representation === 'payload') return rejected(value.reason)
+            continue
+          }
+          if (value === row.values[c]) continue
           next.values[c] = value
-          next.wrote[c] = ver
-          written.push(c)
+          if (representation === 'counter') changed.added[c] = v as number
+          else changed.values[c] = v
         }
-        const answer = check(next.values)
+        const answer = check(next.values, changed)
         if (answer instanceof Rejected) return rejected(answer.reason)
+        const written = this.wrote(next, row, ver)
         // Two inserts are one row only where they are sent to the same identities.
         if (JSON.stringify(of(answer)) !== JSON.stringify(row.visibility)) return rejected('the row is there, for others')
         if (!row.gens.includes(op.gen)) {
@@ -472,11 +580,17 @@ export class Core {
       const deleted = first(this.sql.run('select gens, version from mofu_tombstones where tab = ? and key = ? order by version desc limit 1', t.name, JSON.stringify(op.key)))
       // Made without knowing of the delete.
       if (deleted && identity !== null && !(op.after !== undefined && (JSON.parse(deleted.gens as string) as string[]).includes(op.after)) && op.seen < (deleted.version as number)) return gone
-      const answer = check(values)
+      for (const [c, v] of given) {
+        if (t.columns.get(c)!.representation !== 'payload') continue
+        const held = this.merge(t, c, null, v)
+        if (held instanceof Rejected) return rejected(held.reason)
+        values[c] = held
+      }
+      const answer = check(values, { values: { ...values }, added: {} })
       if (answer instanceof Rejected) return rejected(answer.reason)
       const visibility = of(answer)
       // A writer is always sent its own row: a check that says otherwise is refused, not mended.
-      if (identity !== null && !sees(visibility, identity)) return rejected('the check leaves the writer out')
+      if (identity !== null && !sees(visibility, identity)) return rejected(this.fault(`the check of "${t.name}" leaves the writer out`).reason)
       const made: Row = { key: op.key, values, arrival: ver, version: ver, visibility, gens: [op.gen], joined: [], wrote: {}, restarted: {} }
       return this.attempt(() => t.insert(made)) ?? this.took({ table: t.name, version: ver, kind: 'insert', row: values })
     }
@@ -502,39 +616,73 @@ export class Core {
     }
 
     const next: Row = { ...row, values: { ...row.values }, wrote: { ...row.wrote } }
-    const written: string[] = []
+    const changed: Write['changed'] = { values: {}, added: {} }
     let refused: Rejected | undefined
     let reset = false
-    const all = [...Object.entries(op.values ?? {}), ...Object.entries(op.amounts ?? {})] as [string, { value?: Value; amount?: number; base?: number; on?: number }][]
-    for (const [c, w] of all) {
+    const sent: [string, ColumnDefinition['representation'], { on?: number }, Value, number?][] = [
+      ...Object.entries(op.values ?? {}).map(([c, w]) => [c, 'value', w, w.value, w.base] as const),
+      ...Object.entries(op.amounts ?? {}).map(([c, w]) => [c, 'counter', w, w.amount] as const),
+      ...Object.entries(op.payloads ?? {}).map(([c, w]) => [c, 'payload', w, w.payload] as const),
+    ].map((x) => [...x])
+    for (const [c, representation, { on }, arriving, base] of sent) {
       const column = t.columns.get(c)
-      const counter = 'amount' in w
-      if (!column || t.key.includes(c) || (column.representation === 'counter') !== counter || !(counter ? Number.isSafeInteger(w.amount) : fits(column, w.value!))) return rejected('not a value of this column')
+      if (!column || t.key.includes(c) || column.representation !== representation || !(representation === 'counter' ? Number.isSafeInteger(arriving) : fits(column, arriving))) return rejected('not a value of this column')
       if (t.places(c)) {
-        if (w.value !== row.values[c]) return rejected('a row stays where it was made')
+        if (arriving !== row.values[c]) return rejected('a row stays where it was made')
         continue
       }
       // Written before the column was restarted: it does not reach it.
-      if (row.restarted[c] !== w.on) {
+      if (row.restarted[c] !== on) {
         reset = true
         continue
       }
-      const value = counter ? sum(row.values[c]!, w.amount!) : this.resolve(t, c, row, w.value!, w.base ?? 0, start, own, identity)
+      const held = row.values[c]!
+      const value = representation === 'counter' ? sum(held, arriving) : representation === 'payload' ? this.merge(t, c, held, arriving) : this.resolve(t, c, row, arriving, base ?? 0, start, own, identity)
       if (value === undefined) return rejected('a counter cannot hold the sum')
       if (value instanceof Rejected) {
+        // Bytes nobody can read are a fault of the sender's, and no resolution.
+        if (representation === 'payload') return rejected(value.reason)
         refused = value
         continue
       }
-      if (value === row.values[c]) continue
+      if (value === held) continue
       next.values[c] = value
-      next.wrote[c] = ver
-      written.push(c)
+      if (representation === 'counter') changed.added[c] = arriving as number
+      else changed.values[c] = arriving
     }
     // Applied says the change was resolved, not that a value changed.
-    if (written.length === 0) return refused ? rejected(refused.reason) : reset ? { result: 'reset' } : applied
-    const answer = check(next.values)
+    const nothing = refused ? rejected(refused.reason) : reset ? { result: 'reset' as const } : applied
+    if (Object.keys(changed.values).length + Object.keys(changed.added).length === 0) return nothing
+    const answer = check(next.values, changed)
     if (answer instanceof Rejected) return rejected(answer.reason)
-    return this.save(t, next, written, row)
+    const written = this.wrote(next, row, ver)
+    // The check put back what was there.
+    return written.length === 0 ? applied : this.save(t, next, written, row)
+  }
+
+  /** The columns that now hold another value than they did, with the version that wrote them. */
+  private wrote(next: Row, before: Row, ver: number): string[] {
+    const written = Object.keys(next.values).filter((c) => next.values[c] !== before.values[c])
+    for (const c of written) next.wrote[c] = ver
+    return written
+  }
+  private failed(error: unknown) {
+    ;(this.options.failed ?? console.error)(error)
+  }
+  /** A mistake of the app's, which its server is told of. The write is refused. */
+  private fault(what: string): Rejected {
+    this.failed(`mofu: ${what}`)
+    return new Rejected(what)
+  }
+  /** A value that is no document is itself. */
+  private merge(t: Table, column: string, here: Value, arriving: Value): Value | Rejected {
+    const { representation, format } = t.columns.get(column)!
+    if (representation !== 'payload') return arriving
+    try {
+      return merged(this.formats.get(format!)!, here as string | null, arriving as string | null)
+    } catch {
+      return new Rejected(`not a document in the format "${format}"`)
+    }
   }
 
   private resolve(t: Table, column: string, row: Row, incoming: Value, base: number, start: number, own: Own, identity: string | null): Value | Rejected {

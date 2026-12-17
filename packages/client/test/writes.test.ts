@@ -2,22 +2,23 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import type { Change, Key, Operation, Value } from '@mofu-sync/server'
-import { Device, OutOfStep, type Session } from '../src/index.ts'
-import { nodeDatabase } from './node.ts'
+import { Device, type Session } from '../src/device.ts'
+import { OutOfStep } from '../src/rows.ts'
+import { definitionOf, nodeDatabase } from './node.ts'
 
 // What an app writes in ways the model has no word for: keys of every type, statements of many rows, conflict clauses.
 
 const col = (name: string, type: 'text' | 'integer' | 'real', nullable = false) => ({ name, type, nullable, representation: 'value' as const })
 const table = {
-  name: `odd "table's"`, key: ['room', 'at', 'x'], paged: false, actor: 'the actor',
+  name: `odd "table's"`, key: ['room', 'at', 'x'], paged: false,
   columns: [col('room', 'text'), col('at', 'integer'), col('x', 'real'), col(`a 'col"`, 'text', true), { ...col('n', 'real'), representation: 'counter' as const }],
 }
 const make = async (count?: { statements: number }) => {
   const db = new DatabaseSync(':memory:')
   db.exec(`create table "odd ""table's""" ("the actor" text, at integer not null, room text not null, x real not null, "a 'col""" text unique, n real not null default 0, draft text, primary key ("the actor", room, at, x))`)
-  const device = new Device(nodeDatabase(() => db, count), { account: 'me', tables: [table], contract: 'c', manifest: 'c' })
-  await device.start('me', () => true)
-  const { session } = await device.open('w')
+  const device = new Device(nodeDatabase(() => db, count), { identity: 'me', definitions: [definitionOf([table], 'c', 'the actor')] })
+  await device.start('me')
+  const { session } = await device.open('the actor/w')
   await device.welcome(session, { type: 'welcome', actor: 'a', identity: 'i', version: 0, lastBatch: 0, fullResync: true })
   return { db, device, session }
 }
@@ -51,7 +52,7 @@ test('only synced columns that changed are recorded, and a statement may write m
   db.exec(`update ${T} set n = n, ${C} = ${C}`)
   assert.equal(ops(db).length, 2)
   db.exec(`update ${T} set ${C} = null where at = 1`)
-  assert.deepEqual(ops(db).at(-1), { kind: 'update', key: ['r', 1, 1], gen: ops(db)[0].gen, values: { [`a 'col"`]: { value: null, base: 0, on: null } }, amounts: {} })
+  assert.deepEqual(ops(db).at(-1), { kind: 'update', key: ['r', 1, 1], gen: ops(db)[0].gen, values: { [`a 'col"`]: { value: null, base: 0, on: null } }, amounts: {}, payloads: {} })
   assert.deepEqual(db.prepare('select distinct actor from mofu_rows').all().length, 1)
 })
 
@@ -116,7 +117,7 @@ test('the statements of a message do not grow with its rows', async () => {
 test('rows that name a sync actor before their table was synced would never be sent: it does not open, and nothing is changed', async () => {
   const db = new DatabaseSync(':memory:')
   db.exec(`create table "odd ""table's""" ("the actor" text, at integer not null, room text not null, x real not null, "a 'col""" text, n real not null default 0, primary key (room, at, x)); insert into ${T} values ('w', 1, 'r', 1, 'a', 0)`)
-  const open = () => new Device(nodeDatabase(() => db), { account: 'me', tables: [table], contract: 'c', manifest: 'c' }).start('me', () => true)
+  const open = () => new Device(nodeDatabase(() => db), { identity: 'me', definitions: [definitionOf([table], 'c', 'the actor')] }).start('me')
   await assert.rejects(open(), /before it was synced/)
   assert.deepEqual([db.prepare(`select name from sqlite_master where name like 'mofu%'`).all(), db.prepare(`select count(*) as n from ${T}`).get()!.n], [[], 1])
   db.exec(`update ${T} set "the actor" = null`)

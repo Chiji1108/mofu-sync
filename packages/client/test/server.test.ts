@@ -4,8 +4,8 @@ import { DatabaseSync } from 'node:sqlite'
 import fc from 'fast-check'
 import { Core, type Changes, type Connection, type Incompatible, type Push, type Welcome } from '@mofu-sync/server'
 import { nodeSql } from '../../server/test/node.ts'
-import { Device, type Session } from '../src/index.ts'
-import { nodeDatabase } from './node.ts'
+import { Device, type Session } from '../src/device.ts'
+import { definitionOf, nodeDatabase } from './node.ts'
 
 // The client against the server's core, with nothing between them but messages. What is sent in parts is sent while
 // both sides write. Whenever a device takes something in, what is confirmed on it is what the actor held at that version.
@@ -27,12 +27,12 @@ class Phone {
   }
   /** The app is opened: nothing is left of it but its database. */
   async start() {
-    this.device = new Device(nodeDatabase(() => this.db), { account: 'x', tables: manifest.tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
-    await this.device.start(this.id, () => true)
+    this.device = new Device(nodeDatabase(() => this.db), { identity: 'x', definitions: [definitionOf(manifest.tables, 'c')] })
+    await this.device.start(this.id)
   }
   async connect(core: Core) {
     if (this.line) core.closed(this.line)
-    const { session, hello } = await this.device.open('w')
+    const { session, hello } = await this.device.open('workspace/w')
     this.session = session
     this.inbox = []
     const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(JSON.parse(m))), close: () => void (this.line === line && (this.line = undefined)) }

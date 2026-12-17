@@ -368,7 +368,7 @@ export class World {
   private said(d: number, sock: Socket, m: Say) {
     const before = this.actor.version
     if ('event' in m) this.events.get(m.event)!.identity = sock.identity
-    else if (!m.bad) {
+    else if (!m.bad || m.presence === null) {
       if (m.presence === null) delete this.present[d]![m.speaker]
       else this.present[d]![m.speaker] = { value: m.presence, exclude: m.exclude }
     }

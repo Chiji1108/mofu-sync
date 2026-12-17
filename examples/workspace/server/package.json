@@ -2,16 +2,17 @@
   "name": "@mofu-sync/example-workspace-server",
   "private": true,
   "type": "module",
-  "description": "The example app's server: the code on the site is taken from here. It compiles against the proposed API; nothing runs yet",
+  "description": "The example app's server: the code on the site is taken from here. The browser app's test runs it",
   "scripts": {
     "generate": "mofu generate",
     "migrations": "drizzle-kit generate --config drizzle.config.ts && drizzle-kit generate --config drizzle.person.config.ts",
-    "check": "tsc --noEmit && mofu generate --check"
+    "check": "tsc --noEmit && mofu generate --check && mofu check"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.0.0",
+    "@cloudflare/workers-types": "^5.20261208.1",
     "@mofu-sync/cli": "workspace:*",
     "@mofu-sync/drizzle": "workspace:*",
+    "@mofu-sync/durable-objects": "workspace:*",
     "@mofu-sync/yjs": "workspace:*",
     "better-auth": "^1.7.0",
     "drizzle-kit": "0.31.11",

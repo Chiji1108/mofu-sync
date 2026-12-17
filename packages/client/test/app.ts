@@ -1,11 +1,14 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
-import { digest, type Manifest } from '@mofu-sync/definition'
+import type { Manifest } from '@mofu-sync/definition'
 import { Host, until } from '../../durable-objects/test/host.ts'
 import { manifest } from '../../durable-objects/test/manifest.ts'
-import { mofu, type Mofu, type OperationOutcome, type Connection, type Transactions } from '../src/index.ts'
-import { nodeDatabase } from './node.ts'
+import type { Connection, FailedChange } from '../src/index.ts'
+import type { Transactions } from '../src/device.ts'
+import { mofu, type Mofu } from '../src/mofu.ts'
+import { schema } from './tables.ts'
+import { definitionOf, nodeDatabase } from './node.ts'
 
 // Node has no window to hear of a network.
 const window = new EventTarget()
@@ -27,13 +30,15 @@ export const host = async (limits?: object) => {
   return h
 }
 
+export { lines, marks, tasks } from './tables.ts'
+export type Failed = FailedChange<typeof schema>
+
 /** An app on a device, with its database and what it was told. */
 export class App {
   db = new DatabaseSync(':memory:')
   sync!: Mofu
   status: Connection[] = []
-  outcomes: OperationOutcome[] = []
-  pending: string[] = []
+  failed: Failed[] = []
   sockets = 0
   messages = 0
   /** What it says from now on does not arrive: the connection is gone, and the device does not know yet. */
@@ -45,31 +50,31 @@ export class App {
   private heard = new Set<() => void>()
   /** Who is signed in at the server, and whose the database is. */
   as: string
-  account: string
+  identity: string
   host: Host
   constructor(host: Host, as: string) {
     this.host = host
-    this.as = this.account = as
+    this.as = this.identity = as
     this.db.exec(`create table tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text, draft integer); create table lines (id text primary key not null, room text not null, body text not null, workspace text); create table marks (line text not null, who text not null, workspace text, primary key (line, who))`)
     running.push({ stop: () => this.sync?.close() })
   }
   /** The client hears of what it commits itself too, as in a browser. */
   private told({ transaction }: Transactions): Transactions {
     const written = () => this.db.prepare('select total_changes() as n').get()!.n
-    return { transaction: async (body) => {
+    return { transaction: async <T>(body: Parameters<typeof transaction<T>>[0]) => {
       const before = written()
       const made = await transaction(body)
       if (written() !== before) for (const l of this.heard) setImmediate(l)
       return made
     } }
   }
-  async open(of: Manifest = manifest, deaf = false) {
+  async open(of: Manifest = manifest, deaf = false, next: { schema?: typeof schema; migrate?(): Promise<unknown> } = {}) {
     this.sync?.close()
-    this.sync = await mofu({
-      account: this.account,
+    this.sync = (await mofu({
+      identity: this.identity,
       database: { ...this.told(nodeDatabase(() => this.db)), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
-      tables: { definition: { format: 1, digest: digest(of), manifest: of }, actor: 'workspace' },
-      server: 'ws://mofu',
+      schema, definitions: [definitionOf(of.tables)], server: 'ws://mofu', ...next,
+    }, {
       timing: { linger: 0, look: 100 },
       socket: () => {
         if (this.away) throw new Error('no network')
@@ -80,16 +85,19 @@ export class App {
         ws.send = (data) => void (this.lost || send(data))
         return ws
       },
-    })
-    if (!deaf) this.sync.outcomes((o) => this.outcomes.push(o))
-    this.sync.pending((p) => (this.pending = p))
+    })) as unknown as Mofu
+    if (!deaf) this.sync.onFailedChange((f) => this.failed.push(f as Failed))
     const { connection } = this.actor
     connection.subscribe(() => this.status.push(connection.current))
     this.holding = undefined
     return this
   }
+  /** The ids of the actors that have not answered something. */
+  get pending() {
+    return this.sync.pending.current.map((p) => p.id)
+  }
   get actor() {
-    return this.sync.actor('one')
+    return this.sync.actor(definitionOf(manifest.tables), 'one')
   }
   /** Held, and with a network or without: what the tests before said by connecting. */
   get one() {

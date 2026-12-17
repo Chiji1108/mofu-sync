@@ -53,6 +53,14 @@ export type Reference<A = undefined> = {
   meta?: A
 }
 
+/** A write refused, with the reason the person is told. */
+export class Rejected {
+  readonly reason: string
+  constructor(reason: string) {
+    this.reason = reason
+  }
+}
+
 /** One synced table. */
 export type TableDefinition = {
   /** The table's name in SQLite, on the actor and on every device. */

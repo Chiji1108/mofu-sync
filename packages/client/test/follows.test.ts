@@ -4,8 +4,8 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { Core, Rejected, type Ask, type Changes, type Connection, type Next, type Page, type Push, type Values, type Welcome } from '@mofu-sync/server'
 import { nodeSql } from '../../server/test/node.ts'
-import { Device, type Session } from '../src/index.ts'
-import { nodeDatabase } from './node.ts'
+import { Device, type Session } from '../src/device.ts'
+import { definitionOf, nodeDatabase } from './node.ts'
 import { ClientWorld } from './beside.ts'
 
 // Rows that follow a row, between the client and the server's core: a message, the reactions to it, and what is said of a reaction.
@@ -35,13 +35,13 @@ class Phone {
     this.db.exec(create(', workspace text'))
   }
   async start() {
-    this.device = new HoldingDevice(nodeDatabase(() => this.db), { account: this.id, tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
-    await this.device.start(this.id, () => true)
-    await this.device.want({ actor: 'w', table: 'messages', partition: 'x' })
+    this.device = new HoldingDevice(nodeDatabase(() => this.db), { identity: this.id, definitions: [definitionOf(tables, 'c')] })
+    await this.device.start(this.id)
+    await this.device.want({ actor: 'workspace/w', table: 'messages', partition: 'x' })
     return this
   }
   async connect() {
-    const { session, hello } = await this.device.open('w')
+    const { session, hello } = await this.device.open('workspace/w')
     Object.assign(this, { session, up: [], down: [] })
     const line: Connection = { client: this.id, identity: this.id, place: null, send: (m) => void this.down.push(JSON.parse(m)), close: () => (this.line = undefined) }
     this.line = line
@@ -93,7 +93,7 @@ const world = async (ids: string[], check: (w: { table: string; identity: string
   actor.exec(create())
   const told: string[] = []
   const core = new Core({
-    sql: nodeSql(actor), manifest: { actor: 'w', tables }, now: () => 0, newActorId: () => 'a1', check, partBytes, pageSize: { messages: 2 },
+    sql: nodeSql(actor), manifest: { actor: 'workspace/w', tables }, now: () => 0, newActorId: () => 'a1', check, partBytes, pageSize: { messages: 2 },
     extension: (e) => void told.push(...e.changes.map((c) => `${c.kind} ${c.table}`)),
   })
   core.start()
@@ -137,7 +137,7 @@ test('letting a channel go is no delete: its messages and reactions leave this d
   const { core, phones: [x, y], all, count, react } = await world(['x', 'y'])
   x!.leave()
   x!.db.exec(`insert into reactions values ('b', '!', 'x', 'w'); update reactions set "by" = 'x' where emoji = '+'`)
-  const channel = { actor: 'w', table: 'messages', partition: 'x' }
+  const channel = { actor: 'workspace/w', table: 'messages', partition: 'x' }
   await x!.device.unwant(channel)
   assert.deepEqual([x!.sees, x!.outbox], [['', '', ''], ['reactions insert', 'reactions update']])
   await x!.connect()
@@ -152,7 +152,7 @@ test('letting a channel go is no delete: its messages and reactions leave this d
   await all()
   assert.deepEqual(x!.sees, ['a b', 'a+ a? b!', 'n'])
   assert.throws(() => core.ask(x!.line!, { type: 'ask', request: 9, table: 'reactions', keys: [['a', '+']] }), /sent with the rows it follows/)
-  assert.throws(() => x!.device.fetch('w', 'reactions', [['a', '+']]), /comes with the rows it follows/)
+  assert.throws(() => x!.device.fetch('workspace/w', 'reactions', [['a', '+']]), /comes with the rows it follows/)
 })
 
 test('a message made again under its key has none of the reactions to the one before, wherever a device was meanwhile', async () => {
@@ -205,7 +205,7 @@ test('a reaction is for those who are sent its message, and of them for whom its
   // Live, by the page and whole, it is the same.
   for (const p of [x!, y!, z!]) {
     p.leave()
-    await p.device.giveUpCursor('w')
+    await p.device.giveUpCursor('workspace/w')
     await p.connect()
   }
   assert.deepEqual(seen(), right)
@@ -224,7 +224,7 @@ for (const partBytes of [undefined, 1]) test(`reactions that change while the pa
   const p = x!
   message('c'), message('d')
   await p.settle()
-  const channel = { actor: 'w', table: 'messages', partition: 'x' }
+  const channel = { actor: 'workspace/w', table: 'messages', partition: 'x' }
   /** It begins the channel again, and asks for the page that has the first message, with its reaction and the note. */
   const ask = async () => {
     await p.device.unwant(channel)

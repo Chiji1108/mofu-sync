@@ -5,8 +5,8 @@ import { buildSync } from 'esbuild'
 import * as workerd from 'workerd'
 import type { Ask, Change, Changes, Operation, Page, Result, Value, Welcome } from '@mofu-sync/server'
 
-/** A Worker that exports `TestActor`, and what its imports are to stand for. */
-export type Script = { entry: string; alias?: Record<string, string> }
+/** A Worker, what its imports are to stand for, and the actors it exports by the names of their bindings: `TestActor` alone, where it is not said. */
+export type Script = { entry: string; alias?: Record<string, string>; actors?: Record<string, string>; flags?: string[] }
 const ours: Script = { entry: new URL('./actor.ts', import.meta.url).pathname }
 const built = new Map<Script, string>()
 const build = (script: Script) => {
@@ -15,7 +15,7 @@ const build = (script: Script) => {
   return built.get(script)!
 }
 
-const config = (port: number) => `using Workerd = import "/workerd/workerd.capnp";
+const config = (port: number, actors: [binding: string, name: string][], flags: string[]) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "main", worker = .actor), (name = "disk", disk = (path = "do", writable = true))],
   sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")]
@@ -23,9 +23,10 @@ const config :Workerd.Config = (
 const actor :Workerd.Worker = (
   modules = [(name = "actor.js", esModule = embed "actor.js")],
   compatibilityDate = "2026-06-01",
-  durableObjectNamespaces = [(className = "TestActor", uniqueKey = "actors", enableSql = true)],
+  compatibilityFlags = [${flags.map((f) => `"${f}"`).join(', ')}],
+  durableObjectNamespaces = [${actors.map(([binding, name]) => `(className = "${name}", uniqueKey = "${binding.toLowerCase()}", enableSql = true)`).join(', ')}],
   durableObjectStorage = (localDisk = "disk"),
-  bindings = [(name = "ACTORS", durableObjectNamespace = "TestActor")]
+  bindings = [${actors.map(([binding, name]) => `(name = "${binding}", durableObjectNamespace = "${name}")`).join(', ')}]
 );
 `
 const freePort = () => new Promise<number>((done) => {
@@ -41,15 +42,19 @@ export class Host {
   folder: string
   at = ''
   process?: ChildProcess
+  private actors: [binding: string, name: string][]
+  private flags: string[]
   constructor(folder: string, script = ours) {
     this.folder = folder
+    this.actors = Object.entries(script.actors ?? { ACTORS: 'TestActor' })
+    this.flags = script.flags ?? []
     mkdirSync(`${folder}/do`)
     writeFileSync(`${folder}/actor.js`, build(script))
   }
   async start() {
     const port = await freePort()
     this.at = `127.0.0.1:${port}`
-    writeFileSync(`${this.folder}/config.capnp`, config(port))
+    writeFileSync(`${this.folder}/config.capnp`, config(port, this.actors, this.flags))
     this.process = spawn((workerd as unknown as { default: { default: string } }).default.default, ['serve', 'config.capnp', '--experimental'], { cwd: this.folder, stdio: process.env.LOG ? 'inherit' : 'ignore' })
     for (let up = false; !up; ) {
       up = await fetch(`http://${this.at}/up`).then(() => true, () => false)

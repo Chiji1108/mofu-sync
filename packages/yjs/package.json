@@ -8,6 +8,9 @@
     "test": "node --test 'test/*.test.ts'",
     "check": "tsc --noEmit"
   },
+  "dependencies": {
+    "@mofu-sync/definition": "workspace:*"
+  },
   "peerDependencies": {
     "yjs": "^13.6.0"
   },

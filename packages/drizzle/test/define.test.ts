@@ -25,7 +25,7 @@ const tasks = () => sqliteTable('tasks', {
 })
 const local = sqliteTable('local_only', { id: text().primaryKey() })
 
-const doc = { representation: 'payload' as const, format: 'doc', merge: (a: Buffer, _b: Buffer) => a }
+const doc = { representation: 'payload' as const, format: 'doc', merge: (a: Uint8Array) => a }
 
 test('a definition is read from the tables: names, keys, types, and the strategies that were said', () => {
   const said = {
@@ -181,7 +181,10 @@ test('what cannot be synced is refused when the definition is made, and most of 
   bad({ t: synced(tasks(), { columnStrategies: { votes: set() } }) }, /a set, so it is text/)
   // @ts-expect-error
   bad({ t: synced(tasks(), { columnStrategies: { assignee: map() } }) }, /a map, so it is text/)
-  bad({ t: synced(tasks(), { columnStrategies: { notes: doc, title: { representation: 'payload', format: 'doc', merge: (a: string) => a } } }) }, /two formats/)
+  // @ts-expect-error
+  bad({ t: synced(tasks(), { columnStrategies: { title: doc } }) }, /a document, so it is a blob/)
+  const two = sqliteTable('two', { id: text().primaryKey(), a: blob({ mode: 'buffer' }), b: blob({ mode: 'buffer' }) })
+  bad({ t: synced(two, { columnStrategies: { a: doc, b: { ...doc, merge: (a) => a } } }) }, /two formats/)
 
   const parent = synced(messages())
   const child = (sync: Parameters<typeof synced<ReturnType<typeof reactions>>>[1]) => synced(reactions(), sync)

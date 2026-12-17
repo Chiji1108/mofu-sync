@@ -2,7 +2,7 @@
 // D1, to be queried across every one of them.
 
 import type { Definition } from './definition.ts'
-import type { Stream } from './server.ts'
+import type { Stream } from '@mofu-sync/durable-objects'
 
 /**
  * A Worker of its own, on a timer: it reads what the actors tell the stream, and keeps it in the database. Several may run at once.

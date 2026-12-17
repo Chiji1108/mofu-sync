@@ -3,11 +3,10 @@ title: "1. Store tasks on the device"
 description: A list of tasks in the browser's own SQLite, with no server and nothing of Mofu's.
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
+this chapter uses of Mofu is built ([Packages](/docs/ecosystem/packages#built)). What of the app was run, and where:
+[Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
@@ -83,7 +82,7 @@ export const task = {
   id: text().primaryKey(), // made on the device
   title: text().notNull(),
   assignee: text(),
-  notes: blob().$type<Uint8Array>(), // a Yjs document
+  notes: bytes(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
   votes: integer().notNull().default(0),
 }
@@ -93,6 +92,12 @@ export const task = {
 const workspace = text().notNull()
 // ...
 export const tasks = sqliteTable('tasks', { workspace, ...columns.task })
+```
+
+`bytes` is a column of the app's own, as Drizzle's `blob()` makes a Node `Buffer` of what it reads, which a browser does not have:
+
+```ts title="shared/columns.ts"
+const bytes = customType<{ data: Uint8Array; driverData: ArrayBuffer | Uint8Array }>({ dataType: () => 'blob', fromDriver: (held) => new Uint8Array(held) })
 ```
 
 The key is text made on the device, at random, so that a task can be
@@ -107,7 +112,9 @@ for later chapters.
 
 ```ts title="web/src/db.ts"
 const device = new URLSearchParams(location.search).get('device') ?? 'a'
-export const client = new SQLocalDrizzle({ databasePath: `workspace-${me}-${device}.sqlite3`, reactive: true })
+const databasePath = `workspace-${me}-${device}.sqlite3`
+// ...
+export const client = new SQLocalDrizzle({ databasePath, reactive: true })
 export const db = drizzle(client.driver, client.batchDriver, { schema })
 ```
 

@@ -1,12 +1,14 @@
-import { digest } from '@mofu-sync/definition'
-import { mofu, type Connection, type Mofu } from '@mofu-sync/client'
+import { mofu, type Connection } from '@mofu-sync/client'
+import { digest, type Definition } from '@mofu-sync/definition'
 import { SQLocal } from 'sqlocal'
 import { manifest } from '../../durable-objects/test/manifest.ts'
+import { lines, schema } from '../../client/test/tables.ts'
 import { sqlocal } from '../src/index.ts'
 
 // What only a browser has: SQLite in a worker, several tabs of one file, locks, and queries that run again by themselves.
 // `pnpm test`, or `pnpm open` to look at it in a browser. Each visit is of new files; the server is one for as long as it runs.
 
+const workspace: Definition = { format: 1, digest: digest(manifest), manifest }
 const out = document.querySelector('#out')!
 const say = (line: string) => (out.textContent += `\n${line}`)
 const params = new URLSearchParams(location.search)
@@ -19,6 +21,9 @@ const until = async (what: string, test: () => boolean | Promise<boolean>) => {
   for (const end = Date.now() + 20_000; !(await test()); await new Promise((r) => setTimeout(r, 10))) if (Date.now() > end) throw new Error(`it was waited for in vain: ${what}`)
 }
 
+/** As if the tab were closed: for tests alone. */
+const close = (sync: object) => (sync as { close(): void }).close()
+
 /** A tab with a file open. */
 async function tab(file: string, as: string) {
   const client = new SQLocal({ databasePath: file === ':memory:' ? file : `${visit}-${file}.sqlite3`, reactive: true })
@@ -28,18 +33,16 @@ async function tab(file: string, as: string) {
   await client.sql`create table if not exists marks (line text not null, who text not null, workspace text, primary key (line, who))`
   let ws: WebSocket | undefined
   let away = false
-  const sync: Mofu = await mofu({
-    account: as,
-    database: sqlocal(client),
-    tables: { definition: { format: 1, digest: digest(manifest), manifest }, actor: 'workspace' },
+  const sync = await mofu({
+    identity: as, database: sqlocal(client), schema, definitions: [workspace], server: '/sync',
+  }, {
     timing: { linger: 300, look: 500 },
-    server: `ws://${location.host}/sync`,
     socket: (url) => {
       if (away) throw new Error('no network')
       return (ws = new WebSocket(`${url}?as=${as}`))
     },
   })
-  const one = sync.actor('one')
+  const one = sync.actor(workspace, 'one')
   const network = (on: boolean) => {
     away = !on
     if (on) return dispatchEvent(new Event('online'))
@@ -76,7 +79,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await Promise.all([a.one.waitForPendingWrites(), b.one.waitForPendingWrites()])
     is((await tell('state')).rows.find((r: { id: string }) => r.id === id).votes, 20, 'the votes on the server')
     stop.unsubscribe()
-    for (const x of [a, b]) x.sync.close(), await x.client.destroy()
+    for (const x of [a, b]) close(x.sync), await x.client.destroy()
   },
   async 'two tabs of one file: one is connected, both write, and the second takes over'() {
     const first = await tab('c', 'alice')
@@ -87,12 +90,12 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until('the second is told so', () => second.status === 'synced')
     await second.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
     await second.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
-    first.sync.close()
+    close(first.sync)
     await first.client.destroy()
     await second.client.sql`update tasks set votes = 7 where id = ${id}`
     await second.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     is((await tell('state')).rows.find((r: { id: string }) => r.id === id).votes, 7, 'the votes on the server')
-    second.sync.close()
+    close(second.sync)
     await second.client.destroy()
   },
   async 'a tab that is not the one connected takes a room by the page, and both tabs show it'() {
@@ -103,24 +106,24 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until('the first is synced', () => first.status === 'synced')
     let shown: unknown[] = []
     const stop = first.client.reactiveQuery((sql) => sql`select id from lines where room = ${room}`).subscribe((rows) => (shown = rows))
-    const there = second.one.partition('lines', room)
+    const there = second.one.partition(lines, room)
     const release = there.hold()
     await there.loadNewest()
     await until('the first tab shows a page', () => shown.length === 50)
-    await second.one.loadRows('lines', [{ id: `${room}3` }])
+    await second.one.loadRows(lines, [{ id: `${room}3` }])
     for (let i = 0; i < 2; i++) await there.loadOlder()
     await until('the first tab shows them all', () => shown.length === 120)
     release()
     is(shown.length, 120, 'what is kept')
     stop.unsubscribe()
-    for (const x of [second, first]) x.sync.close(), await x.client.destroy()
+    for (const x of [second, first]) close(x.sync), await x.client.destroy()
   },
   async 'removed from the device by the tab that is not connected: it is gone in both, and does not come back by itself'() {
     const [first, second] = [await tab('r', 'alice'), await tab('r', 'alice')]
     const room = `${visit}-r`
     await tell('lines', { room, rows: 10 })
     const here = async () => (await first.client.sql`select 1 from lines where room = ${room}`).length
-    const holds = [first, second].map((x) => x.one.partition('lines', room).hold())
+    const holds = [first, second].map((x) => x.one.partition(lines, room).hold())
     await until('it is here', async () => (await here()) === 10 && first.status === 'synced' && second.status === 'synced')
     await second.one.removeFromDevice()
     await tell('lines', { room, from: 10, rows: 5 })
@@ -130,10 +133,10 @@ const tests: Record<string, () => Promise<string | void>> = {
     // Every screen lets go, and later one is opened again.
     for (const release of holds) release()
     await until('nobody holds it', () => first.status === 'connecting')
-    const release = first.one.partition('lines', room).hold()
+    const release = first.one.partition(lines, room).hold()
     await until('it is here again', async () => (await here()) === 15)
     release()
-    for (const x of [second, first]) x.sync.close(), await x.client.destroy()
+    for (const x of [second, first]) close(x.sync), await x.client.destroy()
   },
   async 'a frame that holds is taken away without a word: the browser gives its lock back, and the connection ends'() {
     const first = await tab('c', 'alice')
@@ -144,7 +147,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     const from = performance.now()
     await until('it is let go', () => first.status === 'connecting')
     is(await locks('c'), 0, 'the locks')
-    first.sync.close()
+    close(first.sync)
     await first.client.destroy()
     return `after ${Math.round(performance.now() - from)} ms, looking every 500 and lingering 300`
   },
@@ -153,13 +156,13 @@ const tests: Record<string, () => Promise<string | void>> = {
     const second = await tab('d', 'alice')
     const room = `${visit}-e`
     await tell('lines', { room, rows: 3 })
-    const release = second.one.partition('lines', room).hold()
+    const release = second.one.partition(lines, room).hold()
     await until('it is here', async () => (await second.client.sql`select 1 from lines where room = ${room}`).length === 3)
     remove()
     await tell('lines', { room, from: 3, rows: 1 })
     await until('it goes on', async () => (await second.client.sql`select 1 from lines where room = ${room}`).length === 4)
     release()
-    second.sync.close()
+    close(second.sync)
     await second.client.destroy()
   },
   async 'a write that is refused outlives the tab: it is told with what was written when the app is opened again'() {
@@ -176,20 +179,20 @@ const tests: Record<string, () => Promise<string | void>> = {
     b.network(true)
     await b.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     is(await state(), 'done', 'the row')
-    b.sync.close()
+    close(b.sync)
     await b.client.destroy()
     const again = await tab('g', 'bob')
     const told: unknown[] = []
-    again.sync.outcomes((o) => told.push([o.key.id, o.change, o.values, o.outcome.kind]))
+    again.sync.onFailedChange((f) => told.push([(f.key as { id: string }).id, f.change, f.values, f.failure.kind]))
     await until('it is dealt with', async () => told.length > 0 && (await again.client.sql`select 1 from mofu_outcomes`).length === 0)
     is(told, [[id, 'update', { state: 'doing' }, 'rejected']], 'what is told')
-    for (const x of [a, again]) x.sync.close(), await x.client.destroy()
+    for (const x of [a, again]) close(x.sync), await x.client.destroy()
   },
   async 'where nothing is kept, each tab is connected for itself'() {
     const tabs = [await tab(':memory:', 'alice'), await tab(':memory:', 'alice')]
     for (const t of tabs) t.one.hold()
     await until('both are synced', () => tabs.every((t) => t.status === 'synced'))
-    for (const t of tabs) t.sync.close(), await t.client.destroy()
+    for (const t of tabs) close(t.sync), await t.client.destroy()
   },
   async 'a first view of many rows, written to while it comes'() {
     const have = (await tell('state')).rows.length
@@ -203,7 +206,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     const took = Math.round(performance.now() - from)
     const rows = await a.rows()
     is(rows, (await tell('state')).rows.map(({ id, title, votes }: Record<string, unknown>) => ({ id, title, votes })), 'the rows')
-    a.sync.close()
+    close(a.sync)
     await a.client.destroy()
     return `${rows.length} rows in ${took} ms`
   },
@@ -211,7 +214,7 @@ const tests: Record<string, () => Promise<string | void>> = {
 
 if (params.has('room')) {
   const it = await tab(params.get('file')!, 'alice')
-  it.one.partition('lines', params.get('room')!).hold()
+  it.one.partition(lines, params.get('room')!).hold()
   await until('it is synced', () => it.status === 'synced')
   parent.postMessage(`${params.get('file')} ${params.get('room')}`, '*')
   await new Promise(() => {})

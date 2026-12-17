@@ -1,6 +1,6 @@
 name: Checks
 
-# The model's tests, the proposed API's types, and the example app, on
+# The model's tests, the packages', and the example apps, on
 # every pull request. The code blocks on the site are checked against the
 # example here too. The Swift, Rust and Kotlin ones are compiled in native.yml.
 on:
@@ -43,13 +43,14 @@ jobs:
           for package in client sqlocal; do
             (cd packages/$package && pnpm check && pnpm test)
           done
+          (cd packages/react && pnpm check)
       - name: The proposed API, and the site's code blocks
         working-directory: packages/api
         run: pnpm check
-      - name: The example's server, and that its generated files are what mofu generate writes
+      - name: The example's server, its generated files, and the devices' migrations
         working-directory: examples/workspace/server
         run: pnpm check
-      - name: The example's browser app, and its channels in a browser on what is built
+      - name: The example's browser app, and its screens in a browser against its own actors
         working-directory: examples/workspace/web
         run: pnpm check && pnpm test
       - name: The example that gains sync, with databases from before it

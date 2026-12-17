@@ -50,10 +50,10 @@ title: Open questions
     on Room's tables. The client rests on it, and it is to be tried.
 - Presence and broadcast ([Presence and broadcast](/docs/architecture/presence-and-broadcast))
   are in the design, the protocol ([its page](/docs/spec/presence-and-broadcast)),
-  the model and the browser's proposed API. Still open:
-  - what a Durable Object keeps with a socket is read as 2KB, from
-    PartyKit's pages and not Cloudflare's, and whether it is still there
-    after the object sleeps was not said; nor is it known what waking
+  the model, the server and the browser's client. Still open:
+  - a connection's presences are kept with its socket, also while the object sleeps, which was tried in `workerd`. Whether the 4,000
+    characters the server allows always fit there was not tried;
+  - it is not known what waking
     for each message costs beside a row written;
   - whether the actor should send only to some sockets (those with a
     channel open). A socket can carry tags to send by, but a tag is set
@@ -64,11 +64,11 @@ title: Open questions
     all, or asks for them;
   - the calls in Swift, Kotlin and Rust are not written.
 - The sync definition ([The sync definition](/docs/architecture/definition))
-  is in the proposed APIs of all four clients, the example, and the
+  is in the APIs of all four clients, the example, and the
   protocol's hello. Still open:
   - `mofu generate` is built, and the example's files are what it
-    writes. `mofu check` (each platform's tables against the manifests)
-    and `mofu breaking` (the manifests against another commit's) are not;
+    writes, and `mofu check` runs the migrations that are SQL files. `mofu breaking` (the manifests against another commit's) is not
+    built, and neither is a check of Room's and SQLiteData's migrations, or of a migration over rows that are there;
   - a manifest does not say whether a column has a default, so what
     compares two manifests cannot tell a new column that is safe (one
     with a default) from one that is not, unless it is nullable;
@@ -106,7 +106,7 @@ title: Open questions
 - Columns that merge ([Conflict resolution](/docs/architecture/conflicts#columns-that-merge))
   are in the design, the protocol
   ([A column that merges](/docs/spec/device-state#a-column-that-merges)),
-  the model and the proposed API. Still open:
+  the model, the server and the browser's client. Still open:
   - the model's document is a set merged by union. That a library's own
     merge keeps what the rules need of it (any order, twice the same)
     is taken on trust;
@@ -241,7 +241,6 @@ title: Open questions
   - whether seven days is the right time to keep what nobody holds. It is a guess;
   - a device whose storage is full: what `load…` says, and what is given up first;
   - a `load` whose row is too large to send with all that follow it ([the specification's open points](/docs/spec/open));
-  - `deleted`, which was heard from a server made for the test: ending an actor is not built;
   - going back to a channel that was left shows its rows at once, with nothing empty between: so in 50 of 50 tries in Chrome, and once not
     in 50 on a machine busy with other work. It is not promised;
   - hooks for Solid, which follow React's.

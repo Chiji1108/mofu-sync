@@ -1,0 +1,22 @@
+{
+  "name": "@mofu-sync/react",
+  "private": true,
+  "type": "module",
+  "description": "The client's values and holds as React hooks",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/client": "workspace:*",
+    "@mofu-sync/definition": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "react": "^19.0.0",
+    "typescript": "^7.0.2"
+  }
+}

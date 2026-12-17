@@ -4,10 +4,9 @@ title: Tables
 
 ## Where the shape is written
 
-<Callout title="Proposed API" type="warn">
-This code shows how it is meant to read. It compiles
-against types in `packages/api`, nothing behind it is built, and it may
-change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
+for [what is listed as missing](/docs/ecosystem/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
 The server's table definitions are the source of truth. The first-class way to
@@ -43,7 +42,7 @@ export const task = {
   id: text().primaryKey(), // made on the device
   title: text().notNull(),
   assignee: text(),
-  notes: blob().$type<Uint8Array>(), // a Yjs document
+  notes: bytes(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
   votes: integer().notNull().default(0),
 }

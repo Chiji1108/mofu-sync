@@ -1,5 +1,12 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { Transactions } from '../src/index.ts'
+import { digest, type Definition, type TableDefinition } from '@mofu-sync/definition'
+import type { Transactions } from '../src/device.ts'
+
+/** What the tests of a device alone give it: one kind of actor, with these tables. */
+export const definitionOf = (tables: readonly TableDefinition[], contract?: string, actor = 'workspace'): Definition => {
+  const manifest = { actor, tables }
+  return { format: 1, digest: contract ?? digest(manifest), manifest }
+}
 
 const last = new WeakMap<DatabaseSync, Promise<unknown>>()
 /** Node's SQLite as the app's. Transactions of one connection wait for one another, as they do in a browser. */

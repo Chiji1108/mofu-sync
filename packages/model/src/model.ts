@@ -623,7 +623,8 @@ export class Actor {
 
   /** What a socket says is relayed to the others and not stored: it takes no version. */
   say(sock: Socket, m: Say) {
-    if (m.bad) return
+    // No check is asked whether a presence may be taken away.
+    if (m.bad && !('presence' in m && m.presence === null)) return
     if ('event' in m) {
       for (const other of this.others(sock)) if (!m.exclude.includes(other.identity)) this.send(other, { type: 'said', identity: sock.identity, event: m.event })
       return
@@ -872,7 +873,7 @@ export class Device {
   /** The contract of the app's build, and whether the actor said on this socket that it does not take it. */
   contract: Contract = { family: 0, level: 0 }
   incompatible = false
-  /** The app's own document of each row the outbox merges into, by table, key and generation: all it has written there. */
+  /** The app's own document of each row the outbox merges into, by table, key and generation, as it last wrote it or was shown it. */
   wrote = new Map<string, number[]>()
   /** Not excluded in the database: what this device says of itself, by speaker; what it last heard of the others; and events heard. */
   mine: Record<number, { value: number; exclude: number[]; bad?: boolean }> = {}
@@ -962,16 +963,21 @@ export class Device {
 
   /**
    * The app wrote its document. The trigger records only that it did; what
-   * is sent is worked out when it is sent. Here that is the same thing: the
-   * payload: what the app's document holds and the confirmed one does not.
+   * is sent is worked out when it is sent: what the app's document holds and
+   * the confirmed one does not. So one operation says it of every write until
+   * it is sent, and a write while such a one waits is not recorded again.
    */
   merge(table: Table, key: string, payload: number[], bad?: boolean) {
     const row = this.visible()[table].get(key)
     if (!row) return
+    const gen = row.gens[0]!
     // The app's document is of one generation of the column: when the column is restarted the app begins another from what arrives.
-    const op: Op = { seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'merge', payload: [], on: row.restarted.doc }
-    this.wrote.set(docOf(op), merge(this.wrote.get(docOf(op)) ?? [], payload))
-    this.outbox.push(op)
+    const id = docOf({ table, key, gen, on: row.restarted.doc })
+    // The app writes the whole of what it sees, with what it added.
+    this.wrote.set(id, merge(merge(this.wrote.get(id) ?? [], row.doc), payload))
+    const waits = this.outbox.find((o) => o.kind === 'merge' && docOf(o) === id && (this.sent === null || o.seq > this.sent))
+    if (waits) waits.bad ||= bad
+    else this.outbox.push({ seq: this.next(), table, key, gen, bad, kind: 'merge', payload: [], on: row.restarted.doc })
   }
 
   delete(table: Table, key: string, bad?: boolean) {
@@ -1134,6 +1140,24 @@ export class Device {
   }
 
   receive(m: Down, sock?: Socket) {
+    this.read(m, sock)
+    this.shown()
+  }
+
+  /**
+   * The app has one document of a row, and what is merged into it is in it
+   * from then on: what the app is shown on top of its own writes is of its
+   * document, though the row it came with is deleted.
+   */
+  private shown() {
+    const db = this.visible()
+    for (const op of this.outbox) {
+      const row = op.kind === 'merge' ? db[op.table].get(op.key) : undefined
+      if (op.kind === 'merge' && row?.gens.includes(op.gen) && row.restarted.doc === op.on) this.wrote.set(docOf(op), merge(this.wrote.get(docOf(op)) ?? [], row.doc))
+    }
+  }
+
+  private read(m: Down, sock?: Socket) {
     if (m.type === 'said') {
       if ('event' in m) this.heard.push({ identity: m.identity, event: m.event })
       else if (m.presence === null) delete this.others[`${m.conn}:${m.speaker}`]
@@ -1234,7 +1258,7 @@ export class Device {
 }
 
 /** The document of the app's that a merge is of: one for each generation of the row, and of the column. */
-const docOf = (op: Op) => `${op.table}/${op.key}/${op.gen}/${'on' in op ? (op.on ?? '') : ''}`
+const docOf = (op: { table: Table; key: string; gen: number; on?: number }) => `${op.table}/${op.key}/${op.gen}/${op.on ?? ''}`
 
 /** An update's columns written into a row that someone holds. */
 function put(row: Row, c: Extract<Change, { kind: 'update' }>) {

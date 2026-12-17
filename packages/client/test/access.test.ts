@@ -1,8 +1,8 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AnotherAccountError } from '../src/index.ts'
+import { AnotherIdentityError } from '../src/index.ts'
 import { until } from '../../durable-objects/test/host.ts'
-import { App, host, stopAll } from './app.ts'
+import { App, host, lines, stopAll } from './app.ts'
 
 // Who may connect, what a device is told of it, and what becomes of what it holds and has not sent: the client with real
 // sockets to a Durable Object in workerd.
@@ -34,7 +34,7 @@ test('removed and rechecked in one transaction, a person is told so, and is not 
   await h.tell('access', { who: 'bob', may: 'write' })
   await b.one.connect()
   await b.synced()
-  assert.deepEqual([ids(b).includes('mine'), b.outcomes], [true, []])
+  assert.deepEqual([ids(b).includes('mine'), b.failed], [true, []])
 })
 
 test('where the transaction fails nobody is closed, and where the actor stops just after it the person is refused as they connect again', async () => {
@@ -57,10 +57,10 @@ test('with no recheck a person goes on being sent what is written, but nothing o
   assert.equal(b.now, 'synced')
   b.make('mine')
   await until('bob is told', () => b.now === 'noAccess')
-  assert.deepEqual([(await h.tell('state')).rows.length, b.pending, b.outcomes], [1, ['one'], []])
+  assert.deepEqual([(await h.tell('state')).rows.length, b.pending, b.failed], [1, ['one'], []])
   // Alice is asked for a page where bob was asked for a write.
   await h.tell('access', { who: 'alice' })
-  await assert.rejects(a.one.partition('lines', 'a').loadNewest(), { reason: 'noAccess' })
+  await assert.rejects(a.one.partition(lines, 'a').loadNewest(), { reason: 'noAccess' })
   await until('alice is told', () => a.now === 'noAccess')
   assert.deepEqual(a.lines(), [])
 })
@@ -84,8 +84,8 @@ test('one who may only read is sent what is written, and what they write is refu
   await h.tell('access', { who: 'bob', may: 'read', then: 'recheck' })
   await until('bob is sent it', () => ids(b).length === 1)
   b.make('mine')
-  await until('it is refused', () => b.outcomes.length === 1)
-  assert.deepEqual([b.outcomes[0]!.outcome, ids(b)], [{ kind: 'rejected', reason: 'only reading is allowed here' }, ['after bob read']])
+  await until('it is refused', () => b.failed.length === 1)
+  assert.deepEqual([b.failed[0]!.failure, ids(b)], [{ kind: 'rejected', reason: 'only reading is allowed here' }, ['after bob read']])
 })
 
 test('removed and let in again while away, what a person had not sent is handed back; with only their role changed, it is sent', async () => {
@@ -99,14 +99,14 @@ test('removed and let in again while away, what a person had not sent is handed 
   await h.tell('access', { who: 'bob', may: 'read', membership: 'first' })
   await h.tell('access', { who: 'bob', may: 'write', membership: 'first' })
   await b.one.connect(), await b.synced()
-  assert.deepEqual([ids(b).includes('a'), b.outcomes], [true, []])
+  assert.deepEqual([ids(b).includes('a'), b.failed], [true, []])
 
   await b.one.disconnect()
   b.make('b')
   await h.tell('access', { who: 'bob' })
   await h.tell('access', { who: 'bob', may: 'write', membership: 'second' })
   await b.one.connect(), await b.synced()
-  assert.deepEqual(b.outcomes.map((o) => [o.key, o.outcome, o.values!.title]), [[{ id: 'b' }, { kind: 'reset' }, 'b']])
+  assert.deepEqual(b.failed.map((o) => [o.key, o.failure, (o.values as { title: string }).title]), [[{ id: 'b' }, { kind: 'notSent' }, 'b']])
   assert.deepEqual([ids(b), b.pending], [(await h.tell('state')).rows.map((r: { id: string }) => r.id), []])
   // And what is written from here on is sent.
   b.make('c')
@@ -119,7 +119,7 @@ test('let in anew while connected, a device connects again under it and hands ba
   b.make('a'), await b.one.waitForPendingWrites()
   await h.tell('access', { who: 'bob', may: 'write', membership: 'second', then: 'recheck' })
   await until('it is connected again', () => b.sockets === 2 && b.now === 'synced')
-  assert.deepEqual([ids(b), b.outcomes], [['a', 'after bob write second'], []])
+  assert.deepEqual([ids(b), b.failed], [['a', 'after bob write second'], []])
 })
 
 test('a database opens for the account it was first opened for and no other, and nothing of it is told', async () => {
@@ -129,12 +129,12 @@ test('a database opens for the account it was first opened for and no other, and
   a.make('mine')
   await a.one.connect()
   await until('it is refused', () => a.kept === 1)
-  a.as = a.account = 'bob'
-  await assert.rejects(a.open(), AnotherAccountError)
-  assert.deepEqual([a.kept, a.outcomes], [1, []])
-  a.as = a.account = 'alice'
+  a.as = a.identity = 'bob'
+  await assert.rejects(a.open(), AnotherIdentityError)
+  assert.deepEqual([a.kept, a.failed], [1, []])
+  a.as = a.identity = 'alice'
   await a.open()
-  await until('alice is told', () => a.outcomes.length === 1)
+  await until('alice is told', () => a.failed.length === 1)
 })
 
 test('signed in at the server as another, or as nobody, a device is told so, and neither side sends a row', async () => {

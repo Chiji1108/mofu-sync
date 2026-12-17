@@ -34,10 +34,9 @@ of, for each socket.
 
 ## In the app
 
-<Callout title="Proposed API" type="warn">
-This code shows how it is meant to read. It is taken
-from [the example app](/docs/build), and may change before
-the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
+for [what is listed as missing](/docs/ecosystem/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
 In the example, Alice's browser says which channel it has open and
@@ -111,12 +110,12 @@ celebrate(changes: Changes<typeof workspace>) {
 
 - **It stores nothing in its tables.** A presence is kept with its
   socket, where a Durable Object keeps a little for each socket while it
-  sleeps. So a presence has a largest size, and it is small: 2KB is the
-  figure read, and not yet tried.
+  sleeps. So a presence has a largest size, and it is small: all of one connection's, which in a browser is every tab's, are
+  4,000 characters as JSON. One that does not fit is passed over.
 - **It is woken by each message.** A hundred people moving a cursor
   sixty times a second wake it six thousand times a second and send six
-  hundred thousand messages. The client sends a presence no more often
-  than a few times a second, and the last one said wins; an app that
+  hundred thousand messages. The client sends a presence at most four
+  times a second, and the last one said is always sent; an app that
   needs more than that needs something else
   ([Cost](/docs/architecture/cost)).
 - **It sends to every socket but the sender's**, less those the app's
@@ -136,7 +135,8 @@ celebrate(changes: Changes<typeof workspace>) {
 - **A presence belongs to a connection, and in a browser to a tab.** Two
   tabs on one database share a socket
   ([In a browser](/docs/architecture/device#in-a-browser)), and each has
-  a cursor of its own; the tab that holds the socket carries the others'.
+  a cursor of its own; the tab that holds the socket carries the others', and takes away what a tab said once that tab is gone.
+- **`others` are other connections.** A person's phone is among the others of their laptop. Another tab of the same database is not.
 - **A client need not have it.** One that does not ignores what arrives
   and says nothing. Sync is not touched.
 

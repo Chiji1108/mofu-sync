@@ -7,7 +7,7 @@ title: Packages
 | npm | `@mofu-sync/server` | nothing: the server's core, apart from any host |
 | npm | `@mofu-sync/durable-objects` | Durable Objects, with Drizzle tables; and where an app has files or a stream, the R2 bucket or K2 stream it is given |
 | npm | `@mofu-sync/definition` | nothing: a sync definition as data, its encoding and its digest |
-| npm | `@mofu-sync/cli` | the `mofu` command: `generate` writes the sync definition for every client, `check` and `breaking` compare ([Generating it](/docs/architecture/definition#generating-it)) |
+| npm | `@mofu-sync/cli` | the `mofu` command: `generate` writes the sync definition for every client, `check` runs the devices' migrations and compares ([Generating it](/docs/architecture/definition#generating-it)) |
 | npm | `@mofu-sync/yjs` | Yjs: a column that holds a document and merges, on the server and in a JavaScript client |
 | npm | `@mofu-sync/opfs` | a browser's own file system: where a JavaScript client keeps the bytes of attachments. The native clients keep them in a directory |
 | npm | `@mofu-sync/d1` | D1: the reader that keeps the actors' rows as tables to query across them |
@@ -47,10 +47,10 @@ there and nowhere else.
 ## The proposed API
 
 Code on these pages that carries a file's name is taken from
-[the example app](/docs/build) in `examples/workspace`,
-and is written there against the API as declarations in `packages/api`:
-what is behind the declarations is only begun ([Built](#built)). The names and shapes are
-proposals until the first release; what they are for is to find, before
+[the example app](/docs/build) in `examples/workspace`. In TypeScript
+it is written against the packages themselves, but for `@mofu-sync/opfs` and `@mofu-sync/d1`; those two and the
+native clients are declarations in `packages/api`, with nothing behind them. The names and shapes are
+proposals until the first release; what declarations are for is to find, before
 anything is built, what reads badly and what cannot be said.
 
 | | Written against | Compiled |
@@ -72,27 +72,36 @@ In `packages/`, with tests. None is published.
 | `definition` | a definition's encoding and digest, and whether one only adds to another |
 | `drizzle` | `synced`, `define`, the column strategies, a device's `arrival` and `isPending` |
 | `yjs` | the Yjs format |
-| `cli` | `mofu generate` |
-| `server` | the core: tables held whole, by the partition and by the page, rows that follow a row, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts; who may connect and write, asked again where the app says, and memberships; the event log and `changed` |
-| `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
-| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, taking an actor off the device for every tab, a database set back, connecting again, outcomes kept until the app has dealt with them, pending; a database of one identity, and the statuses that say why it may not connect. `hold`, `status` beside `connection`, and loads that end with `UnavailableError`, as proposed; what nothing held for `keepDays` leaves. Tables held whole, by the partition and by the page, rows that follow a row, and rows by their key. Values and counters, one definition |
-| `sqlocal` | the core on SQLocal: one of the tabs of a file connects, for what any of them holds, and the others write and see what arrives |
+| `cli` | `mofu generate`, and `mofu check` |
+| `server` | the core: tables held whole, by the partition and by the page, rows that follow a row, values, counters and documents; catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts; who may connect and write, asked again where the app says, and memberships; a check that corrects values; presence and broadcast; ending an actor; the event log and what `onChange` is given |
+| `durable-objects` | `mofu()`, `SyncActor` and `routeSync` over the core: its storage, hibernating sockets, the alarm, the app's own writes through Drizzle |
+| `client` | `mofu()`: several definitions, and tables named as the app's schema has them; the app's migrations with Mofu's triggers off; the outbox, confirmed rows, catch-up and parts; `hold`, `status` and `connection`, partitions and pages; documents, presence and broadcast for every tab of a device; failed changes kept until the app has dealt with them, `pending`, and taking an actor off the device; a database of one identity |
+| `react` | `useLive`, `useActor`, `usePartition` |
+| `sqlocal` | `database` for SQLocal: one of the tabs of a file connects, for what any of them holds, and the others write and see what arrives |
 
-Not there yet in the server: sets, maps and documents, `latestEdit`, attachments, presence and
-broadcast, a check that corrects values, telling what is downstream, ending an actor, and the wire format: messages are JSON.
+### Not there yet
 
-Not there yet in the client: the same parts of the protocol; what `mofu()` is given as proposed (`schema`, `definitions`, `migrate`) and tables named by the app's own and not by a text, `onFailedChange`, and more than one definition.
+What an app asks for of these is refused as it starts, with a message that names it.
+
+- **On the server**: `attachments`, `downstream`, `resolve.latestEdit()`, `set()` and `map()`.
+- **In the client**: `attachments`, and `token`, so for now only a browser that has a cookie for the server can sign in. Columns that are sets or maps.
+
+And these are not refused, but missing:
+
+- **A limit to what one message may hold.** A batch is closed at about 1 MB of what the outbox has, and documents are not counted in it.
+- **The wire format**: messages are JSON.
+- **Drizzle's `casing` option**, on a device. A column is written under the name it has in SQLite.
 
 How it is checked:
 
 - **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
-  to the model's devices. The two must hold the same after every step: in the 73 [vectors](/docs/spec/test-vectors) of 103 that
-  use only what is built, and in random histories of three devices.
+  to the model's devices. The two must hold the same after every step: in the 89 [vectors](/docs/spec/test-vectors) of 103 that
+  use only what is built (84 for the client), and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a
   transaction that fails.
-- **The example app runs in a browser**, as far as what is built goes: its own screens, queries and checks, with several devices side by side, used
-  by its buttons and boxes. It is unread messages, gaps, reactions, messages that wait, are edited or are refused, and signing out with two tabs open. **It is not yet the proposed
-  API that runs**: the test puts that over what is built, in `web/test/instead` and `web/test/proposed.ts`, and what is not built does nothing there.
+- **The example app runs in a browser**, on these packages and nothing in their place: its own screens, queries and checks, with several devices side by side, used
+  by its buttons and boxes. It is unread messages, gaps, reactions, messages that wait, are edited or are refused, who is typing, a finished task cheered and on a person's own list, notes two people write at once, and signing out with
+  several tabs open. Attachments and `downstream` are left out of what it asks for, as they are not built.
 - **An app that had no sync gains it** in a browser, with databases from before ([what was tried](/docs/guides/existing-data#what-was-tried)), in the same way.
 - **The client runs beside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what the app sees, what it
   sends and what it tells the app must be the model's. It is then run against the core, with both sides writing between the parts of a difference and rooms taken up, scrolled back and let go of meanwhile, and over

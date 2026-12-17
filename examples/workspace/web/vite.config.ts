@@ -15,12 +15,9 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': at('./src'),
-      // Mofu is not built. Its packages are the proposed API as
-      // declarations, so the app is type-checked against them and does
-      // not run yet.
-      '@mofu-sync/client': at('../../../packages/api/src/client.ts'),
-      '@mofu-sync/react': at('../../../packages/api/src/react.ts'),
-      '@mofu-sync/sqlocal': at('../../../packages/api/src/sqlocal.ts'),
+      // Attachments are not built. Their package is the proposed API as
+      // declarations, so the app is type-checked against it and does
+      // not run as it is yet.
       '@mofu-sync/opfs': at('../../../packages/api/src/opfs.ts'),
     },
   },

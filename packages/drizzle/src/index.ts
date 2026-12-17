@@ -3,12 +3,12 @@
 // of the schema they are in. For a device's own queries it gives the order
 // rows arrived in, and which are not answered yet.
 
-import { digest, type ColumnDefinition, type Definition, type Reference, type TableDefinition } from '@mofu-sync/definition'
+import { digest, Rejected, type ColumnDefinition, type Definition, type Reference, type TableDefinition } from '@mofu-sync/definition'
 import { getTableColumns, is, sql, type SQL } from 'drizzle-orm'
 import { getTableConfig, SQLiteTable, type SQLiteColumn } from 'drizzle-orm/sqlite-core'
-import type { Merged, Payload } from '../../api/src/merge.ts'
+import type { Merged, Payload } from '@mofu-sync/definition/merge'
 
-export type { Definition, Manifest, Reference } from '@mofu-sync/definition'
+export { Rejected, type Definition, type Manifest, type Reference } from '@mofu-sync/definition'
 
 /** The app's Drizzle tables, by the names the app gives them. */
 export type Schema = Record<string, SQLiteTable>
@@ -16,13 +16,6 @@ export type Schema = Record<string, SQLiteTable>
 /** A column of one table. A column of another table is not one of these. */
 type ColumnOf<T extends SQLiteTable> = T['_']['columns'][keyof T['_']['columns']]
 
-/** A write refused, with the reason the person is told. */
-export class Rejected {
-  readonly reason: string
-  constructor(reason: string) {
-    this.reason = reason
-  }
-}
 /** Refuse a write: what a column's resolution gives back, or the app's check on a row. */
 export const reject = (reason: string): Rejected => new Rejected(reason)
 
@@ -54,8 +47,8 @@ export type Resolution<V = any> = ((write: Resolving<V>) => V | Rejected) | 'lat
  * the actor's alone. `V` is what the column must hold.
  * What is told by operations is never null: there would be nothing to add to.
  */
-export type Strategy<V> = ValueStrategy<V> | Payload<NonNullable<V>> | (null extends V ? never : OperationStrategy<V>)
-type AnyStrategy = ValueStrategy<any> | OperationStrategy<any> | Payload<any>
+export type Strategy<V> = ValueStrategy<V> | (NonNullable<V> extends Uint8Array ? Payload : never) | (null extends V ? never : OperationStrategy<V>)
+type AnyStrategy = ValueStrategy<any> | OperationStrategy<any> | Payload
 /** Says what the column must hold, for the type checker alone. */
 type Holding<V> = { readonly holds?: (value: V) => void }
 /** A value: each write is sent, and the actor resolves it. */
@@ -164,7 +157,7 @@ export type Defined<S extends Schema, K extends keyof S = keyof S> = Definition 
   /** For the type checker alone. */
   readonly synced?: K
   readonly resolutions: Record<string, Record<string, Resolution>>
-  readonly formats: Merged<any>[]
+  readonly formats: Merged[]
 }
 
 const sqliteTypes = ['integer', 'real', 'text', 'blob'] as const
@@ -188,7 +181,7 @@ export function define<S extends Record<string, unknown>>(actor: string, exporte
   // The name becomes a name in each platform's generated file.
   if (!/^[a-z][A-Za-z0-9]*$/.test(actor)) throw new Error(`An actor's name starts with a small letter and holds letters and digits: "${actor}"`)
 
-  const formats = new Map<string, Merged<any>>()
+  const formats = new Map<string, Merged>()
   const resolutions: Record<string, Record<string, Resolution>> = {}
   const tables: TableDefinition[] = []
   const keys = new Map<SQLiteTable, string[]>()
@@ -235,6 +228,7 @@ export function define<S extends Record<string, unknown>>(actor: string, exporte
       if (strategy.representation === 'counter') is('a counter, so it is an integer that is never null', type === 'integer' && c.notNull)
       if (strategy.representation === 'set' || strategy.representation === 'map') is(`a ${strategy.representation}, so it is text that is never null`, type === 'text' && c.notNull)
       if (strategy.representation !== 'payload') return { ...at, representation: strategy.representation }
+      is('a document, so it is a blob', type === 'blob')
       if ((formats.get(strategy.format) ?? strategy) !== strategy && formats.get(strategy.format)!.merge !== strategy.merge) no(`two formats are named "${strategy.format}"`)
       formats.set(strategy.format, strategy)
       return { ...at, representation: 'payload', format: strategy.format }
@@ -288,7 +282,7 @@ function keyOf(table: SQLiteTable): SQLiteColumn[] {
 /**
  * The order in which rows reached the sync actor, for a query of the app's on
  * a device: to select, to order by, or to compare. `actor` is the column that
- * holds the name of the row's sync actor. Null
+ * holds the id of the row's sync actor, and has the name of its kind. Null
  * where the actor has not confirmed the row yet. It is for reading, and for
  * tables that are synced.
  */
@@ -307,6 +301,7 @@ export function isPending<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): 
   return sql`exists (select 1 from "mofu_rows" where ${recordOf(table, actor)} and "mofu_rows"."pending" is not null)`.mapWith(Boolean)
 }
 
+const text = (x: string) => `'${x.replaceAll("'", "''")}'`
 /** Which of Mofu's records is the row's. */
 function recordOf<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQL {
   // Drizzle leaves the table's name off a column it finds in what a query of one table selects, and one
@@ -316,5 +311,5 @@ function recordOf<T extends SQLiteTable>(table: T, actor: ColumnOf<T>): SQL {
   const key = sql.join(keyOf(table).filter((c) => c.name !== actor.name).map((c) => sql`quote(${own(c)})`), sql` || ',' || `)
   // Its name in the database, where the query calls it by another.
   const held = (table as unknown as Record<symbol, string>)[Symbol.for('drizzle:OriginalName')]!
-  return sql`"mofu_rows"."actor" = ${own(actor)} and "mofu_rows"."table" = ${sql.raw(`'${held.replaceAll("'", "''")}'`)} and "mofu_rows"."key" = ${key}`
+  return sql`"mofu_rows"."actor" = ${sql.raw(text(`${actor.name}/`))} || ${own(actor)} and "mofu_rows"."table" = ${sql.raw(text(held))} and "mofu_rows"."key" = ${key}`
 }

@@ -1,7 +1,7 @@
 // The messages between a device and an actor, as this first runtime sends them: JSON. The wire format is not
 // settled (website/content/docs/spec), and nothing outside this file and the host's binding depends on it.
 
-/** What a column holds, as SQLite gives it. No bytes yet: they need the wire format. */
+/** What a column holds, as SQLite gives it. Bytes are base64 here, and wherever the core holds them. */
 export type Value = string | number | null
 export type Values = Record<string, Value>
 /** The key's columns, in the key's order. */
@@ -14,7 +14,7 @@ export type Operation = { seq: number; table: string; key: Key; gen: string } & 
    * generation of the row it follows, in a table whose rows follow others.
    */
   | { kind: 'insert'; values: Values; after?: string; seen: number; parent?: string }
-  | { kind: 'update'; values?: Record<string, { value: Value; base: number; on?: number }>; amounts?: Record<string, { amount: number; on?: number }> }
+  | { kind: 'update'; values?: Record<string, { value: Value; base: number; on?: number }>; amounts?: Record<string, { amount: number; on?: number }>; payloads?: Record<string, { payload: string; on?: number }> }
   | { kind: 'delete' }
 )
 
@@ -43,6 +43,14 @@ export type Next = { type: 'next' }
  * not partitioned. How many rows come is the actor's to say.
  */
 export type Ask = { type: 'ask'; request: number; table: string } & ({ partition: Value; before?: number; after?: never } | { partition: Value; after: number; before?: never } | { keys: Key[] })
+
+/**
+ * What is relayed and not stored: a presence, which takes the place of what this speaker said last, and is gone where it is null; or an
+ * event, said once. `speaker` is who on the device speaks, for tabs that share a socket.
+ */
+export type Say = { type: 'say'; speaker: number; presence: unknown } | { type: 'say'; event: unknown }
+/** `connection` names the socket it was said on, among those open. `identity` is the actor's word, and null for the app's server. */
+export type Said = { type: 'said'; connection: number; identity: string; speaker: number; presence: unknown } | { type: 'said'; identity: string | null; event: unknown }
 
 /** `reset`: the write was made on a generation of its column that the server has since ended. */
 export type ChangeResult = 'applied' | 'rejected' | 'gone' | 'reset'

@@ -21,15 +21,6 @@
       "@/*": [
         "./src/*"
       ],
-      "@mofu-sync/client": [
-        "../../../packages/api/src/client.ts"
-      ],
-      "@mofu-sync/react": [
-        "../../../packages/api/src/react.ts"
-      ],
-      "@mofu-sync/sqlocal": [
-        "../../../packages/api/src/sqlocal.ts"
-      ],
       "@mofu-sync/opfs": [
         "../../../packages/api/src/opfs.ts"
       ]

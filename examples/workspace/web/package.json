@@ -2,7 +2,7 @@
   "name": "@mofu-sync/example-workspace-web",
   "private": true,
   "type": "module",
-  "description": "The example app in a browser: Alice's. A Vite app, type-checked against the proposed API. A test runs its channels on what is built",
+  "description": "The example app in a browser: Alice's. A Vite app, which a test runs on everything but attachments",
   "scripts": {
     "dev": "vite",
     "migrations": "drizzle-kit generate",
@@ -11,11 +11,12 @@
     "open": "OPEN=1 node test/browser.test.ts"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.0.0",
+    "@cloudflare/workers-types": "^5.20261208.1",
     "@mofu-sync/client": "workspace:*",
     "@mofu-sync/definition": "workspace:*",
     "@mofu-sync/drizzle": "workspace:*",
     "@mofu-sync/durable-objects": "workspace:*",
+    "@mofu-sync/react": "workspace:*",
     "@mofu-sync/sqlocal": "workspace:*",
     "@mofu-sync/yjs": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",

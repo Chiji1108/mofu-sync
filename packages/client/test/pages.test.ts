@@ -5,8 +5,8 @@ import { DatabaseSync } from 'node:sqlite'
 import fc from 'fast-check'
 import { Core, Rejected, type Ask, type Changes, type Connection, type Next, type Page, type Push, type Welcome } from '@mofu-sync/server'
 import { nodeSql } from '../../server/test/node.ts'
-import { Device, type Session } from '../src/index.ts'
-import { nodeDatabase } from './node.ts'
+import { Device, type Session } from '../src/device.ts'
+import { definitionOf, nodeDatabase } from './node.ts'
 
 // Partitions and pages, between the client and the server's core. Messages wait in both directions, and what is changed is
 // sent in parts, so a request may find the actor sending them, and the page comes ahead of them. Whenever a device takes something in, it holds of each table
@@ -47,14 +47,14 @@ class Phone {
     this.db.exec(create(', workspace text'))
   }
   async start() {
-    this.device = new HoldingDevice(nodeDatabase(() => this.db), { account: this.identity, tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
+    this.device = new HoldingDevice(nodeDatabase(() => this.db), { identity: this.identity, definitions: [definitionOf(tables, 'c')] })
     this.device.held = this.kept
     this.device.always = ['pages']
-    await this.device.start(this.id, () => true)
+    await this.device.start(this.id)
   }
   async connect(core: Core) {
     if (this.line) core.closed(this.line)
-    const { session, hello } = await this.device.open('w')
+    const { session, hello } = await this.device.open('workspace/w')
     Object.assign(this, { session, up: [], down: [] })
     const line: Connection = { client: this.id, identity: this.identity, place: null, send: (m) => void (this.line === line && this.down.push(JSON.parse(m))), close: () => void (this.line === line && (this.line = undefined)) }
     this.line = line
@@ -79,7 +79,7 @@ class Phone {
     return this.db.prepare('select cursor from mofu_actors').get()?.cursor as number | null
   }
   ranges(table: string) {
-    return this.db.prepare('select "partition", places, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: this.device.isHeld({ actor: 'w', table, partition: JSON.parse(r.partition as string) }), places: JSON.parse(r.places as string) as object[], ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
+    return this.db.prepare('select "partition", places, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: this.device.isHeld({ actor: 'workspace/w', table, partition: JSON.parse(r.partition as string) }), places: JSON.parse(r.places as string) as object[], ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
   }
   confirmed(table: string) {
     return this.db.prepare(`select r.arrival, r.pending, r.mofu, t.id, t.a, t.part from mofu_rows r left join ${table} t on r."key" = quote(t.id) where r."table" = ?`).all(table).flatMap((r) => {
@@ -163,7 +163,7 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
         if (p.line!.place) seen.meanwhile++
         core.ask(p.line!, sent)
       }
-      const of = (s: { table: string; part: string }) => ({ actor: 'w', table: s.table, partition: s.table === 'pages' ? null : s.part })
+      const of = (s: { table: string; part: string }) => ({ actor: 'workspace/w', table: s.table, partition: s.table === 'pages' ? null : s.part })
       for (const s of list) {
         now++
         const p = phones[s.d]!
@@ -197,7 +197,7 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
             else if (w.what === 'delete') p.db.prepare(`delete from ${w.table} where id = ?`).run(w.id)
             else p.db.prepare(`update ${w.table} set a = ? where id = ?`).run(w.a, w.id)
           }
-        } else if (s.do === 'fetch') followed(s.table) || (await p.device.fetch('w', s.table, [[s.id], [`${s.id}${s.id}`]]))
+        } else if (s.do === 'fetch') followed(s.table) || (await p.device.fetch('workspace/w', s.table, [[s.id], [`${s.id}${s.id}`]]))
         else if (['want', 'older', 'around'].includes(s.do)) {
           if (s.table === 'whole' || followed(s.table)) continue
           if (s.do !== 'older') await p.device.want(of(s))
@@ -257,7 +257,7 @@ const pair = async () => {
     }
   }
   const shown = () => p.db.prepare('select id from both order by id').all().map((r) => r.id).join('')
-  return { core, p, settle, shown, later: (t: number) => (now = t), x: { actor: 'w', table: 'both', partition: 'x' } }
+  return { core, p, settle, shown, later: (t: number) => (now = t), x: { actor: 'workspace/w', table: 'both', partition: 'x' } }
 }
 
 test('a row the app has deleted leaves with its partition, and does not come back where the delete is not taken', async () => {

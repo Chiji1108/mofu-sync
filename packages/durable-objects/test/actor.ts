@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { Rejected, SyncActor, toActor, type ActorOptions, type Entry, type Key, type Values } from '../src/index.ts'
+import { Rejected, SyncActor, toActor, type ActorOptions, type Entry, type Key, type Values } from '../src/actor.ts'
 import { manifest } from './manifest.ts'
 
 // The actor the tests run in workerd. What it is told at /do/... is the test's to say: to write, to fail, to stop.

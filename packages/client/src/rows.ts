@@ -28,16 +28,19 @@ export type Row = { gens: string[]; arrival: number | null; versions: Record<str
 export const mapKey = (key: Key) => JSON.stringify(key)
 
 /** A change the actor sent, made to the confirmed row. One that cannot be made says that the device is out of step. */
-export function confirm(row: Row | null, c: Change): Row | null {
+export function confirm(row: Row | null, c: Change, t: Pick<Table, 'merging' | 'join'>): Row | null {
   if (c.kind === 'insert') {
     if (row) throw new OutOfStep(`an insert of a row that is here: ${c.table} ${mapKey(c.key)}`)
     return { gens: [c.gen, ...(c.gens ?? [])], arrival: c.arrival, versions: { ...c.versions }, restarted: { ...c.restarted }, values: { ...c.values } }
   }
   if (!row?.gens.includes(c.gen)) throw new OutOfStep(`a change to a row that is not here: ${c.table} ${mapKey(c.key)}`)
   if (c.kind === 'delete') return null
+  // What arrives of a document is merged into what is held, but where it begins again.
+  const values = { ...row.values, ...c.values }
+  for (const m of t.merging.keys()) if (m in c.values && c.restarted?.[m] === undefined) values[m] = t.join(m, row.values[m]!, c.values[m]!)
   return {
     gens: [...new Set([...row.gens, ...(c.gens ?? [])])], arrival: row.arrival, versions: { ...row.versions, ...c.versions },
-    restarted: { ...row.restarted, ...c.restarted }, values: { ...row.values, ...c.values },
+    restarted: { ...row.restarted, ...c.restarted }, values,
   }
 }
 /** What was received does not follow on from what is here. The device gives up its cursor and connects again. */
@@ -51,8 +54,9 @@ const at = (lives: Lives | undefined, seq: number) => lives?.findLast((l) => l.s
  * What the app sees: the confirmed row with the app's own operations on it, in order, by the rule the actor applies them by
  * (website/content/docs/spec/(state)/device-state.md, "What the app sees"). How the actor resolves a value is not known
  * here: each is taken as written. `parents` has the lives of the rows it follows, or would: it goes when that one does.
+ * A payload of an operation's is here the app's own document, whole.
  */
-export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 'counters' | 'placed' | 'parent' | 'parentOf'>, parents?: Map<string, { lives: Lives }>): { row: Row | null; lives: Lives } {
+export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 'counters' | 'merging' | 'join' | 'placed' | 'parent' | 'parentOf'>, parents?: Map<string, { lives: Lives }>): { row: Row | null; lives: Lives } {
   let row = confirmed && structuredClone(confirmed)
   const lives: Lives = [{ seq: 0, gens: confirmed?.gens ?? [] }]
   const livesOf = (values: Values) => parents?.get(mapKey(t.parentOf(values)))?.lives
@@ -76,7 +80,7 @@ export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 
       if (t.placed.some((c) => c in op.values && op.values[c] !== row!.values[c])) continue
       if (!row.gens.includes(op.gen)) lives.push({ seq: op.seq, gens: (row.gens = [...row.gens, op.gen]) })
       // It was made knowing of no row, so of no generation of a column.
-      for (const [c, v] of Object.entries(op.values)) if (row.restarted[c] === undefined) row.values[c] = t.counters.has(c) ? add(row.values[c]!, v) : v
+      for (const [c, v] of Object.entries(op.values)) if (row.restarted[c] === undefined) row.values[c] = t.counters.has(c) ? add(row.values[c]!, v) : t.merging.has(c) ? t.join(c, row.values[c]!, v) : v
       continue
     }
     if (!row?.gens.includes(op.gen)) continue
@@ -87,6 +91,7 @@ export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 
     }
     for (const [c, w] of Object.entries(op.values ?? {})) if (row.restarted[c] === w.on) row.values[c] = w.value
     for (const [c, w] of Object.entries(op.amounts ?? {})) if (row.restarted[c] === w.on) row.values[c] = add(row.values[c]!, w.amount)
+    for (const [c, w] of Object.entries(op.payloads ?? {})) if (row.restarted[c] === w.on && w.payload !== undefined) row.values[c] = t.join(c, row.values[c]!, w.payload)
   }
   until(Infinity)
   return { row, lives }

@@ -10,11 +10,11 @@ nothing else. What is below it is in version 1 too, and an app adds it or does n
 | | In version 1 | Built |
 | --- | --- | --- |
 | The protocol, its vectors and its model | yes | the model, and a first set of vectors |
-| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | the core and its Durable Object, for a part of it ([Built](/docs/ecosystem/packages#built)) |
-| The browser's client, with hooks for React | yes | the client, for tables held whole, by the partition and by the page, and with [a part of the API still the earlier one](/docs/ecosystem/packages#built) |
+| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | yes, but for `latestEdit`, sets and maps ([Built](/docs/ecosystem/packages#built)) |
+| The browser's client, with hooks for React | yes | yes, but for [a few things](/docs/ecosystem/packages#not-there-yet) |
 | The native clients: `MofuSQLiteData`, `mofu-room`, `mofu-seaorm` | yes | no |
 | From one sync actor to another, by the app's own calls | yes | in the example, with what it needs of Mofu |
-| Ending a sync actor | yes | no |
+| Ending a sync actor | yes | yes |
 | *Added by the app that wants it* | | |
 | Attachments, in R2 | yes | no; a page of the protocol and a model of their own |
 | Telling a stream of the rows (K2) | yes | no; in the model |
@@ -55,18 +55,15 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
 2. The client API, written down for every client before the first is
    built, so that the first does not settle what the others cannot
    follow ([The proposed API](/docs/ecosystem/packages#the-proposed-api)).
-3. The server and the browser. Begun: the server's core and its Durable Object are built for tables held whole, by the partition and by the page, and rows that follow a row, with
-   values and counters ([Built](/docs/ecosystem/packages#built)). `@mofu-sync/server`,
+3. The server and the browser: `@mofu-sync/server`,
    `@mofu-sync/durable-objects`
-   and `@mofu-sync/client` with `@mofu-sync/sqlocal`, `@mofu-sync/drizzle` and `@mofu-sync/react`,
-   with one identity per sync actor. Server,
-   client and model are then one language: the rule for applying a change
+   and `@mofu-sync/client` with `@mofu-sync/sqlocal`, `@mofu-sync/drizzle` and `@mofu-sync/react`.
+   Server, client and model are one language: the rule for applying a change
    is one function used on both sides, the model is run against the real
    thing, and a change of design is tried in a day. The example app in a
-   browser is its first user, and the demo on this site.
-   **It is reached when the example runs on these packages and nothing else**: today its test puts the proposed API over what is built
-   ([How it is checked](/docs/ecosystem/packages#built)), and that has to go. In order: the proposed server in `@mofu-sync/durable-objects`; the rest of the
-   proposed client; a limit to what one message may hold; `@mofu-sync/react`; and then the example without what stands in.
+   browser is its first user, and is to be the demo on this site.
+   **The example runs on these packages and nothing in their place** ([How it is checked](/docs/ecosystem/packages#built)), with attachments and the stream left
+   out. What is left of this step: a limit to what one message may hold, in and out; `token`; and the example on Cloudflare itself.
 4. Downstream: the actor's telling of a stream, then `@mofu-sync/d1` and its reader, then the example's search by meaning. It comes before the
    native clients because what it needs of the actor is small and is best found out while the server is still being written.
 5. `MofuSQLiteData`. First tried in Pochical's iPhone app, with its

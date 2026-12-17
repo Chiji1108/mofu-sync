@@ -14,6 +14,7 @@
   "devDependencies": {
     "@mofu-sync/server": "workspace:*",
     "@types/node": "^24.0.0",
+    "drizzle-orm": "^0.44.0",
     "esbuild": "^0.28.0",
     "fast-check": "^4.0.0",
     "typescript": "^7.0.2",

@@ -2,21 +2,27 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import fc from 'fast-check'
-import { digest } from '@mofu-sync/definition'
 import { Core, type Connection as Line } from '@mofu-sync/server'
 import { nodeSql } from '../../server/test/node.ts'
-import { mofu, UnavailableError, type Mofu, type Tabs } from '../src/index.ts'
-import { nodeDatabase } from './node.ts'
+import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import type { Tabs } from '../src/index.ts'
+import { mofu, UnavailableError, type Mofu } from '../src/mofu.ts'
+import { definitionOf, nodeDatabase } from './node.ts'
 
 // Holds: several tabs of one database, each opened, closed or killed at any time, with a network or without, over days.
 // The server's core and the client are the real ones; sockets, locks and the clock are here.
 
 const DAY = 86_400_000
 const value = (name: string, type: 'text' | 'integer') => ({ name, type, nullable: false, representation: 'value' as const })
-const manifest = { actor: 'w', tables: [
+const manifest = { actor: 'workspace', tables: [
   { name: 'lines', key: ['id'], columns: [value('id', 'text'), value('room', 'text'), value('body', 'text')], partitionBy: 'room', paged: true },
   { name: 'tasks', key: ['id'], columns: [value('id', 'text'), value('body', 'text')], paged: false },
 ] }
+const id = text().primaryKey()
+const workspace = text()
+const lines = sqliteTable('lines', { id, room: text().notNull(), body: text().notNull(), workspace })
+const tasks = sqliteTable('tasks', { id, body: text().notNull(), workspace })
+const definition = definitionOf(manifest.tables)
 const create = (more = '') => `create table lines (id text primary key not null, room text not null, body text not null${more}); create table tasks (id text primary key not null, body text not null${more})`
 const turn = () => new Promise<void>((r) => setImmediate(r))
 const rest = async (n = 12) => { for (let i = 0; i < n; i++) await turn() }
@@ -54,12 +60,11 @@ class World {
   async open() {
     const tab = new Tab(this)
     this.tabs.push(tab)
-    tab.sync = await mofu({
-      account: 'me', server: 'ws://x', tables: { definition: { format: 1, digest: digest(manifest), manifest }, actor: 'workspace' },
-      database: tab.database, socket: (url) => new Socket(this, tab, url.split('/').at(-1)!) as unknown as WebSocket,
+    tab.sync = (await mofu({ identity: 'me', server: 'ws://x', schema: { lines, tasks }, definitions: [definition], database: tab.database }, {
+      socket: (url) => new Socket(this, tab, url.split('/').at(-1)!) as unknown as WebSocket,
       timing: { linger: 3, look: 20, now: () => this.now },
-    })
-    tab.sync.outcomes(() => {})
+    })) as unknown as Mofu
+    tab.sync.onFailedChange(() => {})
     return tab
   }
   lead() {
@@ -78,7 +83,7 @@ class World {
     return this.db.prepare(`select id, body from lines where workspace = ? and room = ? order by id`).all(name, room).map((r) => ({ ...r }))
   }
   kept(name: string, room: string) {
-    const r = this.db.prepare(`select ranges from mofu_partitions where actor = ? and "partition" = ?`).get(name, JSON.stringify(room))
+    const r = this.db.prepare(`select ranges from mofu_partitions where actor = ? and "partition" = ?`).get(`workspace/${name}`, JSON.stringify(room))
     return (r ? JSON.parse(r.ranges as string) : []) as [number, number | null][]
   }
   /** What the server has of a room, in what this device says it holds of it. */
@@ -176,6 +181,7 @@ class Socket extends EventTarget {
       if (m.type === 'hello') Object.assign(this.line, { client: m.client }), core.hello(this.line, m)
       else if (m.type === 'push') core.push(this.line, m)
       else if (m.type === 'ask') core.ask(this.line, m)
+      else if (m.type === 'say') core.say(this.line, m)
       else core.next(this.line)
     })
   }
@@ -258,21 +264,21 @@ test('whatever tabs hold, let go of, load and are killed at, what is held comes,
       else if (s.do === 'kill') { if (tab.leads && w.tabs.length > 1) seen.takeovers++; tab.kill(); seen.kills++ }
       else if (s.do === 'hold') {
         // As a screen does: it holds, and is told.
-        const p = tab.sync.actor(s.of).partition('lines', s.room)
+        const p = tab.sync.actor(definition, s.of).partition(lines, s.room)
         const [release, stop] = [p.hold(), p.status.subscribe(() => {})]
         tab.holds.push({ of: s.of, room: s.room, release: () => (release(), stop()) })
       }
-      else if (s.do === 'hold actor') tab.holds.push({ of: s.of, release: tab.sync.actor(s.of).hold() })
+      else if (s.do === 'hold actor') tab.holds.push({ of: s.of, release: tab.sync.actor(definition, s.of).hold() })
       else if (s.do === 'release') tab.holds.splice(s.n % Math.max(1, tab.holds.length), 1)[0]?.release()
-      else if (s.do === 'retry') tab.sync.actor(s.of).retry()
-      else if (s.do === 'remove') { excused = true; await tab.sync.actor(s.of).removeFromDevice({ discardChanges: s.discard }).then(() => seen.removed++, () => {}); look() }
+      else if (s.do === 'retry') tab.sync.actor(definition, s.of).retry()
+      else if (s.do === 'remove') { excused = true; await tab.sync.actor(definition, s.of).removeFromDevice({ discardChanges: s.discard }).then(() => seen.removed++, () => {}); look() }
       else if (s.do === 'load') {
         const aborts = s.abort ? new AbortController() : undefined
-        const channel = tab.sync.actor(s.of).partition('lines', s.room)
+        const channel = tab.sync.actor(definition, s.of).partition(lines, s.room)
         const l: (typeof loads)[number] = { tab, aborts, what: { ...s, key: `${s.of}/${s.room}` } }
         loads.push(l)
         const going = s.what === 'newest' ? channel.loadNewest({ signal: aborts?.signal }) : s.what === 'older' ? channel.loadOlder({ signal: aborts?.signal })
-          : s.what === 'around' ? channel.loadAround(s.at, { signal: aborts?.signal }) : tab.sync.actor(s.of).loadRows('lines', [{ id: `${s.of}-${s.room}1` }, { id: 'none' }])
+          : s.what === 'around' ? channel.loadAround(s.at, { signal: aborts?.signal }) : tab.sync.actor(definition, s.of).loadRows(lines, [{ id: `${s.of}-${s.room}1` }, { id: 'none' }])
         void going.then(() => {
           l.done = true
           seen.loads++
@@ -283,7 +289,7 @@ test('whatever tabs hold, let go of, load and are killed at, what is held comes,
       look(s.do === 'network')
       for (const x of w.tabs) for (const h of x.holds) if (h.room && !w.online) {
         // Whatever was here before is here with no network.
-        const status = x.sync.actor(h.of).partition('lines', h.room).status
+        const status = x.sync.actor(definition, h.of).partition(lines, h.room).status
         if (status.current === 'ready') seen.offlineReady++
         if (status.current === 'unavailable') seen.unavailable++
       }
@@ -296,21 +302,21 @@ test('whatever tabs hold, let go of, load and are killed at, what is held comes,
     // Everything is well again.
     w.online = w.may = true
     if (w.tabs.length === 0) await w.open()
-    for (const x of w.tabs) for (const n of ['one', 'two']) x.sync.actor(n).retry()
+    for (const x of w.tabs) for (const n of ['one', 'two']) x.sync.actor(definition, n).retry()
     globalThis.dispatchEvent?.(new Event('online'))
     for (const l of loads) if (l.tab.alive) await until(`a load: ${JSON.stringify(l.what)}`, () => {
-      for (const x of w.tabs) if (!l.done) x.sync.actor((l.what as any).of).retry()
+      for (const x of w.tabs) if (!l.done) x.sync.actor(definition, (l.what as any).of).retry()
       return !!l.done
     })
     for (const l of loads) assert.ok(!l.failed || (l.failed as Error).message === 'left' || l.failed instanceof UnavailableError, String(l.failed))
     for (const x of w.tabs) for (const h of x.holds) if (h.room) {
-      const { status, ranges } = x.sync.actor(h.of).partition('lines', h.room)
+      const { status, ranges } = x.sync.actor(definition, h.of).partition(lines, h.room)
       const stops = [status, ranges].map((l) => l.subscribe(() => {}))
       await until(`${h.of}/${h.room} is ready in each tab that holds it`, () => status.current === 'ready' && ranges.current.at(-1)?.through === null)
       for (const stop of stops) stop()
     }
     const held = new Set(w.tabs.flatMap((x) => x.holds.map((h) => h.of)))
-    for (const n of held) for (const x of w.tabs) await until('each tab says it is synced', () => x.sync.actor(n).connection.current === 'synced')
+    for (const n of held) for (const x of w.tabs) await until('each tab says it is synced', () => x.sync.actor(definition, n).connection.current === 'synced')
     for (const n of held) for (const r of ['a', 'b']) await until(`${n}/${r} is what the server has`, () => JSON.stringify(w.local(n, r)) === JSON.stringify(w.should(n, r)))
     await until('what was written is sent', () => w.db.prepare('select count(*) as n from mofu_outbox').get()!.n === 0)
     for (const x of w.tabs) for (const h of x.holds.splice(0)) h.release()
@@ -320,13 +326,13 @@ test('whatever tabs hold, let go of, load and are killed at, what is held comes,
     const [x] = w.tabs
     // Rows asked for by a tab that is no more come when there is a connection, and stay as long as any.
     for (const n of ['one', 'two']) {
-      const release = x!.sync.actor(n).hold()
-      await until('what was asked for has come', () => w.db.prepare('select count(*) as n from mofu_asked where actor = ?').get(n)!.n === 0)
+      const release = x!.sync.actor(definition, n).hold()
+      await until('what was asked for has come', () => w.db.prepare('select count(*) as n from mofu_asked where actor = ?').get(`workspace/${n}`)!.n === 0)
       release()
     }
     w.now += 8 * DAY
     for (const n of ['one', 'two']) {
-      const release = x!.sync.actor(n).hold()
+      const release = x!.sync.actor(definition, n).hold()
       await until('it is swept', () => w.kept(n, 'a').length + w.kept(n, 'b').length === 0 && w.local(n, 'a').length + w.local(n, 'b').length === 0)
       release()
     }
@@ -339,8 +345,8 @@ const steady = async () => {
   const w = new World()
   for (let i = 0; i < 5; i++) for (const r of ['a', 'b']) w.server('one').core.insert('lines', { id: `${r}${i}`, room: r, body: 'x' }, `g${w.made++}`)
   const tab = await w.open()
-  const actor = tab.sync.actor('one')
-  return { w, tab, actor, a: actor.partition('lines', 'a'), b: actor.partition('lines', 'b'), none: actor.partition('lines', 'none') }
+  const actor = tab.sync.actor(definition, 'one')
+  return { w, tab, actor, a: actor.partition(lines, 'a'), b: actor.partition(lines, 'b'), none: actor.partition(lines, 'none') }
 }
 
 test('what a screen is told: loading, then ready; of an empty room ready too; unavailable where it cannot come, and what is here stays ready', async () => {
@@ -432,19 +438,19 @@ const ended = async (p: Promise<unknown>) => {
 test('access is taken while a load waits: it ends in every tab, what is here stays, can be read and written, and goes on once access is back', async () => {
   const { w, tab, actor, a, b } = await steady()
   const second = await w.open()
-  const stop = [a.hold(), second.sync.actor('one').hold()]
+  const stop = [a.hold(), second.sync.actor(definition, 'one').hold()]
   await until('a is here', () => w.local('one', 'a').length === 2)
   w.online = false
   for (const s of w.sockets) s.cut()
   await until('it is offline', () => actor.connection.current === 'offline')
-  const waiting = [b.loadNewest(), second.sync.actor('one').partition('lines', 'b').loadNewest(), actor.loadRows('lines', [{ id: 'b0' }])].map(ended)
+  const waiting = [b.loadNewest(), second.sync.actor(definition, 'one').partition(lines, 'b').loadNewest(), actor.loadRows(lines, [{ id: 'b0' }])].map(ended)
   assert.deepEqual(await Promise.all(waiting), [undefined, undefined, undefined], 'with no network they wait')
-  const later = [b.loadNewest(), second.sync.actor('one').partition('lines', 'b').loadNewest(), actor.loadRows('lines', [{ id: 'b0' }])]
+  const later = [b.loadNewest(), second.sync.actor(definition, 'one').partition(lines, 'b').loadNewest(), actor.loadRows(lines, [{ id: 'b0' }])]
   w.may = false
   w.online = true
   globalThis.dispatchEvent(new Event('online'))
   assert.deepEqual(await Promise.all(later.map(ended)), ['noAccess', 'noAccess', 'noAccess'])
-  for (const t of [tab, second]) assert.equal(t.sync.actor('one').connection.current, 'noAccess')
+  for (const t of [tab, second]) assert.equal(t.sync.actor(definition, 'one').connection.current, 'noAccess')
   // What is here is not waited for, and what is not is said at once.
   assert.deepEqual([await ended(a.loadNewest()), await ended(b.loadNewest())], ['came', 'noAccess'])
   w.db.prepare(`insert into lines values ('mine', 'a', 'mine', 'one')`).run()
@@ -457,8 +463,8 @@ test('access is taken while a load waits: it ends in every tab, what is here sta
   await new Promise((r) => setTimeout(r, 60))
   assert.equal(w.opened, before, 'it is not tried again by itself')
   w.may = true
-  second.sync.actor('one').retry()
-  assert.deepEqual([await ended(second.sync.actor('one').partition('lines', 'b').loadNewest()), await ended(actor.waitForPendingWrites())], ['came', 'came'])
+  second.sync.actor(definition, 'one').retry()
+  assert.deepEqual([await ended(second.sync.actor(definition, 'one').partition(lines, 'b').loadNewest()), await ended(actor.waitForPendingWrites())], ['came', 'came'])
   assert.ok(w.server('one').db.prepare(`select 1 from lines where id = 'mine'`).get(), 'what was written meanwhile is sent')
   for (const s of stop) s()
 })
@@ -486,19 +492,19 @@ test('a load waits while the server does not take this build, and comes once it 
 for (const by of ['that connects', 'that does not'] as const) test(`removed from the device by the tab ${by}: it is gone in both, loads end, and it is back only when it is held anew or tried again`, async () => {
   const { w, tab, a } = await steady()
   const second = await w.open()
-  const [here, there] = [tab, second].map((t) => t.sync.actor('one'))
-  const holds = [here!.hold(), a.hold(), there!.partition('lines', 'a').hold()]
+  const [here, there] = [tab, second].map((t) => t.sync.actor(definition, 'one'))
+  const holds = [here!.hold(), a.hold(), there!.partition(lines, 'a').hold()]
   await until('a is here', () => w.local('one', 'a').length === 2 && there!.connection.current === 'synced')
   await (by === 'that connects' ? here : there)!.removeFromDevice()
   await until('both are told', () => here!.connection.current === 'removed' && there!.connection.current === 'removed')
-  assert.deepEqual(await Promise.all([here, there].map((x) => ended(x!.partition('lines', 'b').loadNewest()))), ['removed', 'removed'])
+  assert.deepEqual(await Promise.all([here, there].map((x) => ended(x!.partition(lines, 'b').loadNewest()))), ['removed', 'removed'])
   w.server('one').core.insert('lines', { id: 'late', room: 'a', body: 'x' }, 'late')
   await new Promise((r) => setTimeout(r, 60))
   assert.deepEqual([w.local('one', 'a'), w.sockets.size], [[], 0], 'it does not come back by itself')
   // Every screen lets go, and one is opened at once.
   for (const r of holds) r()
   await rest()
-  const again = there!.partition('lines', 'a')
+  const again = there!.partition(lines, 'a')
   const release = again.hold()
   again.status.subscribe(() => {})
   await until('it is here again', () => w.local('one', 'a').length === 2 && again.status.current === 'ready')
@@ -510,10 +516,10 @@ test('a tab that is not the one connected is closed: the others are told nothing
   const [second, third] = [await w.open(), await w.open()]
   w.may = false
   const release = a.hold()
-  const there = third.sync.actor('one')
-  await until('each is told', () => [tab, second, third].every((t) => t.sync.actor('one').connection.current === 'noAccess'))
+  const there = third.sync.actor(definition, 'one')
+  await until('each is told', () => [tab, second, third].every((t) => t.sync.actor(definition, 'one').connection.current === 'noAccess'))
   second.close()
   await rest()
-  assert.deepEqual([actor.connection.current, there.connection.current, await ended(there.partition('lines', 'b').loadNewest())], ['noAccess', 'noAccess', 'noAccess'])
+  assert.deepEqual([actor.connection.current, there.connection.current, await ended(there.partition(lines, 'b').loadNewest())], ['noAccess', 'noAccess', 'noAccess'])
   release()
 })

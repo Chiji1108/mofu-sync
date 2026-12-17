@@ -1,5 +1,5 @@
 import type { Page } from '@mofu-sync/server'
-import { Device, type Part, type Session } from '../src/index.ts'
+import { Device, type Part, type Session } from '../src/device.ts'
 /** A device with what is held of it beside it, for tests that are of the device alone. `want` holds, `unwant` lets go and drops at once. */
 export class HoldingDevice extends Device {
   held = new Map<string, Part>()
