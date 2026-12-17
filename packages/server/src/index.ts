@@ -111,6 +111,17 @@ type Last = Pick<Changes, 'caughtUp' | 'batch' | 'results'>
 type Sent = { version: number; change: Change; visibility: Visibility }
 type Judged = { result: ChangeResult; reason?: string }
 
+/** A write of the server's own that the actor did not make, and why: it would not make it another time either, as the rows are. */
+export class NotApplied extends Error {
+  readonly result: string
+  readonly reason?: string
+  constructor(message: string, result: string, reason?: string) {
+    super(message)
+    this.result = result
+    this.reason = reason
+  }
+}
+
 export class Core {
   /** The actor's id and its version, as they are in its database. */
   id = ''
@@ -478,7 +489,7 @@ export class Core {
   private write(op: Omit<Extract<Operation, { kind: 'insert' }>, 'seq'> | Omit<Extract<Operation, { kind: 'update' }>, 'seq'> | Omit<Extract<Operation, { kind: 'delete' }>, 'seq'>, visibility?: { exclude?: string[]; include?: string[] }) {
     this.transaction(() => {
       const { result, reason } = this.apply({ ...op, seq: 0 } as Operation, this.version, null, visibility)
-      if (result !== 'applied') throw new Error(`${op.kind} of ${op.table} ${JSON.stringify(op.key)} was ${result}${reason ? `: ${reason}` : ''}`)
+      if (result !== 'applied') throw new NotApplied(`${op.kind} of ${op.table} ${JSON.stringify(op.key)} was ${result}${reason ? `: ${reason}` : ''}`, result, reason)
     })
   }
 

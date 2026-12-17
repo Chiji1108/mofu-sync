@@ -15,6 +15,7 @@ import { SyncActor as Host, toActor, type Entry, type Key, type Value, type Valu
 import { Copies, type Bound } from './copy.ts'
 
 export { copy, type Copy } from './copy.ts'
+export { NotApplied } from '@mofu-sync/server'
 
 export { reject, type Rejected, type Schema } from '@mofu-sync/drizzle'
 export { custom, type Merged, type Payload } from '@mofu-sync/definition/merge'
@@ -536,6 +537,18 @@ export function isVisibleTo(table: SQLiteTable, identity: string): SQL<boolean> 
  */
 export function isVisibleToEveryone(table: SQLiteTable): SQL<boolean> {
   return sql`${syncedOnly(table, '_mofu_visibility')} is null`.mapWith(Boolean)
+}
+
+/**
+ * Whom a row is sent to, as it was said where the row was made, for a query of the app's: nothing, where it is everyone. Of a row
+ * that has a parent, it is what both say.
+ */
+export function visibility(table: SQLiteTable): SQL<Visibility | undefined> {
+  return sql`${syncedOnly(table, '_mofu_visibility')}`.mapWith((held: string | null) => {
+    if (held === null) return undefined
+    const { include, exclude } = JSON.parse(held) as { include?: string[]; exclude?: string[] }
+    return include ? { visibleTo: include } : { hiddenFrom: exclude ?? [] }
+  })
 }
 
 // -------------------------------------------------------------- worker

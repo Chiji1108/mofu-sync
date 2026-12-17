@@ -367,6 +367,9 @@ the commit. It runs in a savepoint of its own.
   after the next transaction, at its next alarm and as the actor next starts, each entry in a transaction that removes it.
   A mistake in the code therefore stops the telling, and not the syncing, until it is mended; an app that would rather go on
   catches the error itself. Nothing is dropped meanwhile, so the event log grows for as long as `onChange` fails, and the app is told its size.
+- **What is told from there is `late`.** That is the change it threw on, and each change added behind it, which is told for the
+  first time and late all the same. The rows are then as they are now, with later changes in them. An `onChange` that adds to what it
+  holds for a row that was added, and reads the rows for anything else, would count one twice: of a late change it reads the rows.
 - **A transaction that changed more than 1 MB is told in several calls**, cut between rows, so that none holds more than the actor has
   memory for. In the event log each is an entry. So `onChange` does not take one call for the whole of what a write did.
 - **A delete is told once.** Rows that followed the deleted row are deleted too, and `onChange` is told only of the row itself, as devices are.

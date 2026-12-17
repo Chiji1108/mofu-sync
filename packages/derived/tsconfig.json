@@ -8,7 +8,14 @@
     "erasableSyntaxOnly": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
-    "types": ["@cloudflare/workers-types"]
+    "types": [
+      "@cloudflare/workers-types"
+    ]
   },
-  "include": ["src", "test/app.ts"]
+  "include": [
+    "src",
+    "test/app.ts",
+    "test/workspace",
+    "../../examples/workspace/server/drizzle.d.ts"
+  ]
 }

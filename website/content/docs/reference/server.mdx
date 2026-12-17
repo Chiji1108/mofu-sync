@@ -35,6 +35,8 @@ From `@mofu-sync/durable-objects`:
 | `add(amount)` | `mofu.update` | adds to a counter |
 | `arrival(table)` | a query of the app's | the order in which rows reached the actor ([The order rows arrived in](/docs/architecture/server#the-order-rows-arrived-in)) |
 | `isVisibleTo(table, identity)` | a query of the app's | whether the actor sends a row to this identity ([Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to)) |
+| `isVisibleToEveryone(table)` | a query of the app's | whether the actor sends a row to everyone who may connect |
+| `visibility(table)` | a query of the app's | whom a row is sent to, as it was said where the row was made |
 | `routeSync(request, to)` | the app's Worker | sends a device's request on to its sync actor, and answers one for an attachment |
 
 Elsewhere:
@@ -94,7 +96,12 @@ not sent to, or `visibleTo`, the only ones it is sent to.
 
 ## What changed
 
-What `onChange` is given for each transaction (several times for one of more than 1 MB): the `version`, and `changes`, one for each row.
+What `onChange` is given for each transaction (several times for one of more than 1 MB): the `version`, `late`, and `changes`, one for each row.
+Its second argument is the actor's `mofu`.
+
+`late` is `false` where `onChange` is called in the transaction that made the change, and `true` where it is called from
+[the event log](/docs/architecture/server#the-event-log): for a change it threw on, and for every change added behind that one, though
+those are told for the first time. The rows may by then be other than the change left them.
 
 | `kind` | `row` | `was` |
 | --- | --- | --- |

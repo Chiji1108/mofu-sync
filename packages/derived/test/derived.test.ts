@@ -131,11 +131,199 @@ test('aggregate, first with values and where: who has the most points, the same 
   assert.deepEqual(await tell('fastest'), [{ track: 'ring', place: 'a', n: 90 }])
   const before = [await tell('top'), await tell('latest'), await tell('fastest'), await tell('high')]
   await tell('spoil first')
-  assert.deepEqual((await tell('check')).map((d: any) => d.table).sort(), ['fastest', 'high', 'latest', 'top', 'top'])
-  assert.equal((await tell('rebuild')).written, 5)
+  assert.deepEqual((await tell('check')).map((d: any) => d.table).sort(), ['fastest', 'high', 'latest', 'records', 'top', 'top'])
+  assert.equal((await tell('rebuild')).written, 6)
   assert.deepEqual([await tell('top'), await tell('latest'), await tell('fastest'), await tell('high')], before)
   assert.deepEqual(before[3], [{ game: 'k', n: 1, rows: 1 }])
   assert.deepEqual(before[0], [{ game: 'h', leader: 'ann', points: 10, players: 2, strong: 0 }, { game: 'k', leader: 'cy', points: 200, players: 1, strong: 1 }])
+})
+
+test('the first rows of a group, each a row of its own: the last three messages of a channel, as they come, change and go', async () => {
+  const { tell } = await world()
+  const said = async () => (await tell('recent')).map((r: any) => r.id).join(' ')
+  for (const id of ['1', '2', '3']) await tell('say', { id, channel: 'general', who: 'bob', body: `line ${id}` })
+  assert.equal(await said(), '3 2 1')
+  const written = await tell('written', { table: 'recent' })
+  // One more: a row made, and the one that is no longer among them deleted. The two between are the rows they were.
+  await tell('say', { id: '4', channel: 'general', who: 'bob', body: 'line 4' })
+  assert.equal(await said(), '4 3 2')
+  assert.deepEqual((await tell('written', { table: 'recent' })).filter((v: number) => written.includes(v)).length, 2)
+  await tell('edit', { id: '3', body: 'line three' })
+  assert.deepEqual(await tell('recent'), [{ channel: 'general', id: '4', body: 'line 4' }, { channel: 'general', id: '3', body: 'line three' }, { channel: 'general', id: '2', body: 'line 2' }])
+  // One that is not sent to everyone is not among them, and one deleted makes room for the one before.
+  await tell('say', { id: '5', channel: 'general', who: 'bob', body: 'not for ann', hiddenFrom: ['ann'] })
+  assert.equal(await said(), '4 3 2')
+  await tell('unsay', { id: '3' })
+  assert.equal(await said(), '4 2 1')
+  await tell('say', { id: '9', channel: 'random', who: 'ann', body: 'elsewhere' })
+  assert.equal(await said(), '4 2 1 9')
+  assert.deepEqual(await tell('check'), [])
+
+  const before = await tell('recent')
+  await tell('spoil recent')
+  assert.deepEqual((await tell('check')).filter((d: any) => d.table === 'recent').map((d: any) => d.key.id).sort(), ['1', '2', 'ghost'])
+  await tell('rebuild')
+  assert.deepEqual(await tell('recent'), before)
+  assert.deepEqual(await tell('check'), [])
+  for (const id of ['4', '2', '1']) await tell('unsay', { id })
+  assert.equal(await said(), '9')
+})
+
+test('the first rows of a group, where two are alike in the order: the one whose key is first, and a row that moves in the order', async () => {
+  const { tell } = await world()
+  for (let i = 0; i < 102; i++) await tell('lap', { id: `l${String(i).padStart(3, '0')}`, track: 'ring', ms: 100 })
+  const held = async () => (await tell('podium')).map((r: any) => r.lap)
+  assert.deepEqual([(await held()).length, (await held()).at(-1)], [100, 'l099'])
+  // A slower lap is not among them, and a faster one is, in the place of the last.
+  await tell('relap', { id: 'l005', ms: 200 })
+  assert.deepEqual([(await held()).includes('l005'), (await held()).at(-1)], [false, 'l100'])
+  await tell('relap', { id: 'l101', ms: 50 })
+  assert.deepEqual([(await held())[0], (await held()).at(-1), (await held()).length], ['l101', 'l099', 100])
+  assert.deepEqual(await tell('check'), [])
+})
+
+test('the first rows of a group whose key has the column they are grouped by, and of rows that have a parent', async () => {
+  const { tell } = await world()
+  await tell('say', { id: 'm', channel: 'general', who: 'bob', body: 'hello' })
+  for (const [who, emoji] of [['ann', '+'], ['bob', '+'], ['bob', '!']]) await tell('react', { id: 'm', who, emoji })
+  assert.deepEqual(await tell('last reactions'), [{ messageId: 'm', userId: 'bob', emoji: '!' }, { messageId: 'm', userId: 'bob', emoji: '+' }])
+  await tell('unreact', { id: 'm', who: 'bob', emoji: '!' })
+  assert.deepEqual(await tell('last reactions'), [{ messageId: 'm', userId: 'ann', emoji: '+' }, { messageId: 'm', userId: 'bob', emoji: '+' }])
+  assert.deepEqual(await tell('check'), [])
+  // They are the message's, and are deleted with it.
+  await tell('unsay', { id: 'm' })
+  assert.deepEqual(await tell('last reactions'), [])
+})
+
+test('where a parent has no room for one row more, one of the first rows takes the place of another: the other is deleted first', async () => {
+  const { tell } = await world()
+  await tell('say', { id: 'm', channel: 'general', who: 'bob', body: 'hello' })
+  // Two notes, the two kept of them and the text of both are 300 kB six times over that follow the message, and 2 MB may: one more is refused.
+  for (const id of ['1', '2']) await tell('note', { id, message: 'm', size: 300_000 })
+  await assert.rejects(tell('note', { id: '3', message: 'm', size: 300_000 }), /more would follow a row than is sent with it/)
+  await tell('swap notes', { out: '1', id: '3', message: 'm', size: 300_000 })
+  assert.deepEqual(await tell('passed over'), [])
+  assert.deepEqual(await tell('last notes'), ['2', '3'])
+  assert.deepEqual(await tell('check'), [])
+})
+
+const full = async () => {
+  const w = await world()
+  const { tell } = w
+  await tell('say', { id: 'm', channel: 'general', who: 'bob', body: 'hello' })
+  await tell('paper', { id: 'p', message: 'm', size: 800_000 })
+  // A note is kept three times over: itself, among the last two, and in the text of them all. 0.8 MB and 0.9 MB follow the message.
+  await tell('note', { id: '1', message: 'm', size: 300_000 })
+  assert.deepEqual(await tell('passed over'), [])
+  // This one has room, at 1.9 MB, and what is worked out of it has none.
+  await tell('note', { id: '2', message: 'm', size: 200_000 })
+  assert.deepEqual(await tell('passed over'), ['last_notes {"messageId":"m","id":"2"}: more would follow a row than is sent with it', 'digests {"messageId":"m"}: more would follow a row than is sent with it'])
+  return w
+}
+
+test('a row that has room, and what is worked out of it has none: the row stands, what is worked out is as it was, and nothing waits', async () => {
+  const { tell } = await full()
+  // The rows worked out are those of before, whole: none is half of one and half of the other.
+  assert.deepEqual([await tell('last notes'), await tell('digests')], [['1'], [{ messageId: 'm', size: 300_000 }]])
+  assert.deepEqual((await tell('check')).map((d: any) => d.table), ['last_notes', 'digests'])
+  assert.equal(await tell('waiting'), 0)
+  // What is changed after it is told, of this message and of anything else.
+  await tell('task', { id: 't', list: 'now' })
+  await tell('react', { id: 'm', who: 'bob', emoji: '+' })
+  assert.deepEqual([await tell('progress'), await tell('counts')], [[{ list: 'now', done: 0, total: 1 }], [{ messageId: 'm', emoji: '+', count: 1 }]])
+  // Room made by what the rows are worked out of: they are worked out again with it.
+  await tell('unnote', { id: '1' })
+  assert.deepEqual([await tell('last notes'), await tell('digests')], [['2'], [{ messageId: 'm', size: 200_000 }]])
+  assert.deepEqual([await tell('check'), await tell('passed over')], [[], []])
+})
+
+test('room made by rows that nothing is worked out of touches nothing: what was passed over is found, and written where all is worked out again', async () => {
+  const { tell } = await full()
+  await tell('unpaper', { id: 'p' })
+  assert.deepEqual((await tell('check')).map((d: any) => d.table), ['last_notes', 'digests'])
+  assert.equal((await tell('rebuild')).written, 2)
+  assert.deepEqual([await tell('last notes'), await tell('digests')], [['1', '2'], [{ messageId: 'm', size: 500_000 }]])
+  assert.deepEqual([await tell('check'), await tell('passed over')], [[], []])
+})
+
+test('all of it worked out again where there is still no room: what can be written is, and the rest is told', async () => {
+  const { tell } = await full()
+  assert.equal((await tell('rebuild')).written, 0)
+  assert.equal((await tell('passed over')).length, 2)
+  assert.deepEqual((await tell('check')).map((d: any) => d.table), ['last_notes', 'digests'])
+})
+
+test('a row worked out that is too large for a row, of a table with no parent: passed over, and written once it is smaller', async () => {
+  const { tell } = await world()
+  await tell('shout', { id: '1', channel: 'general', who: 'bob', size: 1_200_000 })
+  assert.deepEqual(await tell('shouts'), [{ channel: 'general', size: 1_200_004 }])
+  await tell('shout', { id: '2', channel: 'general', who: 'bob', size: 1_100_000 })
+  assert.deepEqual(await tell('passed over'), ['shouts {"channel":"general"}: the row would be over 2,000,000 bytes'])
+  assert.deepEqual([await tell('shouts'), await tell('waiting')], [[{ channel: 'general', size: 1_200_004 }], 0])
+  await tell('unsay', { id: '1' })
+  assert.deepEqual(await tell('shouts'), [{ channel: 'general', size: 1_100_004 }])
+  assert.deepEqual(await tell('check'), [])
+})
+
+test('the first rows of a group, after the rule says more of them or fewer: found, and made or deleted', async () => {
+  const { tell } = await world()
+  for (const id of ['1', '2', '3', '4', '5']) await tell('say', { id, channel: 'general', who: 'bob', body: `line ${id}` })
+  const said = async () => (await tell('recent')).map((r: any) => r.id).join(' ')
+  assert.equal(await said(), '5 4 3')
+  assert.deepEqual(await tell('relimit', { limit: 5 }), [['2', 'missing'], ['1', 'missing']])
+  assert.equal(await tell('relimit', { limit: 5, rebuild: true }), 2)
+  assert.equal(await said(), '5 4 3 2 1')
+  assert.deepEqual(await tell('relimit', { limit: 2 }), [['3', 'not among them'], ['2', 'not among them'], ['1', 'not among them']])
+  assert.equal(await tell('relimit', { limit: 2, rebuild: true }), 3)
+  assert.equal(await said(), '5 4')
+  assert.deepEqual(await tell('relimit', { limit: 2 }), [])
+})
+
+test('columns that hold a list and a date are compared by what they hold, and an expression may have the name of a column of the table read', async () => {
+  const { tell } = await world()
+  await tell('lap', { id: 'a', track: 'ring', ms: 90, at: 7, tags: ['wet', 'night'], day: 86_400_000 })
+  const record = [{ track: 'ring', holder: 'a', at: 180, seen: 7, tags: ['wet', 'night'], day: '1970-01-02T00:00:00.000Z' }]
+  assert.deepEqual(await tell('records'), record)
+  const [written] = await tell('written', { table: 'records' })
+  // A slower lap touches the track, and its record is the row it was: it is not written again.
+  await tell('lap', { id: 'b', track: 'ring', ms: 95, at: 8, tags: ['dry'], day: 0 })
+  assert.deepEqual(await tell('written', { table: 'records' }), [written])
+  assert.deepEqual(await tell('check'), [])
+  assert.equal((await tell('rebuild')).written, 0)
+  // Worked out again in one reading, where `at` is asked for beside the column of that name.
+  await tell('spoil first')
+  assert.equal((await tell('rebuild')).written, 2)
+  assert.deepEqual(await tell('records'), record)
+  await tell('lap', { id: 'c', track: 'ring', ms: 80 })
+  assert.deepEqual(await tell('records'), [{ track: 'ring', holder: 'c', at: 160, seen: null, tags: null, day: null }])
+})
+
+test('a rule that cannot be kept is refused where the rules are said', async () => {
+  const { tell } = await world()
+  assert.deepEqual(await tell('refused'), [
+    'the rows of "fastest": "track" is grouped by a column that may hold nothing, and a key holds something',
+    'the rows of "fastest": a column is said in `values` and in `first`',
+    'the rows of "fastest": `by` says the columns of its key, track, and no others',
+    '"progress" is worked out of "reactions", whose rows are deleted with their parent and nothing is told of it: so it has the same parent, "messages"',
+    'two rules keep their rows in one table',
+  ])
+})
+
+test('a rule that says otherwise whom its rows are sent to: the rows made before are found, and made again', async () => {
+  const { tell } = await world()
+  await tell('say', { id: '1', channel: 'general', who: 'bob', body: 'hello' })
+  assert.deepEqual(await tell('seen', { who: 'ann' }), ['ann'])
+  await tell('wide', { on: true })
+  assert.deepEqual(await tell('check'), ['ann', 'bob'].map((userId) => ({ table: 'talks', key: { channel: 'general', userId }, held: talk(userId, 'hello', userId === 'ann' ? 1 : 0), now: { last: 'hello', unread: userId === 'ann' ? 1 : 0 }, sentTo: { held: { visibleTo: [userId] }, now: { hiddenFrom: [] } } })))
+  assert.equal((await tell('rebuild')).written, 2)
+  assert.deepEqual(await tell('seen', { who: 'ann' }), ['ann', 'bob'])
+  assert.deepEqual(await tell('check'), [])
+  // And back: each is sent to the one it is of.
+  await tell('wide', { on: false })
+  assert.equal((await tell('check')).length, 2)
+  assert.equal((await tell('rebuild')).written, 2)
+  assert.deepEqual(await tell('seen', { who: 'ann' }), ['ann'])
+  assert.deepEqual(await tell('talks'), [talk('ann', 'hello', 1), talk('bob', 'hello', 0)])
 })
 
 test('whom a row is sent to is said where it is made: a row made again for fewer is no longer in what is worked out for everyone', async () => {
@@ -232,7 +420,7 @@ test('a device is sent what is worked out as rows, and what was spoiled is found
   // The counts of a message are sent with it, where its channel is asked for.
   ws.send(JSON.stringify({ type: 'ask', request: 1, table: 'messages', partition: 'general' }))
   await until(() => heard.some((m) => m.type === 'page'))
-  assert.deepEqual(heard.find((m) => m.type === 'page').rows.map((r: any) => r.table), ['messages', 'reactions', 'reaction_counts'])
+  assert.deepEqual(heard.find((m) => m.type === 'page').rows.map((r: any) => r.table), ['messages', 'reactions', 'reaction_counts', 'last_reactions'])
   ws.close()
 
   const before = [await tell('counts'), await tell('talks'), await tell('progress'), await tell('sizes')]
@@ -262,6 +450,8 @@ test('what it costs: rows read and written, and all of it worked out again', asy
   await tell('index laps')
   await cost('a lap, where the track has 5,000: the fastest, with an index on track, ms, id', () => tell('lap', { id: 'slower', track: 'ring', ms: 9001 }))
   await cost('the fastest lap of them deleted, with the index', () => tell('unlap', { id: 'l00000' }))
+  await cost('a lap that is not among the hundred fastest, with the index', () => tell('lap', { id: 'slowest', track: 'ring', ms: 9002 }))
+  await cost('a lap that is among the hundred fastest, with the index', () => tell('lap', { id: 'quick', track: 'ring', ms: 1 }))
   await tell('join many', { rows: 48 })
   for (let from = 0; from < 10; from++) await tell('say many', { id: `x${from}-`, channel: 'general', who: 'bob', rows: 1000 })
   for (const quick of [false, true]) {
