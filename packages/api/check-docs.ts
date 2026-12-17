@@ -1,5 +1,5 @@
 // Every code block on the site that names a file of the example is taken
-// from that file: ```ts title="server/workspace.ts". A ```diff block is checked
+// from that file: ```ts title="server/workspace.ts". `todos/` is the other example. A ```diff block is checked
 // as the file is after it. This fails when one is not.
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
@@ -16,12 +16,12 @@ for (const name of readdirSync(docs, { recursive: true }) as string[]) {
     blocks++
     // Of a diff, what is checked is the file as it is after: the lines put in and those left alone.
     const code = lang === 'diff' ? body!.split('\n').filter((l) => !l.startsWith('-')).map((l) => l.slice(1)).join('\n') : body
-    const at = join(import.meta.dirname, '../../examples/workspace', file!)
+    const at = join(import.meta.dirname, '../../examples', file!.startsWith('todos/') ? '' : 'workspace', file!)
     const source = existsSync(at) ? lines(readFileSync(at, 'utf8')) : ''
     for (const part of code!.split(/^\s*\/\/ \.\.\.\s*$/m)) {
       if (source.includes(lines(part))) continue
       bad++
-      console.error(`${name}: a block is not in examples/workspace/${file}:\n${part}`)
+      console.error(`${name}: a block is not in ${at}:\n${part}`)
     }
   }
 }

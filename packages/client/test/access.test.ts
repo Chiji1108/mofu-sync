@@ -20,16 +20,16 @@ const ids = (x: App) => x.rows.map((r) => r.id)
 test('removed and rechecked in one transaction, a person is told so, and is not sent what that transaction wrote', async () => {
   const { h, a, b } = await two()
   await h.tell('access', { who: 'bob', then: 'recheck' })
-  await until('bob is told', () => b.now === 'refused')
+  await until('bob is told', () => b.now === 'noAccess')
   await until('alice has it', () => ids(a).includes('after bob nothing'))
   assert.deepEqual(ids(b), [])
   // What he writes is kept here, and nothing is tried until the app asks.
   b.make('mine')
   const { sockets } = b
   await wait(1500)
-  assert.deepEqual([b.sockets, b.now, b.pending], [sockets, 'refused', ['one']])
+  assert.deepEqual([b.sockets, b.now, b.pending], [sockets, 'noAccess', ['one']])
   await b.one.connect()
-  await until('it was asked again', () => b.sockets === sockets + 1 && b.now === 'refused')
+  await until('it was asked again', () => b.sockets === sockets + 1 && b.now === 'noAccess')
   // Let in again, with nothing said of a membership, he goes on where he was.
   await h.tell('access', { who: 'bob', may: 'write' })
   await b.one.connect()
@@ -45,7 +45,7 @@ test('where the transaction fails nobody is closed, and where the actor stops ju
   await until('bob is sent what comes after', () => ids(b).includes('r0'))
   assert.deepEqual([b.now, b.sockets], ['synced', sockets])
   await h.tell('access', { who: 'bob', then: 'stops' })
-  await until('bob is told', () => b.now === 'refused')
+  await until('bob is told', () => b.now === 'noAccess')
   assert.deepEqual(ids(b), ['r0'])
 })
 
@@ -56,12 +56,12 @@ test('with no recheck a person goes on being sent what is written, but nothing o
   await until('bob is sent it all the same', () => ids(b).includes('after bob nothing'))
   assert.equal(b.now, 'synced')
   b.make('mine')
-  await until('bob is told', () => b.now === 'refused')
+  await until('bob is told', () => b.now === 'noAccess')
   assert.deepEqual([(await h.tell('state')).rows.length, b.pending, b.outcomes], [1, ['one'], []])
   // Alice is asked for a page where bob was asked for a write.
   await h.tell('access', { who: 'alice' })
-  void a.one.partition('lines', 'a').want()
-  await until('alice is told', () => a.now === 'refused')
+  await assert.rejects(a.one.partition('lines', 'a').loadNewest(), { reason: 'noAccess' })
+  await until('alice is told', () => a.now === 'noAccess')
   assert.deepEqual(a.lines(), [])
 })
 
@@ -73,7 +73,7 @@ test('asleep while what they may do changes, the actor looks at whoever stayed c
   const born = await h.tell('born')
   await wait(15_000)
   a.make('t')
-  await until('bob is told', () => b.now === 'refused')
+  await until('bob is told', () => b.now === 'noAccess')
   assert.ok((await h.tell('born')) > born, 'the actor had been put to sleep')
   assert.deepEqual([ids(b), b.sockets], [['after bob nothing'], sockets])
   await a.synced()

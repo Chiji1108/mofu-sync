@@ -154,7 +154,7 @@ async fn badge(sync: &Mofu) -> Result<(), Box<dyn std::error::Error>> {
             Connection::Synced => println!("Synced"),
             Connection::Syncing => println!("Syncing"),
             Connection::Offline => println!("Offline"),
-            Connection::Incompatible => println!("This version cannot sync just now. Update the app if you can"),
+            Connection::Incompatible => println!("This version of the app cannot sync. Update it"),
             Connection::Stopped(Stopped::Unauthenticated) => println!("Sign in again to sync"),
             Connection::Stopped(Stopped::NoAccess) => println!("You no longer have access to this workspace"),
             Connection::Stopped(Stopped::Deleted) => println!("This workspace was deleted"),

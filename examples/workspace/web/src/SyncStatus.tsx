@@ -12,7 +12,7 @@ const words: Record<Connection, string> = {
   offline: 'Offline. Your changes are kept and sent later.',
   syncing: 'Syncing…',
   synced: 'Up to date',
-  incompatible: 'This version cannot sync just now. Update the app if you can.',
+  incompatible: 'This version of the app cannot sync.',
   unauthenticated: 'Sign in again to sync. Your changes are kept.',
   noAccess: 'You no longer have access to this workspace',
   deleted: 'This workspace was deleted',
@@ -32,6 +32,12 @@ export function SyncStatus() {
       <Badge role="status" variant={connection === 'synced' ? 'secondary' : 'outline'}>
         {words[connection]}
       </Badge>
+      {/* Loading the page again is how a web app is updated. Where the server is the one behind, it helps once that is deployed. */}
+      {connection === 'incompatible' && (
+        <Button variant="outline" size="sm" onClick={() => location.reload()}>
+          Update the app
+        </Button>
+      )}
       {stopped && (
         <Button variant="outline" size="sm" onClick={() => workspace.retry()}>
           Connect again

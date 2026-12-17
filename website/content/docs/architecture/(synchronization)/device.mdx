@@ -726,8 +726,12 @@ They are two questions, and a screen needs both. A channel that is here is shown
 | `removed` | the app took it off this device, here or in another tab | no |
 
 The last four are where Mofu has **stopped**: nothing is tried until the app calls `retry()`. One that was removed comes back as well when it is
-held anew. A server that does not answer is meant to count as `offline` after ten seconds. That is not tried, nor is `deleted` against a
+held again after everything had let go of it; a screen that follows another at once does not bring it back. A server that does not answer is meant to count as `offline` after ten seconds. That is not tried, nor is `deleted` against a
 server, since what ends an actor (`destroy`) is designed and not built.
+
+**`incompatible` may last until the person updates the app**, and nothing else ends it then. So the app offers the update wherever it says the word
+([Work offline](/docs/build/work-offline) has it for a browser), and not a wait. What was written meanwhile is sent after the update if the new contract only adds to the old
+([Contracts that differ](/docs/spec/connecting#contracts-that-differ)), and else is handed back as `notSent`.
 
 ### What waits, and what fails
 
@@ -823,15 +827,17 @@ outbox goes as well: nothing is left that would send it.
 An app may gain sync after its users have data (an update that adds it), or a
 person may sign in on a second device that already has some.
 
-Rows that were there before Mofu's triggers are not in the outbox and would never be
-sent. So a synced table begins empty, on a device as on the server, and what was there is the app's to bring in or leave:
+A row of a synced table says which sync actor it belongs to. **Where that column is null the row is the device's alone**: it is not recorded, not sent and
+not touched. Setting it is recorded as an insert of the row as it then is. Two things follow:
 
-- **The person's own rows** are copied into the synced table by the app, once Mofu has started. They are ordinary writes: recorded, sent,
+- **Rows from before** get the column by a migration, null, and are given to their actor by an `UPDATE` once Mofu has started. They are then ordinary writes: recorded, sent,
   and merged with what the sync actor has ([Conflict resolution](/docs/architecture/conflicts)).
-- **A copy of what the server has** is dropped, and the sync actor's rows arrive.
+- **An app that can be used without signing in** writes null until someone does, and then does the same.
 
-Mofu offers nothing for it, and does neither by itself. It is a design, and has not been tried. The steps are in
-[Turn sync on where there is already data](/docs/guides/existing-data).
+Rows that name an actor before Mofu knew the table would be shown and never sent. Mofu does not open such a database, and says which table it is. A row does not go back to null,
+nor to another actor.
+
+The steps, and what was tried, are in [Turn sync on where there is already data](/docs/guides/existing-data#where-the-app-had-no-sync).
 
 ## In a browser
 

@@ -52,3 +52,6 @@ jobs:
       - name: The example's browser app, and its channels in a browser on what is built
         working-directory: examples/workspace/web
         run: pnpm check && pnpm test
+      - name: The example that gains sync, with databases from before it
+        working-directory: examples/todos
+        run: pnpm check && pnpm test

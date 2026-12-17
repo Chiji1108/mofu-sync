@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { HoldingDevice } from './held.ts'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { Core, Rejected, type Ask, type Changes, type Connection, type Next, type Page, type Push, type Values, type Welcome } from '@mofu-sync/server'
@@ -21,7 +22,7 @@ const create = (more = '') => `create table messages (id text not null primary k
 
 class Phone {
   db = new DatabaseSync(':memory:')
-  device!: Device
+  device!: HoldingDevice
   session!: Session
   line?: Connection
   up: (Push | Ask | Next)[] = []
@@ -34,7 +35,7 @@ class Phone {
     this.db.exec(create(', workspace text'))
   }
   async start() {
-    this.device = new Device(nodeDatabase(() => this.db), { account: this.id, tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
+    this.device = new HoldingDevice(nodeDatabase(() => this.db), { account: this.id, tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
     await this.device.start(this.id, () => true)
     await this.device.want({ actor: 'w', table: 'messages', partition: 'x' })
     return this
@@ -230,9 +231,9 @@ for (const partBytes of [undefined, 1]) test(`reactions that change while the pa
     await p.device.want(channel)
     await p.settle()
     // A page is two messages, and as little as one where a message may be no larger.
-    for (let held = 2; partBytes && held < 4; held++) await p.device.read(channel), await p.settle()
+    for (let held = 2; partBytes && held < 4; held++) await p.device.readOn(channel), await p.settle()
     assert.ok(!p.sees[0]!.includes('a'))
-    await p.device.read(channel)
+    await p.device.readOn(channel)
     await p.say()
   }
   for (const when of ['before it is read', 'after it is read']) {

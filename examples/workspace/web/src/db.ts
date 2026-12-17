@@ -8,12 +8,13 @@ const device = new URLSearchParams(location.search).get('device') ?? 'a'
 export const client = new SQLocalDrizzle({ databasePath: `workspace-${me}-${device}.sqlite3`, reactive: true })
 export const db = drizzle(client.driver, client.batchDriver, { schema })
 
-// What drizzle-kit wrote, in order. How many of them this file has had is kept in it.
+// What drizzle-kit wrote, in order. How many of them this file has had is kept in it. Of two tabs, the second finds it done.
 const steps = Object.values(import.meta.glob<string>('../drizzle/*.sql', { query: '?raw', import: 'default', eager: true }))
-export async function migrate() {
-  const [held] = await client.sql<{ user_version: number }>('PRAGMA user_version')
-  for (let i = held!.user_version; i < steps.length; i++) {
-    const statements = steps[i]!.split('--> statement-breakpoint')
-    await client.batch((sql) => [...statements.map((s) => sql(s)), sql(`PRAGMA user_version = ${i + 1}`)])
-  }
-}
+export const migrate = () =>
+  client.transaction(async (tx) => {
+    const [held] = await tx.sql<{ user_version: number }>('PRAGMA user_version')
+    for (let i = held!.user_version; i < steps.length; i++) {
+      for (const statement of steps[i]!.split('--> statement-breakpoint')) await tx.sql(statement)
+      await tx.sql(`PRAGMA user_version = ${i + 1}`)
+    }
+  })

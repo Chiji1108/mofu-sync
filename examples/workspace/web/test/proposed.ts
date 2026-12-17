@@ -13,7 +13,7 @@ type Check = (write: { identity: string; before: Values | null; after: Values | 
 type Options = {
   definition: Parameters<typeof built>[0] & { schema: Record<string, SQLiteTable>; resolutions: object }
   migrate(db: DrizzleSqliteDODatabase<Record<string, SQLiteTable>>): Promise<void>
-  connect: SQLiteColumn
+  connect: SQLiteColumn | ((identity: string) => 'read' | 'write' | null)
   write: Record<string, 'anyone' | 'server' | Check>
 }
 
@@ -56,7 +56,7 @@ export function mofu(ctx: DurableObjectState, { definition, migrate, connect, wr
   void migrate(db)
   const { digest, manifest } = built(definition)
   const rules = new Map(Object.entries(write).map(([name, rule]) => [getTableName(definition.schema[name]!), rule]))
-  const members = connect.table as SQLiteTable
+  const members = typeof connect === 'function' ? undefined : connect.table as SQLiteTable
   const actor = new Built(ctx, {
     manifest,
     tombstoneRetention: 90 * 24 * 60 * 60 * 1000,
@@ -64,7 +64,8 @@ export function mofu(ctx: DurableObjectState, { definition, migrate, connect, wr
     takes: (contract) => contract === digest,
     resolutions: definition.resolutions as never,
     connect: (identity): Access => {
-      const member = db.select({ since: arrival(members) }).from(members).where(sql`${connect} = ${identity}`).get()
+      if (typeof connect === 'function') return ((access) => access && { access, membership: '' })(connect(identity))
+      const member = db.select({ since: arrival(members!) }).from(members!).where(sql`${connect} = ${identity}`).get()
       return member ? { access: 'write', membership: String(member.since) } : null
     },
     // A check that corrects what was written is not built: only what it refuses, and whom it names, is taken.

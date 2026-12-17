@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["page.ts", "app.ts", "browser.test.ts", "workerd.d.ts", "../server/drizzle.d.ts"],
+  "exclude": []
+}

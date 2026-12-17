@@ -68,7 +68,9 @@ struct ConnectionLine: View {
     case .connecting: Text("Connecting")
     case .syncing: Text("Syncing")
     case .offline: Text("Offline: your changes are kept")
-    case .incompatible: Text("This version cannot sync just now. Update the app if you can")
+    case .incompatible:
+      Text("This version of the app cannot sync")
+      Link("Update the app", destination: URL(string: "https://apps.apple.com/app/id0000000000")!)
     case .unauthenticated: Text("Sign in again to sync")
     case .noAccess: Text("You no longer have access to this workspace")
     case .deleted: Text("This workspace was deleted")

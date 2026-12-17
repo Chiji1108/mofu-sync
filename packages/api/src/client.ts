@@ -85,7 +85,10 @@ export type Options<S, D extends readonly Definition[]> = {
    * has it from then on, and opening it for another fails before anything is read.
    */
   identity: string
-  /** The app's tables. Each that a definition names has one column more, named as the definition's actor is: whose row it is. */
+  /**
+   * The app's tables. Each that a definition names has one column more, named as the definition's actor is: whose row it is. Where
+   * it is null the row is on this device alone. Setting it, once this has returned, makes the row an insert as any other.
+   */
   schema: S & Fits<S, D[number]>
   /** What `mofu generate` wrote for this app. */
   definitions: D
@@ -284,7 +287,8 @@ export type Actor<D extends Definition> = {
    * Remove its rows and files from this device, in every tab. Nothing is deleted on the server. Where that would lose something, it
    * fails with `PendingChangesError` and changes nothing. With `discardChanges` it goes on: the changes come through
    * `onFailedChange`, `notSent` where they were never sent and `unknown` where they may have been applied, and the files are gone.
-   * What still holds the actor sees `connection` as `removed`. It comes back when it is held anew, or at `retry()`.
+   * What still holds the actor sees `connection` as `removed`. It comes back at `retry()`, or when it is
+   * held again after everything had let go of it: a screen that follows another at once does not bring it back.
    */
   removeFromDevice(options?: { discardChanges?: boolean }): Promise<void>
   /** Where each connection is and what it is doing, for as long as it is connected. Not stored, and not promised to arrive. */

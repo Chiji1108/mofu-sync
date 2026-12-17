@@ -69,7 +69,11 @@ when (connection) {
     Connection.Connecting -> Text("Connecting")
     Connection.Syncing -> Text("Syncing")
     Connection.Offline -> Text("Offline: your changes are kept")
-    Connection.Incompatible -> Text("This version cannot sync just now. Update the app if you can")
+    Connection.Incompatible -> {
+        val links = LocalUriHandler.current
+        Text("This version of the app cannot sync")
+        Button(onClick = { links.openUri("https://play.google.com/store/apps/details?id=dev.mofusync.example.workspace") }) { Text("Update the app") }
+    }
     Connection.Unauthenticated -> Text("Sign in again to sync")
     Connection.NoAccess -> Text("You no longer have access to this workspace")
     Connection.Deleted -> Text("This workspace was deleted")

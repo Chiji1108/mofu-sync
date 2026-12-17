@@ -112,3 +112,15 @@ test('the statements of a message do not grow with its rows', async () => {
   assert.ok(first < 20, `${first} statements`)
   assert.equal(db.prepare(`select count(*) as n from ${T}`).get()!.n, 50_000)
 })
+
+test('rows that name a sync actor before their table was synced would never be sent: it does not open, and nothing is changed', async () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table "odd ""table's""" ("the actor" text, at integer not null, room text not null, x real not null, "a 'col""" text, n real not null default 0, primary key (room, at, x)); insert into ${T} values ('w', 1, 'r', 1, 'a', 0)`)
+  const open = () => new Device(nodeDatabase(() => db), { account: 'me', tables: [table], contract: 'c', manifest: 'c' }).start('me', () => true)
+  await assert.rejects(open(), /before it was synced/)
+  assert.deepEqual([db.prepare(`select name from sqlite_master where name like 'mofu%'`).all(), db.prepare(`select count(*) as n from ${T}`).get()!.n], [[], 1])
+  db.exec(`update ${T} set "the actor" = null`)
+  await open()
+  db.exec(`update ${T} set "the actor" = 'w'`)
+  assert.deepEqual(ops(db).map((o) => o.kind), ['insert'])
+})

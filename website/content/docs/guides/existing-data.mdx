@@ -6,9 +6,8 @@ For an app that gains sync after its users have data, or a person who
 signs in on a second device that already has some.
 
 <Callout title="Proposed API" type="warn">
-Nothing is implemented, so these steps cannot be run
-yet. The code is taken from [the example app](/docs/build) and may change
-before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+Nothing is released. The steps on the server cannot be run yet; those [on a device that had no sync](#where-the-app-had-no-sync) were run on what is built.
+The code is taken from the example apps and may change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
 </Callout>
 
 The server comes first, if it had the data. Then the devices.
@@ -149,38 +148,108 @@ The old changes are not written again into the new tables: they would count as m
 
 ### Where the app had no sync
 
-Rows that were in a table before Mofu's triggers are not in its outbox, and
-would never be sent. So the synced table is a new one here too: it begins empty, and the app says what becomes of the old rows.
+The rows stay in the tables they are in. A synced table on a device has a column that says which sync actor a row belongs to. Where it is null,
+the row is this device's alone and Mofu leaves it be. **Setting it is what makes the row synced**, and takes one `UPDATE`.
+
+The code is a small app of todos, [`examples/todos`](https://github.com/Chiji1108/mofu-sync/tree/main/examples/todos), that kept them in the browser and
+gains sync. Its tests open databases from before in it. [What was tried](#what-was-tried) is below.
 
 <Steps>
 <Step>
 
-**Decide for each table.** Are the rows on the device the
-person's, which must reach their other devices? Or is the server
-right, and the device's rows a copy it can do without until it has connected?
+**Add the column, and leave it null.** It is named as the kind of sync actor is, here `person`:
+
+```ts title="todos/web/schema.ts"
+const person = text()
+
+export const lists = sqliteTable('lists', { person, ...columns.list })
+export const todos = sqliteTable('todos', { person, ...columns.todo })
+```
+
+Where the rows have random ids already, the migration is one `ALTER TABLE … ADD` for each table, and the next step is not needed.
 
 </Step>
 <Step>
 
-**If they are the person's, write them into the new table** once `mofu()` has returned, with the actor they are to belong to, and delete them from the old one in the same
-transaction. They are ordinary writes: they are kept and sent as any others, and where the server has a row
-with the same key, the two meet as any two changes do
-([Conflict resolution](/docs/architecture/conflicts)). Done inside `migrate`, they would not be sent.
+**Where the ids are numbers, make them the device's own.** Every device counted from 1, so the first todo of a phone and the first of a
+laptop would be taken for one. In the same migration each id, and each column that names one, gets something before it that no other device has:
+
+```sql title="todos/web/drizzle/0001_sync.sql"
+CREATE TABLE `before_sync` AS SELECT lower(hex(randomblob(16))) AS `device`;
+-- ...
+INSERT INTO `__new_todos`("person", "id", "listId", "title", "done", "createdAt")
+  SELECT null, `device` || '-' || "id", `device` || '-' || "listId", "title", "done", "createdAt" FROM `todos`, `before_sync`;
+```
+
+<Callout title="Read what Drizzle Kit writes" type="warn">
+Where a table is made anew, Drizzle Kit 0.31 copies the new column too: `SELECT "person", "id", …`. The old table has none, and SQLite then
+takes `"person"` for the word and not a column: every row is said to belong to a sync actor called `person`. Write `null` in its place.
+Mofu does not open such a database, and says so.
+</Callout>
 
 </Step>
 <Step>
 
-**If they are a copy, drop the old table** in a migration. The server's rows arrive in the new one.
+**Declare the tables as synced on the server**, with the same columns but that one
+([Tables](/docs/architecture/tables)):
+
+```ts title="todos/server/schema.ts"
+export const lists = synced(sqliteTable('lists', columns.list))
+export const todos = synced(sqliteTable('todos', columns.todo), { columnStrategies: { done: resolve.any() } })
+```
+
+</Step>
+<Step>
+
+**Once somebody has signed in, open Mofu, and then give the rows to their sync actor:**
+
+```ts title="todos/web/sync.ts"
+  // What was on this device alone is now the person's, and so is sent. At the next start there is nothing left to give.
+  await client.batch((sql) => [
+    sql`UPDATE lists SET person = ${identity} WHERE person IS NULL`,
+    sql`UPDATE todos SET person = ${identity} WHERE person IS NULL`,
+  ])
+```
+
+Each row is recorded as an insert and sent as any other. It is safe to run at every start, and nothing has to be noted as done: what was given is no longer
+null. A row that follows another ([Where a row belongs](/docs/architecture/placement)) is given after the one it follows.
+
+</Step>
+<Step>
+
+**Until then the app works as it did.** With nobody signed in, what is written has null there, and is given with the rest when someone does:
+
+```ts title="todos/web/todos.ts"
+export const add = (listId: string, title: string) =>
+  db.insert(todos).values({ person: me(), id: crypto.randomUUID(), listId, title, createdAt: Date.now() })
+```
 
 </Step>
 </Steps>
 
 What to watch for:
 
-- **Keys.** Two devices that each made "the same" row offline with
-  different keys have made two rows, and both are sent.
-- **Dropping the table deletes on the device only.** Nothing is deleted on the
-  server.
+- **After `mofu()`, not in a migration.** What a migration writes is not recorded. One that fills the column would leave rows that are shown and never sent, so
+  Mofu does not open a database where a table it has not synced before is like that.
+- **Where the rows are a copy of what the server has**, delete them in the migration, and the server's arrive. Given to the actor they
+  would be new writes, and older than what they meet.
+- **The order of the rows.** An app that sorted by its number sorts by a column of its own, such as `createdAt`.
+- **Whose rows they are.** The file the app had becomes that of the first person who signs in. Mofu does not open it for another, who gets
+  [a file of their own](/docs/build/invite-teammates).
+- **The same thing made on two devices**, a list called Home on each, is two lists. Nothing knows that they were meant as one.
+- **Foreign keys between synced tables go**, as rows arrive one by one ([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
+
+### What was tried
+
+In a Chrome, with the example's migrations and its own code, over the client and the server that are built (a few lines give them the names of the proposed API):
+
+- Lists and todos under numbers, shown before anyone signed in, written to, then given: the server had all of them, each in its list.
+- A second device with numbers of its own: both then showed what either had, and an edit of an old row on one came to the other.
+- Opened three times, and by two tabs at once: each row was sent once.
+- Killed at ten moments in the first 200 ms, with 500 todos: after the next start nothing was missing and nothing was there twice.
+- 20,000 todos in one go: about half a second for the `UPDATE` and the start, and 2.5 seconds until the server had them, on a laptop and with no network between.
+
+Not tried: the native clients, which are not built, and Cloudflare itself: the server ran in its runtime on the same laptop.
 
 Why it works this way:
 [Turning sync on where there is already data](/docs/architecture/device#turning-sync-on-where-there-is-already-data).

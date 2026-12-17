@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { HoldingDevice } from './held.ts'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import fc from 'fast-check'
@@ -32,7 +33,8 @@ type Held = { id: string; a: number; part: string; arrival: number; forAll: bool
 
 class Phone {
   db = new DatabaseSync(':memory:')
-  device!: Device
+  device!: HoldingDevice
+  kept = new Map()
   session!: Session
   line?: Connection
   up: (Push | Ask | Next)[] = []
@@ -45,7 +47,9 @@ class Phone {
     this.db.exec(create(', workspace text'))
   }
   async start() {
-    this.device = new Device(nodeDatabase(() => this.db), { account: this.identity, tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
+    this.device = new HoldingDevice(nodeDatabase(() => this.db), { account: this.identity, tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
+    this.device.held = this.kept
+    this.device.always = ['pages']
     await this.device.start(this.id, () => true)
   }
   async connect(core: Core) {
@@ -75,7 +79,7 @@ class Phone {
     return this.db.prepare('select cursor from mofu_actors').get()?.cursor as number | null
   }
   ranges(table: string) {
-    return this.db.prepare('select "partition", wanted, places, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: !!r.wanted, places: JSON.parse(r.places as string) as object[], ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
+    return this.db.prepare('select "partition", places, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: this.device.isHeld({ actor: 'w', table, partition: JSON.parse(r.partition as string) }), places: JSON.parse(r.places as string) as object[], ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
   }
   confirmed(table: string) {
     return this.db.prepare(`select r.arrival, r.pending, r.mofu, t.id, t.a, t.part from mofu_rows r left join ${table} t on r."key" = quote(t.id) where r."table" = ?`).all(table).flatMap((r) => {
@@ -197,7 +201,7 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
         else if (['want', 'older', 'around'].includes(s.do)) {
           if (s.table === 'whole' || followed(s.table)) continue
           if (s.do !== 'older') await p.device.want(of(s))
-          if (s.do !== 'want') await p.device.read(of(s), s.do === 'around' ? [{ before: s.at }, { after: s.at }] : undefined)
+          if (s.do !== 'want') await p.device.readOn(of(s), s.do === 'around' ? [{ before: s.at }, { after: s.at }] : undefined)
         }
         else if (s.do === 'unwant') ['both', 'parts'].includes(s.table) && (await p.device.unwant(of(s)))
         else if (s.do === 'say') await p.say()
@@ -280,10 +284,10 @@ test('after a full resync the newest page is held again, and of older ones what 
   await p.connect(core)
   await p.device.want(x)
   await settle()
-  await p.device.read(x)
+  await p.device.readOn(x)
   await settle()
   assert.equal(shown(), 'cdef')
-  await p.device.read(x)
+  await p.device.readOn(x)
   core.closed(p.line!)
   // It is away for longer than deletes are remembered.
   core.delete('both', ['d'])
@@ -293,7 +297,7 @@ test('after a full resync the newest page is held again, and of older ones what 
   await settle()
   assert.equal(shown(), 'abef')
   assert.deepEqual(p.ranges('both').map((r) => [r.places.length, r.ranges.length]), [[0, 2]])
-  await p.device.read(x)
+  await p.device.readOn(x)
   await settle()
   assert.equal(shown(), 'abcef')
 })

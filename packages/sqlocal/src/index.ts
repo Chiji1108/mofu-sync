@@ -1,6 +1,6 @@
 // The client's database on SQLocal: SQLite in a worker, kept in the browser's own file system.
 
-import type { Database } from '@mofu-sync/client'
+import type { Database, Tabs } from '@mofu-sync/client'
 import type { SQLocal } from 'sqlocal'
 
 /**
@@ -9,6 +9,7 @@ import type { SQLocal } from 'sqlocal'
  */
 export function sqlocal(client: SQLocal): Database {
   return {
+    tabs: tabs(client),
     transaction: (body) => client.transaction((tx) => body((query, params = []) => tx.sql(query, ...params))),
     // SQLocal watches the tables a query opens, and one counted by its index is not opened.
     committed: (listener) => client.reactiveQuery((sql) => sql`select (select max(seq) from mofu_outbox) as last, (select count(*) from mofu_partitions not indexed) as parts, (select count(*) from mofu_asked not indexed) as asked, (select max(id) from mofu_outcomes) as outcome`).subscribe(listener).unsubscribe,
@@ -17,6 +18,55 @@ export function sqlocal(client: SQLocal): Database {
       // Where the browser keeps no files, each tab has a database of its own, whatever it is called.
       if (storageType === 'memory') return run()
       await navigator.locks.request(`mofu:${databasePath}`, run)
+    },
+  }
+}
+
+/** A name is held by a lock the browser gives back when the tab is gone, however it went; and tabs are told by a channel. */
+function tabs(client: SQLocal): Tabs {
+  const own = new Set<(what: any) => void>()
+  const at = client.getDatabaseInfo().then(({ databasePath, storageType }) => `mofu:${storageType === 'memory' ? crypto.randomUUID() : databasePath}:`)
+  const channel = at.then((name) => {
+    const c = new BroadcastChannel(name)
+    c.onmessage = (e) => { for (const l of [...own]) l(e.data) }
+    return c
+  })
+  // Asked for and let go of in order: what is said of a hold is said when it is there.
+  let last: Promise<unknown> = at
+  const mine = new Set<() => void>()
+  return {
+    hold(name) {
+      let release!: () => void
+      const held = new Promise<void>((done) => (release = done))
+      mine.add(release)
+      const prefix = at
+      last = last.then(async () => {
+        const lock = `${await prefix}hold:${name}`
+        await new Promise<void>((granted) => void navigator.locks.request(lock, { mode: 'shared' }, () => (granted(), held)))
+      })
+      return () => void (last = last.then(() => (release(), mine.delete(release), new Promise((r) => setTimeout(r)))))
+    },
+    async held() {
+      await last
+      const prefix = `${await at}hold:`
+      return new Set((await navigator.locks.query()).held!.flatMap((l) => (l.name!.startsWith(prefix) ? [l.name!.slice(prefix.length)] : [])))
+    },
+    say(what) {
+      void last.then(async () => {
+        // Closed: there is nobody here to say it.
+        if (own.size === 0) return
+        ;(await channel).postMessage(what)
+        for (const l of [...own]) l(what)
+      })
+    },
+    listen(listener) {
+      own.add(listener)
+      return () => {
+        own.delete(listener)
+        if (own.size > 0) return
+        for (const release of mine) release()
+        void channel.then((c) => c.close())
+      }
     },
   }
 }

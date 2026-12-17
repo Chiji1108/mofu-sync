@@ -1,5 +1,5 @@
 import { digest } from '@mofu-sync/definition'
-import { mofu, type Mofu, type Status } from '@mofu-sync/client'
+import { mofu, type Connection, type Mofu } from '@mofu-sync/client'
 import { SQLocal } from 'sqlocal'
 import { manifest } from '../../durable-objects/test/manifest.ts'
 import { sqlocal } from '../src/index.ts'
@@ -9,7 +9,8 @@ import { sqlocal } from '../src/index.ts'
 
 const out = document.querySelector('#out')!
 const say = (line: string) => (out.textContent += `\n${line}`)
-const visit = crypto.randomUUID().slice(0, 8)
+const params = new URLSearchParams(location.search)
+const visit = params.get('visit') ?? crypto.randomUUID().slice(0, 8)
 const tell = (what: string, about: object = {}) => fetch(`/do/${what}`, { method: 'POST', body: JSON.stringify(about) }).then((r) => r.json())
 const is = (found: unknown, wanted: unknown, what: string) => {
   if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
@@ -25,17 +26,41 @@ async function tab(file: string, as: string) {
   await client.sql`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`
   await client.sql`create table if not exists lines (id text primary key not null, room text not null, body text not null, workspace text)`
   await client.sql`create table if not exists marks (line text not null, who text not null, workspace text, primary key (line, who))`
+  let ws: WebSocket | undefined
+  let away = false
   const sync: Mofu = await mofu({
     account: as,
     database: sqlocal(client),
     tables: { definition: { format: 1, digest: digest(manifest), manifest }, actor: 'workspace' },
+    timing: { linger: 300, look: 500 },
     server: `ws://${location.host}/sync`,
-    socket: (url) => new WebSocket(`${url}?as=${as}`),
+    socket: (url) => {
+      if (away) throw new Error('no network')
+      return (ws = new WebSocket(`${url}?as=${as}`))
+    },
   })
-  const it = { client, sync, one: sync.actor('one'), status: 'offline' as Status, rows: async () => client.sql`select id, title, votes from tasks order by id` }
-  it.one.status((s) => (it.status = s))
+  const one = sync.actor('one')
+  const network = (on: boolean) => {
+    away = !on
+    if (on) return dispatchEvent(new Event('online'))
+    ws?.close()
+    // At once, and not when the other end has answered.
+    ws?.dispatchEvent(new CloseEvent('close'))
+  }
+  const it = { client, sync, one, network, status: one.connection.current as Connection, rows: async () => client.sql`select id, title, votes from tasks order by id` }
+  one.connection.subscribe(() => (it.status = one.connection.current))
   return it
 }
+
+/** A page of its own in a frame, that holds a room until it is taken away: nothing in it is told, as when a tab is killed. */
+const frame = async (file: string, room: string) => {
+  const f = document.createElement('iframe')
+  f.src = `?visit=${visit}&file=${file}&room=${room}`
+  document.body.append(f)
+  await new Promise((r) => addEventListener('message', function on(e) { if (e.data === `${file} ${room}`) removeEventListener('message', on), r(0) }))
+  return () => f.remove()
+}
+const locks = async (file: string) => (await navigator.locks.query()).held!.filter((l) => l.name!.includes(`${visit}-${file}.sqlite3:hold:`)).length
 
 const tests: Record<string, () => Promise<string | void>> = {
   async 'two devices: what one writes the other shows, and its query runs again by itself'() {
@@ -43,7 +68,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     const id = `t-${visit}`
     let shown: { votes: number }[] = []
     const stop = b.client.reactiveQuery<{ votes: number }>((sql) => sql`select votes from tasks where id = ${id}`).subscribe((rows) => (shown = rows))
-    await Promise.all([a.one.connect(), b.one.connect()])
+    for (const x of [a, b]) x.one.hold()
     await a.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
     await until('the other shows it', () => shown.length === 1)
     await Promise.all([a, b].flatMap((x) => Array.from({ length: 10 }, () => x.client.sql`update tasks set votes = votes + 1 where id = ${id}`)))
@@ -57,14 +82,13 @@ const tests: Record<string, () => Promise<string | void>> = {
     const first = await tab('c', 'alice')
     const second = await tab('c', 'alice')
     const id = `u-${visit}`
-    await Promise.all([first.one.connect(), second.one.connect()])
+    for (const x of [first, second]) x.one.hold()
     await until('the first is synced', () => first.status === 'synced')
-    is(second.status, 'offline', 'the second')
+    await until('the second is told so', () => second.status === 'synced')
     await second.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
     await second.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     first.sync.close()
     await first.client.destroy()
-    await until('the second takes over', () => second.status === 'synced')
     await second.client.sql`update tasks set votes = 7 where id = ${id}`
     await second.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     is((await tell('state')).rows.find((r: { id: string }) => r.id === id).votes, 7, 'the votes on the server')
@@ -75,32 +99,81 @@ const tests: Record<string, () => Promise<string | void>> = {
     const [first, second] = [await tab('e', 'alice'), await tab('e', 'alice')]
     const room = `${visit}-`
     await tell('lines', { room, rows: 120 })
-    await first.one.connect()
+    first.one.hold()
     await until('the first is synced', () => first.status === 'synced')
     let shown: unknown[] = []
     const stop = first.client.reactiveQuery((sql) => sql`select id from lines where room = ${room}`).subscribe((rows) => (shown = rows))
-    is((await second.one.partition('lines', room).want())!.through === null, true, 'what is held')
+    const there = second.one.partition('lines', room)
+    const release = there.hold()
+    await there.loadNewest()
     await until('the first tab shows a page', () => shown.length === 50)
-    await second.one.fetch('lines', [{ id: `${room}3` }])
-    while ((await second.one.partition('lines', room).older())!.after > 0);
+    await second.one.loadRows('lines', [{ id: `${room}3` }])
+    for (let i = 0; i < 2; i++) await there.loadOlder()
     await until('the first tab shows them all', () => shown.length === 120)
-    await first.one.partition('lines', room).letGo()
-    await until('they are gone', () => shown.length === 0)
+    release()
+    is(shown.length, 120, 'what is kept')
     stop.unsubscribe()
     for (const x of [second, first]) x.sync.close(), await x.client.destroy()
+  },
+  async 'removed from the device by the tab that is not connected: it is gone in both, and does not come back by itself'() {
+    const [first, second] = [await tab('r', 'alice'), await tab('r', 'alice')]
+    const room = `${visit}-r`
+    await tell('lines', { room, rows: 10 })
+    const here = async () => (await first.client.sql`select 1 from lines where room = ${room}`).length
+    const holds = [first, second].map((x) => x.one.partition('lines', room).hold())
+    await until('it is here', async () => (await here()) === 10 && first.status === 'synced' && second.status === 'synced')
+    await second.one.removeFromDevice()
+    await tell('lines', { room, from: 10, rows: 5 })
+    await until('both are told', () => first.status === 'removed' && second.status === 'removed')
+    await new Promise((r) => setTimeout(r, 2000))
+    is([await here(), (await first.client.sql`select 1 from tasks`).length], [0, 0], 'the rows')
+    // Every screen lets go, and later one is opened again.
+    for (const release of holds) release()
+    await until('nobody holds it', () => first.status === 'connecting')
+    const release = first.one.partition('lines', room).hold()
+    await until('it is here again', async () => (await here()) === 15)
+    release()
+    for (const x of [second, first]) x.sync.close(), await x.client.destroy()
+  },
+  async 'a frame that holds is taken away without a word: the browser gives its lock back, and the connection ends'() {
+    const first = await tab('c', 'alice')
+    const remove = await frame('c', `${visit}-c`)
+    await until('it is synced', () => first.status === 'synced')
+    is(await locks('c'), 1, 'the locks')
+    remove()
+    const from = performance.now()
+    await until('it is let go', () => first.status === 'connecting')
+    is(await locks('c'), 0, 'the locks')
+    first.sync.close()
+    await first.client.destroy()
+    return `after ${Math.round(performance.now() - from)} ms, looking every 500 and lingering 300`
+  },
+  async 'a frame that is connected is taken away without a word: the other goes on'() {
+    const remove = await frame('d', `${visit}-d`)
+    const second = await tab('d', 'alice')
+    const room = `${visit}-e`
+    await tell('lines', { room, rows: 3 })
+    const release = second.one.partition('lines', room).hold()
+    await until('it is here', async () => (await second.client.sql`select 1 from lines where room = ${room}`).length === 3)
+    remove()
+    await tell('lines', { room, from: 3, rows: 1 })
+    await until('it goes on', async () => (await second.client.sql`select 1 from lines where room = ${room}`).length === 4)
+    release()
+    second.sync.close()
+    await second.client.destroy()
   },
   async 'a write that is refused outlives the tab: it is told with what was written when the app is opened again'() {
     const [a, b] = [await tab('f', 'alice'), await tab('g', 'bob')]
     const id = `r-${visit}`
-    await Promise.all([a.one.connect(), b.one.connect()])
+    for (const x of [a, b]) x.one.hold()
     await a.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
     const state = async () => (await b.client.sql`select state from tasks where id = ${id}`)[0]?.state
     await until('both have it', async () => (await state()) === 'open')
-    await b.one.disconnect()
+    b.network(false)
     await a.client.sql`update tasks set state = 'done' where id = ${id}`
     await a.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     await b.client.sql`update tasks set state = 'doing' where id = ${id}`
-    await b.one.connect()
+    b.network(true)
     await b.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     is(await state(), 'done', 'the row')
     b.sync.close()
@@ -114,7 +187,7 @@ const tests: Record<string, () => Promise<string | void>> = {
   },
   async 'where nothing is kept, each tab is connected for itself'() {
     const tabs = [await tab(':memory:', 'alice'), await tab(':memory:', 'alice')]
-    for (const t of tabs) await t.one.connect()
+    for (const t of tabs) t.one.hold()
     await until('both are synced', () => tabs.every((t) => t.status === 'synced'))
     for (const t of tabs) t.sync.close(), await t.client.destroy()
   },
@@ -123,7 +196,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     if (have < 20_000) await tell('insert', { from: have, rows: 20_000, size: 200 })
     const a = await tab('d', 'alice')
     const from = performance.now()
-    await a.one.connect()
+    a.one.hold()
     const id = `v-${visit}`
     await a.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
     await until('it is all here', async () => a.status === 'synced')
@@ -136,6 +209,13 @@ const tests: Record<string, () => Promise<string | void>> = {
   },
 }
 
+if (params.has('room')) {
+  const it = await tab(params.get('file')!, 'alice')
+  it.one.partition('lines', params.get('room')!).hold()
+  await until('it is synced', () => it.status === 'synced')
+  parent.postMessage(`${params.get('file')} ${params.get('room')}`, '*')
+  await new Promise(() => {})
+}
 let failed = 0
 out.textContent = navigator.userAgent
 for (const [name, run] of Object.entries(tests)) {

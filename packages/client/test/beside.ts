@@ -1,3 +1,4 @@
+import { HoldingDevice } from './held.ts'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import type { Ask as Asked, Change as Sent, Changes, Operation, Page } from '@mofu-sync/server'
@@ -17,7 +18,8 @@ const tables = manifest.tables.map((t) => ({ ...t, actor: 'workspace' }))
 
 class Twin {
   db = new DatabaseSync(':memory:')
-  device!: Device
+  device!: HoldingDevice
+  kept = new Map()
   session?: Session
   told: [number, string][] = []
   /** The number of each request on its way, by what it is for. */
@@ -36,7 +38,8 @@ class Twin {
   }
   async start() {
     this.session = undefined
-    this.device = new Device(nodeDatabase(() => this.db), { account: 'one', tables, contract: JSON.stringify(this.contract), manifest: JSON.stringify(this.contract) })
+    this.device = new HoldingDevice(nodeDatabase(() => this.db), { account: 'one', tables, contract: JSON.stringify(this.contract), manifest: JSON.stringify(this.contract) })
+    this.device.held = this.kept
     await this.device.start(String(this.client), (old) => additive(JSON.parse(old), this.contract))
     await this.hear()
   }
@@ -109,7 +112,7 @@ export class ClientWorld {
     const was = about && { up: about.sock.up.length, unconfirmed: about.dev.unconfirmed }
     world.step(s)
     if (about) await this.follow(s as Step & { d: number }, about.twin, about.dev, down, was!)
-    for (const [d, twin] of this.twins.entries()) this.same(twin, world.devices[d]!)
+    for (const [d, twin] of this.twins.entries()) this.same(twin, world.devices[d]!, s.do === 'deviceRestore')
   }
 
   private async follow(s: Step & { d: number }, twin: Twin, dev: Model, down: Down | undefined, was: { up: number; unconfirmed: boolean }) {
@@ -153,12 +156,12 @@ export class ClientWorld {
         await twin.device.unwant(part(s.partition))
         break
       case 'older':
-        await twin.device.read(part(s.partition))
+        await twin.device.readOn(part(s.partition))
         await this.asks(twin, sock, was.up)
         break
       case 'around':
         await twin.device.want(part(s.partition))
-        await twin.device.read(part(s.partition), [{ before: s.at }, { after: s.at }])
+        await twin.device.readOn(part(s.partition), [{ before: s.at }, { after: s.at }])
         await this.asks(twin, sock, was.up)
         break
       case 'fetch':
@@ -285,7 +288,7 @@ export class ClientWorld {
     }
   }
 
-  private same(twin: Twin, dev: Model) {
+  private same(twin: Twin, dev: Model, restored = false) {
     const { db } = twin
     if (!this.world.socks[this.twins.indexOf(twin)]!.open) twin.session = undefined
     const ops = db.prepare('select seq, "table", op from mofu_outbox order by seq').all().map((r) => {
@@ -295,10 +298,11 @@ export class ClientWorld {
     const clean = (x: unknown) => JSON.parse(JSON.stringify(x), (_, v) => (v === null ? undefined : v))
     assert.deepEqual(clean(ops), clean(dev.logged().map(modelOp)), 'the outbox')
     for (const t of ['t', 'm', 'c'] as const) this.sameRows(twin, dev, t)
+    if (restored) twin.kept.clear(), [...dev.wanted].forEach((p) => { const x = { actor: ACTOR, table: 'm', partition: p }; twin.kept.set(JSON.stringify(x), x) })
     const parts = db.prepare('select * from mofu_partitions order by "partition"').all()
     const ranges = (of: [string, unknown][]) => of.filter(([, r]) => (r as unknown[]).length > 0).sort(([x], [y]) => (x < y ? -1 : 1))
     assert.deepEqual(ranges(parts.map((p) => [JSON.parse(p.partition as string), JSON.parse(p.ranges as string)])), ranges([...dev.ranges].map(([p, rs]) => [p, rs.map((r) => [r.after, r.through])])), 'the ranges held')
-    assert.deepEqual(parts.filter((p) => p.wanted).map((p) => JSON.parse(p.partition as string)), [...dev.wanted].sort(), 'what is wanted')
+    assert.deepEqual([...twin.device.held.values()].map((p) => p.partition).sort(), [...dev.wanted].sort(), 'what is wanted')
     assert.deepEqual(db.prepare('select "key" from mofu_asked order by "key"').all().map((r) => JSON.parse(r.key as string)[0]), [...dev.fetching].sort(), 'what is to be fetched')
     assert.deepEqual(twin.told, dev.told.filter(([, outcome]) => outcome !== 'applied'), 'what the app was told')
     const a = db.prepare('select * from mofu_actors').get()

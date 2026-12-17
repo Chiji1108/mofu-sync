@@ -75,18 +75,13 @@ In `packages/`, with tests. None is published.
 | `cli` | `mofu generate` |
 | `server` | the core: tables held whole, by the partition and by the page, rows that follow a row, values and counters, catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts; who may connect and write, asked again where the app says, and memberships; the event log and `changed` |
 | `durable-objects` | the core in a Durable Object: its storage, hibernating sockets, the alarm. Its API is not the proposed one yet |
-| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, letting go, a database set back, connecting again, outcomes kept until the app has dealt with them, pending; a database of one identity, and the statuses that say why it may not connect. Tables held whole, by the partition (`want`, `letGo`) and by the page (`older`, `newer`, `around`, `ranges`), rows that follow a row, and rows by their key (`fetch`). Values and counters, one definition |
-| `sqlocal` | the core on SQLocal: one of the tabs of a file connects, the others write and see what arrives |
+| `client` | the core: the outbox and its triggers, confirmed rows, catch-up and parts, reset, taking an actor off the device for every tab, a database set back, connecting again, outcomes kept until the app has dealt with them, pending; a database of one identity, and the statuses that say why it may not connect. `hold`, `status` beside `connection`, and loads that end with `UnavailableError`, as proposed; what nothing held for `keepDays` leaves. Tables held whole, by the partition and by the page, rows that follow a row, and rows by their key. Values and counters, one definition |
+| `sqlocal` | the core on SQLocal: one of the tabs of a file connects, for what any of them holds, and the others write and see what arrives |
 
 Not there yet in the server: sets, maps and documents, `latestEdit`, attachments, presence and
 broadcast, a check that corrects values, telling what is downstream, ending an actor, and the wire format: messages are JSON.
 
-Not there yet in the client: the same parts of the protocol; the proposed API (`hold`, `status` beside `connection`, loads that end with
-`UnavailableError`, `keepDays`), which was tried in a copy of the client and is not in `packages/`; more than one definition; `migrate`; and an actor connected at the wish of a tab that is not the one that connects.
-
-**Known to be wrong in the client:** where one tab lets go of an actor and another is the one that is connected, the other goes on receiving.
-The rows come back by themselves, and a partition asked for after that does not come until the actor is taken whole. Nothing is lost on the server. In the proposed
-API letting go is said to every tab, and the one that is connected closes first; tried in the copy, the rows stay away.
+Not there yet in the client: the same parts of the protocol; what `mofu()` is given as proposed (`schema`, `definitions`, `migrate`) and tables named by the app's own and not by a text, `onFailedChange`, and more than one definition.
 
 How it is checked:
 
@@ -96,12 +91,14 @@ How it is checked:
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a
   transaction that fails.
 - **The example app runs in a browser**, as far as what is built goes: its own screens, queries and checks, with several devices side by side, used
-  by its buttons and boxes. It is unread messages, gaps, reactions, and messages that wait, are edited or are refused. The proposed
-  API is put over what is built for it, in the test.
+  by its buttons and boxes. It is unread messages, gaps, reactions, messages that wait, are edited or are refused, and signing out with two tabs open. **It is not yet the proposed
+  API that runs**: the test puts that over what is built, in `web/test/instead` and `web/test/proposed.ts`, and what is not built does nothing there.
+- **An app that had no sync gains it** in a browser, with databases from before ([what was tried](/docs/guides/existing-data#what-was-tried)), in the same way.
 - **The client runs beside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what the app sees, what it
   sends and what it tells the app must be the model's. It is then run against the core, with both sides writing between the parts of a difference and rooms taken up, scrolled back and let go of meanwhile, and over
   real sockets against the actor in workerd, which is killed as they write.
-- **In a Chrome with no window**, the client runs on SQLocal: two devices, two tabs of one file, a room one tab wants and the other brings in, and a first view of 20,000 rows written to as it comes.
+- **What several tabs hold** is tried in random histories: up to three tabs of one database are opened, closed and killed, hold, load, let go and take the actor off the device, with and without a network and access, over days. 12,000 of them passed.
+- **In a Chrome with no window**, the client runs on SQLocal: two devices, two tabs of one file, a room one tab holds and the other brings in, an actor taken off the device by the tab that is not connected, a tab killed without a word, and a first view of 20,000 rows written to as it comes.
 - **On Cloudflare itself** the actor was run briefly, with up to 20 new devices at once ([what was seen](/docs/project/catch-up-compared#on-cloudflare)). The client has not been.
 
 ## The three parts of a client

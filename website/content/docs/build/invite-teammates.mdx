@@ -201,7 +201,18 @@ export async function signOut(discard = false) {
   // First, as it needs the network: without it nothing here is touched.
   const { error } = await authClient.signOut()
   // ...
+  // Every other tab leaves first. One that stayed would go on showing what is theirs, and one in the middle of a write
+  // would keep the file from being deleted.
+  localStorage.removeItem('me')
   await client.deleteDatabaseFile(undefined, true)
+```
+
+The browser tells the other tabs, and each of them leaves:
+
+```ts title="web/src/sign-out.ts"
+addEventListener('storage', ({ key, newValue }) => {
+  if (key === 'me' && newValue !== me) location.assign('/')
+})
 ```
 
 </Step>
@@ -229,7 +240,7 @@ const words: Record<Connection, string> = {
   offline: 'Offline. Your changes are kept and sent later.',
   syncing: 'Syncing…',
   synced: 'Up to date',
-  incompatible: 'This version cannot sync just now. Update the app if you can.',
+  incompatible: 'This version of the app cannot sync.',
   unauthenticated: 'Sign in again to sync. Your changes are kept.',
   noAccess: 'You no longer have access to this workspace',
   deleted: 'This workspace was deleted',

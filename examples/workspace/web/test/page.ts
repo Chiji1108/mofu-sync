@@ -1,4 +1,4 @@
-import type { over } from './instead/client.ts'
+import type { mofu } from './instead/client.ts'
 import type { SQLocal } from 'sqlocal'
 
 // Devices side by side, each a frame with the app in it and a database of its own. What is done is done as a person does
@@ -13,7 +13,7 @@ const is = (found: unknown, wanted: unknown, what: string) => {
   if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
 }
 
-type App = Window & { sync: ReturnType<typeof over>; sqlite: SQLocal; network(on: boolean, late?: number): void }
+type App = Window & { sync: Awaited<ReturnType<typeof mofu>>; sqlite: SQLocal; network(on: boolean, late?: number): void }
 class Device {
   frame = document.createElement('iframe')
   id: string
@@ -466,6 +466,8 @@ Object.assign(tests, {
     await alice.search('line 77')
     await until('it is found', () => alice.found.includes('That is all there is.'))
     await w.delete(77)
+    // It came to her device with those around line 123.
+    await until('it is gone from her device', async () => (await alice.app.sqlite.sql`select 1 from messages where body = 'line 77'`).length === 0)
     await alice.press('# general bob line 77')
     await until('it is said to be gone', () => alice.text.includes('That message is not there any more'))
     await alice.close()
@@ -533,6 +535,30 @@ Object.assign(tests, {
     await until('he is not answered', () => bob.found.at(-1)?.startsWith('Only what is on this device'))
     for (const d of [alice, bob]) await d.close()
   },
+  async 'a build the server does not take: it says so and offers the update, after which what was written comes back to be sent'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    const alice = w.device('alice-laptop')
+    sessionStorage.setItem('build', 'old')
+    await alice.open(w.channelId)
+    await until('it is said', () => alice.text.includes('This version of the app cannot sync'))
+    await until('nothing is waited for on the screen', () => alice.text.includes('These messages are not on this device yet'))
+    await alice.write('written with the old one')
+    await until('it is shown', () => alice.line('written with the old one'))
+    is((await w.messages()).length, 3, 'what the server has')
+    // The new one is deployed, and the page is loaded again.
+    sessionStorage.removeItem('build')
+    const loaded = new Promise((done) => alice.frame.addEventListener('load', done, { once: true }))
+    await alice.press('Update the app')
+    await loaded
+    await until('what the server has is shown', () => alice.line('line 2') && !alice.button('Update the app'))
+    // The new contract does more than add, so what was written under the old one is hers to send.
+    await until('it is said to be unsent', () => alice.doc.querySelector<HTMLElement>('[role=alert]')?.innerText.includes('written with the old one'))
+    is((await w.messages()).length, 3, 'the messages before she says so')
+    await alice.press('Try again')
+    await until('it is sent', async () => (await w.messages()).some((m) => m.body === 'written with the old one'))
+    await alice.close()
+  },
   async 'signing out takes the database off the device, and another who signs in begins with one of their own'() {
     const w = await workspace()
     await w.say(0, 3)
@@ -549,6 +575,30 @@ Object.assign(tests, {
     await left
     is(await files(), [], 'the files')
     alice.frame.remove()
+  },
+  async 'signing out in one tab: the others show nothing of it any more, and nothing of it is on the device'() {
+    const w = await workspace()
+    await w.say(0, 3)
+    // Who is signed in is one for a whole browser. Elsewhere here Alice and Bob share one, and it is said of neither.
+    localStorage.setItem('me', 'alice')
+    const tabs = [await w.device('alice-laptop').open(w.channelId), await w.device('alice-laptop').open(w.channelId)]
+    for (const tab of tabs) await until('it is shown', () => tab.line('line 2'))
+    /** What is in each file of theirs. SQLocal makes an empty one again for a tab that had it open. */
+    const bytes = async () => {
+      const sizes: number[] = []
+      for await (const [name, file] of (await navigator.storage.getDirectory() as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) if (name.includes(tabs[0]!.id)) sizes.push(await file.getFile().then((f) => f.size, () => 0)) // it may be gone by now
+      return sizes
+    }
+    is((await bytes()).some((n) => n > 0), true, 'a database')
+    // Asked with something unsent, it would say so and stay.
+    for (const tab of tabs) await until('the mark is sent', () => tab.app.sync.pending.current.length === 0)
+    const left = tabs.map((tab) => new Promise((done) => tab.frame.addEventListener('load', done, { once: true })))
+    await tabs[1]!.press('Sign out')
+    await w.say(3, 2)
+    await Promise.race([Promise.all(left), new Promise((_, no) => setTimeout(() => no(new Error(`a tab stayed: ${JSON.stringify(tabs.map((t) => [t.app.location.pathname, t.lines]))}`)), 5000))])
+    await new Promise((r) => setTimeout(r, 1000))
+    is((await bytes()).filter((n) => n > 0), [], 'what is in the files')
+    for (const tab of tabs) tab.frame.remove()
   },
 } satisfies typeof tests)
 

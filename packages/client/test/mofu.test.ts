@@ -13,10 +13,12 @@ after(stopAll)
 test('what is written away from the server is sent on connecting, and reaches the others', async () => {
   const h = await host()
   const [a, b] = [await new App(h, 'alice').open(), await new App(h, 'bob').open()]
+  a.away = true
   a.make('t1')
   a.write(`update tasks set votes = votes + 1`)
   await until('it is pending', () => a.pending.length === 1)
-  assert.deepEqual([a.now, a.sockets], ['offline', 0])
+  await until('it is offline', () => a.now === 'offline')
+  assert.equal(a.sockets, 0)
   await b.one.connect()
   await b.synced()
   await a.one.connect()
@@ -94,7 +96,7 @@ test('a write the server refuses is told with its reason, and the row is as the 
   await until('it is kept no longer', () => b.kept === 0)
 })
 
-test('letting go removes the rows, and fails where something was not answered unless it is discarded', async () => {
+test('removed from the device, the rows are gone, and it fails where something was not answered unless it is discarded', async () => {
   const h = await host()
   const a = await new App(h, 'alice').open()
   a.make('t')
@@ -102,12 +104,13 @@ test('letting go removes the rows, and fails where something was not answered un
   await a.one.waitForPendingWrites()
   await a.one.disconnect()
   a.make('u')
-  await assert.rejects(a.one.letGo(), PendingChangesError)
+  await assert.rejects(a.actor.removeFromDevice(), PendingChangesError)
   assert.equal(a.rows.length, 2)
-  await a.one.letGo({ discard: true })
+  await a.actor.removeFromDevice({ discardChanges: true })
   await until('it is told', () => a.outcomes.length === 1)
   assert.deepEqual([a.rows, a.outcomes.map((o) => [o.change, o.values, o.outcome])], [[], [['insert', { id: 'u', title: 'u', state: 'open', votes: 0 }, { kind: 'reset' }]]])
   await until('nothing is pending', () => a.pending.length === 0)
+  a.actor.retry()
   await a.one.connect()
   await until('the rows are back', () => a.rows.length === 1)
 })
@@ -162,6 +165,7 @@ test('a write heard of just as the outbox has been looked at is sent', async () 
 test('a wait can be given up, and an app opened again goes on with what it had not sent', async () => {
   const h = await host()
   const a = await new App(h, 'alice').open()
+  a.away = true
   a.make('t')
   await assert.rejects(a.one.waitForPendingWrites({ signal: AbortSignal.timeout(20) }), { name: 'TimeoutError' })
   await a.open()
@@ -171,9 +175,11 @@ test('a wait can be given up, and an app opened again goes on with what it had n
   assert.equal((await h.tell('state')).rows.length, 1)
 })
 
+/** What the device says it has of the room a, the newest last. */
+const held = (a: App) => a.sync.device.ranges({ actor: 'one', table: 'lines', partition: 'a' })
 const numbered = (room: string, from: number, to: number) => Array.from({ length: to - from }, (_, i) => `${room}${from + i}`)
 
-test('a room is taken by the page: the newest, what is said from then on, older ones, one by its key, and then it is let go of', async () => {
+test('a room is taken by the page: the newest, what is said from then on, older ones, one by its key, and a write to one', async () => {
   const h = await host({ pageSize: { lines: 10 } })
   for (const room of ['a', 'b']) await h.tell('lines', { room, rows: 35 })
   const a = await new App(h, 'alice').open()
@@ -182,46 +188,51 @@ test('a room is taken by the page: the newest, what is said from then on, older 
   await a.synced()
   assert.deepEqual([a.lines(), a.lines('b')], [[], []], 'nothing is sent of a paged table that is not asked for')
   // The lines of a came first, at the versions 1 to 35.
-  assert.deepEqual(await room.want(), { after: 25, through: null })
+  const release = room.hold()
+  await room.loadNewest()
+  assert.deepEqual(await held(a), [[25, null]])
   assert.deepEqual(a.lines(), numbered('a', 25, 35))
   await h.tell('lines', { room: 'a', from: 35, rows: 1 })
   await h.tell('lines', { room: 'b', from: 35, rows: 1 })
   await until('what is said arrives', () => a.lines().length === 11)
-  await a.one.fetch('lines', [{ id: 'a3' }, { id: 'b5' }, { id: 'nothing' }])
+  await a.one.loadRows('lines', [{ id: 'a3' }, { id: 'b5' }, { id: 'nothing' }])
   await h.tell('edit', { key: ['a3'], values: { body: 'edited' } })
   await until('it is kept current', () => a.db.prepare(`select body from lines where id = 'a3'`).get()!.body === 'edited')
   assert.deepEqual([a.lines().length, a.lines('b')], [12, ['b5']])
   // Both want what is before what is held now, and that is one page.
-  assert.deepEqual(await Promise.all([room.older(), room.older()]), Array(2).fill({ after: 15, through: null }))
+  await Promise.all([room.loadOlder(), room.loadOlder()])
+  // The one fetched by its key is a range of its own, until what is between has come.
+  assert.deepEqual(await held(a), [[3, 4], [15, null]])
   assert.deepEqual(a.lines(), ['a3', ...numbered('a', 15, 36)])
-  assert.deepEqual([await room.older(), await room.older(), await room.older()], [5, 0, 0].map((after) => ({ after, through: null })))
+  for (const after of [5, 0, 0]) await room.loadOlder(), assert.deepEqual((await held(a)).at(-1), [after, null])
   assert.deepEqual(a.lines(), numbered('a', 0, 36))
-  // What was written is sent, though the room is let go of at once.
+  // What was written is sent, though the room is let go of at once; and what is here stays.
   a.write(`update lines set body = 'mine' where id = 'a1'`)
-  await room.letGo()
-  assert.deepEqual([a.lines(), a.lines('b')], [[], ['b5']])
+  release()
   await a.one.waitForPendingWrites()
-  await a.one.fetch('lines', [{ id: 'a1' }])
-  assert.equal(a.db.prepare(`select body from lines where id = 'a1'`).get()!.body, 'mine')
+  assert.deepEqual([a.lines().length, a.db.prepare(`select body from lines where id = 'a1'`).get()!.body], [36, 'mine'])
   assert.throws(() => a.one.partition('tasks', 'x'), /held whole/)
   assert.throws(() => a.one.partition('lines'), /say which/)
 })
 
-test('what is wanted without a connection waits for one, over an app opened again, and letting go ends the wait', async () => {
+test('what is loaded without a connection waits for one, and what was asked for goes on in an app opened again once the room is held', async () => {
   const h = await host({ pageSize: { lines: 10 } })
   for (const room of ['a', 'b']) await h.tell('lines', { room, rows: 35 })
   const a = await new App(h, 'alice').open()
+  a.away = true
   const [left, kept] = [a.one.partition('lines', 'b'), a.one.partition('lines', 'a')]
-  const [first, second] = [left.want(), kept.want()]
-  await left.letGo()
-  assert.equal(await first, undefined)
+  const leaves = new AbortController()
+  const [first, second] = [left.loadNewest({ signal: leaves.signal }), kept.loadNewest()]
+  leaves.abort(new Error('left'))
+  await assert.rejects(first, /left/)
   await a.one.connect()
   await second
   assert.deepEqual([a.lines().length, a.lines('b').length], [10, 0])
   await a.one.disconnect()
-  void kept.older()
-  await until('it is written down', () => a.db.prepare('select places from mofu_partitions').get()!.places !== '[]')
+  void kept.loadOlder()
+  await until('it is written down', () => a.db.prepare(`select places from mofu_partitions where "partition" = '"a"'`).get()!.places !== '[]')
   await a.open()
+  a.one.partition('lines', 'a').hold()
   await a.one.connect()
   await until('it has come', () => a.lines().length === 20)
 })
@@ -232,22 +243,22 @@ test('a place far back is read both ways until it meets the newest, and the app 
   const a = await new App(h, 'alice').open()
   await a.one.connect()
   const room = a.one.partition('lines', 'a')
-  const held: unknown[] = []
-  const stop = room.ranges((ranges) => held.push(ranges.map(({ after, through }) => [after, through])))
-  const there = (await room.around(20))!
-  assert.deepEqual(there, { after: 10, through: 30 })
+  const told: unknown[] = []
+  const stop = room.ranges.subscribe(() => told.push(room.ranges.current.map(({ after, through }) => [after, through])))
+  await room.loadAround(20)
+  assert.deepEqual(await held(a), [[10, 30], [50, null]])
   assert.deepEqual(a.lines(), [...numbered('a', 10, 30), ...numbered('a', 50, 60)])
   // A range is named by the app as it was told it, and reads on from there.
-  assert.deepEqual(await room.older(there), { after: 0, through: 30 })
-  assert.deepEqual(await room.newer(there), { after: 0, through: 40 })
-  assert.deepEqual(await room.newer({ after: 0, through: 40 }), { after: 0, through: null })
+  const there = { after: 10, through: 30 }
+  await room.loadOlder({ range: there })
+  assert.deepEqual(await held(a), [[0, 30], [50, null]])
+  await room.loadNewer(there)
+  assert.deepEqual(await held(a), [[0, 40], [50, null]])
+  await room.loadNewer({ after: 0, through: 40 })
   assert.deepEqual(a.lines(), numbered('a', 0, 60))
-  assert.deepEqual([held[0], held.at(-1)], [[], [[0, null]]])
-  assert.ok(held.some((r) => JSON.stringify(r) === '[[10,30],[50,null]]'), JSON.stringify(held))
+  await until('it is told of the whole', () => JSON.stringify(told.at(-1)) === '[[0,null]]')
+  assert.ok(told.some((r) => JSON.stringify(r) === '[[10,30],[50,null]]'), JSON.stringify(told))
   stop()
-  const { length } = held
-  await room.letGo()
-  assert.deepEqual([await room.older(), held.length], [undefined, length])
 })
 
 test('the server is killed again and again, and writes between its parts, while a device scrolls back to the first line', async () => {
@@ -269,7 +280,7 @@ test('the server is killed again and again, and writes between its parts, while 
     }
   })()
   try {
-    for (let held = await room.want(); held!.after > 0; pages++) held = await room.older()
+    for (await room.loadNewest(); (await held(a)).at(-1)![0] > 0; pages++) await room.loadOlder()
   } finally {
     over = true
     await trouble

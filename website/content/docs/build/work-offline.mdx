@@ -37,7 +37,7 @@ const words: Record<Connection, string> = {
   offline: 'Offline. Your changes are kept and sent later.',
   syncing: 'Syncing…',
   synced: 'Up to date',
-  incompatible: 'This version cannot sync just now. Update the app if you can.',
+  incompatible: 'This version of the app cannot sync.',
   // ...
 }
 
@@ -52,6 +52,29 @@ export function SyncStatus() {
   // ...
 }
 ```
+
+</Step>
+<Step>
+
+**A way out where the app is too old.** At `incompatible` the server does not take this build's contract. Mofu tries again now and then, as the server
+may only be in the middle of a deploy. Where it is the app that is old, trying changes nothing, so the person is given what does. In a browser
+that is loading the page again:
+
+```tsx title="web/src/SyncStatus.tsx"
+      {connection === 'incompatible' && (
+        <Button variant="outline" size="sm" onClick={() => location.reload()}>
+          Update the app
+        </Button>
+      )}
+```
+
+A load waits meanwhile, with nothing to say when it ends. So no screen shows a spinner for one: `status` is `unavailable`, and the channel says that its
+messages are not here yet. What is here can be read and written. A service worker that
+answers with the old files must be told to fetch the new ones first. On a phone the button opens the store.
+
+**What was written meanwhile may come back unsent after the update.** Where the new contract only adds tables and columns that may be null, it is sent. Any other
+change could give an old change another meaning, so Mofu hands it to the app as `notSent`
+([why](/docs/project/decisions)), and the person decides: for a message, [chapter 13](/docs/build/send-again) is where that is made.
 
 </Step>
 <Step>

@@ -185,6 +185,54 @@ importers:
 
   .: {}
 
+  examples/todos:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^4.0.0
+        version: 4.20260702.1
+      '@mofu-sync/cli':
+        specifier: workspace:*
+        version: link:../../packages/cli
+      '@mofu-sync/client':
+        specifier: workspace:*
+        version: link:../../packages/client
+      '@mofu-sync/definition':
+        specifier: workspace:*
+        version: link:../../packages/definition
+      '@mofu-sync/drizzle':
+        specifier: workspace:*
+        version: link:../../packages/drizzle
+      '@mofu-sync/durable-objects':
+        specifier: workspace:*
+        version: link:../../packages/durable-objects
+      '@mofu-sync/sqlocal':
+        specifier: workspace:*
+        version: link:../../packages/sqlocal
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      drizzle-kit:
+        specifier: 0.31.11
+        version: 0.31.11
+      drizzle-orm:
+        specifier: ^0.44.0
+        version: 0.44.7(@cloudflare/workers-types@4.20260702.1)(@opentelemetry/api@1.9.1)(kysely@0.29.9)
+      esbuild:
+        specifier: ^0.28.0
+        version: 0.28.2
+      sqlocal:
+        specifier: '*'
+        version: 0.18.0(drizzle-orm@0.44.7(@cloudflare/workers-types@4.20260702.1)(@opentelemetry/api@1.9.1)(kysely@0.29.9))(kysely@0.29.9)(react@19.3.1)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vite:
+        specifier: ^8.4.2
+        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      workerd:
+        specifier: ^1.20261208.1
+        version: 1.20261208.1
+
   examples/workspace/server:
     devDependencies:
       '@cloudflare/workers-types':

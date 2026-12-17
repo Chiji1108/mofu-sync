@@ -2,6 +2,7 @@ packages:
   - website
   - packages/*
   - examples/*/*
+  - examples/todos
 
 allowBuilds:
   esbuild: true
