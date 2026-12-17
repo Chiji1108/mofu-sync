@@ -33,7 +33,7 @@ type CounterCol<T extends SQLiteTable> = { [C in Col<T>]: Row<T>[C] extends numb
  * The sync actor's own database: for reading anything, and for writing the tables that are not synced. One that is synced is
  * written with `this.mofu`, or no device would hear of it. `K` names those that are.
  */
-export type Db<S extends Schema, K extends keyof S = never> = Pick<DrizzleSqliteDODatabase<S>, 'select' | 'query'> & {
+export type Db<S extends Schema, K extends keyof S = never> = Pick<DrizzleSqliteDODatabase<S>, 'select' | 'selectDistinct' | 'query'> & {
   insert<T extends SQLiteTable>(table: Own<T, S, K>): ReturnType<typeof insertOf<T>>
   update<T extends SQLiteTable>(table: Own<T, S, K>): ReturnType<typeof updateOf<T>>
   delete<T extends SQLiteTable>(table: Own<T, S, K>): ReturnType<typeof deleteOf<T>>
@@ -120,9 +120,11 @@ export type Options<S extends Schema, K extends keyof S> = {
    * kept with the change. Where it throws, that is undone and the change stands:
    * what it was to be told is kept in the event log, and it is called again later, in order,
    * each time in a transaction of its own. The devices hear once the transaction has
-   * committed. What it begins outside the actor is the app's to make sure of.
+   * committed. What it begins outside the actor is the app's to make sure of. It is given the actor's `mofu` too, for what is
+   * written apart from the actor's class. `late` says that it is called again for a change it threw on, or for one behind such a
+   * change: the rows may by then be other than the change left them.
    */
-  onChange?(changes: { version: number; changes: RowChange<S, K>[] }): void | undefined
+  onChange?(changes: { version: number; late: boolean; changes: RowChange<S, K>[] }, mofu: Mofu<S, K>): void | undefined
   /**
    * The bucket the bytes of attachments are kept in, and the largest one taken. The Worker writes to it and reads from it, and
    * no one else needs to: it has no public address, no CORS rules and no API token. Left out, the actor takes
@@ -157,7 +159,7 @@ export type RowChange<S extends Schema, K extends keyof S> = {
  * What one transaction changed, or a part of one that changed more than 1 MB, of the actor this definition is of (`typeof workspace`).
  * Versions are one actor's, and say nothing beside another's.
  */
-export type Changes<D> = D extends Defined<infer S, infer K> ? { version: number; changes: RowChange<S, K>[] } : never
+export type Changes<D> = D extends Defined<infer S, infer K> ? { version: number; late: boolean; changes: RowChange<S, K>[] } : never
 
 // --------------------------------------------------------------- actor
 
@@ -318,6 +320,7 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
   const own = <T extends SQLiteTable>(table: T) => (tables.has(sqlNameOf(table)) ? fail(`"${sqlNameOf(table)}" is synced: it is written with \`this.mofu\``) : table)
   const db = {
     select: whole.select.bind(whole),
+    selectDistinct: whole.selectDistinct.bind(whole),
     query: whole.query,
     insert: (table: SQLiteTable) => whole.insert(own(table)),
     update: (table: SQLiteTable) => whole.update(own(table)),
@@ -372,13 +375,14 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
       return { values: answer.values && of.values(answer.values, 'the check'), ...visibilityOf(answer) }
     },
     relay: { presence: asked(relay?.presence?.bind(relay)), broadcast: asked(relay?.broadcast?.bind(relay)) },
-    changed: onChange && (({ version, changes }) => onChange.call(options, {
+    changed: onChange && (({ version, changes, late }) => onChange.call(options, {
       version,
+      late: late ?? false,
       changes: changes.map((c) => {
         const of = tables.get(c.table)!
         return { table: of.property, kind: c.kind, row: of.row(c.row), ...(c.kind === 'update' && { was: of.some(c.was) }) }
       }) as unknown as RowChange<S, K>[],
-    })),
+    }, made)),
   })
 
   const made: Mofu<S, K> = {
@@ -524,6 +528,14 @@ export function isVisibleTo(table: SQLiteTable, identity: string): SQL<boolean> 
   const of = syncedOnly(table, '_mofu_visibility')
   const named = (list: string) => sql`exists (select 1 from json_each(${of}, ${sql.raw(`'$.${list}'`)}) where value = ${identity})`
   return sql`case when ${of} is null then 1 when json_type(${of}, '$.include') is not null then ${named('include')} else not ${named('exclude')} end`.mapWith(Boolean)
+}
+
+/**
+ * Whether a row is one the actor sends to everyone who may connect: no check left anyone out of it, nor out of a row it has as its
+ * parent. For a query of the app's that works something out for all of them from many rows, which is then no more than each may know.
+ */
+export function isVisibleToEveryone(table: SQLiteTable): SQL<boolean> {
+  return sql`${syncedOnly(table, '_mofu_visibility')} is null`.mapWith(Boolean)
 }
 
 // -------------------------------------------------------------- worker

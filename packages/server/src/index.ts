@@ -42,8 +42,11 @@ export type Relaying = (identity: string, what: unknown) => void | Rejected | { 
 
 /** One row a transaction changed, for whoever is told of every change. `was` has what the columns written held before. */
 export type Told = { table: string; version: number } & ({ kind: 'insert'; row: Values } | { kind: 'update'; row: Values; was: Values } | { kind: 'delete'; row: Values })
-/** What one transaction changed, or a part of it: the version before it and the version after it. */
-export type Entry = { after: number; version: number; changes: Told[] }
+/**
+ * What one transaction changed, or a part of it: the version before it and the version after it. `late` where it is told again
+ * after the transaction, when more may have changed since.
+ */
+export type Entry = { after: number; version: number; changes: Told[]; late?: true }
 
 export type Options = {
   sql: Sql

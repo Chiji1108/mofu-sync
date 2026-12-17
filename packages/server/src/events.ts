@@ -40,7 +40,7 @@ export class Events {
       if (!next) return void (this.waits = false)
       let took = false
       this.core().transaction(() => {
-        took = this.tell(JSON.parse(next.entry as string) as Entry)
+        took = this.tell({ ...(JSON.parse(next.entry as string) as Entry), late: true })
         if (took) this.sql.run('delete from mofu_events where seq = ?', next.seq!)
       })
       if (!took) return

@@ -62,7 +62,7 @@ export class AppActor extends SyncActor {
     relay: {
       presence: (_, value) => (value === 'rude' ? reject('no') : { hiddenFrom: value === 'quiet' ? ['bob'] : [] }),
     },
-    onChange: ({ changes }) => this.note({ version: 0, changes }),
+    onChange: ({ changes }) => this.note({ version: 0, late: false, changes }),
   })
   private note({ changes }: Changes<typeof app>) {
     for (const c of changes) {

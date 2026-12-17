@@ -482,6 +482,34 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  packages/derived:
+    dependencies:
+      '@mofu-sync/drizzle':
+        specifier: workspace:*
+        version: link:../drizzle
+      '@mofu-sync/durable-objects':
+        specifier: workspace:*
+        version: link:../durable-objects
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^5.20261208.1
+        version: 5.20261208.1
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      drizzle-orm:
+        specifier: ^0.44.0
+        version: 0.44.7(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.9.1)(kysely@0.29.9)
+      esbuild:
+        specifier: ^0.28.0
+        version: 0.28.2
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      workerd:
+        specifier: ^1.20261208.1
+        version: 1.20261208.1
+
   packages/drizzle:
     dependencies:
       '@mofu-sync/definition':
