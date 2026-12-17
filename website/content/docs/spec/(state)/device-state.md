@@ -173,7 +173,8 @@ one that waits says it already. The row generation is the first the row lists.
   unanswered writes at once, and takes nothing from them. What was merged in so
   is of the app's own document from then on, for the app writes the whole of it: where two devices
   made a row of one key, and the confirmed one is deleted while the app's waits, what the app was shown of its document is sent within the app's. A
-  device that was away when that row came and went was not shown it, and sends its own alone.
+  device that was away when that row came and went was not shown it, and sends its own alone. An operation that was sent
+  carried what the document held then; the app sees all the same what was merged in since, and its next write sends it.
 - **What is sent.** When a push is made, a merging column an update names
   carries the part of the app's document that the confirmed document
   does not hold, and an insert carries the app's document. A format that

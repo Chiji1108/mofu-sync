@@ -893,7 +893,8 @@ export class Device {
   /** What the app sees: the confirmed rows with the outbox applied on top. */
   visible(): Db {
     const db = structuredClone(this.confirmed)
-    for (const op of this.logged()) apply(db, op)
+    // The app's table holds the app's document, whole. An operation that was sent says what it carried then, and the app sees all the same what was merged in since.
+    for (const op of this.logged()) apply(db, op.kind === 'merge' ? { ...op, payload: merge(op.payload, this.wrote.get(docOf(op)) ?? []) } : op)
     return db
   }
 

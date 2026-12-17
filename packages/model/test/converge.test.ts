@@ -461,6 +461,26 @@ vector('a row that follows one by a generation coalesced while a device was away
   assert.equal(w.devices[0]!.confirmed.c.size, 1)
 })
 
+vector('a document merged into the app\'s while the write of it was sent and not answered stays in it, though the row it came with is deleted', 1, (w) => {
+  sync(w, 0)
+  w.step(make(0, 't', 'k'))
+  w.step({ do: 'merge', d: 0, table: 't', key: 'k', payload: [5], bad: false })
+  // Sent, and not yet read by the actor: what the write carries is fixed.
+  w.step({ do: 'push', d: 0 })
+  const doc = () => w.devices[0]!.visible().t.get('k')?.doc
+  // Another row of the same key comes, and the app is shown its document in its own.
+  w.step({ do: 'serverInsert', table: 't', key: 'k', a: 1, b: 1, n: 0, doc: [6], partition: 'x', parentKey: 'k', exclude: [] })
+  w.step({ do: 'deviceReads', d: 0 })
+  assert.deepEqual(doc(), [5, 6])
+  // That row goes. The app's table holds the app's document, and what was merged into it is in it still.
+  w.step({ do: 'serverDelete', table: 't', key: 'k' })
+  w.step({ do: 'deviceReads', d: 0 })
+  assert.deepEqual(doc(), [5, 6])
+  // The device made its row before that delete and knew of none: its insert is gone, and the row with it.
+  ends(w)
+  assert.equal(doc(), undefined)
+})
+
 vector('a document changed twice while a device was away: it is sent the document as held, and what the device wrote since is on top', 2, (w) => {
   const merge = (d: number, payload: number[]): Step => ({ do: 'merge', d, table: 't', key: 'k', payload, bad: false })
   const sent = away(w, 1, [make(0, 't', 'k', { doc: [1] })], [[merge(0, [2])], [merge(0, [3])]])
