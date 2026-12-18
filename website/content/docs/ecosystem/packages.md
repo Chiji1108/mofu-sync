@@ -94,7 +94,7 @@ In `packages/` too, with tests, and not yet a part of what Mofu promises: their 
 
 What an app asks for of these is refused as it starts, with a message that names it.
 
-- **On the server**: `map()`. `attachments` are built, with the R2 that Miniflare runs, and no file has been sent to R2 on Cloudflare. `downstream` and its reader, `@mofu-sync/d1`, are built, and neither has met a stream of K2 or a D1 on Cloudflare.
+- **On the server**: `map()`. `attachments` are built, with the R2 that Miniflare runs. `downstream` and its reader, `@mofu-sync/d1`, are built. On Cloudflare each was run once, by one small workspace.
 - **In the client**: columns that are maps. `attachments` are built in the browser's client, with `@mofu-sync/opfs`; the native clients have none.
 
 And these are not refused, but missing:
@@ -121,7 +121,7 @@ How it is checked:
   real sockets against the actor in workerd, which is killed as they write.
 - **What several tabs hold** is tried in random histories: up to three tabs of one database are opened, closed and killed, hold, load, let go and take the actor off the device, with and without a network and access, over days. 12,000 of them passed.
 - **In a Chrome with no window**, the client runs on SQLocal: two devices, two tabs of one file, a room one tab holds and the other brings in, an actor taken off the device by the tab that is not connected, a tab killed without a word, and a first view of 20,000 rows written to as it comes.
-- **On Cloudflare itself** the actor was run briefly, with up to 20 new devices at once ([what was seen](/docs/project/catch-up-compared#on-cloudflare)). The client has not been.
+- **On Cloudflare itself** the actor was run briefly, with up to 20 new devices at once ([what was seen](/docs/project/catch-up-compared#on-cloudflare)), and the example app once, by hand, with one workspace and one person: sign-in, sync, files, the stream and both searches ([what it cost](/docs/architecture/cost#measured)).
 
 ## The three parts of a client
 

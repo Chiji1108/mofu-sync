@@ -76,7 +76,7 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
 8. Rows that follow a row
    ([Where a row belongs](/docs/architecture/placement)), and pages and partitions in each client
    that exists by then. The server and the browser's client have all three.
-9. Attachments ([their page](/docs/architecture/attachments)), on the server and in each client. **The server and the browser's client are built**, the server beside the model and with the R2 that Miniflare runs, the client against that server and `@mofu-sync/opfs` in a Chrome; the example app does not run with them yet, and nothing was sent to R2 on Cloudflare.
+9. Attachments ([their page](/docs/architecture/attachments)), on the server and in each client. **The server and the browser's client are built**, the server beside the model and with the R2 that Miniflare runs, the client against that server and `@mofu-sync/opfs` in a Chrome; the example app runs with them on one's own machine, and sent files to R2 on Cloudflare once.
 10. Several sync actors per device, in production. Who may connect, and rows that exclude someone, are built
    ([Access control](/docs/architecture/access)). Pochical moves its data over last: it has users, and its clock-based
    ordering is replaced by the rule of [Conflict resolution](/docs/architecture/conflicts) when it does.
