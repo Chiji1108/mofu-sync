@@ -6,3 +6,6 @@ node_modules/
 .env
 .env.*
 .dev.vars*
+
+# Accounts made by hand on one machine, for `pnpm dev` of the example
+examples/workspace/web/test/local-accounts.json

@@ -311,6 +311,9 @@ importers:
         specifier: ^1.4.0
         version: 1.4.0
     devDependencies:
+      '@cloudflare/vite-plugin':
+        specifier: ^2.0.2
+        version: 2.0.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(workerd@1.20261208.1)
       '@cloudflare/workers-types':
         specifier: ^5.20261208.1
         version: 5.20261208.1
@@ -362,6 +365,9 @@ importers:
       better-auth:
         specifier: ^1.7.0
         version: 1.7.30(@opentelemetry/api@1.9.1)(@tanstack/react-start@1.170.0(@types/react@19.3.3)(esbuild@0.28.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.4.0)(supports-color@10.2.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))(drizzle-kit@0.31.11)(drizzle-orm@0.44.7(@cloudflare/workers-types@5.20261208.1)(@opentelemetry/api@1.9.1)(kysely@0.29.9))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      cf:
+        specifier: ^1.0.0
+        version: 1.0.0(@types/node@26.6.12)
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
@@ -789,7 +795,7 @@ importers:
     devDependencies:
       '@cloudflare/vite-plugin':
         specifier: ^2.0.2
-        version: 2.0.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+        version: 2.0.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(workerd@1.20261208.1)
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -5550,7 +5556,7 @@ snapshots:
       - utf-8-validate
       - workerd
 
-  '@cloudflare/vite-plugin@2.0.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
+  '@cloudflare/vite-plugin@2.0.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(workerd@1.20261208.1)':
     dependencies:
       '@cloudflare/build-output-utils': 1.0.1
       '@cloudflare/config': 1.1.0

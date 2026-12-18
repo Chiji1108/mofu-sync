@@ -48,8 +48,9 @@ class Device {
     return (this.app as unknown as { eval(code: string): Promise<T> }).eval(`import('/src/${name}')`)
   }
   /** Every line of the channel, as it is read: `— New —` and what is missing are among them. */
+  /** The tasks and the messages on the screen. Who is in the workspace is not among them. */
   get lines() {
-    return [...this.doc.querySelectorAll<HTMLElement>('section ul li')].map((li) => li.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    return [...this.doc.querySelectorAll<HTMLElement>('section:not([aria-label="Members"]) ul li')].map((li) => li.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean)
   }
   line(has: string) {
     return this.lines.find((l) => l.includes(has))

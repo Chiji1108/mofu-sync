@@ -7,7 +7,7 @@ export const cookie = () => localStorage.getItem('cookie') ?? me
 // The app's server is here, and is told who asks.
 const { fetch } = window
 window.fetch = (to, init) => {
-  const url = new URL(String(to).replace('https://workspace.example', '/server'), location.href)
+  const url = new URL(`/server${String(to)}`, location.href)
   url.searchParams.set('as', cookie())
   return fetch(url, init)
 }
@@ -20,7 +20,7 @@ let late = 0
 window.WebSocket = class extends WebSocket {
   constructor(to: string | URL) {
     if (offline) throw new Error('no network')
-    super(`${String(to).replace('wss://workspace.example', `ws://${location.host}/server`)}?as=${cookie()}`)
+    super(`${String(to).replace(`//${location.host}`, `//${location.host}/server`)}?as=${cookie()}`)
     sockets.add(this)
     this.addEventListener('close', () => sockets.delete(this))
   }

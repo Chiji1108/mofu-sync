@@ -9,7 +9,7 @@ import { client, db } from './db.ts'
 import { useDrafts } from './drafts.ts'
 import { FileOf } from './FileOf.tsx'
 import { sendFile } from './files.ts'
-import { edit, react, send, unreact, unsend } from './messages.ts'
+import { block, edit, react, send, unreact, unsend } from './messages.ts'
 import { say } from './notices.ts'
 import { presenceOf } from './presence.ts'
 import { markRead, openAt, openChannel, unlessStopped } from './reading.ts'
@@ -143,6 +143,11 @@ export function Channel({ id, at }: { id: string; at?: number }) {
                 <Button variant="ghost" size="sm" onClick={() => void (liked.has(message.id) ? unreact : react)(workspace.id, message.id, '👍')}>
                   {liked.has(message.id) ? 'Take 👍 back' : '👍'}
                 </Button>
+                {message.author !== me && (
+                  <Button variant="ghost" size="sm" onClick={() => void block(workspace.id, message.author)}>
+                    Block
+                  </Button>
+                )}
                 {message.author === me && (
                   <>
                     <Button variant="ghost" size="sm" onClick={() => setChanging(message.id)}>

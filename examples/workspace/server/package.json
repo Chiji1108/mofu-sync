@@ -5,7 +5,7 @@
   "description": "The example app's server: the code on the site is taken from here. The browser app's test runs it",
   "scripts": {
     "generate": "mofu generate",
-    "migrations": "drizzle-kit generate --config drizzle.config.ts && drizzle-kit generate --config drizzle.person.config.ts && pnpm --dir ../web exec drizzle-kit generate",
+    "migrations": "drizzle-kit generate --config drizzle.config.ts && drizzle-kit generate --config drizzle.person.config.ts && drizzle-kit generate --config drizzle.app.config.ts && pnpm --dir ../web exec drizzle-kit generate",
     "check": "tsc --noEmit && mofu generate --check && mofu check"
   },
   "devDependencies": {

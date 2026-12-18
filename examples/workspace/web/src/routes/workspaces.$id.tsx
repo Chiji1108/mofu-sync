@@ -4,6 +4,7 @@ import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
 import { eq } from 'drizzle-orm'
 import { useReactiveQuery } from 'sqlocal/react'
 import { Celebration } from '../Celebration.tsx'
+import { Members } from '../Members.tsx'
 import { Search } from '../Search.tsx'
 import { SyncStatus } from '../SyncStatus.tsx'
 import { Waiting } from '../Waiting.tsx'
@@ -63,6 +64,14 @@ function Workspace() {
             ))}
           </nav>
           <Outlet />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Members</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Members />
         </CardContent>
       </Card>
     </>

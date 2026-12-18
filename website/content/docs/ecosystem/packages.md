@@ -114,7 +114,7 @@ How it is checked:
   transaction that fails.
 - **The example app runs in a browser**, on these packages and nothing in their place: its own screens, queries and checks, with several devices side by side, used
   by its buttons and boxes. It is unread messages, gaps, reactions, messages that wait, are edited or are refused, who is typing, a finished task cheered and on a person's own list, notes two people write at once, and signing out with
-  several tabs open. Attachments are left out of what it asks for, as this test's workerd has no bucket of R2, and `downstream`, as there is no stream of K2 on one's own machine.
+  several tabs open. Attachments are left out of what it asks for, as this test's workerd has no bucket of R2, and `downstream`, as there is no stream of K2 on one's own machine. With its own Worker, sign-in and files it was run by hand (`pnpm dev`), and that is not a test.
 - **An app that had no sync gains it** in a browser, with databases from before ([what was tried](/docs/guides/existing-data#what-was-tried)), in the same way.
 - **The client runs beside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what the app sees, what it
   sends and what it tells the app must be the model's. It is then run against the core, with both sides writing between the parts of a difference and rooms taken up, scrolled back and let go of meanwhile, and over

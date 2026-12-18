@@ -30,12 +30,13 @@ import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { bearer } from 'better-auth/plugins'
 import { drizzle } from 'drizzle-orm/d1'
+import * as schema from './app-schema.ts'
 
 // Sign-in is the app's own: here Better Auth, with its tables in D1. Mofu
 // sees none of it. It is given the id of whoever is signed in.
 export const auth = (env: { DB: D1Database; AUTH_SECRET: string }) =>
   betterAuth({
-    database: drizzleAdapter(drizzle(env.DB), { provider: 'sqlite' }),
+    database: drizzleAdapter(drizzle(env.DB), { provider: 'sqlite', schema }),
     secret: env.AUTH_SECRET,
     emailAndPassword: { enabled: true },
     plugins: [bearer()], // a session can be sent as a token, not only as a cookie
@@ -150,7 +151,7 @@ app.on(['PUT', 'DELETE'], '/workspaces/:id/members/:user', signedIn, async (c) =
 
 ```ts title="web/src/members.ts"
 const change = async (method: 'PUT' | 'DELETE', workspace: string, userId: string) => {
-  const response = await fetch(`https://workspace.example/workspaces/${workspace}/members/${encodeURIComponent(userId)}`, { method })
+  const response = await fetch(`/workspaces/${workspace}/members/${encodeURIComponent(userId)}`, { method })
   if (response.status === 403) throw new Error('only an owner changes the members')
   if (!response.ok) throw new Error(`the members were not changed: ${response.status}`)
 }
@@ -176,7 +177,7 @@ if (!session.error) localStorage.setItem('me', session.data?.user.id ?? '')
 
 // With nobody signed in there is no database to open yet. The page for it is the app's own, and nothing after this runs here.
 if (!localStorage.getItem('me')) {
-  location.assign('/sign-in')
+  location.assign('/sign-in.html')
   await new Promise(() => {})
 }
 
@@ -239,7 +240,7 @@ site, so the browser sends the session's cookie with the socket, as with
 any request there:
 
 ```ts title="web/src/sync.ts"
-  server: 'https://workspace.example/sync',
+  server: `${location.origin}/sync`, // the page's own server
 ```
 
 A native app has no cookie. It gives Mofu the session's token

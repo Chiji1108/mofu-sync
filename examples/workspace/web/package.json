@@ -4,13 +4,14 @@
   "type": "module",
   "description": "The example app in a browser: Alice's. A Vite app, which a test runs on everything but attachments and the stream",
   "scripts": {
-    "dev": "vite",
+    "dev": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local --mode development --dir ../server/drizzle/app && vite",
     "migrations": "drizzle-kit generate",
     "check": "tsr generate && tsc --noEmit && tsc --noEmit -p test",
     "test": "node --test --test-timeout=120000 'test/*.test.ts'",
     "open": "OPEN=1 node test/browser.test.ts"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.2",
     "@cloudflare/workers-types": "^5.20261208.1",
     "@mofu-sync/client": "workspace:*",
     "@mofu-sync/definition": "workspace:*",
@@ -28,6 +29,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "better-auth": "^1.7.0",
+    "cf": "^1.0.0",
     "drizzle-kit": "0.31.11",
     "drizzle-orm": "^0.44.0",
     "esbuild": "^0.28.0",

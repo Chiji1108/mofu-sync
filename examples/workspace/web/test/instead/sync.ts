@@ -30,7 +30,7 @@ export const sync = await mofu({
   identity: me,
   schema: build.schema,
   definitions: [build.definition, person],
-  server: 'https://workspace.example/sync',
+  server: `${location.origin}/sync`, // the page's own server
   formats: [yjs()],
 })
 Object.assign(window, { sync, sqlite: client })

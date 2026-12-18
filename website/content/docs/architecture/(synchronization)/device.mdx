@@ -32,7 +32,7 @@ export const sync = await mofu({
   identity: me,
   schema,
   definitions: [workspace, person],
-  server: 'https://workspace.example/sync',
+  server: `${location.origin}/sync`, // the page's own server
   formats: [yjs()],
   attachments: opfs({ directory: `files-${me}`, maxBytes: 1024 ** 3 }),
 })
