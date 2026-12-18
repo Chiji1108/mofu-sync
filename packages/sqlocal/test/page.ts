@@ -25,7 +25,7 @@ const until = async (what: string, test: () => boolean | Promise<boolean>) => {
 const close = (sync: object) => (sync as { close(): void }).close()
 
 /** A tab with a file open. */
-async function tab(file: string, as: string) {
+async function tab(file: string, as: string, token?: () => Promise<string | null>) {
   const client = new SQLocal({ databasePath: file === ':memory:' ? file : `${visit}-${file}.sqlite3`, reactive: true })
   is((await client.getDatabaseInfo()).storageType, file === ':memory:' ? 'memory' : 'opfs', 'where it is kept')
   await client.sql`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`
@@ -34,12 +34,13 @@ async function tab(file: string, as: string) {
   let ws: WebSocket | undefined
   let away = false
   const sync = await mofu({
-    identity: as, database: sqlocal(client), schema, definitions: [workspace], server: '/sync',
+    identity: as, database: sqlocal(client), schema, definitions: [workspace], server: '/sync', ...(token && { token }),
   }, {
     timing: { linger: 300, look: 500 },
-    socket: (url) => {
+    socket: (url, protocols) => {
       if (away) throw new Error('no network')
-      return (ws = new WebSocket(`${url}?as=${as}`))
+      // With a token the address says nobody: who asks is what the token says.
+      return (ws = new WebSocket(protocols ? url : `${url}?as=${as}`, protocols))
     },
   })
   const one = sync.actor(workspace, 'one')
@@ -193,6 +194,13 @@ const tests: Record<string, () => Promise<string | void>> = {
     for (const t of tabs) t.one.hold()
     await until('both are synced', () => tabs.every((t) => t.status === 'synced'))
     for (const t of tabs) close(t.sync), await t.client.destroy()
+  },
+  async 'a tab given a token is let in by it: the browser keeps a socket whose protocol the server took'() {
+    const a = await tab(':memory:', 'alice', async () => 'alice')
+    a.one.hold()
+    await until('it is synced', () => a.status === 'synced')
+    close(a.sync)
+    await a.client.destroy()
   },
   async 'a first view of many rows, written to while it comes'() {
     const have = (await tell('state')).rows.length

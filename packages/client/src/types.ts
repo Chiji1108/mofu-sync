@@ -104,8 +104,9 @@ export type Options<S, D extends readonly Definition[]> = {
   server: string
   /**
    * What the app's Worker knows the person by, asked for before each
-   * connection and each request. Left out, a browser sends the cookies it
-   * has for `server`, as it does with any request to the app's own site. It is not built yet.
+   * connection. Null where nobody is signed in: the actor is then
+   * `unauthenticated`, and nothing is sent. Left out, a browser sends the cookies it
+   * has for `server`, as it does with any request to the app's own site.
    */
   token?(): Promise<string | null>
   /** A library for each format a payload column names (`yjs()`). Opening fails where one is missing. */

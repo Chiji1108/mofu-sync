@@ -154,6 +154,31 @@ test('signed in at the server as another, or as nobody, a device is told so, and
   assert.deepEqual(ids(a), ['mine', 'r0'])
 })
 
+test('a client given a token says it with the socket, asks for it before each connection, and with none connects to nothing', async () => {
+  const h = await host()
+  await h.tell('insert', { rows: 1 })
+  const a = new App(h, 'alice')
+  // A token is any text: it is the app's sign-in that reads it. Another's is another identity than the database's, and the server says so.
+  let token: string | null = 'bob/ü+='
+  let asked = 0
+  a.token = async () => (asked++, token)
+  await a.open()
+  a.make('mine')
+  await a.one.connect()
+  await until('it is told', () => a.now === 'unauthenticated')
+  assert.deepEqual([asked, a.sockets, ids(a)], [1, 1, ['mine']])
+  // Signed out: no socket is opened.
+  token = null
+  await a.one.connect()
+  await until('it is asked for', () => asked === 2)
+  assert.deepEqual([a.now, a.sockets], ['unauthenticated', 1])
+  token = 'alice'
+  await a.one.connect(), await a.synced()
+  assert.deepEqual([ids(a), asked, a.sockets], [['mine', 'r0'], 3, 2])
+  // A socket that named protocols is told which was taken: a browser closes one that is not.
+  assert.equal(a.ws!.protocol, 'mofu')
+})
+
 test('an app used before anyone signs in keeps its rows to itself, and gives them to whoever does', async () => {
   const h = await host()
   const a = new App(h, 'alice')

@@ -38,6 +38,7 @@ From `@mofu-sync/durable-objects`:
 | `isVisibleToEveryone(table)` | a query of the app's | whether the actor sends a row to everyone who may connect |
 | `visibility(table)` | a query of the app's | whom a row is sent to, as it was said where the row was made |
 | `routeSync(request, to)` | the app's Worker | sends a device's request on to its sync actor, and answers one for an attachment |
+| `credentials(request)` | the app's Worker | the request's headers for the app's sign-in to read, with the token a client was given as `Authorization: Bearer` |
 
 Elsewhere:
 

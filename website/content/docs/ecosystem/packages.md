@@ -95,7 +95,7 @@ In `packages/` too, with tests, and not yet a part of what Mofu promises: their 
 What an app asks for of these is refused as it starts, with a message that names it.
 
 - **On the server**: `attachments`, `downstream` and `map()`.
-- **In the client**: `attachments`, and `token`, so for now only a browser that has a cookie for the server can sign in. Columns that are maps.
+- **In the client**: `attachments`, and columns that are maps.
 
 And these are not refused, but missing:
 

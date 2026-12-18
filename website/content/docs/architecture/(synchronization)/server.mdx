@@ -127,7 +127,7 @@ needs no framework.
 ```ts title="server/worker.ts"
 // Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  c.set('identity', (await auth(c.env).api.getSession({ headers: c.req.raw.headers }))?.user.id ?? null)
+  c.set('identity', (await auth(c.env).api.getSession({ headers: credentials(c.req.raw) }))?.user.id ?? null)
   await next()
 })
 

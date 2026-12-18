@@ -1,4 +1,4 @@
-import { routeSync } from '@mofu-sync/durable-objects'
+import { credentials, routeSync } from '@mofu-sync/durable-objects'
 import { Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { auth } from './auth.ts'
@@ -31,7 +31,7 @@ app.on(['GET', 'POST'], '/api/auth/*', (c) => auth(c.env).handler(c.req.raw))
 
 // Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  c.set('identity', (await auth(c.env).api.getSession({ headers: c.req.raw.headers }))?.user.id ?? null)
+  c.set('identity', (await auth(c.env).api.getSession({ headers: credentials(c.req.raw) }))?.user.id ?? null)
   await next()
 })
 

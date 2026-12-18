@@ -6,6 +6,12 @@ The device opens a WebSocket to the actor. The app's own request (its URL,
 its credentials) decides which actor and which identity
 ([Access](/docs/spec/access)).
 
+A client whose app gives it a token says it among the subprotocols the socket
+names, since a browser's socket carries no header of the page's: `mofu`,
+and `mofu.token.` followed by the token, as UTF-8 in base64url with no
+padding. The server takes `mofu`, and reads the token as it would one in an
+`Authorization: Bearer` header. A client given none names no subprotocol.
+
 ## hello
 
 The device's first message.

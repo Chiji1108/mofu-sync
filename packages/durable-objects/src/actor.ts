@@ -27,6 +27,33 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | '
 }
 
 /**
+ * How a client says the token its app gave it: a socket of a browser's can carry no header of the page's, so it is said among the
+ * protocols the socket names, as `mofu.token.` and the token in base64url. Every client says it so, and `mofu` with it.
+ */
+const PROTOCOL = 'mofu'
+const TOKEN = 'mofu.token.'
+const offered = (request: Request) => (request.headers.get('sec-websocket-protocol') ?? '').split(',').map((p) => p.trim())
+/** A socket that named protocols is told which was taken, or a browser closes it. */
+const taken = (request: Request): HeadersInit => (offered(request).includes(PROTOCOL) ? { 'sec-websocket-protocol': PROTOCOL } : {})
+
+/**
+ * A request's headers as the app's sign-in reads them: where a client was given a token, it is here as `Authorization: Bearer`,
+ * as it would be on any other request of that client's. A cookie, or a header the request has already, is left as it is.
+ */
+export function credentials(request: Request): Headers {
+  const headers = new Headers(request.headers)
+  const said = offered(request).find((p) => p.startsWith(TOKEN))
+  if (!said || headers.has('authorization')) return headers
+  try {
+    const bytes = (Uint8Array as unknown as { fromBase64(text: string, options: { alphabet: 'base64url' }): Uint8Array }).fromBase64(said.slice(TOKEN.length), { alphabet: 'base64url' })
+    headers.set('authorization', `Bearer ${new TextDecoder('utf-8', { fatal: true }).decode(bytes)}`)
+  } catch {
+    // No token that anyone gave: nobody is signed in by it.
+  }
+  return headers
+}
+
+/**
  * A device's request, sent on to its actor with who is asking. With nobody signed in, the device is told so: a browser is not told why
  * a socket was not opened, so it is opened, says it, and is closed.
  */
@@ -37,7 +64,7 @@ export async function toActor(request: Request, to: { actor: { fetch(request: Re
     ours.accept()
     ours.send(JSON.stringify({ type: 'refused', reason: 'unauthenticated' } satisfies Refused))
     ours.close(1000)
-    return new Response(null, { status: 101, webSocket: theirs })
+    return new Response(null, { status: 101, webSocket: theirs, headers: taken(request) })
   }
   const sent = new Request(request)
   sent.headers.set(IDENTITY, encodeURIComponent(to.identity))
@@ -150,7 +177,7 @@ export class SyncActor {
     const { 0: theirs, 1: ours } = new WebSocketPair()
     this.ctx.acceptWebSocket(ours)
     ours.serializeAttachment({ identity: decodeURIComponent(identity) } satisfies Attached)
-    return new Response(null, { status: 101, webSocket: theirs })
+    return new Response(null, { status: 101, webSocket: theirs, headers: taken(request) })
   }
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {

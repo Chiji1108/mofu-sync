@@ -54,7 +54,7 @@ app.on(['GET', 'POST'], '/api/auth/*', (c) => auth(c.env).handler(c.req.raw))
 
 // Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  c.set('identity', (await auth(c.env).api.getSession({ headers: c.req.raw.headers }))?.user.id ?? null)
+  c.set('identity', (await auth(c.env).api.getSession({ headers: credentials(c.req.raw) }))?.user.id ?? null)
   await next()
 })
 ```
@@ -243,7 +243,8 @@ any request there:
 ```
 
 A native app has no cookie. It gives Mofu the session's token
-([chapter 19](/docs/build/native-apps)), and the Worker takes either.
+([chapter 19](/docs/build/native-apps)), which Mofu says with the socket, and the Worker takes either: `credentials` gives
+the request's headers with such a token as `Authorization: Bearer`, where Better Auth's `bearer` reads it.
 
 </Step>
 <Step>

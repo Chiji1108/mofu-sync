@@ -10,11 +10,12 @@ import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm
 import { adds, digest, type Manifest } from '@mofu-sync/definition'
 import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import { Rejected, type Bound, type Defined, type Resolution, type Schema } from '@mofu-sync/drizzle'
-import { SyncActor as Host, toActor, type Entry, type Key, type Value, type Values } from './actor.ts'
+import { credentials, SyncActor as Host, toActor, type Entry, type Key, type Value, type Values } from './actor.ts'
 import { Copies } from './copy.ts'
 
 import { call } from '@mofu-sync/server'
 export { NotApplied } from '@mofu-sync/server'
+export { credentials }
 
 export { reject, type Rejected, type Schema } from '@mofu-sync/drizzle'
 export { custom, type Merged, type Payload } from '@mofu-sync/definition/merge'
@@ -593,7 +594,7 @@ export async function routeSync(
   to: {
     /** The namespace of each kind of actor, by the name its definition has. */
     actors: Record<string, DurableObjectNamespace<any>>
-    /** Who is asking, from whatever sign-in the app has. Null where nobody is signed in: the device is told so, and the actor is not woken. */
+    /** Who is asking, from whatever sign-in the app has, which reads the request by `credentials`. Null where nobody is signed in: the device is told so, and the actor is not woken. */
     identity: string | null
     /** The bucket the actors were given. */
     bucket?: R2Bucket

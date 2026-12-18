@@ -50,6 +50,8 @@ export class App {
   private heard = new Set<() => void>()
   /** Who is signed in at the server, and whose the database is. */
   as: string
+  /** What the app gives the client to say who it is, where it gives anything. */
+  token?: () => Promise<string | null>
   identity: string
   host: Host
   constructor(host: Host, as: string) {
@@ -73,13 +75,14 @@ export class App {
     this.sync = (await mofu({
       identity: this.identity,
       database: { ...this.told(nodeDatabase(() => this.db)), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
-      schema, definitions: [definitionOf(of.tables)], server: 'ws://mofu', ...next,
+      schema, definitions: [definitionOf(of.tables)], server: 'ws://mofu', ...(this.token && { token: this.token }), ...next,
     }, {
       timing: { linger: 0, look: 100 },
-      socket: () => {
+      socket: (_, protocols) => {
         if (this.away) throw new Error('no network')
         this.sockets++
-        const ws = this.ws = new WebSocket(`ws://${this.host.at}/?as=${this.as}`)
+        // With a token the address says nobody: who asks is what the token says.
+        const ws = this.ws = new WebSocket(`ws://${this.host.at}/?as=${protocols ? '' : this.as}`, protocols)
         ws.addEventListener('message', () => this.messages++)
         const send = ws.send.bind(ws)
         ws.send = (data) => void (this.lost || send(data))

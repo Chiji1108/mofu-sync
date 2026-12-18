@@ -63,7 +63,7 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
    thing, and a change of design is tried in a day. The example app in a
    browser is its first user, and is to be the demo on this site.
    **The example runs on these packages and nothing in their place** ([How it is checked](/docs/ecosystem/packages#built)), with attachments and the stream left
-   out. What is left of this step: `token`; and the example on Cloudflare itself.
+   out. What is left of this step: the example on Cloudflare itself.
 4. Downstream: the actor's telling of a stream, then `@mofu-sync/d1` and its reader, then the example's search by meaning. It comes before the
    native clients because what it needs of the actor is small and is best found out while the server is still being written.
 5. `MofuSQLiteData`. First tried in Pochical's iPhone app, with its

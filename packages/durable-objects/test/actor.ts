@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { Rejected, SyncActor, toActor, type ActorOptions, type Entry, type Key, type Values } from '../src/actor.ts'
+import { credentials, Rejected, SyncActor, toActor, type ActorOptions, type Entry, type Key, type Values } from '../src/actor.ts'
 import { manifest } from './manifest.ts'
 
 // The actor the tests run in workerd. What it is told at /do/... is the test's to say: to write, to fail, to stop.
@@ -180,6 +180,8 @@ export default {
         return Response.json({ error: String(e) }, { status: 500 })
       }
     }
-    return toActor(request, { actor, identity: url.searchParams.get('as') || null })
+    // Who asks is in the address, or is the token a client was given: this sign-in takes a name for one.
+    const bearer = credentials(request).get('authorization')?.replace(/^Bearer /, '')
+    return toActor(request, { actor, identity: url.searchParams.get('as') || bearer || null })
   },
 } satisfies ExportedHandler<Env>

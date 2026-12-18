@@ -23,7 +23,7 @@ export function alone(): Tabs {
 
 /** What only a test says. */
 export type Internals = {
-  socket?(url: string): WebSocket | Promise<WebSocket>
+  socket?(url: string, protocols?: string[]): WebSocket | Promise<WebSocket>
   timing?: Partial<Timing>
 }
 /** How long a connection is kept after the last who held it, how often it is looked what is still held, and the clock. */
@@ -72,7 +72,6 @@ class Watched<T> {
 /** Runs the app's migrations, and makes Mofu's tables and triggers match the app's tables. It does not wait for a connection. */
 export async function mofu<S, const D extends readonly Definition[]>(options: Options<S, D>, internals: Internals = {}): Promise<Api.Mofu<S, D>> {
   if (options.attachments) throw new Error('attachments are not built yet: leave `attachments` out')
-  if (options.token) throw new Error('`token` is not built yet: a browser sends the cookies it has for the server')
   const { database, definitions, formats, identity, migrate } = options
   const tables = new Tables(options.schema as object, definitions)
   const device = new Device(database, { identity, definitions, formats, now: internals.timing?.now })
@@ -606,7 +605,19 @@ export class Actor {
     this.turn(async () => {
       const { session, hello } = await this.mofu.device.open(this.name)
       const url = `${addressOf(this.mofu.options.server)}/${this.kind}/${encodeURIComponent(this.id)}`
-      const ws = await (this.mofu.internals.socket?.(url) ?? new WebSocket(url))
+      // Asked for before each connection: it may have been renewed, or the person may have signed out.
+      const { token } = this.mofu.options
+      const said = token && (await token())
+      if (said === null) {
+        this.opening = false
+        // Nobody is signed in, and the server would say no more: as with its word, it is the app that tries again.
+        this.stopped = true
+        this.tries = 0
+        return this.drop('unauthenticated')
+      }
+      // A socket of a browser's carries no header of the page's: the token is said where the socket names its protocols.
+      const protocols = said === undefined ? undefined : ['mofu', `mofu.token.${(new TextEncoder().encode(said) as unknown as { toBase64(options: { alphabet: 'base64url'; omitPadding: true }): string }).toBase64({ alphabet: 'base64url', omitPadding: true })}`]
+      const ws = await (this.mofu.internals.socket?.(url, protocols) ?? new WebSocket(url, protocols))
       this.opening = false
       // It was disconnected meanwhile.
       if (!this.wanted || this.stopped || !this.mofu.sends) return ws.close()
