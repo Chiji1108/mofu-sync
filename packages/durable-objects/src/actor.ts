@@ -3,7 +3,7 @@
 
 import type { Manifest } from '@mofu-sync/definition'
 import { Events } from '@mofu-sync/server/events'
-import { Core, type Ask, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Refused, type Say, type Sql, type Value, type Values } from '@mofu-sync/server'
+import { Core, content, type Ask, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Rec, type Refused, type Say, type Sql, type Value, type Values } from '@mofu-sync/server'
 
 export { Rejected, type Access, type Entry, type Key, type Told, type Value, type Values, type Write } from '@mofu-sync/server'
 
@@ -11,6 +11,8 @@ const DAY = 24 * 60 * 60 * 1000
 const IDENTITY = 'mofu-identity'
 /** What is left of an actor that was ended. */
 const ENDED = 'mofu-ended'
+/** What an actor that ended has still to tell downstream. */
+const ENDING = 'mofu-ending'
 
 export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | 'connect' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
   manifest: Manifest
@@ -24,6 +26,17 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | '
   migrate?: () => Promise<void>
   /** What is owed to other actors is sent. Whether some of it is still owed, to be tried again. */
   deliver?: () => Promise<boolean>
+  /** A stream the rows of these tables are told to, and how long the actor waits for more changes before it tells, in milliseconds. */
+  downstream?: Omit<NonNullable<Options['downstream']>, 'actor'> & { stream: Stream; wait?: number }
+}
+
+/** A stream of K2, as a Worker is bound to one: a call stores all of its records or none. */
+/**
+ * A stream of K2's, as a Worker is bound to it. A call is stored whole or not at all, and one that is refused does not throw: it
+ * answers that it failed, and whether the same call may be made again.
+ */
+export type Stream = {
+  send(records: { content: Uint8Array; headers?: Record<string, string> }[]): Promise<{ success: true } | { success: false; error: { code: number; message: string; retryable: boolean } }>
 }
 
 /**
@@ -131,16 +144,21 @@ export class SyncActor {
   private sockets = new Map<WebSocket, Socket>()
   /** The alarm this has set or found, so that it is not asked for at each change. */
   private alarmAt = Infinity
+  /** When it next tells downstream: a little after the first change that is not told, at once where a call left more, and later where one failed. */
+  private tellAt?: number
+  /** How many calls to the stream failed, one after another. */
+  private failed = 0
 
   constructor(ctx: DurableObjectState, options: ActorOptions) {
     this.ctx = ctx
     this.options = options
+    if (options.downstream && ctx.id.name === undefined) throw new Error('an actor that tells downstream has a name: it is reached by `getByName`')
     const sql = storageSql(ctx.storage)
     const { changed, within } = options
     if (changed) this.events = new Events({ sql, core: () => this.core, changed })
     const { told } = this.events ?? {}
     this.core = new Core({
-      ...options, sql, extension: within ? (entry) => (within(entry), told?.(entry)) : told,
+      ...options, downstream: options.downstream && { ...options.downstream, actor: ctx.id.name! }, sql, extension: within ? (entry) => (within(entry), told?.(entry)) : told,
       newActorId: () => crypto.randomUUID(), now: () => Date.now(),
     })
     // Nothing is delivered to the actor until it has started.
@@ -211,11 +229,52 @@ export class SyncActor {
   /** What is due of Mofu's. The app's own work goes beside it, in the class's handler. */
   async alarm(): Promise<void> {
     this.alarmAt = Infinity
-    if (this.ctx.storage.kv.get(ENDED)) return this.wipe()
+    if (this.ctx.storage.kv.get(ENDED)) return this.end()
     // First, since a delete is remembered for as long as someone is still to be told of it.
     this.core.lapse()
     this.core.expire(Date.now() - this.options.tombstoneRetention)
+    await this.tell()
     await this.after()
+  }
+
+  // ---- downstream ----
+
+  /**
+   * One call to the stream, and whether it stored what it was given: it says so itself, and where it does not, nothing is taken as
+   * told. The same is told again later, as the rows are by then, which is no harm where it was stored after all: whoever reads
+   * goes by versions. It waits a second, and each time twice as long: up to a minute where the stream may be asked again or was
+   * not reached, and up to an hour where it says that asking again is no use, which is so until something outside the actor changes.
+   */
+  private async say(contents: Uint8Array[]): Promise<boolean> {
+    let most = 60_000
+    try {
+      const result = await this.options.downstream!.stream.send(contents.map((content) => ({ content })))
+      if (result.success) return (this.failed = 0), true
+      console.error('mofu: the stream did not store what it was told', result.error)
+      if (!result.error.retryable) most = 60 * 60_000
+    } catch (e) {
+      console.error('mofu: the stream could not be told', e)
+    }
+    this.tellAt = Date.now() + Math.min(most, 1000 * 2 ** this.failed++)
+    return false
+  }
+  /** One call, so that devices are answered between two. */
+  private async tell() {
+    const next = this.core.untold && (this.tellAt ?? 0) <= Date.now() ? this.core.tellNext() : undefined
+    if (!next || (next.contents.length > 0 && !(await this.say(next.contents)))) return
+    this.core.tellStored(next.told)
+    this.tellAt = this.core.untold ? Date.now() : undefined
+  }
+  /** Every row is told again, from the first. It returns at once, and the telling is the alarm's. */
+  republish(): void {
+    this.core.republish()
+    if (!this.core.inTransaction) this.ctx.waitUntil(this.after())
+  }
+  /** What is left of an actor that ended: downstream is told that nothing is, and only once the stream has stored that is what the actor stored deleted. */
+  private async end() {
+    const last = this.ctx.storage.kv.get<Rec>(ENDING)
+    if (last && this.options.downstream && !(await this.say([content(last)]))) return this.ctx.storage.setAlarm(this.tellAt!)
+    this.wipe()
   }
 
   /** What waits for `changed` is tried, and the alarm set for what is next. It is only ever brought forward. */
@@ -226,7 +285,8 @@ export class SyncActor {
     // While someone is being sent parts they may have to stay, so the actor looks again when that one would lapse.
     const expiry = oldestDelete === undefined || lapses < Infinity ? Infinity : oldestDelete + this.options.tombstoneRetention + DAY
     const owed = (await this.options.deliver?.()) ?? false
-    const next = Math.min(expiry, lapses, this.events?.waits || owed ? Date.now() + 60_000 : Infinity)
+    const tell = this.core.untold ? (this.tellAt ??= Date.now() + (this.options.downstream!.wait ?? 1000)) : Infinity
+    const next = Math.min(expiry, lapses, tell, this.events?.waits || owed ? Date.now() + 60_000 : Infinity)
     if (next >= this.alarmAt) return
     this.alarmAt = next
     const set = await this.ctx.storage.getAlarm()
@@ -267,6 +327,8 @@ export class SyncActor {
    */
   destroy(): void {
     if (this.core.inTransaction) throw new Error('an actor is not ended in a transaction')
+    const last = this.core.ending
+    if (last) this.ctx.storage.kv.put(ENDING, last)
     this.ctx.storage.kv.put(ENDED, true)
     this.core.destroy()
     this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now()))

@@ -4,7 +4,7 @@ description: What exists today, and what does not.
 ---
 
 **Nothing is released.** There is no package to install. The server, the browser's client and its hooks for React
-are built and tested, but for attachments, what is downstream and a few smaller things
+are built and tested, but for attachments, what reads the stream downstream and a few smaller things
 ([Built](/docs/ecosystem/packages#built)). They have not been used in an app that people use, and on Cloudflare itself only an earlier
 build of the server was run, briefly. The native clients are not begun.
 

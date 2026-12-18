@@ -41,7 +41,7 @@ const resolutions: Record<string, Resolution> = {
   min: ({ current, incoming }) => Math.min(current as number, incoming as number),
 }
 
-/** Whether the core has what a step needs. What is delivered downstream is the model's alone here, and no part of what is compared. */
+/** Whether the core has what a step needs. */
 export const has = (_: Step) => true
 /** A set's elements, as the model has them: in order. */
 const setOf = (text: unknown) => (JSON.parse(text as string) as number[]).sort((x, y) => x - y)
@@ -158,11 +158,48 @@ export class BothActor extends Actor {
       resolutions: { t: both(), m: both(), c: both() },
       check: () => (this.#op!.bad ? new Rejected('the check') : names(this.#op!)),
       takes: (contract) => additive(JSON.parse(contract), this.contract),
+      downstream: { actor: 'one', tables: { t: true, m: true, c: true } },
     })
     this.#core.start(another)
   }
   backUp() {
+    this.#stored()
     this.#copy = copyOf(this.#db)
+  }
+
+  /** What the core said it would have told, by what the model said: the world keeps the model's where the call is known to have stored it. */
+  #telling = new WeakMap<object, Parameters<Core['tellStored']>[0]>()
+  #stored() {
+    const told = this.#telling.get(this.told)
+    if (told) this.#core.tellStored(told)
+    this.#telling.delete(this.told)
+  }
+  override deliverDownstream(most?: number) {
+    this.#stored()
+    const model = super.deliverDownstream(most)
+    const core = this.#core.tellNext(most)!
+    const said = (r: { pass: number; version: number; kind: string; table?: string; key?: unknown }) => [r.pass, r.version, r.kind, r.table, Array.isArray(r.key) ? r.key[0] : r.key]
+    assert.deepEqual(core.records.map(said), model.records.map(said), 'told downstream')
+    for (const [i, r] of core.records.entries()) {
+      const m = model.records[i]!
+      if (r.kind !== 'row' || m.kind !== 'row') continue
+      assert.deepEqual([r.values.a, r.values.b, r.values.n, r.visibility, r.follows], [m.row.a.value, m.row.b.value, m.row.n, seen(m.row.visibility), m.row.parent ? [[m.row.parent.key]] : []])
+    }
+    assert.deepEqual(core.told, model.told)
+    this.#telling.set(model.told, core.told)
+    return model
+  }
+  override tellAgain() {
+    this.#stored()
+    super.tellAgain()
+    this.#core.republish()
+  }
+  override tellEnd() {
+    this.#stored()
+    const model = super.tellEnd()
+    const { format: _, actor: __, ...core } = this.#core.ending!
+    assert.deepEqual(core, model)
+    return model
   }
   goBack() {
     if (this.#copy) this.#db = copyOf(this.#copy)
@@ -200,6 +237,7 @@ export class BothActor extends Actor {
   }
 
   override start(another = false) {
+    this.#stored()
     const sockets = this.sockets
     super.start(another)
     this.#wake(another)

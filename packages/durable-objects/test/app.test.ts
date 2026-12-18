@@ -14,7 +14,7 @@ import { Host, until } from './host.ts'
 const all: Host[] = []
 const world = async () => {
   // Drizzle makes a Buffer of a blob it reads.
-  const w = new Host(mkdtempSync(join(tmpdir(), 'mofu-')), { entry: new URL('./app.ts', import.meta.url).pathname, actors: { APPS: 'AppActor' }, flags: ['nodejs_compat'] })
+  const w = new Host(mkdtempSync(join(tmpdir(), 'mofu-')), { entry: new URL('./app.ts', import.meta.url).pathname, actors: { APPS: 'AppActor', STREAM: 'TestStream' }, flags: ['nodejs_compat'] })
   all.push(w)
   return w.start()
 }
@@ -264,4 +264,101 @@ test('an actor that was ended is so for good: who is connected is told, what it 
   assert.deepEqual((await new Line(w, 'alice').open()).heard, [{ type: 'refused', reason: 'ended' }])
   assert.match((await w.tell('join', { who: 'alice' })).error, /ended/)
   assert.deepEqual(await w.tell('stored'), { tables: [], kv: ['mofu-ended'] })
+})
+
+// ---- downstream ----
+
+const stream = async (w: Host, what: string, about: object = {}) => (await fetch(`http://${w.at}/stream/${what}`, { method: 'POST', body: JSON.stringify(about) })).json() as Promise<any>
+type Told = { call: number; actor: string; format: number; pass: number; version: number; kind: string; table?: string; key?: unknown[]; values?: Values; visibility?: unknown; follows?: unknown[] }
+/** What the stream has, once it has `n` records or more. */
+const told = async (w: Host, n: number): Promise<Told[]> => {
+  let records: Told[] = []
+  await until(`the stream has ${n} records`, () => (void stream(w, 'read').then((r) => (records = r)), records.length >= n), 15_000)
+  return records
+}
+const brief = (records: Told[]) => records.map((r) => (r.kind === 'all' ? `all ${r.pass}@${r.version}` : `${r.kind} ${r.table}/${r.key} ${r.pass}@${r.version}`))
+
+test('what the rows have come to is told to the stream a little after they change: by the names SQLite has, without what is left out, once however often they changed', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice' })
+  await w.tell('insert', { title: 'not for bob, this', visibility: { hiddenFrom: ['bob'] } })
+  await w.tell('log', { id: 'l' })
+  const first = await told(w, 3)
+  const [{ id }] = await w.tell('tasks')
+  assert.deepEqual(first.map(({ call: _, ...r }) => r), [
+    { actor: 'one', format: 1, pass: 1, version: 1, kind: 'row', table: 'members', key: ['alice'], values: { user_id: 'alice', role: 'member' }, visibility: null, follows: [] },
+    { actor: 'one', format: 1, pass: 1, version: 2, kind: 'row', table: 'tasks', key: [id], values: { id, title: 'not for bob, this', labels: '[]', done: 0, votes: 0, size: 'small', tags: '[]' }, visibility: { exclude: ['bob'] }, follows: [] },
+    { actor: 'one', format: 1, pass: 1, version: 0, kind: 'all' },
+  ])
+  // Changes that come close together are one call, and a row is in it once.
+  await w.tell('update', { id })
+  await w.tell('tag', { id, tags: ['a'] })
+  await w.tell('join', { who: 'bob' })
+  const next = (await told(w, 5)).slice(3)
+  assert.deepEqual([brief(next), new Set(next.map((r) => r.call)).size, next[0]!.values!.tags], [[`row tasks/${id} 1@5`, 'row members/bob 1@6'], 1, '["a"]'])
+  await w.tell('remove', { id })
+  assert.deepEqual(brief((await told(w, 6)).slice(5)), [`gone tasks/${id} 1@7`])
+})
+
+test('a stream that is not reached, or says it did not store, holds nothing up and makes nothing grow: nothing is taken as told, and the rows are told as they are once it stores', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice' })
+  const a = await new Line(w, 'alice').open()
+  for (const how of ['unreachable', 'unavailable']) {
+    await stream(w, 'fails', { how })
+    if (how === 'unreachable') assert.deepEqual(await a.insert('t', { title: 'One' }), ['applied'])
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.deepEqual([await stream(w, 'read'), (await w.tell('stored')).tables.filter((t: string) => /queue|outbox/.test(t))], [[], []])
+  }
+  // It asks again by itself, a little later each time.
+  await stream(w, 'fails')
+  assert.deepEqual(brief(await told(w, 3)), ['row members/alice 1@1', 'row tasks/t 1@2', 'all 1@0'])
+})
+
+test('a stream that stored and says it may not have is told again, which is no harm to who reads by versions; then the actor goes on from there', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice' })
+  await told(w, 2)
+  await stream(w, 'fails', { how: 'unknown' })
+  await w.tell('insert', { title: 'Two' })
+  const twice = (await told(w, 4)).slice(2)
+  assert.deepEqual([brief(twice).map((r) => r.replace(/tasks\/.+ 1@/, 'tasks/… 1@')), new Set(twice.map((r) => r.call)).size], [['row tasks/… 1@2', 'row tasks/… 1@2'], 2])
+  await stream(w, 'fails')
+  await w.tell('join', { who: 'bob' })
+  let all: Told[] = []
+  await until('bob is told', () => (void stream(w, 'read').then((r) => (all = r)), all.some((r) => r.table === 'members' && r.key![0] === 'bob')), 15_000)
+  const last = all.filter((r) => r.call === all.at(-1)!.call)
+  // What was not known to be stored is in the call that is, with what came since: nothing is passed over.
+  assert.deepEqual(brief(last).map((r) => r.replace(/tasks\/.+ 1@/, 'tasks/… 1@')).slice(-2), ['row tasks/… 1@2', 'row members/bob 1@3'])
+})
+
+test('a row too large for a record is told as too large, and calls stay under what the stream takes: it refuses nothing', async () => {
+  const w = await world()
+  await w.tell('insert', { id: 'large', title: 'x'.repeat(950_000) })
+  for (let i = 0; i < 5; i++) await w.tell('insert', { id: `t${i}`, title: 'y'.repeat(880_000) })
+  const records = (await told(w, 7)).filter((r) => r.kind !== 'all')
+  assert.deepEqual([records.map((r) => r.kind), records.map((r) => r.version)], [['large', 'row', 'row', 'row', 'row', 'row'], [1, 2, 3, 4, 5, 6]])
+  assert.ok(new Set(records.map((r) => r.call)).size >= 2)
+})
+
+test('asked to, an actor tells of every row again; ended, it tells that nothing is left, and only then is what it stored gone', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice' })
+  await w.tell('join', { who: 'bob' })
+  assert.deepEqual(brief(await told(w, 3)), ['row members/alice 1@1', 'row members/bob 1@2', 'all 1@0'])
+  await w.tell('republish')
+  assert.deepEqual(brief((await told(w, 6)).slice(3)), ['row members/alice 2@1', 'row members/bob 2@2', 'all 2@2'])
+  // The stream refuses, and does not throw. Nothing is deleted until it has stored that nothing is left.
+  await stream(w, 'fails', { how: 'disabled' })
+  await w.tell('destroy')
+  await new Promise((r) => setTimeout(r, 1500))
+  assert.deepEqual([(await stream(w, 'read')).length, (await w.tell('stored')).tables.includes('members')], [6, true])
+  await stream(w, 'fails')
+  assert.deepEqual(brief((await told(w, 7)).slice(6)), ['all 3@2'])
+  let stored: { tables: string[]; kv: string[] } = { tables: ['?'], kv: [] }
+  for (let i = 0; i < 100 && stored.tables.length > 0; i++) {
+    await new Promise((r) => setTimeout(r, 50))
+    stored = await w.tell('stored')
+  }
+  assert.deepEqual(stored, { tables: [], kv: ['mofu-ended'] })
 })

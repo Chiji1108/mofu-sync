@@ -8,6 +8,7 @@ import { Rejected, followingMax, relayed, relayMax, rowMax, type ColumnDefinitio
 import { elements, elementsOf, merged, type Merged } from '@mofu-sync/definition/merge'
 import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
+import { Downstream, content, type Rec, type Telling, type Told as ToldThrough } from './downstream.ts'
 import { Table, TooLarge, TooMuch, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
 
@@ -15,6 +16,8 @@ export { Rejected } from '@mofu-sync/definition'
 export type * from './messages.ts'
 export type { Sql } from './sql.ts'
 export type { Visibility } from './rows.ts'
+export type { Rec, Telling } from './downstream.ts'
+export { content } from './downstream.ts'
 
 /** What a value column holds after a write: a function of what it held, what arrives, and whether the two are in conflict. */
 export type Resolution = (write: { current: Value; incoming: Value; conflict: boolean }) => Value | Rejected
@@ -84,6 +87,11 @@ export type Options = {
   followingMax?: number
   /** How long one that is sent much may take over a part before its connection is closed, in milliseconds. */
   partTimeout?: number
+  /**
+   * The tables whose rows are told to whatever follows them outside the actor, each whole or without some columns. Left out,
+   * nothing is kept for it. `recordBytes` and `callBytes` are the most one record and one call may be: for a test.
+   */
+  downstream?: { actor: string; tables: Telling; recordBytes?: number; callBytes?: number }
   /** How much may be kept, in bytes of UTF-8, of rows written over while they are being sent. Past it whoever holds most back is closed. */
   copiesMaxBytes?: number
 }
@@ -144,6 +152,7 @@ export class Core {
   private partBytes: number
   private followingMax: number
   private copies: Copies
+  private downstream?: Downstream
   /** In a transaction: what there is to tell an extension. */
   private open = false
   private telling: { after: number; bytes: number; changes: Told[]; sizes: number[] } = { after: 0, bytes: 0, changes: [], sizes: [] }
@@ -162,6 +171,7 @@ export class Core {
     this.copies = new Copies(this.sql)
     this.tables = new Map(options.manifest.tables.map((t) => [t.name, new Table(this.sql, t)]))
     this.formats = new Map((options.formats ?? []).map((f) => [f.format, f]))
+    if (options.downstream) this.downstream = new Downstream(this.sql, this.tables, options.downstream.tables, options.downstream.actor, options.downstream)
     for (const t of options.manifest.tables) {
       const missing = t.columns.find((c) => c.representation === 'payload' && !this.formats.has(c.format!))
       if (missing) throw new Error(`"${t.name}" has a column in the format "${missing.format}", which this server was not given`)
@@ -196,7 +206,33 @@ export class Core {
       const deleted = first(this.sql.run('select max(version) as v from mofu_tombstones'))!.v as number | null
       this.version = Math.max(this.expiredThrough, deleted ?? 0, ...[...this.tables.values()].map((t) => t.greatest()))
       this.oldestDelete = this.findOldest()
+      this.downstream?.setUp(this.version, another)
     })
+  }
+
+  // ---- downstream ----
+
+  /** Whether there is something to tell downstream. */
+  get untold(): boolean {
+    return !!this.downstream?.due(this.version, this.expiredThrough)
+  }
+  /**
+   * What is told downstream next: as much as one call takes, or `most` records. Once it is known to be stored, what it says was
+   * `told` is given to `tellStored`; until then the same is asked for again, as the rows are by then. None, without `downstream`.
+   */
+  tellNext(most?: number): { records: Rec[]; contents: Uint8Array[]; told: ToldThrough } | undefined {
+    return this.downstream && this.sql.transaction(() => this.downstream!.next(this.version, this.expiredThrough, most))
+  }
+  tellStored(told: ToldThrough): void {
+    this.downstream?.stored(told)
+  }
+  /** Every row is told again, from the first: for a projection made new, or one that was away for longer than the stream keeps records. */
+  republish(): void {
+    this.downstream?.again(this.version)
+  }
+  /** The last that is told of an actor that ends: a pass with nothing in it. No word of the rows before counts after it, in whatever order it is read. */
+  get ending(): Rec | undefined {
+    return this.downstream && { format: 1, actor: this.options.downstream!.actor, pass: this.downstream.told.pass + 1, version: this.version, kind: 'all' }
   }
 
   // ---- devices ----

@@ -5,18 +5,15 @@ title: Downstream
 How what is in the sync actors can be followed from outside them: a stream of their rows, tables to query
 across actors, and an index to search by meaning. It is part of version 1, and no app needs it to sync.
 The telling, and what a projection makes of it, are in the
-[model](/docs/architecture/confirmed-and-pending#how-it-is-checked). The rest is a design.
+[model](/docs/architecture/confirmed-and-pending#how-it-is-checked). **The actor's side is built**: what it tells is checked beside the model at every
+step of random histories, and in workerd against something that stands for the stream and answers as K2 says it does: it stores, it refuses
+without throwing, and it stores and says it may not have. No stream of K2 has been told: K2 has no stand-in on one's own machine. The projection and the search are a design.
 
 ## Sync does not need it
 
 A sync actor is a Durable Object with its SQLite, and sync is that and the devices. Downstream is added by one
 option, and left out by leaving the option out: then there is no stream, no D1, nothing to deploy beside
 the actors and nothing kept for it.
-
-<Callout title="Not built yet" type="warn">
-This code shows how it is meant to read. It is checked by the compiler, nothing behind it is built, and it may change before
-the first release ([Packages](/docs/ecosystem/packages#built)).
-</Callout>
 
 ```ts title="server/workspace.ts"
 // For the search across workspaces. The sync needs none of it.
@@ -48,10 +45,23 @@ So the actor keeps nothing for downstream but a few numbers:
 | **pass** | how often everything was told from the beginning |
 | **start** | the version at which the present pass began |
 
-1. A change is committed, and the devices are told. If the actor has a downstream, it sets its alarm.
+1. A change is committed, and the devices are told. If the actor has a downstream, it sets its alarm for a second later, so that
+   changes that come close together are one call.
 2. The alarm reads the rows and tombstones after *told through*, in the order of their versions, as many as fit one call
-   (5 MB for K2), and sends them.
-3. The call succeeds, and *told through* moves on. The alarm is set again if there is more.
+   (4,000,000 bytes, where K2 takes 5,000,000), and sends them.
+3. The stream answers that it stored the call, and *told through* moves on. The alarm is set again, for at once, if there is more.
+
+**Only the stream's own word that it stored counts.** A call to K2 that is refused does not throw: it answers `success: false`, with
+a code and whether the same call may be made again. Whatever is not `success: true`, and a call that throws, moves nothing on.
+
+| The stream | The actor |
+| --- | --- |
+| stored the call | moves *told through* on |
+| did not store it, and may be asked again (`retryable`), or was not reached | tells again after a second, then two, then four, up to a minute |
+| says asking again is no use: the stream is gone or its input is off, or it does not know whether it stored | tells again in the same way, up to an hour |
+
+The last waits longer because nothing changes it but something outside the actor. It is still told again, because one of those
+answers is that the call may have been stored, and because the actor has nowhere else to say it. Each failure is logged with K2's code.
 
 A call whose outcome is not known is made again. What is sent then may differ from what was sent before, because rows
 have changed since. That is no harm, as the next section shows.
@@ -70,7 +80,7 @@ Every record has the number of the stream's format, the actor's name, the pass, 
 
 | Record | Says |
 | --- | --- |
-| **row** | the whole row as it is, whom it is for, and the keys of the rows it follows |
+| **row** | the whole row as it is, by the names SQLite has for its columns; whom it is for (`visibility`); and the keys of the rows it follows, the nearest first (`follows`) |
 | **gone** | a row was deleted |
 | **large** | a row is there, and does not fit one record |
 | **all** | a pass is complete: whatever is of an earlier pass, and was there when this one began, is gone |
@@ -82,8 +92,10 @@ device: the reader deletes it.
 columns out of it. A column that nobody outside asks for is paid for at every change of its row, and a column nobody outside
 should see does not leave the actor. An actor that starts with another choice than before begins a new pass.
 
+A record is JSON, as UTF-8, in the `content` of a record of K2.
+
 **A row that does not fit.** A record of K2 is 1 MB at most and a synced row may be 2 MB
-([Limits](/docs/architecture/tables#limits)). Such a row is told as *large*, and the projection holds
+([Limits](/docs/architecture/tables#limits)). What is counted is the bytes that are sent, with the actor's name in them. A row whose record would be over 900,000 bytes is told as *large*, and the projection holds
 none for it and not an old one. Leaving out the column that makes it large lets it be told.
 
 Whatever reads the stream is the app's own server code, and is trusted as the actor is: rows that are not for everyone
@@ -145,7 +157,8 @@ of the pass. Where it was never complete, it is incomplete until then. An app th
 switches to it when every actor has told.
 
 **An actor that ends** tells an *all* with nothing before it, and everything of it is deleted
-([Ending one](/docs/architecture/actors#ending-one)).
+([Ending one](/docs/architecture/actors#ending-one)). It is deleted only once the stream has answered that it stored that record, and
+until then the actor keeps what it stored and tells again, as above.
 
 ### How much it is
 
@@ -198,4 +211,6 @@ Read from Cloudflare's pages, not tried.
 
 - How K2, D1, Vectorize and Workers AI behave together. None of this has run on Cloudflare.
 - What the stream costs for a busy app, once K2 is billed.
-- How long the alarm should wait for more changes before it tells. Longer is cheaper, and the projection trails by more.
+- How long the alarm should wait for more changes before it tells. It waits a second, which is a guess. Longer is cheaper, and the projection trails by more.
+- An actor whose storage was set back in time counts its passes from one again, and a projection that knew a later pass takes nothing from it
+  until the app asks it to forget that actor. Version 1 has no way for an actor to learn that it was set back.

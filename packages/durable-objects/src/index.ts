@@ -1,7 +1,7 @@
 // What an app's server is written with: a sync actor as a class of the app's own, its tables as Drizzle declares them. Under it is
 // the actor as a Durable Object (actor.ts), which knows names and what SQLite holds; here a row is what Drizzle says it is.
 //
-// Not built: attachments, `downstream`, and the strategy `map`. An app that asks for one is told so where its actor starts.
+// Not built: attachments, and the strategy `map`. An app that asks for one is told so where its actor starts.
 
 import { DurableObject } from 'cloudflare:workers'
 import { getTableColumns, is, sql, SQL, type InferInsertModel, type InferSelectModel } from 'drizzle-orm'
@@ -10,7 +10,7 @@ import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm
 import { adds, digest, type Manifest } from '@mofu-sync/definition'
 import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import { Rejected, type Bound, type Defined, type Resolution, type Schema } from '@mofu-sync/drizzle'
-import { credentials, SyncActor as Host, toActor, type Entry, type Key, type Value, type Values } from './actor.ts'
+import { credentials, SyncActor as Host, toActor, type Entry, type Key, type Stream, type Value, type Values } from './actor.ts'
 import { Copies } from './copy.ts'
 
 import { call } from '@mofu-sync/server'
@@ -21,7 +21,6 @@ export { reject, type Rejected, type Schema } from '@mofu-sync/drizzle'
 export { custom, type Merged, type Payload } from '@mofu-sync/definition/merge'
 export type { Definition, Manifest } from '@mofu-sync/definition'
 
-declare const brand: unique symbol
 
 export type Row<T extends SQLiteTable> = InferSelectModel<T>
 type Col<T extends SQLiteTable> = keyof Row<T> & string
@@ -305,7 +304,6 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
   const { definition, connect, relay, onChange } = options
   const { manifest } = definition
   if (options.attachments?.bucket) fail('attachments are not built yet: leave `attachments` out')
-  if (options.downstream?.stream) fail('`downstream` is not built yet: leave it out')
 
   const tables = new Map<string, Mapped>()
   for (const [property, table] of Object.entries(definition.schema)) {
@@ -345,6 +343,14 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
     return [table, Object.fromEntries(Object.entries(columns).map(([name, resolution]) => [name, resolving(theirs.find((c) => c.name === name)!, resolution)]))]
   }))
 
+  /** What is told downstream, by the names SQLite has for the tables and columns. */
+  const telling = (of: Record<string, true | { without: string[] } | undefined>) => Object.fromEntries(Object.entries(of).filter(([, said]) => said).map(([property, said]) => {
+    const mapped = [...tables.values()].find((t) => t.property === property) ?? fail(`\`downstream\` names "${property}", which is not a synced table`)
+    const columns = getTableColumns(mapped.table) as Record<string, SQLiteColumn>
+    const named = (c: string) => (columns[c] ?? fail(`\`downstream\` leaves out "${c}" of "${property}", which has no such column`)).name
+    return [sqlNameOf(mapped.table), said === true ? true : { without: said!.without.map(named) }] as const
+  }))
+
   const members = connect instanceof Members ? membersOf(connect.column, manifest) : undefined
   const asked = (check: ((identity: string, what: unknown, db: Db<S, K>) => void | Rejected | { hiddenFrom: string[] }) | undefined) =>
     check && ((identity: string, what: unknown) => {
@@ -373,6 +379,7 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
 
   const host: Host = new Host(ctx, {
     manifest,
+    downstream: options.downstream && { stream: options.downstream.stream, tables: telling(options.downstream.tables) },
     deliver: copies && (() => copies.deliver()),
     resolutions,
     formats: definition.formats,
@@ -512,7 +519,9 @@ export abstract class SyncActor<Env = unknown> extends DurableObject<Env> {
    * the alarm's, goes on beside the sync however many rows there are, and is begun anew where it is asked for again.
    * Without `downstream` it does nothing.
    */
-  republish(): void {}
+  republish(): void {
+    hostOf(this.mofu).republish()
+  }
   /** Called by the actor at the other end of a copy, with what it has for this one. A trial. */
   copied(name: string, source: string, version: number, rows: Values[]): void {
     ;(taking.get(this.mofu) ?? fail('this actor takes no copies')).take(name, source, version, rows)
@@ -611,5 +620,4 @@ export async function routeSync(
   return toActor(request, { actor: (to.actors[kind] as DurableObjectNamespace).getByName(id), identity: to.identity })
 }
 
-/** A stream of K2. It has no type in workers-types yet. */
-export type Stream = { readonly [brand]: 'stream' }
+export type { Stream }
