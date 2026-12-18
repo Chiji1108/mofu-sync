@@ -99,7 +99,8 @@ What an app asks for of these is refused as it starts, with a message that names
 
 And these are not refused, but missing:
 
-- **A bound on what a device takes in at once.** A difference sent in parts is held in memory until its last, and taken in whole
+- **A bound on what a device takes in at once that does not grow at all.** A difference sent in parts is kept in the device's database
+  until its last, and taken in a thousand rows at a time; the keys of one table's rows are still held in memory together
   ([Open questions](/docs/spec/open)).
 - **The wire format**: messages are JSON.
 - **Drizzle's `casing` option**, on a device. A column is written under the name it has in SQLite.

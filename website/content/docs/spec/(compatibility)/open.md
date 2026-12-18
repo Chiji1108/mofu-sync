@@ -10,10 +10,11 @@ title: Open questions
 - **A page in parts.** It was built and taken out again: the actor kept a place within one row's family with each connection, a difference in flight waited for it,
   and a device still had to hold every part. A bound on what follows a row took its place
   ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
-- **The room a device needs for a difference it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
-  tables. Tried on SQLite in Node, 100,000 small rows held 186 MB of memory as they were taken in, and 400,000 held 725 MB. Keeping the parts in a table of the
-  database and taking them in a table at a time held about 10 MB for either, in a trial that is not built. To be measured on phones and in browsers, with what a device does where there is
-  no room: it must keep its rows and its outbox, and tell the app.
+- **The room a device needs for a difference it keeps aside.** The client keeps the parts in a table of its database until the last, and takes them in a
+  table at a time and a thousand rows at a time. What it still holds together in memory is the keys of one table's rows, so the room grows with how many rows there are, and not
+  with what is in them. Tried on SQLite in Node with a file: 400,000 rows of 2,000 bytes were taken in by a process whose heap may be 128 MB, where 100,000 of them
+  took 1,900 MB before. On disk it needs the difference once more beside the rows, until it is taken in. To be measured on phones and in browsers, with what a device
+  does where there is no room: it must keep its rows and its outbox, and tell the app.
 - **A device too slow for the room an actor gives it.** Where the rows are written over faster than it takes them, and more would have to be kept for it than the
   actor allows, it is closed and begins again, and may be closed again. Whether it should be told, so that the app can say so, is not settled.
 - How a device learns that a merging column's document is near the

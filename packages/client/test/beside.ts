@@ -18,6 +18,9 @@ const ACTOR = 'workspace/w'
 const ID = 'w'
 const numbers = (hex: unknown) => (hex === null || hex === undefined ? [] : merge([], [...fromHex(hex as string)]))
 
+/** So few rows of a table are taken in at a time, where it is said: what a table of many rows goes through is then gone through by a few. */
+const rowsAtOnce = process.env.AT_ONCE ? Number(process.env.AT_ONCE) : undefined
+
 class Twin {
   db = new DatabaseSync(':memory:')
   device!: HoldingDevice
@@ -44,7 +47,7 @@ class Twin {
   }
   async start() {
     this.session = undefined
-    this.device = new HoldingDevice(nodeDatabase(() => this.db), { identity: 'one', definitions: [this.definition], formats: [format] })
+    this.device = new HoldingDevice(nodeDatabase(() => this.db), { identity: 'one', definitions: [this.definition], formats: [format], rowsAtOnce })
     this.device.held = this.kept
     await this.device.start(String(this.client), { only: (was, now) => additive((was as typeof this.definition.manifest).contract, (now as typeof this.definition.manifest).contract) })
     await this.hear()

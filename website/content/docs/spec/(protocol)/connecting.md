@@ -110,7 +110,9 @@ excluded the identity.
   was held.
 - The device takes in the *deletes* first, then the *updates*, then the *inserts*, a row
   after the one it follows. A parent changed last comes after its child, and may come
-  in a later part, so the order is made once all of them are there.
+  in a later part, so the order is made once all of them are there. Until then a device shows
+  nothing of a part, and need not hold the parts in memory: one that keeps them in its database drops
+  them where the connection ends before the last.
 
 So what was written and then written over, or made and then deleted, while
 a device was away is not sent to it. That is said of the reading: what was

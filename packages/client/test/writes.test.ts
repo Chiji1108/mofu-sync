@@ -13,10 +13,10 @@ const table = {
   name: `odd "table's"`, key: ['room', 'at', 'x'], paged: false,
   columns: [col('room', 'text'), col('at', 'integer'), col('x', 'real'), col(`a 'col"`, 'text', true), { ...col('n', 'real'), representation: 'counter' as const }],
 }
-const make = async (count?: { statements: number }) => {
+const make = async (count?: { statements: number }, rowsAtOnce?: number) => {
   const db = new DatabaseSync(':memory:')
   db.exec(`create table "odd ""table's""" ("the actor" text, at integer not null, room text not null, x real not null, "a 'col""" text unique, n real not null default 0, draft text, primary key ("the actor", room, at, x))`)
-  const device = new Device(nodeDatabase(() => db, count), { identity: 'me', definitions: [definitionOf([table], 'c', 'the actor')] })
+  const device = new Device(nodeDatabase(() => db, count), { identity: 'me', definitions: [definitionOf([table], 'c', 'the actor')], rowsAtOnce })
   await device.start('me')
   const { session } = await device.open('the actor/w')
   await device.welcome(session, { type: 'welcome', actor: 'a', identity: 'i', version: 0, lastBatch: 0, fullResync: true })
@@ -134,8 +134,36 @@ test('the statements of a message do not grow with its rows', async () => {
   await take(device, session, many(50_000))
   const first = count.statements
   console.log(`50,000 rows: ${first} statements, ${Math.round(performance.now() - from)} ms`)
-  assert.ok(first < 20, `${first} statements`)
+  // A thousand rows at a time: some statements for each thousand, and none for each row.
+  assert.ok(first < 20 + 7 * 50, `${first} statements`)
   assert.equal(db.prepare(`select count(*) as n from ${T}`).get()!.n, 50_000)
+})
+
+test('a difference in parts is kept in the database until its last part, and taken in some rows at a time: a row that goes makes room for one that comes before it', async () => {
+  const { db, device, session } = await make(undefined, 1)
+  const aside = () => db.prepare('select count(*) as n from mofu_aside').get()!.n
+  const shown = () => db.prepare(`select at, ${C} as c from ${T} order by at`).all().map((r) => [r.at, r.c])
+  await take(device, session, [0, 1, 2, 3, 4].map((i) => insert(['r', i, 1], `${i}`, 0, `g${i}`, i + 1)))
+  // All of it again: row 0 is gone, and a new row has what it had in a column that is unique. Row 1 has another value.
+  await device.welcome(session, { type: 'welcome', actor: 'a', identity: 'i', version: version, lastBatch: 0, fullResync: true })
+  const now = [insert(['r', 9, 1], '0', 0, 'g9', 9), insert(['r', 1, 1], 'one', 0, 'g1', 2), ...[2, 3, 4].map((i) => insert(['r', i, 1], `${i}`, 0, `g${i}`, i + 1))]
+  const v = ++version
+  for (const [i, c] of now.entries()) {
+    const last = i === now.length - 1
+    assert.equal(await device.receive(session, { type: 'changes', changes: [c], version: v, caughtUp: true, more: !last }), last)
+    assert.deepEqual([aside(), shown().length], last ? [0, 5] : [i + 1, 5], 'nothing is shown of a part')
+  }
+  assert.deepEqual([shown(), db.prepare('select count(*) as n from mofu_staged').get()!.n], [[[1, 'one'], [2, '2'], [3, '3'], [4, '4'], [9, '0']], 0])
+
+  // A connection that ends between two parts: what it had of the difference is not taken in by the next.
+  await device.receive(session, { type: 'changes', changes: [insert(['r', 5, 1], '5', 0, 'g5', 10)], version: v + 1, after: v, caughtUp: true, more: true })
+  assert.equal(aside(), 1)
+  const next = (await device.open('the actor/w')).session
+  assert.equal(aside(), 0)
+  await device.welcome(next, { type: 'welcome', actor: 'a', identity: 'i', version: v, lastBatch: 0, fullResync: false })
+  version++
+  await take(device, next, [insert(['r', 6, 1], '6', 0, 'g6', 11)], { after: v })
+  assert.deepEqual(shown().map(([at]) => at), [1, 2, 3, 4, 6, 9])
 })
 
 test('rows that name a sync actor before their table was synced would never be sent: it does not open, and nothing is changed', async () => {
