@@ -57,8 +57,6 @@ export class TooMuch extends Error {}
 /** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
 export function fits(column: ColumnDefinition, value: Value): boolean {
   if (value === null) return column.nullable
-  // Attachments are not built: the actor has none, so none is referred to.
-  if (column.attachment) return false
   if (column.representation === 'set') return elementsOf(value) !== undefined
   // Whether its bytes are of the column's format is for the format to say.
   if (column.type === 'text' || column.type === 'blob') return typeof value === 'string'

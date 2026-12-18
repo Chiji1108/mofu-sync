@@ -18,7 +18,7 @@ export default defineConfig({
       // Attachments are not built. Their package is the proposed API as
       // declarations, so the app is type-checked against it and does
       // not run as it is yet.
-      '@mofu-sync/opfs': at('../../../packages/api/src/opfs.ts'),
+      '@mofu-sync/opfs': at('../../../packages/opfs/src/index.ts'),
     },
   },
 })

@@ -2,12 +2,13 @@
 // one it is given. Its rules are the protocol's (website/content/docs/spec); the model in packages/model is run beside it.
 //
 // Built: tables held whole, by the partition and by the page, values with every resolution, counters and sets, rows that exclude someone, catch-up, full resync,
-// tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: maps, attachments.
+// tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: maps.
 
 import { Rejected, followingMax, relayed, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
 import { elements, elementsOf, merged, type Merged } from '@mofu-sync/definition/merge'
-import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Value, Values, Welcome } from './messages.ts'
+import type { Ask, Attach, Attached, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Stored, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
+import { Attachments, type AttachmentOptions } from './attachments.ts'
 import { Downstream, content, type Rec, type Telling, type Told as ToldThrough } from './downstream.ts'
 import { Table, TooLarge, TooMuch, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
 import { first, type Sql } from './sql.ts'
@@ -18,6 +19,7 @@ export type { Sql } from './sql.ts'
 export type { Visibility } from './rows.ts'
 export type { Rec, Telling } from './downstream.ts'
 export { content } from './downstream.ts'
+export { partBytes, type AttachmentOptions, type Status, type Storage } from './attachments.ts'
 
 /** What a value column holds after a write: a function of what it held, what arrives, and whether the two are in conflict. */
 export type Resolution = (write: { current: Value; incoming: Value; conflict: boolean }) => Value | Rejected
@@ -92,6 +94,8 @@ export type Options = {
    * nothing is kept for it. `recordBytes` and `callBytes` are the most one record and one call may be: for a test.
    */
   downstream?: { actor: string; tables: Telling; recordBytes?: number; callBytes?: number }
+  /** Attachments are taken: where their bytes are kept, and the largest one. Left out, every `attach` is refused as too large, and so no row references one. */
+  attachments?: AttachmentOptions
   /** How much may be kept, in bytes of UTF-8, of rows written over while they are being sent. Past it whoever holds most back is closed. */
   copiesMaxBytes?: number
 }
@@ -153,6 +157,8 @@ export class Core {
   private followingMax: number
   private copies: Copies
   private downstream?: Downstream
+  /** The attachments, where a table has a column for one. What is asked over HTTP is asked here. */
+  readonly attachments?: Attachments
   /** In a transaction: what there is to tell an extension. */
   private open = false
   private telling: { after: number; bytes: number; changes: Told[]; sizes: number[] } = { after: 0, bytes: 0, changes: [], sizes: [] }
@@ -171,6 +177,17 @@ export class Core {
     this.copies = new Copies(this.sql)
     this.tables = new Map(options.manifest.tables.map((t) => [t.name, new Table(this.sql, t)]))
     this.formats = new Map((options.formats ?? []).map((f) => [f.format, f]))
+    if (Attachments.among(this.tables.values())) {
+      this.attachments = new Attachments(this.sql, this.tables, options.attachments, {
+        now: options.now,
+        access: (identity) => this.access(identity),
+        stored: (id) => {
+          const told = JSON.stringify({ type: 'stored', id } satisfies Stored)
+          for (const c of this.connected.values()) if (this.attachments!.readable(c.identity, id)) c.send(told)
+        },
+        failed: (e) => this.failed(e),
+      })
+    }
     if (options.downstream) this.downstream = new Downstream(this.sql, this.tables, options.downstream.tables, options.downstream.actor, options.downstream)
     for (const t of options.manifest.tables) {
       const missing = t.columns.find((c) => c.representation === 'payload' && !this.formats.has(c.format!))
@@ -206,6 +223,7 @@ export class Core {
       const deleted = first(this.sql.run('select max(version) as v from mofu_tombstones'))!.v as number | null
       this.version = Math.max(this.expiredThrough, deleted ?? 0, ...[...this.tables.values()].map((t) => t.greatest()))
       this.oldestDelete = this.findOldest()
+      this.attachments?.setUp()
       this.downstream?.setUp(this.version, another)
     })
   }
@@ -387,6 +405,20 @@ export class Core {
   }
   private ended = false
 
+  /** A device asks to send an attachment it made. Storage is asked first where the actor does not have it, so the answer comes after a time. */
+  async attach(from: Connection, m: Attach): Promise<void> {
+    const may = this.still(from)
+    if (!may) return
+    try {
+      const answer = this.attachments ? await this.attachments.attach(from.identity, may.writes, m.id, m.size, m.mediaType) : { refused: 'too large' as const }
+      if (answer && this.connected.get(from.client) === from) from.send(JSON.stringify({ type: 'attached', id: m.id, ...answer } satisfies Attached))
+    } catch (e) {
+      // Storage did not answer. The device asks again as it connects again, so it is made to.
+      this.failed(e)
+      if (this.connected.get(from.client) === from) this.end(from)
+    }
+  }
+
   /** A batch: applied once, each operation by the one rule, and answered. */
   push(from: Connection, push: Push): void {
     // Read from a socket that is no longer the client's, or of one who may not connect any more, it is not applied.
@@ -475,8 +507,9 @@ export class Core {
   private deleteFollowing(t: Table, key: Key, ver: number) {
     for (const child of t.followed) {
       // Each is read only where there is something to do with it.
-      if (child.followed.length > 0 || this.copies.readers.size > 0) {
+      if (child.followed.length > 0 || this.copies.readers.size > 0 || this.attachments?.within(child)) {
         for (const row of child.following(key)) {
+          this.attachments?.wrote(child.name, row.key, undefined)
           this.copies.keep(child, row, ver)
           this.deleteFollowing(child, row.key, ver)
         }
@@ -529,7 +562,7 @@ export class Core {
         row.values[c] = held
         row.wrote[c] = row.restarted[c] = ver
       }
-      const { result, reason } = this.save(t, row, Object.keys(values), before)
+      const { result, reason } = this.save(t, row, Object.keys(values), before, null)
       if (result !== 'applied') throw new Error(`${table} ${JSON.stringify(key)} was not restarted${reason ? `: ${reason}` : ''}`)
     })
   }
@@ -653,7 +686,7 @@ export class Core {
           next.gens.push(op.gen)
           next.joined.push(ver)
         } else if (written.length === 0) return applied
-        return this.save(t, next, written, row)
+        return this.save(t, next, written, row, identity)
       }
       const deleted = first(this.sql.run('select gens, version from mofu_tombstones where tab = ? and key = ? order by version desc limit 1', t.name, JSON.stringify(op.key)))
       // Made without knowing of the delete.
@@ -667,6 +700,8 @@ export class Core {
       const answer = check(values, { values: { ...values }, added: {} })
       if (answer instanceof Rejected) return rejected(answer.reason)
       const visibility = of(answer)
+      const no = this.attachments?.refused(t.name, values, Object.keys(values), identity)
+      if (no) return rejected(no)
       // A writer is always sent its own row: a check that says otherwise is refused, not mended.
       if (identity !== null && !sees(visibility, identity)) return rejected(this.fault(`the check of "${t.name}" leaves the writer out`).reason)
       // Under the latest edit a value is held with its time, from the first.
@@ -681,7 +716,10 @@ export class Core {
         if (bytes !== made.bytes) t.count(made.key, (made.bytes = bytes))
         this.follow(t, made.values, bytes)
       }
-      return this.attempt(() => (t.parent ? this.sql.transaction(insert) : insert())) ?? this.took({ table: t.name, version: ver, kind: 'insert', row: values })
+      const failed = this.attempt(() => (t.parent ? this.sql.transaction(insert) : insert()))
+      if (failed) return failed
+      this.attachments?.wrote(t.name, made.key, made.values)
+      return this.took({ table: t.name, version: ver, kind: 'insert', row: values })
     }
 
     // An update or a delete touches the generation it names and no other.
@@ -699,6 +737,7 @@ export class Core {
         this.copies.bytes = bytes
         return failed
       }
+      this.attachments?.wrote(t.name, row.key, undefined)
       this.copies.keep(t, row, ver)
       this.sql.run('insert into mofu_tombstones values (?, ?, ?, ?, ?, ?, ?)', ver, t.name, JSON.stringify(row.key), JSON.stringify(row.gens), row.arrival, row.visibility && JSON.stringify(row.visibility), this.options.now())
       this.oldestDelete ??= this.options.now()
@@ -752,7 +791,7 @@ export class Core {
     if (answer instanceof Rejected) return rejected(answer.reason)
     const written = this.wrote(next, row, ver)
     // The check put back what was there.
-    return written.length === 0 ? applied : this.save(t, next, written, row)
+    return written.length === 0 ? applied : this.save(t, next, written, row, identity)
   }
 
   /** The columns that now hold another value than they did, or the same value edited later, with the version that wrote them. */
@@ -810,8 +849,10 @@ export class Core {
     return value
   }
 
-  private save(t: Table, row: Row, written: string[], before: Row): Judged {
+  private save(t: Table, row: Row, written: string[], before: Row, identity: string | null): Judged {
     if (t.size(row.values) > rowMax) return tooLarge
+    const no = this.attachments?.refused(t.name, row.values, written, identity)
+    if (no) return rejected(no)
     row.version = this.version + 1
     const failed = this.attempt(() => {
       if (!t.parent) return t.update(row, written)
@@ -822,6 +863,7 @@ export class Core {
       })
     })
     if (failed) return failed
+    this.attachments?.wrote(t.name, row.key, row.values)
     this.copies.keep(t, before, row.version)
     return this.took({ table: t.name, version: row.version, kind: 'update', row: row.values, was: Object.fromEntries(written.map((c) => [c, before.values[c]!])) })
   }

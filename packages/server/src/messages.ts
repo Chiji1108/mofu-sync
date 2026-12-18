@@ -40,6 +40,12 @@ export type Push = { type: 'push'; batch: number; ops: Operation[]; own?: Own }
 export type Own = [after: number, through: number][]
 /** The device has the part it was sent, and takes the next. */
 export type Next = { type: 'next' }
+/** An attachment the device made, and has not been told is stored. `mediaType` is the reference's `type`. */
+export type Attach = { type: 'attach'; id: string; size: number; mediaType: string }
+/** The answer to an `attach`: the bytes are stored, or the upload to send the parts to, or why nothing is taken. */
+export type Attached = { type: 'attached'; id: string } & ({ stored: true } | { upload: string } | { refused: 'too large' | 'taken' })
+/** An attachment has been kept as stored. Said once, to whoever is connected and may read it. */
+export type Stored = { type: 'stored'; id: string }
 /**
  * Rows of a paged or partitioned table that the device does not hold: of one partition the newest, those that arrived at
  * a version or before it, or those that arrived after one; or rows by their keys. `partition` is null in a table that is

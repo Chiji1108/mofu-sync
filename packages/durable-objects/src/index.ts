@@ -1,7 +1,7 @@
 // What an app's server is written with: a sync actor as a class of the app's own, its tables as Drizzle declares them. Under it is
 // the actor as a Durable Object (actor.ts), which knows names and what SQLite holds; here a row is what Drizzle says it is.
 //
-// Not built: attachments, and the strategy `map`. An app that asks for one is told so where its actor starts.
+// Not built: the strategy `map`. An app that asks for it is told so where its actor starts.
 
 import { DurableObject } from 'cloudflare:workers'
 import { getTableColumns, is, sql, SQL, type InferInsertModel, type InferSelectModel } from 'drizzle-orm'
@@ -10,6 +10,7 @@ import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm
 import { adds, digest, type Manifest } from '@mofu-sync/definition'
 import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import { Rejected, type Bound, type Defined, type Resolution, type Schema } from '@mofu-sync/drizzle'
+import { file, type Answered, type Asked } from './files.ts'
 import { credentials, SyncActor as Host, toActor, type Entry, type Key, type Stream, type Value, type Values } from './actor.ts'
 import { Copies } from './copy.ts'
 
@@ -132,9 +133,9 @@ export type Options<S extends Schema, K extends keyof S> = {
    */
   writers?: Writer<S, K>[]
   /**
-   * The bucket the bytes of attachments are kept in, and the largest one taken. The Worker writes to it and reads from it, and
-   * no one else needs to: it has no public address, no CORS rules and no API token. Left out, the actor takes
-   * no attachment, and a reference in a row is refused.
+   * The bucket the bytes of attachments are kept in, and the largest one taken, in bytes. The Worker writes to it and reads from
+   * it, by `routeSync`, and no one else needs to: it has no public address, no CORS rules and no API token. Left out, the actor
+   * takes no attachment, and a reference in a row is refused.
    */
   attachments?: { bucket: R2Bucket; maxBytes: number }
   /**
@@ -303,7 +304,6 @@ const fail = (what: string): never => {
 export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectState, options: Options<S, K>): Mofu<S, K> {
   const { definition, connect, relay, onChange } = options
   const { manifest } = definition
-  if (options.attachments?.bucket) fail('attachments are not built yet: leave `attachments` out')
 
   const tables = new Map<string, Mapped>()
   for (const [property, table] of Object.entries(definition.schema)) {
@@ -380,6 +380,7 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
   const host: Host = new Host(ctx, {
     manifest,
     downstream: options.downstream && { stream: options.downstream.stream, tables: telling(options.downstream.tables) },
+    attachments: options.attachments,
     deliver: copies && (() => copies.deliver()),
     resolutions,
     formats: definition.formats,
@@ -522,6 +523,10 @@ export abstract class SyncActor<Env = unknown> extends DurableObject<Env> {
   republish(): void {
     hostOf(this.mofu).republish()
   }
+  /** Called by `routeSync` before it passes the bytes of an attachment to the bucket or from it: whether this identity may, and where they are. */
+  attachment(asked: Asked): Promise<Answered> {
+    return hostOf(this.mofu).attachment(asked)
+  }
   /** Called by the actor at the other end of a copy, with what it has for this one. A trial. */
   copied(name: string, source: string, version: number, rows: Values[]): void {
     ;(taking.get(this.mofu) ?? fail('this actor takes no copies')).take(name, source, version, rows)
@@ -611,13 +616,21 @@ export async function routeSync(
     origins?: string[]
   },
 ): Promise<Response> {
-  if (to.bucket) fail('attachments are not built yet: leave `bucket` out')
   const { origin, pathname } = new URL(request.url)
-  const [kind, id] = pathname.split('/').slice(-2).map(decodeURIComponent)
-  if (!kind || !id || !Object.hasOwn(to.actors, kind)) return new Response('there is no such sync actor', { status: 404 })
+  const segments = pathname.split('/')
+  // An attachment's address is its actor's, then `attachments` and its id; a part's has its upload and its number after that.
+  const actorAt = (after: number) => {
+    const [kind, id, ...path] = segments.slice(-2 - after).map(decodeURIComponent)
+    return kind && id && Object.hasOwn(to.actors, kind) && (after === 0 || path[0] === 'attachments') ? { actor: (to.actors[kind] as DurableObjectNamespace).getByName(id), path: path.slice(1) } : undefined
+  }
+  const socket = request.headers.get('upgrade') === 'websocket'
+  const found = (!socket && actorAt(request.method === 'PUT' ? 4 : request.method === 'POST' ? 3 : 2)) || actorAt(0)
+  if (!found) return new Response('there is no such sync actor', { status: 404 })
   const from = request.headers.get('origin')
   if (from !== null && from !== origin && !to.origins?.includes(from)) return new Response('a page of another site', { status: 403 })
-  return toActor(request, { actor: (to.actors[kind] as DurableObjectNamespace).getByName(id), identity: to.identity })
+  if (found.path.length === 0) return toActor(request, { actor: found.actor, identity: to.identity })
+  if (!to.bucket) return new Response('this app takes no attachments', { status: 404 })
+  return file(request, { actor: found.actor as unknown as { attachment(asked: Asked): Promise<Answered> }, bucket: to.bucket, identity: to.identity }, found.path)
 }
 
 export type { Stream }

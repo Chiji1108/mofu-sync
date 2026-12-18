@@ -16,7 +16,7 @@ nothing else. What is below it is in version 1 too, and an app adds it or does n
 | From one sync actor to another, by the app's own calls | yes | in the example, with what it needs of Mofu |
 | Ending a sync actor | yes | yes |
 | *Added by the app that wants it* | | |
-| Attachments, in R2 | yes | no; a page of the protocol and a model of their own |
+| Attachments, in R2 | yes | on the server and in the browser's client, with the R2 that Miniflare runs; not on Cloudflare, and not in the native clients |
 | Telling a stream of the rows (K2) | yes | yes; no stream of K2 has been told |
 | A projection in D1, and the search across actors | yes | yes, with the D1 that Miniflare runs; not on Cloudflare |
 | Search by meaning (Workers AI, Vectorize) | yes, as code of the example app | the code; it has not run on Cloudflare |
@@ -75,7 +75,7 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
 8. Rows that follow a row
    ([Where a row belongs](/docs/architecture/placement)), and pages and partitions in each client
    that exists by then. The server and the browser's client have all three.
-9. Attachments ([their page](/docs/architecture/attachments)), on the server and in each client.
+9. Attachments ([their page](/docs/architecture/attachments)), on the server and in each client. **The server and the browser's client are built**, the server beside the model and with the R2 that Miniflare runs, the client against that server and `@mofu-sync/opfs` in a Chrome; the example app does not run with them yet, and nothing was sent to R2 on Cloudflare.
 10. Several sync actors per device, in production. Who may connect, and rows that exclude someone, are built
    ([Access control](/docs/architecture/access)). Pochical moves its data over last: it has users, and its clock-based
    ordering is replaced by the rule of [Conflict resolution](/docs/architecture/conflicts) when it does.

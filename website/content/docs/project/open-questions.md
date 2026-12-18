@@ -152,8 +152,8 @@ title: Open questions
     at least be told that something was lost.
 - What is not yet known of what is downstream: how K2, D1, Vectorize and Workers AI behave together, the stream's
   cost, and how long to wait before telling ([Downstream](/docs/architecture/downstream#not-yet-known)).
-- Attachments are a design, a page of the specification, a model of
-  their own, and a proposed API the example compiles against. What is not yet known of them is on
+- Attachments are built on the server and in the browser's client, and have met only the R2 that Miniflare
+  runs. What is not yet known of them is on
   [their page](/docs/architecture/attachments#not-yet-known). First to
   settle: what asking the actor at each request costs a video.
 - The limits on what is synced are decided ([Limits](/docs/architecture/tables#limits));

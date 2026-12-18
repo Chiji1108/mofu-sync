@@ -3,7 +3,8 @@
 
 import type { Manifest } from '@mofu-sync/definition'
 import { Events } from '@mofu-sync/server/events'
-import { Core, content, type Ask, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Rec, type Refused, type Say, type Sql, type Value, type Values } from '@mofu-sync/server'
+import { r2, type Answered, type Asked } from './files.ts'
+import { Core, content, type Ask, type Attach, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Rec, type Refused, type Say, type Sql, type Value, type Values } from '@mofu-sync/server'
 
 export { Rejected, type Access, type Entry, type Key, type Told, type Value, type Values, type Write } from '@mofu-sync/server'
 
@@ -26,6 +27,8 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | '
   migrate?: () => Promise<void>
   /** What is owed to other actors is sent. Whether some of it is still owed, to be tried again. */
   deliver?: () => Promise<boolean>
+  /** The bucket the bytes of attachments are kept in, and the largest one taken, in bytes. */
+  attachments?: { bucket: R2Bucket; maxBytes: number }
   /** A stream the rows of these tables are told to, and how long the actor waits for more changes before it tells, in milliseconds. */
   downstream?: Omit<NonNullable<Options['downstream']>, 'actor'> & { stream: Stream; wait?: number }
 }
@@ -158,7 +161,8 @@ export class SyncActor {
     if (changed) this.events = new Events({ sql, core: () => this.core, changed })
     const { told } = this.events ?? {}
     this.core = new Core({
-      ...options, downstream: options.downstream && { ...options.downstream, actor: ctx.id.name! }, sql, extension: within ? (entry) => (within(entry), told?.(entry)) : told,
+      ...options, downstream: options.downstream && { ...options.downstream, actor: ctx.id.name! }, sql,
+      attachments: options.attachments && { maxBytes: options.attachments.maxBytes, storage: r2(options.attachments.bucket) }, extension: within ? (entry) => (within(entry), told?.(entry)) : told,
       newActorId: () => crypto.randomUUID(), now: () => Date.now(),
     })
     // Nothing is delivered to the actor until it has started.
@@ -200,7 +204,7 @@ export class SyncActor {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     try {
-      const m = JSON.parse(message as string) as Hello | Push | Next | Ask | Say
+      const m = JSON.parse(message as string) as Hello | Push | Next | Ask | Say | Attach
       if (m.type === 'hello') {
         const { identity } = ws.deserializeAttachment() as Attached
         this.core.hello(this.socket(ws, m.client, identity), m)
@@ -210,6 +214,7 @@ export class SyncActor {
         else if (from && m.type === 'push') this.core.push(from, m)
         else if (from && m.type === 'ask') this.core.ask(from, m)
         else if (from && m.type === 'say') this.core.say(from, m)
+        else if (from && m.type === 'attach') await this.core.attach(from, m)
       }
     } catch (e) {
       // Nothing of it was kept. The device is told by the socket closing, and sends it again when it is back.
@@ -233,8 +238,21 @@ export class SyncActor {
     // First, since a delete is remembered for as long as someone is still to be told of it.
     this.core.lapse()
     this.core.expire(Date.now() - this.options.tombstoneRetention)
+    await this.core.attachments?.sweep()
     await this.tell()
     await this.after()
+  }
+
+  /** What the Worker asks before it passes the bytes of an attachment to the bucket or from it. An actor that ended has none. */
+  async attachment(asked: Asked): Promise<Answered> {
+    const { attachments } = this.core
+    if (!attachments || this.ctx.storage.kv.get(ENDED)) return 404
+    const { identity, id } = asked
+    if (asked.ask === 'part') return attachments.part(identity, id, asked.upload, asked.part, asked.length)
+    if (asked.ask === 'complete') return attachments.complete(identity, id, asked.upload, asked.marks)
+    if (asked.ask === 'read') return attachments.read(identity, id)
+    await attachments.gone(id, asked.upload)
+    return 409
   }
 
   // ---- downstream ----
@@ -274,6 +292,13 @@ export class SyncActor {
   private async end() {
     const last = this.ctx.storage.kv.get<Rec>(ENDING)
     if (last && this.options.downstream && !(await this.say([content(last)]))) return this.ctx.storage.setAlarm(this.tellAt!)
+    try {
+      // Nothing names its objects once it is gone, so they are deleted first.
+      await this.core.attachments?.forget()
+    } catch (e) {
+      console.error('mofu: the objects of an actor that ended were not deleted', e)
+      return this.ctx.storage.setAlarm(Date.now() + 60_000)
+    }
     this.wipe()
   }
 
@@ -286,7 +311,9 @@ export class SyncActor {
     const expiry = oldestDelete === undefined || lapses < Infinity ? Infinity : oldestDelete + this.options.tombstoneRetention + DAY
     const owed = (await this.options.deliver?.()) ?? false
     const tell = this.core.untold ? (this.tellAt ??= Date.now() + (this.options.downstream!.wait ?? 1000)) : Infinity
-    const next = Math.min(expiry, lapses, tell, this.events?.waits || owed ? Date.now() + 60_000 : Infinity)
+    // An actor that ended has no tables to look in.
+    const files = (!this.ctx.storage.kv.get(ENDED) && this.core.attachments?.due) || Infinity
+    const next = Math.min(expiry, lapses, tell, files, this.events?.waits || owed ? Date.now() + 60_000 : Infinity)
     if (next >= this.alarmAt) return
     this.alarmAt = next
     const set = await this.ctx.storage.getAlarm()

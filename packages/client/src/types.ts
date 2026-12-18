@@ -111,7 +111,7 @@ export type Options<S, D extends readonly Definition[]> = {
   token?(): Promise<string | null>
   /** A library for each format a payload column names (`yjs()`). Opening fails where one is missing. */
   formats?: Merged[]
-  /** Where this device keeps the bytes of attachments. Left out, the app has no attachments. They are not built yet. */
+  /** Where this device keeps the bytes of attachments. Left out, the app has no attachments. */
   attachments?: Files
   /** How many days a partition that nothing holds stays on this device. Left out, 7. */
   keepDays?: number

@@ -22,7 +22,7 @@
         "./src/*"
       ],
       "@mofu-sync/opfs": [
-        "../../../packages/api/src/opfs.ts"
+        "../../../packages/opfs/src/index.ts"
       ]
     }
   },

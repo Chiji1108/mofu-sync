@@ -48,7 +48,7 @@ there and nowhere else.
 
 Code on these pages that carries a file's name is taken from
 [the example app](/docs/build) in `examples/workspace`. In TypeScript
-it is written against the packages themselves, but for `@mofu-sync/opfs`; that one and the
+it is written against the packages themselves; the
 native clients are declarations in `packages/api`, with nothing behind them. The names and shapes are
 proposals until the first release; what declarations are for is to find, before
 anything is built, what reads badly and what cannot be said.
@@ -94,8 +94,8 @@ In `packages/` too, with tests, and not yet a part of what Mofu promises: their 
 
 What an app asks for of these is refused as it starts, with a message that names it.
 
-- **On the server**: `attachments` and `map()`. `downstream` and its reader, `@mofu-sync/d1`, are built, and neither has met a stream of K2 or a D1 on Cloudflare.
-- **In the client**: `attachments`, and columns that are maps.
+- **On the server**: `map()`. `attachments` are built, with the R2 that Miniflare runs, and no file has been sent to R2 on Cloudflare. `downstream` and its reader, `@mofu-sync/d1`, are built, and neither has met a stream of K2 or a D1 on Cloudflare.
+- **In the client**: columns that are maps. `attachments` are built in the browser's client, with `@mofu-sync/opfs`; the native clients have none.
 
 And these are not refused, but missing:
 
@@ -114,7 +114,7 @@ How it is checked:
   transaction that fails.
 - **The example app runs in a browser**, on these packages and nothing in their place: its own screens, queries and checks, with several devices side by side, used
   by its buttons and boxes. It is unread messages, gaps, reactions, messages that wait, are edited or are refused, who is typing, a finished task cheered and on a person's own list, notes two people write at once, and signing out with
-  several tabs open. Attachments are left out of what it asks for, as they are not built, and `downstream`, as there is no stream of K2 on one's own machine.
+  several tabs open. Attachments are left out of what it asks for, as this test's workerd has no bucket of R2, and `downstream`, as there is no stream of K2 on one's own machine.
 - **An app that had no sync gains it** in a browser, with databases from before ([what was tried](/docs/guides/existing-data#what-was-tried)), in the same way.
 - **The client runs beside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what the app sees, what it
   sends and what it tells the app must be the model's. It is then run against the core, with both sides writing between the parts of a difference and rooms taken up, scrolled back and let go of meanwhile, and over

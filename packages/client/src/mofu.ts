@@ -2,7 +2,8 @@
 // (device.ts); here are its sockets, and who is told what.
 
 import { relayed, relayMax, type Definition } from '@mofu-sync/definition'
-import type { Ask, Changes, Incompatible, Next, Page, Push, Refused, Said, Say, Value, Values, Welcome } from '@mofu-sync/server'
+import type { Ask, Attach, Attached, Changes, Incompatible, Next, Page, Push, Refused, Said, Say, Stored, Value, Values, Welcome } from '@mofu-sync/server'
+import { Attachments } from './attachments.ts'
 import { ClientUnconfirmed, Device, type OperationOutcome, type Part, type Session } from './device.ts'
 import { OutOfStep, type Place, type Ranges } from './rows.ts'
 import { Tables } from './schema.ts'
@@ -24,6 +25,8 @@ export function alone(): Tabs {
 /** What only a test says. */
 export type Internals = {
   socket?(url: string, protocols?: string[]): WebSocket | Promise<WebSocket>
+  /** A request for an attachment. */
+  fetch?(url: string, init: RequestInit): Promise<Response>
   timing?: Partial<Timing>
 }
 /** How long a connection is kept after the last who held it, how often it is looked what is still held, and the clock. */
@@ -71,7 +74,6 @@ class Watched<T> {
 
 /** Runs the app's migrations, and makes Mofu's tables and triggers match the app's tables. It does not wait for a connection. */
 export async function mofu<S, const D extends readonly Definition[]>(options: Options<S, D>, internals: Internals = {}): Promise<Api.Mofu<S, D>> {
-  if (options.attachments) throw new Error('attachments are not built yet: leave `attachments` out')
   const { database, definitions, formats, identity, migrate } = options
   const tables = new Tables(options.schema as object, definitions)
   const device = new Device(database, { identity, definitions, formats, now: internals.timing?.now })
@@ -231,6 +233,11 @@ export class Mofu {
     if (m.said) this.named(m.said[0]).told(m.said[1], m.said[2])
     if (m.event) this.named(m.event[0]).happened(m.event[1], m.event[2])
     if (m.leads) for (const a of this.actors.values()) a.sayAgain()
+    if (m.files) {
+      this.named(m.files[0]).attachments.heard(m.files[1])
+      this.shown = true
+      this.look()
+    }
     if (!this.sends) return void (m.held && this.look())
     if (m.who) {
       this.tabs.say({ connection: [...this.actors].map(([name, a]) => [name, a.connection.current]) })
@@ -276,7 +283,9 @@ export class Mofu {
           for (const a of this.actors.values()) a.silence((tab) => !this.held.has(`tab:${tab}`))
           const names = [...this.held].flatMap((n) => (n.startsWith('tab:') ? [] : [JSON.parse(n) as [string, string?, Value?]]))
           const parts = names.flatMap(([actor, table, partition]) => (table ? [{ actor, table, partition: partition! }] : []))
-          const wanted = new Set([...names.map(([actor]) => actor), ...pending.keys()])
+          // Connected too are those with a file still to be sent.
+          const sending = this.options.attachments ? await this.device.filesWaiting() : []
+          const wanted = new Set([...names.map(([actor]) => actor), ...pending.keys(), ...sending])
           for (const name of new Set([...wanted, ...this.actors.keys()])) this.named(name).want(wanted.has(name))
           for (const [name, a] of this.actors) a.look(pending.has(name), parts.filter((p) => p.actor === name))
         }
@@ -354,11 +363,12 @@ type Heard = {
   /** What was heard of one who is connected, by the connection and who speaks on it: null where they are gone. With neither, nobody is known to be there. */
   said?: [actor: string, who?: string, what?: Other | null]
   event?: [actor: string, event: unknown, from: string | null]
+  /** Something changed of an actor's attachments, or of one of them: what is shown of them is looked at again. */
+  files?: [actor: string, id?: string]
 }
 type Other = { identity: string; value: unknown }
 /** Where a screen says where it is many times a second, so often is it sent, in milliseconds. The last is always sent. */
 const EVERY = 250
-const noAttachments = () => new Error('attachments are not built yet')
 const report = (e: unknown) => console.error('mofu:', e)
 
 /** One sync actor, as this device has it. */
@@ -391,6 +401,28 @@ export class Actor {
     this.name = name
     this.id = refOf(name).id
     this.status = statusOf(mofu.watch(false, () => mofu.device.whole(name)), this)
+    const at = `${addressOf(mofu.options.server).replace(/^ws/, 'http')}/${refOf(name).kind}/${encodeURIComponent(this.id)}/attachments`
+    this.attachments = new Attachments({
+      name,
+      device: mofu.device,
+      files: mofu.options.attachments,
+      url: (id) => `${at}/${id}`,
+      request: async (url, init = {}) => {
+        // Who is asking is said as the socket says it: the token the app gives, or the cookies a browser has for the server.
+        const said = await mofu.options.token?.()
+        if (said === null) throw new TypeError('nobody is signed in')
+        const headers = { ...(init.headers as Record<string, string>), ...(said !== undefined && { authorization: `Bearer ${said}` }) }
+        return (mofu.internals.fetch ?? fetch)(url, { ...init, headers, ...(said === undefined && { credentials: 'include' }) })
+      },
+      welcomed: () => this.ws !== undefined && this.session?.welcome !== undefined,
+      say: (m) => this.ws && this.say(this.ws, m),
+      changed: () => mofu.tabs.say({ files: [name] } satisfies Heard),
+      until: (find, signal) => mofu.until(find, signal),
+      watch: (first, find) => mofu.watch(first, find),
+      report,
+    })
+    // Connected anew, a device asks again for what it waits for.
+    this.state.hear(() => (this.state.value === 'syncing' || this.state.value === 'synced') && this.attachments.heard())
   }
 
   // Given to others on their own, these need no `this`.
@@ -405,7 +437,14 @@ export class Actor {
   /** Its rows are removed from this device; nothing is deleted on the server. */
   async removeFromDevice({ discardChanges = false } = {}): Promise<void> {
     await this.turn(async () => {
+      const files = await this.mofu.device.filesOf(this.name)
+      if (!discardChanges && (await this.mofu.device.filesToSend(this.name)).length > 0) {
+        const writes = (await this.mofu.device.pending()).has(this.name)
+        throw Object.assign(new PendingChangesError(`"${this.name}" has files the server is not known to have`), { writes, uploads: true })
+      }
       if (!(await this.mofu.device.letGo(this.name, discardChanges))) throw new PendingChangesError(`"${this.name}" has not answered every change made here`)
+      // Its files are gone with its rows.
+      for (const id of files) await this.mofu.options.attachments?.remove(id)
     })
     this.mofu.tabs.say({ removed: this.name })
     this.mofu.look()
@@ -527,13 +566,8 @@ export class Actor {
     if (this.ws && this.session?.welcome) this.say(this.ws, m)
   }
 
-  /** Not built: it says so. */
-  readonly attachments: Api.Attachments = {
-    create: () => Promise.reject(noAttachments()),
-    download: () => Promise.reject(noAttachments()),
-    location: () => ({ current: undefined, subscribe: () => () => {} }),
-    uploads: new Watched<Api.Upload[]>([]).live,
-  }
+  /** The files of its rows: made here and sent beside them, and others' read from the server. */
+  readonly attachments: Attachments
 
   private turn<T>(body: () => Promise<T>): Promise<T> {
     const made = this.last.then(body)
@@ -639,7 +673,12 @@ export class Actor {
     if (this.ws !== ws) return
     const { device } = this.mofu
     const session = this.session!
-    const m = JSON.parse(data) as Welcome | Incompatible | Refused | Changes | Page | Said
+    const m = JSON.parse(data) as Welcome | Incompatible | Refused | Changes | Page | Said | Attached | Stored
+    if (m.type === 'attached') return this.attachments.attached(m)
+    if (m.type === 'stored') {
+      await this.attachments.stored(m.id)
+      return this.mofu.tabs.say({ files: [this.name, m.id] } satisfies Heard)
+    }
     if (m.type === 'incompatible') return this.lost('incompatible')
     if (m.type === 'refused') {
       // Said, and not guessed. What is here stays until the app says otherwise, and it is the app that tries again.
@@ -667,7 +706,7 @@ export class Actor {
     if (session.caughtUp) this.tries = 0
     this.mofu.look()
   }
-  private say(ws: WebSocket, m: Push | Next | Ask | Say) {
+  private say(ws: WebSocket, m: Push | Next | Ask | Say | Attach) {
     if (this.ws === ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(m))
   }
 
@@ -685,7 +724,8 @@ export class Actor {
       const synced = !pending && !session.inParts && session.asked.size === 0
       this.set(synced ? 'synced' : 'syncing')
       if (synced) await this.mofu.device.sweep(this.name, now - (this.mofu.options.keepDays ?? 7) * 86_400_000)
-      const push = pending && (await this.mofu.device.push(session))
+      // A batch waits for the actor's word on every attachment made here: one message each way, and not the upload.
+      const push = (await this.attachments.ready()) && pending && this.ws === ws && (await this.mofu.device.push(session))
       if (push) this.say(ws, push)
     }).catch((e) => this.failed(ws, e))
   }
@@ -711,6 +751,7 @@ export class Actor {
     this.timer = undefined
     const { ws } = this
     this.ws = this.session = undefined
+    this.attachments.lost()
     ws?.close()
     // Who was there is not known to be there now.
     if (ws) this.mofu.tabs.say({ said: [this.name] } satisfies Heard)

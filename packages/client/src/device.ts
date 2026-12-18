@@ -2,7 +2,7 @@
 // no socket. Its rules are the model's, which is run beside it.
 //
 // Built: tables held whole, by the partition and by the page, values, counters and documents, rows that follow others, many sync
-// actors of several kinds. Not built: maps and attachments.
+// actors of several kinds. Not built: maps.
 
 import { adds, type Definition, type Manifest, type TableDefinition } from '@mofu-sync/definition'
 import type { Merged } from '@mofu-sync/definition/merge'
@@ -53,6 +53,8 @@ type Aside = { ask: Ask; page: Page }
 
 /** A partition of a table, of one actor. One that is not partitioned is one, of null. */
 export type Part = { actor: string; table: string; partition: Value }
+/** An attachment made here, and how far it is sent: the upload it was last told, and the mark of each part storage has taken. */
+export type Sending = { id: string; size: number; type: string; state: 'unsent' | 'tooLarge' | 'idTaken'; upload: string | null; marks: (string | null)[] }
 
 /** Another has this database's client id, or the database was set back: the actor has applied what it never sent. */
 export class ClientUnconfirmed extends Error {}
@@ -149,6 +151,8 @@ export class Device {
       await sql('create table if not exists mofu_partitions (actor text not null, "table" text not null, "partition" text not null, at integer not null, places text not null, ranges text not null, primary key (actor, "table", "partition"))')
       await sql('create table if not exists mofu_asked (actor text not null, "table" text not null, "key" text not null, primary key (actor, "table", "key"))')
       await sql('create table if not exists mofu_outcomes (id integer primary key, outcome text not null)')
+      // The attachments whose bytes are in this device's store: those it made, with how far each is sent, and those it brought here.
+      await sql(`create table if not exists mofu_files (actor text not null, id text not null, size integer not null, type text not null, made integer not null, state text not null, upload text, marks text not null default '[]', primary key (actor, id))`)
       const manifests = Object.fromEntries([...this.definitions].map(([kind, d]) => [kind, d.manifest]))
       await sql('insert into mofu_client select 1, ?, ?, 0, 0, ?, ? where not exists (select 1 from mofu_client)', [newClient, this.identity, JSON.stringify(manifests), tables])
       const [here] = (await sql('select account, manifests from mofu_client')) as [{ account: string; manifests: string }]
@@ -279,6 +283,8 @@ export class Device {
       // Another actor than the one synced with: what was made on the rows of the old is not sent to the new.
       if (a.id !== null && a.id !== session.welcome!.actor) {
         await this.reset(sql, a)
+        // What this device made and still has, the new one does not: it is not stored.
+        await sql(`update mofu_files set state = 'unsent', upload = null, marks = '[]' where actor = ? and made = 1`, [a.name])
         a.seen = 0
         // Places are versions of the old one's, and the new counts its own.
         await sql(`update mofu_partitions set places = '[]' where actor = ?`, [a.name])
@@ -697,7 +703,7 @@ export class Device {
     })
   }
   private async forget(sql: Run, actor: string) {
-    for (const kept of ['mofu_rows', 'mofu_partitions', 'mofu_asked']) await sql(`delete from ${kept} where actor = ?`, [actor])
+    for (const kept of ['mofu_rows', 'mofu_partitions', 'mofu_asked', 'mofu_files']) await sql(`delete from ${kept} where actor = ?`, [actor])
     await sql('delete from mofu_actors where name = ?', [actor])
   }
 
@@ -729,6 +735,60 @@ export class Device {
   /** The app has dealt with it. */
   async dealtWith(id: number): Promise<void> {
     await this.db.transaction((sql) => sql('delete from mofu_outcomes where id = ?', [id]))
+  }
+
+  // ---- attachments ----
+
+  /** An attachment made here, whose bytes are in the store. */
+  async fileMade(actor: string, id: string, size: number, type: string): Promise<void> {
+    await this.db.transaction((sql) => sql(`insert into mofu_files (actor, id, size, type, made, state) values (?, ?, ?, ?, 1, 'unsent')`, [actor, id, size, type]))
+  }
+  /** One brought here from the server. */
+  async fileKept(actor: string, id: string, size: number, type: string): Promise<void> {
+    await this.db.transaction((sql) => sql(`insert or ignore into mofu_files (actor, id, size, type, made, state) values (?, ?, ?, ?, 0, 'stored')`, [actor, id, size, type]))
+  }
+  /** Those made here that the server is not known to have: on their way, and refused. */
+  filesToSend(actor: string): Promise<Sending[]> {
+    return this.db.transaction(async (sql) =>
+      (await sql(`select id, size, type, state, upload, marks from mofu_files where actor = ? and made = 1 and state <> 'stored' order by rowid`, [actor])).map((f) => ({ ...f, marks: JSON.parse(f.marks as string) }) as Sending),
+    )
+  }
+  /** The actors with an attachment that is still to be sent. */
+  filesWaiting(): Promise<string[]> {
+    return this.db.transaction(async (sql) => (await sql(`select distinct actor from mofu_files where made = 1 and state = 'unsent'`)).map((f) => f.actor as string))
+  }
+  /** What the actor answered. Told of another upload than the one it has, the device has no marks: they are of that one. */
+  async fileAttached(actor: string, id: string, answer: { stored: true } | { upload: string } | { refused: 'too large' | 'taken' }): Promise<void> {
+    await this.db.transaction(async (sql) => {
+      if ('stored' in answer) await sql(`update mofu_files set state = 'stored', upload = null, marks = '[]' where actor = ? and id = ?`, [actor, id])
+      else if ('refused' in answer) await sql('update mofu_files set state = ? where actor = ? and id = ? and made = 1', [answer.refused === 'taken' ? 'idTaken' : 'tooLarge', actor, id])
+      else {
+        await sql(`update mofu_files set marks = '[]' where actor = ? and id = ? and upload is not ?`, [actor, id, answer.upload])
+        await sql(`update mofu_files set state = 'unsent', upload = ? where actor = ? and id = ? and made = 1`, [answer.upload, actor, id])
+      }
+    })
+  }
+  /** Storage took a part of an upload: its mark is kept, where that is still the upload. `part` counts from 0. */
+  async fileMarked(actor: string, id: string, upload: string, part: number, mark: string): Promise<void> {
+    await this.db.transaction((sql) => sql(`update mofu_files set marks = json_set(marks, '$[' || cast(? as integer) || ']', ?) where actor = ? and id = ? and upload = ?`, [part, mark, actor, id, upload]))
+  }
+  /** The marks it has are not of the parts storage has: every part is sent again. */
+  async fileUnmarked(actor: string, id: string): Promise<void> {
+    await this.db.transaction((sql) => sql(`update mofu_files set marks = '[]' where actor = ? and id = ?`, [actor, id]))
+  }
+  /** The ids of an actor's attachments in the store. */
+  filesOf(actor: string): Promise<string[]> {
+    return this.db.transaction(async (sql) => (await sql('select id from mofu_files where actor = ?', [actor])).map((f) => f.id as string))
+  }
+  /** Those that may leave the store: the server has them, and nothing waiting to be sent references them. */
+  filesRemovable(): Promise<Set<string>> {
+    return this.db.transaction(async (sql) =>
+      new Set((await sql(`select id from mofu_files f where state = 'stored' and not exists (select 1 from mofu_outbox o where o.actor = f.actor and instr(o.op, f.id) > 0)`)).map((f) => f.id as string)),
+    )
+  }
+  /** It has left the store. */
+  async fileRemoved(id: string): Promise<void> {
+    await this.db.transaction((sql) => sql('delete from mofu_files where id = ?', [id]))
   }
 
   /** The actors with something not answered, and the last seq of each. */

@@ -2,7 +2,7 @@
   "name": "@mofu-sync/example-workspace-web",
   "private": true,
   "type": "module",
-  "description": "The example app in a browser: Alice's. A Vite app, which a test runs on everything but attachments",
+  "description": "The example app in a browser: Alice's. A Vite app, which a test runs on everything but attachments and the stream",
   "scripts": {
     "dev": "vite",
     "migrations": "drizzle-kit generate",
