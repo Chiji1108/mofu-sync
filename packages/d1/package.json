@@ -1,0 +1,21 @@
+{
+  "name": "@mofu-sync/d1",
+  "private": true,
+  "type": "module",
+  "description": "A projection: the rows of every sync actor as tables in one D1 database, kept from what the actors tell a stream",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test 'test/*.test.ts'",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/definition": "workspace:*",
+    "@mofu-sync/server": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@types/node": "^24.0.0",
+    "miniflare": "^5.20261208.0",
+    "typescript": "^7.0.2"
+  }
+}

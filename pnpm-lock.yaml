@@ -241,6 +241,9 @@ importers:
       '@mofu-sync/cli':
         specifier: workspace:*
         version: link:../../../packages/cli
+      '@mofu-sync/d1':
+        specifier: workspace:*
+        version: link:../../../packages/d1
       '@mofu-sync/derived':
         specifier: workspace:*
         version: link:../../../packages/derived
@@ -475,6 +478,28 @@ importers:
       workerd:
         specifier: ^1.20261208.1
         version: 1.20261208.1
+
+  packages/d1:
+    dependencies:
+      '@mofu-sync/definition':
+        specifier: workspace:*
+        version: link:../definition
+      '@mofu-sync/server':
+        specifier: workspace:*
+        version: link:../server
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^5.20261208.1
+        version: 5.20261208.1
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      miniflare:
+        specifier: ^5.20261208.0
+        version: 5.20261208.0(@types/node@24.19.5)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
 
   packages/definition:
     devDependencies:

@@ -48,7 +48,7 @@ there and nowhere else.
 
 Code on these pages that carries a file's name is taken from
 [the example app](/docs/build) in `examples/workspace`. In TypeScript
-it is written against the packages themselves, but for `@mofu-sync/opfs` and `@mofu-sync/d1`; those two and the
+it is written against the packages themselves, but for `@mofu-sync/opfs`; that one and the
 native clients are declarations in `packages/api`, with nothing behind them. The names and shapes are
 proposals until the first release; what declarations are for is to find, before
 anything is built, what reads badly and what cannot be said.
@@ -94,7 +94,7 @@ In `packages/` too, with tests, and not yet a part of what Mofu promises: their 
 
 What an app asks for of these is refused as it starts, with a message that names it.
 
-- **On the server**: `attachments` and `map()`. `downstream` is built in the actor, and nothing reads the stream yet: `@mofu-sync/d1` is not begun.
+- **On the server**: `attachments` and `map()`. `downstream` and its reader, `@mofu-sync/d1`, are built, and neither has met a stream of K2 or a D1 on Cloudflare.
 - **In the client**: `attachments`, and columns that are maps.
 
 And these are not refused, but missing:

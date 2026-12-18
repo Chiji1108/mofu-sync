@@ -35,7 +35,7 @@ knows of it.
 
 ```ts title="server/reader.ts"
 export default projection<Env>((env) => ({
-  from: env.CHANGES,
+  from: { endpoint: env.CHANGES_URL, token: env.CHANGES_TOKEN },
   to: env.SEARCH,
   definition: workspace,
   // Whom to ask for everything again, where it is new or has missed some.
@@ -43,7 +43,8 @@ export default projection<Env>((env) => ({
 }))
 ```
 
-What is there is the next chapter's.
+The workspace writes to the stream by a binding, and a binding does not read: the reader is given the stream's address, and as a
+secret an API token that may consume from it. What is there is the next chapter's.
 
 </Step>
 <Step>

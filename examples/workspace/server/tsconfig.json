@@ -9,12 +9,7 @@
     "skipLibCheck": true,
     "types": [
       "@cloudflare/workers-types"
-    ],
-    "paths": {
-      "@mofu-sync/d1": [
-        "../../../packages/api/src/d1.ts"
-      ]
-    }
+    ]
   },
   "include": [
     "."

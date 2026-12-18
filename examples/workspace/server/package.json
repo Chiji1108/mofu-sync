@@ -11,6 +11,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261208.1",
     "@mofu-sync/cli": "workspace:*",
+    "@mofu-sync/d1": "workspace:*",
     "@mofu-sync/derived": "workspace:*",
     "@mofu-sync/drizzle": "workspace:*",
     "@mofu-sync/durable-objects": "workspace:*",

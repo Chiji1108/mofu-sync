@@ -17,8 +17,8 @@ nothing else. What is below it is in version 1 too, and an app adds it or does n
 | Ending a sync actor | yes | yes |
 | *Added by the app that wants it* | | |
 | Attachments, in R2 | yes | no; a page of the protocol and a model of their own |
-| Telling a stream of the rows (K2) | yes | no; in the model |
-| A projection in D1, and the search across actors | yes | no; in the model |
+| Telling a stream of the rows (K2) | yes | yes; no stream of K2 has been told |
+| A projection in D1, and the search across actors | yes | yes, with the D1 that Miniflare runs; not on Cloudflare |
 | Search by meaning (Workers AI, Vectorize) | yes, as code of the example app | the code; it has not run on Cloudflare |
 
 **After version 1**, none of it ruled out by what version 1 does:
@@ -64,7 +64,7 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
    browser is its first user, and is to be the demo on this site.
    **The example runs on these packages and nothing in their place** ([How it is checked](/docs/ecosystem/packages#built)), with attachments and the stream left
    out. What is left of this step: the example on Cloudflare itself.
-4. Downstream: the actor's telling of a stream, then `@mofu-sync/d1` and its reader, then the example's search by meaning. **The actor's telling is built**, beside the model and in workerd with something that stands for the stream; no stream of K2 has been told. It comes before the
+4. Downstream: the actor's telling of a stream, then `@mofu-sync/d1` and its reader, then the example's search by meaning. **The actor's telling and the reader are built**, the telling beside the model and in workerd, the reader beside actors of the server's core with something that stands for K2 and the D1 that Miniflare runs; no stream of K2 has been told or read. The search by meaning is still the example's code alone. It comes before the
    native clients because what it needs of the actor is small and is best found out while the server is still being written.
 5. `MofuSQLiteData`. First tried in Pochical's iPhone app, with its
    widget, which reads and writes the same database from another process.
