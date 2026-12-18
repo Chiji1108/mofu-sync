@@ -77,6 +77,30 @@ does not, and the 59 MB took 0.8 seconds in place of 0.5. Without anything being
 A transaction is not cut, whatever its size: the app writing 50,000 rows in one held everyone up for 1.1 seconds. An app that can write in
 smaller ones should.
 
+**On Cloudflare itself**, once in December 2026, each figure from one run and timed from the laptop that asked:
+
+| Rows of 200 bytes, in one transaction | The transaction | Another request to the same actor waited |
+| --- | --- | --- |
+| 5,000 | 0.5 s | 0.3 s |
+| 20,000 | 1.1 s | 0.9 s |
+| 100,000 | 4.7 s | 4.5 s |
+| 200,000 | 12.8 s | 12.7 s |
+
+Everyone waits for as long as the transaction takes. Where rows are also worked out as it writes (`@mofu-sync/derived`, a
+workspace with seven rules), 100,000 rows in one transaction took 9 seconds and 200,000 took 19; 300,000 went over the 30 seconds
+of processor time an actor has for one request, and the actor was reset. Whether anything of it was kept was not looked at.
+
+`rebuild` and `check` of that workspace, with the rows in one table that has no index for its rule:
+
+| Rows | `check` | `rebuild` | Rows read by each |
+| --- | --- | --- | --- |
+| 50,000 | 0.4 s | 0.4 s | 0.8 million |
+| 100,000 | 0.6 s | 1.0 s | 1.6 million |
+| 200,000 | 1.1 s | 1.0 s | 3.2 million |
+
+So a rebuild is far from the 30 seconds at these sizes, and is billed as sixteen rows read for each row it has. Nothing larger was tried,
+and no other shape of rule.
+
 ## To be measured
 
 The numbers Mofu will publish, and the

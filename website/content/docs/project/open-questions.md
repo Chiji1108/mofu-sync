@@ -175,7 +175,7 @@ title: Open questions
   several rows the app wrote in one transaction arrive together or not at
   all ([Open questions](/docs/spec/open)).
 - What an actor costs on Cloudflare itself. Rows read and written, memory and time are
-  [measured](/docs/architecture/cost#measured) in workerd on a laptop. To be tried there: how long a large transaction holds everyone up,
+  [measured](/docs/architecture/cost#measured) in workerd on a laptop. A large transaction and a rebuild of worked-out rows were [timed there once](/docs/architecture/cost#measured). To be tried there:
   the memory of parts where many devices come back at once on slow links or with a larger database
   ([20 on a fast one lived](/docs/project/catch-up-compared#on-cloudflare)), and that an index is billed as the rows it counts.
 - Whether a device that is sent parts catches up while writes go on faster than it takes them, and the room it needs to keep the parts aside
