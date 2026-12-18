@@ -43,7 +43,7 @@ class Phone {
   async connect() {
     const { session, hello } = await this.device.open('workspace/w')
     Object.assign(this, { session, up: [], down: [] })
-    const line: Connection = { client: this.id, identity: this.id, place: null, send: (m) => void this.down.push(JSON.parse(m)), close: () => (this.line = undefined) }
+    const line: Connection = { client: this.id, identity: this.id, place: null, send: (m) => void this.down.push(JSON.parse(JSON.stringify(m))), close: () => (this.line = undefined) }
     this.line = line
     this.core.hello(line, hello)
     await this.settle()
@@ -211,7 +211,7 @@ test('a reaction is for those who are sent its message, and of them for whom its
   assert.deepEqual(seen(), right)
   assert.deepEqual([y!.sees, z!.sees], [['b', '', ''], ['b s', 's+', 't']])
   // One who is not sent the message finds no message to react to.
-  const line: Connection = { client: 'q', identity: 'y', place: null, send: (m) => void sent.push(JSON.parse(m)), close() {} }
+  const line: Connection = { client: 'q', identity: 'y', place: null, send: (m) => void sent.push(JSON.parse(JSON.stringify(m))), close() {} }
   const sent: (Welcome | Changes)[] = []
   const gen = JSON.parse(actor.prepare(`select _mofu_metadata as m from messages where id = 's'`).get()!.m as string).g[0]
   y!.core.hello(line, { type: 'hello', contract: 'c', client: 'q', account: 'y', actor: null, cursor: null, syncedIdentity: null })

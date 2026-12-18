@@ -3,7 +3,7 @@ title: Protocol specification
 description: What a device and a sync actor say to each other, and what each must do on hearing it.
 ---
 
-Status: draft of protocol version 1. A server and a JavaScript client follow it in part, with messages as JSON
+Status: draft of protocol version 1. A server and a JavaScript client follow it in part
 ([Built](/docs/ecosystem/packages#built)). A first set
 of vectors is written by the model; [Test vectors](/docs/spec/test-vectors)
 lists the cases they must cover, and says which are still missing.
@@ -21,6 +21,20 @@ Start with [At a glance](/docs/spec/at-a-glance), then
 One WebSocket per device and sync actor. Mofu's own messages are
 protobuf, generated for each language with `buf`. That is the only
 schema language in the project and the app never sees it.
+
+A device sends `mofu.v1.FromDevice` and an actor sends
+`mofu.v1.FromActor`, each one message in one binary frame. Both are in
+`proto/mofu/v1/sync.proto` of `@mofu-sync/definition`, beside the
+manifest's. A message of rows names its tables and their columns once,
+and each row says them by their place in that list. A row generation and
+an attachment id are sent as their bytes, and so is what a column of bytes
+holds. What an app says of itself in a presence or an event is sent as
+JSON text.
+
+An integer has 64 bits on the wire, and a synced integer has fewer
+([Terms](/docs/spec/terms)). An actor rejects an operation that says an
+integer outside that range, whatever the integer is of, and applies the
+others of its batch. Any other message that says one is no message.
 
 The bytes of an attachment are the one thing that does not cross it:
 they go to the server and come from it by HTTP, at a URL beside the

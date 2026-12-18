@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Host } from '../../durable-objects/test/host.ts'
+import { Host, heard as read, plain } from '../../durable-objects/test/host.ts'
 
 // A trial of rows worked out from other rows, in workerd: written with what an app's server is given, and synced as any rows.
 
@@ -524,9 +524,10 @@ test('a device is sent what is worked out as rows, and what was spoiled is found
   await tell('task', { id: '1', list: 'now' })
   const heard: any[] = []
   const ws = new WebSocket(`ws://${w.at}/sync/workspace/a?as=ann`)
-  ws.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string)))
+  ws.binaryType = 'arraybuffer'
+  ws.addEventListener('message', (e) => heard.push(read(e)))
   await new Promise((open, no) => (ws.addEventListener('open', open), ws.addEventListener('error', no)))
-  ws.send(JSON.stringify({ type: 'hello', contract: await tell('digest'), client: 'd', account: 'ann', actor: null, cursor: null, syncedIdentity: null }))
+  ws.send(plain.fromDevice({ type: 'hello', contract: await tell('digest'), client: 'd', account: 'ann', actor: null, cursor: null, syncedIdentity: null }))
   const until = async (is: () => boolean) => {
     for (const end = Date.now() + 5000; !is(); await new Promise((r) => setTimeout(r, 5))) assert.ok(Date.now() < end, JSON.stringify(heard))
   }
@@ -535,7 +536,7 @@ test('a device is sent what is worked out as rows, and what was spoiled is found
   assert.deepEqual(of('talks'), [{ channel: 'general', user_id: 'ann', last: 'hello', unread: 1 }])
   assert.deepEqual(of('progress'), [{ list: 'now', done: 0, total: 1 }])
   // The counts of a message are sent with it, where its channel is asked for.
-  ws.send(JSON.stringify({ type: 'ask', request: 1, table: 'messages', partition: 'general' }))
+  ws.send(plain.fromDevice({ type: 'ask', request: 1, table: 'messages', partition: 'general' }))
   await until(() => heard.some((m) => m.type === 'page'))
   assert.deepEqual(heard.find((m) => m.type === 'page').rows.map((r: any) => r.table), ['messages', 'reactions', 'reaction_counts', 'last_reactions'])
   ws.close()

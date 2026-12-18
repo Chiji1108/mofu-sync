@@ -6,7 +6,7 @@
 
 import { Rejected, followingMax, relayed, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
 import { elements, elementsOf, merged, type Merged } from '@mofu-sync/definition/merge'
-import type { Ask, Attach, Attached, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Stored, Value, Values, Welcome } from './messages.ts'
+import type { Ask, Attach, Attached, Batch, Change, FromActor, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Stored, Value, Values, Welcome } from '@mofu-sync/definition/messages'
 import { Copies, type Place } from './copies.ts'
 import { Attachments, type AttachmentOptions } from './attachments.ts'
 import { Downstream, content, type Rec, type Telling, type Told as ToldThrough } from './downstream.ts'
@@ -14,7 +14,7 @@ import { Table, TooLarge, TooMuch, both, fits, sees, visibilityOf, type Row, typ
 import { first, type Sql } from './sql.ts'
 
 export { Rejected } from '@mofu-sync/definition'
-export type * from './messages.ts'
+export type * from '@mofu-sync/definition/messages'
 export type { Sql } from './sql.ts'
 export type { Visibility } from './rows.ts'
 export type { Rec, Telling } from './downstream.ts'
@@ -110,7 +110,8 @@ export interface Connection {
   presences?: Record<string, { value: unknown; exclude: string[] }>
   /** Set while it is being sent more than a message holds. */
   place: Place | null
-  send(message: string): void
+  /** What holds the socket writes it as the bytes a socket carries. One message may be given to many. */
+  send(message: FromActor): void
   close(): void
 }
 
@@ -182,7 +183,7 @@ export class Core {
         now: options.now,
         access: (identity) => this.access(identity),
         stored: (id) => {
-          const told = JSON.stringify({ type: 'stored', id } satisfies Stored)
+          const told: Stored = { type: 'stored', id }
           for (const c of this.connected.values()) if (this.attachments!.readable(c.identity, id)) c.send(told)
         },
         failed: (e) => this.failed(e),
@@ -265,14 +266,14 @@ export class Core {
     const may = this.access(to.identity)
     if (!may) return this.refuse(to, 'refused')
     if (!(this.options.takes?.(hello.contract) ?? true)) {
-      to.send(JSON.stringify({ type: 'incompatible' } satisfies Incompatible))
+      to.send({ type: 'incompatible' })
       return to.close()
     }
     // What the device holds was sent to someone else, is of another actor, or may have a row it would not be told is gone.
     const fullResync = hello.cursor === null || hello.actor !== this.id || hello.cursor < this.expiredThrough || hello.syncedIdentity !== may.identity
     to.as = { identity: may.identity, contract: hello.contract, number: Math.max(0, ...[...this.connected.values()].map((c) => c.as!.number)) + 1 }
     this.connected.set(to.client, to)
-    to.send(JSON.stringify({ type: 'welcome', actor: this.id, identity: may.identity, version: this.version, lastBatch: this.client(hello.client).number, fullResync } satisfies Welcome))
+    to.send({ type: 'welcome', actor: this.id, identity: may.identity, version: this.version, lastBatch: this.client(hello.client).number, fullResync })
     // Who is here already, as each last said.
     for (const other of this.others(to)) {
       for (const [speaker, p] of Object.entries(other.presences ?? {})) if (!p.exclude.includes(to.identity)) this.present(to, other, speaker, p.value)
@@ -301,7 +302,7 @@ export class Core {
     return void this.end(c)
   }
   private refuse(c: Connection, reason: Refused['reason']) {
-    c.send(JSON.stringify({ type: 'refused', reason } satisfies Refused))
+    c.send({ type: 'refused', reason })
     this.end(c)
   }
   /**
@@ -369,7 +370,7 @@ export class Core {
       if (relayed(m.event) > relayMax) return this.failed(`mofu: an event of ${from.identity} was passed over: it is too large`)
       const answer = ask(relay?.broadcast, m.event)
       if (answer instanceof Rejected) return
-      for (const other of this.others(from)) if (!answer.exclude?.includes(other.identity)) other.send(JSON.stringify({ type: 'said', identity: from.identity, event: m.event } satisfies Said))
+      for (const other of this.others(from)) if (!answer.exclude?.includes(other.identity)) other.send({ type: 'said', identity: from.identity, event: m.event })
       return
     }
     // Nobody is asked whether a presence may be taken away.
@@ -389,13 +390,13 @@ export class Core {
   /** The app's server says something once, to whoever is connected. In a transaction it is said once that has committed. */
   broadcast(event: unknown): void {
     if (this.open) return void this.saying.push(event)
-    for (const c of this.connected.values()) c.send(JSON.stringify({ type: 'said', identity: null, event } satisfies Said))
+    for (const c of this.connected.values()) c.send({ type: 'said', identity: null, event })
   }
   private others(than: Connection): Connection[] {
     return [...this.connected.values()].filter((c) => c !== than)
   }
   private present(to: Connection, who: Connection, speaker: string, presence: unknown) {
-    to.send(JSON.stringify({ type: 'said', connection: who.as!.number, identity: who.identity, speaker: Number(speaker), presence } satisfies Said))
+    to.send({ type: 'said', connection: who.as!.number, identity: who.identity, speaker: Number(speaker), presence })
   }
 
   /** The actor is no more: whoever is connected, or connects from here on, is told so. The host sees to what is stored. */
@@ -411,7 +412,7 @@ export class Core {
     if (!may) return
     try {
       const answer = this.attachments ? await this.attachments.attach(from.identity, may.writes, m.id, m.size, m.mediaType) : { refused: 'too large' as const }
-      if (answer && this.connected.get(from.client) === from) from.send(JSON.stringify({ type: 'attached', id: m.id, ...answer } satisfies Attached))
+      if (answer && this.connected.get(from.client) === from) from.send({ type: 'attached', id: m.id, ...answer })
     } catch (e) {
       // Storage did not answer. The device asks again as it connects again, so it is made to.
       this.failed(e)
@@ -433,6 +434,7 @@ export class Core {
         const { result, reason } = may.writes ? this.apply(op, after, from.identity, {}, push.own) : rejected('only reading is allowed here')
         results.push(reason === undefined ? [op.seq, result] : [op.seq, result, reason])
       }
+      for (const { seq, unread } of push.unread ?? []) results.push([seq, 'rejected', unread])
       // What an extension writes after it is no part of the batch: the device has not seen that.
       batch.version = this.version
       this.sql.run('insert or replace into mofu_clients values (?, ?, ?, ?, ?, ?)', from.client, batch.number, after, batch.version, JSON.stringify(results), this.options.now())
@@ -454,20 +456,19 @@ export class Core {
     const t = this.table(ask.table)
     if (t.whole || t.parent) throw new Error(`"${t.name}" is ${t.parent ? 'sent with the rows it follows' : 'held whole'}, and is not asked for`)
     const page: Omit<Page, 'rows'> = { type: 'page', request: ask.request, ranges: [], version: this.version }
-    /** The rows as JSON, each written once and not held beside it: many may follow one. */
-    let rows = ''
+    const rows: Page['rows'] = []
     let bytes = 0
     /** Puts a row in the page with all that follow it, where the device may see it and there is room. The first always has room. */
     const put = (row: Row): boolean => {
-      let more = rows
+      const more: Page['rows'] = []
       let size = bytes
       for (const [of, r] of this.family(t, row, from.identity)) {
-        const json = JSON.stringify(inserted(of, r))
-        size += bytesOf(json)
-        if (rows && size > this.partBytes) return false
-        more += (more && ',') + json
+        const change = inserted(of, r)
+        size += sizeOf(change)
+        if (rows.length > 0 && size > this.partBytes) return false
+        more.push(change)
       }
-      rows = more
+      rows.push(...more)
       bytes = size
       return true
     }
@@ -494,7 +495,7 @@ export class Core {
       }
       page.ranges.push(range)
     }
-    from.send(`{"rows":[${rows}],${JSON.stringify(page).slice(1)}`)
+    from.send({ ...page, rows })
   }
 
   /** A row and those that follow it, each after the one it follows: of them what an identity is sent. */
@@ -906,7 +907,7 @@ export class Core {
     this.version = change.version
     if (!this.options.extension) return applied
     this.telling.changes.push(change)
-    const size = bytesOf(JSON.stringify(change))
+    const size = sizeOf(change)
     this.telling.sizes.push(size)
     this.telling.bytes += size
     // Told as it grows, so that a large transaction is never held whole. What the extension itself writes waits for its turn.
@@ -994,21 +995,22 @@ export class Core {
    */
   private send(to: Connection[], place: Place, last?: Last) {
     const { since, end } = place
-    const part: { json: string; visibility: Visibility }[] = []
+    const part: { change: Change; visibility: Visibility }[] = []
     let bytes = 0
     let { through } = place
     let more = false
     for (const { version, change, visibility } of to.length === 0 ? [] : this.changes(since, through, end)) {
-      const json = JSON.stringify(change)
-      if (bytes > 0 && bytes + bytesOf(json) > this.partBytes) {
+      const size = sizeOf(change)
+      if (bytes > 0 && bytes + size > this.partBytes) {
         more = true
         break
       }
-      part.push({ json, visibility })
-      bytes += bytesOf(json)
+      part.push({ change, visibility })
+      bytes += size
       through = version
     }
-    const all = part.every((c) => c.visibility === null) ? part.map((c) => c.json).join(',') : undefined
+    // The one list is given to all who are sent all of it, so that it is written for a socket once.
+    const all = part.every((c) => c.visibility === null) ? part.map((c) => c.change) : undefined
     for (const c of to) {
       const about = more ? { version: through, more } : { version: end, ...(last ?? this.away(c, end)) }
       const read = !!c.place
@@ -1016,7 +1018,7 @@ export class Core {
       if (more) this.copies.readers.add(c)
       else this.copies.readers.delete(c)
       if (read) this.copies.release()
-      c.send(`{"changes":[${all ?? part.filter((x) => sees(x.visibility, c.identity)).map((x) => x.json).join(',')}],${JSON.stringify({ type: 'changes', ...(since !== null && { after: since }), ...about }).slice(1)}`)
+      c.send({ type: 'changes', changes: all ?? part.filter((x) => sees(x.visibility, c.identity)).map((x) => x.change), ...(since !== null && { after: since }), ...about })
       // It has that moment whole. What has changed since is sent as any difference is.
       if (!more && end < this.version) this.read([c], end)
     }
@@ -1092,10 +1094,13 @@ const sum = (before: Value, amount: Value) => {
 const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
 const isValue = (t: Table, c: string) => t.columns.get(c)!.representation === 'value'
 const utf8 = new TextEncoder()
-/** The bytes a message's JSON is sent in. */
-const bytesOf = (json: string) => utf8.encode(json).length
-/** The bytes a row is in a page: what it is counted as among those that follow another. */
-const sentAs = (t: Table, row: Row) => bytesOf(JSON.stringify(inserted(t, row))) + 1
+/**
+ * What a change is counted as, wherever the core measures one: the bytes of its JSON as UTF-8. It is the core's own measure, of a
+ * part, of what follows a row and of what an extension is told. On a socket a change is fewer bytes than this.
+ */
+const sizeOf = (change: object) => utf8.encode(JSON.stringify(change)).length
+/** What a row is counted as in a page, among those that follow another. */
+const sentAs = (t: Table, row: Row) => sizeOf(inserted(t, row)) + 1
 
 function inserted(t: Table, row: Row): Extract<Change, { kind: 'insert' }> {
   return {

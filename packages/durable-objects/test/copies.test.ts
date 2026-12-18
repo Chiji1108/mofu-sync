@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Host } from './host.ts'
+import { Host, heard as read, plain } from './host.ts'
 
 // A trial of copies between sync actors, in workerd: a workspace's rows as rows of each person's own actor.
 
@@ -115,9 +115,10 @@ test('a device of the person\'s is sent the copies, and may not write them', asy
   await comes('person/ann/tasks', [task('a', '1', 'write')])
   const heard: any[] = []
   const ws = new WebSocket(`ws://${w.at}/sync/person/ann?as=ann`)
-  ws.addEventListener('message', (e) => heard.push(JSON.parse(e.data as string)))
+  ws.binaryType = 'arraybuffer'
+  ws.addEventListener('message', (e) => heard.push(read(e)))
   await new Promise((open, no) => (ws.addEventListener('open', open), ws.addEventListener('error', no)))
-  ws.send(JSON.stringify({ type: 'hello', contract: await tell('person/ann/digest'), client: 'd', account: 'ann', actor: null, cursor: null, syncedIdentity: null }))
+  ws.send(plain.fromDevice({ type: 'hello', contract: await tell('person/ann/digest'), client: 'd', account: 'ann', actor: null, cursor: null, syncedIdentity: null }))
   const until = async (is: () => boolean) => {
     for (const end = Date.now() + 5000; !is(); await new Promise((r) => setTimeout(r, 5))) assert.ok(Date.now() < end, JSON.stringify(heard))
   }
@@ -127,7 +128,7 @@ test('a device of the person\'s is sent the copies, and may not write them', asy
   await tell('workspace/a/retitle', { id: '1', title: 'rewrite' })
   await until(() => changes().length === 2)
   assert.deepEqual([changes()[1].kind, changes()[1].values], ['update', { title: 'rewrite' }])
-  ws.send(JSON.stringify({ type: 'push', batch: 1, ops: [{ seq: 1, table: 'my_tasks', key: ['a', '1'], gen: changes()[0].gen, kind: 'update', values: { title: { value: 'mine', base: 0 } } }] }))
+  ws.send(plain.fromDevice({ type: 'push', batch: 1, ops: [{ seq: 1, table: 'my_tasks', key: ['a', '1'], gen: changes()[0].gen, kind: 'update', values: { title: { value: 'mine', base: 0 } } }] }))
   await until(() => heard.some((m) => m.results?.length))
   assert.deepEqual(heard.find((m) => m.results?.length).results, [[1, 'rejected', 'only the server writes this']])
   ws.close()

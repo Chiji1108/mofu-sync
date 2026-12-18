@@ -77,7 +77,7 @@ const make = (options: Partial<Options> & { taken?: false } = {}) => {
   const sockets = new Map<string, Connection & { got: any[]; closed: boolean }>()
   const socket = (identity: string) => {
     if (!sockets.has(identity)) {
-      const s = { client: `c-${identity}`, identity, place: null, got: [] as any[], closed: false, send: (m: string) => void s.got.push(JSON.parse(m)), close: () => void (s.closed = true) }
+      const s = { client: `c-${identity}`, identity, place: null, got: [] as any[], closed: false, send: (m: object) => void s.got.push(JSON.parse(JSON.stringify(m))), close: () => void (s.closed = true) }
       sockets.set(identity, s)
       core.hello(s, { type: 'hello', contract: '', client: s.client, account: identity, actor: null, cursor: null, syncedIdentity: null })
     }

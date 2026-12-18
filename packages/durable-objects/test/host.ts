@@ -3,7 +3,14 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { buildSync } from 'esbuild'
 import * as workerd from 'workerd'
-import type { Ask, Change, Changes, Operation, Page, Result, Value, Welcome } from '@mofu-sync/server'
+import type { Ask, Change, FromDevice, Operation, Page, Result, Value, Welcome } from '@mofu-sync/server'
+import { encoder, fromActor } from '@mofu-sync/definition/wire'
+
+/** A generation of a test's: any bytes are one, and these are a name's. */
+export const hex = (text: string) => Buffer.from(text).toString('hex')
+/** What a test's own socket says and hears, where it sends no bytes of a column's: the messages as the code holds them. */
+export const plain = encoder({ tables: [] })
+export const heard = (e: MessageEvent) => fromActor(new Uint8Array(e.data as ArrayBuffer))
 
 /** A Worker, what its imports are to stand for, and the actors it exports by the names of their bindings: `TestActor` alone, where it is not said. */
 export type Script = { entry: string; alias?: Record<string, string>; actors?: Record<string, string>; flags?: string[] }
@@ -124,12 +131,13 @@ export class Client {
     this.part = []
     const ws = new WebSocket(`ws://${this.host.at}/?as=${this.identity}`)
     this.ws = ws
-    ws.addEventListener('message', (e) => ws === this.ws && this.read(e.data as string))
+    ws.binaryType = 'arraybuffer'
+    ws.addEventListener('message', (e) => ws === this.ws && this.read(e.data as ArrayBuffer))
     ws.addEventListener('close', () => {
       if (ws === this.ws) this.ws = undefined
     })
     await new Promise((open, no) => (ws.addEventListener('open', open), ws.addEventListener('error', no)))
-    ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: this.id, account: this.identity, actor: this.actor, cursor: this.cursor, syncedIdentity: this.identity }))
+    this.say({ type: 'hello', contract: '01', client: this.id, account: this.identity, actor: this.actor, cursor: this.cursor, syncedIdentity: this.identity })
   }
   disconnect() {
     const ws = this.ws
@@ -141,17 +149,21 @@ export class Client {
     return !!this.ws
   }
   next() {
-    this.ws!.send(JSON.stringify({ type: 'next' }))
+    this.say({ type: 'next' })
   }
   /** The page that answers. It is only looked at: this client holds no partition. */
   ask(what: Ask) {
-    this.ws!.send(JSON.stringify(what))
+    this.say(what)
     return new Promise<Page>((answered) => (this.paged = answered))
   }
-  private read(data: string) {
-    const m = JSON.parse(data) as Welcome | Changes | Page
+  private say(m: FromDevice) {
+    this.ws!.send(plain.fromDevice(m))
+  }
+  private read(data: ArrayBuffer) {
+    const m = fromActor(new Uint8Array(data))
+    if (m.type !== 'welcome' && m.type !== 'changes' && m.type !== 'page') return
     this.messages++
-    this.largest = Math.max(this.largest, data.length)
+    this.largest = Math.max(this.largest, data.byteLength)
     if (m.type === 'welcome') return void (this.welcome = m)
     if (m.type === 'page') return this.paged?.(m)
     for (const c of m.changes) this.part.push(c)
@@ -187,10 +199,10 @@ export class Client {
     if (!this.caughtUp || !this.ws || this.outbox.length === 0 || (this.sent && this.pushedHere)) return
     this.sent ||= this.outbox.at(-1)!.seq
     this.pushedHere = true
-    this.ws.send(JSON.stringify({ type: 'push', batch: this.sent, ops: this.outbox.filter((o) => o.seq <= this.sent) }))
+    this.say({ type: 'push', batch: this.sent, ops: this.outbox.filter((o) => o.seq <= this.sent) })
   }
   insert(key: string, title: string) {
-    this.outbox.push({ seq: ++this.seq, table: 'tasks', key: [key], gen: `${this.id}.${this.seq}`, kind: 'insert', values: { id: key, title, state: 'open', votes: 0 }, seen: this.cursor ?? 0 })
+    this.outbox.push({ seq: ++this.seq, table: 'tasks', key: [key], gen: hex(`${this.id}.${this.seq}`), kind: 'insert', values: { id: key, title, state: 'open', votes: 0 }, seen: this.cursor ?? 0 })
     this.push()
   }
   set(key: string, column: string, value: Value) {

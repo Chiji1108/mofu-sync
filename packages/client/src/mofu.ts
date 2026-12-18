@@ -2,7 +2,8 @@
 // (device.ts); here are its sockets, and who is told what.
 
 import { relayed, relayMax, type Definition } from '@mofu-sync/definition'
-import type { Ask, Attach, Attached, Changes, Incompatible, Next, Page, Push, Refused, Said, Say, Stored, Value, Values, Welcome } from '@mofu-sync/server'
+import { encoder, fromActor } from '@mofu-sync/definition/wire'
+import type { Ask, Attach, Next, Push, Say, Value, Values } from '@mofu-sync/server'
 import { Attachments } from './attachments.ts'
 import { ClientUnconfirmed, Device, type OperationOutcome, type Part, type Session } from './device.ts'
 import { OutOfStep, type Place, type Ranges } from './rows.ts'
@@ -379,6 +380,8 @@ export class Actor {
   private mofu: Mofu
   private wanted = false
   private ws?: WebSocket
+  /** What writes its messages as a socket carries them. */
+  private written?: ReturnType<typeof encoder>
   private session?: Session
   private opening = false
   private tries = 0
@@ -394,6 +397,10 @@ export class Actor {
   readonly status: Live<Status>
   /** What is done for this actor is done one thing at a time, in the order it came. */
   private last: Promise<unknown> = Promise.resolve()
+
+  private get wire() {
+    return (this.written ??= encoder(this.mofu.options.definitions.find((d) => d.manifest.actor === this.kind)!.manifest))
+  }
 
   /** @internal */
   constructor(mofu: Mofu, name: string) {
@@ -657,10 +664,12 @@ export class Actor {
       if (!this.wanted || this.stopped || !this.mofu.sends) return ws.close()
       this.ws = ws
       this.session = session
-      const greet = () => this.ws === ws && ws.send(JSON.stringify(hello))
+      // Every message is bytes, each way.
+      ws.binaryType = 'arraybuffer'
+      const greet = () => this.ws === ws && ws.send(this.wire.fromDevice(hello))
       if (ws.readyState === ws.OPEN) greet()
       else ws.addEventListener('open', greet)
-      ws.addEventListener('message', (e) => void this.turn(() => this.read(ws, e.data as string)).catch((e) => this.failed(ws, e)))
+      ws.addEventListener('message', (e) => void this.turn(() => this.read(ws, e.data as ArrayBuffer)).catch((e) => this.failed(ws, e)))
       ws.addEventListener('close', () => this.ws === ws && this.lost('offline'))
     }).catch((e) => {
       this.opening = false
@@ -669,11 +678,11 @@ export class Actor {
     })
   }
 
-  private async read(ws: WebSocket, data: string) {
+  private async read(ws: WebSocket, data: ArrayBuffer) {
     if (this.ws !== ws) return
     const { device } = this.mofu
     const session = this.session!
-    const m = JSON.parse(data) as Welcome | Incompatible | Refused | Changes | Page | Said | Attached | Stored
+    const m = fromActor(new Uint8Array(data))
     if (m.type === 'attached') return this.attachments.attached(m)
     if (m.type === 'stored') {
       await this.attachments.stored(m.id)
@@ -707,7 +716,7 @@ export class Actor {
     this.mofu.look()
   }
   private say(ws: WebSocket, m: Push | Next | Ask | Say | Attach) {
-    if (this.ws === ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(m))
+    if (this.ws === ws && ws.readyState === ws.OPEN) ws.send(this.wire.fromDevice(m))
   }
 
   /** @internal What was written is sent, and what is wanted is asked for. */

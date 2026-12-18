@@ -27,7 +27,7 @@ const make = (more: Partial<Options> = {}) => {
 }
 const connect = (core: Core, client = 'a') => {
   const sent: string[] = []
-  const line: Connection = { client, identity: 'alice', place: null, send: (m) => void sent.push(m), close: () => {} }
+  const line: Connection = { client, identity: 'alice', place: null, send: (m) => void sent.push(JSON.stringify(m)), close: () => {} }
   core.hello(line, { type: 'hello', contract: '', client, account: 'alice', actor: null, cursor: null, syncedIdentity: 'alice' })
   const read = () => sent.splice(0).map((m) => JSON.parse(m) as Changes | Page)
   return { line, read, sent }

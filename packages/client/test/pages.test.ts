@@ -56,7 +56,7 @@ class Phone {
     if (this.line) core.closed(this.line)
     const { session, hello } = await this.device.open('workspace/w')
     Object.assign(this, { session, up: [], down: [] })
-    const line: Connection = { client: this.id, identity: this.identity, place: null, send: (m) => void (this.line === line && this.down.push(JSON.parse(m))), close: () => void (this.line === line && (this.line = undefined)) }
+    const line: Connection = { client: this.id, identity: this.identity, place: null, send: (m) => void (this.line === line && this.down.push(JSON.parse(JSON.stringify(m)))), close: () => void (this.line === line && (this.line = undefined)) }
     this.line = line
     core.hello(line, hello)
   }

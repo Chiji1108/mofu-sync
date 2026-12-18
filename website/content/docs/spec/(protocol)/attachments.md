@@ -43,7 +43,7 @@ been told is stored.
 | --- | --- |
 | id | the attachment id |
 | size | as the reference has it |
-| mediaType | the reference's `type`. A message's own `type` says which message it is |
+| media_type | the reference's `type` |
 
 ## What the actor does with it
 

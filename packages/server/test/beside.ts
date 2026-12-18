@@ -4,7 +4,7 @@ import type { Manifest } from '@mofu-sync/definition'
 import { fromBase64, toBase64, type Merged } from '@mofu-sync/definition/merge'
 import { Actor, PAGE, additive, everyone, merge, type Ask, type Change, type Down, type Hello, type Op, type Push, type Row, type Say, type ServerWrite, type Socket, type Visibility } from '../../model/src/model.ts'
 import { World, type Step } from '../../model/src/world.ts'
-import { Core, Rejected, type Change as Sent, type Changes, type Connection, type Operation, type Page, type Relaying, type Resolution, type Said, type Visibility as Seen, type Welcome } from '../src/index.ts'
+import { Core, Rejected, type Change as Sent, type Changes, type Connection, type FromActor, type Operation, type Page, type Relaying, type Resolution, type Said, type Visibility as Seen, type Welcome } from '../src/index.ts'
 import { copyOf, nodeSql } from './node.ts'
 
 // The core beside the model. The world of packages/model is given an actor that does each thing twice: as the model does
@@ -91,9 +91,9 @@ class Line implements Connection {
     this.client = client
     this.identity = identity
   }
-  send(message: string) {
+  send(message: FromActor) {
     assert.ok(!this.closed, 'something was sent on a connection that was closed')
-    this.sent.push(message)
+    this.sent.push(JSON.stringify(message))
   }
   close() {
     this.closed = true

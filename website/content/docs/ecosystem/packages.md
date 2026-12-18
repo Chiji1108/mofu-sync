@@ -69,7 +69,7 @@ In `packages/`, with tests. None is published.
 
 | | What is there |
 | --- | --- |
-| `definition` | a definition's encoding and digest, and whether one only adds to another |
+| `definition` | a definition's encoding and digest, and whether one only adds to another; the messages of a socket as protobuf, written and read |
 | `drizzle` | `synced`, `define`, the column strategies, a device's `arrival` and `isPending` |
 | `yjs` | the Yjs format |
 | `cli` | `mofu generate`, and `mofu check` |
@@ -102,7 +102,7 @@ And these are not refused, but missing:
 - **A bound on what a device takes in at once that does not grow at all.** A difference sent in parts is kept in the device's database
   until its last, and taken in a thousand rows at a time; the keys of one table's rows are still held in memory together
   ([Open questions](/docs/spec/open)).
-- **The wire format**: messages are JSON.
+- **Keepalive.** No device sends `ping`, and no host answers it ([Staying connected](/docs/spec/keepalive)).
 - **Drizzle's `casing` option**, on a device. A column is written under the name it has in SQLite.
 
 How it is checked:

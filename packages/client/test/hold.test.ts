@@ -2,7 +2,8 @@ import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import fc from 'fast-check'
-import { Core, type Connection as Line } from '@mofu-sync/server'
+import { Core, type Connection as Line, type FromActor } from '@mofu-sync/server'
+import { encoder, fromDevice } from '@mofu-sync/definition/wire'
 import { nodeSql } from '../../server/test/node.ts'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { Tabs } from '../src/index.ts'
@@ -23,6 +24,9 @@ const workspace = text()
 const lines = sqliteTable('lines', { id, room: text().notNull(), body: text().notNull(), workspace })
 const tasks = sqliteTable('tasks', { id, body: text().notNull(), workspace })
 const definition = definitionOf(manifest.tables)
+const wire = encoder(definition.manifest)
+/** A generation of the server's own, as bytes in hex: a socket carries it as bytes. */
+const gen = (n: number) => n.toString(16).padStart(16, '0')
 const create = (more = '') => `create table lines (id text primary key not null, room text not null, body text not null${more}); create table tasks (id text primary key not null, body text not null${more})`
 const turn = () => new Promise<void>((r) => setImmediate(r))
 const rest = async (n = 12) => { for (let i = 0; i < n; i++) await turn() }
@@ -39,7 +43,7 @@ class World {
   online = true
   may = true
   /** What every hello is answered, where it is not the core that answers. */
-  says?: object
+  says?: FromActor
   sockets = new Set<Socket>()
   opened = 0
   made = 0
@@ -163,7 +167,7 @@ class Socket extends EventTarget {
     world.sockets.add(this)
     world.opened++
     assert.ok([...world.sockets].filter((s) => s.name === name && s.readyState < 2).length <= 1, 'one connection to an actor at a time')
-    this.line = { client: '', identity: 'me', place: null, send: (m) => void setImmediate(() => !this.left && (this.readyState === 1 || this.world.online) && this.tab.alive && this.dispatchEvent(new MessageEvent('message', { data: m }))), close: () => this.cut() }
+    this.line = { client: '', identity: 'me', place: null, send: (m) => void setImmediate(() => !this.left && (this.readyState === 1 || this.world.online) && this.tab.alive && this.dispatchEvent(new MessageEvent('message', { data: wire.fromActor(m).buffer }))), close: () => this.cut() }
     setImmediate(() => {
       if (this.readyState !== 0) return
       if (!world.online) return this.cut()
@@ -171,13 +175,13 @@ class Socket extends EventTarget {
       this.dispatchEvent(new Event('open'))
     })
   }
-  send(data: string) {
-    const m = JSON.parse(data)
+  send(data: Uint8Array) {
+    const m = fromDevice(data)
     setImmediate(() => {
       if (this.readyState !== 1) return
       const { core } = this.world.server(this.name)
       const { says } = this.world
-      if (m.type === 'hello' && says) return this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(says) })), this.cut()
+      if (m.type === 'hello' && says) return this.dispatchEvent(new MessageEvent('message', { data: wire.fromActor(says).buffer })), this.cut()
       if (m.type === 'hello') Object.assign(this.line, { client: m.client }), core.hello(this.line, m)
       else if (m.type === 'push') core.push(this.line, m)
       else if (m.type === 'ask') core.ask(this.line, m)
@@ -219,7 +223,7 @@ test('whatever tabs hold, let go of, load and are killed at, what is held comes,
   const seen = { loads: 0, aborted: 0, swept: 0, kills: 0, takeovers: 0, unavailableLoads: 0, offlineReady: 0, unavailable: 0, removed: 0 }
   await fc.assert(fc.asyncProperty(fc.array(step, { minLength: 5, maxLength: 60, size: 'max' }), async (steps) => {
     const w = new World()
-    for (const [name, { core }] of w.cores) for (let i = 0; i < 5; i++) for (const r of ['a', 'b']) core.insert('lines', { id: `${name}-${r}${i}`, room: r, body: 'x' }, `g${w.made++}`)
+    for (const [name, { core }] of w.cores) for (let i = 0; i < 5; i++) for (const r of ['a', 'b']) core.insert('lines', { id: `${name}-${r}${i}`, room: r, body: 'x' }, gen(w.made++))
     await w.open()
     const loads: { tab: Tab; done?: true; failed?: unknown; aborts?: AbortController; what: object }[] = []
     /** When somebody last held a room, by what the test did. */
@@ -255,7 +259,7 @@ test('whatever tabs hold, let go of, load and are killed at, what is held comes,
       else if (s.do === 'server') {
         const { core, db } = w.server(s.of)
         const at = db.prepare('select id from lines where room = ? order by _mofu_arrival desc limit 1').get(s.room)
-        if (s.what === 'insert') core.insert('lines', { id: `s${w.made}`, room: s.room, body: 'x' }, `g${w.made++}`)
+        if (s.what === 'insert') core.insert('lines', { id: `s${w.made}`, room: s.room, body: 'x' }, gen(w.made++))
         else if (at && s.what === 'edit') core.update('lines', [at.id as string], { body: `e${w.made++}` })
         else if (at) core.delete('lines', [at.id as string])
       } else if (s.do === 'write') { w.db.prepare(`insert into lines values (?, ?, 'mine', ?)`).run(`m${w.made++}`, s.room, s.of); w.commit() }
@@ -343,7 +347,7 @@ test('whatever tabs hold, let go of, load and are killed at, what is held comes,
 
 const steady = async () => {
   const w = new World()
-  for (let i = 0; i < 5; i++) for (const r of ['a', 'b']) w.server('one').core.insert('lines', { id: `${r}${i}`, room: r, body: 'x' }, `g${w.made++}`)
+  for (let i = 0; i < 5; i++) for (const r of ['a', 'b']) w.server('one').core.insert('lines', { id: `${r}${i}`, room: r, body: 'x' }, gen(w.made++))
   const tab = await w.open()
   const actor = tab.sync.actor(definition, 'one')
   return { w, tab, actor, a: actor.partition(lines, 'a'), b: actor.partition(lines, 'b'), none: actor.partition(lines, 'none') }
@@ -498,7 +502,7 @@ for (const by of ['that connects', 'that does not'] as const) test(`removed from
   await (by === 'that connects' ? here : there)!.removeFromDevice()
   await until('both are told', () => here!.connection.current === 'removed' && there!.connection.current === 'removed')
   assert.deepEqual(await Promise.all([here, there].map((x) => ended(x!.partition(lines, 'b').loadNewest()))), ['removed', 'removed'])
-  w.server('one').core.insert('lines', { id: 'late', room: 'a', body: 'x' }, 'late')
+  w.server('one').core.insert('lines', { id: 'late', room: 'a', body: 'x' }, gen(1e6))
   await new Promise((r) => setTimeout(r, 60))
   assert.deepEqual([w.local('one', 'a'), w.sockets.size], [[], 0], 'it does not come back by itself')
   // Every screen lets go, and one is opened at once.

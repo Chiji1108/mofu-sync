@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildSync } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
+import { heard, hex, plain } from './host.ts'
 
 // Attachments from one end to the other, in workerd with the R2 that Miniflare runs: a device asks on its socket, sends the parts
 // and completes over HTTP through `routeSync`, and others read. The rules are the core's, and are checked there.
@@ -33,12 +34,13 @@ class Device {
   }
   async connect() {
     this.ws = new WebSocket(`ws://${this.s.at}/sync/room/one?as=${this.identity}`)
+    this.ws.binaryType = 'arraybuffer'
     this.ws.addEventListener('message', (e) => {
-      this.got.push(JSON.parse(e.data as string))
+      this.got.push(heard(e))
       for (const done of this.waiting.splice(0)) done()
     })
     await new Promise((open) => this.ws.addEventListener('open', open))
-    this.ws.send(JSON.stringify({ type: 'hello', contract: this.s.digest, client: `client of ${this.identity}`, account: this.identity, actor: null, cursor: null, syncedIdentity: null }))
+    this.ws.send(plain.fromDevice({ type: 'hello', contract: this.s.digest, client: `client of ${this.identity}`, account: this.identity, actor: null, cursor: null, syncedIdentity: null }))
     await this.told((m) => m.type === 'changes' || m.type === 'refused')
     return this
   }
@@ -52,13 +54,13 @@ class Device {
   }
   async attach(id: string, size: number, type = 'image/png') {
     const from = this.got.length
-    this.ws.send(JSON.stringify({ type: 'attach', id, size, mediaType: type }))
+    this.ws.send(plain.fromDevice({ type: 'attach', id, size, mediaType: type }))
     const { type: _, id: __, ...answer } = await this.told((m) => m.type === 'attached' && m.id === id, from)
     return answer
   }
   async insert(key: string, file: object) {
     const from = this.got.length
-    this.ws.send(JSON.stringify({ type: 'push', batch: ++this.batch, ops: [{ seq: 1, table: 'files', key: [key], gen: `g-${key}`, kind: 'insert', values: { id: key, file: JSON.stringify(file) }, seen: 0 }] }))
+    this.ws.send(plain.fromDevice({ type: 'push', batch: ++this.batch, ops: [{ seq: 1, table: 'files', key: [key], gen: hex(key), kind: 'insert', values: { id: key, file: JSON.stringify(file) }, seen: 0 }] }))
     const [, result, reason] = (await this.told((m) => m.type === 'changes' && m.results, from)).results[0]
     return reason ? `${result}: ${reason}` : result
   }

@@ -2,9 +2,10 @@
 // It knows tables by their names, and a definition as its manifest. What an app writes, with Drizzle's tables, is over it (index.ts).
 
 import type { Manifest } from '@mofu-sync/definition'
+import { encoder, fromDevice } from '@mofu-sync/definition/wire'
 import { Events } from '@mofu-sync/server/events'
 import { r2, type Answered, type Asked } from './files.ts'
-import { Core, content, type Ask, type Attach, type Connection, type Entry, type Hello, type Key, type Next, type Options, type Push, type Rec, type Refused, type Say, type Sql, type Value, type Values } from '@mofu-sync/server'
+import { Core, content, type Connection, type Entry, type FromActor, type Key, type Options, type Rec, type Sql, type Value, type Values } from '@mofu-sync/server'
 
 export { Rejected, type Access, type Entry, type Key, type Told, type Value, type Values, type Write } from '@mofu-sync/server'
 
@@ -78,7 +79,7 @@ export async function toActor(request: Request, to: { actor: { fetch(request: Re
     if (request.headers.get('upgrade') !== 'websocket') return new Response(null, { status: 401 })
     const { 0: theirs, 1: ours } = new WebSocketPair()
     ours.accept()
-    ours.send(JSON.stringify({ type: 'refused', reason: 'unauthenticated' } satisfies Refused))
+    ours.send(encoder({ tables: [] }).fromActor({ type: 'refused', reason: 'unauthenticated' }))
     ours.close(1000)
     return new Response(null, { status: 101, webSocket: theirs, headers: taken(request) })
   }
@@ -99,8 +100,10 @@ class Socket implements Connection {
   readonly client: string
   readonly identity: string
   private kept: Kept
-  constructor(ws: WebSocket, client: string, identity: string, kept: Kept = { place: null }) {
+  private wire: Wire
+  constructor(ws: WebSocket, wire: Wire, client: string, identity: string, kept: Kept = { place: null }) {
     this.ws = ws
+    this.wire = wire
     this.client = client
     this.identity = identity
     this.kept = kept
@@ -127,14 +130,15 @@ class Socket implements Connection {
   set presences(presences) {
     this.keep({ presences })
   }
-  send(message: string) {
+  send(message: FromActor) {
     // One that has closed is told of soon enough, by `webSocketClose`.
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(message)
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(this.wire.fromActor(message))
   }
   close() {
     this.ws.close(1000)
   }
 }
+type Wire = ReturnType<typeof encoder>
 type Kept = Pick<Connection, 'as' | 'place' | 'presences'>
 /** One that has not been welcomed has no `client` yet, or no `as`. */
 type Attached = { identity: string; client?: string } & Partial<Kept>
@@ -151,10 +155,12 @@ export class SyncActor {
   private tellAt?: number
   /** How many calls to the stream failed, one after another. */
   private failed = 0
+  private wire: Wire
 
   constructor(ctx: DurableObjectState, options: ActorOptions) {
     this.ctx = ctx
     this.options = options
+    this.wire = encoder(options.manifest)
     if (options.downstream && ctx.id.name === undefined) throw new Error('an actor that tells downstream has a name: it is reached by `getByName`')
     const sql = storageSql(ctx.storage)
     const { changed, within } = options
@@ -186,7 +192,7 @@ export class SyncActor {
   }
 
   private socket(ws: WebSocket, client: string, identity: string, kept?: Kept): Socket {
-    const socket = new Socket(ws, client, identity, kept)
+    const socket = new Socket(ws, this.wire, client, identity, kept)
     this.sockets.set(ws, socket)
     return socket
   }
@@ -204,7 +210,9 @@ export class SyncActor {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     try {
-      const m = JSON.parse(message as string) as Hello | Push | Next | Ask | Say | Attach
+      // A frame of text is no message of Mofu's.
+      if (typeof message === 'string') throw new Error('a message is bytes')
+      const m = fromDevice(new Uint8Array(message))
       if (m.type === 'hello') {
         const { identity } = ws.deserializeAttachment() as Attached
         this.core.hello(this.socket(ws, m.client, identity), m)
@@ -384,4 +392,4 @@ export class SyncActor {
 }
 
 /** 8 random bytes, as text. */
-export const newGeneration = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(8))))
+export const newGeneration = () => (crypto.getRandomValues(new Uint8Array(8)) as unknown as { toHex(): string }).toHex()

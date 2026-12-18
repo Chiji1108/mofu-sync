@@ -39,7 +39,7 @@ class Taker {
     this.aside = []
     this.inbox = []
     this.closed = this.caughtUp = this.pushedHere = false
-    const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(m)), close: () => void (this.line === line && (this.closed = true)) }
+    const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(JSON.stringify(m))), close: () => void (this.line === line && (this.closed = true)) }
     this.line = line
     core.hello(line, { type: 'hello', contract: '', client: this.id, account: 'x', actor: this.cursor === null ? null : 'a', cursor: this.cursor, syncedIdentity: 'x' })
   }

@@ -1,0 +1,10 @@
+# `pnpm generate`: the messages of proto/ as TypeScript, in src/gen. What is generated is kept in the repository.
+version: v2
+clean: true
+plugins:
+  - local: protoc-gen-es
+    out: src/gen
+    opt:
+      # Not TypeScript: its enums are not syntax that is only erased, and Node runs these files as they are.
+      - target=js+dts
+      - import_extension=js

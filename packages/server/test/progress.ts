@@ -14,7 +14,7 @@ for (const per of [0, 1000, 2000, 3000, 3500, 4000, 5000, 20000]) {
   const text = (n: number) => String(n).padEnd(200, 'x')
   core.transaction(() => { for (let i = 0; i < 20000; i++) core.insert('t', { id: `r${i}`, v: text(0) }, `g${i}`) })
   let parts = 0, bytes = 0, more = false, done = false
-  const line: Connection = { client: 'c', identity: 'a', place: null, close: () => {}, send: (m) => { const x = JSON.parse(m); if (x.type !== 'changes') return; parts++; bytes += m.length; more = !!x.more; done = !more } }
+  const line: Connection = { client: 'c', identity: 'a', place: null, close: () => {}, send: (x) => { if (x.type !== 'changes') return; parts++; bytes += JSON.stringify(x).length; more = !!x.more; done = !more } }
   core.hello(line, { type: 'hello', contract: '', client: 'c', account: 'a', actor: null, cursor: null, syncedIdentity: 'a' })
   let at = 0
   while (!done && parts < 200) {

@@ -6,8 +6,9 @@ import { join } from 'node:path'
 import * as Y from 'yjs'
 import { digest, type Manifest } from '@mofu-sync/definition'
 import { toBase64 } from '@mofu-sync/definition/merge'
-import type { Changes, Operation, Said, Values } from '@mofu-sync/server'
-import { Host, until } from './host.ts'
+import type { Changes, FromDevice, Operation, Said, Values } from '@mofu-sync/server'
+import { encoder } from '@mofu-sync/definition/wire'
+import { Host, heard, hex, until } from './host.ts'
 
 // An app's server in workerd, through what an app is given: its rows as Drizzle has them, its checks, its members.
 
@@ -34,6 +35,7 @@ const manifest: Manifest = {
     { name: 'log', key: ['id'], paged: false, columns: [value('id'), value('line')] },
   ],
 }
+const wire = encoder(manifest)
 const older = (without: string): Manifest => ({ ...manifest, tables: manifest.tables.map((t) => ({ ...t, columns: t.columns.filter((c) => c.name !== without) })) })
 
 /** A socket, and what is heard on it. */
@@ -50,15 +52,16 @@ class Line {
   }
   async open(client = this.who, contract = digest(manifest), kind = 'app') {
     const ws = (this.ws = new WebSocket(`ws://${this.host.at}/sync/${kind}/one${this.who && `?as=${this.who}`}`))
-    ws.addEventListener('message', (e) => this.heard.push(JSON.parse(e.data as string)))
+    ws.binaryType = 'arraybuffer'
+    ws.addEventListener('message', (e) => this.heard.push(heard(e)))
     ws.addEventListener('close', () => (this.closed = true))
     await new Promise((open, no) => (ws.addEventListener('open', open), ws.addEventListener('error', no)))
     this.send({ type: 'hello', contract, client, account: this.who, actor: null, cursor: null, syncedIdentity: null })
     await until('it is answered', () => this.heard.length > 0)
     return this
   }
-  send(m: object) {
-    this.ws.send(JSON.stringify(m))
+  send(m: FromDevice) {
+    this.ws.send(wire.fromDevice(m))
   }
   close() {
     this.ws.close()
@@ -66,12 +69,12 @@ class Line {
   /** One operation as a batch, and the result of it. */
   async push(op: object): Promise<string[]> {
     const seq = ++this.seq
-    this.send({ type: 'push', batch: seq, ops: [{ table: 'tasks', gen: 'g', ...op, seq } as Operation] })
+    this.send({ type: 'push', batch: seq, ops: [{ table: 'tasks', gen: 'a0', ...op, seq } as Operation] })
     const of = () => (this.heard as Changes[]).find((m) => m.batch?.number === seq && m.results?.length)
     await until('the batch is answered', () => !!of())
     return of()!.results![0]!.slice(1) as string[]
   }
-  insert(id: string, values: Values, gen = `g-${id}`) {
+  insert(id: string, values: Values, gen = hex(id)) {
     return this.push({ kind: 'insert', key: [id], gen, values: { id, due_at: null, labels: '[]', done: 0, votes: 0, notes: null, ...values }, seen: 0 })
   }
   get rows() {
@@ -95,15 +98,17 @@ test('rows are to the app what Drizzle says they are, in its checks, in what it 
   const [t] = await w.tell('tasks')
   assert.deepEqual({ ...t, notes: undefined }, { id: 't', title: 'owner', due: 5000, labels: ['b'], done: false, votes: 0, size: 'small', tags: [], notes: undefined })
   // A resolution of the app's own is given a list, and what it gives is stored as one.
-  await a.push({ kind: 'update', key: ['t'], gen: 'g-t', values: { labels: { value: '["a"]', base: 0 } }, payloads: { notes: { payload: notes('two') } } })
+  await a.push({ kind: 'update', key: ['t'], gen: hex('t'), values: { labels: { value: '["a"]', base: 0 } }, payloads: { notes: { payload: notes('two') } } })
   const [after] = await w.tell('tasks')
   assert.deepEqual(after.labels, ['a', 'b'])
   const doc = new Y.Doc()
   Y.applyUpdate(doc, Uint8Array.from(after.notes))
   assert.ok(doc.getText().toString().includes('one') && doc.getText().toString().includes('two'))
-  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', amounts: { votes: { amount: 2 } } }), ['rejected', 'one vote at a time'])
-  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', values: { due_at: { value: -1, base: 0 } } }), ['rejected', 'a date that is past'])
-  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', payloads: { notes: { payload: toBase64(Uint8Array.of(255, 255, 1)) } } }), ['rejected', 'not a document in the format "yjs"'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), amounts: { votes: { amount: 2 } } }), ['rejected', 'one vote at a time'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), values: { due_at: { value: -1, base: 0 } } }), ['rejected', 'a date that is past'])
+  // An integer is one a double holds exactly: the first that is not is refused, and not rounded.
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), values: { due_at: { value: 2 ** 53, base: 0 } } }), ['rejected', 'not a value of this column'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), payloads: { notes: { payload: toBase64(Uint8Array.of(255, 255, 1)) } } }), ['rejected', 'not a document in the format "yjs"'])
   assert.deepEqual(await a.push({ kind: 'insert', table: 'log', key: ['l'], values: { id: 'l', line: 'x' }, seen: 0 }), ['rejected', 'only the server writes this'])
 
   // The server's own: a default made in code, one of the table's, and an amount.
@@ -131,8 +136,8 @@ test('of two edits in conflict the one made later stands, by the clocks of the d
   await w.tell('join', { who: 'alice', role: 'owner' })
   const a = await new Line(w, 'alice').open()
   const now = Date.now()
-  const size = (value: string, ago: number) => a.push({ kind: 'update', key: ['t'], gen: 'g-t', at: now - ago, values: { size: { value, base: 0 } } })
-  assert.deepEqual(await a.push({ kind: 'insert', key: ['t'], gen: 'g-t', at: now - 30_000, values: { id: 't', title: 'x', due_at: null, labels: '[]', done: 0, votes: 0, notes: null }, seen: 0 }), ['applied'])
+  const size = (value: string, ago: number) => a.push({ kind: 'update', key: ['t'], gen: hex('t'), at: now - ago, values: { size: { value, base: 0 } } })
+  assert.deepEqual(await a.push({ kind: 'insert', key: ['t'], gen: hex('t'), at: now - 30_000, values: { id: 't', title: 'x', due_at: null, labels: '[]', done: 0, votes: 0, notes: null }, seen: 0 }), ['applied'])
   // Neither had seen what the row held: each is in conflict with it.
   assert.deepEqual(await size('large', 10_000), ['applied'])
   assert.deepEqual(await size('medium', 20_000), ['rejected', 'it was edited later'])
@@ -142,14 +147,14 @@ test('of two edits in conflict the one made later stands, by the clocks of the d
   assert.deepEqual(await size('huge', -3_600_000), ['applied'])
   assert.deepEqual(await size('tiny', now - Date.now()), ['applied'])
   assert.equal((await w.tell('tasks'))[0].size, 'tiny')
-  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', at: 0.5, values: { size: { value: 'x', base: 0 } } }), ['rejected', 'not a time'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), at: 2 ** 60, values: { size: { value: 'x', base: 0 } } }), ['rejected', 'an integer outside the range of a synced integer'])
 })
 
 test('a set takes what each write put in and took out, whoever wrote it, and the app writes it whole', async () => {
   const w = await world()
   await w.tell('join', { who: 'alice', role: 'owner' })
   const a = await new Line(w, 'alice').open()
-  const put = (added: unknown[], removed: unknown[] = []) => a.push({ kind: 'update', key: ['t'], gen: 'g-t', elements: { tags: { added, removed } } })
+  const put = (added: unknown[], removed: unknown[] = []) => a.push({ kind: 'update', key: ['t'], gen: hex('t'), elements: { tags: { added, removed } } })
   assert.deepEqual(await a.insert('t', { title: 'x', tags: '["a"]' }), ['applied'])
   // Neither write knew of the other: nothing is in conflict, and both stand.
   assert.deepEqual(await put(['b', 1]), ['applied'])
@@ -162,8 +167,8 @@ test('a set takes what each write put in and took out, whoever wrote it, and the
   // A text and a number are two elements, and what is no set is refused.
   assert.deepEqual(await put([1, '1']), ['applied'])
   assert.deepEqual((await w.tell('tasks'))[0].tags, ['c', 'd', 1, '1'])
-  assert.deepEqual(await put([['nested']]), ['rejected', 'not elements of a set'])
-  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', values: { tags: { value: '["x"]', base: 0 } } }), ['rejected', 'not a value of this column'])
+  assert.deepEqual(await put([null]), ['rejected', 'not elements of a set'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), values: { tags: { value: '["x"]', base: 0 } } }), ['rejected', 'not a value of this column'])
   assert.deepEqual(await a.insert('u', { title: 'x', tags: '["a","a"]' }), ['rejected', 'not values of this table'])
   assert.match((await w.tell('tag', { id: 't', tags: ['a', 'a'] })).error, /is a set/)
 })

@@ -38,7 +38,7 @@ const make = (more: Partial<Options> = {}, changed?: (e: Entry, core: Core) => v
 }
 const connect = (core: Core, client: string, cursor: number | null = null) => {
   const sent: string[] = []
-  const line: Connection = { client, identity: 'alice', place: null, send: (m) => void sent.push(m), close: () => {} }
+  const line: Connection = { client, identity: 'alice', place: null, send: (m) => void sent.push(JSON.stringify(m)), close: () => {} }
   core.hello(line, { type: 'hello', contract: '', client, account: 'alice', actor: cursor === null ? null : 'actor', cursor, syncedIdentity: 'alice' })
   const read = () => sent.splice(0).map((m) => JSON.parse(m)).filter((m) => m.type === 'changes') as Changes[]
   return { line, read, sent }
@@ -52,6 +52,15 @@ test('a column a device does not send has the default of the table, and the othe
   core.push(a.line, { type: 'push', batch: 1, ops: [insert(1, 't', { title: 'Buy milk' })] })
   assert.deepEqual(a.read()[0]!.results, [[1, 'applied']])
   assert.deepEqual((b.read()[0]!.changes[0] as { values: object }).values, { id: 't', title: 'Buy milk', state: 'open', votes: 0 })
+})
+
+test('an operation that could not be read is rejected with why, and the rest of the batch stands', () => {
+  const { core, count } = make()
+  const a = connect(core, 'a')
+  a.read()
+  core.push(a.line, { type: 'push', batch: 2, ops: [insert(1, 't', { title: 'One' })], unread: [{ seq: 2, unread: 'an integer outside the range of a synced integer' }] })
+  assert.deepEqual(a.read()[0]!.results, [[1, 'applied'], [2, 'rejected', 'an integer outside the range of a synced integer']])
+  assert.equal(count('tasks'), 1)
 })
 
 test('what a constraint of the table refuses is rejected, and the rest of the batch stands', () => {

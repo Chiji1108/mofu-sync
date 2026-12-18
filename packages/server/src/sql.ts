@@ -1,4 +1,4 @@
-import type { Value } from './messages.ts'
+import type { Value } from '@mofu-sync/definition/messages'
 
 /** What the core asks of a host's SQLite. Everything is synchronous. */
 export interface Sql {

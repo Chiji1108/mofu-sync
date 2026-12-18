@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { buildSync } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import type { Definition, Reference } from '@mofu-sync/definition'
+import { fromActor, fromDevice } from '@mofu-sync/definition/wire'
 import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { until } from '../../durable-objects/test/host.ts'
 import type { AttachmentLocation, Files } from '../src/index.ts'
@@ -100,9 +101,9 @@ class Phone {
       timing: { linger: 0, look: 100 },
       socket: (url, protocols) => {
         const ws = new WebSocket(`${url}?as=${this.identity}`, protocols)
-        ws.addEventListener('message', (e) => this.said.push(`< ${JSON.parse(e.data as string).type}`))
+        ws.addEventListener('message', (e) => this.said.push(`< ${fromActor(new Uint8Array(e.data as ArrayBuffer)).type}`))
         const send = ws.send.bind(ws)
-        ws.send = (data) => (this.said.push(`> ${JSON.parse(data as string).type}`), send(data))
+        ws.send = (data) => (this.said.push(`> ${fromDevice(data as Uint8Array).type}`), send(data))
         return ws
       },
       fetch: async (url, init) => {

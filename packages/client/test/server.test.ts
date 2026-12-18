@@ -35,7 +35,7 @@ class Phone {
     const { session, hello } = await this.device.open('workspace/w')
     this.session = session
     this.inbox = []
-    const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(JSON.parse(m))), close: () => void (this.line === line && (this.line = undefined)) }
+    const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(JSON.parse(JSON.stringify(m)))), close: () => void (this.line === line && (this.line = undefined)) }
     this.line = line
     core.hello(line, hello)
   }

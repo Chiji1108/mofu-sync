@@ -1,4 +1,4 @@
-import type { Key, Value, Values } from './messages.ts'
+import type { Key, Value, Values } from '@mofu-sync/definition/messages'
 import { sees, type Table } from './rows.ts'
 import { first, type Sql } from './sql.ts'
 

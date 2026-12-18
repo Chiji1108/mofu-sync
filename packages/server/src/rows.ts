@@ -1,6 +1,6 @@
 import { rowMax, type ColumnDefinition, type TableDefinition } from '@mofu-sync/definition'
 import { elementsOf, fromBase64, toBase64 } from '@mofu-sync/definition/merge'
-import type { Key, Value, Values } from './messages.ts'
+import type { Key, Value, Values } from '@mofu-sync/definition/messages'
 import { first, quote, type Sql } from './sql.ts'
 
 // Mofu's record of a row is in the row, in four columns of its own on the app's table

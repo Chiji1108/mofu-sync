@@ -78,7 +78,7 @@ class Beside {
 
   private connect(device: number) {
     const got: any[] = []
-    const socket = { client: `c${device}`, identity: String(device), place: null, got, send: (m: string) => void got.push(JSON.parse(m)), close: () => {} }
+    const socket = { client: `c${device}`, identity: String(device), place: null, got, send: (m: object) => void got.push(JSON.parse(JSON.stringify(m))), close: () => {} }
     this.sockets.set(device, socket)
     this.core.hello(socket, { type: 'hello', contract: '', client: socket.client, account: socket.identity, actor: null, cursor: null, syncedIdentity: null })
   }

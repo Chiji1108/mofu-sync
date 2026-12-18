@@ -1,7 +1,7 @@
-// The messages between a device and an actor, as this first runtime sends them: JSON. The wire format is not
-// settled (website/content/docs/spec), and nothing outside this file and the host's binding depends on it.
+// The messages between a device and an actor, as the code holds them. On a socket they are protobuf (wire.ts), and nothing
+// but that file and what holds a socket knows it.
 
-import type { Element } from '@mofu-sync/definition/merge'
+import type { Element } from './merge.ts'
 
 /** What a column holds, as SQLite gives it. Bytes are base64 here, and wherever the core holds them. */
 export type Value = string | number | null
@@ -21,6 +21,9 @@ export type Operation = { seq: number; table: string; key: Key; gen: string } & 
   | { kind: 'delete' }
 )
 
+/** An operation that could not be read, and why: the actor rejects it, and applies the others of its batch. */
+export type Unread = { seq: number; unread: string }
+
 export type Hello = {
   type: 'hello'
   contract: string
@@ -36,7 +39,8 @@ export type Hello = {
  * `own`: the versions earlier batches of this client's took, each after one and through another, of those confirmed while operations
  * waited behind them. What such a batch wrote is known to what comes after it, so it is in conflict with none of it.
  */
-export type Push = { type: 'push'; batch: number; ops: Operation[]; own?: Own }
+/** `unread`: those of its operations that could not be read. What reads a push says them, and no device does. */
+export type Push = { type: 'push'; batch: number; ops: Operation[]; own?: Own; unread?: Unread[] }
 export type Own = [after: number, through: number][]
 /** The device has the part it was sent, and takes the next. */
 export type Next = { type: 'next' }
@@ -112,3 +116,7 @@ export type Page = {
   /** The keys asked for of which there is no row. One that is neither here nor among the rows is to be asked for again. */
   gone?: Key[]
 }
+
+/** Every message a device sends, and every one an actor sends. */
+export type FromDevice = Hello | Push | Next | Ask | Say | Attach
+export type FromActor = Welcome | Incompatible | Refused | Changes | Page | Said | Attached | Stored

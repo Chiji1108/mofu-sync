@@ -36,7 +36,7 @@ a language spells one in its own way (`full_resync` on the wire,
 - **Row size**: the bytes of the values of a row's synced columns together: a text as its UTF-8, a blob as itself, an integer or a float
   as 8, a null as nothing. A synced row is 2 MB at most (2,000,000 bytes). A device and an actor count it alike, each of the row it holds; a device counts it in SQL, in a
   database whose encoding is UTF-8, as `length(cast(value as blob))` for a text or a blob, so that a device in any language counts it alike.
-- **What follows a row**: the rows that have it as their parent, and those that have them. Together they are 2 MB at most (2,000,000 bytes), each counted as the JSON the actor sends it in, and the row itself not counted. Only the actor counts it, and rejects the operation that would pass it.
+- **What follows a row**: the rows that have it as their parent, and those that have them. Together they are 2 MB at most (2,000,000 bytes), each counted as its insert written as JSON, though a socket carries it as fewer bytes, and the row itself not counted. Only the actor counts it, and rejects the operation that would pass it.
   `vectors/sizes/row.json` has cases.
 - **Attachment**: bytes kept in object storage, outside every row: one
   upload, which never changes. Its **attachment id** is 16 random bytes
