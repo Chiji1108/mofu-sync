@@ -1,8 +1,7 @@
 // What an app's server is written with: a sync actor as a class of the app's own, its tables as Drizzle declares them. Under it is
 // the actor as a Durable Object (actor.ts), which knows names and what SQLite holds; here a row is what Drizzle says it is.
 //
-// Not built: attachments, `downstream`, and the strategies `latestEdit`, `set` and `map`. An app that asks for one is told so where
-// its actor starts.
+// Not built: attachments, `downstream`, and the strategy `map`. An app that asks for one is told so where its actor starts.
 
 import { DurableObject } from 'cloudflare:workers'
 import { getTableColumns, is, sql, SQL, type InferInsertModel, type InferSelectModel } from 'drizzle-orm'
@@ -447,7 +446,8 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
 
 /** A resolution is written for what the app has in the column, and asked of what SQLite holds. */
 function resolving(column: SQLiteColumn, resolution: Resolution) {
-  if (resolution === 'latestEdit') return fail(`"${column.name}" is resolved by \`latestEdit\`, which is not built yet`)
+  // No function of two values: the core keeps the times it is judged by.
+  if (resolution === 'latestEdit') return resolution
   return ({ current, incoming, conflict }: { current: Value; incoming: Value; conflict: boolean }) => {
     const held = resolution({ current: toApp(column, current), incoming: toApp(column, incoming), conflict })
     return held instanceof Rejected ? held : toDriver(column, held)

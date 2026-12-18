@@ -31,6 +31,8 @@ export class Table {
   readonly def: SyncedTable
   readonly columns: string[]
   readonly counters: Set<string>
+  /** The columns that hold a set: a JSON array, written whole by the app, of which a write is what it put in and took out. */
+  readonly sets: Set<string>
   /** The columns that merge, and what merges them. */
   readonly merging = new Map<string, Merged>()
   readonly blobs: ReadonlySet<string>
@@ -49,10 +51,11 @@ export class Table {
     this.placed = def.partitionBy ? [def.partitionBy] : (def.parent?.by ?? [])
     this.columns = def.columns.map((c) => c.name)
     this.counters = new Set(def.columns.filter((c) => c.representation === 'counter').map((c) => c.name))
+    this.sets = new Set(def.columns.filter((c) => c.representation === 'set').map((c) => c.name))
     this.types = new Map(def.columns.map((c) => [c.name, c.type]))
     this.blobs = new Set(def.columns.filter((c) => c.type === 'blob').map((c) => c.name))
     for (const c of def.columns) {
-      if (c.representation === 'set' || c.representation === 'map') throw new Error(`"${def.name}"."${c.name}" is a ${c.representation}, which is not built yet`)
+      if (c.representation === 'map') throw new Error(`"${def.name}"."${c.name}" is a map, which is not built yet`)
       if (c.representation !== 'payload') continue
       const format = formats.get(c.format!)
       if (!format) throw new Error(`"${def.name}"."${c.name}" holds "${c.format}", and \`formats\` has no library for it`)
@@ -202,6 +205,8 @@ export class Table {
     const key = (row: 'NEW' | 'OLD') => `json_array(${this.def.key.map((c) => `${row}.${name(c)}`).join(', ')})`
     const here = (row: 'NEW' | 'OLD') => `actor = ${this.named(row)} and "table" = ${t} and "key" = ${this.keyOf(row)}`
     const seq = `(select seq from mofu_client)`
+    /** When a write is made, by this device's clock, in milliseconds: what a column resolved by the latest edit is judged by. */
+    const now = `cast((julianday('now') - 2440587.5) * 86400000 as integer)`
     const record = (row: 'NEW' | 'OLD', op: string) => `
       insert into mofu_actors (name, last_batch) select ${this.named(row)}, seq from mofu_client where not exists (select 1 from mofu_actors where name = ${this.named(row)});
       update mofu_client set seq = seq + 1;
@@ -209,7 +214,11 @@ export class Table {
     /** The confirmed row is set aside by the first write to it. */
     const aside = `case when pending then mofu else json_set(mofu, '$.was', json_object('gens', mofu -> '$.gens', 'arrival', arrival, 'versions', mofu -> '$.versions', 'restarted', mofu -> '$.restarted', 'values', ${values('OLD')})) end`
     const written = this.columns.filter((c) => !this.def.key.includes(c) && !this.placed.includes(c))
-    const plain = written.filter((c) => !this.merging.has(c))
+    const sets = written.filter((c) => this.sets.has(c))
+    const plain = written.filter((c) => !this.merging.has(c) && !this.sets.has(c))
+    /** The elements one row has in a set that the other has not: a text and a number are never one. */
+    const only = (c: string, has: 'NEW' | 'OLD', not: 'NEW' | 'OLD') => `json_each(${has}.${name(c)}) x where not exists (select 1 from json_each(${not}.${name(c)}) y where y.atom = x.atom and (y.type = 'text') = (x.type = 'text'))`
+    const put = (c: string) => `exists (select 1 from ${only(c, 'NEW', 'OLD')}) or exists (select 1 from ${only(c, 'OLD', 'NEW')})`
     const documents = [...this.merging.keys()]
     const differs = (c: string) => `OLD.${name(c)} is not NEW.${name(c)}`
     /** The operations that say a document was written, the one the row has now. */
@@ -238,7 +247,7 @@ export class Table {
     const insert = `${parent ? `
       select raise(abort, 'the row this one follows is not here') where ${parent} is null;` : ''}
       select raise(abort, 'a synced row was replaced: update it, or delete it and insert it again') where exists (select 1 from mofu_rows where ${here('NEW')} and mofu ->> '$.gens[0]' is not null);
-      ${record('NEW', `json_object('kind', 'insert', 'key', ${key('NEW')}, 'gen', lower(hex(randomblob(8))), 'values', ${values('NEW')},
+      ${record('NEW', `json_object('kind', 'insert', 'key', ${key('NEW')}, 'gen', lower(hex(randomblob(8))), 'at', ${now}, 'values', ${values('NEW')},
         'after', (select op ->> '$.gen' from mofu_outbox where ${here('NEW')} and op ->> '$.kind' = 'delete' order by seq desc limit 1), 'seen', (select seen from mofu_actors where name = ${this.named('NEW')})${parent ? `, 'parent', ${parent}` : ''})`)}
       update mofu_rows set mofu = json_set(mofu, '$.gens', json_array((select op ->> '$.gen' from mofu_outbox where seq = ${seq})), '$.versions', json('{}'), '$.restarted', json('{}')) where ${here('NEW')};
       insert into mofu_rows select ${this.named('NEW')}, ${t}, ${this.keyOf('NEW')}, null, 1, json_object('gens', json_array(op ->> '$.gen'), 'versions', json('{}'), 'restarted', json('{}'), 'was', null)
@@ -252,11 +261,12 @@ export class Table {
       make('insert', 'insert', `NEW.${this.actor} is not null`, insert),
       // A row that was the app's alone is given to a sync actor.
       make('join', 'update', `OLD.${this.actor} is null and NEW.${this.actor} is not null`, insert),
-      make('update', 'update', `OLD.${this.actor} is not null and (${[fixed, ...plain.map(differs), ...documents.map((c) => `(${wrote(c)})`)].join(' or ')})`, `
+      make('update', 'update', `OLD.${this.actor} is not null and (${[fixed, ...plain.map(differs), ...sets.map((c) => `(${put(c)})`), ...documents.map((c) => `(${wrote(c)})`)].join(' or ')})`, `
       select raise(abort, 'the key and the sync actor of a synced row cannot change, nor its partition or the row it follows') where ${fixed};
-      ${record('OLD', `json_object('kind', 'update', 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]',
+      ${record('OLD', `json_object('kind', 'update', 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]', 'at', ${now},
         'values', ${each(plain.filter((c) => !this.counters.has(c)), (c) => `json_object('value', ${held('NEW', c)}, 'base', coalesce(mofu ->> ${path('versions', c)}, arrival, 0), 'on', mofu ->> ${path('restarted', c)})`)},
         'amounts', ${each(plain.filter((c) => this.counters.has(c)), (c) => `json_object('amount', NEW.${name(c)} - OLD.${name(c)}, 'on', mofu ->> ${path('restarted', c)})`)},
+        'elements', ${each(sets, (c) => `json_object('added', json((select json_group_array(x.atom) from ${only(c, 'NEW', 'OLD')})), 'removed', json((select json_group_array(x.atom) from ${only(c, 'OLD', 'NEW')})), 'on', mofu ->> ${path('restarted', c)})`, put)},
         'payloads', ${each(documents, (c) => `json_object('on', mofu ->> ${path('restarted', c)})`, wrote)}) from mofu_rows where ${here('OLD')}`)}
       update mofu_rows set mofu = ${aside}, pending = 1 where ${here('OLD')};`),
       make('delete', 'delete', `OLD.${this.actor} is not null`, `

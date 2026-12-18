@@ -17,7 +17,7 @@ for (const v of ours) {
     for (const s of v.steps) await w.step(s)
   })
 }
-test('the vectors run are those of what the client has', () => assert.ok(ours.length >= 70, `${ours.length}`))
+test('the vectors run are those of what the client has', () => assert.ok(ours.length >= 99, `${ours.length}`))
 
 const runs = Number(process.env.RUNS ?? 500)
 /** A device connects, hears, sends and is answered. Single steps drawn alone seldom come to it. */

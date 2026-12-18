@@ -30,7 +30,7 @@ const manifest: Manifest = {
   actor: 'app',
   tables: [
     { name: 'members', key: ['user_id'], paged: false, columns: [value('user_id'), value('role')] },
-    { name: 'tasks', key: ['id'], paged: false, columns: [value('id'), value('title'), value('due_at', 'integer', true), value('labels'), value('done', 'integer'), { ...value('votes', 'integer'), representation: 'counter' }, { name: 'notes', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }, value('size')] },
+    { name: 'tasks', key: ['id'], paged: false, columns: [value('id'), value('title'), value('due_at', 'integer', true), value('labels'), value('done', 'integer'), { ...value('votes', 'integer'), representation: 'counter' }, { name: 'notes', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }, value('size'), { ...value('tags'), representation: 'set' }] },
     { name: 'log', key: ['id'], paged: false, columns: [value('id'), value('line')] },
   ],
 }
@@ -93,7 +93,7 @@ test('rows are to the app what Drizzle says they are, in its checks, in what it 
   const a = await new Line(w, 'alice').open()
   assert.deepEqual(await a.insert('t', { title: 'who am I', due_at: 5, labels: '["b"]', notes: notes('one') }), ['applied'])
   const [t] = await w.tell('tasks')
-  assert.deepEqual({ ...t, notes: undefined }, { id: 't', title: 'owner', due: 5000, labels: ['b'], done: false, votes: 0, size: 'small', notes: undefined })
+  assert.deepEqual({ ...t, notes: undefined }, { id: 't', title: 'owner', due: 5000, labels: ['b'], done: false, votes: 0, size: 'small', tags: [], notes: undefined })
   // A resolution of the app's own is given a list, and what it gives is stored as one.
   await a.push({ kind: 'update', key: ['t'], gen: 'g-t', values: { labels: { value: '["a"]', base: 0 } }, payloads: { notes: { payload: notes('two') } } })
   const [after] = await w.tell('tasks')
@@ -110,10 +110,10 @@ test('rows are to the app what Drizzle says they are, in its checks, in what it 
   await w.tell('insert', { title: 'From the server' })
   await w.tell('update', { id: 'made by the server' })
   await w.tell('reset', { id: 'made by the server' })
-  assert.deepEqual((await w.tell('tasks'))[1], { id: 'made by the server', title: 'From the server', due: 1000, labels: ['b', 'a'], done: true, votes: 0, notes: null, size: 'small' })
+  assert.deepEqual((await w.tell('tasks'))[1], { id: 'made by the server', title: 'From the server', due: 1000, labels: ['b', 'a'], done: true, votes: 0, notes: null, size: 'small', tags: [] })
   await until('the device has all of it', () => a.rows.some((c) => c.kind === 'update' && c.values.votes === 0))
   assert.deepEqual(a.rows.filter((c) => c.key[0] === 'made by the server').map((c) => c.kind !== 'delete' && c.values), [
-    { id: 'made by the server', title: 'From the server', due_at: 1, labels: '[]', done: 0, votes: 0, notes: null, size: 'small' },
+    { id: 'made by the server', title: 'From the server', due_at: 1, labels: '[]', done: 0, votes: 0, notes: null, size: 'small', tags: '[]' },
     { done: 1, votes: 2, labels: '["b","a"]' }, { votes: 0 },
   ])
   await until('it is cheered', () => a.said.length > 0)
@@ -124,6 +124,48 @@ test('rows are to the app what Drizzle says they are, in its checks, in what it 
 
   assert.match((await w.tell('db')).error, /is synced/)
   assert.match((await w.tell('no key')).error, /by its key: id/)
+})
+
+test('of two edits in conflict the one made later stands, by the clocks of the devices, in whatever order they arrive', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice', role: 'owner' })
+  const a = await new Line(w, 'alice').open()
+  const now = Date.now()
+  const size = (value: string, ago: number) => a.push({ kind: 'update', key: ['t'], gen: 'g-t', at: now - ago, values: { size: { value, base: 0 } } })
+  assert.deepEqual(await a.push({ kind: 'insert', key: ['t'], gen: 'g-t', at: now - 30_000, values: { id: 't', title: 'x', due_at: null, labels: '[]', done: 0, votes: 0, notes: null }, seen: 0 }), ['applied'])
+  // Neither had seen what the row held: each is in conflict with it.
+  assert.deepEqual(await size('large', 10_000), ['applied'])
+  assert.deepEqual(await size('medium', 20_000), ['rejected', 'it was edited later'])
+  assert.equal((await w.tell('tasks'))[0].size, 'large')
+  assert.deepEqual(await size('medium', 5_000), ['applied'])
+  // A clock that runs an hour fast is taken to say now: it does not stand against an edit made after it.
+  assert.deepEqual(await size('huge', -3_600_000), ['applied'])
+  assert.deepEqual(await size('tiny', now - Date.now()), ['applied'])
+  assert.equal((await w.tell('tasks'))[0].size, 'tiny')
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', at: 0.5, values: { size: { value: 'x', base: 0 } } }), ['rejected', 'not a time'])
+})
+
+test('a set takes what each write put in and took out, whoever wrote it, and the app writes it whole', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice', role: 'owner' })
+  const a = await new Line(w, 'alice').open()
+  const put = (added: unknown[], removed: unknown[] = []) => a.push({ kind: 'update', key: ['t'], gen: 'g-t', elements: { tags: { added, removed } } })
+  assert.deepEqual(await a.insert('t', { title: 'x', tags: '["a"]' }), ['applied'])
+  // Neither write knew of the other: nothing is in conflict, and both stand.
+  assert.deepEqual(await put(['b', 1]), ['applied'])
+  assert.deepEqual(await put(['c'], ['a']), ['applied'])
+  assert.deepEqual((await w.tell('tasks'))[0].tags, ['b', 1, 'c'])
+  // The app's own write is of the whole: what it leaves out is taken out, and the devices are sent the set as it then is.
+  await w.tell('tag', { id: 't', tags: ['c', 'd'] })
+  assert.deepEqual((await w.tell('tasks'))[0].tags, ['c', 'd'])
+  await until('the device has it', () => a.rows.some((c) => c.kind === 'update' && c.values.tags === '["c","d"]'))
+  // A text and a number are two elements, and what is no set is refused.
+  assert.deepEqual(await put([1, '1']), ['applied'])
+  assert.deepEqual((await w.tell('tasks'))[0].tags, ['c', 'd', 1, '1'])
+  assert.deepEqual(await put([['nested']]), ['rejected', 'not elements of a set'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: 'g-t', values: { tags: { value: '["x"]', base: 0 } } }), ['rejected', 'not a value of this column'])
+  assert.deepEqual(await a.insert('u', { title: 'x', tags: '["a","a"]' }), ['rejected', 'not values of this table'])
+  assert.match((await w.tell('tag', { id: 't', tags: ['a', 'a'] })).error, /is a set/)
 })
 
 test('whoever has a row among the members is let in, for as long as it is there, and one let in again is another member', async () => {

@@ -52,8 +52,32 @@ test('only synced columns that changed are recorded, and a statement may write m
   db.exec(`update ${T} set n = n, ${C} = ${C}`)
   assert.equal(ops(db).length, 2)
   db.exec(`update ${T} set ${C} = null where at = 1`)
-  assert.deepEqual(ops(db).at(-1), { kind: 'update', key: ['r', 1, 1], gen: ops(db)[0].gen, values: { [`a 'col"`]: { value: null, base: 0, on: null } }, amounts: {}, payloads: {} })
+  // Each write says when it was made, by this device's clock.
+  const { at, ...last } = ops(db).at(-1)
+  assert.ok(Math.abs(at - Date.now()) < 60_000, `${at}`)
+  assert.deepEqual(last, { kind: 'update', key: ['r', 1, 1], gen: ops(db)[0].gen, values: { [`a 'col"`]: { value: null, base: 0, on: null } }, amounts: {}, elements: {}, payloads: {} })
   assert.deepEqual(db.prepare('select distinct actor from mofu_rows').all().length, 1)
+})
+
+test('a set is written whole, and what is recorded is what the write put in and took out', async () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table lists (id text primary key not null, tags text not null default '[]', w text)`)
+  const lists = { name: 'lists', key: ['id'], paged: false, columns: [col('id', 'text'), { ...col('tags', 'text'), representation: 'set' as const }] }
+  const device = new Device(nodeDatabase(() => db), { identity: 'me', definitions: [definitionOf([lists], 'c', 'w')] })
+  await device.start('me')
+  db.exec(`insert into lists values ('l', '["a",1]', 'w')`)
+  const written = () => ops(db).at(-1).elements?.tags
+  // In another order it is the same set, and no write.
+  db.exec(`update lists set tags = '[1,"a"]'`)
+  assert.equal(ops(db).length, 1)
+  // A text and a number are two elements.
+  db.exec(`update lists set tags = '["a","1","b"]'`)
+  assert.deepEqual(written(), { added: ['1', 'b'], removed: [1], on: null })
+  db.exec(`update lists set tags = '[]'`)
+  assert.deepEqual({ ...written(), removed: [...written().removed].sort() }, { added: [], removed: ['1', 'a', 'b'], on: null })
+  assert.equal(ops(db).length, 3)
+  // What is no JSON is not written.
+  assert.throws(() => db.exec(`update lists set tags = 'x'`), /JSON/i)
 })
 
 test('a row of the app\'s alone is an insert when it is given to a sync actor', async () => {

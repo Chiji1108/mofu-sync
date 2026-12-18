@@ -1,5 +1,5 @@
 import { rowMax, type ColumnDefinition, type TableDefinition } from '@mofu-sync/definition'
-import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
+import { elementsOf, fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import type { Key, Value, Values } from './messages.ts'
 import { first, quote, type Sql } from './sql.ts'
 
@@ -28,13 +28,15 @@ export type Row = {
   wrote: Record<string, number>
   /** The generation of each column restarted: the version at which it last was. */
   restarted: Record<string, number>
+  /** When the value of each column resolved by the latest edit was written, as the actor judged it. No device is sent it. */
+  edited: Record<string, number>
   /** Of a row that has a parent: the bytes it was counted as among what follows those above it, when it was last written. None, of a row written before its table had one: it is counted when it is next written. */
   bytes?: number
   /** The bytes of all that follows the row, each as it was counted. Mofu's alone: writing it is no write of the row. */
   following: number
 }
 
-type Metadata = { g: string[]; j?: number[]; v?: Record<string, number>; r?: Record<string, number> }
+type Metadata = { g: string[]; j?: number[]; v?: Record<string, number>; r?: Record<string, number>; e?: Record<string, number> }
 const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
 
 /** Who is sent a row that follows another: those who are sent both. */
@@ -57,6 +59,7 @@ export function fits(column: ColumnDefinition, value: Value): boolean {
   if (value === null) return column.nullable
   // Attachments are not built: the actor has none, so none is referred to.
   if (column.attachment) return false
+  if (column.representation === 'set') return elementsOf(value) !== undefined
   // Whether its bytes are of the column's format is for the format to say.
   if (column.type === 'text' || column.type === 'blob') return typeof value === 'string'
   return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
@@ -222,10 +225,11 @@ export class Table {
       joined: m.j ?? [],
       wrote: m.v ?? {},
       restarted: m.r ?? {},
+      edited: m.e ?? {},
       bytes: (row._mofu_bytes as number | null | undefined) ?? undefined,
       following: (row._mofu_following as number | null | undefined) ?? 0,
     }
   }
 }
 
-const metadata = (row: Row) => JSON.stringify({ g: row.gens, j: row.joined.length > 0 ? row.joined : undefined, v: some(row.wrote), r: some(row.restarted) } satisfies Metadata)
+const metadata = (row: Row) => JSON.stringify({ g: row.gens, j: row.joined.length > 0 ? row.joined : undefined, v: some(row.wrote), r: some(row.restarted), e: some(row.edited) } satisfies Metadata)

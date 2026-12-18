@@ -1,3 +1,4 @@
+import { elements, elementsOf } from '@mofu-sync/definition/merge'
 import type { Change, Key, Operation, Value, Values } from '@mofu-sync/server'
 import type { Table } from './table.ts'
 
@@ -56,7 +57,7 @@ const at = (lives: Lives | undefined, seq: number) => lives?.findLast((l) => l.s
  * here: each is taken as written. `parents` has the lives of the rows it follows, or would: it goes when that one does.
  * A payload of an operation's is here the app's own document, whole.
  */
-export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 'counters' | 'merging' | 'join' | 'placed' | 'parent' | 'parentOf'>, parents?: Map<string, { lives: Lives }>): { row: Row | null; lives: Lives } {
+export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 'counters' | 'sets' | 'merging' | 'join' | 'placed' | 'parent' | 'parentOf'>, parents?: Map<string, { lives: Lives }>): { row: Row | null; lives: Lives } {
   let row = confirmed && structuredClone(confirmed)
   const lives: Lives = [{ seq: 0, gens: confirmed?.gens ?? [] }]
   const livesOf = (values: Values) => parents?.get(mapKey(t.parentOf(values)))?.lives
@@ -80,7 +81,7 @@ export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 
       if (t.placed.some((c) => c in op.values && op.values[c] !== row!.values[c])) continue
       if (!row.gens.includes(op.gen)) lives.push({ seq: op.seq, gens: (row.gens = [...row.gens, op.gen]) })
       // It was made knowing of no row, so of no generation of a column.
-      for (const [c, v] of Object.entries(op.values)) if (row.restarted[c] === undefined) row.values[c] = t.counters.has(c) ? add(row.values[c]!, v) : t.merging.has(c) ? t.join(c, row.values[c]!, v) : v
+      for (const [c, v] of Object.entries(op.values)) if (row.restarted[c] === undefined) row.values[c] = t.counters.has(c) ? add(row.values[c]!, v) : t.sets.has(c) ? elements(row.values[c] as string, elementsOf(v) ?? [], []) : t.merging.has(c) ? t.join(c, row.values[c]!, v) : v
       continue
     }
     if (!row?.gens.includes(op.gen)) continue
@@ -91,6 +92,7 @@ export function visible(confirmed: Row | null, ops: Operation[], t: Pick<Table, 
     }
     for (const [c, w] of Object.entries(op.values ?? {})) if (row.restarted[c] === w.on) row.values[c] = w.value
     for (const [c, w] of Object.entries(op.amounts ?? {})) if (row.restarted[c] === w.on) row.values[c] = add(row.values[c]!, w.amount)
+    for (const [c, w] of Object.entries(op.elements ?? {})) if (row.restarted[c] === w.on) row.values[c] = elements(row.values[c] as string, w.added, w.removed)
     for (const [c, w] of Object.entries(op.payloads ?? {})) if (row.restarted[c] === w.on && w.payload !== undefined) row.values[c] = t.join(c, row.values[c]!, w.payload)
   }
   until(Infinity)

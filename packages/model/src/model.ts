@@ -959,6 +959,8 @@ export class Device {
     if (!row) return
     const added = value.filter((x) => !row.s.includes(x))
     const removed = row.s.filter((x) => !value.includes(x))
+    // A write that leaves the set as it was is no operation, as with a value.
+    if (added.length + removed.length === 0) return
     this.outbox.push({ seq: this.next(), table, key, gen: row.gens[0]!, bad, kind: 'elements', added, removed, on: row.restarted.s })
   }
 

@@ -14,7 +14,7 @@ import { copyOf, nodeSql } from './node.ts'
 const value = (name: string, nullable = false) => ({ name, type: 'integer' as const, nullable, representation: 'value' as const })
 const text = (name: string) => ({ name, type: 'text' as const, nullable: false, representation: 'value' as const })
 const doc = { name: 'doc', type: 'blob' as const, nullable: false, representation: 'payload' as const, format: 'model' }
-const columns = [text('id'), value('a'), value('b', true), { ...value('n'), representation: 'counter' as const }, doc]
+const columns = [text('id'), value('a'), value('b', true), { ...value('n'), representation: 'counter' as const }, { ...text('s'), representation: 'set' as const }, doc]
 export const manifest: Manifest = {
   actor: 'model',
   tables: [
@@ -42,19 +42,19 @@ const resolutions: Record<string, Resolution> = {
 }
 
 /** Whether the core has what a step needs. What is delivered downstream is the model's alone here, and no part of what is compared. */
-export const has = (s: Step) =>
-  s.do !== 'elements' &&
-  (!('col' in s) || ['a', 'b', 'n', 'doc'].includes(s.col)) &&
-  (s.do !== 'rules' || (s.rules.a !== 'latestEdit' && s.rules.b !== 'latestEdit'))
+export const has = (_: Step) => true
+/** A set's elements, as the model has them: in order. */
+const setOf = (text: unknown) => (JSON.parse(text as string) as number[]).sort((x, y) => x - y)
 
 const names = (v: { exclude?: number[]; include?: number[] }) => (v.include ? { include: v.include.map(String) } : { exclude: v.exclude?.map(String) })
 const seen = (v: Visibility): Seen => (v.type === 'all' ? null : v.type === 'include' ? { include: v.identities.map(String) } : { exclude: v.identities.map(String) })
 
 const operation = (op: Op): Operation => {
   const at = { seq: op.seq, table: op.table, key: [op.key], gen: String(op.gen) }
-  if (op.kind === 'insert') return { ...at, kind: 'insert', values: { id: op.key, a: op.a, b: op.b, n: op.n, doc: bytesOf(op.doc), ...(op.partition !== undefined && { part: op.partition }), ...(op.parent && { parent: op.parent.key }) }, parent: op.parent && String(op.parent.gen), after: op.after === undefined ? undefined : String(op.after), seen: op.seen }
-  if (op.kind === 'set') return { ...at, kind: 'update', values: { [op.col]: { value: op.value, base: op.base, on: op.on } } }
+  if (op.kind === 'insert') return { ...at, kind: 'insert', values: { id: op.key, a: op.a, b: op.b, n: op.n, s: JSON.stringify(op.s ?? []), doc: bytesOf(op.doc), ...(op.partition !== undefined && { part: op.partition }), ...(op.parent && { parent: op.parent.key }) }, parent: op.parent && String(op.parent.gen), after: op.after === undefined ? undefined : String(op.after), seen: op.seen, at: op.at }
+  if (op.kind === 'set') return { ...at, kind: 'update', at: op.at, values: { [op.col]: { value: op.value, base: op.base, on: op.on } } }
   if (op.kind === 'add') return { ...at, kind: 'update', amounts: { n: { amount: op.amount, on: op.on } } }
+  if (op.kind === 'elements') return { ...at, kind: 'update', elements: { s: { added: op.added, removed: op.removed, on: op.on } } }
   if (op.kind === 'merge') return { ...at, kind: 'update', payloads: { doc: { payload: bytesOf(op.payload), on: op.on } } }
   if (op.kind === 'delete') return { ...at, kind: 'delete' }
   throw new Error(`the core has no ${op.kind}`)
@@ -66,14 +66,14 @@ const changes = (c: Sent): Change[] => {
   if (c.kind === 'delete') return [{ ...at, kind: 'delete' }]
   if (c.kind === 'insert') {
     const held = (col: 'a' | 'b') => ({ value: c.values[col] as number, ver: c.versions?.[col] ?? c.arrival })
-    const row: Row = { gens: [at.gen, ...(c.gens ?? []).map(Number)], a: held('a'), b: held('b'), n: c.values.n as number, s: [], doc: numbersOf(c.values.doc), arrival: c.arrival, partition: c.values.part as string | undefined, parent: typeof c.values.parent === 'string' ? { key: c.values.parent, gen: 0 } : undefined, visibility: everyone, restarted: c.restarted ?? {}, edited: {}, wrote: { columns: {}, gens: [] } }
+    const row: Row = { gens: [at.gen, ...(c.gens ?? []).map(Number)], a: held('a'), b: held('b'), n: c.values.n as number, s: setOf(c.values.s), doc: numbersOf(c.values.doc), arrival: c.arrival, partition: c.values.part as string | undefined, parent: typeof c.values.parent === 'string' ? { key: c.values.parent, gen: 0 } : undefined, visibility: everyone, restarted: c.restarted ?? {}, edited: {}, wrote: { columns: {}, gens: [] } }
     return [{ ...at, kind: 'insert', row }]
   }
   return [
     ...(c.gens ?? []).map((g): Change => ({ ...at, kind: 'update', coalesced: Number(g) })),
     ...Object.entries(c.values).map(([col, v]): Change => {
       const gen = c.restarted?.[col]
-      return { ...at, kind: 'update', [col]: col === 'n' ? v : col === 'doc' ? numbersOf(v) : { value: v, ver: c.versions![col] }, ...(gen !== undefined && { restarted: { col: col as 'a', gen } }) }
+      return { ...at, kind: 'update', [col]: col === 'n' ? v : col === 's' ? setOf(v) : col === 'doc' ? numbersOf(v) : { value: v, ver: c.versions![col] }, ...(gen !== undefined && { restarted: { col: col as 'a', gen } }) }
     }),
   ]
 }
@@ -141,18 +141,21 @@ export class BothActor extends Actor {
   constructor(partBytes: number) {
     super()
     this.#partBytes = partBytes
-    this.#db.exec('create table t (id text primary key not null, a integer not null, b integer, n integer not null, doc blob not null); create table m (id text primary key not null, a integer not null, b integer, n integer not null, doc blob not null, part text not null); create table c (id text primary key not null, a integer not null, b integer, n integer not null, doc blob not null, parent text not null)')
+    this.#db.exec(`create table t (id text primary key not null, a integer not null, b integer, n integer not null, s text not null default '[]', doc blob not null); create table m (id text primary key not null, a integer not null, b integer, n integer not null, s text not null default '[]', doc blob not null, part text not null); create table c (id text primary key not null, a integer not null, b integer, n integer not null, s text not null default '[]', doc blob not null, parent text not null)`)
     this.#wake()
   }
 
   /** The core as it starts: with nothing but its database. */
   #wake(another = false) {
-    const rule = (col: 'a' | 'b'): Resolution => (write) => resolutions[this.rules[col]]!(write)
+    const actor = this
+    // The model's rules change as it goes: each is looked up as it is asked for.
+    const both = () => ({ get a() { return rule('a') }, get b() { return rule('b') } })
+    const rule = (col: 'a' | 'b') => (actor.rules[col] === 'latestEdit' ? 'latestEdit' : resolutions[actor.rules[col]]!)
     const relayed: Relaying = () => (this.#say!.bad ? new Rejected('the check') : { exclude: this.#say!.exclude.map(String) })
     this.#core = new Core({
       failed: () => {}, formats: [format], relay: { presence: relayed, broadcast: relayed },
       sql: nodeSql(this.#db), manifest, partBytes: this.#partBytes, pageSize: { m: PAGE }, newActorId: () => String(this.id), now: () => this.now,
-      resolutions: { t: { a: rule('a'), b: rule('b') }, m: { a: rule('a'), b: rule('b') }, c: { a: rule('a'), b: rule('b') } },
+      resolutions: { t: both(), m: both(), c: both() },
       check: () => (this.#op!.bad ? new Rejected('the check') : names(this.#op!)),
       takes: (contract) => additive(JSON.parse(contract), this.contract),
     })
@@ -189,9 +192,9 @@ export class BothActor extends Actor {
     // Since the beginning, and not all there is: that is of the tables held whole alone.
     const held = [...core.changes(0)].map(({ change: c, visibility }) => {
       const r = (changes(c)[0] as Extract<Change, { kind: 'insert' }>).row
-      return [c.table + c.key[0], r.gens, r.a, r.b, r.n, r.doc, r.arrival, r.partition, r.parent?.key, r.restarted, visibility]
+      return [c.table + c.key[0], r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition, r.parent?.key, r.restarted, visibility]
     })
-    const model = (['t', 'm', 'c'] as const).flatMap((t) => [...this.db[t]].map(([key, r]) => [t + key, r.gens, r.a, r.b, r.n, r.doc, r.arrival, r.partition, r.parent?.key, r.restarted, seen(r.visibility)]))
+    const model = (['t', 'm', 'c'] as const).flatMap((t) => [...this.db[t]].map(([key, r]) => [t + key, r.gens, r.a, r.b, r.n, r.s, r.doc, r.arrival, r.partition, r.parent?.key, r.restarted, seen(r.visibility)]))
     const sorted = (rows: unknown[][]) => rows.sort((x, y) => (x[0]! < y[0]! ? -1 : 1))
     assert.deepEqual(sorted(held), sorted(model))
   }
@@ -230,19 +233,19 @@ export class BothActor extends Actor {
     const key = [w.key]
     const there = this.db[w.table].has(w.key)
     if (w.kind === 'insert' && w.table === 'c' && !there && !this.db.m.has(w.parentKey)) {
-      assert.throws(() => this.#core.insert('c', { id: w.key, a: w.a, b: w.b, n: w.n, doc: bytesOf(w.doc), parent: w.parentKey }, '0'), /was gone/)
+      assert.throws(() => this.#core.insert('c', { id: w.key, a: w.a, b: w.b, n: w.n, s: '[]', doc: bytesOf(w.doc), parent: w.parentKey }, '0'), /was gone/)
     } else if ((w.kind === 'insert') !== there) {
       // The model counts its generations, so the core's is the next it will make.
       if (w.kind === 'insert') {
         return this.#instead(() => {
           super.serverWrite(w)
           const gen = String(this.db[w.table].get(w.key)!.gens[0])
-          this.#core.insert(w.table, { id: w.key, a: w.a, b: w.b, n: w.n, doc: bytesOf(w.doc), ...(w.table === 'm' && { part: w.partition }), ...(w.table === 'c' && { parent: w.parentKey }) }, gen, names(w))
+          this.#core.insert(w.table, { id: w.key, a: w.a, b: w.b, n: w.n, s: '[]', doc: bytesOf(w.doc), ...(w.table === 'm' && { part: w.partition }), ...(w.table === 'c' && { parent: w.parentKey }) }, gen, names(w))
         })
       }
       if (w.kind === 'set') this.#core.update(w.table, key, { [w.col]: w.value })
       else if (w.kind === 'add') this.#core.update(w.table, key, {}, { n: w.amount })
-      else if (w.kind === 'restart') this.#core.restartColumns(w.table, key, { [w.col]: w.col === 'doc' ? bytesOf([w.value!]) : w.value })
+      else if (w.kind === 'restart') this.#core.restartColumns(w.table, key, { [w.col]: w.col === 'doc' ? bytesOf([w.value!]) : w.col === 's' ? JSON.stringify([w.value]) : w.value })
       else if (w.kind === 'merge') this.#core.update(w.table, key, { doc: bytesOf(w.payload) })
       else if (w.kind === 'delete') this.#core.delete(w.table, key)
     }

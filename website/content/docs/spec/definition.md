@@ -80,7 +80,10 @@ its outbox over the confirmed rows.
 | *payload* | a merge payload of the column's format | as the format merges: one payload | merges it in |
 
 A set is stored as a JSON array with no element twice, and a map as a JSON
-object, both in a text column that is never null. The app writes the
+object, both in a text column that is never null. An element of a set is a
+text or a number: two are one where they are the same value of the same
+kind, so the text `1` and the number 1 are two. The order of the array says
+nothing, and a write that only changes it is no write. The app writes the
 column whole; a trigger records what that write changed, from the value
 before it.
 

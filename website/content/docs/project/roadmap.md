@@ -10,7 +10,7 @@ nothing else. What is below it is in version 1 too, and an app adds it or does n
 | | In version 1 | Built |
 | --- | --- | --- |
 | The protocol, its vectors and its model | yes | the model, and a first set of vectors |
-| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | yes, but for `latestEdit`, sets and maps ([Built](/docs/ecosystem/packages#built)) |
+| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | yes, but for maps ([Built](/docs/ecosystem/packages#built)) |
 | The browser's client, with hooks for React | yes | yes, but for [a few things](/docs/ecosystem/packages#not-there-yet) |
 | The native clients: `MofuSQLiteData`, `mofu-room`, `mofu-seaorm` | yes | no |
 | From one sync actor to another, by the app's own calls | yes | in the example, with what it needs of Mofu |

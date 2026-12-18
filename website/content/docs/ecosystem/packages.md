@@ -94,8 +94,8 @@ In `packages/` too, with tests, and not yet a part of what Mofu promises: their 
 
 What an app asks for of these is refused as it starts, with a message that names it.
 
-- **On the server**: `attachments`, `downstream`, `resolve.latestEdit()`, `set()` and `map()`.
-- **In the client**: `attachments`, and `token`, so for now only a browser that has a cookie for the server can sign in. Columns that are sets or maps.
+- **On the server**: `attachments`, `downstream` and `map()`.
+- **In the client**: `attachments`, and `token`, so for now only a browser that has a cookie for the server can sign in. Columns that are maps.
 
 And these are not refused, but missing:
 
@@ -107,8 +107,8 @@ And these are not refused, but missing:
 How it is checked:
 
 - **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
-  to the model's devices. The two must hold the same after every step: in the 89 [vectors](/docs/spec/test-vectors) of 103 that
-  use only what is built (84 for the client), and in random histories of three devices.
+  to the model's devices. The two must hold the same after every step: in all 104 [vectors](/docs/spec/test-vectors) (those the client runs are the 99 that
+  let go of nothing but a head and relay nothing), and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a
   transaction that fails.
 - **The example app runs in a browser**, on these packages and nothing in their place: its own screens, queries and checks, with several devices side by side, used

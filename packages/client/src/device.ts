@@ -2,7 +2,7 @@
 // no socket. Its rules are the model's, which is run beside it.
 //
 // Built: tables held whole, by the partition and by the page, values, counters and documents, rows that follow others, many sync
-// actors of several kinds. Not built: sets, maps and attachments.
+// actors of several kinds. Not built: maps and attachments.
 
 import { adds, type Definition, type Manifest, type TableDefinition } from '@mofu-sync/definition'
 import type { Merged } from '@mofu-sync/definition/merge'
@@ -723,7 +723,7 @@ async function hush<T>(sql: Run, body: () => Promise<T>): Promise<T> {
 
 type Values = Record<string, Value>
 const written = (op: Operation): Values | null =>
-  op.kind === 'delete' ? null : op.kind === 'insert' ? op.values : { ...Object.fromEntries(Object.entries(op.values ?? {}).map(([c, w]) => [c, w.value])), ...Object.fromEntries(Object.entries(op.amounts ?? {}).map(([c, w]) => [c, w.amount])), ...Object.fromEntries(Object.entries(op.payloads ?? {}).map(([c, w]) => [c, w.payload])) }
+  op.kind === 'delete' ? null : op.kind === 'insert' ? op.values : { ...Object.fromEntries(Object.entries(op.values ?? {}).map(([c, w]) => [c, w.value])), ...Object.fromEntries(Object.entries(op.amounts ?? {}).map(([c, w]) => [c, w.amount])), ...Object.fromEntries(Object.entries(op.elements ?? {}).map(([c, w]) => [c, JSON.stringify(w.added)])), ...Object.fromEntries(Object.entries(op.payloads ?? {}).map(([c, w]) => [c, w.payload])) }
 /** What `mofu_rows` has in its last column. `was` is the confirmed row of one the outbox names, with its values. */
 type Kept = Pick<Row, 'gens' | 'versions' | 'restarted'> & { was?: Row | null }
 
@@ -749,7 +749,7 @@ function due(p: { places: Place[]; ranges: Ranges }, paged: boolean): (Place | {
 /** An operation as the outbox has it. SQLite's JSON says null where there is none. */
 const operation = (r: Record<string, unknown>): Operation => {
   const op = JSON.parse(r.op as string)
-  if (op.kind === 'update') for (const w of [op.values, op.amounts, op.payloads].flatMap((of) => Object.values(of ?? {})) as any[]) if (w && typeof w === 'object' && w.on === null) delete w.on
+  if (op.kind === 'update') for (const w of [op.values, op.amounts, op.elements, op.payloads].flatMap((of) => Object.values(of ?? {})) as any[]) if (w && typeof w === 'object' && w.on === null) delete w.on
   if (op.after === null) delete op.after
   return { seq: r.seq, table: r.table, ...op } as Operation
 }

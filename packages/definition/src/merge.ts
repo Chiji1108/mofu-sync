@@ -41,3 +41,21 @@ export function merged(format: Merged, held: string | null, arriving: string | n
   const bytes = fromBase64(arriving)
   return toBase64(format.merge(held === null ? bytes : fromBase64(held), bytes))
 }
+
+/** An element of a set: a text or a number. Two are one where they are the same value of the same kind. */
+export type Element = string | number
+/** The elements of a set, from the JSON array a text column holds: none where it is no such array, or names one twice. */
+export function elementsOf(text: unknown): Element[] | undefined {
+  if (typeof text !== 'string') return
+  try {
+    const all: unknown = JSON.parse(text)
+    const set = Array.isArray(all) && all.every((x) => typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x))) && new Set(all).size === all.length
+    return set ? (all as Element[]) : undefined
+  } catch {}
+}
+/** A set after a write of it: what was put in is in, after what it held, and what was taken out is out. The same text, where nothing changed. */
+export function elements(held: string, added: readonly Element[], removed: readonly Element[]): string {
+  const was = elementsOf(held) ?? []
+  const now = [...new Set([...was, ...added])].filter((x) => !removed.includes(x))
+  return now.length === was.length && now.every((x, i) => x === was[i]) ? held : JSON.stringify(now)
+}

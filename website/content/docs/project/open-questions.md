@@ -93,9 +93,9 @@ title: Open questions
     measured;
   - a counter whose sum does not fit 64 bits is rejected, and the device
     has no way to say so before it sends;
-  - `set()` and `map()` hold JSON in a text column. Which values an
-    element or a key's value may be, and how two JSON texts of one value
-    are known to be equal, is not written. A map is not in the model;
+  - `map()` holds JSON in a text column. Which values a key's value may
+    be, and how two JSON texts of one value are known to be equal, is not
+    written. A map is not in the model, and is not built;
   - `any()`, `all()` and `resolve()` are in the API; the model
     runs *overwrite*, *reject*, *latest edit*, *first*, *max* and *min*;
   - what a device may show before the server answers. It shows what its

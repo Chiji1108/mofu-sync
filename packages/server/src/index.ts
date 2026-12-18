@@ -1,12 +1,11 @@
 // The server's core: what one sync actor does with its SQLite. It knows of no host, no socket and no clock but the
 // one it is given. Its rules are the protocol's (website/content/docs/spec); the model in packages/model is run beside it.
 //
-// Built: tables held whole, by the partition and by the page, values and counters, rows that exclude someone, catch-up, full resync,
-// tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: sets, maps,
-// `latestEdit`, attachments.
+// Built: tables held whole, by the partition and by the page, values with every resolution, counters and sets, rows that exclude someone, catch-up, full resync,
+// tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: maps, attachments.
 
 import { Rejected, followingMax, relayed, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
-import { merged, type Merged } from '@mofu-sync/definition/merge'
+import { elements, elementsOf, merged, type Merged } from '@mofu-sync/definition/merge'
 import type { Ask, Batch, Change, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Value, Values, Welcome } from './messages.ts'
 import { Copies, type Place } from './copies.ts'
 import { Table, TooLarge, TooMuch, both, fits, sees, visibilityOf, type Row, type Visibility } from './rows.ts'
@@ -51,8 +50,11 @@ export type Entry = { after: number; version: number; changes: Told[]; late?: tr
 export type Options = {
   sql: Sql
   manifest: Manifest
-  /** How the writes of a value column are resolved, by table and column. One that is not named is written over. */
-  resolutions?: Record<string, Record<string, Resolution>>
+  /**
+   * How the writes of a value column are resolved, by table and column. One that is not named is written over. `latestEdit` is no
+   * function of the two values: the one edited later stands, by the times the actor keeps for it.
+   */
+  resolutions?: Record<string, Record<string, Resolution | 'latestEdit'>>
   /** The library for each format a payload column names. */
   formats?: Merged[]
   /** The app's checks of what is relayed. Anyone may say anything, where one is left out. */
@@ -163,7 +165,7 @@ export class Core {
     for (const t of options.manifest.tables) {
       const missing = t.columns.find((c) => c.representation === 'payload' && !this.formats.has(c.format!))
       if (missing) throw new Error(`"${t.name}" has a column in the format "${missing.format}", which this server was not given`)
-      const not = t.columns.some((c) => !['value', 'counter', 'payload'].includes(c.representation) || (c.type === 'blob') !== (c.representation === 'payload'))
+      const not = t.columns.some((c) => !['value', 'counter', 'payload', 'set'].includes(c.representation) || (c.type === 'blob') !== (c.representation === 'payload') || (c.representation === 'set' && (c.type !== 'text' || c.nullable)))
       if (not) throw new Error(`"${t.name}" is synced in a way this server does not have yet`)
       if (!t.parent) continue
       const child = this.table(t.name)
@@ -458,10 +460,18 @@ export class Core {
     const row = this.held(table, key)
     const on = (c: string) => row.restarted[c]
     const all = Object.entries(values)
-    const document = ([c]: [string, Value]) => this.table(table).columns.get(c)?.representation === 'payload'
+    const of = ([c]: [string, Value]) => this.table(table).columns.get(c)?.representation
+    const document = (x: [string, Value]) => of(x) === 'payload'
+    /** A set is written whole: what it has that the row has not is put in, and what the row has that it has not is taken out. */
+    const written = (c: string, value: Value) => {
+      const [now, was] = [elementsOf(value), elementsOf(row.values[c]) ?? []]
+      if (!now) throw new Error(`"${c}" is a set: a JSON array of texts and numbers, with none twice`)
+      return { added: now.filter((x) => !was.includes(x)), removed: was.filter((x) => !now.includes(x)), on: on(c) }
+    }
     this.write({
       kind: 'update', table, key, gen: row.gens[0]!,
-      values: Object.fromEntries(all.filter((x) => !document(x)).map(([c, value]) => [c, { value, base: this.version, on: on(c) }])),
+      values: Object.fromEntries(all.filter((x) => !document(x) && of(x) !== 'set').map(([c, value]) => [c, { value, base: this.version, on: on(c) }])),
+      elements: Object.fromEntries(all.filter((x) => of(x) === 'set').map(([c, value]) => [c, written(c, value)])),
       payloads: Object.fromEntries(all.filter((x) => document(x) && x[1] !== null).map(([c, value]) => [c, { payload: value as string, on: on(c) }])),
       amounts: Object.fromEntries(Object.entries(amounts).map(([c, amount]) => [c, { amount, on: on(c) }])),
     })
@@ -568,6 +578,7 @@ export class Core {
       return answer
     }
 
+    if (op.kind !== 'delete' && op.at !== undefined && !Number.isSafeInteger(op.at)) return rejected('not a time')
     if (op.kind === 'insert') {
       const given = Object.entries(op.values)
       if (!given.every(([c, v]) => t.columns.has(c) && fits(t.columns.get(c)!, v)) || t.key.some((c, i) => c in op.values && op.values[c] !== op.key[i])) return rejected('not values of this table')
@@ -581,18 +592,18 @@ export class Core {
         if (given.some(([c, v]) => t.places(c) && v !== row.values[c])) return rejected('the row is there, in another place')
         // Two devices made one row: this insert is coalesced into it. It was made knowing of no row, so of no generation
         // of a column: it does not reach one the server has restarted.
-        const next: Row = { ...row, values: { ...row.values }, gens: [...row.gens], joined: [...row.joined], wrote: { ...row.wrote } }
+        const next: Row = { ...row, values: { ...row.values }, gens: [...row.gens], joined: [...row.joined], wrote: { ...row.wrote }, edited: { ...row.edited } }
         const changed: Write['changed'] = { values: {}, added: {} }
         for (const [c, v] of given) {
           if (t.places(c) || row.restarted[c] !== undefined) continue
           const { representation } = t.columns.get(c)!
-          const value = representation === 'counter' ? sum(row.values[c]!, v) : representation === 'payload' ? this.merge(t, c, row.values[c]!, v) : this.resolve(t, c, row, v, 0, start, [], identity)
+          const value = representation === 'counter' ? sum(row.values[c]!, v) : representation === 'payload' ? this.merge(t, c, row.values[c]!, v) : representation === 'set' ? elements(row.values[c] as string, elementsOf(v)!, []) : this.resolve(t, c, row, next, v, 0, start, [], identity, op.at)
           if (value === undefined) return rejected('a counter cannot hold the sum')
           if (value instanceof Rejected) {
             if (representation === 'payload') return rejected(value.reason)
             continue
           }
-          if (value === row.values[c]) continue
+          if (value === row.values[c] && next.edited[c] === row.edited[c]) continue
           next.values[c] = value
           if (representation === 'counter') changed.added[c] = v as number
           else changed.values[c] = v
@@ -622,7 +633,9 @@ export class Core {
       const visibility = of(answer)
       // A writer is always sent its own row: a check that says otherwise is refused, not mended.
       if (identity !== null && !sees(visibility, identity)) return rejected(this.fault(`the check of "${t.name}" leaves the writer out`).reason)
-      const made: Row = { key: op.key, values, arrival: ver, version: ver, visibility, gens: [op.gen], joined: [], wrote: {}, restarted: {}, following: 0 }
+      // Under the latest edit a value is held with its time, from the first.
+      const edited = Object.fromEntries(Object.keys(values).filter((c) => this.options.resolutions?.[t.name]?.[c] === 'latestEdit').map((c) => [c, this.editedAt(identity, op.at)]))
+      const made: Row = { key: op.key, values, arrival: ver, version: ver, visibility, gens: [op.gen], joined: [], wrote: {}, restarted: {}, edited, following: 0 }
       if (t.parent) made.bytes = sentAs(t, made)
       const insert = () => {
         t.insert(made)
@@ -656,12 +669,16 @@ export class Core {
       return this.took({ table: t.name, version: ver, kind: 'delete', row: row.values })
     }
 
-    const next: Row = { ...row, values: { ...row.values }, wrote: { ...row.wrote } }
+    const next: Row = { ...row, values: { ...row.values }, wrote: { ...row.wrote }, edited: { ...row.edited } }
     const changed: Write['changed'] = { values: {}, added: {} }
     let refused: Rejected | undefined
     let reset = false
+    const put = Object.entries(op.elements ?? {})
+    if (!put.every(([, w]) => elementsOf(JSON.stringify(w.added)) && elementsOf(JSON.stringify(w.removed)))) return rejected('not elements of a set')
     const sent: [string, ColumnDefinition['representation'], { on?: number }, Value, number?][] = [
       ...Object.entries(op.values ?? {}).map(([c, w]) => [c, 'value', w, w.value, w.base] as const),
+      // What a set would hold, were it written now: it is written where it is reached, below.
+      ...put.map(([c, w]) => [c, 'set', w, elements(typeof row.values[c] === 'string' ? (row.values[c] as string) : '[]', w.added, w.removed)] as const),
       ...Object.entries(op.amounts ?? {}).map(([c, w]) => [c, 'counter', w, w.amount] as const),
       ...Object.entries(op.payloads ?? {}).map(([c, w]) => [c, 'payload', w, w.payload] as const),
     ].map((x) => [...x])
@@ -678,7 +695,8 @@ export class Core {
         continue
       }
       const held = row.values[c]!
-      const value = representation === 'counter' ? sum(held, arriving) : representation === 'payload' ? this.merge(t, c, held, arriving) : this.resolve(t, c, row, arriving, base ?? 0, start, own, identity)
+      // Nothing is in conflict with a set either: each element is put in or taken out, in the order the writes arrive.
+      const value = representation === 'counter' ? sum(held, arriving) : representation === 'payload' ? this.merge(t, c, held, arriving) : representation === 'set' ? arriving : this.resolve(t, c, row, next, arriving, base ?? 0, start, own, identity, op.at)
       if (value === undefined) return rejected('a counter cannot hold the sum')
       if (value instanceof Rejected) {
         // Bytes nobody can read are a fault of the sender's, and no resolution.
@@ -686,7 +704,7 @@ export class Core {
         refused = value
         continue
       }
-      if (value === held) continue
+      if (value === held && next.edited[c] === row.edited[c]) continue
       next.values[c] = value
       if (representation === 'counter') changed.added[c] = arriving as number
       else changed.values[c] = arriving
@@ -701,9 +719,9 @@ export class Core {
     return written.length === 0 ? applied : this.save(t, next, written, row)
   }
 
-  /** The columns that now hold another value than they did, with the version that wrote them. */
+  /** The columns that now hold another value than they did, or the same value edited later, with the version that wrote them. */
   private wrote(next: Row, before: Row, ver: number): string[] {
-    const written = Object.keys(next.values).filter((c) => next.values[c] !== before.values[c])
+    const written = Object.keys(next.values).filter((c) => next.values[c] !== before.values[c] || next.edited[c] !== before.edited[c])
     for (const c of written) next.wrote[c] = ver
     return written
   }
@@ -726,14 +744,34 @@ export class Core {
     }
   }
 
-  private resolve(t: Table, column: string, row: Row, incoming: Value, base: number, start: number, own: Own, identity: string | null): Value | Rejected {
-    // A write of the app's on the server is not resolved: it sets the value.
-    if (identity === null) return incoming
+  /** When a write was made, as the actor judges it: a clock that runs fast says no more than that it was made now. The app's own are made now. */
+  private editedAt(identity: string | null, at: number | undefined): number {
+    const now = this.options.now()
+    return identity === null || at === undefined ? now : Math.min(at, now)
+  }
+
+  /** What a value column is to hold after a write of it. `next` is given the time of the edit, where the column is resolved by it. */
+  private resolve(t: Table, column: string, row: Row, next: Row, incoming: Value, base: number, start: number, own: Own, identity: string | null, at: number | undefined): Value | Rejected {
+    const resolution = this.options.resolutions?.[t.name]?.[column] ?? overwrite
     const held = row.wrote[column] ?? row.arrival
     // Changed after what the device had seen, and not by this batch or one of its before this.
-    const conflict = held > base && held <= start && !own.some(([after, through]) => held > after && held <= through)
-    const value = (this.options.resolutions?.[t.name]?.[column] ?? overwrite)({ current: row.values[column]!, incoming, conflict })
-    return value instanceof Rejected || fits(t.columns.get(column)!, value) ? value : new Rejected('the resolution gave no value of this column')
+    const conflict = identity !== null && held > base && held <= start && !own.some(([after, through]) => held > after && held <= through)
+    if (resolution === 'latestEdit') {
+      const edited = this.editedAt(identity, at)
+      // A value with no time was written under another resolution: what arrives stands.
+      const heldAt = row.edited[column]
+      if (conflict && heldAt !== undefined && edited < heldAt) return incoming === row.values[column] ? incoming : new Rejected('it was edited later')
+      // An edit made having seen another is later than it, whatever the clock says.
+      next.edited[column] = Math.max(edited, heldAt ?? edited)
+      return incoming
+    }
+    // A write of the app's on the server is not resolved: it sets the value.
+    const value = identity === null ? incoming : resolution({ current: row.values[column]!, incoming, conflict })
+    if (value instanceof Rejected) return value
+    if (!fits(t.columns.get(column)!, value)) return new Rejected('the resolution gave no value of this column')
+    // A time is of the value it was kept with.
+    if (value !== row.values[column]) delete next.edited[column]
+    return value
   }
 
   private save(t: Table, row: Row, written: string[], before: Row): Judged {

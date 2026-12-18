@@ -1,6 +1,8 @@
 // The messages between a device and an actor, as this first runtime sends them: JSON. The wire format is not
 // settled (website/content/docs/spec), and nothing outside this file and the host's binding depends on it.
 
+import type { Element } from '@mofu-sync/definition/merge'
+
 /** What a column holds, as SQLite gives it. Bytes are base64 here, and wherever the core holds them. */
 export type Value = string | number | null
 export type Values = Record<string, Value>
@@ -11,10 +13,11 @@ export type Key = Value[]
 export type Operation = { seq: number; table: string; key: Key; gen: string } & (
   /**
    * `after`: the generation the device itself had deleted under this key. `seen`: its seen-through version. `parent`: the
-   * generation of the row it follows, in a table whose rows follow others.
+   * generation of the row it follows, in a table whose rows follow others. `at`, here and of an update's values: when the write was
+   * made, by the device's clock.
    */
-  | { kind: 'insert'; values: Values; after?: string; seen: number; parent?: string }
-  | { kind: 'update'; values?: Record<string, { value: Value; base: number; on?: number }>; amounts?: Record<string, { amount: number; on?: number }>; payloads?: Record<string, { payload: string; on?: number }> }
+  | { kind: 'insert'; values: Values; after?: string; seen: number; parent?: string; at?: number }
+  | { kind: 'update'; at?: number; values?: Record<string, { value: Value; base: number; on?: number }>; amounts?: Record<string, { amount: number; on?: number }>; payloads?: Record<string, { payload: string; on?: number }>; elements?: Record<string, { added: Element[]; removed: Element[]; on?: number }> }
   | { kind: 'delete' }
 )
 
