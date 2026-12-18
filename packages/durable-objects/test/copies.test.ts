@@ -95,6 +95,19 @@ test('a person\'s list of channels, out of every workspace: the last message of 
   await comes('person/ann/talks', [talk('b', 'here', 0)])
 })
 
+test('whose access the app says to look at again is sent what is theirs again, with no other change', async () => {
+  const { tell, comes } = await world()
+  await tell('workspace/a/join', { who: 'ann' })
+  await tell('workspace/a/task', { id: '1', title: 'write', to: 'ann' })
+  await comes('person/ann/tasks', [task('a', '1', 'write')])
+  await comes('workspace/a/owed', [])
+  const before = await tell('workspace/a/sent')
+  await tell('workspace/a/recheck', { who: 'ann' })
+  // Once for each copy this workspace sends.
+  await comes('workspace/a/sent', before + 2)
+  await comes('workspace/a/owed', [])
+})
+
 test('a device of the person\'s is sent the copies, and may not write them', async () => {
   const { w, tell, comes } = await world()
   await tell('workspace/a/join', { who: 'ann' })

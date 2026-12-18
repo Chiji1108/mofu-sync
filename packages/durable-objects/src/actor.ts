@@ -227,6 +227,8 @@ export class SyncActor {
    */
   recheck(identity: string): void {
     this.core.recheck(identity)
+    // What that leaves to be done, as after a write: another actor may be owed what this one has of theirs.
+    if (!this.core.inTransaction) this.ctx.waitUntil(this.after())
   }
   /** Something said once to whoever is connected, and not stored. */
   broadcast(event: unknown): void {

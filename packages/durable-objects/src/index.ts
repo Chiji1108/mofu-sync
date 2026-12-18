@@ -10,11 +10,10 @@ import { drizzle, type DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlit
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import { adds, digest, type Manifest } from '@mofu-sync/definition'
 import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
-import { Rejected, type Defined, type Resolution, type Schema } from '@mofu-sync/drizzle'
+import { Rejected, type Bound, type Defined, type Resolution, type Schema } from '@mofu-sync/drizzle'
 import { SyncActor as Host, toActor, type Entry, type Key, type Value, type Values } from './actor.ts'
-import { Copies, type Bound } from './copy.ts'
+import { Copies } from './copy.ts'
 
-export { copy, type Copy } from './copy.ts'
 import { call } from '@mofu-sync/server'
 export { NotApplied } from '@mofu-sync/server'
 
@@ -436,8 +435,8 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
     },
     transaction: (writes) => host.transaction(writes),
     recheckAccess: (identity) => {
-      host.recheck(identity)
       copies?.noteIdentity(identity)
+      host.recheck(identity)
     },
     broadcast: (event) => host.broadcast(event),
   }

@@ -1,7 +1,8 @@
 import { define, synced } from '@mofu-sync/drizzle'
 import { and, eq, sql } from 'drizzle-orm'
 import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
-import { copy, memberOf, mofu, routeSync, SyncActor, type Changes } from '../src/index.ts'
+import { copy } from '@mofu-sync/drizzle'
+import { memberOf, mofu, routeSync, SyncActor, type Changes } from '../src/index.ts'
 
 // A workspace and a person, as the example has them, with what is between them said once: a person's tasks out of every
 // workspace, and the channels they are in with how much of each is unread.
@@ -58,6 +59,7 @@ export class WorkspaceActor extends SyncActor<Env> {
     const { db } = this.mofu
     if (what === 'join') return this.mofu.insert(members, { userId: a.who })
     if (what === 'leave') return this.mofu.delete(members, { userId: a.who })
+    if (what === 'recheck') return this.mofu.recheckAccess(a.who)
     if (what === 'task') return this.mofu.insert(tasks, { id: a.id, title: a.title, assignee: a.to ?? null }, a.visibility)
     if (what === 'assign') return this.mofu.update(tasks, { id: a.id }, { assignee: a.to })
     if (what === 'retitle') return this.mofu.update(tasks, { id: a.id }, { title: a.title })

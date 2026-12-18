@@ -9,6 +9,7 @@ import { getTableConfig, SQLiteTable, type SQLiteColumn } from 'drizzle-orm/sqli
 import type { Merged, Payload } from '@mofu-sync/definition/merge'
 
 export { Rejected, type Definition, type Manifest, type Reference } from '@mofu-sync/definition'
+export { copy, type Actors, type Bound, type Copy } from './copy.ts'
 
 /** The app's Drizzle tables, by the names the app gives them. */
 export type Schema = Record<string, SQLiteTable>
