@@ -5,8 +5,8 @@ description: What exists today, and what does not.
 
 **Nothing is released.** There is no package to install. The server, the browser's client and its hooks for React
 are built and tested, but for attachments and a few smaller things
-([Built](/docs/ecosystem/packages#built)). They have not been used in an app that people use, and on Cloudflare itself only an earlier
-build of the server was run, briefly: what is told downstream and what reads it have met no stream of K2 and no D1 there. The native clients are not begun.
+([Built](/docs/ecosystem/packages#built)). They have not been used in an app that people use, and on Cloudflare itself the example app was run once, by hand, in December 2026, with one workspace and one person:
+sign-in, sync, files in R2, a stream of K2 read into D1, and both searches answered. Nothing was measured there under load. The native clients are not begun.
 
 What exists:
 

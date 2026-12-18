@@ -233,6 +233,18 @@ importers:
         specifier: ^1.20261208.1
         version: 1.20261208.1
 
+  examples/workspace/reader:
+    devDependencies:
+      '@cloudflare/vite-plugin':
+        specifier: ^2.0.2
+        version: 2.0.2(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))(workerd@1.20261208.1)
+      cf:
+        specifier: ^1.0.0
+        version: 1.0.0(@types/node@26.6.12)
+      vite:
+        specifier: ^8.4.2
+        version: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+
   examples/workspace/server:
     devDependencies:
       '@cloudflare/workers-types':

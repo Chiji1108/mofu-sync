@@ -129,6 +129,13 @@ test('a file of three parts is sent, completed, referenced and read, whole and i
   const tail = await bob.read(id(1), { range: 'bytes=-5' })
   assert.equal(tail.status, 206)
   assert.deepEqual(new Uint8Array(await tail.arrayBuffer()), content.subarray(content.length - 5))
+  // What a browser's cache asks once it holds a part: the range, if the object is still the one it has.
+  const held = await bob.read(id(1), { range: 'bytes=3-7', 'if-range': etag })
+  assert.equal(held.status, 206)
+  assert.deepEqual(new Uint8Array(await held.arrayBuffer()), content.subarray(3, 8))
+  const other = await bob.read(id(1), { range: 'bytes=3-7', 'if-range': '"another"' })
+  assert.equal(other.status, 200)
+  assert.deepEqual(new Uint8Array(await other.arrayBuffer()), content)
   const past = await bob.read(id(1), { range: `bytes=${content.length}-` })
   assert.equal(past.status, 416)
   assert.equal(past.headers.get('content-range'), `bytes */${content.length}`)

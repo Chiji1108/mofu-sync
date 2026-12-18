@@ -192,7 +192,8 @@ references it, or it was granted to that identity.
 | 409 | granted, and not stored yet |
 | 416 | the range begins at or after the end |
 
-A `HEAD` is answered the same way without the bytes. An id alone reads
+A range sent with `If-Range` is given where its value is the `ETag` this attachment was answered with, and the whole otherwise: a
+browser's cache asks so for every range once it holds one part. A `HEAD` is answered the same way without the bytes. An id alone reads
 nothing, and learns nothing.
 
 An attachment holds whatever a device sent, and comes from the app's own

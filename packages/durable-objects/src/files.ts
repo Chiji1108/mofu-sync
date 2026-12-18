@@ -98,12 +98,19 @@ export async function file(request: Request, to: { actor: Actor; bucket: R2Bucke
       return answer(200, headers)
     }
     const outside = answer(416, { 'content-range': `bytes */${where.size}` })
-    const range = request.headers.has('if-range') ? undefined : request.headers
     // A range that begins past the end is said here: the actor knows how long the attachment is.
-    if (Number(/^bytes=(\d+)-/.exec(range?.get('range') ?? '')?.[1] ?? 0) >= where.size) return outside
+    if (Number(/^bytes=(\d+)-/.exec(request.headers.get('range') ?? '')?.[1] ?? 0) >= where.size) return outside
     let object: R2ObjectBody | R2Object | null
     try {
-      object = await bucket.get(where.name, { onlyIf: request.headers, range })
+      object = await bucket.get(where.name, { onlyIf: request.headers, range: request.headers })
+      // `If-Range`: the range is meant for the object the caller holds a part of. A browser's cache says so with every
+      // range once it has one part, so a video is sought by it. Of another object the whole is given, and there is no
+      // other: an attachment's bytes never change. A date is no name of ours.
+      const held = request.headers.get('if-range')
+      if (object && 'body' in object && held !== null && held !== object.httpEtag) {
+        await object.body.cancel()
+        object = await bucket.get(where.name)
+      }
     } catch (e) {
       // Any other that R2 cannot give.
       if (!refused(e, NO_RANGE)) throw e

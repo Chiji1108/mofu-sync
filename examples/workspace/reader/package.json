@@ -1,0 +1,11 @@
+{
+  "name": "@mofu-sync/example-workspace-reader",
+  "private": true,
+  "type": "module",
+  "description": "The example app's reader of the stream, as a Worker of its own: only what Cloudflare is told of it",
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.2",
+    "cf": "^1.0.0",
+    "vite": "^8.4.2"
+  }
+}
