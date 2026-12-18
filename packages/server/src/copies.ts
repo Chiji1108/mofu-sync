@@ -15,7 +15,7 @@ const size = 'length(cast(row as blob))'
 
 /**
  * The rows as they were, for as long as someone is being sent them: a row is copied before it is written over, where a
- * reader has still to be sent it (website/content/docs/architecture/(synchronization)/server.mdx, "Sending much"). With no
+ * reader has still to be sent it (website/content/docs/architecture/(synchronization)/server.mdx, "What Mofu does there"). With no
  * reader nothing is copied and nothing is kept.
  */
 export class Copies {

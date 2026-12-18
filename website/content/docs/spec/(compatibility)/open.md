@@ -15,8 +15,9 @@ title: Open questions
   with what is in them. Tried on SQLite in Node with a file: 400,000 rows of 2,000 bytes were taken in by a process whose heap may be 128 MB, where 100,000 of them
   took 1,900 MB before. On disk it needs the difference once more beside the rows, until it is taken in. To be measured on phones and in browsers, with what a device
   does where there is no room: it must keep its rows and its outbox, and tell the app.
-- **A device too slow for the room an actor gives it.** Where the rows are written over faster than it takes them, and more would have to be kept for it than the
-  actor allows, it is closed and begins again, and may be closed again. Whether it should be told, so that the app can say so, is not settled.
+- **A device too slow for the room an actor gives it.** The actor that is built closes such a device only while another is being sent parts too, so one of them
+  always comes to its end and a device that begins again is not closed for ever. What it keeps for the last one is not bounded but by the difference itself: an actor whose
+  storage is nearly full has no room for that, and what happens then was not tried. A device that is sent changes faster than its link carries them never catches up, in any design.
 - How a device learns that a merging column's document is near the
   largest row, in time for the app to have the column restarted.
 - What it costs an actor to find a partition's rows in the order they

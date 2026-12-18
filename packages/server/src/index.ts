@@ -96,7 +96,7 @@ export type Options = {
   downstream?: { actor: string; tables: Telling; recordBytes?: number; callBytes?: number }
   /** Attachments are taken: where their bytes are kept, and the largest one. Left out, every `attach` is refused as too large, and so no row references one. */
   attachments?: AttachmentOptions
-  /** How much may be kept, in bytes of UTF-8, of rows written over while they are being sent. Past it whoever holds most back is closed. */
+  /** How much may be kept, in bytes of UTF-8, of rows written over while they are being sent. Past it whoever has come least far is closed, but for the last one: more than this is kept for one alone. */
   copiesMaxBytes?: number
 }
 
@@ -613,7 +613,9 @@ export class Core {
     // A batch that changed nothing is still answered.
     if (from && !from.place && this.connected.get(from.client) === from) this.read([from], after, { batch, results })
     for (const event of this.saying.splice(0)) this.broadcast(event)
-    while (this.copies.bytes > (this.options.copiesMaxBytes ?? 1_000_000_000) && this.copies.readers.size > 0) {
+    // Over the room there is for copies, those furthest from their end are closed and begin again. The last one is not: closed, it
+    // would be sent the same again and closed again, for ever. What is kept for it alone is no more than the rows it is being sent.
+    while (this.copies.bytes > (this.options.copiesMaxBytes ?? 1_000_000_000) && this.copies.readers.size > 1) {
       this.end([...this.copies.readers].reduce((x, y) => (y.place!.through < x.place!.through ? y : x)))
     }
   }

@@ -178,8 +178,9 @@ title: Open questions
   [measured](/docs/architecture/cost#measured) in workerd on a laptop. A large transaction and a rebuild of worked-out rows were [timed there once](/docs/architecture/cost#measured). To be tried there:
   the memory of parts where many devices come back at once on slow links or with a larger database
   ([20 on a fast one lived](/docs/project/catch-up-compared#on-cloudflare)), and that an index is billed as the rows it counts.
-- Whether a device that is sent parts catches up while writes go on faster than it takes them, and the room it needs to keep the parts aside
-  ([the specification's open points](/docs/spec/open)). The first is known to fail.
+- The room a device needs to keep the parts of a difference aside ([the specification's open points](/docs/spec/open)). A device that is sent parts
+  while rows are written over now comes to its end: the last one being sent parts is not closed for the room its copies take
+  ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
 - An entry of the event log is one row of SQLite's, 2 MB at most. A row near that size, changed while `changed` throws, does not fit with what
   it held before, and its transaction fails.
 - What the triggers cost the app's writes on a device, measured, before the

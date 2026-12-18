@@ -261,8 +261,10 @@ device then shows one moment of the actor. What changed since goes after it as t
   closed, or the actor started again without them.
 - **A device holds its moment for a time, and not for as long as its socket is open.** It has two minutes from each part to ask for the next.
   Then the alarm closes it, and what was kept for it goes.
-- **There is a limit to what is kept**, 1 GB, for a device that does ask but slowly. Past it the one that has come least far is closed, until what is
-  left is under the limit. It is looked at after each transaction, so one very large transaction may go past it.
+- **There is a limit to what is kept**, 1 GB, for devices that do ask but slowly. Past it the one that has come least far is closed and begins again, until what is
+  left is under the limit or one device is left. The last one is never closed for it: closed, it would be sent the same again and closed again, for ever, as it was
+  before this rule (20,000 rows with 4,000 of them written over for each part sent, and room for 1 MB: 114 MB sent in 40 tries and none ended; with the rule, one try). What is kept for one device is never more than the rows it is being sent, so an actor
+  may come to hold what one difference takes beyond the limit. It is looked at after each transaction.
 - **Tombstones wait too.** One that such a device has still to be told of does not expire before the device has it or is closed.
 
 So what a reconnect reads grows with what changed, not with the tables. Of time away there is one period, the 90 days a
