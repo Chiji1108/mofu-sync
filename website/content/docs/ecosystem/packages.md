@@ -79,6 +79,17 @@ In `packages/`, with tests. None is published.
 | `react` | `useLive`, `useActor`, `usePartition` |
 | `sqlocal` | `database` for SQLocal: one of the tabs of a file connects, for what any of them holds, and the others write and see what arrives |
 
+### Trials
+
+In `packages/` too, with tests, and not yet a part of what Mofu promises: their names and their form may change, or they may go.
+[The example app](/docs/build) uses all three.
+
+| | What is there |
+| --- | --- |
+| `copy`, said with `drizzle` and done by `durable-objects` | rows of one sync actor kept as rows of another's, where a column names it ([From one sync actor to another](/docs/architecture/actor-to-actor)) |
+| `writers`, of `durable-objects` | what is told of each change before `onChange` and writes tables of its own, which the actor makes sure are the server's alone to write |
+| `derived` | rows worked out from other rows and kept as rows a device is sent: `aggregate`, `top` and `materialize`, with `check` and `rebuild` |
+
 ### Not there yet
 
 What an app asks for of these is refused as it starts, with a message that names it.

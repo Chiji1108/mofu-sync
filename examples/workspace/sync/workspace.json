@@ -254,6 +254,34 @@
         }
       ],
       "paged": false
+    },
+    {
+      "name": "unreads",
+      "key": [
+        "channelId",
+        "userId"
+      ],
+      "columns": [
+        {
+          "name": "channelId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "unread",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "paged": false
     }
   ]
 }

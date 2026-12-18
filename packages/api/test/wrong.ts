@@ -6,10 +6,13 @@ import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import { mofu as device, type Database, type Mofu as Device } from '@mofu-sync/client'
 import { usePartition } from '@mofu-sync/react'
 import { add, memberOf, mofu, type Stream } from '@mofu-sync/durable-objects'
-import * as schema from '../../../examples/workspace/server/schema.ts'
-import { workspace } from '../../../examples/workspace/server/sync.ts'
+import * as example from '../../../examples/workspace/server/schema.ts'
 import * as held from '../../../examples/workspace/web/src/schema.ts'
 import { person as personOf, workspace as workspaceOf } from '../../../examples/workspace/web/src/sync.gen.ts'
+
+// The example's tables, and one that is not synced: the actor's alone.
+const schema = { ...example, tell: sqliteTable('tell', { person: text().primaryKey(), version: integer().notNull() }) }
+const workspace = define('workspace', schema)
 
 // ------------------------------------------------------ how a table is synced
 
@@ -45,7 +48,7 @@ synced(t(), { pagd: true })
 
 declare const ctx: DurableObjectState
 declare const stream: Stream
-const write = { members: 'server', channels: 'anyone', tasks: 'anyone', messages: 'anyone', reactions: 'anyone', files: 'anyone', blocks: 'anyone', reads: 'anyone' } as const
+const write = { members: 'server', channels: 'anyone', tasks: 'anyone', messages: 'anyone', reactions: 'anyone', files: 'anyone', blocks: 'anyone', reads: 'anyone', unreads: 'server' } as const
 const rest = { definition: workspace, connect: memberOf(schema.members.userId), write } as const
 const it = mofu(ctx, rest)
 

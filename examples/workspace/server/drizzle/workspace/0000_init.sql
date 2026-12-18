@@ -52,7 +52,9 @@ CREATE TABLE `tasks` (
 	`votes` integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE `tell` (
-	`person` text PRIMARY KEY NOT NULL,
-	`version` integer NOT NULL
+CREATE TABLE `unreads` (
+	`channelId` text NOT NULL,
+	`userId` text NOT NULL,
+	`unread` integer NOT NULL,
+	PRIMARY KEY(`channelId`, `userId`)
 );

@@ -10,88 +10,59 @@ and the two cannot be changed in one transaction.
 Two things make it safe. **That there is news is stored, not only said**, and **the receiver takes the whole of what
 is its own**, not what changed.
 
-1. Something changes in the workspace's sync actor. Mofu tells the app's
-   function in the same transaction, and again if the function fails
-   ([When `onChange` is called](/docs/architecture/server#when-changed-is-called)).
-2. In that function the app notes, in a table of its own, which persons' actors are to hear of it. The
-   note is kept with the change, so none is forgotten.
-3. It then tells them, and takes each off once it has answered. An alarm tries those that are left.
-4. The person's sync actor asks the workspace's for all that is theirs there.
-5. In one transaction it makes its rows the same as the answer: what is new is inserted, what differs is updated, what is not
-   in the answer is deleted. Only what differs is written, and sent to the person's devices.
+`copy` does both, for rows that a column names another actor in. The app says which rows, of which table, into which, and gives it to
+the two actors. In order:
+
+1. Something changes in the workspace's sync actor. In the same transaction Mofu notes which persons' actors are owed their rows again:
+   whoever a changed row names, whoever it named until then, and whoever may connect now and could not, or the other way.
+   The note is kept with the change, so none is forgotten.
+2. After the commit it sends each of them all that is theirs there, and takes each off once it has answered. An alarm tries those that are left.
+3. In one transaction the person's sync actor makes its rows of that workspace the same as what it was sent: what is new is inserted,
+   what differs is updated, what is not among them is deleted. Only what differs is written, and sent to the person's devices.
+
+<Callout title="A trial" type="warn">
+`copy` is a trial, and is not yet a part of what Mofu promises: its name and its form may change, or it may go.
+</Callout>
 
 <Callout title="Not released" type="warn">
 The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
 for [what is listed as missing](/docs/ecosystem/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
+```ts title="server/sync.ts"
+// A person's tasks, out of every workspace, in their own actor: `tasks.assignee` names it.
+export const assigned = copy('assigned', {
+  from: tasks,
+  into: myTasks,
+  actor: tasks.assignee,
+  source: myTasks.workspace,
+  columns: { taskId: tasks.id, title: tasks.title, done: tasks.done },
+})
+```
+
 ```ts title="server/workspace.ts"
-// Whose own actor has something to take is noted in the transaction of the change, so none is forgotten.
-noteAssignees({ version, changes }: Changes<typeof workspace>) {
-  const { db } = this.mofu
-  const note = (person: string) =>
-    db.insert(tell).values({ person, version }).onConflictDoUpdate({ target: tell.person, set: { version } }).run()
-  for (const c of changes) {
-    // Whoever has the task, and whoever had it until this change.
-    if (c.table === 'tasks') for (const p of [c.row.assignee, c.kind === 'update' ? c.was.assignee : null]) if (p) note(p)
-    // Whoever comes or goes.
-    if (c.table === 'members') note(c.row.userId)
-  }
-  this.ctx.waitUntil(this.tellPeople())
-}
-
-// Each takes their tasks whole. What was noted meanwhile is of a later version, and stays noted.
-async tellPeople() {
-  const { db } = this.mofu
-  for (const { person, version } of db.select().from(tell).all()) {
-    try {
-      await this.env.PEOPLE.getByName(person).pull(this.ctx.id.name!)
-      db.delete(tell).where(and(eq(tell.person, person), lte(tell.version, version))).run()
-    } catch {
-      await this.wakeBy(Date.now() + 60_000)
-    }
-  }
-}
+// Each member's tasks are kept in their own actor too.
+copies: [assigned.with(this.env.PEOPLE)],
 ```
 
 ```ts title="server/person.ts"
-// Called by a workspace when a task of this person's changed. One at a time for each, so that no older answer follows a newer.
-pull(workspace: string): Promise<void> {
-  const before = this.pulling.get(workspace) ?? Promise.resolve()
-  const pull = before.catch(() => {}).then(() => this.take(workspace))
-  this.pulling.set(workspace, pull)
-  return pull
-}
+// The tasks that are this person's, as each workspace has them.
+copies: [assigned.with(this.env.WORKSPACES)],
 ```
 
-```ts title="server/person.ts"
-// What the workspace has takes the place of what is held of it. Only what differs is written, and sent to devices.
-private async take(workspace: string) {
-  const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!)
-  this.mofu.transaction(() => {
-    const held = new Map(
-      this.mofu.db.select().from(myTasks).where(eq(myTasks.workspace, workspace)).all().map((t) => [t.taskId, t]),
-    )
-    for (const { id: taskId, title, done } of theirs) {
-      const was = held.get(taskId)
-      if (!was) this.mofu.insert(myTasks, { workspace, taskId, title, done })
-      else if (was.title !== title || was.done !== done) this.mofu.update(myTasks, { workspace, taskId }, { title, done })
-      held.delete(taskId)
-    }
-    for (const taskId of held.keys()) this.mofu.delete(myTasks, { workspace, taskId })
-  })
-}
-```
+**One at a time, and in order.** A workspace sends one at a time, and what is noted meanwhile is sent with the next: so many changes in a
+short time are few messages. Each carries the version it is of, and an actor leaves one that is older than what it took.
 
-**One at a time.** Two calls that overlap could be answered in one order and arrive in the other, and the
-older answer would then stay. The next begins when the one before is done. An actor that was stopped in
-between begins again with nothing under way.
+**The note has the version of the change.** What was sent is taken off only where nothing newer was noted meanwhile, so
+a change that comes during the call is sent again.
 
-**The note has the version of the change.** What was told is taken off only where nothing newer was noted meanwhile, so
-a change that comes during the call is told again.
+**What a person is sent is what a device of theirs could be.** A row that is hidden from them is not among them, and whoever may not
+connect is sent none: so the copy of someone who left a workspace loses its rows of it.
 
-These two classes were run from the example as they stand, on Node's SQLite, with calls that were lost on either way and with actors stopped anywhere:
-after 400 random histories each person held what the workspaces had. Without the note, or with it taken off whatever its version, they did not.
+**A copy that is said otherwise is sent to everyone again**: other columns, or another table.
+
+It was run in workerd with tasks given, given to another and deleted, members who left and came back, a row hidden from its assignee, and sends that failed.
+It was not run with actors stopped at each step, nor where the actor that takes a copy refuses a row of it, and what becomes of the rows of a workspace that has ended is not built.
 
 ## What it costs
 
@@ -104,9 +75,9 @@ the actor they are in, or to look for them in a [projection](/docs/architecture/
 after" for such a case was designed and left out of version 1
 ([Roadmap](/docs/project/roadmap)).
 
-Mofu does not copy tables between sync actors by itself. A copy that is
-"these rows, for as long as that is shared" is a condition, and conditions
-are the app's ([Partial sync](/docs/architecture/partial-sync)).
+`copy` knows one condition: the rows a column names an actor in. A copy that is
+"these rows, for as long as that is shared" is another, and such conditions
+are the app's ([Partial sync](/docs/architecture/partial-sync)): it writes them with `onChange` and its own calls between actors.
 
 Where the device can do it, it may be simpler there. A device is connected
 to the person's sync actor and the workspace's alike, so the app can write the

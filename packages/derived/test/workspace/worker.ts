@@ -1,12 +1,11 @@
 import { eq } from 'drizzle-orm'
 import { routeSync } from '@mofu-sync/durable-objects'
-import { channels, members, messages, reactions, reads, tasks } from '../../../../examples/workspace/server/schema.ts'
+import { channels, members, messages, reads, tasks, unreads } from '../../../../examples/workspace/server/schema.ts'
 import { myTasks } from '../../../../examples/workspace/server/person-schema.ts'
-import { PersonActor as Person } from './person.ts'
-import { reactionCounts, unreads, workspace } from './sync.ts'
-import { kept, WorkspaceActor as Workspace } from './workspace.ts'
+import { PersonActor as Person } from '../../../../examples/workspace/server/person.ts'
+import { kept, WorkspaceActor as Workspace } from '../../../../examples/workspace/server/workspace.ts'
 
-// The two actors, with what a test asks of them: a device's writes are made here as the server's own.
+// The example app's two actors as they are, with what a test asks of them: a device's writes are made here as the server's own.
 
 export class WorkspaceActor extends Workspace {
   async run(what: string, a: any): Promise<unknown> {
@@ -20,14 +19,11 @@ export class WorkspaceActor extends Workspace {
     if (what === 'untask') return this.mofu.delete(tasks, { id: a.id })
     if (what === 'say') return this.mofu.insert(messages, { id: a.id, channelId: general(), author: a.who, body: a.body }, a.hiddenFrom && { hiddenFrom: a.hiddenFrom })
     if (what === 'unsay') return this.mofu.delete(messages, { id: a.id })
-    if (what === 'react') return this.mofu.insert(reactions, { messageId: a.id, userId: a.who, emoji: a.emoji })
     if (what === 'read') return this.mofu.insert(reads, { channelId: general(), userId: a.who, readTo: Number.MAX_SAFE_INTEGER }, { visibleTo: [a.who] })
     if (what === 'channel') return this.mofu.insert(channels, { id: a.id, name: a.id })
     if (what === 'unreads') return db.select({ channel: channels.name, userId: unreads.userId, unread: unreads.unread }).from(unreads).innerJoin(channels, eq(channels.id, unreads.channelId)).orderBy(channels.name, unreads.userId).all()
-    if (what === 'counts') return db.select().from(reactionCounts).all()
     if (what === 'members') return db.select().from(members).all()
     if (what === 'check') return kept.check(this.mofu)
-    if (what === 'digest') return workspace.digest
     throw new Error(`there is no ${what}`)
   }
 }

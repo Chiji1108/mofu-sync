@@ -13,7 +13,7 @@ object Sync {
     val workspace = Definition(
         format = 1,
         actor = "workspace",
-        digest = "87aee75d6c3e35e5",
+        digest = "b0571bb1c13d532a",
         tables = listOf(
             TableDefinition(
                 name = "blocks",
@@ -92,6 +92,15 @@ object Sync {
                     ColumnDefinition("notes", ColumnType.BLOB, nullable = true, representation = Representation.PAYLOAD, format = "yjs"),
                     ColumnDefinition("done", ColumnType.INTEGER, nullable = false, representation = Representation.VALUE),
                     ColumnDefinition("votes", ColumnType.INTEGER, nullable = false, representation = Representation.COUNTER),
+                ),
+            ),
+            TableDefinition(
+                name = "unreads",
+                key = listOf("channelId", "userId"),
+                columns = listOf(
+                    ColumnDefinition("channelId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
+                    ColumnDefinition("unread", ColumnType.INTEGER, nullable = false, representation = Representation.VALUE),
                 ),
             ),
         ),
@@ -181,6 +190,15 @@ object ReadsSync {
 /** For the app's own queries of `tasks`, by that name. */
 object TasksSync {
     private const val ROW = "FROM mofu_rows WHERE actor = tasks.workspace AND \"table\" = 'tasks' AND \"key\" = quote(tasks.id)"
+    /** The order in which rows reached the server; null where it has not confirmed the row. */
+    const val ARRIVAL = "(SELECT arrival $ROW)"
+    /** Whether the server has still to answer what the app wrote. */
+    const val IS_PENDING = "EXISTS (SELECT 1 $ROW AND pending IS NOT NULL)"
+}
+
+/** For the app's own queries of `unreads`, by that name. */
+object UnreadsSync {
+    private const val ROW = "FROM mofu_rows WHERE actor = unreads.workspace AND \"table\" = 'unreads' AND \"key\" = quote(unreads.channelId) || ',' || quote(unreads.userId)"
     /** The order in which rows reached the server; null where it has not confirmed the row. */
     const val ARRIVAL = "(SELECT arrival $ROW)"
     /** Whether the server has still to answer what the app wrote. */

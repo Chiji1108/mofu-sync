@@ -1,11 +1,10 @@
-import { arrival, isPending } from '@mofu-sync/drizzle'
-import { and, eq, gt, ne, not, sql } from 'drizzle-orm'
-import { useEffect, useState } from 'react'
+import { arrival } from '@mofu-sync/drizzle'
+import { and, eq, gt, ne, sql } from 'drizzle-orm'
 import { UnavailableError, type Partition } from '@mofu-sync/client'
 import { useReactiveQuery } from 'sqlocal/react'
 import { client, db } from './db.ts'
 import { say } from './notices.ts'
-import { messages, reads } from './schema.ts'
+import { messages, reads, unreads } from './schema.ts'
 import { me } from './session.ts'
 
 /** Everything up to this message has been read. An ordinary write, which never moves the mark back. */
@@ -59,28 +58,8 @@ export async function openChannel(channel: Partition, channelId: string, signal:
   return first?.id ?? null
 }
 
-/** How many messages of each channel are unread. The server counts: this device holds few of them. */
+/** How many messages of each channel are unread. The server counts, and keeps the count as a row this device is sent. */
 export function useUnread(workspace: string) {
-  const [unread, setUnread] = useState<Record<string, number>>({})
-  // The marks the server has, whichever device moved them. One it has not answered would be counted as it was.
-  const { data: marks } = useReactiveQuery(
-    client,
-    db
-      .select({ channelId: reads.channelId, readTo: reads.readTo })
-      .from(reads)
-      .where(and(eq(reads.workspace, workspace), not(isPending(reads, reads.workspace)))),
-  )
-  const moved = JSON.stringify(marks)
-  useEffect(() => {
-    const ask = async () => {
-      const response = await fetch(`https://workspace.example/workspaces/${workspace}/unread`)
-      if (response.ok) setUnread(await response.json())
-    }
-    // With no network, what was last heard stays.
-    const look = () => void ask().catch(() => {})
-    look()
-    window.addEventListener('focus', look)
-    return () => window.removeEventListener('focus', look)
-  }, [workspace, moved])
-  return unread
+  const { data } = useReactiveQuery(client, db.select({ channelId: unreads.channelId, unread: unreads.unread }).from(unreads).where(eq(unreads.workspace, workspace)))
+  return Object.fromEntries((data ?? []).map((u) => [u.channelId, u.unread])) as Record<string, number>
 }

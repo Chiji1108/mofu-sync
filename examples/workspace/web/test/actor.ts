@@ -43,7 +43,7 @@ export default {
     const [, what, id, more] = /^(.*)\/workspaces\/([^/]+)\/(.*)$/.exec(url.pathname)!
     const actor = env.WORKSPACES.getByName(id!)
     if (what === '') {
-      const said = more === 'search' ? await actor.search(identity, url.searchParams.get('q') ?? '') : await actor.unreadIn(identity)
+      const said = await actor.search(identity, url.searchParams.get('q') ?? '')
       return said ? Response.json(said) : new Response(null, { status: 403 })
     }
     return Response.json((await actor.do(more!, await request.json())) ?? null)

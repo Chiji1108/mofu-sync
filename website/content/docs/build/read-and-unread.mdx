@@ -5,7 +5,7 @@ description: "How far someone has read is a place in the order of arrival, and a
 
 <Callout title="Not released" type="warn">
 Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/ecosystem/packages#built)). What of the app was run, and where:
+this chapter uses of Mofu is built ([Packages](/docs/ecosystem/packages#built)), with `derived` and `writers`, which are [trials](/docs/ecosystem/packages#trials). What of the app was run, and where:
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
@@ -162,44 +162,97 @@ Each press brings the page after the stretch. When it meets the next one the two
 </Step>
 <Step>
 
-**The number beside a channel is counted on the server.** A device holds the messages of the channels it has had open, and few of
-those, so it cannot count. The actor has them all, and the query of
-[chapter 10](/docs/build/block-someone):
+**The number beside a channel is counted on the server, and kept as a row.** A device holds the messages of the channels it has had
+open, and few of those, so it cannot count. The actor has them all. It keeps a row for each member and channel, in a table that it
+alone writes:
 
-```ts title="server/workspace.ts"
-unreadIn(reader: string) {
-  const { db } = this.mofu
-  if (!roleOf(db, reader)) return null
-  const marks = new Map(db.select().from(reads).where(eq(reads.userId, reader)).all().map((r) => [r.channelId, r.readTo]))
-  return Object.fromEntries(
-    db.select().from(channels).all().map(({ id }) => [id, this.unread(id, reader, marks.get(id) ?? 0)]),
-  )
-}
+```ts title="shared/columns.ts"
+// How many messages of a channel someone has not read: counted by the server.
+export const unread = { channelId: text().notNull(), userId: text().notNull(), unread: integer().notNull() }
 ```
 
-```ts title="server/worker.ts"
-// How many messages of each channel the person has not read. The rows are counted where all of them are.
-app.get('/workspaces/:id/unread', signedIn, async (c) => {
-  const unread = await c.env.WORKSPACES.getByName(c.req.param('id')).unreadIn(c.get('identity'))
-  return unread ? c.json(unread) : c.body(null, 403)
-})
+```ts title="server/schema.ts"
+// Worked out by the server from the rows above, and kept as rows: a row for each member and channel, sent to that member alone.
+export const unreads = synced(sqliteTable('unreads', columns.unread, (t) => [primaryKey({ columns: [t.channelId, t.userId] })]))
 ```
 
 </Step>
 <Step>
 
-**It is asked again when a mark has moved**, on this device or another, and when the window is looked at again. A mark the
-server has not answered is left out, since the server would count from the one before:
+**A rule says how a row is worked out, and which rows a change is counted in.**
+
+<Callout title="A trial" type="warn">
+`derived` and `writers` are trials, and are not yet a part of what Mofu promises: their names and their form may change, or they may go.
+</Callout>
+
+```ts title="server/workspace.ts"
+export const kept = derived(workspace, (d) => [
+  d.materialize({
+    into: unreads,
+    // The rows a change is counted in.
+    touched: {
+      messages: (row, db) => db.select().from(members).all().map(({ userId }) => ({ channelId: row.channelId, userId })),
+      reads: (row) => [{ channelId: row.channelId, userId: row.userId }],
+      members: (row, db) => db.select().from(channels).all().map(({ id }) => ({ channelId: id, userId: row.userId })),
+      channels: (row, db) => db.select().from(members).all().map(({ userId }) => ({ channelId: row.id, userId })),
+    },
+    // One row, whole. No row for whoever is not a member, or for a channel that is not there.
+    row: ({ channelId, userId }, db) => {
+      if (!roleOf(db, userId) || !db.select().from(channels).where(eq(channels.id, channelId)).get()) return
+      const readTo = db.select().from(reads).where(and(eq(reads.channelId, channelId), eq(reads.userId, userId))).get()?.readTo ?? 0
+      return db.select({ unread: count() }).from(messages).where(and(
+        eq(messages.channelId, channelId),
+        gt(arrival(messages), readTo),
+        ne(messages.author, userId),
+        isVisibleTo(messages, userId),
+      )).get()
+    },
+    visibility: ({ userId }) => ({ visibleTo: [userId] }),
+    // Every key there is a row for: what `rebuild` and `check` go by.
+    all: (db) => db.select({ channelId: channels.id, userId: members.userId }).from(channels).crossJoin(members).all(),
+  }),
+])
+```
+
+- **`touched`** says, of a row of each table that changed, the keys it is counted in: a message in the row of every member for its
+  channel, a mark in one row.
+- **`row`** works one row out whole, with the query of [chapter 10](/docs/build/block-someone). Nothing is added to what was held.
+- **`visibility`** says whom a row is sent to: the member it is of, and no one else.
+
+The actor is given the rules, and writes the rows in the transaction of each change:
+
+```ts title="server/workspace.ts"
+unreads: 'server', // by `kept`
+```
+
+```ts title="server/workspace.ts"
+// What is worked out from the rows, written in the transaction of each change.
+writers: [kept],
+```
+
+`kept.check(mofu)` says which rows differ from what the rule works out, for a test, and `kept.rebuild(mofu)` makes them all again, for a rule that was changed.
+
+A message costs a count for each member. Where that is too much, a rule can add to what is held for a message that is new
+(`added`), and count again only for a change of another kind.
+
+</Step>
+<Step>
+
+**On the device it is a table like any other**, and the list reads it:
+
+```ts title="web/src/schema.ts"
+// Counted by the server, and sent to whom it is of alone: this device holds few of the messages.
+export const unreads = sqliteTable('unreads', { workspace, ...columns.unread }, (t) => [primaryKey({ columns: [t.channelId, t.userId] })])
+```
 
 ```ts title="web/src/reading.ts"
-const { data: marks } = useReactiveQuery(
-  client,
-  db
-    .select({ channelId: reads.channelId, readTo: reads.readTo })
-    .from(reads)
-    .where(and(eq(reads.workspace, workspace), not(isPending(reads, reads.workspace)))),
-)
+export function useUnread(workspace: string) {
+  const { data } = useReactiveQuery(client, db.select({ channelId: unreads.channelId, unread: unreads.unread }).from(unreads).where(eq(unreads.workspace, workspace)))
+  return Object.fromEntries((data ?? []).map((u) => [u.channelId, u.unread])) as Record<string, number>
+}
 ```
+
+Nothing is asked for: when a mark moves, on this device or another, the row is written again and sent.
 
 </Step>
 </Steps>
@@ -215,8 +268,8 @@ here is a message of this channel. Her laptop, which has none of it yet, opens i
 | `loadAround(120)` | 71 to 170, and 271 to 320 | the line after 120, and a gap after 170 |
 | `loadNewer`, twice | 71 to 270, and 271 to 320: one stretch | no gap |
 | The end comes into sight | `readTo` is 320, written here | the line stays |
-| The actor answers | | the laptop asks for the numbers |
-| The phone is sent the row | | the phone asks for them too, and shows none |
+| The actor takes the mark | it writes her row of `unreads` again, in that transaction | |
+| The laptop and the phone are sent both rows | | both show none |
 
 - **The mark and the messages are in one actor**, so the numbers compared are of one order.
 - **Nothing is counted by subtraction.** Arrivals of one channel are not consecutive outside of an example: edits, tasks and other channels take

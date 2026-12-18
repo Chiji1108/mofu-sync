@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6c872fa0-0b68-4870-9133-79f719ccf5c0",
+  "id": "eb596c78-7459-4377-b381-a07ae3b7eab2",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "blocks": {
@@ -300,18 +300,25 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "tell": {
-      "name": "tell",
+    "unreads": {
+      "name": "unreads",
       "columns": {
-        "person": {
-          "name": "person",
+        "channelId": {
+          "name": "channelId",
           "type": "text",
-          "primaryKey": true,
+          "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "version": {
-          "name": "version",
+        "userId": {
+          "name": "userId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "unread": {
+          "name": "unread",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -320,7 +327,15 @@
       },
       "indexes": {},
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "unreads_channelId_userId_pk": {
+          "columns": [
+            "channelId",
+            "userId"
+          ],
+          "name": "unreads_channelId_userId_pk"
+        }
+      },
       "uniqueConstraints": {},
       "checkConstraints": {}
     }

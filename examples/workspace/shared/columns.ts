@@ -23,6 +23,8 @@ export const block = { blocker: text().notNull(), blocked: text().notNull() }
 export const reaction = { messageId: text().notNull(), userId: text().notNull(), emoji: text().notNull() }
 // `readTo` is the `arrival` of the last message seen.
 export const read = { channelId: text().notNull(), userId: text().notNull(), readTo: integer().notNull() }
+// How many messages of a channel someone has not read: counted by the server.
+export const unread = { channelId: text().notNull(), userId: text().notNull(), unread: integer().notNull() }
 export const file = {
   id: text().primaryKey(),
   messageId: text().notNull(),

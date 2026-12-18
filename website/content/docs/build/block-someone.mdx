@@ -90,9 +90,9 @@ message what the server asks before it sends one
 return db.select({ unread: count() }).from(messages).where(and(
   eq(messages.channelId, channelId),
   gt(arrival(messages), readTo),
-  ne(messages.author, reader),
-  isVisibleTo(messages, reader),
-)).get()!.unread
+  ne(messages.author, userId),
+  isVisibleTo(messages, userId),
+)).get()
 ```
 
 ## What happens under the hood

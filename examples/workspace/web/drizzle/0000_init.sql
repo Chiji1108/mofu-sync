@@ -70,6 +70,14 @@ CREATE TABLE `tasks` (
 	`votes` integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `unreads` (
+	`workspace` text NOT NULL,
+	`channelId` text NOT NULL,
+	`userId` text NOT NULL,
+	`unread` integer NOT NULL,
+	PRIMARY KEY(`channelId`, `userId`)
+);
+--> statement-breakpoint
 CREATE TABLE `unsaved` (
 	`id` text PRIMARY KEY NOT NULL,
 	`workspace` text NOT NULL,

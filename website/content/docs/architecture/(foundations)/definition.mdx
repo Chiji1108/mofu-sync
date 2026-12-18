@@ -85,9 +85,6 @@ export const blocks = synced(sqliteTable('blocks', columns.block, (t) => [primar
 export const reads = synced(sqliteTable('reads', columns.read, (t) => [primaryKey({ columns: [t.channelId, t.userId] })]), {
   columnStrategies: { readTo: resolve.max() }, // never moves back
 })
-
-// Not synced: whose own actor is still to hear that their tasks here changed.
-export const tell = sqliteTable('tell', { person: text().primaryKey(), version: integer().notNull() })
 ```
 
 `synced` gives back the very table it was given, so Drizzle and Drizzle Kit see no difference. A table that is not given to it

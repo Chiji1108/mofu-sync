@@ -241,6 +241,9 @@ importers:
       '@mofu-sync/cli':
         specifier: workspace:*
         version: link:../../../packages/cli
+      '@mofu-sync/derived':
+        specifier: workspace:*
+        version: link:../../../packages/derived
       '@mofu-sync/drizzle':
         specifier: workspace:*
         version: link:../../../packages/drizzle

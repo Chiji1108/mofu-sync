@@ -1,11 +1,12 @@
-import { and, count, desc, eq, gt, lte, ne, sql } from 'drizzle-orm'
+import { and, count, desc, eq, gt, ne, sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
+import { derived } from '@mofu-sync/derived'
 import { add, arrival, isVisibleTo, memberOf, mofu, reject, SyncActor, type Changes, type Db, type Stream } from '@mofu-sync/durable-objects'
 import migrations from './drizzle/workspace/migrations.js'
 import * as schema from './schema.ts'
-import { blocks, channels, members, messages, reads, tasks, tell } from './schema.ts'
+import { blocks, channels, members, messages, reads, tasks, unreads } from './schema.ts'
 import type { PersonActor } from './person.ts'
-import { workspace } from './sync.ts'
+import { assigned, workspace } from './sync.ts'
 
 const roleOf = (db: Db<typeof schema>, identity: string) =>
   db.select().from(members).where(eq(members.userId, identity)).get()?.role
@@ -13,6 +14,35 @@ const roleOf = (db: Db<typeof schema>, identity: string) =>
 // Those this person has blocked. What they write, and where they are, is hidden from them.
 const blockedBy = (db: Db<typeof schema>, identity: string) =>
   db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
+
+// How many messages of a channel each member has not read, for the list of channels: those that came after the one they read to,
+// that are not their own and that they are sent. A row for each member and channel, written again as any of these changes.
+export const kept = derived(workspace, (d) => [
+  d.materialize({
+    into: unreads,
+    // The rows a change is counted in.
+    touched: {
+      messages: (row, db) => db.select().from(members).all().map(({ userId }) => ({ channelId: row.channelId, userId })),
+      reads: (row) => [{ channelId: row.channelId, userId: row.userId }],
+      members: (row, db) => db.select().from(channels).all().map(({ id }) => ({ channelId: id, userId: row.userId })),
+      channels: (row, db) => db.select().from(members).all().map(({ userId }) => ({ channelId: row.id, userId })),
+    },
+    // One row, whole. No row for whoever is not a member, or for a channel that is not there.
+    row: ({ channelId, userId }, db) => {
+      if (!roleOf(db, userId) || !db.select().from(channels).where(eq(channels.id, channelId)).get()) return
+      const readTo = db.select().from(reads).where(and(eq(reads.channelId, channelId), eq(reads.userId, userId))).get()?.readTo ?? 0
+      return db.select({ unread: count() }).from(messages).where(and(
+        eq(messages.channelId, channelId),
+        gt(arrival(messages), readTo),
+        ne(messages.author, userId),
+        isVisibleTo(messages, userId),
+      )).get()
+    },
+    visibility: ({ userId }) => ({ visibleTo: [userId] }),
+    // Every key there is a row for: what `rebuild` and `check` go by.
+    all: (db) => db.select({ channelId: channels.id, userId: members.userId }).from(channels).crossJoin(members).all(),
+  }),
+])
 
 type Env = { CHANGES: Stream; PEOPLE: DurableObjectNamespace<PersonActor>; FILES: R2Bucket }
 
@@ -49,6 +79,7 @@ export class WorkspaceActor extends SyncActor<Env> {
         if ((after ?? before)!.userId !== identity) return reject('how far someone has read is their own to say')
         if (!before) return { visibleTo: [identity] }
       },
+      unreads: 'server', // by `kept`
     },
     relay: {
       // Where someone is and whether they are typing: small, and not shown to those they blocked.
@@ -57,20 +88,16 @@ export class WorkspaceActor extends SyncActor<Env> {
         return { hiddenFrom: blockedBy(db, identity) }
       },
     },
-    onChange: (changes) => {
-      this.noteAssignees(changes)
-      this.celebrate(changes)
-    },
+    // What is worked out from the rows, written in the transaction of each change.
+    writers: [kept],
+    onChange: (changes) => this.celebrate(changes),
+    // Each member's tasks are kept in their own actor too.
+    copies: [assigned.with(this.env.PEOPLE)],
     // Photos, videos and documents: the Worker passes the bytes to R2 and from it.
     attachments: { bucket: this.env.FILES, maxBytes: 2 * 1024 ** 3 },
     // For the search across workspaces. The sync needs none of it.
     downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true } },
   })
-
-  override async alarm() {
-    await super.alarm()
-    await this.tellPeople()
-  }
 
   // Called by the Worker when a workspace is made: its first member, and a channel to start in.
   create(owner: string) {
@@ -105,69 +132,6 @@ export class WorkspaceActor extends SyncActor<Env> {
         this.mofu.broadcast({ kind: 'celebrate', taskId: c.row.id })
       }
     }
-  }
-
-  // Whose own actor has something to take is noted in the transaction of the change, so none is forgotten.
-  noteAssignees({ version, changes }: Changes<typeof workspace>) {
-    const { db } = this.mofu
-    const note = (person: string) =>
-      db.insert(tell).values({ person, version }).onConflictDoUpdate({ target: tell.person, set: { version } }).run()
-    for (const c of changes) {
-      // Whoever has the task, and whoever had it until this change.
-      if (c.table === 'tasks') for (const p of [c.row.assignee, c.kind === 'update' ? c.was.assignee : null]) if (p) note(p)
-      // Whoever comes or goes.
-      if (c.table === 'members') note(c.row.userId)
-    }
-    this.ctx.waitUntil(this.tellPeople())
-  }
-
-  // Each takes their tasks whole. What was noted meanwhile is of a later version, and stays noted.
-  async tellPeople() {
-    const { db } = this.mofu
-    for (const { person, version } of db.select().from(tell).all()) {
-      try {
-        await this.env.PEOPLE.getByName(person).pull(this.ctx.id.name!)
-        db.delete(tell).where(and(eq(tell.person, person), lte(tell.version, version))).run()
-      } catch {
-        await this.wakeBy(Date.now() + 60_000)
-      }
-    }
-  }
-
-  // The one alarm is Mofu's too: it is only ever brought forward.
-  private async wakeBy(at: number) {
-    const set = await this.ctx.storage.getAlarm()
-    if (set === null || at < set) await this.ctx.storage.setAlarm(at)
-  }
-
-  // Called by a person's actor: the tasks that are theirs, all of them.
-  tasksOf(person: string) {
-    const { db } = this.mofu
-    if (!roleOf(db, person)) return []
-    return db.select({ id: tasks.id, title: tasks.title, done: tasks.done }).from(tasks).where(eq(tasks.assignee, person)).all()
-  }
-
-  // How many messages of a channel came after the one this person has read to,
-  // for the badge of a notification. Those that exclude them are not counted:
-  // their devices were never sent them.
-  unread(channelId: string, reader: string, readTo: number) {
-    const { db } = this.mofu
-    return db.select({ unread: count() }).from(messages).where(and(
-      eq(messages.channelId, channelId),
-      gt(arrival(messages), readTo),
-      ne(messages.author, reader),
-      isVisibleTo(messages, reader),
-    )).get()!.unread
-  }
-
-  // The same for every channel, for the list of them. Whoever is not a member is told nothing.
-  unreadIn(reader: string) {
-    const { db } = this.mofu
-    if (!roleOf(db, reader)) return null
-    const marks = new Map(db.select().from(reads).where(eq(reads.userId, reader)).all().map((r) => [r.channelId, r.readTo]))
-    return Object.fromEntries(
-      db.select().from(channels).all().map(({ id }) => [id, this.unread(id, reader, marks.get(id) ?? 0)]),
-    )
   }
 
   // The newest messages with these words in them, and a little of each. Those that exclude whoever asks are not among them,

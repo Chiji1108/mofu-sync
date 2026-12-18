@@ -126,9 +126,9 @@ The class forwards what Cloudflare calls to Mofu. Beside that it has two methods
 
 An app with an alarm of its own calls `super.alarm()` first:
 
-```ts title="server/workspace.ts"
+```ts
 override async alarm() {
   await super.alarm()
-  await this.tellPeople()
+  await this.sendReminders() // the app's own
 }
 ```

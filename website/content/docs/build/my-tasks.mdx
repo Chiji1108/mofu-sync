@@ -5,7 +5,7 @@ description: "From one sync actor to another: a person's own actor holds what is
 
 <Callout title="Not released" type="warn">
 Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/ecosystem/packages#built)). What of the app was run, and where:
+this chapter uses of Mofu is built ([Packages](/docs/ecosystem/packages#built)), with `copy`, which is a [trial](/docs/ecosystem/packages#trials). What of the app was run, and where:
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
@@ -50,6 +50,7 @@ mofu = mofu(this.ctx, {
   migrate: (db) => migrate(db, migrations),
   connect: (identity) => (identity === this.ctx.id.name ? 'read' : null),
   write: { myTasks: 'server' },
+  // ...
 })
 ```
 
@@ -58,93 +59,47 @@ Only that person connects, and only to read.
 </Step>
 <Step>
 
-**A workspace notes whom it has to tell.** Whoever has a task that changed, and whoever had it until then, is written into a table of
-the app's own that is not synced, in the transaction of the change:
+**One `copy` says both ends**: the rows of `tasks` are kept as rows of `myTasks`, in the actor that `assignee` names.
 
-```ts title="server/schema.ts"
-// Not synced: whose own actor is still to hear that their tasks here changed.
-export const tell = sqliteTable('tell', { person: text().primaryKey(), version: integer().notNull() })
+<Callout title="A trial" type="warn">
+`copy` is a trial, and is not yet a part of what Mofu promises: its name and its form may change, or it may go.
+</Callout>
+
+```ts title="server/sync.ts"
+// A person's tasks, out of every workspace, in their own actor: `tasks.assignee` names it.
+export const assigned = copy('assigned', {
+  from: tasks,
+  into: myTasks,
+  actor: tasks.assignee,
+  source: myTasks.workspace,
+  columns: { taskId: tasks.id, title: tasks.title, done: tasks.done },
+})
 ```
 
-`onChange` is called as the last part of every transaction, with what it changed:
-
-```ts title="server/workspace.ts"
-// Whose own actor has something to take is noted in the transaction of the change, so none is forgotten.
-noteAssignees({ version, changes }: Changes<typeof workspace>) {
-  const { db } = this.mofu
-  const note = (person: string) =>
-    db.insert(tell).values({ person, version }).onConflictDoUpdate({ target: tell.person, set: { version } }).run()
-  for (const c of changes) {
-    // Whoever has the task, and whoever had it until this change.
-    if (c.table === 'tasks') for (const p of [c.row.assignee, c.kind === 'update' ? c.was.assignee : null]) if (p) note(p)
-    // Whoever comes or goes.
-    if (c.table === 'members') note(c.row.userId)
-  }
-  this.ctx.waitUntil(this.tellPeople())
-}
-```
-
-Then it tells them. It sends no rows: only "ask me". The note is taken off once the answer has come, and an alarm tries those that are left:
-
-```ts title="server/workspace.ts"
-// Each takes their tasks whole. What was noted meanwhile is of a later version, and stays noted.
-async tellPeople() {
-  const { db } = this.mofu
-  for (const { person, version } of db.select().from(tell).all()) {
-    try {
-      await this.env.PEOPLE.getByName(person).pull(this.ctx.id.name!)
-      db.delete(tell).where(and(eq(tell.person, person), lte(tell.version, version))).run()
-    } catch {
-      await this.wakeBy(Date.now() + 60_000)
-    }
-  }
-}
-```
+- **`actor`** is the column of the workspace's table that names the actor a row is kept in: here, the person's.
+- **`source`** is the column of the person's table that says which workspace a row is from. Mofu writes it.
+- **`columns`** says each other column of `myTasks` by the column of `tasks` it holds.
+- **The key of `myTasks`** is `source` and the key of `tasks`, so rows of two workspaces are never one. Anything else is refused as
+  the app starts.
 
 </Step>
 <Step>
 
-**The person's actor takes all that is theirs there**, each time, and makes its own rows the same:
+**Each of the two actors is given it**, with the namespace of the other:
 
 ```ts title="server/workspace.ts"
-// Called by a person's actor: the tasks that are theirs, all of them.
-tasksOf(person: string) {
-  const { db } = this.mofu
-  if (!roleOf(db, person)) return []
-  return db.select({ id: tasks.id, title: tasks.title, done: tasks.done }).from(tasks).where(eq(tasks.assignee, person)).all()
-}
+// Each member's tasks are kept in their own actor too.
+copies: [assigned.with(this.env.PEOPLE)],
 ```
 
 ```ts title="server/person.ts"
-// Called by a workspace when a task of this person's changed. One at a time for each, so that no older answer follows a newer.
-pull(workspace: string): Promise<void> {
-  const before = this.pulling.get(workspace) ?? Promise.resolve()
-  const pull = before.catch(() => {}).then(() => this.take(workspace))
-  this.pulling.set(workspace, pull)
-  return pull
-}
+// The tasks that are this person's, as each workspace has them.
+copies: [assigned.with(this.env.WORKSPACES)],
 ```
 
-```ts title="server/person.ts"
-// What the workspace has takes the place of what is held of it. Only what differs is written, and sent to devices.
-private async take(workspace: string) {
-  const theirs = await this.env.WORKSPACES.getByName(workspace).tasksOf(this.ctx.id.name!)
-  this.mofu.transaction(() => {
-    const held = new Map(
-      this.mofu.db.select().from(myTasks).where(eq(myTasks.workspace, workspace)).all().map((t) => [t.taskId, t]),
-    )
-    for (const { id: taskId, title, done } of theirs) {
-      const was = held.get(taskId)
-      if (!was) this.mofu.insert(myTasks, { workspace, taskId, title, done })
-      else if (was.title !== title || was.done !== done) this.mofu.update(myTasks, { workspace, taskId }, { title, done })
-      held.delete(taskId)
-    }
-    for (const taskId of held.keys()) this.mofu.delete(myTasks, { workspace, taskId })
-  })
-}
-```
-
-A task that did not change is not written, so no device hears of it.
+That is all the app writes. The table the rows are kept in is the server's alone to write: `write` says `'server'` of it, or the actor
+does not start. A person is sent the rows they could be sent as a device: none that is hidden from them, and none at all once they
+are no longer a member.
 
 </Step>
 <Step>
@@ -201,13 +156,13 @@ export function MyTasks() {
 There is no figure: the model has one sync actor. In order, when Bob is
 assigned a task in the design team's workspace:
 
-1. The workspace applies the change, at version 41, and in the same transaction notes: Bob, 41.
-2. After the commit it calls `pull` on Bob's actor.
-3. Bob's actor asks for every task of his in that workspace.
-4. In one transaction it inserts the task that is new, and leaves the others as they are.
-5. That write is a change of Bob's actor like any other, and is sent to
+1. The workspace applies the change, at version 41, and in the same transaction Mofu notes: Bob is owed this copy, as of 41.
+2. After the commit it sends Bob's actor every task of his in that workspace, with the 41.
+3. In one transaction Bob's actor makes its rows of that workspace the same: it inserts the task that is new, leaves the
+   others as they are, and notes that it took 41.
+4. That write is a change of Bob's actor like any other, and is sent to
    his devices.
-6. The workspace hears that it is done, and takes Bob off, unless something newer than 41 was noted meanwhile.
+5. The workspace hears that it is done, and takes Bob off, unless something newer than 41 was noted meanwhile.
 
 Nothing spans the two actors. Each commits alone, and the second can be
 made again from the first.
@@ -217,17 +172,17 @@ made again from the first.
 <Accordions multiple>
 <Accordion title="The call to the person's actor is lost, or the workspace stops before it.">
 
-The note is still there. The alarm calls again, and so does the next change.
+The note is still there. The alarm sends again, and so does the next change.
 
 </Accordion>
 <Accordion title="The answer is lost after the list was written.">
 
-The workspace calls again, and the person's actor finds nothing that differs.
+The workspace sends again, and the person's actor finds nothing that differs.
 
 </Accordion>
-<Accordion title="Two calls overlap.">
+<Accordion title="An older send arrives after a newer.">
 
-The second waits for the first. Otherwise the older answer could arrive last, and stay.
+Each carries the version it is of, and the person's actor leaves one that is older than what it took.
 
 </Accordion>
 <Accordion title="The task is assigned to someone else.">
@@ -237,18 +192,18 @@ Both are noted. It is added to one list and leaves the other.
 </Accordion>
 <Accordion title="The person is removed from the workspace.">
 
-That is a change of `members`, and is noted too. They are then answered with no tasks, and the list loses those it had.
+That they may no longer connect is noted too. They are then sent no tasks, and the list loses those it had.
 
 </Accordion>
 <Accordion title="The workspace is ended.">
 
 Its tasks stay in the list, and the link leads to a workspace that has ended. This app does not handle it. One that does has
-each member's actor drop the workspace's rows first, and ends the workspace once all have answered.
+each member's actor drop the workspace's rows first, and ends the workspace once all have answered. `copy` does not do it.
 
 </Accordion>
 <Accordion title="A person has ten thousand tasks in one workspace.">
 
-All are read at each change. This way is for lists a person has of their own, which are small ([What it costs](/docs/architecture/actor-to-actor#what-it-costs)).
+All are read and sent at each change. This way is for lists a person has of their own, which are small ([What it costs](/docs/architecture/actor-to-actor#what-it-costs)).
 
 </Accordion>
 </Accordions>
@@ -257,8 +212,8 @@ All are read at each change. This way is for lists a person has of their own, wh
 
 <Quiz
   questions={[
-    {"question": "Why does the workspace send no rows, only word that there is something to take?", "options": ["Rows are too large to send between actors.", "A call can be lost or arrive twice. Whoever asks for the whole gets the right answer however often it asks.", "The person's actor may not read the workspace."], "correct": 1, "explanation": "Nothing depends on each call arriving once.", "related": "/docs/architecture/actor-to-actor"},
-    {"question": "The workspace commits a task for Bob, and is stopped before it calls his actor. Is his list wrong for good?", "options": ["Yes. The change is lost to his list.", "No. That he is to be told was written with the change, and the alarm finds it.", "No. Bob's actor asks every minute."], "correct": 1, "explanation": "What must happen outside the actor is first written down inside it.", "related": "/docs/architecture/server"},
+    {"question": "Why does the workspace send all of a person's tasks each time, and not only the one that changed?", "options": ["One row is too small to send between actors.", "A call can be lost or arrive twice. The whole is right however often it is sent.", "The person's actor cannot update a row."], "correct": 1, "explanation": "Nothing depends on each call arriving once.", "related": "/docs/architecture/actor-to-actor"},
+    {"question": "The workspace commits a task for Bob, and is stopped before it sends to his actor. Is his list wrong for good?", "options": ["Yes. The change is lost to his list.", "No. That he is to be told was written with the change, and the alarm finds it.", "No. Bob's actor asks every minute."], "correct": 1, "explanation": "What must happen outside the actor is first written down inside it.", "related": "/docs/architecture/server"},
     {"question": "Why is the note taken off only where its version is no newer than the one that was told?", "options": ["To save a write.", "A change that came during the call may not be in the answer. Its note has to stay.", "Because the person's actor has versions too."], "correct": 1, "explanation": "The workspace tells again, and perhaps for nothing. That is the harmless way round."},
     {"question": "Could the device build this list by itself?", "options": ["Yes, always: it is a query of its tasks table.", "Only for the workspaces it holds. This list is for workspaces it may not hold.", "No: a device cannot read tasks."], "correct": 1, "explanation": "Where the device holds everything it needs, a query there is simpler.", "related": "/docs/architecture/actor-to-actor"},
   ]}

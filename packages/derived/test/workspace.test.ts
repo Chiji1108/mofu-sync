@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Host } from '../../durable-objects/test/host.ts'
 
-// The example app's server, with its own tables and checks, and `derived` and `copy` where it worked things out by hand.
+// The example app's server as it is: what it works out with `derived`, and what it keeps in another actor with `copy`.
 
 const all: Host[] = []
 after(async () => {
@@ -15,7 +15,7 @@ after(async () => {
   }
 })
 
-test('the example workspace: each member\'s tasks in their own actor, unread counts and reaction counts as rows', async () => {
+test('the example workspace: each member\'s tasks in their own actor, and unread counts as rows', async () => {
   const w = new Host(mkdtempSync(join(tmpdir(), 'mofu-')), { entry: new URL('./workspace/worker.ts', import.meta.url).pathname, actors: { WORKSPACES: 'WorkspaceActor', PEOPLE: 'PersonActor' }, flags: ['nodejs_compat'] })
   all.push(w)
   await w.start()
@@ -40,7 +40,7 @@ test('the example workspace: each member\'s tasks in their own actor, unread cou
   }
   const mine = (workspace: string, taskId: string, title: string, done = false) => ({ workspace, taskId, title, done })
 
-  // Tasks: what the example noted in a table of its own, sent at an alarm, and took whole in the person's actor.
+  // Tasks: a copy.
   await ask('workspace/a/task', { id: '1', title: 'write', assignee: 'bob' })
   await ask('workspace/b/task', { id: '1', title: 'review', assignee: 'bob' })
   await ask('workspace/a/task', { id: '2', title: 'nobody\'s' })
@@ -53,7 +53,7 @@ test('the example workspace: each member\'s tasks in their own actor, unread cou
   await ask('workspace/b/remove', { by: 'ann', who: 'bob' })
   await comes('person/bob/tasks', [])
 
-  // Unread counts: what the example counted when a device asked, and a device now has as rows.
+  // Unread counts: rows worked out, which a device is sent.
   const unread = (userId: string, unread: number, channel = 'general') => ({ channel, userId, unread })
   assert.deepEqual(await ask('workspace/a/unreads'), [unread('ann', 0), unread('bob', 0)])
   await ask('workspace/a/say', { id: 'm1', who: 'ann', body: 'hello' })
@@ -66,9 +66,6 @@ test('the example workspace: each member\'s tasks in their own actor, unread cou
   await ask('workspace/a/remove', { by: 'ann', who: 'bob' })
   assert.deepEqual(await ask('workspace/a/unreads'), [unread('ann', 0), unread('ann', 0, 'random')])
 
-  await ask('workspace/a/react', { id: 'm1', who: 'ann', emoji: '+' })
-  assert.deepEqual(await ask('workspace/a/counts'), [{ messageId: 'm1', emoji: '+', count: 1 }])
   await ask('workspace/a/unsay', { id: 'm1' })
-  assert.deepEqual(await ask('workspace/a/counts'), [])
   assert.deepEqual(await ask('workspace/a/check'), [])
 })

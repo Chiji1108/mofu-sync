@@ -4,7 +4,7 @@ import type { Definition } from '@mofu-sync/client'
 
 export const workspace = {
   format: 1,
-  digest: '87aee75d6c3e35e5',
+  digest: 'b0571bb1c13d532a',
   manifest: {
     actor: 'workspace',
     tables: [
@@ -91,6 +91,16 @@ export const workspace = {
           { name: 'notes', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' },
           { name: 'done', type: 'integer', nullable: false, representation: 'value' },
           { name: 'votes', type: 'integer', nullable: false, representation: 'counter' },
+        ],
+        paged: false,
+      },
+      {
+        name: 'unreads',
+        key: ['channelId', 'userId'],
+        columns: [
+          { name: 'channelId', type: 'text', nullable: false, representation: 'value' },
+          { name: 'userId', type: 'text', nullable: false, representation: 'value' },
+          { name: 'unread', type: 'integer', nullable: false, representation: 'value' },
         ],
         paged: false,
       },

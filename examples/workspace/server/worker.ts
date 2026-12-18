@@ -61,12 +61,6 @@ app.on(['PUT', 'DELETE'], '/workspaces/:id/members/:user', signedIn, async (c) =
   return c.body(null, done ? 204 : 403)
 })
 
-// How many messages of each channel the person has not read. The rows are counted where all of them are.
-app.get('/workspaces/:id/unread', signedIn, async (c) => {
-  const unread = await c.env.WORKSPACES.getByName(c.req.param('id')).unreadIn(c.get('identity'))
-  return unread ? c.json(unread) : c.body(null, 403)
-})
-
 // Messages of one workspace, from the workspace itself.
 app.get('/workspaces/:id/search', signedIn, async (c) => {
   const found = await c.env.WORKSPACES.getByName(c.req.param('id')).search(c.get('identity'), c.req.query('q') ?? '')

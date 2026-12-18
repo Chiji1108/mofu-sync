@@ -1,9 +1,9 @@
 import { attachment, counter, resolve, synced } from '@mofu-sync/drizzle'
 import { yjs } from '@mofu-sync/yjs'
-import { integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { primaryKey, sqliteTable } from 'drizzle-orm/sqlite-core'
 import * as columns from '../shared/columns.ts'
 
-// One workspace's sync actor. A table in `synced` is synced; the others are this actor's alone.
+// One workspace's sync actor. A table in `synced` is synced; any other would be this actor's alone.
 
 export const members = synced(sqliteTable('members', columns.member, (t) => [primaryKey({ columns: [t.userId] })]))
 export const channels = synced(sqliteTable('channels', columns.channel))
@@ -29,5 +29,5 @@ export const reads = synced(sqliteTable('reads', columns.read, (t) => [primaryKe
   columnStrategies: { readTo: resolve.max() }, // never moves back
 })
 
-// Not synced: whose own actor is still to hear that their tasks here changed.
-export const tell = sqliteTable('tell', { person: text().primaryKey(), version: integer().notNull() })
+// Worked out by the server from the rows above, and kept as rows: a row for each member and channel, sent to that member alone.
+export const unreads = synced(sqliteTable('unreads', columns.unread, (t) => [primaryKey({ columns: [t.channelId, t.userId] })]))

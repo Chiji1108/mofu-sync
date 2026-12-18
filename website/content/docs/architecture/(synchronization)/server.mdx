@@ -91,23 +91,20 @@ export class WorkspaceActor extends SyncActor<Env> {
       // ...
     },
     // ...
-    onChange: (changes) => {
-      this.noteAssignees(changes)
-      this.celebrate(changes)
-    },
+    // What is worked out from the rows, written in the transaction of each change.
+    writers: [kept],
+    onChange: (changes) => this.celebrate(changes),
+    // Each member's tasks are kept in their own actor too.
+    copies: [assigned.with(this.env.PEOPLE)],
     // ...
     // For the search across workspaces. The sync needs none of it.
     downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true } },
   })
-
-  override async alarm() {
-    await super.alarm()
-    await this.tellPeople()
-  }
 ```
 
 - **`SyncActor` is a Durable Object** that gives Mofu its requests, its sockets and its alarm. The app adds methods of its own.
-- **`onChange`** is for [other sync actors](/docs/architecture/actor-to-actor) and for what must follow each change, and
+- **`onChange`** is for what must follow each change, **`writers`** for rows worked out from other rows, **`copies`** for
+  [other sync actors](/docs/architecture/actor-to-actor) (the last two are trials), and
   **`downstream`** for [what follows the rows](/docs/architecture/downstream).
 - **What is left out there** is where files are kept
   ([Attachments](/docs/architecture/attachments#in-the-app)), and the
@@ -173,15 +170,12 @@ to cut pages by, and `arrival` gives the app that number inside a query
 of its own:
 
 ```ts title="server/workspace.ts"
-unread(channelId: string, reader: string, readTo: number) {
-  const { db } = this.mofu
-  return db.select({ unread: count() }).from(messages).where(and(
-    eq(messages.channelId, channelId),
-    gt(arrival(messages), readTo),
-    ne(messages.author, reader),
-    isVisibleTo(messages, reader),
-  )).get()!.unread
-}
+return db.select({ unread: count() }).from(messages).where(and(
+  eq(messages.channelId, channelId),
+  gt(arrival(messages), readTo),
+  ne(messages.author, userId),
+  isVisibleTo(messages, userId),
+)).get()
 ```
 
 It is an expression of Drizzle's, so it is selected, ordered by and compared

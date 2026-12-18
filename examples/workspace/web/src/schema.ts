@@ -14,6 +14,8 @@ export const blocks = sqliteTable('blocks', { workspace, ...columns.block }, (t)
 export const reactions = sqliteTable('reactions', { workspace, ...columns.reaction }, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })])
 export const reads = sqliteTable('reads', { workspace, ...columns.read }, (t) => [primaryKey({ columns: [t.channelId, t.userId] })])
 export const files = sqliteTable('files', { workspace, ...columns.file })
+// Counted by the server, and sent to whom it is of alone: this device holds few of the messages.
+export const unreads = sqliteTable('unreads', { workspace, ...columns.unread }, (t) => [primaryKey({ columns: [t.channelId, t.userId] })])
 
 // What is this person's, from every workspace: the rows of their own sync actor.
 export const myTasks = sqliteTable('my_tasks', { person: text().notNull(), ...columns.myTask }, (t) => [primaryKey({ columns: [t.workspace, t.taskId] })])
