@@ -289,6 +289,34 @@ test('a row deleted with the one it follows references nothing, and its attachme
   assert.equal(attachments.due, undefined)
 })
 
+test('a released object that storage did not delete keeps its name, and is deleted an hour later', async () => {
+  const { db, core, storage, failed, push, stored, file, attachments, at } = make()
+  await stored('ann', 1)
+  assert.equal(push('ann', file('a', 1)), 'applied')
+  core.delete('messages', ['m'])
+  at(attachments.due!)
+  await attachments.sweep()
+  const names = () => db.prepare('select name from mofu_released').all().map((r) => r.name)
+  assert.deepEqual(names(), ['n0'])
+  const when = attachments.due!
+  at(when)
+  const remove = storage.delete.bind(storage)
+  storage.delete = down
+  await attachments.sweep()
+  assert.equal(failed.length, 1)
+  assert.deepEqual(names(), ['n0'])
+  // Not at once, which would be again and again while storage is down.
+  storage.delete = remove
+  assert.equal(attachments.due, when + 3_600_000 + 1)
+  await attachments.sweep()
+  assert.deepEqual(storage.deleted, [])
+  at(attachments.due!)
+  await attachments.sweep()
+  assert.deepEqual(storage.deleted, ['n0'])
+  assert.deepEqual(names(), [])
+  assert.equal(attachments.due, undefined)
+})
+
 test('a message on the socket that is no attach is passed over', async () => {
   const { attach, socket, core } = make()
   await core.attach(socket('ann'), { type: 'attach', id: 'nope', size: 10, mediaType: 'x' })

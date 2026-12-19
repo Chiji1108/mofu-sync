@@ -81,6 +81,12 @@ test('a row is kept as it was told, with its actor, its version and whom it is f
   assert.deepEqual([...new Uint8Array(data)], [0, 1, 2, 255])
 })
 
+test('a table of more columns than one statement of D1 takes values for is refused as the projection is made', () => {
+  const wide = (columns: number) => ({ actor: 'workspace', tables: [{ name: 'wide', key: ['id'], paged: false, columns: Array.from({ length: columns }, (_, i) => column(i ? `c${i}` : 'id')) }] })
+  new Tables(wide(92))
+  assert.throws(() => new Tables(wide(93)), /"wide" has 93 columns, and may have 92/)
+})
+
 test('a gone takes what follows the row with it, however far down, and a row that comes after its gone or the gone of one it follows is not kept', async () => {
   const { d1: db, db: under } = d1()
   const tables = new Tables(manifest)

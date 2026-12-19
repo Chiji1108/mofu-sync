@@ -72,6 +72,10 @@ class Phone {
   said: string[] = []
   /** What a request does in place of reaching the server, once. */
   next?: (what: string) => void
+  /** What the server is made to answer a request with, for as long as this is set. */
+  answer?: (what: string, url: string) => Response | undefined
+  /** How far this device's clock is ahead, in milliseconds. */
+  ahead = 0
   private heard = new Set<() => void>()
   private server: { at: string; definition: Definition }
   readonly identity: string
@@ -98,7 +102,7 @@ class Phone {
       database: { ...this.told(nodeDatabase(() => this.db)), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
       schema: { files }, definitions: [definition], server: `http://${at}/sync`, attachments: this.store,
     }, {
-      timing: { linger: 0, look: 100 },
+      timing: { linger: 0, look: 100, now: () => Date.now() + this.ahead },
       socket: (url, protocols) => {
         const ws = new WebSocket(`${url}?as=${this.identity}`, protocols)
         ws.addEventListener('message', (e) => this.said.push(`< ${fromActor(new Uint8Array(e.data as ArrayBuffer)).type}`))
@@ -113,6 +117,8 @@ class Phone {
         const next = this.next
         this.next = undefined
         next?.(what)
+        const instead = this.answer?.(what, url)
+        if (instead) return instead
         return fetch(`${url}?as=${this.identity}`, init)
       },
     })) as unknown as Mofu
@@ -182,6 +188,74 @@ test('a file made on one device is sent in parts beside its row, and another dev
   const asked = bob.asked.length
   await same(await bob.room.attachments.download(reference), size)
   assert.equal(bob.asked.length, asked)
+})
+
+test('a download asked for while the server is not reached goes on when something is heard', async (t) => {
+  const s = await start(t)
+  const ann = await s.phone('ann')
+  const bob = await s.phone('bob')
+  bob.room.hold()
+  ann.uploads.subscribe(() => {})
+  const reference = await ann.room.attachments.create(blob(100))
+  ann.write('a', reference)
+  await until('bob has the row', () => bob.rows.includes('a'))
+  await until('it is stored', () => ann.uploads.current.length === 0)
+  let broke = false
+  bob.next = () => {
+    broke = true
+    throw new TypeError('fetch failed')
+  }
+  const got = bob.room.attachments.download(reference)
+  await until('it broke', () => broke)
+  // Something of this actor's attachments is heard: here, one made on this device.
+  await bob.room.attachments.create(blob(10))
+  await same(await got, 100)
+})
+
+test('a file the server does not take waits for itself, and the files after it are sent', async (t) => {
+  const s = await start(t)
+  const ann = await s.phone('ann')
+  ann.uploads.subscribe(() => {})
+  const first = await ann.room.attachments.create(blob(100))
+  const second = await ann.room.attachments.create(blob(200))
+  ann.answer = (what, url) => (what.startsWith('PUT') && url.includes(first.id) ? new Response(null, { status: 403 }) : undefined)
+  ann.write('a', first)
+  ann.write('b', second)
+  await until('the second is stored', () => ann.uploads.current.length === 1)
+  assert.deepEqual(ann.uploads.current, [{ id: first.id, size: 100, sent: 0 }])
+  // Asked a few times a second, it is sent once, and again only after a while.
+  await new Promise((r) => setTimeout(r, 400))
+  const puts = () => ann.asked.filter((a) => a === 'PUT 1').length
+  assert.equal(puts(), 2)
+  ann.answer = undefined
+  ann.ahead += 2000
+  await until('the first is stored', () => ann.uploads.current.length === 0)
+  assert.equal(puts(), 3)
+})
+
+test('an upload whose marks the server does not take is sent again after a while, and not at once', async (t) => {
+  const s = await start(t)
+  const ann = await s.phone('ann')
+  ann.uploads.subscribe(() => {})
+  const reference = await ann.room.attachments.create(blob(100))
+  ann.answer = (what) => (what === 'POST' ? new Response(null, { status: 400 }) : undefined)
+  ann.write('a', reference)
+  const sent = (what: string) => ann.asked.filter((a) => a === what).length
+  await until('it was refused', () => sent('POST') === 1)
+  await new Promise((r) => setTimeout(r, 400))
+  assert.deepEqual([sent('PUT 1'), sent('POST')], [1, 1])
+  // Later each time: the part sent again is no further than it was.
+  ann.ahead += 1500
+  await until('it was refused again', () => sent('POST') === 2)
+  // A second the first time and two the next: a second and a half is not enough now.
+  await new Promise((r) => setTimeout(r, 200))
+  ann.ahead += 1000
+  await new Promise((r) => setTimeout(r, 300))
+  assert.deepEqual([sent('PUT 1'), sent('POST')], [2, 2])
+  ann.answer = undefined
+  ann.ahead += 2000
+  await until('it is stored', () => ann.uploads.current.length === 0)
+  assert.deepEqual([sent('PUT 1'), sent('POST')], [3, 3])
 })
 
 test('an upload goes on after a break from the part it had reached, and a batch waits only for the actor\'s word', async (t) => {

@@ -175,6 +175,8 @@ test('an id alone reads nothing: not for one no row shows it to, one who may not
   assert.equal((await fetch(`${ann.files}/${id(2)}`)).status, 401)
   assert.equal((await fetch(`${ann.files}/${id(2)}?as=ann`, { headers: { origin: 'https://elsewhere.example' } })).status, 403)
   assert.deepEqual(await ann.attach(id(4), 20 * MiB + 1), { refused: 'too large' })
+  // An address that is none names nothing.
+  assert.equal((await fetch(`${ann.files}/%zz?as=ann`)).status, 404)
 })
 
 test('an upload storage has ended is begun again under another name, and what was under the first is deleted in its time', async (t) => {

@@ -9,6 +9,9 @@ const q = (name: string) => `"${name.replaceAll('"', '""')}"`
 /** The columns a projected table has more than the actor's. */
 const more = ['actor', 'version', 'pass', 'hiddenFrom', 'visibleTo']
 
+/** How many values D1 takes in one statement. */
+const BOUND = 100
+
 const unbase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
 
 type Known = {
@@ -32,6 +35,11 @@ export class Tables {
         t.above.push(at.parent.table)
         this.tables.get(at.parent.table)!.below.push(t.def.name)
       }
+    }
+    // D1 takes a hundred values in a statement, and a row is written by one: its columns, its key again, the rows it follows, and seven more.
+    for (const { def, above } of this.tables.values()) {
+      const most = BOUND - 7 - def.key.length - 2 * above.length
+      if (def.columns.length > most) throw new Error(`a projection writes a row in one statement, of which D1 takes ${BOUND} values: "${def.name}" has ${def.columns.length} columns, and may have ${most}`)
     }
   }
 

@@ -54,13 +54,16 @@ export class TooLarge extends Error {}
 /** More would follow a row than `followingMax`. */
 export class TooMuch extends Error {}
 
+const base64 = /^[A-Za-z0-9+/]*={0,2}$/
 /** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
 export function fits(column: ColumnDefinition, value: Value): boolean {
   if (value === null) return column.nullable
   if (column.representation === 'set') return elementsOf(value) !== undefined
   if (column.representation === 'map') return entriesOf(value) !== undefined
   // Whether its bytes are of the column's format is for the format to say.
-  if (column.type === 'text' || column.type === 'blob') return typeof value === 'string'
+  // Bytes are base64 here, as they are read from a socket: a text in their place is no value of the column.
+  if (column.type === 'blob') return typeof value === 'string' && value.length % 4 === 0 && base64.test(value)
+  if (column.type === 'text') return typeof value === 'string'
   return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
 }
 

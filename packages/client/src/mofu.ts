@@ -427,6 +427,7 @@ export class Actor {
       until: (find, signal) => mofu.until(find, signal),
       watch: (first, find) => mofu.watch(first, find),
       report,
+      now: mofu.timing.now,
     })
     // Connected anew, a device asks again for what it waits for.
     this.state.hear(() => (this.state.value === 'syncing' || this.state.value === 'synced') && this.attachments.heard())

@@ -31,6 +31,8 @@ export type Host = {
   until<T>(find: () => Promise<T | undefined>, signal?: AbortSignal): Promise<T>
   watch<T>(first: T, find: () => Promise<T>): Live<T>
   report(e: unknown): void
+  /** The clock, in milliseconds. */
+  now(): number
 }
 
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -41,6 +43,11 @@ export class Attachments implements Api.Attachments {
   private asked = new Set<string>()
   private answered = new Set<string>()
   private sending = false
+  /**
+   * Of each file the server did not take: how many times in a row, when it is next sent, which is later each time as a connection
+   * is tried, and how many parts it had reached. Each file waits for itself, and the others are sent meanwhile.
+   */
+  private waits = new Map<string, { tries: number; notBefore: number; reached: number }>()
   /** Where each attachment somebody asks of is, and how to look again. */
   private located = new Map<string, Set<() => void>>()
   /** Those whose bytes were found missing from the store, said once. */
@@ -128,14 +135,14 @@ export class Attachments implements Api.Attachments {
     for (;;) {
       const here = await store.read(id)
       if (here) return typed(here, type)
-      // Asked whenever something was received, and not more often: a server that cannot be reached is not asked in a circle.
+      // A server that was not reached gave no answer, which is one all the same: it is asked again when something is heard, as below.
       let asked = false
       const answer = await host.until(async () => {
         if (asked) return undefined
         asked = true
-        return host.request(host.url(id), { signal }).catch((e) => (signal?.aborted ? Promise.reject(e) : undefined))
+        return host.request(host.url(id), { signal }).catch((e) => (signal?.aborted ? Promise.reject(e) : null))
       }, signal)
-      if (answer.status === 200) {
+      if (answer?.status === 200) {
         const file = await answer.blob()
         if (file.size !== size) throw new Error('an attachment is not as long as its reference says')
         await store.write(id, file)
@@ -144,7 +151,7 @@ export class Attachments implements Api.Attachments {
         host.changed()
         return typed(file, type)
       }
-      if (answer.status === 404 || answer.status === 403) throw new Error('the attachment was released, or is not this person\'s to read')
+      if (answer?.status === 404 || answer?.status === 403) throw new Error('the attachment was released, or is not this person\'s to read')
       // Not there yet, or the server did not answer: it is asked again when something is heard, of this attachment or of the connection.
       await new Promise<void>((heard, aborted) => {
         const done = () => (this.locating(id, done, false), signal?.removeEventListener('abort', stop), heard())
@@ -218,17 +225,21 @@ export class Attachments implements Api.Attachments {
     this.sending = true
     try {
       for (const f of unsent) {
-        if (f.state !== 'unsent' || !f.upload || !this.answered.has(f.id)) continue
-        if (!(await this.sendOne(f, f.upload))) break
+        if (f.state !== 'unsent' || !f.upload || !this.answered.has(f.id) || this.host.now() < (this.waits.get(f.id)?.notBefore ?? 0)) continue
+        try {
+          if (!(await this.sendOne(f, f.upload))) break
+        } catch (e) {
+          // The server was not reached, for this file or any other. It is tried again when the device looks, after a while.
+          this.later(f.id)
+          if (!(e instanceof TypeError)) this.host.report(e)
+          break
+        }
       }
-    } catch (e) {
-      // The server was not reached. It is tried again when the device next looks.
-      if (!(e instanceof TypeError)) this.host.report(e)
     } finally {
       this.sending = false
     }
   }
-  /** Whether to go on to the next. */
+  /** Whether to go on to the next: not where the socket is gone. */
   private async sendOne(f: Sending, upload: string): Promise<boolean> {
     const { host } = this
     const file = await this.store.read(f.id)
@@ -248,25 +259,39 @@ export class Attachments implements Api.Attachments {
       const mark = answer.headers.get('etag')
       if (answer.status !== 204 || !mark) return this.refused(f, answer.status)
       marks[i] = mark
+      // Further than it ever was: the server takes it. A part sent again after its marks were found wrong says nothing of that.
+      const wait = this.waits.get(f.id)
+      if (wait && marks.filter(Boolean).length > wait.reached) wait.tries = 0
       await host.device.fileMarked(host.name, f.id, upload, i, mark)
       host.changed()
     }
     if (!host.welcomed()) return false
     const { status } = await host.request(at, { method: 'POST', body: JSON.stringify(marks) })
     if (status === 204) {
+      this.waits.delete(f.id)
       await host.device.fileAttached(host.name, f.id, { stored: true })
       // What the server has may leave the store.
       await this.makeRoom()
       host.changed()
       return true
     }
-    // The marks are not of the parts storage has.
-    if (status === 400) await host.device.fileUnmarked(host.name, f.id)
+    // The marks are not of the parts storage has: every part is sent again, and not at once, for it may be so again.
+    if (status === 400) {
+      await host.device.fileUnmarked(host.name, f.id)
+      this.later(f.id, parts)
+    }
     return this.refused(f, status === 400 ? 409 : status)
   }
-  /** After a 404 or a 409 the actor is asked again, and the device does what it is told. Anything else is tried later. */
+  /** Not sent again at once: a second, and each time twice as long, up to five minutes. A part is 8 MiB, and a server that takes none takes none the sooner for it. */
+  private later(id: string, reached = 0) {
+    const wait = this.waits.get(id) ?? { tries: 0, notBefore: 0, reached: 0 }
+    wait.reached = Math.max(wait.reached, reached)
+    wait.notBefore = this.host.now() + Math.min(300_000, 1000 * 2 ** wait.tries++)
+    this.waits.set(id, wait)
+  }
+  /** After a 404 or a 409 the actor is asked again, and the device does what it is told. Anything else is tried later, and the next file now. */
   private refused(f: Sending, status: number): boolean {
-    if (status !== 404 && status !== 409) return false
+    if (status !== 404 && status !== 409) return this.later(f.id), true
     this.asked.delete(f.id)
     this.answered.delete(f.id)
     this.host.changed()

@@ -986,12 +986,16 @@ export class Core {
     const { version } = this
     const { bytes } = this.copies
     const telling = { ...this.telling, changes: [...this.telling.changes], sizes: [...this.telling.sizes] }
+    const { oldestDelete } = this
+    const said = this.saying.length
     try {
       this.sql.transaction(body)
     } catch (error) {
       this.version = version
       this.copies.bytes = bytes
       this.telling = telling
+      this.oldestDelete = oldestDelete
+      this.saying.length = said
       return { error }
     }
   }

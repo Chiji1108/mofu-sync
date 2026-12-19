@@ -602,6 +602,15 @@ export function visibility(table: SQLiteTable): SQL<Visibility | undefined> {
  * says whether this identity may, and the bytes go between the device and
  * `bucket` without passing through the actor.
  */
+/** The parts of an address as they were written. None, where one is not an address's: it names nothing. */
+const decoded = (parts: string[]): string[] | undefined => {
+  try {
+    return parts.map(decodeURIComponent)
+  } catch {
+    return undefined
+  }
+}
+
 export async function routeSync(
   request: Request,
   to: {
@@ -619,7 +628,7 @@ export async function routeSync(
   const segments = pathname.split('/')
   // An attachment's address is its actor's, then `attachments` and its id; a part's has its upload and its number after that.
   const actorAt = (after: number) => {
-    const [kind, id, ...path] = segments.slice(-2 - after).map(decodeURIComponent)
+    const [kind, id, ...path] = decoded(segments.slice(-2 - after)) ?? []
     return kind && id && Object.hasOwn(to.actors, kind) && (after === 0 || path[0] === 'attachments') ? { actor: (to.actors[kind] as DurableObjectNamespace).getByName(id), path: path.slice(1) } : undefined
   }
   const socket = request.headers.get('upgrade') === 'websocket'

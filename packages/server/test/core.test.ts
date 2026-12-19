@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { Events } from '../src/events.ts'
 import { Core, Rejected, type Changes, type Connection, type Entry, type Operation, type Options, type Page } from '../src/index.ts'
+import { fits } from '../src/rows.ts'
 import { nodeSql } from './node.ts'
 
 // What the model has no part of: the app's tables and their constraints, writes that join one transaction, and who is
@@ -52,6 +53,30 @@ test('a column a device does not send has the default of the table, and the othe
   core.push(a.line, { type: 'push', batch: 1, ops: [insert(1, 't', { title: 'Buy milk' })] })
   assert.deepEqual(a.read()[0]!.results, [[1, 'applied']])
   assert.deepEqual((b.read()[0]!.changes[0] as { values: object }).values, { id: 't', title: 'Buy milk', state: 'open', votes: 0 })
+})
+
+test('bytes are base64 as a socket gives them, and a text in their place is no value of the column', () => {
+  const bytes = { name: 'body', type: 'blob' as const, nullable: false, representation: 'value' as const }
+  for (const held of ['', 'AAEC', 'AAEC/w==', 'aGVsbG8=']) assert.ok(fits(bytes, held), held)
+  for (const not of ['hello!', 'aGVsbG8', 'AAE=C', 'A===', 'AA\nEC']) assert.ok(!fits(bytes, not), not)
+})
+
+test('what a part of a transaction said and deleted is undone with it', () => {
+  const { core, count } = make()
+  const a = connect(core, 'a')
+  core.insert('tasks', { id: 't', title: 'One' }, 'g1')
+  a.sent.length = 0
+  core.transaction(() => {
+    assert.ok(core.attemptInside(() => {
+      core.broadcast({ moved: 't' })
+      core.delete('tasks', ['t'])
+      throw new Error('no')
+    }))
+    core.broadcast({ kept: 't' })
+  })
+  assert.equal(count('tasks'), 1)
+  assert.deepEqual(a.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'said').map((m) => m.event), [{ kept: 't' }])
+  assert.equal(core.oldestDelete, undefined)
 })
 
 test('an operation that could not be read is rejected with why, and the rest of the batch stands', () => {

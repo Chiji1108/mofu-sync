@@ -317,8 +317,8 @@ export class Attachments {
 
   /**
    * What the actor does on its own, from time to time: a grant no row references and nobody has sent to for a while ends, a stored
-   * attachment no row has referenced for that long is released, and a released object that was kept its time is deleted: its
-   * name first, here, and the object afterwards.
+   * attachment no row has referenced for that long is released, and a released object that was kept its time is deleted: the
+   * object first, and its name here once storage has said so. Where storage does not, the name stays and is tried again in an hour.
    */
   async sweep(): Promise<void> {
     const now = this.now()
@@ -334,10 +334,16 @@ export class Attachments {
         this.sql.run('delete from mofu_attachments where id = ?', a.id as string)
       }
       deleted = [...this.sql.run('select name from mofu_released where at < ? order by rowid', now - this.kept)].map((r) => r.name as string)
-      this.sql.run('delete from mofu_released where at < ?', now - this.kept)
     })
     for (const { name, upload } of ended) await this.storage?.abort(name, upload).catch(this.host.failed)
-    if (deleted.length > 0) await this.storage?.delete(deleted).catch(this.host.failed)
+    if (deleted.length === 0) return
+    try {
+      await this.storage?.delete(deleted)
+      this.sql.run('delete from mofu_released where at < ?', now - this.kept)
+    } catch (e) {
+      this.host.failed(e)
+      this.sql.run('update mofu_released set at = ? where at < ?', now - this.kept + 3_600_000, now - this.kept)
+    }
   }
   /**
    * The actor is no more: every upload it had begun is ended and every object it named is deleted, those released among them. It
