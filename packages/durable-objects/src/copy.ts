@@ -7,7 +7,7 @@
 
 import { getTableConfig, type SQLiteTable } from 'drizzle-orm/sqlite-core'
 import type { Bound, Copy } from '@mofu-sync/drizzle'
-import type { Entry, Key, Value, Values } from './actor.ts'
+import { ENDED, type Entry, type Key, type Value, type Values } from './actor.ts'
 
 const fail = (what: string): never => {
   throw new Error(what)
@@ -48,7 +48,7 @@ export class Copies {
   /** How many times something was sent: for a test. */
   sent = 0
 
-  constructor(ctx: DurableObjectState, of: { copies: Bound[]; synced: (table: SQLiteTable) => boolean; serverOnly: (table: SQLiteTable) => boolean; may: (identity: string) => boolean; writer: () => Writer; keys: (table: string) => readonly string[] }) {
+  constructor(ctx: DurableObjectState, of: { copies: Bound[]; synced: (table: SQLiteTable) => boolean; follows: (table: SQLiteTable) => boolean; serverOnly: (table: SQLiteTable) => boolean; may: (identity: string) => boolean; writer: () => Writer; keys: (table: string) => readonly string[] }) {
     this.ctx = ctx
     this.may = of.may
     this.writer = of.writer
@@ -58,6 +58,8 @@ export class Copies {
     for (const { copy } of of.copies) {
       if (of.synced(copy.from) === of.synced(copy.into)) fail(`the copy "${copy.name}": one of "${nameOf(copy.from)}" and "${nameOf(copy.into)}" is a synced table of this actor, and the other is of another's`)
     }
+    // A row that follows another is deleted with it, and no change says so: whoever it named would not be told.
+    for (const { copy } of this.sends) if (of.follows(copy.from)) fail(`the copy "${copy.name}": "${nameOf(copy.from)}" follows the rows of another table, and such a table is not copied`)
     for (const { copy } of this.takes) {
       // A device that wrote one would be written over by the next that is taken.
       if (!of.serverOnly(copy.into)) fail(`the copy "${copy.name}": "${nameOf(copy.into)}" is written by the server alone, so \`write\` says \`'server'\` of it`)
@@ -94,6 +96,15 @@ export class Copies {
       }
     }
     for (const identity of touched) this.noteIdentity(identity, entry.version)
+  }
+  /** The actor is ended: everyone a row names is owed, and is sent that nothing is theirs. */
+  end() {
+    const { version } = this.writer()
+    for (const { copy } of this.sends) this.oweAll(copy, version)
+  }
+  private oweAll(copy: Copy, version: number) {
+    const by = quoted(copy.actor)
+    this.sql.exec(`insert into _mofu_copies_owed select ?, ${by}, ? from ${quoted(nameOf(copy.from))} where typeof(${by}) = 'text' and ${by} <> '' group by ${by} on conflict do update set version = excluded.version`, copy.name, version)
   }
   /** Whether someone may connect has changed: what they are sent may be all of it, or none. */
   noteIdentity(identity: string, version = this.writer().version) {
@@ -141,14 +152,13 @@ export class Copies {
     const { version } = this.writer()
     for (const { copy } of this.sends) {
       if (known[copy.name] === now[copy.name]) continue
-      const by = quoted(copy.actor)
-      this.sql.exec(`insert into _mofu_copies_owed select ?, ${by}, ? from ${quoted(nameOf(copy.from))} where typeof(${by}) = 'text' and ${by} <> '' group by ${by} on conflict do update set version = excluded.version`, copy.name, version)
+      this.oweAll(copy, version)
     }
     if (JSON.stringify(known) !== JSON.stringify(now)) kv.put('mofu-copies', now)
   }
   /** What an actor is sent of a copy: the rows that name it and that an identity of its name may be sent, where that one may connect at all. */
   private rowsOf(copy: Copy, actor: string): Values[] {
-    if (!this.may(actor)) return []
+    if (this.ctx.storage.kv.get(ENDED) || !this.may(actor)) return []
     const columns = copy.columns.map(([to, from]) => `${quoted(from)} as ${quoted(to)}`).join(', ')
     return this.sql.exec<Values>(`select ${columns} from ${quoted(nameOf(copy.from))} where ${quoted(copy.actor)} = ?1 and ${VISIBLE}`, actor, actor).toArray()
   }

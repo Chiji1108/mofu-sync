@@ -370,6 +370,7 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
   const copies = options.copies?.length ? new Copies(ctx, {
     copies: options.copies,
     synced: (table) => [...tables.values()].some((t) => t.table === table),
+    follows: (table) => manifest.tables.some((t) => t.name === sqlNameOf(table) && t.parent !== undefined),
     serverOnly: (table) => writes[mappedOf(table).property] === 'server',
     may: (identity) => (members ? members.access(ctx, identity) : (connect as Exclude<typeof connect, Members>)(identity, db)) != null,
     writer: () => host,
@@ -381,6 +382,7 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
     downstream: options.downstream && { stream: options.downstream.stream, tables: telling(options.downstream.tables) },
     attachments: options.attachments,
     deliver: copies && (() => copies.deliver()),
+    ending: copies && (() => copies.end()),
     resolutions,
     formats: definition.formats,
     tombstoneRetention: RETENTION,
@@ -528,6 +530,8 @@ export abstract class SyncActor<Env = unknown> extends DurableObject<Env> {
   }
   /** Called by the actor at the other end of a copy, with what it has for this one. A trial. */
   copied(name: string, source: string, version: number, rows: Values[]): void {
+    // One that ended holds nothing, and whoever sends to it is not kept waiting.
+    if (hostOf(this.mofu).ended) return
     ;(taking.get(this.mofu) ?? fail('this actor takes no copies')).take(name, source, version, rows)
   }
   /** How many times this actor has sent what it owed of its copies, since it woke: for a test. */

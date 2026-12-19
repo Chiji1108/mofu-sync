@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { copy, synced } from '@mofu-sync/drizzle'
+import { primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { Copies } from '../src/copy.ts'
 import { Host, heard as read, plain } from './host.ts'
 
 // A trial of copies between sync actors, in workerd: a workspace's rows as rows of each person's own actor.
@@ -56,6 +59,31 @@ test('a person has the tasks that are theirs, of every workspace, and loses one 
   await tell('workspace/a/drop', { id: '1' })
   await comes('person/bob/tasks', [])
   await comes('workspace/a/owed', [])
+})
+
+test('a workspace that is ended takes what was copied of it with it, and is not kept by a person who ended before', async () => {
+  const { tell, comes } = await world()
+  for (const ws of ['a', 'b']) for (const who of ['ann', 'bob']) await tell(`workspace/${ws}/join`, { who })
+  await tell('workspace/a/task', { id: '1', title: 'write', to: 'ann' })
+  await tell('workspace/a/task', { id: '2', title: 'draw', to: 'bob' })
+  await tell('workspace/b/task', { id: '1', title: 'read', to: 'ann' })
+  await comes('person/ann/tasks', [task('a', '1', 'write'), task('b', '1', 'read')])
+  await comes('person/bob/tasks', [task('a', '2', 'draw')])
+  await tell('person/bob/end')
+  await tell('workspace/a/end')
+  await comes('person/ann/tasks', [task('b', '1', 'read')])
+  // What it stored is deleted once everyone was told, bob as well: the table of what is owed is gone with the rest.
+  for (const end = Date.now() + 5000; Date.now() < end; await new Promise((r) => setTimeout(r, 20))) if (await tell('workspace/a/owed').then(() => false, () => true)) return
+  assert.fail('the workspace still has what it stored')
+})
+
+test('a table whose rows follow another\'s is not copied', () => {
+  const tasks = synced(sqliteTable('tasks', { id: text().primaryKey(), assignee: text() }))
+  const mine = synced(sqliteTable('mine', { workspace: text().notNull(), id: text().notNull() }, (t) => [primaryKey({ columns: [t.workspace, t.id] })]))
+  const bound = copy('assigned', { from: tasks, into: mine, actor: tasks.assignee, source: mine.workspace, columns: { id: tasks.id } }).with({} as never)
+  const of = { copies: [bound], synced: (t: unknown) => t === tasks, serverOnly: () => true, may: () => true, writer: () => ({}) as never, keys: () => [] }
+  new Copies({} as never, { ...of, follows: () => false })
+  assert.throws(() => new Copies({} as never, { ...of, follows: () => true }), /"tasks" follows the rows of another table, and such a table is not copied/)
 })
 
 test('who leaves a workspace loses what was theirs there, and has it again on coming back; a row they may not be sent is not theirs', async () => {

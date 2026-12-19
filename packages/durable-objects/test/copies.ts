@@ -67,6 +67,7 @@ export class WorkspaceActor extends SyncActor<Env> {
     if (what === 'drop') return this.mofu.delete(tasks, { id: a.id })
     if (what === 'say') return this.mofu.insert(messages, { id: crypto.randomUUID(), channel: a.channel, author: a.who, body: a.body })
     if (what === 'read') return this.mofu.update(talks, { channel: a.channel, userId: a.who }, { unread: 0 })
+    if (what === 'end') return this.destroy()
     if (what === 'owed') return this.ctx.storage.sql.exec('select copy, actor from _mofu_copies_owed order by 1, 2').toArray()
     if (what === 'sent') return this.copiesSent
     if (what === 'talks') return db.select({ n: sql<number>`count(*)` }).from(talks).get()!.n
@@ -96,6 +97,7 @@ export class PersonActor extends SyncActor<Env> {
     if (what === 'tasks') return db.select().from(myTasks).orderBy(myTasks.workspace, myTasks.taskId).all()
     if (what === 'talks') return db.select().from(myTalks).orderBy(myTalks.workspace, myTalks.channel).all()
     if (what === 'fail') return void (this.fails = a.times)
+    if (what === 'end') return this.destroy()
     if (what === 'digest') return person.digest
     if (what === 'version') return this.ctx.storage.sql.exec('select max(_mofu_version) as v from my_tasks').one().v
     throw new Error(`there is no ${what}`)

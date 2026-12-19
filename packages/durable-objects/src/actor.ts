@@ -12,7 +12,7 @@ export { Rejected, type Access, type Entry, type Key, type Told, type Value, typ
 const DAY = 24 * 60 * 60 * 1000
 const IDENTITY = 'mofu-identity'
 /** What is left of an actor that was ended. */
-const ENDED = 'mofu-ended'
+export const ENDED = 'mofu-ended'
 /** What an actor that ended has still to tell downstream. */
 const ENDING = 'mofu-ending'
 
@@ -28,6 +28,8 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | '
   migrate?: () => Promise<void>
   /** What is owed to other actors is sent. Whether some of it is still owed, to be tried again. */
   deliver?: () => Promise<boolean>
+  /** The actor is ended, in the turn it is: what other actors have of it is owed to them as nothing. */
+  ending?: () => void
   /** The bucket the bytes of attachments are kept in, and the largest one taken, in bytes. */
   attachments?: { bucket: R2Bucket; maxBytes: number }
   /** A stream the rows of these tables are told to, and how long the actor waits for more changes before it tells, in milliseconds. */
@@ -300,6 +302,8 @@ export class SyncActor {
   private async end() {
     const last = this.ctx.storage.kv.get<Rec>(ENDING)
     if (last && this.options.downstream && !(await this.say([content(last)]))) return this.ctx.storage.setAlarm(this.tellAt!)
+    // Nor does anything say whom it sent copies to, so they are told first that nothing is theirs.
+    if (await this.options.deliver?.()) return this.ctx.storage.setAlarm(Date.now() + 60_000)
     try {
       // Nothing names its objects once it is gone, so they are deleted first.
       await this.core.attachments?.forget()
@@ -365,8 +369,13 @@ export class SyncActor {
     const last = this.core.ending
     if (last) this.ctx.storage.kv.put(ENDING, last)
     this.ctx.storage.kv.put(ENDED, true)
+    this.options.ending?.()
     this.core.destroy()
     this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now()))
+  }
+  /** Whether this actor was ended. */
+  get ended(): boolean {
+    return this.ctx.storage.kv.get(ENDED) === true
   }
   /** At once: where it stops before, the alarm is tried again and finds all of it. */
   private wipe() {
