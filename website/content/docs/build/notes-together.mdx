@@ -1,26 +1,26 @@
 ---
 title: "17. Write notes together"
-description: "A column that merges: two people type in one task's notes, and both keep what they typed."
+description: "A column that merges: two people type in the same task's notes, and both keep what they typed."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
-[Scope and limitations](/docs/build#scope-and-limitations).
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and
+every Mofu feature this chapter uses is built ([Packages](/docs/reference/packages#built)). To see which parts of the app
+were run, and where, read [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-A task has notes, and two people write in them at once. With the rule
-of chapter 4, whoever arrives second would replace what the first
-wrote. Here both stay.
+A task has notes, and two people edit them at the same time. Under the
+rule from chapter 4, the second write to arrive would replace the first.
+Here both are kept.
 
 ## Build
 
 <Steps>
 <Step>
 
-**The notes are a Yjs document, kept whole in one column.** The column
+**Store the notes as a whole Yjs document in one column.** The column
 has been in the table since chapter 1. Its strategy says how it
 merges:
 
@@ -31,9 +31,9 @@ notes: yjs(), // edits by two people merge
 </Step>
 <Step>
 
-**The browser is told the same by its generated file**, and it must be:
-a device merges by the same rule. The file says only the format's name,
-`yjs`, so the app gives the library for that name:
+**The browser gets the same strategy from its generated file**, and it
+has to: a device merges by the same rule. The file contains only the
+format's name, `yjs`, so your app supplies the library for that name:
 
 ```ts title="web/src/sync.ts"
 formats: [yjs()],
@@ -42,9 +42,9 @@ formats: [yjs()],
 </Step>
 <Step>
 
-**The app reads and writes the column as it does any other.** What is
-in the column goes into the document; what the person types goes back
-into the column, two seconds after they stop:
+**Read and write the column like any other.** The column's value goes
+into the document, and what the person types goes back into the column
+two seconds after they stop:
 
 ```ts title="web/src/notes.ts"
 export function openNotes(taskId: string) {
@@ -89,73 +89,72 @@ export function openNotes(taskId: string) {
 }
 ```
 
-An editor is bound to `doc.getText('notes')` in the way Yjs editors are.
-That part is Yjs's and the editor's, and Mofu takes no part in it.
+Bind an editor to `doc.getText('notes')` the way Yjs editors are normally
+bound. That part belongs to Yjs and the editor, and Mofu is not involved.
 
 </Step>
 </Steps>
 
 ## What happens under the hood
 
-Both write a line into the notes while apart. In the model a document is
-a set of lines and merging is their union, which stands for Yjs's merge:
+Two people each add a line to the notes while apart. In the model, a
+document is a set of lines and a merge is their union, which stands in for
+Yjs's merge:
 
 <SyncSteps scene="notes" />
 
-In words:
+In short:
 
-- **The app writes the whole document.** The trigger records only that
+- **Your app writes the whole document.** The trigger records only that
   the column changed.
-- **What is sent is what the server lacks**: the difference between the
-  column and the confirmed row, worked out when the change is sent.
-- **The server merges** it into what it holds, and sends on what was
+- **Mofu sends only what the server is missing**: the difference between
+  the column and the confirmed row, computed when the change is sent.
+- **The server merges** it into the value it has, and forwards what was
   added.
 - **The device merges too.** When someone else's edit arrives, it goes
   into the confirmed row, and the person's own unsent typing is merged
-  over it. That is the one rule of chapter 3, with merging in place of
-  replacing.
+  on top of it. This is the one rule from chapter 3, with a merge instead
+  of a replace.
 
-It is a counter, generalized. A counter sends how much was added and the
-server adds; this sends what was added to a document and the server
-merges. The order is still the sync actor's. Mofu is not a CRDT; one
-column's value is.
+This generalizes a counter. A counter sends the amount that was added, and
+the server adds it. This column sends what was added to a document, and the
+server merges it. The sync actor still decides the order. Mofu is not a
+CRDT; the value of one column is.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
-<Accordion title="Both type in the same place.">
+<Accordion title="Both people type in the same place.">
 
-Both pieces are kept, in an order
-Yjs chooses and every device agrees on. Whether the sentence reads
-well is for the two people.
+Both pieces are kept, in an order that Yjs chooses and every device
+agrees on. Whether the sentence reads well is up to the two people.
 
 </Accordion>
 <Accordion title="Someone types for an hour offline.">
 
-It is all sent when they
-reconnect, and merged. Nothing is refused: a merge has no loser.
+Everything is sent when they reconnect, and merged. Nothing is refused: a
+merge has no loser.
 
 </Accordion>
 <Accordion title="The tab is closed in the two seconds before a save.">
 
-`close` saves
-what is waiting. A tab that is killed loses up to those two seconds.
+`close` saves whatever is waiting. A tab that is killed loses up to those
+two seconds.
 
 </Accordion>
 <Accordion title="The notes grow.">
 
-A Yjs document remembers that text was deleted,
-so the column grows with the edits and does not shrink. It is the one
-place in Mofu where something grows with the number of edits, and it
-is the app's choice to use it.
+A Yjs document remembers that text was deleted, so the column grows with
+the edits and does not shrink. This is the only place in Mofu where
+something grows with the number of edits, and using it is your app's
+choice.
 
 </Accordion>
 <Accordion title="A client has no Yjs.">
 
-There may be none for its language. It cannot
-hold this column. In this app the iPhone, Android and desktop
-examples leave `notes` out: a device does not write, or keep, a column
-it does not have.
+There may be no Yjs for its language. That client cannot keep this column.
+In this app the iPhone, Android and desktop examples leave `notes` out: a
+device does not write, or keep, a column it does not have.
 
 </Accordion>
 </Accordions>
@@ -164,10 +163,10 @@ it does not have.
 
 <Quiz
   questions={[
-    {"question": "Alice and Bob both add a sentence to a task's notes while offline. Bob reconnects second. What do the notes hold?", "options": ["Bob's sentence: the last to arrive wins.", "Alice's sentence: Bob's is refused.", "Both sentences."], "correct": 2, "explanation": "The column merges. Neither change replaces the other.", "related": "/docs/architecture/conflicts#columns-that-merge"},
-    {"question": "The app writes the whole document into the column. What is sent to the server?", "options": ["The whole document, each time.", "What the document has that the confirmed row does not.", "Each keystroke, as it happens."], "correct": 1, "explanation": "The difference is worked out when the change is sent, not by the trigger."},
+    {"question": "Alice and Bob both add a sentence to a task's notes while offline. Bob reconnects second. What do the notes contain?", "options": ["Bob's sentence: the last to arrive wins.", "Alice's sentence: Bob's is refused.", "Both sentences."], "correct": 2, "explanation": "The column merges. Neither change replaces the other.", "related": "/docs/architecture/conflicts#columns-that-merge"},
+    {"question": "The app writes the whole document into the column. What is sent to the server?", "options": ["The whole document, each time.", "What the document has that the confirmed row does not.", "Each keystroke, as it happens."], "correct": 1, "explanation": "Mofu computes the difference when the change is sent; the trigger does not."},
     {"question": "Does this make Mofu a CRDT?", "options": ["Yes: every column now merges.", "No. The sync actor still orders every change; one column's value is a document that merges.", "Yes, but only while devices are offline."], "correct": 1, "explanation": "A counter is the same idea with a number.", "related": "/docs/architecture/conflicts#columns-that-merge"},
-    {"question": "Why do the iPhone, Android and desktop examples leave the notes column out?", "options": ["The column is too large for a phone.", "A device merges as the server does, so it needs Yjs in its own language, which has not been looked into.", "Notes are private to the browser."], "correct": 1, "explanation": "A device does not write or keep a column it does not have, so the rest of the task still syncs."},
+    {"question": "Why do the iPhone, Android and desktop examples leave the notes column out?", "options": ["The column is too large for a phone.", "A device merges the same way the server does, so it needs Yjs in its own language, and that has not been investigated.", "Notes are private to the browser."], "correct": 1, "explanation": "A device does not write or keep a column it does not have, so the rest of the task still syncs."},
   ]}
 />
 

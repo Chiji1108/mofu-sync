@@ -4,23 +4,24 @@ description: "A partitioned table: a device holds the channels it has open."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and the
+parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-The workspace gets chat. Tasks arrive whole, since there are few. Messages
-are many, so a device holds only the channels it has open.
+The workspace gets chat. Tasks arrive in full, because there are few of
+them. There are many messages, so a device holds only the channels it
+has open.
 
 ## Build
 
 <Steps>
 <Step>
 
-**Two tables on the server.** Channels are few and arrive whole. A
-message says which channel it is in:
+**Add two tables on the server.** Channels are few and arrive in full. A
+message records which channel it is in:
 
 ```ts title="server/schema.ts"
 export const channels = synced(sqliteTable('channels', columns.channel))
@@ -36,19 +37,19 @@ export const message = { id: text().primaryKey(), channelId: text().notNull(), a
 </Step>
 <Step>
 
-**The messages are partitioned by channel.** `partitionBy` names a column
-that is never changed: a message does not move to another channel.
-`paged` is the next chapter's. The browser is told the same division by
-its generated file, with nothing more written. Its own tables are made
-from the same columns, as in chapter 1.
+**Messages are partitioned by channel.** `partitionBy` names a column
+that never changes: a message does not move to another channel. `paged`
+is covered in the next chapter. The browser learns the same partitioning
+from its generated file, with nothing more to write. Its own tables are
+built from the same columns, as in chapter 1.
 
 </Step>
 <Step>
 
-**The server checks each message.** A check is given who is writing, the
-row as the server holds it (`before`, null where the row is new) and the
-row as it would be once written (`after`, null for a delete). Answering
-nothing lets the change through.
+**The server checks each message.** A check receives who is writing, the
+row as the server holds it (`before`, null when the row is new) and the
+row as it would be after the write (`after`, null for a delete).
+Returning nothing lets the change through.
 
 ```ts title="server/workspace.ts"
 messages: ({ identity, before, after }, db) => {
@@ -60,11 +61,11 @@ messages: ({ identity, before, after }, db) => {
 },
 ```
 
-The check does what a device cannot be trusted with: only its
-author changes or deletes a message, a message is under the name of
-whoever sent it, and one that is too long is refused. What it lets in it may
-also correct: what is left out takes off the spaces around the words
-(chapter 10).
+The check enforces what a device cannot be trusted to: only the author
+changes or deletes a message, a message carries the name of whoever sent
+it, and a message that is too long is refused. The check can also
+correct what it lets in: the part omitted here trims the spaces around
+the text (chapter 10).
 
 </Step>
 <Step>
@@ -81,7 +82,7 @@ export async function send(workspace: string, channelId: string, body: string) {
 <Step>
 
 **Opening a channel is the one new thing.** `usePartition` holds it for as
-long as it is on the screen:
+long as it is on screen:
 
 ```tsx title="web/src/Channel.tsx"
 const workspace = useWorkspace()
@@ -89,17 +90,18 @@ const workspace = useWorkspace()
 const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
 ```
 
-There is nothing to wait for and nothing to let go of. Once left, the
-channel's messages stay a while, so that going back shows them at once. They leave the
-device after seven days in which nobody opened it.
+There is nothing to await and nothing to release. After the user leaves,
+the channel's messages stay for a while, so that going back shows them
+immediately. They are removed from the device after seven days in which
+nobody opened the channel.
 
 </Step>
 <Step>
 
-**Reading is still the app's own:** whatever of the channel is in the
-table. `arrival` puts it in the order the server received it, which is
-the same for everyone; a message just written, which the server has not
-confirmed, is last
+**Reading is still the app's own:** it reads whatever part of the
+channel is in the table. `arrival` sorts the rows in the order the
+server received them, which is the same for everyone. A message that was
+just written, and that the server has not confirmed, comes last
 ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)).
 
 ```tsx title="web/src/Channel.tsx"
@@ -114,13 +116,13 @@ const { data: rows, status: read } = useReactiveQuery(
 )
 ```
 
-What it selects beside the message's own columns is for chapters 12 and 13.
+The extra columns it selects, besides the message's own, are for chapters 12 and 13.
 
 </Step>
 <Step>
 
-**Where there is nothing to show, `status` says why.** The table alone cannot: no
-rows may mean that nobody has written, or that nothing has come yet.
+**When there is nothing to show, `status` says why.** The table alone cannot: no
+rows may mean that nobody has written, or that nothing has arrived yet.
 
 ```tsx title="web/src/Channel.tsx"
 const nothing = { loading: 'Loading…', ready: 'No messages yet', unavailable: 'These messages are not on this device yet' }
@@ -131,8 +133,9 @@ const nothing = { loading: 'Loading…', ready: 'No messages yet', unavailable: 
 {read === 'ok' && rows.length === 0 && <p className="text-muted-foreground">{nothing[status]}</p>}
 ```
 
-`status` is of the rows, and the status line of chapter 3 is of the
-connection. A channel that is here is `ready` with no network too.
+`status` describes the rows, and the status line from chapter 3
+describes the connection. A channel that is on the device is `ready`
+even with no network.
 
 </Step>
 </Steps>
@@ -141,12 +144,12 @@ connection. A channel that is here is `ready` with no network too.
 
 <SyncSteps scene="channels" />
 
-Open and leave channels yourself, and write in one the other person does
-not hold. In the model, leaving a channel takes its messages off the device at once.
+Open and leave channels yourself, and write in one that the other person
+does not hold. In the model, leaving a channel removes its messages from the device immediately.
 
 The server does not keep a list of who holds what. It sends a change to
-every device that is connected, and a device passes over what it does not hold,
-which the figure leaves out.
+every connected device, and a device skips what it does not hold. The
+figure leaves that out.
 
 ## What if something goes wrong?
 
@@ -154,31 +157,31 @@ which the figure leaves out.
 <Accordion title="A message is written in a channel the device does not hold.">
 
 It is
-sent all the same: a change needs no row on the device.
+sent anyway: a change does not need a row on the device.
 
 </Accordion>
 <Accordion title="A channel is opened offline.">
 
-What was here before is shown. Where nothing was, `status` is `unavailable`, and the messages arrive once there is a
+What was on the device before is shown. If nothing was, `status` is `unavailable`, and the messages arrive once there is a
 network.
 
 </Accordion>
-<Accordion title="A channel is left with a message still unsent.">
+<Accordion title="The user leaves a channel with a message still unsent.">
 
 The message stays
 in the outbox and is sent.
 
 </Accordion>
-<Accordion title="The app is closed without leaving.">
+<Accordion title="The app is closed without leaving the channel.">
 
 The messages it has are in its database, and are there the next time.
-Which channels are held is not written down: it is what is on the screen.
+Which channels are held is not stored: it is whatever is on screen.
 
 </Accordion>
 <Accordion title="A message is moved to another channel.">
 
 It cannot be: the column
-that places a row is never changed. The app deletes it and writes
+that places a row never changes. The app deletes the message and writes
 another.
 
 </Accordion>
@@ -188,10 +191,10 @@ another.
 
 <Quiz
   questions={[
-    {"question": "Bob has only ever opened #design, and Alice writes in #random. What comes to be in Bob's tables?", "options": ["The message, which his app leaves out.", "Nothing. His device passes over it, and notes the version it has come to.", "Nothing, and his device asks for it later."], "correct": 1, "explanation": "The server does not know what he holds. So that he never takes a message he passed over for one he missed, the version moves all the same."},
-    {"question": "Bob leaves #design, and a week later its messages leave his device. What happens to them on the server?", "options": ["Nothing. Leaving is something a device does to itself.", "They are deleted once every member has left.", "They are marked as read by Bob."], "correct": 0, "explanation": "The rows leave his tables, and nothing is deleted on the server.", "related": "/docs/architecture/partial-sync"},
-    {"question": "Why must the channel of a message never change?", "options": ["Because an id contains the channel.", "Which devices hold a row goes by its channel; a row that moved would have to be taken from some and given to others.", "To keep the messages in order."], "correct": 1, "explanation": "Where a row belongs is fixed when it is made.", "related": "/docs/architecture/placement#partitions"},
-    {"question": "Why are channels a partition and not a sync actor each?", "options": ["A Durable Object cannot hold more than one table.", "Sync actors cost more than partitions.", "They share their readers and are read together. A private channel, with readers of its own, would be another sync actor."], "correct": 2, "explanation": "A sync actor is one order of changes and one set of readers.", "related": "/docs/architecture/placement"},
+    {"question": "Bob has only ever opened #design, and Alice writes in #random. What ends up in Bob's tables?", "options": ["The message, which his app leaves out.", "Nothing. His device skips it, and records the version it has reached.", "Nothing, and his device asks for it later."], "correct": 1, "explanation": "The server does not know what he holds. The version advances anyway, so that he never mistakes a message he skipped for one he missed."},
+    {"question": "Bob leaves #design, and a week later its messages are removed from his device. What happens to them on the server?", "options": ["Nothing. Leaving is something a device does to itself.", "They are deleted once every member has left.", "They are marked as read by Bob."], "correct": 0, "explanation": "The rows leave his tables, and nothing is deleted on the server.", "related": "/docs/architecture/partial-sync"},
+    {"question": "Why must a message's channel never change?", "options": ["Because an id contains the channel.", "A row's channel determines which devices hold it; a row that moved would have to be removed from some devices and given to others.", "To keep the messages in order."], "correct": 1, "explanation": "Where a row belongs is fixed when the row is created.", "related": "/docs/architecture/placement#partitions"},
+    {"question": "Why are channels partitions and not a sync actor each?", "options": ["A Durable Object cannot hold more than one table.", "Sync actors cost more than partitions.", "They share their readers and are read together. A private channel, with its own readers, would be another sync actor."], "correct": 2, "explanation": "A sync actor is one order of changes and one set of readers.", "related": "/docs/architecture/placement"},
   ]}
 />
 

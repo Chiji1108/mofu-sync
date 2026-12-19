@@ -1,28 +1,30 @@
 ---
 title: "23. Search by meaning"
-description: "Embeddings with Workers AI and Vectorize, following the projection."
+description: "Embeddings with Workers AI and Vectorize that follow the projection."
 ---
 
 <Callout title="Runs on Cloudflare only" type="warn">
-What this chapter uses of Mofu is built, and was run on Cloudflare once, by one small workspace. Workers AI and Vectorize are
-not on one's own machine, so this search is left out there ([Scope and limitations](/docs/build#scope-and-limitations)).
+The Mofu features this chapter uses are built, and were run on Cloudflare once, with one small workspace. Workers AI and
+Vectorize do not run on your own machine, so this search is left out there
+([Scope and limitations](/docs/build#scope-and-limitations)).
 </Callout>
 
 ## Goal
 
-Someone looks for *when do we move offices*, and the message says *the new place is ours from March*. No word is the same. The app
-finds it all the same, in every workspace the person is in.
+Someone searches for *when do we move offices*, and the message says *the new place is ours from March*. The two share no words.
+The app finds the message anyway, in every workspace the person belongs to.
 
 ## Build
 
-A model turns a text into a list of numbers, a **vector**, such that texts that mean something alike have vectors that lie close. An index finds the
-closest. Here the model is EmbeddingGemma 2 on Workers AI, and the index is Vectorize. Mofu has no part in either: this chapter is the app's code, on the projection of chapter 22.
+A model turns a text into a list of numbers, a **vector**, so that texts with similar meanings have vectors that are close
+together. An index finds the closest ones. Here the model is EmbeddingGemma 2 on Workers AI, and the index is Vectorize. Mofu is
+not involved in either: this chapter is your app's code, built on the projection from chapter 22.
 
 <Steps>
 <Step>
 
-**The database notes what is still to do.** Beside the projection, in the same database, triggers write down each message that came,
-was edited, or went:
+**Record in the database what still needs embedding.** Next to the projection, in the same database, triggers record each
+message that was added, edited or deleted:
 
 ```sql title="server/meaning.sql"
 -- Beside the projection of messages, in the same database: which of them the index of meanings has not heard of yet.
@@ -38,12 +40,12 @@ CREATE TRIGGER message_gone AFTER DELETE ON messages
 BEGIN INSERT INTO to_embed (actor, id) VALUES (old.actor, old.id); END;
 ```
 
-A message that a workspace tells again, unchanged, is not among them. Nor is one whose other columns changed.
+A message that a workspace sends again, unchanged, is not recorded. Neither is one where only other columns changed.
 
 </Step>
 <Step>
 
-**Some are done at a time, as they are now**, and only then taken off:
+**Embed a few messages at a time, as they are now**, and only then remove them from the list:
 
 ```ts title="server/meaning.ts"
 // The next messages that changed, as they are now. False when none is left.
@@ -67,13 +69,15 @@ export async function embedSome(env: Env) {
 }
 ```
 
-The list says *which* message, and not what it said: that is read when its turn comes. So it does not matter how often one is on it.
+The list says *which* message changed, not what it said: the text is read when the message's turn comes. So it does not matter
+how many times a message is on the list.
 
 </Step>
 <Step>
 
-**One at a time.** Two workers side by side could both have read a message, before and after an edit, and the older vector might be
-written last. There is no way to ask Vectorize to write only what is newer. A Durable Object's alarm does not overlap with itself:
+**Run one indexer at a time.** Two workers running side by side could both read the same message, one before an edit and one
+after, and the older vector might be written last. Vectorize has no way to write a vector only if it is newer. A Durable
+Object's alarm does not overlap with itself:
 
 ```ts title="server/meaning.ts"
 // There is one of these, and its alarms never overlap: two at once could leave an older text's vector after a newer one's.
@@ -97,7 +101,7 @@ The Worker's timer calls `start`.
 </Step>
 <Step>
 
-**A search asks the index, and then the rows:**
+**To search, query the index, and then the rows:**
 
 ```ts title="server/meaning.ts"
 export async function searchByMeaning(env: Env, identity: string, words: string) {
@@ -127,45 +131,46 @@ export async function searchByMeaning(env: Env, identity: string, words: string)
 
 ## What happens under the hood
 
-- **The index gives candidates and no more.** It knows workspaces, so that the nearest fifty are not all from ones the person is not in. Whether
-  a message is still there, and whether *this* person may read it, is asked of the rows, by the same condition as in the last chapter.
-- **It trails the projection, which trails the workspaces.** A deleted message may still be among the candidates. It has no row any more, so it
-  is not found.
-- **Question and message are told apart.** The model reads the first words (`task: search result | query:`, `title: none | text:`), so that a short question
-  lies close to a longer answer.
-- **No workspace knows of it.** Chapter 21 gave the workspaces one line. This one gives them none.
+- **The index returns candidates and nothing more.** It knows each vector's workspace, so that the nearest fifty are not all from
+  workspaces the person is not in. Whether a message still exists, and whether *this* person may read it, is checked against the
+  rows, with the same condition as in the previous chapter.
+- **It lags the projection, which lags the workspaces.** A deleted message may still be among the candidates. Its row no longer
+  exists, so the search does not return it.
+- **Questions and messages are marked differently.** The model reads the prefix (`task: search result | query:`, `title: none | text:`), so that a short question
+  lands close to a longer answer.
+- **No workspace knows about it.** Chapter 21 added one line to the workspaces. This chapter adds none.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
-<Accordion title="It is stopped after the vectors were written, and before the messages were taken off.">
+<Accordion title="The indexer stops after writing the vectors and before removing the messages from the list.">
 
-They are done again. The same text gives the same vector, under the same name.
-
-</Accordion>
-<Accordion title="A message is edited while its vector is being made.">
-
-The edit puts it on the list again, with a greater number, and only those up to the last one read are taken off. Its turn comes again.
+The messages are embedded again. The same text produces the same vector, under the same name.
 
 </Accordion>
-<Accordion title="The index is deleted, or another model is to be used.">
+<Accordion title="A message is edited while its vector is being computed.">
 
-`again` puts every message on the list. The projection has them all, so no workspace is woken and no stream is read. Two models' vectors are not to be compared, so another model gets a new index, and the search moves there when the list is empty.
+The edit adds it to the list again, with a higher number, and only the entries up to the last one read are removed. Its turn comes again.
 
 </Accordion>
-<Accordion title="The projection is filled again.">
+<Accordion title="The index is deleted, or you switch to another model.">
 
-Messages that come again unchanged change nothing here. Where it is a new database, every message is new to it, and all are done once more.
+`again` puts every message on the list. The projection has them all, so no workspace is woken and no stream is read. Vectors from two models cannot be compared, so another model gets a new index, and the search moves to it when the list is empty.
+
+</Accordion>
+<Accordion title="The projection is rebuilt.">
+
+Messages that arrive again unchanged change nothing here. If it is a new database, every message is new to it, and all of them are embedded once more.
 
 </Accordion>
 <Accordion title="The person is in hundreds of workspaces.">
 
-A filter has room for some thirty ids, so several questions are asked and their answers put together by how near they are.
+A filter has room for about thirty ids, so the search runs several queries and combines their results by how close each match is.
 
 </Accordion>
 <Accordion title="The person was removed from a workspace a moment ago.">
 
-As in chapter 22: the search is behind by a little, and the workspace's own check is not.
+As in chapter 22: the search is slightly behind, and the workspace's own check is not.
 
 </Accordion>
 </Accordions>
@@ -174,9 +179,9 @@ As in chapter 22: the search is behind by a little, and the workspace's own chec
 
 <Quiz
   questions={[
-    {"question": "The index returns a message whose author has blocked the person asking. What keeps it from being shown?", "options": ["The index: the vector says who may read it.", "The query on the rows that follows. The index only gives candidates.", "The device, when it draws it."], "correct": 1, "explanation": "Permission is asked in one place, of the rows.", "related": "/docs/architecture/downstream"},
-    {"question": "Why are messages taken off the list after their vectors were written, and not before?", "options": ["It is faster.", "Stopped in between, they are done again. The other way round they would be forgotten.", "Vectorize needs the list."], "correct": 1, "explanation": "Done twice comes to the same. Not done is found by nobody."},
-    {"question": "A new model is to be used. What has to happen in the workspaces?", "options": ["Each tells its rows again.", "Each makes new vectors.", "Nothing. The projection has every message."], "correct": 2, "explanation": "Each step follows the one before it and can be made again from it."},
+    {"question": "The index returns a message whose author has blocked the person asking. What keeps it from being shown?", "options": ["The index: the vector says who may read it.", "The query on the rows that follows. The index only gives candidates.", "The device, when it renders it."], "correct": 1, "explanation": "Permission is checked in one place, against the rows.", "related": "/docs/architecture/downstream"},
+    {"question": "Why are messages removed from the list after their vectors are written, and not before?", "options": ["It is faster.", "If the indexer stops in between, they are embedded again. In the other order they would be forgotten.", "Vectorize needs the list."], "correct": 1, "explanation": "Embedding a message twice gives the same result. A message that is never embedded is found by nobody."},
+    {"question": "You switch to a new model. What has to happen in the workspaces?", "options": ["Each sends its rows again.", "Each makes new vectors.", "Nothing. The projection has every message."], "correct": 2, "explanation": "Each step follows the one before it and can be rebuilt from it."},
     {"question": "Why is there only one indexer?", "options": ["Vectorize takes one connection.", "Two could finish in the wrong order, and an edited message would keep the vector of its old text.", "Workers AI is slow."], "correct": 1, "explanation": "The projection can refuse an older row by its version. The index has nothing like that."},
   ]}
 />
@@ -188,6 +193,6 @@ As in chapter 22: the search is behind by a little, and the workspace's own chec
     The projection, and an index that follows it
   </Card>
   <Card title="Search a workspace" href="/docs/build/search">
-    What one workspace answers about itself
+    What one workspace can answer about itself
   </Card>
 </Cards>

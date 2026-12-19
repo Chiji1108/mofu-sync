@@ -1,48 +1,48 @@
 ---
 title: Meet Mofu Workspace
-description: The app this course builds, one chapter at a time, and what each chapter teaches.
+description: The app this course builds chapter by chapter, and what each chapter teaches.
 ---
 
-One app runs through these pages: a workspace where a team talks in
-channels and keeps its tasks. The course builds it step by step: tasks
-in a browser, sync, working offline, a workspace with members, chat, the
-native apps, and a search across all of it.
+This course builds one app: a workspace where a team chats in channels
+and tracks its tasks. You build it step by step: tasks in a browser,
+sync, offline support, a workspace with members, chat, native apps, and
+search across all of it.
 
 <WorkspacePreview />
 
-A list of to-dos does not need most of what Mofu does, which is why the
-app is this one. Chat needs rows by the page and by the channel; tasks
-need two people's edits to one row to come out right.
+A to-do list doesn't need most of what Mofu does, so the course builds
+this app instead. Chat needs rows loaded by page and by channel. Tasks
+need two people's edits to the same row to resolve correctly.
 
 ## How you'll learn
 
 <Cards>
   <Card title="Build">
-    Each chapter adds one thing to the app. The code is the finished
-    app's, and a chapter that changes an earlier file shows the lines
-    taken out and put in.
+    Each chapter adds one feature to the app. The code comes from the
+    finished app, and when a chapter changes an earlier file, it shows
+    the lines removed and added.
   </Card>
   <Card title="Explore">
-    "What happens under the hood" is a figure to step through: what the
-    server and each device hold after each step.
+    "What happens under the hood" is a figure you step through. It shows
+    what the server and each device hold after each step.
   </Card>
   <Card title="Experiment">
     The figure runs the
     [model of the protocol](https://github.com/Chiji1108/mofu-sync/tree/main/packages/model)
-    in the page, so you can carry on by hand: go offline, edit, reconnect.
+    in the page, so you can keep going by hand: go offline, edit, reconnect.
   </Card>
   <Card title="Understand">
-    Each chapter ends with questions that are meant to be hard, and each
-    answer says why as soon as it is chosen.
+    Each chapter ends with questions that are meant to be hard. Each
+    answer explains why as soon as you choose it.
   </Card>
 </Cards>
 
-Every chapter has the same parts: the goal; what is built; what happens
-under the hood; what if something goes wrong; questions; and where the
-design pages say more.
+Every chapter has the same sections: the goal, what you build, what
+happens under the hood, what can go wrong, questions, and links to the
+design pages that go deeper.
 
 <Callout title="Not released" type="warn">
-The code is in `examples/workspace`. Its server and its browser app run on Mofu's packages. The native apps of chapter 19 do not: those clients are
+The code is in `examples/workspace`. Its server and browser app run on Mofu's packages. The native apps in chapter 19 do not: those clients are
 not built ([Scope and limitations](#scope-and-limitations)). The figures run a
 model of the protocol, not Mofu Sync.
 </Callout>
@@ -56,23 +56,23 @@ model of the protocol, not Mofu Sync.
 | 1 | [Store tasks on the device](/docs/build/local-tasks) | SQLite, the app's own tables |
 | 2 | [Sync tasks between two devices](/docs/build/sync-two-devices) | a sync actor, the sync definition and `mofu generate`, the outbox |
 | 3 | [Work offline](/docs/build/work-offline) | confirmed state and pending operations |
-| 4 | [Edit one task together](/docs/build/edit-together) | conflicts, a strategy for each column, counters, changes that fail |
+| 4 | [Edit one task together](/docs/build/edit-together) | conflicts, column strategies, counters, changes that fail |
 
 **Part II: A workspace**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 5 | [Create a workspace](/docs/build/create-a-workspace) | the name of a sync actor |
-| 6 | [Invite teammates](/docs/build/invite-teammates) | sign-in, who may connect and write, what is asked of the server and not written here, what a person removed keeps |
+| 5 | [Create a workspace](/docs/build/create-a-workspace) | how a sync actor is named |
+| 6 | [Invite teammates](/docs/build/invite-teammates) | sign-in, who can connect and write, requests to the server instead of local writes, what a removed member keeps |
 | 7 | [Add channels and messages](/docs/build/channels-and-messages) | partitions |
 | 8 | [Load older messages](/docs/build/older-messages) | pages |
 | 9 | [Add reactions](/docs/build/reactions) | a composite primary key, rows that follow a parent |
 | 10 | [Block a user](/docs/build/block-someone) | a row's visibility |
-| 11 | [Send photos and files](/docs/build/photos-and-files) | attachments: bytes kept outside the rows |
-| 12 | [Show what is unread](/docs/build/read-and-unread) | a place in the order of arrival, what is held and what is missing |
-| 13 | [Show what is being sent](/docs/build/send-again) | what the server has not answered, what it refused, and writing it again |
-| 14 | [Edit and unsend](/docs/build/edit-and-unsend) | a delete against an edit, and the copies a delete does not reach |
-| 15 | [Search a workspace](/docs/build/search) | what is asked of the server and not kept, and a page around one message |
+| 11 | [Send photos and files](/docs/build/photos-and-files) | attachments: bytes stored outside the rows |
+| 12 | [Show what is unread](/docs/build/read-and-unread) | a position in arrival order, what is held and what is missing |
+| 13 | [Show what is being sent](/docs/build/send-again) | writes the server has not answered, writes it refused, and writing them again |
+| 14 | [Edit and unsend](/docs/build/edit-and-unsend) | a delete that conflicts with an edit, and the copies a delete does not reach |
+| 15 | [Search a workspace](/docs/build/search) | results requested from the server and not stored, and a page around one message |
 
 **Part III: Real-time and cross-actor sync**
 
@@ -87,95 +87,94 @@ model of the protocol, not Mofu Sync.
 | | Chapter | What it teaches |
 | --- | --- | --- |
 | 19 | [Add iPhone, Android and desktop apps](/docs/build/native-apps) | the native clients |
-| 20 | Add a widget (planned) | one database, more than one process. Not written before it is tried on a device |
+| 20 | Add a widget (planned) | one database, more than one process. Will not be written until it has been tried on a device |
 
 **Part V: Across all workspaces**
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 21 | [Tell a stream of every workspace](/docs/build/stream-changes-downstream) | the latest rows told to K2, and everything told again |
+| 21 | [Tell a stream of every workspace](/docs/build/stream-changes-downstream) | the latest rows sent to K2, and sending everything again |
 | 22 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
-| 23 | [Search by meaning](/docs/build/search-by-meaning) | embeddings on Workers AI, an index in Vectorize, and what each follows |
+| 23 | [Search by meaning](/docs/build/search-by-meaning) | embeddings on Workers AI, an index in Vectorize, and what each one follows |
 
-Up to chapter 20 the rows live in Durable Objects and on devices, and nowhere else. Part V is for an app that asks across its workspaces.
+Through chapter 20, rows live in Durable Objects and on devices, and nowhere else. Part V is for an app that queries across its workspaces.
 
 ## Architecture overview
 
-One sync actor for each workspace and one for each person, each a
-Durable Object with its own SQLite. A device holds the parts of them it
-has asked for, in its own SQLite, and the app reads and writes that
-database with its own ORM. That is all there is to the sync. Beside it the app has a database
-of its own in D1, for sign-in and the list of its workspaces, and from Part V on what follows the workspaces' rows.
+The app has one sync actor per workspace and one per person. Each is a
+Durable Object with its own SQLite database. A device holds the parts it
+has asked for in its own SQLite database, and the app reads and writes
+that database with its own ORM. That is all there is to sync. Alongside it, the app has its own
+database in D1 for sign-in and the list of its workspaces and, from Part V on, for the data that follows the workspaces' rows.
 
 The **sync definition** is what the server and every client agree on:
-which tables are synced, how they are partitioned, the kind and rule of
-each column. It is written once, with the server's tables, and
-`mofu generate` writes it out for each client; the generated files are
-committed, and a client whose definition the server no longer takes is
-told to update ([chapter 2](/docs/build/sync-two-devices),
+which tables are synced, how they are partitioned, and each column's
+kind and rule. You write it once, alongside the server's tables, and
+`mofu generate` writes it out for each client. You commit the generated
+files. When the server no longer accepts a client's definition, the
+client is told to update ([chapter 2](/docs/build/sync-two-devices),
 [The sync definition](/docs/architecture/definition)).
 
 ## Technology stack
 
-Mofu sits inside what an app already uses. This app uses:
+Mofu fits into the stack your app already uses. This app uses:
 
 | Layer | Technology | First used in |
 | --- | --- | --- |
 | Web UI | React, Vite | chapter 1 |
-| Routing, in the browser | TanStack Router | 1 |
+| Client-side routing | TanStack Router | 1 |
 | Styling | Tailwind CSS, shadcn/ui on Base UI | 1 |
 | Local database | SQLocal, Drizzle | 1 |
-| What is only on the screen | Zustand | 3 |
+| UI-only state | Zustand | 3 |
 | Server framework | Hono, on Cloudflare Workers | 2 |
-| The sync actors | Durable Objects, Drizzle | 2 |
+| Sync actors | Durable Objects, Drizzle | 2 |
 | Sync definition and generated code | `@mofu-sync/drizzle`, `mofu generate` | 2 |
-| The list of workspaces | D1 | 5 |
+| List of workspaces | D1 | 5 |
 | Authentication | Better Auth, in the same D1 | 6 |
 | Photos, videos and documents | R2; the browser's own file system | 11 |
-| Text written together | Yjs | 17 |
+| Collaborative text | Yjs | 17 |
 | Native apps | SQLiteData, Room, SeaORM | 19 |
-| A stream of rows | K2 | 21 |
+| Stream of rows | K2 | 21 |
 | Search across workspaces | D1 | 22 |
 | Search by meaning | Workers AI, Vectorize | 23 |
 | **Synchronization** | **Mofu Sync** | 2 |
 
-Every row but the last is the app's own choice, made as it would be
-with no sync at all. Mofu needs one of them, Durable Objects, and
-sits inside the rest.
+Every row except the last is the app's own choice, made the same way it
+would be without sync. Mofu requires one of them, Durable Objects, and
+fits into the rest.
 
 ## Where state lives
 
-The app's main state is in one of three places, and only one is synced.
+The app's main state lives in one of three places, and only one of them is synced.
 
 <Cards>
   <Card title="SQLite, synced by Mofu">
-    Tasks, messages, reactions, files, members, channels, blocks. Whatever must
-    be the same on every device.
+    Tasks, messages, reactions, files, members, channels, blocks. Anything
+    that must be the same on every device.
   </Card>
   <Card title="Zustand, on this screen only">
-    What the person is told and has not dismissed; what is typed and not
-    sent.
+    Notices the user has not dismissed, and text typed but not sent.
   </Card>
-  <Card title="The address, in the router">
+  <Card title="The URL, in the router">
     Which workspace, and which channel.
   </Card>
 </Cards>
 
 ## Data model
 
-One sync actor for each workspace, and one for each person.
+One sync actor per workspace, and one per person.
 
-| Table | In | What it shows |
+| Table | Actor | What it shows |
 | --- | --- | --- |
-| `members` | the workspace | who may connect, changed on the server alone |
-| `channels` | the workspace | a small table held whole |
+| `members` | the workspace | who can connect; changed only on the server |
+| `channels` | the workspace | a small table held in full |
 | `messages` | the workspace | partitioned by channel, loaded a page at a time |
-| `reactions` | the workspace | rows that follow a message; a composite primary key of three columns |
-| `files` | the workspace | rows that follow a message, each with references to bytes kept in R2 |
-| `tasks` | the workspace | a strategy for each column: a counter, and notes that merge (a Yjs document) |
-| `reads` | the workspace | how far each person has read, for themselves alone |
-| `blocks` | the workspace | who has blocked whom: what the server reads to decide whom a message excludes |
-| `my_tasks` | the person | the tasks assigned to them, from every workspace, written by the server |
+| `reactions` | the workspace | rows that follow a message; a three-column composite primary key |
+| `files` | the workspace | rows that follow a message, each referencing bytes stored in R2 |
+| `tasks` | the workspace | column strategies: a counter, and notes that merge (a Yjs document) |
+| `reads` | the workspace | how far each person has read, visible only to them |
+| `blocks` | the workspace | who has blocked whom; the server reads it to decide whom a message excludes |
+| `my_tasks` | the person | the tasks assigned to them from every workspace, written by the server |
 
 ## Meet the users
 
@@ -186,37 +185,37 @@ One sync actor for each workspace, and one for each person.
 | Charlie | an Android phone | Room |
 | Dana | a desktop app | SeaORM |
 
-They are used wherever a page needs someone to do something. One
-history, to show how they are read:
+The docs use these four whenever a page needs someone to do something.
+Here is one history that shows how to read them:
 
-- Alice, with no network, ticks a task as done.
+- Alice, offline, marks a task as done.
 - Bob changes the same task's title. His change reaches the workspace.
-- Charlie deletes the task. His delete reaches the workspace after Bob's.
-- Alice's browser finds the network.
+- Charlie deletes the task. His delete reaches the workspace after Bob's change.
+- Alice's browser reconnects.
 
-Her change names a row that is gone, so it is not applied, and her app is
-told so with the reason: *the row was deleted*. In catch-up, her browser is sent the
-delete alone, and the task leaves her list. Bob's title, which no one will
-see again, is not sent. Nothing is
-brought back, and nothing was dropped without her app hearing of it
+Alice's change targets a row that no longer exists, so the server does not
+apply it and tells her app why: *the row was deleted*. During catch-up, her browser receives only the
+delete, and the task disappears from her list. Bob's title, which no one will
+see again, is not sent. Nothing comes back, and nothing was dropped
+without her app being told
 ([What always holds](/docs/architecture/invariants), 9).
 
 ## Scope and limitations
 
-- **It runs on one's own machine**: `pnpm dev` in `examples/workspace/web` serves the page and, behind it, the app's own Worker
-  with its actors, its sign-in in D1 and its files in R2, all as files on that machine. Two accounts were made there by hand, one
-  invited the other, and a photo one sent was read by the other from the server. Of K2, Workers AI and Vectorize there is nothing
-  on one's own machine: what the actors tell is taken and not kept (`server/local.ts`), so the search across workspaces finds
-  nothing there, and the search by meaning is left out.
-- **Its tests are two** (`examples/workspace/web/test`). One opens several devices of the browser app side by side in a
-  Chrome, against the app's own actors in workerd, with files in the R2 that Miniflare runs. Who is
-  signed in, and the Worker in front, are the test's there: many people are in one browser. To look at it: `pnpm open`. The other runs the app's own Worker
-  with no screen: people sign up, a workspace is made, one invites another, and a file one sends is read by the other. The page where a person signs in is in neither.
-- **On Cloudflare it was run once, by hand, in December 2026, with one workspace and one person**: sign-in, sync, files, and both searches. Little was measured there ([Cost](/docs/architecture/cost)).
-- **A channel only some members may read.** Everyone who may connect to
-  a workspace is sent every channel. A private channel is a sync actor
-  of its own, as a workspace is.
-- **Chapter 20 is not written**, and will not be before a widget is
+- **It runs on your machine**: `pnpm dev` in `examples/workspace/web` serves the page and, behind it, the app's own Worker
+  with its actors, its sign-in in D1 and its files in R2, all stored as files on that machine. Two accounts were created there by hand, one
+  invited the other, and a photo sent by one was read by the other from the server. K2, Workers AI and Vectorize do not run
+  on your machine: what the actors deliver downstream is accepted and not stored (`server/local.ts`), so search across workspaces finds
+  nothing there, and search by meaning is left out.
+- **It has two tests** (`examples/workspace/web/test`). The first opens several devices of the browser app side by side in
+  Chrome, against the app's own actors in workerd, with files in the R2 that Miniflare runs. In that test, the test itself supplies
+  who is signed in and the Worker in front: many people share one browser. To watch it, run `pnpm open`. The second runs the app's own Worker
+  with no screen: people sign up, a workspace is created, one person invites another, and a file sent by one is read by the other. Neither test covers the sign-in page.
+- **It ran on Cloudflare once, by hand, in December 2026, with one workspace and one person**: sign-in, sync, files, and both searches. Little was measured there ([Cost](/docs/architecture/cost)).
+- **No channel that only some members can read.** Everyone who can connect to
+  a workspace receives every channel. A private channel is its own sync
+  actor, like a workspace.
+- **Chapter 20 is not written**, and will not be until a widget has been
   tried on a device.
 
 <Accordions>
@@ -224,31 +223,31 @@ brought back, and nothing was dropped without her app hearing of it
 
 | Page | What the app gains | Written for |
 | --- | --- | --- |
-| [Tables](/docs/architecture/tables) | its tables, and which are synced | the server and the four devices |
-| [Partial sync](/docs/architecture/partial-sync) | a channel opened, older messages asked for | the four devices |
-| [Where a row belongs](/docs/architecture/placement) | messages by channel, reactions with their message, a message that excludes someone who was blocked | the server |
-| [Access control](/docs/architecture/access) | members only; the server changes the members | the server |
+| [Tables](/docs/architecture/tables) | its tables, and which ones are synced | the server and the four devices |
+| [Partial sync](/docs/architecture/partial-sync) | opening a channel, requesting older messages | the four devices |
+| [Where a row belongs](/docs/architecture/placement) | messages by channel, reactions with their message, a message that excludes a blocked user | the server |
+| [Access control](/docs/architecture/access) | members-only access; only the server changes the members | the server |
 | [Presence and broadcast](/docs/architecture/presence-and-broadcast) | who is typing in a channel; a finished task celebrated on every screen | the server and the browser |
 | [Conflict resolution](/docs/architecture/conflicts) | two people edit one task; votes are counted; notes typed by two people merge | the server and the browser |
-| [On the device](/docs/architecture/device) | the four apps set up, a message written, a change that was not applied | the four devices |
+| [On the device](/docs/architecture/device) | setting up the four apps, writing a message, a change that was not applied | the four devices |
 | [On the server](/docs/architecture/server) | the workspace's actor, and the Worker in front of it | the server |
 | [Attachments](/docs/architecture/attachments) | a message with a photo, a video or a document | the server and the four devices |
-| [From one sync actor to another](/docs/architecture/actor-to-actor) | a person's own actor holds the tasks that are theirs | the server |
-| [The app's sync actors](/docs/architecture/actors) | a list of its workspaces; one ended | the server |
-| [Downstream](/docs/architecture/downstream) | search across workspaces, by words and by meaning | the server |
+| [From one sync actor to another](/docs/architecture/actor-to-actor) | a person's own actor holds the tasks assigned to them | the server |
+| [The app's sync actors](/docs/architecture/actors) | a list of its workspaces; ending a workspace | the server |
+| [Downstream](/docs/architecture/downstream) | search across workspaces, by keyword and by meaning | the server |
 
 </Accordion>
 <Accordion title="Later, an app that runs">
 
-The same folder is meant to become the app itself: `server`, `web`,
-`ios`, `android` and `desktop` are there now as code that compiles
+The same folder is meant to become the app itself. `server`, `web`,
+`ios`, `android` and `desktop` exist now as code that compiles
 against declarations. The server and
-the browser come first ([Roadmap](/docs/project/roadmap)): the browser's
-app is then also a demo, opened from this site, where two tabs with a
-database each edit a task and go offline. It would then be what the
-clients are tried against together, and where things that only show in a
-real app are met: a widget that reads the same database, a notification
-for a row that has just arrived.
+the browser come first ([Roadmap](/docs/project/roadmap)). The browser
+app then doubles as a demo, opened from this site, where two tabs, each
+with its own database, edit a task and go offline. It would then be what
+the clients are tested against together, and the place to run into
+things that only show up in a real app: a widget that reads the same
+database, a notification for a row that has just arrived.
 
 </Accordion>
 </Accordions>
@@ -257,7 +256,6 @@ for a row that has just arrived.
 
 <Cards>
   <Card title="1. Store tasks on the device" href="/docs/build/local-tasks">
-    A list of tasks in the browser's own SQLite, with no server and
-    nothing of Mofu's.
+    A task list in the browser's own SQLite, with no server and no Mofu.
   </Card>
 </Cards>

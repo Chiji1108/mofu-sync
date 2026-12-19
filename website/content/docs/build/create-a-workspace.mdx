@@ -4,30 +4,30 @@ description: "A sync actor has an id, and the app chooses it."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and the
+parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-Until now there was one workspace, and its id was written into the
-app. Now a person makes one, and the app opens whichever one its address
+Until now there was one workspace, with its id hard-coded in the app.
+Now a user creates one, and the app opens whichever workspace its URL
 names.
 
 ## Build
 
 **A workspace is a sync actor, and a sync actor is a kind and an id.**
-Mofu does not know what a workspace is. The kind is the definition's,
-`workspace`; the id, here `3f9c…`, is one Durable Object with one
-database. The app chooses the ids.
+Mofu does not know what a workspace is. The kind comes from the
+definition: `workspace`. The id, here `3f9c…`, is one Durable Object
+with one database. The app chooses the ids.
 
 <Steps>
 <Step>
 
-**On the server, the workspace's first rows.** A workspace with no
-members would let no one in, so its first member is written where it is
-made:
+**On the server, write the workspace's first rows.** A workspace with no
+members would let no one in, so its first member is written when the
+workspace is created:
 
 ```ts title="server/workspace.ts"
 // Called by the Worker when a workspace is made: its first member, and a channel to start in.
@@ -41,13 +41,13 @@ create(owner: string) {
 }
 ```
 
-`this.mofu.insert` is the app's own write on the server. It is given a
-version and sent to devices like anyone's.
+`this.mofu.insert` is the app's own write on the server. It gets a
+version and is sent to devices like any other write.
 
 </Step>
 <Step>
 
-**The Worker makes it** when someone asks, under an id no one can guess:
+**The Worker creates it** on request, under an id no one can guess:
 
 ```ts title="server/worker.ts"
 // A workspace is made: an id no one can guess, and whoever asked as its owner.
@@ -64,23 +64,23 @@ export async function makeWorkspace(env: Env, owner: string) {
 }
 ```
 
-For the app's own purposes a sync actor is called as any Durable Object
-is, its id being its name. **The id is written down first**, in a table of the app's own database. Cloudflare has no list of the names an app has
-used, and Mofu keeps none. The sync does not need one, but the day the app wants to ask something of every workspace
-(chapter 21), or to close one, it will.
+For the app's own purposes, you call a sync actor like any Durable
+Object, using its id as its name. **The id is recorded first**, in a table in the app's own database. Cloudflare has no list of the names an app has
+used, and Mofu keeps none. Sync does not need one, but the app will, the day it wants to query every workspace
+(chapter 21) or close one.
 
 </Step>
 <Step>
 
-**The same Worker sends a device to the workspace it asks for.** It has
-since chapter 2: a device connects to `/sync/workspace/3f9c…`, and
-`routeSync` reads the kind and the id from that address.
+**The same Worker routes a device to the workspace it asks for.** It has
+done so since chapter 2: a device connects to `/sync/workspace/3f9c…`, and
+`routeSync` reads the kind and the id from that URL.
 
 </Step>
 <Step>
 
-**In the app, the id has come from the address since chapter 1.**
-Nothing changes there: any workspace's address now works, and not only
+**In the app, the id has come from the URL since chapter 1.** Nothing
+changes there: any workspace's URL now works, not only
 `/workspaces/design-team`.
 
 ```tsx title="web/src/routes/workspaces.$id.tsx"
@@ -90,7 +90,7 @@ loader: ({ params }) => sync.actor(workspace, params.id),
 </Step>
 <Step>
 
-**And a button makes one:**
+**Add a button that creates one:**
 
 ```ts title="web/src/workspaces.ts"
 export async function createWorkspace() {
@@ -116,7 +116,7 @@ export async function createWorkspace() {
 </Button>
 ```
 
-`signedIn` is for chapter 6: until then, read it as letting anyone in.
+`signedIn` is for chapter 6. Until then, read it as letting anyone in.
 
 </Step>
 </Steps>
@@ -124,51 +124,50 @@ export async function createWorkspace() {
 ## What happens under the hood
 
 There is no figure here: the model of the protocol has one sync actor,
-and this chapter is about there being many. What exists after a
-workspace is made:
+and this chapter is about having many. Here is what exists after a
+workspace is created:
 
 | Where | What |
 | --- | --- |
 | The app's list, in D1 | a row: the id |
-| The Durable Object of that id | `members`: the owner. `channels`: general |
-| The person's device | nothing yet |
+| The Durable Object with that id | `members`: the owner. `channels`: general |
+| The user's device | nothing yet |
 
 When the app opens the workspace, the device connects, says it holds nothing,
-and is sent the workspace as it stands.
+and receives the workspace's current state.
 
-Rows of two workspaces sit in the same tables on a device. That is what
-the `workspace` column, which the server's tables do not have, has been
-for since chapter 1: it says which sync actor each row is sent to.
+Rows from two workspaces sit in the same tables on a device. That is
+what the `workspace` column, which the server's tables do not have, has
+been for since chapter 1: it says which sync actor each row is sent to.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
 <Accordion title="There is no network.">
 
-A workspace cannot be made offline: its first
-member is written by the server, and the server is what says who the
-owner is. Everything inside a workspace can be done offline; making
-one cannot.
+You cannot create a workspace offline: the server writes its first
+member, and the server decides who the owner is. Everything inside a
+workspace works offline; creating one does not.
 
 </Accordion>
 <Accordion title="The request is sent twice.">
 
-Two workspaces are made, each with its
-own id. An app that minds can make the id on the device and send
-it, so that the second request finds the first's workspace: `create`
+Two workspaces are created, each with its
+own id. If that matters to your app, generate the id on the device and send
+it, so that the second request finds the first request's workspace: `create`
 does nothing when there are members.
 
 </Accordion>
-<Accordion title="Someone opens an id that was never made.">
+<Accordion title="Someone opens an id that was never created.">
 
 The Durable Object comes
-into being empty, has no members, and lets no one in.
+into existence empty, has no members, and lets no one in.
 
 </Accordion>
 <Accordion title="Someone guesses an id.">
 
-They are refused all the same: who may
-connect is the members table's to say, in chapter 6. The id is not
+They are refused anyway: the members table decides who can
+connect, in chapter 6. The id is not
 what keeps a workspace private.
 
 </Accordion>
@@ -178,9 +177,9 @@ what keeps a workspace private.
 
 <Quiz
   questions={[
-    {"question": "Why is the first member written by the server, and not inserted by the device like any row?", "options": ["The members table is not synced.", "Only the server knows who is asking, and a device that is not a member yet cannot connect to say it.", "It is faster."], "correct": 1, "explanation": "A device could write anyone's name, and before there is a member no one is let in."},
-    {"question": "The server's tasks table has no workspace column, and the device's has. Why?", "options": ["The server gets the workspace from the task's id.", "A device holds every workspace the person is in, in one set of tables; on the server a database is one workspace.", "The column is only used for sorting on the device."], "correct": 1, "explanation": "On a device the column says which sync actor a row belongs to.", "related": "/docs/architecture/tables#one-device-many-sync-actors"},
-    {"question": "A person is in forty workspaces. How many connections does their device hold?", "options": ["One, shared by all forty.", "Forty, at all times.", "One for each workspace it has open."], "correct": 2, "explanation": "A sync actor is a Durable Object, and each has its own socket. A workspace that is not open costs nothing.", "related": "/docs/architecture/cost"},
+    {"question": "Why does the server write the first member, instead of the device inserting it like any other row?", "options": ["The members table is not synced.", "Only the server knows who is asking, and a device that is not yet a member cannot connect to say so.", "It is faster."], "correct": 1, "explanation": "A device could write anyone's name, and until there is a member, no one is let in."},
+    {"question": "The server's tasks table has no workspace column, but the device's does. Why?", "options": ["The server gets the workspace from the task's id.", "A device holds every workspace the user is in, in one set of tables; on the server, a database is one workspace.", "The column is only used for sorting on the device."], "correct": 1, "explanation": "On a device, the column says which sync actor a row belongs to.", "related": "/docs/architecture/tables#one-device-many-sync-actors"},
+    {"question": "A user is in forty workspaces. How many connections does their device hold?", "options": ["One, shared by all forty.", "Forty, at all times.", "One for each workspace it has open."], "correct": 2, "explanation": "A sync actor is a Durable Object, and each has its own socket. A workspace that is not open costs nothing.", "related": "/docs/architecture/cost"},
   ]}
 />
 

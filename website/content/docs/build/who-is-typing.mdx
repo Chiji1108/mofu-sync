@@ -1,27 +1,27 @@
 ---
 title: "16. Show who is typing"
-description: "Presence and broadcast: relayed to whoever is connected, and not stored."
+description: "Presence and broadcast: relayed to whoever is connected, never stored."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
-[Scope and limitations](/docs/build#scope-and-limitations).
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and
+every Mofu feature this chapter uses is built ([Packages](/docs/reference/packages#built)). To see which parts of the app
+were run, and where, read [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-A channel shows who is typing in it, and a finished task is cheered on
-every screen. Neither is worth a row: it is of use for a few seconds, to
-whoever is looking, and to no one after.
+A channel shows who is typing in it, and every screen celebrates when a
+task is finished. Neither needs a row: each matters for a few seconds, to
+whoever is looking, and to no one after that.
 
 ## Build
 
 <Steps>
 <Step>
 
-**The shapes are the app's.** A presence is where one tab is; a moment is
-something said once.
+**Define the two shapes in your app.** A presence says where one tab is. A
+moment is a one-off event.
 
 ```ts title="web/src/presence.ts"
 /** Where a person is in the workspace, and whether they are typing there. */
@@ -31,13 +31,14 @@ export const presenceOf = (workspace: Workspace) => workspace.presence<{ channel
 export const momentsOf = (workspace: Workspace) => workspace.broadcast<{ kind: 'celebrate'; taskId: string }>()
 ```
 
-Mofu is told the types and nothing else about them.
+Mofu knows the types and nothing else about these values.
 
 </Step>
 <Step>
 
-**A tab hears where the others are.** `others` is everyone else who is connected, as last
-heard. Who each one is comes from the server, and not from what they sent:
+**Read where the other tabs are.** `others` lists everyone else who is
+connected, with the last value each one set. Each one's identity comes from
+the server, not from what they sent:
 
 ```tsx title="web/src/Channel.tsx"
 const presence = useMemo(() => presenceOf(workspace), [workspace])
@@ -47,9 +48,9 @@ const typing = useLive(presence.others).filter((o) => o.value.channel === id && 
 </Step>
 <Step>
 
-**And says where it is:** here when the channel opens and nowhere
-when it closes, and typing while there is something in the box. Each
-replaces what was said before:
+**Set where this tab is.** Set the channel when it opens and clear it when
+it closes, and set `typing` while the input has text in it. Each call
+replaces the previous value:
 
 ```tsx title="web/src/Channel.tsx"
 // Where this tab is. It is not stored.
@@ -71,9 +72,9 @@ useEffect(() => {
 {typing.length > 0 && <p className="text-muted-foreground">{typing.join(', ')} typing…</p>}
 ```
 
-What is typed and not sent is in a Zustand store, by channel, so that
-it is still there when the person comes back to the channel. It is not
-a row until it is sent:
+Text that is typed but not sent lives in a Zustand store, keyed by channel,
+so it is still there when the person comes back to the channel. It does not
+become a row until it is sent:
 
 ```ts title="web/src/drafts.ts"
 type Drafts = {
@@ -90,9 +91,9 @@ export const useDrafts = create<Drafts>((set) => ({
 </Step>
 <Step>
 
-**On the server the app may check what is said**, as it checks a write.
-Here a presence is small, and is not shown to those its sender has
-blocked:
+**On the server, your app can check a relayed value**, the same way it
+checks a write. Here a presence must be small, and it is hidden from anyone
+its sender has blocked:
 
 ```ts title="server/workspace.ts"
 relay: {
@@ -107,9 +108,9 @@ relay: {
 </Step>
 <Step>
 
-**The cheer is the server's own.** A device could say a task is done
-when it is not, so no device says it. The actor says it after the commit
-that finished the task:
+**Broadcast the celebration from the server.** A device could claim a task
+is done when it is not, so no device sends this. The actor sends it after
+the commit that finished the task:
 
 ```ts title="server/workspace.ts"
 celebrate(changes: Changes<typeof workspace>) {
@@ -124,7 +125,7 @@ celebrate(changes: Changes<typeof workspace>) {
 </Step>
 <Step>
 
-**And a screen shows it:**
+**Show it on screen:**
 
 ```tsx title="web/src/Celebration.tsx"
 export function Celebration() {
@@ -149,23 +150,23 @@ export function Celebration() {
 
 ## What happens under the hood
 
-There is no figure: the model of the protocol has only what is stored.
-What is relayed goes beside it, on the same socket.
+This chapter has no figure: the protocol model covers only what is stored.
+Relayed values travel alongside it, on the same socket.
 
-| | A row | What is relayed |
+| | A row | A relayed value |
 | --- | --- | --- |
 | Stored | yes | no |
-| Sent to someone offline, later | yes | no |
-| Order and arrival | promised | not promised |
-| Moves the version | yes | no |
+| Delivered later to someone offline | yes | no |
+| Order and delivery | guaranteed | not guaranteed |
+| Advances the version | yes | no |
 
-- **A presence is the last thing one connection said.** The actor keeps
+- **A presence is the last value one connection set.** The actor keeps
   it with the socket, not in a table: it survives the actor going to
-  sleep, and is gone when the socket closes. Someone who connects is
-  told everyone's.
-- **A broadcast is sent to the sockets open at that moment**, and kept
-  nowhere.
-- **Who said it is the actor's word**: the identity settled when the
+  sleep, and it is gone when the socket closes. A client that connects
+  receives everyone's presence.
+- **A broadcast goes to the sockets that are open at that moment** and is
+  stored nowhere.
+- **The actor says who sent it**: the identity established when the
   socket connected.
 
 ## What if something goes wrong?
@@ -173,34 +174,32 @@ What is relayed goes beside it, on the same socket.
 <Accordions multiple>
 <Accordion title="The tab loses the network while typing.">
 
-Its socket closes, and
-everyone else stops seeing it typing. Nothing has to be undone.
+Its socket closes, and everyone else stops seeing that person typing.
+There is nothing to undo.
 
 </Accordion>
-<Accordion title="A cheer is sent while someone is offline.">
+<Accordion title="A celebration is broadcast while someone is offline.">
 
-They never see it. They
-see the task done, since that is a row.
+They never see it. They do see the task as done, because that is a row.
 
 </Accordion>
-<Accordion title="Someone must not miss it.">
+<Accordion title="Someone must not miss an event.">
 
-Then it is a row, however small. What is
-relayed is for what can be missed.
+Then make it a row, however small. Relay only what people can afford to
+miss.
 
 </Accordion>
 <Accordion title="A presence is sent on every keystroke.">
 
-Each one wakes the actor
-and is sent to everyone connected. This app says "typing" once, when
-the box stops being empty; a cursor's position sent sixty times a
-second is not what this is for.
+Each one wakes the actor and goes to everyone connected. This app reports
+typing once, when the input stops being empty. Presence is not meant for a
+cursor position sent sixty times a second.
 
 </Accordion>
-<Accordion title="A client does not know of presence.">
+<Accordion title="A client does not support presence.">
 
-An older app, or one in another
-language, passes over what it is sent. Sync is not affected.
+An older app, or one written in another language, ignores what it
+receives. Sync is not affected.
 
 </Accordion>
 </Accordions>
@@ -209,10 +208,10 @@ language, passes over what it is sent. Sync is not affected.
 
 <Quiz
   questions={[
-    {"question": "Alice is typing, and her laptop loses the network. What do the others see?", "options": ["Alice typing, until she reconnects and says otherwise.", "Her socket closes, and with it her presence: she is no longer shown typing.", "Nothing changes until the actor next wakes."], "correct": 1, "explanation": "A presence belongs to a connection, and is gone when it closes.", "related": "/docs/architecture/presence-and-broadcast"},
-    {"question": "Why is the cheer sent by the server and not by the device that ticked the task?", "options": ["A device cannot broadcast.", "The server knows the task was finished: it says so after the commit. A device could cheer a task that is not done.", "So that it is stored for those who are offline."], "correct": 1, "explanation": "What comes from the app's server has no sender, and the app decides what it says."},
-    {"question": "Bob was offline when the task was finished. What does he get when he reconnects?", "options": ["The cheer, late.", "The task as done, and no cheer.", "Neither, until he opens the task."], "correct": 1, "explanation": "The task is a row, and rows are caught up on. A broadcast is kept nowhere."},
-    {"question": "Does someone typing move the workspace's version?", "options": ["No. Nothing is written, so there is nothing to order.", "Yes, by one for each presence.", "Only when the presence is checked by the app."], "correct": 0, "explanation": "The version counts changes to rows.", "related": "/docs/architecture/presence-and-broadcast"},
+    {"question": "Alice is typing, and her laptop loses the network. What do the others see?", "options": ["Alice typing, until she reconnects and sets a new presence.", "Her socket closes and her presence is gone: she no longer appears as typing.", "Nothing changes until the actor next wakes up."], "correct": 1, "explanation": "A presence belongs to a connection and is gone when the connection closes.", "related": "/docs/architecture/presence-and-broadcast"},
+    {"question": "Why does the server send the celebration, and not the device that checked off the task?", "options": ["A device cannot broadcast.", "The server knows the task was finished: it broadcasts after the commit. A device could celebrate a task that is not done.", "So that it is stored for people who are offline."], "correct": 1, "explanation": "A broadcast from the app's server has no sender, and the app decides what it contains."},
+    {"question": "Bob was offline when the task was finished. What does he get when he reconnects?", "options": ["The celebration, late.", "The task marked done, and no celebration.", "Neither, until he opens the task."], "correct": 1, "explanation": "The task is a row, and a device catches up on rows. A broadcast is stored nowhere."},
+    {"question": "Does someone typing advance the workspace's version?", "options": ["No. Nothing is written, so there is nothing to order.", "Yes, by one for each presence.", "Only when the app checks the presence."], "correct": 0, "explanation": "The version counts changes to rows.", "related": "/docs/architecture/presence-and-broadcast"},
   ]}
 />
 
@@ -222,7 +221,7 @@ language, passes over what it is sent. Sync is not affected.
   <Card title="Presence and broadcast" href="/docs/concepts/presence-and-broadcast">
   </Card>
   <Card title="Access control" href="/docs/concepts/access-control">
-    The check on the server
+    The server-side check
   </Card>
   <Card title="Cost" href="/docs/architecture/cost">
     What it costs

@@ -1,32 +1,32 @@
 ---
 title: "11. Send photos and files"
-description: "Attachments: the row is synced, and the bytes are kept beside it."
+description: "Attachments: the row is synced, and the bytes are stored alongside it."
 ---
 
-<Callout title="Run by hand, on one's own machine" type="warn">
-What this chapter uses of Mofu is built for a browser. In the app a photo was sent and read by hand, with the R2 of one's own
-machine; the app's own test leaves attachments out, and nothing was sent to R2 on Cloudflare. The code is taken from [the app](/docs/build), is checked by the compiler, and may change before the first
+<Callout title="Run by hand, on a local machine" type="warn">
+The parts of Mofu this chapter uses are built for a browser. In the app, a photo was sent and read by hand, using the R2 of a local
+machine. The app's own test leaves attachments out, and nothing was sent to R2 on Cloudflare. The code comes from [the app](/docs/build), is checked by the compiler, and may change before the first
 release ([Packages](/docs/reference/packages#built)).
 </Callout>
 
 ## Goal
 
 Alice sends a photo in a channel, then a video, then a PDF. Her messages
-appear at once, as they always do, whatever the size of the file. Bob
-sees that a photo is coming, and then the photo.
+appear right away, as they always do, however large the file is. Bob
+sees that a photo is on its way, and then sees the photo.
 
 ## Build
 
 **Why not a column of bytes?** A row is sent whole to every device that
-holds it, and is 2 MB at most. A video in a row would go to every phone
-in the channel, watched or not. So the bytes are kept in object storage,
-and the row holds a small value that points at them: a **reference**.
+holds it, and a row is 2 MB at most. A video stored in a row would go to every phone
+in the channel, whether anyone watches it or not. So the bytes live in object storage,
+and the row stores a small value that points to them: a **reference**.
 
 <Steps>
 <Step>
 
-**A file is a row that follows its message**, as a reaction is. Two of
-its columns hold references: the file, and a small image to show first.
+**A file is a row that follows its message**, like a reaction. Two of
+its columns store references: the file itself, and a small image to show first.
 
 ```ts title="shared/columns.ts"
 export type Media = { width?: number; height?: number; seconds?: number }
@@ -40,14 +40,14 @@ export const file = {
 }
 ```
 
-A reference holds an id, the size, the type, the file's name, and
-whatever the app puts in `meta`: here the width and height, so that the
-screen can leave the right room for a photo that has not arrived.
+A reference contains an id, the size, the type, the file's name, and
+whatever your app puts in `meta`. Here that is the width and height, so the
+screen can reserve the right space for a photo that hasn't arrived yet.
 
 </Step>
 <Step>
 
-**The server's table says which columns are references:**
+**The server's table declares which columns are references:**
 
 ```ts title="server/schema.ts"
 export const files = synced(sqliteTable('files', columns.file), (t) => ({
@@ -56,13 +56,13 @@ export const files = synced(sqliteTable('files', columns.file), (t) => ({
 }))
 ```
 
-A message with five photos is five rows. Whom the message excludes
-([chapter 10](/docs/build/block-someone)), its files exclude.
+A message with five photos is five rows. A message's files exclude whoever the message excludes
+([chapter 10](/docs/build/block-someone)).
 
 </Step>
 <Step>
 
-**The actor is told where the bytes are kept**: an R2 bucket, private,
+**Tell the actor where to store the bytes**: a private R2 bucket,
 used through its binding.
 
 ```ts title="server/workspace.ts"
@@ -70,7 +70,7 @@ used through its binding.
 attachments: { bucket: this.env.FILES, maxBytes: 2 * 1024 ** 3 },
 ```
 
-And the Worker is given the same bucket. This is the line left out since
+Give the Worker the same bucket. This is the line that has been left out since
 chapter 2:
 
 ```diff title="server/worker.ts"
@@ -80,14 +80,14 @@ chapter 2:
  )
 ```
 
-A file is sent to the address of the workspace and read from it, so
-whoever asks is settled by the sign-in of chapter 6, as for the socket.
+A file is uploaded to the workspace's URL and read from it, so
+the sign-in from chapter 6 decides who is asking, as it does for the socket.
 
 </Step>
 <Step>
 
-**The app's check is on the row**, as for any table: a file is added to
-a message by the message's author.
+**Your app's check runs on the row**, as for any table: only a message's author
+can add a file to it.
 
 ```ts title="server/workspace.ts"
 files: ({ identity, before, after }, db) => {
@@ -96,29 +96,29 @@ files: ({ identity, before, after }, db) => {
 },
 ```
 
-What is never the app's to check is who may read the bytes. Mofu gives
-them to someone who is sent a row that references them, and to whoever
+Your app never checks who may read the bytes. Mofu serves
+them to anyone who is sent a row that references them, and to whoever
 uploaded them.
 
 </Step>
 <Step>
 
-**The browser is told where to keep files**, and how much room they may
-take:
+**Tell the browser where to store files**, and how much space they may
+use:
 
 ```ts title="web/src/sync.ts"
 attachments: opfs({ directory: `files-${me}`, maxBytes: 1024 ** 3 }),
 ```
 
-`opfs` is the browser's own file system. Over that, the oldest are removed first. A file the server does not have
-yet is never removed to make room.
+`opfs` is the browser's own file system. Above that limit, the oldest files are removed first. A file the server doesn't have
+yet is never removed to free space.
 
 </Step>
 <Step>
 
-**Sending is one call of Mofu's, and then ordinary writes.** `create`
-copies the file into the browser's store and gives back the reference.
-It does not wait for the server, and works offline.
+**Sending is one Mofu call, followed by ordinary writes.** `create`
+copies the file into the browser's store and returns the reference.
+It doesn't wait for the server, and it works offline.
 
 ```ts title="web/src/files.ts"
 // The largest the server takes (server/workspace.ts). It judges each row
@@ -140,8 +140,8 @@ export async function sendFile(workspace: Workspace, channelId: string, picked: 
 }
 ```
 
-`describe` is the app's. Mofu does nothing to a file, so what a screen
-wants to know of it is found with what the browser has. Of a video:
+`describe` is your app's own code. Mofu does nothing to a file, so anything a screen
+needs to know about one comes from what the browser provides. For a video:
 
 ```ts title="web/src/media.ts"
 return loaded(document.createElement('video'), file, 'loadeddata', async (video) => ({
@@ -155,8 +155,8 @@ return loaded(document.createElement('video'), file, 'loadeddata', async (video)
 </Step>
 <Step>
 
-**Showing one starts with where its bytes are.** `location` says so, and
-says so again when it changes:
+**To show a file, start with where its bytes are.** `location` tells you, and
+tells you again when it changes:
 
 ```tsx title="web/src/FileOf.tsx"
 // An attachment never changes: its id says all of it.
@@ -166,13 +166,13 @@ const file = location?.at === 'device' ? location.file : null
 return location?.at === 'server' ? location.url : made
 ```
 
-`nowhere` is for a row with no poster, and `made` is a URL the browser makes for `file`. On Alice's browser that is the file in its store. On Bob's it is nothing
-at first, and then a URL, which he is told of when the bytes are there.
+`nowhere` is for a row with no poster, and `made` is a URL the browser creates for `file`. In Alice's browser, the result is the file in its store. In Bob's, it is nothing
+at first, and then a URL, which he is notified of once the bytes are there.
 
 </Step>
 <Step>
 
-**The rest is the browser's:** an `<img>`, a `<video>`, a link.
+**The browser does the rest:** an `<img>`, a `<video>`, a link.
 
 ```tsx title="web/src/FileOf.tsx"
 // The row is here before its bytes may be: on the device that sent it
@@ -185,16 +185,16 @@ if (row.kind === 'image') return <img src={source} alt={row.file.name ?? ''} wid
 if (row.kind === 'video') return <video src={source} poster={poster ?? undefined} controls className="max-w-xs rounded" />
 ```
 
-The URL of a file never changes, and the file under it never does. The
-browser sends the session's cookie with the request, so there is nothing
+A file's URL never changes, and neither does the file behind it. The
+browser sends the session cookie with the request, so there is nothing
 to sign or renew.
 
 </Step>
 <Step>
 
-**Alice sees how far hers has got.** To her the photo looks sent the
-moment she picks it, since she has it. While its bytes are on their way
-a bar says so:
+**Alice sees the progress of her upload.** To her, the photo looks sent the
+moment she picks it, because she has it. While its bytes are on their way,
+a progress bar shows it:
 
 ```tsx title="web/src/FileOf.tsx"
 // How far a file has got, on the device that sends it. Nothing on any other.
@@ -209,8 +209,8 @@ function Sending({ id }: { id: string }) {
 
 ## What happens under the hood
 
-There is no figure: the one for rows has no files in it. The row and the
-bytes take two ways, and neither waits for the other.
+There is no figure here: the figure for rows doesn't show files. The row and the
+bytes travel separately, and neither waits for the other.
 
 ```mermaid
 sequenceDiagram
@@ -232,16 +232,16 @@ sequenceDiagram
     B->>R: the bytes, through the Worker
 ```
 
-- **A row waits for one answer, and not for the upload.** The actor has
-  to know of a file before a row may reference it. That is one short
+- **A row waits for one answer, not for the upload.** The actor has
+  to know about a file before a row can reference it. That takes one short
   message each way. The messages Alice writes after the video arrive
-  before it does.
-- **The actor never handles the bytes.** It says who may, and the Worker
+  before the video does.
+- **The actor never handles the bytes.** It decides who may, and the Worker
   passes them between the device and R2.
-- **An upload goes on where it stopped.** Alice's browser writes down
-  each part R2 has taken. After a break it sends the ones that are left.
-- **A file is never changed.** Another photo in its place is another
-  attachment, and another reference in the row.
+- **An upload resumes where it stopped.** Alice's browser records
+  each part R2 has accepted. After an interruption, it sends the remaining parts.
+- **A file never changes.** Replacing a photo creates another
+  attachment, and puts another reference in the row.
 
 ## What if something goes wrong?
 
@@ -249,59 +249,59 @@ sequenceDiagram
 <Accordion title="Alice loses the network in the middle of a video.">
 
 Everyone has the message, with the poster if that got through. The rest
-of the video is sent when she is back, from the part it stopped at.
+of the video is sent when she is back online, starting from the part where it stopped.
 
 </Accordion>
 <Accordion title="Alice's laptop is lost before the video was sent.">
 
-The row is there and its bytes never come. Nobody can know that: the
-laptop might be back in a month. Bob goes on seeing a file on its way,
-and it is for the app to say when to call it lost.
+The row exists, and its bytes never arrive. Nobody can know that: the
+laptop might be back in a month. Bob keeps seeing a file on its way,
+and it's up to your app to decide when to call it lost.
 
 </Accordion>
 <Accordion title="The browser has no room for the file.">
 
-`create` fails, so no row is written. The person is told:
+`create` fails, so no row is written. The app tells the user:
 
 ```tsx title="web/src/Channel.tsx"
 if (picked) sendFile(workspace, id, picked).catch(() => say('The file was not sent: this browser could not keep it'))
 ```
 
 </Accordion>
-<Accordion title="A file is larger than the server takes.">
+<Accordion title="A file is larger than the server accepts.">
 
 The actor refuses it, and the row that references it is *rejected*. The
-message in the same transaction is a row of its own and is not, so it
-would stay with nothing in it. This is why `sendFile` looks at the size
+message in the same transaction is a separate row and is not rejected, so it
+would stay behind with nothing in it. This is why `sendFile` checks the size
 before it writes anything.
 
 </Accordion>
 <Accordion title="The message is deleted.">
 
-Its file's row is deleted with it, and whoever was shown the file is no
-longer given its bytes. An hour later, with no other row referencing it,
-the attachment is released, and its id means nothing to anyone. The object in R2 is deleted 30 days after that
+Its file's row is deleted with it, and anyone who was shown the file can no
+longer get its bytes. An hour later, if no other row references it,
+the attachment is released, and its id no longer means anything to anyone. The object in R2 is deleted 30 days after that
 ([why so long](/docs/architecture/attachments#deleting)).
 
 </Accordion>
 <Accordion title="Bob forwards the photo to another channel.">
 
-The app writes a message of Bob's, and the reference it has into that
+The app writes a message from Bob, and puts the reference it already has into that
 message's file row. Nothing is uploaded,
 and the bytes are kept until neither row is left.
 
 </Accordion>
 <Accordion title="Someone sends a web page that runs a script.">
 
-It is served from the app's own site, so opened as a page it could act
-as whoever is reading. Mofu answers with headers that stop it: it runs
+The file is served from your app's own site, so if it opened as a page, it could act
+as whoever is reading it. Mofu responds with headers that prevent this: the file runs
 nothing.
 
 </Accordion>
 <Accordion title="The photo arrives damaged.">
 
-That the bytes are as many as was said is checked. What they are is not.
-An app that must know puts a checksum in the reference's `meta`, and
+The number of bytes is checked against the declared size. Their content is not.
+An app that needs to know puts a checksum in the reference's `meta` and
 compares.
 
 </Accordion>
@@ -311,11 +311,11 @@ compares.
 
 <Quiz
   questions={[
-    {"question": "Alice sends a large video and then writes \"look at this\". When does Bob get the second message?", "options": ["After the video, since what a device writes is sent in order.", "At once. The video's row is sent in its turn, and its bytes go beside it.", "At once, but the video's message comes after it."], "correct": 1, "explanation": "The order is kept, of rows. A row waits only for the actor to have been told of its file, and not for the bytes.", "related": "/docs/architecture/attachments#a-row-and-its-file-are-independent"},
-    {"question": "Alice has blocked Bob and sends a photo. He has somehow learned its id, and asks for it. What is he answered?", "options": ["As for a file that does not exist.", "That he may not read it.", "The photo: an id is random, so whoever has one was given it."], "correct": 0, "explanation": "Reading needs a row he is sent, and the file's row follows a message that excludes him. Telling him apart from a missing file would tell him it is there.", "related": "/docs/architecture/attachments#three-rules"},
-    {"question": "Why is a photo's width and height in the reference, and not in two columns beside it?", "options": ["Columns are slower to read.", "A reference is the only thing an app may read before the bytes arrive.", "Columns are resolved one by one: two people who replace the photo could leave one's size beside the other's picture."], "correct": 2, "explanation": "A reference is one value, replaced whole, so what is said of a file is always of that file.", "related": "/docs/architecture/attachments#what-an-attachment-is"},
-    {"question": "The message was deleted an hour ago. Is its photo gone from R2?", "options": ["Yes, with the message.", "No. Its object waits 30 days. Nobody is given it meanwhile, since no row references it.", "No, objects in R2 are never deleted."], "correct": 1, "explanation": "Bytes that were deleted cannot be had again, and waiting costs only the room. Bob, who has no row that references them, is not given them.", "related": "/docs/architecture/attachments#deleting"},
-    {"question": "Bob was offline when the photo's bytes reached the server. How does he get it?", "options": ["When he connects, his browser asks again for every file it waits for.", "The actor keeps the news for him until he connects.", "He has to open the channel again."], "correct": 0, "explanation": "That a file is there is said once, to whoever is connected. What is true is always what the actor answers when asked.", "related": "/docs/architecture/attachments#told-when-it-is-there"},
+    {"question": "Alice sends a large video and then writes \"look at this\". When does Bob get the second message?", "options": ["After the video, since a device's writes are sent in order.", "Right away. The video's row is sent in its turn, and its bytes travel separately.", "Right away, but the video's message comes after it."], "correct": 1, "explanation": "The order of rows is kept. A row waits only for the actor to be told about its file, not for the bytes.", "related": "/docs/architecture/attachments#a-row-and-its-file-are-independent"},
+    {"question": "Alice has blocked Bob and sends a photo. He has somehow learned its id and requests it. What answer does he get?", "options": ["The same as for a file that does not exist.", "That he may not read it.", "The photo: an id is random, so whoever has one was given it."], "correct": 0, "explanation": "Reading requires a row he is sent, and the file's row follows a message that excludes him. A different answer from the one for a missing file would tell him the file exists.", "related": "/docs/architecture/attachments#three-rules"},
+    {"question": "Why are a photo's width and height in the reference, and not in two columns next to it?", "options": ["Columns are slower to read.", "A reference is the only thing an app may read before the bytes arrive.", "Columns are resolved one by one: two people who replace the photo could leave one person's size next to the other's picture."], "correct": 2, "explanation": "A reference is one value, replaced as a whole, so what it says about a file is always about that file.", "related": "/docs/architecture/attachments#what-an-attachment-is"},
+    {"question": "The message was deleted an hour ago. Is its photo gone from R2?", "options": ["Yes, with the message.", "No. Its object waits 30 days. Nobody can get it in the meantime, since no row references it.", "No, objects in R2 are never deleted."], "correct": 1, "explanation": "Deleted bytes can't be recovered, and waiting costs only the storage. Bob, who has no row that references them, can't get them.", "related": "/docs/architecture/attachments#deleting"},
+    {"question": "Bob was offline when the photo's bytes reached the server. How does he get it?", "options": ["When he connects, his browser asks again for every file it is waiting for.", "The actor keeps the notification for him until he connects.", "He has to open the channel again."], "correct": 0, "explanation": "The actor announces that a file is there once, to whoever is connected. The truth is always what the actor answers when asked.", "related": "/docs/architecture/attachments#told-when-it-is-there"},
   ]}
 />
 
@@ -326,7 +326,7 @@ compares.
   </Card>
   <Card title="Rows that follow a row" href="/docs/architecture/placement#rows-that-follow-a-row">
   </Card>
-  <Card title="The client" href="/docs/reference/client">
+  <Card title="Client API" href="/docs/reference/client">
     `create`, `location`, `download`, `uploads`
   </Card>
 </Cards>

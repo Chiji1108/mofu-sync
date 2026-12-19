@@ -1,27 +1,27 @@
 ---
 title: "4. Edit one task together"
-description: A rule for each column, a counter, and telling a person when their change was not applied.
+description: A strategy for each column, a counter, and telling users when their change was not applied.
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and the
+parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-Alice and Bob edit the same task, each perhaps offline. Both devices end
-with the same task, the outcome is one each of them could have
-predicted, and a person whose change was not applied is told.
+Alice and Bob edit the same task, and either may be offline. Both
+devices end up with the same task, the outcome is one that each of them
+could have predicted, and anyone whose change was not applied is told.
 
 ## Build
 
 <Steps>
 <Step>
 
-**On the server's table, a strategy for each column that needs one.** A column with
-none takes the value that arrives last.
+**On the server's table, set a strategy for each column that needs one.** In a column
+without one, the last write to arrive wins.
 
 ```diff title="server/schema.ts"
 -export const tasks = synced(sqliteTable('tasks', columns.task))
@@ -36,19 +36,20 @@ none takes the value that arrives last.
 ```
 
 - `assignee` rejects a conflict: if someone else assigned the task
-  since this person last saw it, theirs stays.
-- `done` is true once anyone has said so.
-- `votes` is a counter: what is sent is the amount added.
+  since this user last saw it, the other assignment stays.
+- `done` is true once anyone has set it.
+- `votes` is a counter: the device sends the amount added.
 - `notes` is for chapter 17.
 
-Then `pnpm mofu generate`. It writes what the browser must know: that
-`votes` is a counter, so that it sends an amount and not a count. It
-does not write how `assignee` or `done` is resolved. That is the
-server's alone, and the generated file is the same whichever you choose.
+Then run `pnpm mofu generate`. It writes what the browser needs to know:
+that `votes` is a counter, so the browser sends an amount and not a
+total. It does not write how `assignee` or `done` is resolved. Only the
+server knows that, and the generated file is the same whichever strategy
+you choose.
 
 A device shows its own value for `assignee` and `done` until the
-server's arrives. It does not know how they are resolved, and does not
-need to.
+server's value arrives. It does not know how they are resolved, and does
+not need to.
 
 </Step>
 <Step>
@@ -66,14 +67,14 @@ export async function vote(id: string) {
 ```
 
 `votes` is a counter in the definition, so Mofu's trigger records how
-much was added and not what the count became.
+much was added, not the resulting count.
 
 </Step>
 <Step>
 
-**And the person is told** when a change of theirs was not applied. By then
-the row is already as the server has it; this is only for saying so. (What is left
-out is for the words of a message, in chapter 13.)
+**Tell the user** when one of their changes was not applied. By then
+the row already matches the server's; this only reports it. (The part omitted
+here handles the text of a message, in chapter 13.)
 
 ```ts title="web/src/outcomes.ts"
 export const listen = () =>
@@ -96,8 +97,8 @@ export const listen = () =>
 </Step>
 <Step>
 
-**The app starts listening** in the frame every screen is in, and
-`Notices` shows what is said:
+**Start listening** in the layout that wraps every screen. `Notices`
+shows what the app reports:
 
 ```tsx title="web/src/routes/__root.tsx"
 function App() {
@@ -117,50 +118,49 @@ function App() {
 </Step>
 <Step>
 
-**Try it.** With two tabs as two people, switch one offline, make an
-edit in each, and switch it back on.
+**Try it.** Use two tabs as two people. Take one offline, make an edit
+in each, and bring it back online.
 
-| Alice | Bob | Both end with |
+| Alice | Bob | Result on both devices |
 | --- | --- | --- |
-| renames the task | ticks it | the new name, ticked: different columns do not meet |
+| renames the task | checks it off | the new name, checked: different columns do not conflict |
 | renames it "Draft" | renames it "Outline" | the name that reached the server last |
 | assigns it to herself | assigns it to himself | whoever reached the server first; the other is told it was not saved |
 | votes | votes | two more votes |
-| ticks it | unticks it, not having seen her tick | ticked |
-| renames it | deletes it | no task; if the delete got there first, Alice is told it was deleted |
+| checks it off | unchecks it, without having seen her check | checked |
+| renames it | deletes it | no task; if the delete arrived first, Alice is told it was deleted |
 
 </Step>
 </Steps>
 
 ## What happens under the hood
 
-The server gives every column of every row a version: its count at the
-change that last set it. A device keeps those versions beside each row,
-and with each column it sends, says which version its edit was made on
-top of.
+The server gives every column of every row a version: the value of the
+server's counter at the change that last set the column. A device stores
+those versions next to each row and, with each column it sends, says
+which version its edit was based on.
 
-| | Alice's device sends | The server holds | So |
+| | Alice's device sends | The server holds | Result |
 | --- | --- | --- | --- |
-| `title` | "Draft", made on version 12 | version 12 | no one changed it since: written |
-| `assignee` | "alice", made on version 12 | version 15, "bob" | changed since she saw it: a conflict, and this column rejects one, so "bob" stays |
-| `votes` | add 1 | 7 | counters never meet: 8 |
+| `title` | "Draft", based on version 12 | version 12 | no one has changed it since: written |
+| `assignee` | "alice", based on version 12 | version 15, "bob" | changed since she saw it: a conflict, and this column rejects conflicts, so "bob" stays |
+| `votes` | add 1 | 7 | counters never conflict: 8 |
 
 The versions are the server's own numbers. No device's clock is
-involved, so a device with a wrong clock changes nothing. (A column may ask
-for the edit made last, and then a clock is looked at, in a conflict alone:
+involved, so a device with a wrong clock changes nothing. (A column can ask
+for the edit made last, and then a clock is consulted, but only in a conflict:
 [The edit made last](/docs/architecture/conflicts#the-edit-made-last).)
 
-Both offline, Alice and Bob each assign the task to themself and vote:
+Both offline, Alice and Bob each assign the task to themselves and vote:
 
 <SyncSteps scene="edit-together" />
 
-Bob's table shows himself as the assignee until the server answers
-him, even after Alice's assignment has reached him. His device does not
-know that the column rejects a conflict: only the server does. It
-shows what he wrote over what is confirmed, and gives way when the
-answer comes.
+Bob's table shows him as the assignee until the server answers him, even
+after Alice's assignment has reached him. His device does not know that
+the column rejects conflicts: only the server does. It shows what he
+wrote on top of what is confirmed, and yields when the answer arrives.
 
-And an edit to a task someone else deleted:
+And an edit to a task that someone else deleted:
 
 <SyncSteps scene="edit-deleted" />
 
@@ -173,18 +173,18 @@ Change it on the server. Devices
 need no update.
 
 </Accordion>
-<Accordion title="The app needs a rule about what the rows may hold: no more than ten tasks each.">
+<Accordion title="The app needs a rule about what the rows can contain: no more than ten tasks each.">
 
-That is not one of these. It is a check the app writes on the server, which
-reads the tables and rejects (chapter 6).
+That is not a column strategy. It is a check the app writes on the server, which
+reads the tables and rejects the change (chapter 6).
 
 </Accordion>
-<Accordion title="A task is deleted and an old device, long offline, still holds an edit to it.">
+<Accordion title="A task is deleted, and a device that has been offline for a long time still holds an edit to it.">
 
-The edit does nothing, however old it is. What has a
-limit is a task *made* on a device and never sent: the server
+The edit has no effect, however old it is. The limit applies
+to a task *created* on a device and never sent: the server
 remembers a delete for ninety days, and an insert older
-than that makes the task again.
+than that creates the task again.
 
 </Accordion>
 </Accordions>
@@ -193,11 +193,11 @@ than that makes the task again.
 
 <Quiz
   questions={[
-    {"question": "Alice and Bob, both offline, each assign the same task to themself. Alice clicked first; Bob reconnects first. Who has the task?", "options": ["Alice: she clicked first.", "Bob: his change reached the sync actor first.", "No one: both are refused."], "correct": 1, "explanation": "The order is the order in which changes reach the sync actor. No device's clock is looked at unless the column asks for it.", "related": "/docs/architecture/conflicts#column-strategies"},
-    {"question": "Bob's assignment is refused, and his vote was in the same batch. What happens to the vote?", "options": ["It is refused too: a batch is all or nothing.", "It is added. Each change is judged alone.", "It is held back until he assigns again."], "correct": 1, "explanation": "The assignment is refused and the vote is added. The last step of the first figure."},
-    {"question": "Bob reconnects and receives Alice's assignment, but his table still shows himself until the server answers his own. Why?", "options": ["His device has not applied what it received.", "His device does not know how the server resolves the column, so it shows what he wrote over what is confirmed.", "Alice's change is held back until his is answered."], "correct": 1, "explanation": "How a value is resolved is the server's alone, and can change without the app being released. The device shows his write as a forecast; the answer says it was not applied, and Alice's stays.", "related": "/docs/architecture/conflicts#column-strategies"},
-    {"question": "Alice renames a task that Bob has deleted. Does her rename bring it back?", "options": ["No. A change to a row that is gone does nothing, and she is told.", "Yes. The newer change wins.", "Yes, as a new task with her title."], "correct": 0, "explanation": "The second figure."},
-    {"question": "Two people vote at the same moment. Why can neither vote be lost, when two renames at the same moment lose one?", "options": ["Votes are sent before other changes.", "A vote sends the amount added, and the server adds both. A rename sends a value, and one value replaces another.", "The server locks the task while a vote is applied."], "correct": 1, "explanation": "A counter is the one kind of column where what is sent is a difference.", "related": "/docs/architecture/conflicts"},
+    {"question": "Alice and Bob, both offline, each assign the same task to themselves. Alice clicked first; Bob reconnects first. Who gets the task?", "options": ["Alice: she clicked first.", "Bob: his change reached the sync actor first.", "No one: both are refused."], "correct": 1, "explanation": "Changes are ordered by when they reach the sync actor. No device's clock is consulted unless the column asks for it.", "related": "/docs/architecture/conflicts#column-strategies"},
+    {"question": "Bob's assignment is refused, and his vote was in the same batch. What happens to the vote?", "options": ["It is refused too: a batch is all or nothing.", "It is added. Each change is judged on its own.", "It is held back until he assigns again."], "correct": 1, "explanation": "The assignment is refused and the vote is added. See the last step of the first figure."},
+    {"question": "Bob reconnects and receives Alice's assignment, but his table still shows him as the assignee until the server answers his own change. Why?", "options": ["His device has not applied what it received.", "His device does not know how the server resolves the column, so it shows what he wrote on top of what is confirmed.", "Alice's change is held back until his is answered."], "correct": 1, "explanation": "Only the server knows how a value is resolved, and that can change without a new release of the app. The device shows his write as a prediction; the answer says it was not applied, and Alice's assignment stays.", "related": "/docs/architecture/conflicts#column-strategies"},
+    {"question": "Alice renames a task that Bob has deleted. Does her rename bring it back?", "options": ["No. A change to a row that no longer exists does nothing, and she is told.", "Yes. The newer change wins.", "Yes, as a new task with her title."], "correct": 0, "explanation": "See the second figure."},
+    {"question": "Two people vote at the same moment. Why can neither vote be lost, when two simultaneous renames lose one?", "options": ["Votes are sent before other changes.", "A vote sends the amount added, and the server adds both. A rename sends a value, and one value replaces the other.", "The server locks the task while it applies a vote."], "correct": 1, "explanation": "A counter is the one kind of column where the device sends a difference.", "related": "/docs/architecture/conflicts"},
   ]}
 />
 

@@ -1,19 +1,19 @@
 ---
 title: "14. Edit and unsend"
-description: "A message is changed or taken back. Where its words went in the meantime is the app's to know."
+description: "Edit a message or take it back. Your app needs to know where its text went in the meantime."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and
+the parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-Alice changes a message after sending it, or takes it back. It changes, or goes, for everyone.
+Alice edits a message after sending it, or takes it back. It changes, or disappears, for everyone.
 
-Both are one ordinary write. What takes thought is what they do not reach: a phone that is switched off, a notification already
+Each is one ordinary write. The hard part is what they don't reach: a phone that is switched off, a notification already
 shown, a search index, a backup. An app that says *unsent* should know which of those it means.
 
 ## Build
@@ -34,27 +34,27 @@ export async function unsend(id: string) {
 }
 ```
 
-An edited message keeps its place, since its `arrival` is of the row and not of its last change. Its reactions and
-files follow it, so they are deleted with it ([chapter 9](/docs/build/reactions)), and the bytes of a file no row names any
-more are deleted some time later ([chapter 11](/docs/build/photos-and-files)).
+An edited message keeps its position, because its `arrival` belongs to the row, not to its latest change. A message's reactions and
+files follow it, so they are deleted with it ([chapter 9](/docs/build/reactions)), and the bytes of a file that no row references
+anymore are deleted some time later ([chapter 11](/docs/build/photos-and-files)).
 
 </Step>
 <Step>
 
-**Only the author may.** The check of chapter 7 already says it, for a delete too: there is no `after`, and `before` has the author.
+**Only the author can do either.** The check from chapter 7 already covers this, including a delete: a delete has no `after`, and `before` has the author.
 
 ```ts title="server/workspace.ts"
 if (before && before.author !== identity) return reject('a message is its author\'s')
 if (!after) return
 ```
 
-An app that allows it for an hour only says so here, by the server's clock and a time the server wrote in the row. A device's clock is its owner's
-to set.
+An app that allows this for only an hour enforces it here, using the server's clock and a time the server wrote in the row. A device's clock is whatever
+its owner sets it to.
 
 </Step>
 <Step>
 
-**Two buttons**, on the person's own messages:
+**Add two buttons** to the user's own messages:
 
 ```tsx title="web/src/Channel.tsx"
 {message.author === me && (
@@ -72,77 +72,77 @@ to set.
 </Step>
 </Steps>
 
-**Two things an app may want instead:**
+**Two things your app may want instead:**
 
-- **"Alice unsent a message."** Deleted, a message leaves nothing to say it with. An app that wants the line does not delete: it empties `body` and
-  sets a column, `unsent`. The words are gone from the row as surely as with a delete, the place in the channel stays, and the
-  app empties the files and reactions itself, since nothing was deleted for them to follow.
-- **"Edited."** A column the app sets with the edit. What the message said before is kept nowhere. An app that wants it
-  writes it down from `onChange` ([On the server](/docs/architecture/server)).
+- **"Alice unsent a message."** A deleted message leaves nothing to attach that line to. An app that wants the line doesn't delete: it empties `body` and
+  sets a column, `unsent`. The text is gone from the row just as surely as with a delete, the message keeps its position in the channel, and the
+  app clears the files and reactions itself, because nothing was deleted for them to follow.
+- **"Edited."** A column the app sets along with the edit. The previous text isn't stored anywhere. An app that wants it
+  records it from `onChange` ([On the server](/docs/architecture/server)).
 
 ## What happens under the hood
 
-Each device that is connected is sent the delete and removes the row in the same transaction, so there is no moment at
-which it is half there. The server keeps the row's key, with nothing of its words, for 90 days, to tell devices that are away.
+Every connected device is sent the delete and removes the row in the same transaction, so the row is never
+half there. The server keeps the row's key, with none of its text, for 90 days, so it can tell devices that are offline.
 
-**A delete wins over an edit, whichever arrives first.** An edit names the row it was made on. Where that is gone, the edit does nothing,
-and does not bring it back.
+**A delete wins over an edit, whichever arrives first.** An edit names the row it was made on. If that row is gone, the edit does nothing,
+and doesn't bring the row back.
 
-**A message taken back before the server had it** is two changes in the outbox, the message and its delete. Whether anyone is shown it
+**A message taken back before the server had it** is two changes in the outbox: the message and its delete. Whether anyone sees the message
 depends on whether both go in one batch:
 
-- **In one batch**, they are applied in one transaction, and no other device is sent the message. So it usually is when both were written with no network.
-- **In two**, others are shown the message until the batch with the delete arrives. That is a moment, or as long as Alice's connection is gone
-  in between. It happens where the message was already on its way as the connection was lost, since a batch is sent again as it was;
-  and where more than a batch holds, about 1 MB, was written in between.
+- **In one batch**, they are applied in one transaction, and no other device is sent the message. This is usually the case when both were written offline.
+- **In two batches**, others see the message until the batch with the delete arrives. That is a moment, or as long as Alice's connection is down
+  in between. It happens when the message was already on its way as the connection was lost, because a batch is resent unchanged.
+  It also happens when more than one batch can hold, about 1 MB, was written in between.
 
-Either way the server reads its words, and the app's `onChange` is told of both. So an app does not promise that a message
-unsent offline was seen by nobody.
+Either way, the server reads the text, and your app's `onChange` is told of both changes. So an app doesn't promise that nobody saw a message
+that was unsent offline.
 
-## Where the words have been
+## Where copies of the text remain
 
-A delete reaches every place that takes part in sync. Copies made by something else are the app's to go after.
+A delete reaches every place that takes part in sync. Copies made by anything else are your app's to track down.
 
 | Copy | Does the delete reach it? | What the app does |
 | --- | --- | --- |
-| The server's row, and every device that is connected | yes, at once | |
-| A device that is away | as it next connects. One that never does keeps it | nothing can be done |
-| A notification already shown | no | sends another push that withdraws it, where the platform has one. It may come late, or not at all. To be sure of it, do not put the words in the notification |
-| A notification about to be sent | no: the app was told of the message, and then of its delete | looks whether the message is still there just before sending, and says nothing where it is not |
-| The search of [chapter 15](/docs/build/search) | yes, at once: it reads the workspace itself. What it found before stays on the screen until it is asked again | says so where such a message is opened |
-| The searches of [chapters 22](/docs/build/search-across-workspaces) and [23](/docs/build/search-by-meaning) | yes, a little later | shows only what the workspace still has |
-| The stream, and what else reads it | the delete is delivered after the message, and the earlier record stays until the stream drops it | each reader removes what it kept |
-| A history, where the app keeps one | no: it is there to keep every change | says so to the people who use the app, or leaves messages out of it |
-| The past of a Durable Object's storage, which Cloudflare keeps for 30 days | no: it is of a moment before | says how long it is kept |
+| The server's row, and every connected device | yes, right away | |
+| An offline device | when it next connects. A device that never connects keeps the copy | nothing can be done |
+| A notification already shown | no | sends another push that withdraws it, where the platform has one. It may arrive late, or not at all. To be sure, don't put the text in the notification |
+| A notification about to be sent | no: the app was told of the message, and then of its delete | checks whether the message is still there just before sending, and sends nothing if it isn't |
+| The search from [chapter 15](/docs/build/search) | yes, right away: it reads the workspace itself. Earlier results stay on screen until the search runs again | says so when such a message is opened |
+| The searches from [chapters 22](/docs/build/search-across-workspaces) and [23](/docs/build/search-by-meaning) | yes, a little later | shows only what the workspace still has |
+| The stream, and whatever else reads it | the delete is delivered after the message, and the earlier record stays until the stream drops it | each reader removes what it kept |
+| A history, if the app keeps one | no: its purpose is to keep every change | tells the app's users, or leaves messages out of the history |
+| The past state of a Durable Object's storage, which Cloudflare keeps for 30 days | no: it is from an earlier moment | says how long it is kept |
 | A screenshot, or what Bob remembers | no | |
 
-So *unsent* means that nobody sees it in the app any more. Whether it also means *erased* is settled by how long the last of these is kept, and that is
-what to write in the app's privacy notice.
+So *unsent* means that nobody sees the message in the app anymore. Whether it also means *erased* depends on how long the last of these copies is kept, and that is
+what to write in your app's privacy notice.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
 <Accordion title="Alice edits on her phone, offline, a message she has unsent on her laptop.">
 
-The message stays gone. Her phone is told so as it connects, and the app says that it was deleted before her change arrived.
+The message stays deleted. Her phone learns this when it connects, and the app says that the message was deleted before her change arrived.
 
 </Accordion>
-<Accordion title="Bob is reacting to it as it goes.">
+<Accordion title="Bob reacts to it as it is deleted.">
 
-His reaction follows a message that is not there, and does nothing either.
+His reaction follows a message that no longer exists, so it does nothing either.
 
 </Accordion>
 <Accordion title="Alice unsends it with no network.">
 
-It leaves her own screen at once. Everyone else sees it until she is connected again: an app that minds says *Waiting for a
-connection* beside what it has just removed, as the row is no longer there to say it.
+The message leaves her own screen right away. Everyone else sees it until she is connected again. An app that cares about this shows *Waiting for a
+connection* next to what it has just removed, because the row is no longer there to show it.
 
 </Accordion>
-<Accordion title="A message she unsent offline had a notification made of it.">
+<Accordion title="A notification was created for a message she unsent offline.">
 
-If she also wrote it offline, the server is told of the message and then of its delete, often in one transaction. A push sent straight away for each
-new message would show words that are already gone. This is the case for which the app looks again before it sends. Where the delete
-comes in a later batch, the push may have left before it.
+If she also wrote it offline, the server is told of the message and then of its delete, often in one transaction. A push sent right away for each
+new message would show text that is already gone. This is the case in which the app checks again before it sends. If the delete
+comes in a later batch, the push may have gone out before it.
 
 </Accordion>
 <Accordion title="The server had refused the message, and she presses Unsend on what is left.">
@@ -156,10 +156,10 @@ There is no row to delete. *Drop*, from [chapter 13](/docs/build/send-again), re
 
 <Quiz
   questions={[
-    {"question": "Bob's edit of a task and Alice's delete of it cross. Why does the delete stand, even where the edit arrives last?", "options": ["Deletes are sent first.", "The edit names a row that is gone, and an update never makes a row.", "The server compares the two clocks."], "correct": 1, "explanation": "An edit is of one life of a row. When that life is over there is nothing for it to change.", "related": "/docs/architecture/conflicts"},
-    {"question": "Alice presses Send as her train enters a tunnel, and unsends the message before there is a network again. Can Bob be shown it?", "options": ["No: what is unsent offline never leaves her phone.", "Yes, for a moment: the message may already have been in a batch, which is sent again as it was, and the delete comes in the next.", "No: a message and its delete are always applied in one transaction."], "correct": 1, "explanation": "Only where both go in one batch is nobody shown it, and the app does not choose the batches. The words reach the server in either case."},
-    {"question": "Which of these still has the words an hour after a message was unsent?", "options": ["Bob's phone, which was connected.", "The row on the server.", "The past of the workspace's storage, which Cloudflare keeps for 30 days."], "correct": 2, "explanation": "It exists to keep what was. That it does is the app's to say."},
-    {"question": "The app wants to show \"Alice unsent a message\" in its place. What does it write?", "options": ["A delete: the tombstone can be shown.", "An update that empties the body and marks the row.", "A new message that says so."], "correct": 1, "explanation": "A deleted row has no place in the channel. An update keeps the place and removes the words."},
+    {"question": "Bob's edit of a task and Alice's delete of it cross. Why does the delete win, even when the edit arrives last?", "options": ["Deletes are sent first.", "The edit names a row that is gone, and an update never creates a row.", "The server compares the two clocks."], "correct": 1, "explanation": "An edit applies to one life of a row. When that life is over, there is nothing for it to change.", "related": "/docs/architecture/conflicts"},
+    {"question": "Alice presses Send as her train enters a tunnel, and unsends the message before the network is back. Can Bob see it?", "options": ["No: a message unsent offline never leaves her phone.", "Yes, for a moment: the message may already have been in a batch, which is resent unchanged, and the delete comes in the next one.", "No: a message and its delete are always applied in one transaction."], "correct": 1, "explanation": "Nobody sees it only when both go in one batch, and the app doesn't choose the batches. The text reaches the server in either case."},
+    {"question": "Which of these still has the text an hour after a message was unsent?", "options": ["Bob's phone, which was connected.", "The row on the server.", "The past state of the workspace's storage, which Cloudflare keeps for 30 days."], "correct": 2, "explanation": "It exists to keep what was there before. Telling users that it does is up to the app."},
+    {"question": "The app wants to show \"Alice unsent a message\" in its place. What does it write?", "options": ["A delete: the tombstone can be shown.", "An update that empties the body and marks the row.", "A new message that says so."], "correct": 1, "explanation": "A deleted row has no position in the channel. An update keeps the position and removes the text."},
   ]}
 />
 
@@ -167,12 +167,12 @@ There is no row to delete. *Drop*, from [chapter 13](/docs/build/send-again), re
 
 <Cards>
   <Card title="Conflicts" href="/docs/concepts/conflicts">
-    Deletes, and rows made again
+    Deletes, and rows created again
   </Card>
   <Card title="Downstream" href="/docs/concepts/downstream">
-    What is told of each change
+    What your app is told of each change
   </Card>
   <Card title="Attachments" href="/docs/concepts/attachments">
-    When the bytes of a file are deleted
+    When a file's bytes are deleted
   </Card>
 </Cards>

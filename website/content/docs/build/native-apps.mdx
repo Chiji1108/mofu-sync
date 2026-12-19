@@ -1,38 +1,39 @@
 ---
 title: "19. Add iPhone, Android and desktop apps"
-description: "The same workspace in SQLiteData, Room and SeaORM."
+description: "The same workspace with SQLiteData, Room and SeaORM."
 ---
 
 <Callout title="Not built yet" type="warn">
-What this chapter uses of Mofu is not built, so it cannot be run yet. The code is taken from [the app](/docs/build), is
+The Mofu features this chapter uses are not built, so you cannot run it yet. The code comes from [the app](/docs/build), is
 checked by the compiler, and may change before the first release ([Packages](/docs/reference/packages#built)).
 </Callout>
 
 ## Goal
 
-Bob opens the workspace on an iPhone, Charlie on an Android phone, Dana
-in a desktop app. Each app keeps the data library it already has. The
-server does not change, and does not know which is which.
+Bob opens the workspace on an iPhone, Charlie on an Android phone, and
+Dana in a desktop app. Each app keeps the data library it already uses.
+The server does not change, and it does not know which client is which.
 
 <Callout type="warn">
-None of the three clients is built, and they come after the browser's
-([Roadmap](/docs/project/roadmap)). The Swift, Kotlin and Rust here compile
-against declarations.
+None of the three clients is built, and they come after the browser
+client ([Roadmap](/docs/project/roadmap)). The Swift, Kotlin and Rust code
+here compiles against declarations.
 </Callout>
 
 ## Build
 
-**What is the same everywhere** is what was said in chapter 2: the app
-opens its database, and Mofu is given it and the sync definition. The
-definition is the one from chapter 2, written out for each language by
-`mofu generate` and committed, so that these builds need neither Node
-nor that command. The app says only which of its tables hold it. Each has a
-column named `workspace`, as the browser's have.
+**Setup is the same everywhere**, and the same as in chapter 2: your app
+opens its database, then gives Mofu the database and the sync definition.
+The definition is the one from chapter 2. `mofu generate` writes it out
+for each language, and the output is committed, so these builds need
+neither Node nor that command. Your app only says which of its tables
+belong to the definition. Each table has a column named `workspace`, as
+the browser's tables do.
 
 <Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
 <Tab value="iPhone">
 
-With SQLiteData. `Sync.workspace` is in the generated `Sync.gen.swift`:
+With SQLiteData. `Sync.workspace` comes from the generated `Sync.gen.swift`:
 
 ```swift title="ios/Sources/Workspace/App.swift"
 $0.defaultMofu = try! Mofu(
@@ -49,7 +50,7 @@ $0.defaultMofu = try! Mofu(
 </Tab>
 <Tab value="Android">
 
-With Room. `Sync.workspace` is in the generated `SyncGen.kt`:
+With Room. `Sync.workspace` comes from the generated `SyncGen.kt`:
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
 val mofu = Mofu.start(
@@ -66,7 +67,7 @@ val mofu = Mofu.start(
 </Tab>
 <Tab value="Desktop">
 
-With SeaORM. `WORKSPACE` is in the generated `sync_gen.rs`:
+With SeaORM. `WORKSPACE` comes from the generated `sync_gen.rs`:
 
 ```rust title="desktop/src/main.rs"
 async fn start(db: DatabaseConnection, me: &str) -> Result<Mofu, mofu_seaorm::Error> {
@@ -92,8 +93,8 @@ async fn start(db: DatabaseConnection, me: &str) -> Result<Mofu, mofu_seaorm::Er
 </Tab>
 </Tabs>
 
-**A write is the library's own write**, as in the browser. Nothing of
-Mofu's is called:
+**Write with your data library**, as in the browser. You call nothing
+from Mofu:
 
 <Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
 <Tab value="iPhone">
@@ -159,8 +160,8 @@ async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
 </Tab>
 </Tabs>
 
-**A channel is held for as long as it is on the screen**, by whatever the
-platform has for that:
+**Hold a channel for as long as it is on screen**, using whatever the
+platform provides for that:
 
 <Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
 <Tab value="iPhone">
@@ -173,8 +174,8 @@ platform has for that:
 </Tab>
 <Tab value="Android">
 
-In Compose it is `LaunchedEffect(channel) { channel.hold() }`. Outside a
-screen it is any coroutine, until it is cancelled:
+In Compose, use `LaunchedEffect(channel) { channel.hold() }`. Outside a
+screen, use any coroutine; the channel is held until it is cancelled:
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
 val channel = mofu.actor(Sync.workspace, "design-team").partition<MessageEntity>("development")
@@ -199,30 +200,30 @@ channel.load_newest().await?;
 </Tab>
 </Tabs>
 
-**A file is sent and shown as in [chapter 11](/docs/build/photos-and-files).**
-Each client keeps the bytes in a directory of the app's, and `create`
+**Send and show a file as in [chapter 11](/docs/build/photos-and-files).**
+Each client keeps the bytes in one of the app's directories, and `create`
 and `location` are the same two calls. The code is in
 [Attachments](/docs/architecture/attachments).
 
-**And reading is the library's own.** `@FetchAll` in SwiftUI, a `Flow`
-from a Room DAO, a SeaORM query: whatever Mofu writes into the tables,
-they see as they see any write.
+**Read with your data library too.** `@FetchAll` in SwiftUI, a `Flow`
+from a Room DAO, a SeaORM query: each sees what Mofu writes into the
+tables the same way it sees any other write.
 
 ## What happens under the hood
 
-There is no figure, since nothing differs from chapters 2 to 4: the
-protocol is one, and the server cannot tell a phone from a browser.
-What differs is how each client gets inside its library:
+This chapter has no figure, because nothing differs from chapters 2 to 4:
+there is one protocol, and the server cannot tell a phone from a browser.
+What differs is how each client hooks into its data library:
 
-| | The browser | iPhone | Android | Desktop |
+| | Browser | iPhone | Android | Desktop |
 | --- | --- | --- | --- | --- |
-| The app's writes are recorded by | triggers | triggers | triggers | triggers |
-| Mofu learns of a commit from | SQLocal | GRDB | Room | SeaORM's connection |
-| The screen learns of Mofu's writes from | SQLocal's reactive queries | GRDB's observation | Room's invalidation | the app's own query |
+| Records the app's writes | triggers | triggers | triggers | triggers |
+| Tells Mofu about a commit | SQLocal | GRDB | Room | SeaORM's connection |
+| Tells the screen about Mofu's writes | SQLocal's reactive queries | GRDB's observation | Room's invalidation | the app's own query |
 | One sender at a time | one tab | one process | one process | one process |
 
-The rule for applying a change is written once for each language, and
-checked against the same test vectors
+The rule for applying a change is written once per language and checked
+against the same test vectors
 ([Test vectors](/docs/spec/test-vectors)).
 
 ## What if something goes wrong?
@@ -230,36 +231,34 @@ checked against the same test vectors
 <Accordions multiple>
 <Accordion title="The app is put in the background.">
 
-A phone closes the socket.
-Writes go on being recorded, and are sent when the app is next in
-front, or when the system gives it time.
+A phone closes the socket. Writes are still recorded, and they are sent
+the next time the app is in the foreground, or when the system gives it
+time to run.
 
 </Accordion>
 <Accordion title="A push notification arrives for a message the device does not have yet.">
 
-The app asks for the row by its key before showing it.
+The app requests the row by its key before showing it.
 
 </Accordion>
 <Accordion title="Two processes open one database: the app and its widget.">
 
-That is
-the next chapter, and it is not written until it has been tried on a
-device.
+That is the next chapter, and it will not be written until this has been
+tried on a device.
 
 </Accordion>
-<Accordion title="An app of an older version is still installed.">
+<Accordion title="An older version of the app is still installed.">
 
-It says which
-definition it was built with when it connects, and the server says whether it
-still takes that one. A device does not write, or keep, a column it does not
-have.
+When it connects, it says which definition it was built with, and the
+server says whether it still accepts that one. A device does not write, or
+keep, a column it does not have.
 
 </Accordion>
 <Accordion title="Room.">
 
-Two things are not known until tried: whether an app may
-add triggers to Room's tables, and whether Room's `Flow` sees a write
-made outside its DAOs ([Open questions](/docs/project/open-questions)).
+Two things are not known until they are tried: whether an app may add
+triggers to Room's tables, and whether Room's `Flow` sees a write made
+outside its DAOs ([Open questions](/docs/project/open-questions)).
 
 </Accordion>
 </Accordions>
@@ -268,10 +267,10 @@ made outside its DAOs ([Open questions](/docs/project/open-questions)).
 
 <Quiz
   questions={[
-    {"question": "Does the server know that Bob is on an iPhone and Alice in a browser?", "options": ["Yes: each client has its own protocol.", "No. Every client speaks the one protocol, and the server is told only who is asking.", "Only for tables that are paged."], "correct": 1, "explanation": "A client is the protocol and the one rule for applying a change, inside a data library.", "related": "/docs/reference/packages"},
-    {"question": "Bob's app writes a message with SQLiteData. What does it call of Mofu's?", "options": ["mofu.send, with the row.", "Nothing. A trigger records the write in the same transaction.", "mofu.commit, after the write."], "correct": 1, "explanation": "It is the same on all four."},
-    {"question": "What makes sure that four clients in four languages apply a change the same way?", "options": ["They share one library, compiled for each platform.", "Each is checked against the same test vectors, which say what must come of each case.", "The server corrects a device that gets it wrong."], "correct": 1, "explanation": "The vectors are the reference; a client is right when it agrees with them.", "related": "/docs/spec/test-vectors"},
-    {"question": "An Android app of last year's version connects, and the tasks table has gained a column since. What happens to that column on this device?", "options": ["The device is refused.", "It is not kept on this device and not written by it; the rest of the row syncs.", "The device adds the column to its table."], "correct": 1, "explanation": "Unless the server no longer takes that definition at all, in which case the app is told an update is needed.", "related": "/docs/architecture/device"},
+    {"question": "Does the server know that Bob is on an iPhone and Alice in a browser?", "options": ["Yes: each client has its own protocol.", "No. Every client speaks the one protocol, and the server is told only who is asking.", "Only for tables that are paged."], "correct": 1, "explanation": "A client is the protocol plus the one rule for applying a change, inside a data library.", "related": "/docs/reference/packages"},
+    {"question": "Bob's app writes a message with SQLiteData. Which Mofu function does it call?", "options": ["mofu.send, with the row.", "Nothing. A trigger records the write in the same transaction.", "mofu.commit, after the write."], "correct": 1, "explanation": "This is the same on all four clients."},
+    {"question": "What makes sure that four clients in four languages apply a change the same way?", "options": ["They share one library, compiled for each platform.", "Each is checked against the same test vectors, which define the expected result of each case.", "The server corrects a device that gets it wrong."], "correct": 1, "explanation": "The vectors are the reference; a client is right when it agrees with them.", "related": "/docs/spec/test-vectors"},
+    {"question": "Last year's version of an Android app connects, and the tasks table has gained a column since. What happens to that column on this device?", "options": ["The device is refused.", "This device neither keeps nor writes it; the rest of the row syncs.", "The device adds the column to its table."], "correct": 1, "explanation": "Unless the server no longer accepts that definition at all, in which case the app is told that it needs an update.", "related": "/docs/architecture/device"},
   ]}
 />
 
@@ -281,9 +280,9 @@ made outside its DAOs ([Open questions](/docs/project/open-questions)).
   <Card title="On the device" href="/docs/architecture/device">
   </Card>
   <Card title="Packages" href="/docs/reference/packages">
-    And what a data library must be
+    And what a data library has to provide
   </Card>
   <Card title="Integrations" href="/docs/reference/integrations">
-    What else could be sat inside
+    What else Mofu could run inside
   </Card>
 </Cards>

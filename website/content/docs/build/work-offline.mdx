@@ -1,34 +1,34 @@
 ---
 title: "3. Work offline"
-description: Edits made with no network are kept and sent later, and the app says so.
+description: Edits made offline are stored and sent later, and the app tells the user.
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and the
+parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-A person edits tasks with no network, closes the tab, opens it again,
-and their edits are still there. When the network returns the edits
-reach everyone. The app says which state it is in.
+A user edits tasks offline, closes the tab, opens it again, and their
+edits are still there. When the network returns, the edits reach
+everyone. The app shows which state it is in.
 
 ## Build
 
-**Nothing is needed for it to work.** The app reads and writes its own
-database, which is on the device. Chapter 2 already made every write
-wait in an outbox until the server has it.
+**It already works.** The app reads and writes its own database, which
+is on the device. Since chapter 2, every write waits in an outbox until
+the server has it.
 
-What this chapter adds is what the person is told.
+This chapter adds what the app tells the user.
 
 <Steps>
 <Step>
 
-**A line of status.** Mofu says how the device stands with a sync actor,
-and the app puts it in words. `useLive` gives a component what something
-is now, and again whenever it changes:
+**Show a status line.** Mofu reports the device's connection state for a
+sync actor, and the app turns it into words. `useLive` gives a component
+a value's current state, and updates it whenever the value changes:
 
 ```tsx title="web/src/SyncStatus.tsx"
 const words: Record<Connection, string> = {
@@ -55,9 +55,9 @@ export function SyncStatus() {
 </Step>
 <Step>
 
-**A way out where the app is too old.** At `incompatible` the server does not take this build's contract. Mofu tries again now and then, as the server
-may only be in the middle of a deploy. Where it is the app that is old, trying changes nothing, so the person is given what does. In a browser
-that is loading the page again:
+**Offer a way out when the app is too old.** At `incompatible`, the server does not accept this build's contract. Mofu retries now and then, because the server
+may just be in the middle of a deploy. When the app itself is out of date, retrying changes nothing, so give the user the action that does. In a browser,
+that is reloading the page:
 
 ```tsx title="web/src/SyncStatus.tsx"
       {connection === 'incompatible' && (
@@ -67,20 +67,20 @@ that is loading the page again:
       )}
 ```
 
-A load waits meanwhile, with nothing to say when it ends. So no screen shows a spinner for one: `status` is `unavailable`, and the channel says that its
-messages are not here yet. What is here can be read and written. A service worker that
-answers with the old files must be told to fetch the new ones first. On a phone the button opens the store.
+Meanwhile a load waits, with nothing to signal when it will end. So no screen shows a spinner for it: `status` is `unavailable`, and the channel says that its
+messages are not here yet. What is on the device can still be read and written. A service worker that
+serves the old files must be told to fetch the new ones first. On a phone, the button opens the store.
 
-**What was written meanwhile may come back unsent after the update.** Where the new contract only adds tables and columns that may be null, it is sent. Any other
-change could give an old change another meaning, so Mofu hands it to the app as `notSent`
-([why](/docs/project/decisions)), and the person decides: for a message, [chapter 13](/docs/build/send-again) is where that is made.
+**Changes written in the meantime may come back unsent after the update.** If the new contract only adds tables and nullable columns, they are sent. Any other
+change could give an old change a different meaning, so Mofu returns it to the app as `notSent`
+([why](/docs/project/decisions)), and the user decides. For a message, [chapter 13](/docs/build/send-again) builds that.
 
 </Step>
 <Step>
 
-**Which tasks are waiting.** `offline` does not say whether there is anything to
-send. `isPending`, in the app's own query, is true of a row until the server has answered
-what the person did to it
+**Show which tasks are waiting.** `offline` does not tell you whether there is anything to
+send. `isPending`, used in the app's own query, is true for a row until the server has answered
+what the user did to it
 ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)):
 
 ```tsx title="web/src/Waiting.tsx"
@@ -99,22 +99,22 @@ export function Waiting() {
 </Step>
 <Step>
 
-**A promise from the browser** not to clear the database, since changes
-made offline now wait in it:
+**Ask the browser to promise** not to clear the database, because
+changes made offline now wait in it:
 
 ```tsx title="web/src/main.tsx"
 // A browser may clear a site's storage, and what was not sent yet with it.
 void navigator.storage.persist().then((kept) => kept || say('Changes made offline may be lost if the browser clears this site'))
 ```
 
-`say` is the next step's.
+`say` comes in the next step.
 
 </Step>
 <Step>
 
-**What the person is told is the app's own state**, and is not a row.
-Rows are in SQLite, where Mofu syncs them. What is only on this screen,
-for now, is in a Zustand store:
+**What the app tells the user is the app's own state**, not a row. Rows
+live in SQLite, where Mofu keeps them in sync. State that exists only on
+this screen, for now, lives in a Zustand store:
 
 ```ts title="web/src/notices.ts"
 type Notices = {
@@ -135,44 +135,44 @@ export const say = (text: string) => useNotices.getState().say(text)
 
 | In Zustand | In SQLite |
 | --- | --- |
-| what the person is told and has not dismissed | tasks |
-| what is typed and not sent (chapter 16) | messages, reactions |
-| anything else that is only this screen's | members, channels |
+| notices the user has not dismissed | tasks |
+| text typed but not sent (chapter 16) | messages, reactions |
+| anything else that belongs only to this screen | members, channels |
 
 Nothing in the left column is synced, and nothing in the right column
-is kept anywhere else.
+is stored anywhere else.
 
 </Step>
 <Step>
 
-**Try it.** In the browser's developer tools, switch the network off.
-Add a task and tick another: the screen changes at once, and the status
-line says the changes are kept. Reload the page: they are still there.
-Switch the network back on: the status line goes to up to date, and the
-other tab shows the edits.
+**Try it.** In the browser's developer tools, turn the network off. Add
+a task and check off another: the screen updates immediately, and the
+status line says the changes are kept. Reload the page: they are still
+there. Turn the network back on: the status line changes to up to date,
+and the other tab shows the edits.
 
 </Step>
 </Steps>
 
 ## What happens under the hood
 
-A device keeps two things apart: what the server has confirmed, and the
-outbox of what the app has changed since. What the app reads is the first
+A device keeps two things separate: what the server has confirmed, and
+the outbox of what the app has changed since. The app reads the first
 with the second applied on top.
 
-Alice renames a task while offline. Meanwhile Bob, online, assigns it
-to himself.
+Alice renames a task while offline. Meanwhile Bob, who is online,
+assigns it to himself.
 
 <SyncSteps scene="offline-edit" />
 
-Step through it. **App** is what each person sees, **Sync** draws what
-is sent between each device and the server, and **Internals** puts what
-each side holds side by side. Then press **Try it yourself**: from there
-the task can be pressed as each person would press it, and a device
-taken offline and back.
+Step through it. **App** shows what each person sees, **Sync** shows
+what is sent between each device and the server, and **Internals** shows
+what each side holds, side by side. Then press **Try it yourself**: from
+there you can click the task as each person would, and take a device
+offline and back online.
 
-Nothing Alice typed was overwritten on the way, and nothing she saw was
-a mix of old and new: at every step her table is the confirmed row with
+Nothing Alice typed was overwritten along the way, and she never saw a
+mix of old and new: at every step her table is the confirmed row with
 her outbox applied.
 
 ## What if something goes wrong?
@@ -187,21 +187,21 @@ It is sent the next time the app runs.
 </Accordion>
 <Accordion title="The device was away longer than the server keeps what it missed.">
 
-It takes the workspace whole again. Its own unsent changes are kept
+It takes the whole workspace again. Its own unsent changes are kept
 and sent.
 
 </Accordion>
 <Accordion title="The browser clears the site's storage.">
 
 The unsent changes are
-lost, and nothing can say so afterwards. That is why the app asks the
-browser to keep it.
+lost, and nothing can report it afterwards. That is why the app asks the
+browser to keep the storage.
 
 </Accordion>
-<Accordion title="The task was deleted by someone else meanwhile.">
+<Accordion title="Someone else deleted the task in the meantime.">
 
-The edit does
-nothing, and the app is told. That is the next chapter.
+The edit has
+no effect, and the app is told. The next chapter covers this.
 
 </Accordion>
 </Accordions>
@@ -210,10 +210,10 @@ nothing, and the app is told. That is the next chapter.
 
 <Quiz
   questions={[
-    {"question": "Alice renames a task offline while Bob assigns it to himself. She reconnects. Before her rename is answered, what does her app show?", "options": ["Her title, and no assignee.", "The old title, and Bob as the assignee.", "Her title, and Bob as the assignee."], "correct": 2, "explanation": "What arrives goes into the confirmed row, and her table is the confirmed row with her outbox applied on top. Step 4 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
-    {"question": "Why does the device keep the confirmed rows apart, when the app's table already has the rows?", "options": ["As a backup, in case the app's table is damaged.", "To take in what arrives, it must start again from what the server said and apply her outbox over it.", "So that the app can show the two side by side."], "correct": 1, "explanation": "The app's table has her edits mixed in. With that alone, the device could not tell her title from the server's."},
-    {"question": "Is there a moment when the app shows a row the server will never agree to?", "options": ["No. The app shows only what the server has confirmed.", "No. A device checks its edits by the server's rules before showing them.", "Yes. The app shows her edit before anyone has judged it."], "correct": 2, "explanation": "That is the point of working offline. Chapter 4 is about the edits that do not hold, and how she is told.", "related": "/docs/architecture/conflicts"},
-    {"question": "Alice edits offline, and stays away longer than the server keeps what she missed. What becomes of her edits?", "options": ["They are kept. Her device takes the workspace whole again, then sends its outbox.", "They are dropped with the rest of what her device held.", "They are applied, without any check, as soon as she connects."], "correct": 0, "explanation": "Starting over replaces what the device holds as confirmed. Its outbox is its own.", "related": "/docs/architecture/failure-model"},
+    {"question": "Alice renames a task offline while Bob assigns it to himself. She reconnects. Before the server answers her rename, what does her app show?", "options": ["Her title, and no assignee.", "The old title, and Bob as the assignee.", "Her title, and Bob as the assignee."], "correct": 2, "explanation": "Incoming changes go into the confirmed row, and her table is the confirmed row with her outbox applied on top. See step 4 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
+    {"question": "Why does the device keep the confirmed rows separately, when the app's table already has the rows?", "options": ["As a backup, in case the app's table is damaged.", "To apply incoming changes, it must start again from what the server said and apply her outbox on top.", "So that the app can show the two side by side."], "correct": 1, "explanation": "The app's table has her edits mixed in. With that table alone, the device could not tell her title from the server's."},
+    {"question": "Does the app ever show a row that the server will never accept?", "options": ["No. The app shows only what the server has confirmed.", "No. A device checks its edits against the server's rules before showing them.", "Yes. The app shows her edit before anyone has checked it."], "correct": 2, "explanation": "That is the point of working offline. Chapter 4 covers the edits that are not applied, and how she is told.", "related": "/docs/architecture/conflicts"},
+    {"question": "Alice edits offline, and stays away longer than the server keeps what she missed. What happens to her edits?", "options": ["They are kept. Her device takes the whole workspace again, then sends its outbox.", "They are dropped along with everything else her device held.", "They are applied without any check as soon as she connects."], "correct": 0, "explanation": "Starting over replaces what the device holds as confirmed. The outbox belongs to the device.", "related": "/docs/architecture/failure-model"},
   ]}
 />
 
@@ -224,9 +224,9 @@ nothing, and the app is told. That is the next chapter.
     The two things a device keeps, and why
   </Card>
   <Card title="What always holds" href="/docs/architecture/invariants">
-    What is promised whatever happens
+    The guarantees that hold no matter what happens
   </Card>
   <Card title="What can go wrong" href="/docs/architecture/failure-model">
-    Everything that can fail, and what Mofu does
+    Everything that can fail, and what Mofu does about it
   </Card>
 </Cards>

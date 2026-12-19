@@ -1,28 +1,28 @@
 ---
 title: "6. Invite teammates"
-description: "Sign-in is the app's own. Who is in is asked of the server, and someone removed is told so."
+description: "Sign-in belongs to the app. Membership changes are requests to the server, and a removed member is told."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and the
+parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-People sign in, an owner adds them to a workspace, and only members get
-in. Someone who is removed is sent nothing more, is told why, and loses nothing they had not yet sent.
+Users sign in, an owner adds them to a workspace, and only members get
+in. A removed member receives nothing more, is told why, and loses nothing they had not yet sent.
 
-Mofu takes no part in signing in. It is handed an identity, asks
-the app what that identity may do, and holds to the answer.
+Mofu takes no part in sign-in. The app gives it an identity, Mofu asks
+the app what that identity can do, and enforces the answer.
 
 ## Build
 
 <Steps>
 <Step>
 
-**Sign-in, with Better Auth.** Any sign-in will do. This one keeps its
+**Add sign-in with Better Auth.** Any sign-in works. This one stores its
 tables in D1:
 
 ```ts title="server/auth.ts"
@@ -46,8 +46,8 @@ export const auth = (env: { DB: D1Database; AUTH_SECRET: string }) =>
 </Step>
 <Step>
 
-**The Worker says who is asking** before a request reaches a sync actor.
-The identity is the user's id, and to Mofu it is only a string:
+**The Worker identifies who is asking** before a request reaches a sync
+actor. The identity is the user's id, and to Mofu it is just a string:
 
 ```ts title="server/worker.ts"
 // Signing up, in and out: Better Auth's own routes.
@@ -60,9 +60,9 @@ app.use(async (c, next) => {
 })
 ```
 
-A device's socket is sent on even where there is nobody, as in [chapter 2](/docs/build/sync-two-devices): Mofu then tells the device that nobody is
-signed in, which a 401 would not, since a browser is not told why a socket was not opened. A browser also lets a page of any site open one, with this
-site's cookie, so `routeSync` refuses what comes from another site's page. Every other route is for someone signed in:
+A device's socket is forwarded even when nobody is signed in, as in [chapter 2](/docs/build/sync-two-devices). Mofu then tells the device that nobody is
+signed in. A 401 could not, because a browser is not told why a socket was not opened. A browser also lets a page on any site open a socket with this
+site's cookie, so `routeSync` refuses requests that come from another site's page. Every other route requires a signed-in user:
 
 ```ts title="server/worker.ts"
 // Everything else is for someone signed in.
@@ -75,7 +75,7 @@ const signedIn = createMiddleware<{ Bindings: Env; Variables: { identity: string
 </Step>
 <Step>
 
-**The members are a table of the workspace**, so every device has them to show. A row is a user's id and their role:
+**Members are a table in the workspace**, so every device has them to display. A row holds a user's id and their role:
 
 ```ts title="server/schema.ts"
 export const members = synced(sqliteTable('members', columns.member, (t) => [primaryKey({ columns: [t.userId] })]))
@@ -84,24 +84,24 @@ export const members = synced(sqliteTable('members', columns.member, (t) => [pri
 </Step>
 <Step>
 
-**Who may connect** is answered from it. A member may read and write;
-anyone else is not let in:
+**Who can connect** is answered from that table. A member can read and
+write; anyone else is not let in:
 
 ```ts title="server/workspace.ts"
 // Whoever has a row in `members`, for as long as it is there.
 connect: memberOf(members.userId),
 ```
 
-Someone who is removed and then invited again has a new row, and so is a new member: what they had not sent is
-handed back to them and not sent ([Access control](/docs/architecture/access)). An app whose rule is more than a table gives a function
-instead, and says itself when the answer has changed (`recheckAccess`).
+Someone who is removed and then invited again gets a new row, and so is a new member: the changes they had not sent are
+returned to them and not sent ([Access control](/docs/architecture/access)). An app whose rule is more than a table provides a function
+instead, and tells Mofu itself when the answer has changed (`recheckAccess`).
 
 </Step>
 <Step>
 
-**Inviting and removing are asked of the server.** Until now everything a person did was an ordinary write on
-the device, and the server agreed later. A member is different: shown as in before the server has said so, Carol
-would be promised a place she may not have; shown as out, Bob would seem gone while he is still reading. So the table refuses
+**Inviting and removing are requests to the server.** Until now, everything a user did was an ordinary write on
+the device, and the server agreed later. Membership is different. If the app showed Carol as a member before the server had agreed,
+it would promise her a place she may not have. If it showed Bob as removed, he would appear gone while he is still reading. So the table refuses
 whatever a device writes to it:
 
 ```ts title="server/workspace.ts"
@@ -110,8 +110,8 @@ channels: 'anyone',
 tasks: 'anyone',
 ```
 
-Every synced table is named there, with who may write it: no device, anyone who may connect, or whoever a check of the app's lets
-(chapter 7). The workspace then has two functions of its own:
+Every synced table is listed there with who can write to it: no device, anyone who can connect, or whoever a check written by the app
+allows (chapter 7). The workspace then gets two functions of its own:
 
 ```ts title="server/workspace.ts"
 // Called by the Worker, with who asks. Whoever is in already stays as they are.
@@ -131,13 +131,13 @@ remove(by: string, userId: string) {
 }
 ```
 
-**Deleting the row is what closes their connections**, since `memberOf` is of that table. Bob is told that he may not connect, and is
-sent nothing from then on.
+**Deleting the row closes that user's connections**, because `memberOf` reads that table. Bob is told that he cannot connect, and
+receives nothing from then on.
 
 </Step>
 <Step>
 
-**The Worker passes it on, and the app asks:**
+**The Worker forwards the request, and the app sends it:**
 
 ```ts title="server/worker.ts"
 // Who is in a workspace. The actor says whether whoever asks may.
@@ -160,14 +160,14 @@ export const invite = (workspace: string, userId: string) => change('PUT', works
 export const removeMember = (workspace: string, userId: string) => change('DELETE', workspace, userId)
 ```
 
-Asked twice, each does the same as once, so a person who saw no answer asks again. What changed then comes to
-everyone's `members` table by the same road as any row, and the screen shows it from there. Which writes to make on the device and which to ask
-for is [a page of its own](/docs/guides/write-or-ask).
+Each request has the same effect whether it is sent once or twice, so a user who saw no answer can ask again. The change then reaches
+everyone's `members` table the same way as any row, and the screen shows it from there. Which changes to write on the device and which to request
+from the server is covered on [its own page](/docs/guides/write-or-ask).
 
 </Step>
 <Step>
 
-**In the app, who is signed in**, and the database that is theirs:
+**In the app, find out who is signed in**, and open their database:
 
 ```ts title="web/src/session.ts"
 // The session is asked of the server. With no network there is no answer,
@@ -189,8 +189,8 @@ export const me = localStorage.getItem('me')!
 const databasePath = `workspace-${me}-${device}.sqlite3`
 ```
 
-A person who signs in next has a file of their own, and Mofu, given `identity: me`, does not open one for anyone else
-([On the device](/docs/architecture/device)). As someone signs out, theirs is removed:
+The next user to sign in gets a file of their own, and Mofu, given `identity: me`, does not open one for anyone else
+([On the device](/docs/architecture/device)). When a user signs out, their file is removed:
 
 ```ts title="web/src/sign-out.ts"
 export async function signOut(discard = false) {
@@ -210,8 +210,8 @@ export async function signOut(discard = false) {
     await client.deleteDatabaseFile(undefined, true)
 ```
 
-**Telling a tab and its having left are two things.** The browser tells the other tabs with a `storage` event, which says nothing of
-whether one heard. So each tab holds a lock from before it opens the file, and who deletes the file waits until nobody else does:
+**Telling a tab to leave and knowing that it has left are two different things.** The browser notifies the other tabs with a `storage` event, which does not say
+whether any tab received it. So each tab takes a lock before it opens the file, and the tab that deletes the file waits until no other tab holds that lock:
 
 ```ts title="web/src/db.ts"
 // Each tab holds this from before it opens the file until it is gone. Who deletes the file (sign-out.ts) waits for all of them.
@@ -219,7 +219,7 @@ export const open = `open:${databasePath}`
 export const letGo = await new Promise<() => void>((held) => void navigator.locks.request(open, { mode: 'shared' }, () => new Promise<void>(held)))
 ```
 
-A tab the browser has stopped keeps its lock, and may not have been told. It looks for itself as it is shown again:
+A tab that the browser has suspended keeps its lock, and may not have been notified. It checks for itself when it becomes visible again:
 
 ```ts title="web/src/sign-out.ts"
 const look = () => {
@@ -229,28 +229,28 @@ addEventListener('storage', ({ key }) => key === 'me' && look())
 document.addEventListener('visibilitychange', () => document.hidden || look())
 ```
 
-While a tab stays, the person is told, and the file is deleted as soon as it goes. **If the tab that waits is closed before that, the file
-stays on the device**: the person is signed out, nobody is shown it, and whoever can read the device's storage can read it.
+While another tab remains, the user is told, and the file is deleted as soon as that tab goes away. **If the waiting tab is closed before then, the file
+stays on the device**: the user is signed out, the app shows the file to no one, and anyone who can read the device's storage can read it.
 
 </Step>
 <Step>
 
-**Mofu need not be told how to say who it is.** The app and its Worker are one
-site, so the browser sends the session's cookie with the socket, as with
-any request there:
+**Mofu does not need to be told how to authenticate.** The app and its
+Worker are one site, so the browser sends the session cookie with the
+socket, as it does with any request to that site:
 
 ```ts title="web/src/sync.ts"
   server: `${location.origin}/sync`, // the page's own server
 ```
 
 A native app has no cookie. It gives Mofu the session's token
-([chapter 19](/docs/build/native-apps)), which Mofu says with the socket, and the Worker takes either: `credentials` gives
-the request's headers with such a token as `Authorization: Bearer`, where Better Auth's `bearer` reads it.
+([chapter 19](/docs/build/native-apps)), which Mofu sends with the socket, and the Worker accepts either: `credentials` returns
+the request's headers with that token as `Authorization: Bearer`, where Better Auth's `bearer` reads it.
 
 </Step>
 <Step>
 
-**And what someone who was removed sees.** The connection says what the server said. Nothing is tried again and nothing is removed by itself:
+**What a removed member sees.** The connection reports what the server said. Mofu does not retry, and removes nothing by itself:
 
 ```tsx title="web/src/SyncStatus.tsx"
 const words: Record<Connection, string> = {
@@ -266,7 +266,7 @@ const words: Record<Connection, string> = {
 }
 ```
 
-Beside the last four is a button to connect again, which is `workspace.retry()`, and beside `noAccess` and `deleted` another, to remove
+Next to the last four states is a button to reconnect, which calls `workspace.retry()`. Next to `noAccess` and `deleted` is another, which removes
 the workspace from this device:
 
 ```ts title="web/src/leave.ts"
@@ -283,8 +283,8 @@ export async function leave(workspace: Workspace, discardChanges = false) {
 }
 ```
 
-It removes nothing where something was never sent, until the person has said that it may be lost. This app leaves the rows until
-then: they can still be read and written, and what is written waits. One that keeps a company's files would call `removeFromDevice()`
+If something was never sent, it removes nothing until the user has confirmed that it may be lost. This app leaves the rows in place until
+then: they can still be read and written, and new writes wait. An app that stores a company's files would call `removeFromDevice()`
 itself as soon as it reads `noAccess`.
 
 </Step>
@@ -292,77 +292,76 @@ itself as soon as it reads `noAccess`.
 
 ## What happens under the hood
 
-No figure here: the model takes an identity as given. In order,
-when a device opens a workspace:
+No figure here: the model takes an identity as given. When a device
+opens a workspace, this happens in order:
 
 1. The device opens a socket to the Worker, with the browser's cookie or
-   the token a native app gives.
-2. The Worker turns that into an identity, or into nobody, and sends the request on to the workspace's sync actor.
-3. The device says hello, and whose its database is. Another's than the identity: `unauthenticated`.
-4. The sync actor calls `connect`. A member is welcomed; anyone else is told that they may not, and their app reads `noAccess`.
+   the token a native app provides.
+2. The Worker turns that into an identity, or into nobody, and forwards the request to the workspace's sync actor.
+3. The device says hello, and says whose database it has. If that is not the identity, the result is `unauthenticated`.
+4. The sync actor calls `connect`. A member is welcomed. Anyone else is told that they cannot connect, and their app reads `noAccess`.
 5. From then on, every change from that socket is checked as that
-   identity, and whether they may connect is asked again before each is. The device does not say who it is again, and cannot say it
-   is someone else.
+   identity, and the actor checks again whether they can connect before each one. The device does not say who it is again, and cannot claim
+   to be someone else.
 
-And when Bob is removed: his row is deleted, the transaction commits, his sockets are told that he may not stay and are
-closed, and only then is the delete sent, to those who are left.
+When Bob is removed: his row is deleted, the transaction commits, his sockets are told that he cannot stay and are
+closed, and only then is the delete sent, to everyone who remains.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
-<Accordion title="There is no network, and an owner invites someone.">
+<Accordion title="An owner invites someone with no network.">
 
-The request fails, and the app says so. Nothing was changed, and nothing waits to be sent. A
-task can be added on a train; a member cannot.
+The request fails, and the app says so. Nothing changed, and nothing waits to be sent. You can
+add a task on a train; you cannot add a member.
 
 </Accordion>
 <Accordion title="The actor is stopped just after Bob was removed.">
 
-The removal is kept, or it never happened. Kept, the actor stopped with its sockets, so Bob connects again and is
-refused. There is no moment at which he is out of the table and still connected for good.
+The removal is either stored or it never happened. If it was stored, the actor stopped along with its sockets, so Bob reconnects and is
+refused. There is no point at which he is out of the table and yet stays connected for good.
 
 </Accordion>
 <Accordion title="Bob is removed while offline, with messages waiting.">
 
-When he connects he is told that he no longer has access. The messages are not sent, and are still on his screen: they are his
+When he connects, he is told that he no longer has access. The messages are not sent and stay on his screen: they are his
 words, and he may want to copy them.
 
 </Accordion>
 <Accordion title="And then he is invited again.">
 
-The messages were written before he was removed, so they are not sent by themselves. They come back through `onFailedChange`, and
-are shown as not sent, with a button to send each ([chapter 13](/docs/build/send-again)).
+The messages were written before he was removed, so they are not sent automatically. They come back through `onFailedChange`, and
+are shown as not sent, with a button to send each one ([chapter 13](/docs/build/send-again)).
 
 </Accordion>
 <Accordion title="What Bob's device already holds stays there.">
 
-Nobody can take rows back from a device, and one that never connects again is not
-even told. An app must not count on it.
+No one can take rows back from a device, and a device that never connects again is not
+even told. An app must not rely on those rows being removed.
 
 </Accordion>
-<Accordion title="Bob goes on seeing his tasks from that workspace.">
+<Accordion title="Bob still sees his tasks from that workspace.">
 
-In *My tasks* ([chapter 18](/docs/build/my-tasks)), yes: they are copies in his own sync actor, which knows nothing of the
-members. An app that minds has the workspace tell that actor as it removes him.
+In *My tasks* ([chapter 18](/docs/build/my-tasks)), yes: they are copies in his own sync actor, which knows nothing about the
+members. If that matters to your app, have the workspace notify that actor when it removes him.
 
 </Accordion>
 <Accordion title="Another person signs in on the same device.">
 
-They have a database of their own, and find nothing in it. The one before was removed as its owner signed out, or is still there
-with what they had not sent, if they never did.
+They get a database of their own, and it is empty. The previous user's database was removed when they signed out, or is still there
+with their unsent changes if they never signed out.
 
 </Accordion>
 <Accordion title="The session expires while offline.">
 
-Edits are kept. As the device connects again it is told `unauthenticated`. Once the
-same person has signed in, they are sent.
+Edits are kept. When the device reconnects, it is told `unauthenticated`. Once the
+same user has signed in, the edits are sent.
 
 </Accordion>
 <Accordion title="The app is opened with no network.">
 
-The session cannot be asked
-for, so the app goes by whoever was last signed in on this device, and
-writes under that id.
+The app cannot fetch the session, so it uses whoever was last signed in
+on this device, and writes under that id.
 
 </Accordion>
 </Accordions>
@@ -371,11 +370,11 @@ writes under that id.
 
 <Quiz
   questions={[
-    {"question": "Why is inviting someone a request, and adding a task a write on the device?", "options": ["A request is faster.", "The members table is not synced.", "Shown before the server agrees, a task that is refused is a small surprise. A place in a workspace that is not so is a promise the app cannot keep."], "correct": 2, "explanation": "Both could be written on the device, and both would be judged by the server. What differs is what it means to have shown it too early.", "related": "/docs/guides/write-or-ask"},
-    {"question": "An app answers `connect` with a function of its own, takes someone's access away and forgets `recheckAccess`. What can they still do?", "options": ["Nothing: the function is asked for every change.", "They are sent what others write until their connection ends, and can write nothing.", "Everything, until they sign out."], "correct": 1, "explanation": "What they say is checked each time. What is sent to them is not asked about again, unless the app says their access changed. `memberOf` sees it by itself.", "related": "/docs/architecture/access"},
-    {"question": "Bob's phone was off while he was removed and invited again. It has three messages he wrote before. What happens?", "options": ["They are sent: he is a member.", "They are handed back to the app, and he sends those he still means.", "They are lost."], "correct": 1, "explanation": "His row was made again, so he is a new member. Had only his role changed, they would be sent.", "related": "/docs/architecture/access"},
-    {"question": "A device sends a change and says it comes from the owner. Is it believed?", "options": ["There is nowhere to say it: the identity is fixed for a socket by the Worker, from the session.", "Yes, if the name it gives is a member's.", "Only when the device is offline."], "correct": 0, "explanation": "A change carries no name. The sync actor is told who is asking before the device says anything.", "related": "/docs/architecture/concepts"},
-    {"question": "The connection is `offline`. Was the person removed?", "options": ["Perhaps: the app should say so.", "It is not known. Nothing was heard from the server, and Mofu goes on trying.", "No, or it would be `synced`."], "correct": 1, "explanation": "`noAccess` is only ever what the server said.", "related": "/docs/architecture/access"},
+    {"question": "Why is inviting someone a request, while adding a task is a write on the device?", "options": ["A request is faster.", "The members table is not synced.", "If the app shows a task before the server agrees and the task is refused, that is a small surprise. If it shows a place in a workspace that does not exist, that is a promise the app cannot keep."], "correct": 2, "explanation": "Both could be written on the device, and the server would judge both. The difference is what it means to have shown the result too early.", "related": "/docs/guides/write-or-ask"},
+    {"question": "An app answers `connect` with its own function, takes someone's access away and forgets `recheckAccess`. What can that user still do?", "options": ["Nothing: the function is called for every change.", "They receive what others write until their connection ends, and can write nothing.", "Everything, until they sign out."], "correct": 1, "explanation": "What they send is checked every time. What is sent to them is not checked again unless the app says their access changed. `memberOf` detects it by itself.", "related": "/docs/architecture/access"},
+    {"question": "Bob's phone was off while he was removed and invited again. It holds three messages he wrote before that. What happens?", "options": ["They are sent: he is a member.", "They are returned to the app, and he sends the ones he still wants to send.", "They are lost."], "correct": 1, "explanation": "His row was created again, so he is a new member. If only his role had changed, they would be sent.", "related": "/docs/architecture/access"},
+    {"question": "A device sends a change and claims it comes from the owner. Is it believed?", "options": ["It has no way to claim that: the Worker fixes the identity for a socket, from the session.", "Yes, if the name it gives is a member's.", "Only when the device is offline."], "correct": 0, "explanation": "A change carries no name. The sync actor is told who is asking before the device says anything.", "related": "/docs/architecture/concepts"},
+    {"question": "The connection is `offline`. Was the user removed?", "options": ["Perhaps: the app should say so.", "Unknown. Nothing was heard from the server, and Mofu keeps trying.", "No, or it would be `synced`."], "correct": 1, "explanation": "`noAccess` only ever reports what the server said.", "related": "/docs/architecture/access"},
   ]}
 />
 
@@ -385,9 +384,9 @@ writes under that id.
   <Card title="Access control" href="/docs/concepts/access-control">
   </Card>
   <Card title="On the device" href="/docs/architecture/device">
-    A database is one person's
+    A database belongs to one user
   </Card>
   <Card title="Access" href="/docs/spec/access">
-    What passes between the actor and the device
+    What the actor and the device exchange
   </Card>
 </Cards>
