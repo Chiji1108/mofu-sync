@@ -180,7 +180,7 @@ How a value is resolved is not on the list: that is the server's alone
 | What the app does about a change that was not applied | the app |
 | What the screen holds | SwiftUI, React, Compose |
 | Writing the sync definition out for each platform | the `mofu` command, before the app is built. A client reads the files |
-| Turning a column of one representation into another | the app: a new column, and a migration of its own ([Non-goals](/docs/non-goals)) |
+| Turning a column of one representation into another | the app: a new column, and a migration of its own ([Non-goals](/docs/project/non-goals)) |
 | Device backups | the platform and the app |
 | Mending a database that is damaged | no one: it is outside what is promised |
 
@@ -228,7 +228,7 @@ columns to Mofu as text, and nothing is checked by a compiler.
 SQLocal with Drizzle, SQLiteData, Room and SeaORM are taken to give all of it. What has yet to be
 tried is in [Open questions](/docs/project/open-questions). Others, and
 where each stands, are on
-[Integrations](/docs/ecosystem/integrations).
+[Integrations](/docs/reference/integrations).
 
 SwiftData and Core Data give neither part. They lay out the
 SQLite file themselves: the framework names the tables and columns, and a

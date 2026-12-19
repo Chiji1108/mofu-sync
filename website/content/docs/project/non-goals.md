@@ -32,11 +32,11 @@ and nothing is reported as done that was not.
 | **Setting an actor back in time**, in version 1 | Cloudflare can, at the app's own asking, and Mofu does not find it out ([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)) |
 | **Surviving a device's database set back or copied** | Mofu takes for granted that a device's database only moves forward. Where one was set back or copied, the device mostly finds out and stops, and the app can have it go on as a new client. What it had not sent is handed to the app, not sent ([A database that came from elsewhere](/docs/architecture/device#a-database-that-came-from-elsewhere)) |
 | **Erasing data from a device that is not connected** | Someone removed is sent nothing more, and their device is told so and stops. What it already holds is the app's to remove, and a device that never returns keeps it ([Access control](/docs/architecture/access)) |
-| **Any database, any data library, any server** | SQLite on the device, through the libraries Mofu has a client for; a server made of actors ([Packages](/docs/ecosystem/packages)) |
+| **Any database, any data library, any server** | SQLite on the device, through the libraries Mofu has a client for; a server made of actors ([Packages](/docs/reference/packages)) |
 | **Large values in a row** | A row is 2 MB at most, an integer is one a JavaScript number holds exactly, and a change beyond either is refused, never cut down ([Limits](/docs/architecture/tables#limits)). Bytes that do not fit are an attachment ([Attachments](/docs/architecture/attachments)) |
 | **Doing anything to a file** | An attachment's bytes are stored and sent as they are. Thumbnails, resizing, transcoding and streaming formats are the app's |
 | **That no file is ever left over** | Bytes nobody needs may stay in object storage; bytes somebody needs are not deleted. A file removed from storage by anything but Mofu is not recovered |
-| **Hiding data from the server** | The actor checks and resolves what is written, so it reads it ([What it is not](/docs/what-is-mofu-sync#what-it-is-not)) |
+| **Hiding data from the server** | The actor checks and resolves what is written, so it reads it ([What it is not](/docs/architecture/local-first#what-it-is-not)) |
 
 None of these is a flaw waiting to be mended. Each is a line drawn so
 that what is inside it stays small enough to be checked.

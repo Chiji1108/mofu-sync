@@ -24,7 +24,7 @@ title: Open questions
   - what an app shows for a write answered `reset`: the reason is plain,
     the wording is the app's;
 - What writing the server's API as types turned up
-  ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
+  ([The proposed API](/docs/reference/packages#the-proposed-api)):
   - whether the app's own writes on the server could be plain Drizzle
     writes, recorded by triggers as on a device, in place of calls to
     Mofu that name a row by its key's columns;
@@ -35,7 +35,7 @@ title: Open questions
   - whether who is asking is always settled in the Worker, as it is,
     or may also be settled in the actor.
 - What writing the devices' API turned up
-  ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
+  ([The proposed API](/docs/reference/packages#the-proposed-api)):
   - a composite primary key reads differently in each library: SeaORM
     and Room declare it on the entity, and the SQLiteData table in the
     example declares none, leaving it to where the table is created. A
@@ -121,7 +121,7 @@ title: Open questions
   - Yjs in Swift and Kotlin has not been looked into, so the example's
     three native apps leave the column out.
 - The line between a client's core and its two parts
-  ([Packages](/docs/ecosystem/packages#the-three-parts-of-a-client))
+  ([Packages](/docs/reference/packages#the-three-parts-of-a-client))
   is written once, for JavaScript, and has met one SQLite and one
   library. Whether it holds for a second of each (expo-sqlite, say) is
   not known, and neither is what it looks like in Swift, Kotlin and Rust,

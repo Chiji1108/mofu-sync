@@ -1,4 +1,9 @@
 {
   "title": "API reference",
-  "pages": ["client", "server"]
+  "pages": [
+    "packages",
+    "client",
+    "server",
+    "integrations"
+  ]
 }

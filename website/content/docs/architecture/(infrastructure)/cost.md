@@ -37,7 +37,7 @@ that every device ends in the same state.
 
 ## Measured
 
-In workerd on a laptop, with what is [built](/docs/ecosystem/packages#built) (`pnpm measure` in `packages/durable-objects`). Rows are those Cloudflare
+In workerd on a laptop, with what is [built](/docs/reference/packages#built) (`pnpm measure` in `packages/durable-objects`). Rows are those Cloudflare
 counts and bills. Times and memory are this machine's, and say how things grow, not what they are on Cloudflare.
 
 | | Rows read | Rows written | Of which |

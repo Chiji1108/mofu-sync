@@ -324,7 +324,7 @@ does not need to. It needs two functions, from a library that does:
 - **The format is the app's choice.** `@mofu-sync/yjs` is planned, since
   the browser is built first and Yjs is at home there. Anything that
   gives the two functions will do, Automerge among them
-  ([Integrations](/docs/ecosystem/integrations)).
+  ([Integrations](/docs/reference/integrations)).
 
 In [the example app](/docs/build) a task's notes are a Yjs
 document. In the schema it is one word beside the counter. Alice's browser gives Mofu the same library (`formats: [yjs()]`), and the

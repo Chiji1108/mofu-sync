@@ -10,8 +10,8 @@ nothing else. What is below it is in version 1 too, and an app adds it or does n
 | | In version 1 | Built |
 | --- | --- | --- |
 | The protocol, its vectors and its model | yes | the model, and a first set of vectors |
-| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | yes ([Built](/docs/ecosystem/packages#built)) |
-| The browser's client, with hooks for React | yes | yes, but for [a few things](/docs/ecosystem/packages#not-there-yet) |
+| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | yes ([Built](/docs/reference/packages#built)) |
+| The browser's client, with hooks for React | yes | yes, but for [a few things](/docs/reference/packages#not-there-yet) |
 | The native clients: `MofuSQLiteData`, `mofu-room`, `mofu-seaorm` | yes | no |
 | From one sync actor to another, by the app's own calls | yes | in the example, with what it needs of Mofu |
 | Ending a sync actor | yes | yes |
@@ -55,7 +55,7 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
    what the model leaves out comes first, then the vectors.
 2. The client API, written down for every client before the first is
    built, so that the first does not settle what the others cannot
-   follow ([The proposed API](/docs/ecosystem/packages#the-proposed-api)).
+   follow ([The proposed API](/docs/reference/packages#the-proposed-api)).
 3. The server and the browser: `@mofu-sync/server`,
    `@mofu-sync/durable-objects`
    and `@mofu-sync/client` with `@mofu-sync/sqlocal`, `@mofu-sync/drizzle` and `@mofu-sync/react`.
@@ -63,7 +63,7 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
    is one function used on both sides, the model is run against the real
    thing, and a change of design is tried in a day. The example app in a
    browser is its first user, and is to be the demo on this site.
-   **The example runs on these packages and nothing in their place** ([How it is checked](/docs/ecosystem/packages#built)), and its tests run its own Worker with the D1 and R2 that Miniflare runs: one from signing up to a file read by another person, one its screens in a Chrome with a file among them. On one's own machine it runs whole but for the stream and the search by meaning, with its own sign-in and files
+   **The example runs on these packages and nothing in their place** ([How it is checked](/docs/reference/packages#built)), and its tests run its own Worker with the D1 and R2 that Miniflare runs: one from signing up to a file read by another person, one its screens in a Chrome with a file among them. On one's own machine it runs whole but for the stream and the search by meaning, with its own sign-in and files
    ([Scope and limitations](/docs/build#scope-and-limitations)). On Cloudflare itself it was run once, by hand, in December 2026, with one workspace and one person; nothing was measured there.
 4. Downstream: the actor's telling of a stream, then `@mofu-sync/d1` and its reader, then the example's search by meaning. **The actor's telling and the reader are built**, the telling beside the model and in workerd, the reader beside actors of the server's core with something that stands for K2 and the D1 that Miniflare runs; and on Cloudflare a stream of K2 was told and read once, by one small workspace. The search by meaning is still the example's code alone, and found one message there. It comes before the
    native clients because what it needs of the actor is small and is best found out while the server is still being written.
@@ -90,4 +90,4 @@ Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
 wa-sqlite alone) wait until someone needs one. So does a binding for another
 host (`@mofu-sync/rivet`), if that host can give what the server uses
 ([Decisions](/docs/project/decisions)). Where each stands is on
-[Integrations](/docs/ecosystem/integrations).
+[Integrations](/docs/reference/integrations).

@@ -4,7 +4,7 @@ description: What a device and a sync actor say to each other, and what each mus
 ---
 
 Status: draft of protocol version 1. A server and a JavaScript client follow it in part
-([Built](/docs/ecosystem/packages#built)). A first set
+([Built](/docs/reference/packages#built)). A first set
 of vectors is written by the model; [Test vectors](/docs/spec/test-vectors)
 lists the cases they must cover, and says which are still missing.
 

@@ -9,7 +9,7 @@ tables, prefixed `mofu_`, in it.
 
 <Callout title="Not released" type="warn">
 The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
-for [what is listed as missing](/docs/ecosystem/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
+for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
 The app opens its database as before, then gives Mofu its tables, its
@@ -106,7 +106,7 @@ async fn start(db: DatabaseConnection, me: &str) -> Result<Mofu, mofu_seaorm::Er
   the definition's does not compile; elsewhere it is found as Mofu starts.
 - **A client is three parts**: a core, a part for the SQLite the app
   runs on, and a part for the library its tables are declared in
-  ([Packages](/docs/ecosystem/packages#the-three-parts-of-a-client)).
+  ([Packages](/docs/reference/packages#the-three-parts-of-a-client)).
   In the browser they are three packages, since Drizzle's tables run on
   more than one SQLite. In Swift, Kotlin and Rust one package holds all
   three for now.

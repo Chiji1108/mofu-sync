@@ -1,6 +1,6 @@
 ---
-title: "What is Mofu Sync?"
-description: Sync that sits inside the data library your app already uses.
+title: Local-first, and what Mofu is not
+description: Where Mofu stands on the ideals of local-first, and what it leaves to something else.
 ---
 
 Mofu Sync is a local-first sync engine. It adds sync to an app that keeps
@@ -88,7 +88,7 @@ Three things follow, and they are meant:
 
 Local-first is how Mofu is designed. It is not a promise that every
 failure is survived or every case rescued: what Mofu leaves out on
-purpose is on [Non-goals](/docs/non-goals).
+purpose is on [Non-goals](/docs/project/non-goals).
 
 ## What it is not
 
@@ -99,9 +99,9 @@ purpose is on [Non-goals](/docs/non-goals).
 - **Not for every SQLite library.** Each client is made for the libraries
   it sits inside, and four are planned: Drizzle on SQLocal, SQLiteData,
   Room and SeaORM
-  ([Packages](/docs/ecosystem/packages), [Integrations](/docs/ecosystem/integrations)). What it sits inside must give Mofu a
+  ([Packages](/docs/reference/packages), [Integrations](/docs/reference/integrations)). What it sits inside must give Mofu a
   few things, and SwiftData and Core Data do not
-  ([What a client's two parts must give](/docs/ecosystem/packages#what-a-clients-two-parts-must-give)).
+  ([What a client's two parts must give](/docs/reference/packages#what-a-clients-two-parts-must-give)).
   A client for a library that does can be written from
   [the specification](/docs/spec); none is promised.
 - **Not a CRDT.** Each sync actor decides the order of its own changes, so

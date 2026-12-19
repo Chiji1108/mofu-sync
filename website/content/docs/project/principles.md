@@ -10,7 +10,7 @@ description: The few choices the rest of the design follows from.
    goes through Mofu, it keeps columns of its own on each synced
    table ([What Mofu does there](/docs/architecture/server#what-mofu-does-there))
    ([Tables](/docs/architecture/tables),
-   [Packages](/docs/ecosystem/packages)). What a client takes on is
+   [Packages](/docs/reference/packages)). What a client takes on is
    settled by four rules:
    - **It owns synchronization**: whatever sync needs to be correct.
    - **It fits the platform**: what makes sync safe and easy to use on
@@ -50,4 +50,4 @@ description: The few choices the rest of the design follows from.
 9. **Correct before complete.** What is promised holds without
    exception. Not every case is covered: where Mofu cannot go on safely
    it stops and says so, and it never silently loses a local change
-   ([Non-goals](/docs/non-goals)).
+   ([Non-goals](/docs/project/non-goals)).

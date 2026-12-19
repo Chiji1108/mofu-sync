@@ -60,7 +60,7 @@ actually written.
 
 <Callout title="Not released" type="warn">
 The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
-for [what is listed as missing](/docs/ecosystem/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
+for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
 The sync actor is the app's own Durable Object. It is given the sync
@@ -299,7 +299,7 @@ writes the app's row, and one index beside it.
   how, can change with a migration on the server and no client released.
 - **The device is not the same, on purpose.** There the tables are the
   app's, written by its library and its migrations, and Mofu adds no
-  column ([Design principles](/docs/principles)). On the server every
+  column ([Design principles](/docs/project/principles)). On the server every
   write to a synced table already goes through Mofu.
 - **What is not a row's stays in tables of Mofu's**: tombstones (the row
   is gone), each client's last batch, the actor's
