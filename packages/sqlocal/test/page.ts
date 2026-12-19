@@ -230,10 +230,16 @@ const tests: Record<string, () => Promise<string | void>> = {
     b.network(false)
     await a.db.delete(tasks).where(eq(tasks.id, p))
     await a.one.waitForPendingWrites()
+    // A query made otherwise than through `tx` waits for the transaction, a read as a write does.
+    let read = false
     await b.one.atomic(async (tx) => {
       await tx.query(b.db.insert(tasks).values({ id: q, title: 'x', workspace: 'one' }))
       await tx.query(b.db.update(tasks).set({ title: 'y' }).where(eq(tasks.id, p)))
+      void b.client.sql`select 1`.then(() => (read = true))
+      await new Promise((done) => setTimeout(done, 300))
+      is(read, false, 'a read made outside the transaction')
     })
+    await until('the read is made once the transaction has ended', () => read)
     is(mine(await b.rows()), [p, q], 'what the device shows before the actor has answered')
     b.network(true)
     await b.one.waitForPendingWrites()

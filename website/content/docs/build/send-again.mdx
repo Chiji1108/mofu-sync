@@ -116,9 +116,9 @@ export const listen = () =>
 So the copy is made exactly once. If the app is killed before the listener has ended, nothing of it was written, and the
 change is told again at the next start. If the listener has ended, the copy is there and the change is not told again.
 
-Two things follow from the transaction. Write to the database only through `tx` inside the listener: a write made any other
-way waits for the transaction to end, so a listener that waits for one never ends. And what the listener does outside the
-database, such as showing a notice, may happen twice.
+Two things follow from the transaction. Inside the listener, read and write the database only through `tx`: any other
+query, a read included, waits for the transaction to end, so a listener that waits for one never ends. And what the
+listener does outside the database, such as showing a notice, may happen twice.
 
 </Step>
 <Step>
