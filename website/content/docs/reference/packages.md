@@ -75,11 +75,11 @@ In `packages/`, with tests. None is published.
 | `drizzle` | `synced`, `define`, the column strategies, and a device's `arrival` and `isPending` |
 | `yjs` | The Yjs format |
 | `cli` | `mofu generate`, `mofu check` and `mofu breaking` |
-| `server` | The core: tables held whole, by the partition and by the page, rows that follow a row, values, counters and documents; catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts; who may connect and write, asked again where the app says, and memberships; a check that corrects values; presence and broadcast; ending an actor; the event log and what `onChange` receives |
+| `server` | The core: tables held whole, by the partition and by the page, rows that follow a row, values, counters and documents; catch-up, full resync, a difference sent in parts that all belong to one version, with its time limit and size budget, visibility, tombstones, column restarts; who may connect and write, asked again where the app says, and memberships; a check that corrects values; presence and broadcast; ending an actor; the event log and what `onChange` receives |
 | `durable-objects` | `mofu()`, `SyncActor` and `routeSync` on top of the core: its storage, hibernating sockets, the alarm, and the app's own writes through Drizzle |
-| `client` | `mofu()`: several definitions, and tables named as the app's schema names them; the app's migrations with Mofu's triggers off; the outbox, confirmed rows, catch-up and parts; `hold`, `status` and `connection`, partitions and pages; documents, presence and broadcast for every tab of a device; failed changes kept until the app has dealt with them, `pending`, and removing an actor from the device; a database of one identity |
+| `client` | `mofu()`: several definitions, and tables named as the app's schema names them; the app's migrations with Mofu's triggers off; the outbox, confirmed rows, catch-up, and differences that arrive in parts; `hold`, `status` and `connection`, partitions and pages; documents, presence and broadcast for every tab of a device; failed changes kept until the app has dealt with them, `pending`, and removing an actor from the device; a database of one identity |
 | `react` | `useLive`, `useActor`, `usePartition` |
-| `sqlocal` | `database` for SQLocal: one of the tabs of a file connects, for what any of them holds, and the others write and see what arrives. `migrations`, for an app with no way of its own to run Drizzle Kit's files |
+| `sqlocal` | `database` for SQLocal: among the tabs that share a database file, one tab keeps the connections for everything any of them holds, and the other tabs still write and see incoming changes. `migrations`, for an app with no way of its own to run Drizzle Kit's files |
 
 ### Trials
 
@@ -108,7 +108,7 @@ How it is tested:
 
 - **The model runs alongside the core, step by step.** The core receives what the model's actor receives, on real
   SQLite, and its messages go to the model's devices. The two must hold the same state after every step: in all 109
-  [vectors](/docs/spec/test-vectors) (the client runs the 104 that let go of nothing but a head and relay nothing), and
+  [vectors](/docs/spec/test-vectors) (the client runs 104 of them: it skips the vectors in which a device releases older pages while keeping the newest, and those that relay a presence or a broadcast), and
   in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside
   `changed`, put to sleep, including between two parts, and given a transaction of 50,000 rows. The alarm closes a
@@ -129,7 +129,7 @@ How it is tested:
 - **An app that had no sync gains it** in a browser, with databases from before ([what was tried](/docs/guides/existing-data#what-was-tried)), in the same way.
 - **The client runs alongside the model too**, on real SQLite: after every step its outbox, its confirmed rows, what
   the app sees, what it sends and what it tells the app must match the model's. It is then run against the core, with
-  both sides writing between the parts of a difference while rooms are taken up, scrolled back and let go of, and over
+  both sides writing between the parts of a difference while partitions are held, paged back and released, and over
   real sockets against the actor in workerd, which is killed as they write.
 - **What several tabs hold** is tested in random histories: up to three tabs of one database are opened, closed and
   killed, and they hold, load, let go and remove the actor from the device, with and without a network and access,

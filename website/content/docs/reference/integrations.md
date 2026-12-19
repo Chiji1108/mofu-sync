@@ -3,12 +3,14 @@ title: Integrations
 ---
 
 The things Mofu sits inside, or could. This list shows where things stand,
-not what is promised: only items marked *planned* are on the
+not what is promised. Items marked *built* exist in the repository and are
+tested, though nothing is released. Items marked *planned* are on the
 [roadmap](/docs/project/roadmap).
 
 | Status | Meaning |
 | --- | --- |
-| **Planned** | Its API is written down ([The proposed API](/docs/reference/packages#the-proposed-api)) and it is on the roadmap. Nothing is built yet |
+| **Built** | Implemented and tested in the repository ([Packages](/docs/reference/packages) says how). Not released |
+| **Planned** | Its API is written down ([The proposed API](/docs/reference/packages#the-proposed-api)) and it is on the roadmap. It is not built yet |
 | **Exploring** | Being evaluated against what Mofu needs. Nothing has this status today |
 | **Community** | Not planned here. One built by someone else is welcome, once the boundary it is built against is stable |
 | **Not possible** | Evaluated against what Mofu needs, and it does not provide it |
@@ -16,8 +18,8 @@ not what is promised: only items marked *planned* are on the
 A part marked *community* is built against the boundary between a client's
 core and its two parts
 ([The three parts of a client](/docs/reference/packages#the-three-parts-of-a-client)).
-That boundary is a proposal until the first client is built, and it will
-move before then, so nothing is being asked for yet. For now the list
+That boundary has one implementation so far, the browser client, and it can
+still move before a release, so nothing is being asked for yet. For now the list
 exists to learn what people want, and to test the design against more
 than the libraries it is built for first. Nothing marked *community* has
 been evaluated: the last column is a starting point, not a finding.
@@ -30,7 +32,7 @@ and whatever watches the database
 
 | Platform | SQLite | Status | Notes |
 | --- | --- | --- | --- |
-| A browser | SQLocal | Planned | `@mofu-sync/sqlocal`, built first. What is not yet known about it is in [Open questions](/docs/project/open-questions) |
+| A browser | SQLocal | Built | `@mofu-sync/sqlocal`. What is not yet known about it is in [Open questions](/docs/project/open-questions) |
 | React Native | expo-sqlite | Community | Drizzle runs on it, so `@mofu-sync/drizzle` would work |
 | Node, Bun | better-sqlite3 | Community | The first question: is it a device that writes offline, or a server |
 | Apple | GRDB | Planned, inside `MofuSQLiteData` | Split out as its own part when someone uses GRDB without SQLiteData |
@@ -48,7 +50,7 @@ own types. An app without such a library gives them to Mofu as text.
 
 | Language | Library | Status | Notes |
 | --- | --- | --- | --- |
-| TypeScript | Drizzle | Planned | `@mofu-sync/drizzle`, for any SQLite that Drizzle runs on |
+| TypeScript | Drizzle | Built | `@mofu-sync/drizzle`, for any SQLite that Drizzle runs on. In a browser it was run on SQLocal |
 | Swift | SQLiteData | Planned | `MofuSQLiteData` |
 | Swift | SwiftData, Core Data | Not possible | They provide neither declared tables, nor a connection, nor notification of a write made beneath them ([Packages](/docs/reference/packages#what-a-clients-two-parts-must-give)) |
 | Kotlin | Room | Planned | `mofu-room` |
@@ -71,20 +73,20 @@ from a library, and needs them in every language the app has a client in
 
 | Format | Status | Notes |
 | --- | --- | --- |
-| Yjs | Planned, for the server and JavaScript | `@mofu-sync/yjs`. Its awareness (cursors) can be carried by a presence. In Swift, Kotlin and Rust it would build on yrs and its bindings, which have not been evaluated |
+| Yjs | Built, for the server and JavaScript | `@mofu-sync/yjs`. Its awareness (cursors) can be carried by a presence. In Swift, Kotlin and Rust it would build on yrs and its bindings, which have not been evaluated |
 | Automerge | Community | One core in Rust with bindings for JavaScript, Swift and Java. This is from memory and has not been verified. It keeps a document's whole history, so the column grows more |
 
 ## On the server
 
 | For | Sits inside | Status | Notes |
 | --- | --- | --- | --- |
-| The sync actor | Durable Objects, with Drizzle | Planned | `@mofu-sync/durable-objects` |
+| The sync actor | Durable Objects, with Drizzle | Built | `@mofu-sync/durable-objects` |
 | The sync actor | Another host of actors (Rivet Actors) | Community | If it can provide what the server uses ([On the server](/docs/architecture/server)) |
 | Who is asking | Any sign-in: Better Auth, Clerk, Auth0 | No package needed | The app's Worker passes `routeSync` one string. The example does it with Better Auth |
-| Files | R2 | Planned | In `@mofu-sync/durable-objects`, which takes the bucket ([Attachments](/docs/architecture/attachments)) |
-| The actors' rows, as a stream | K2 | Planned | In `@mofu-sync/durable-objects`, which takes the stream ([Downstream](/docs/architecture/downstream)) |
+| Files | R2 | Built | In `@mofu-sync/durable-objects`, which takes the bucket ([Attachments](/docs/architecture/attachments)) |
+| The actors' rows, as a stream | K2 | Built | In `@mofu-sync/durable-objects`, which takes the stream ([Downstream](/docs/architecture/downstream)) |
 | The same | Queues, Kafka | Community | What is delivered may arrive twice and in any order, so little is required of a stream |
-| Tables to query across actors | D1 | Planned | `@mofu-sync/d1` |
+| Tables to query across actors | D1 | Built | `@mofu-sync/d1` |
 | The same | Postgres | Community | The rule for writing a record is a few conditions on versions |
 | Search by meaning | Vectorize and Workers AI | The app's own code | Shown in [the example](/docs/build/search-by-meaning) |
 | A copy to start from; a history of every change | R2; Basin | After version 1 | [Roadmap](/docs/project/roadmap) |
@@ -113,7 +115,7 @@ language observes things:
 
 | Where | How it is exposed | Status |
 | --- | --- | --- |
-| Any JavaScript | `Live`: the current value, and a function to subscribe with | Planned, in `@mofu-sync/client` |
+| Any JavaScript | `Live`: the current value, and a function to subscribe with | Built, in `@mofu-sync/client` |
 | Swift | `Live`: observed by a view, and an `AsyncSequence` | Planned, in `MofuSQLiteData` |
 | Kotlin | `Flow` and `StateFlow` | Planned, in `mofu-room` |
 | Rust | Channels (`watch`, `broadcast`) | Planned, in `mofu-seaorm` |
