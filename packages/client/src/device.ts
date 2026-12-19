@@ -93,12 +93,15 @@ export class Device {
   private definitions: Map<string, Definition>
   private identity: string
   private now: () => number
+  /** How long the app's part of a transaction may take before it is said, in milliseconds. */
+  private slow: number
   /** How many rows of a table are looked at and written together. More than that are taken in so many at a time. */
   private rowsAtOnce: number
 
   /** `identity` is whose the database is. `formats` are the libraries of the documents that are in it. */
-  constructor(db: Transactions, options: { identity: string; definitions: readonly Definition[]; formats?: readonly Merged[]; now?(): number; rowsAtOnce?: number }) {
+  constructor(db: Transactions, options: { identity: string; definitions: readonly Definition[]; formats?: readonly Merged[]; now?(): number; rowsAtOnce?: number; slow?: number }) {
     this.now = options.now ?? Date.now
+    this.slow = options.slow ?? 5000
     this.rowsAtOnce = options.rowsAtOnce ?? 1000
     this.db = db
     this.identity = options.identity
@@ -269,7 +272,7 @@ export class Device {
   atomic<T>(actor: string, body: (tx: any) => Promise<T>): Promise<T> {
     return this.db.transaction(async (sql, tx) => {
       await sql('insert into mofu_atomic select 1, seq + 1, ?, 0 from mofu_client', [actor])
-      const made = await body(tx)
+      const made = await this.app('atomic()', body(tx))
       await sql('delete from mofu_atomic')
       return made
     })
@@ -782,9 +785,30 @@ export class Device {
   outcomes(): Promise<OperationOutcome[]> {
     return this.db.transaction(async (sql) => (await sql('select id, outcome from mofu_outcomes order by id')).map((r) => ({ id: r.id as number, ...(JSON.parse(r.outcome as string) as Omit<OperationOutcome, 'id'>) })))
   }
-  /** The app has dealt with it. */
-  async dealtWith(id: number): Promise<void> {
-    await this.db.transaction((sql) => sql('delete from mofu_outcomes where id = ?', [id]))
+  /**
+   * The app deals with it in `body`, and it is forgotten, in one transaction: what the app writes through `tx` is there
+   * if and only if it is not told of this one again. Where `body` gives false nobody was told, and it is kept.
+   */
+  async deal(id: number, body: (tx: any) => Promise<boolean> = async () => true): Promise<void> {
+    await this.db.transaction(async (sql, tx) => {
+      if (await this.app('A listener of onFailedChange', body(tx))) await sql('delete from mofu_outcomes where id = ?', [id])
+    })
+  }
+
+  /**
+   * The app's part of a transaction. One that does not end holds the database, and says nothing: most often it waits for a
+   * query it made otherwise than through `tx`, which waits for the transaction. So it is said, once, where it is long.
+   */
+  private async app<T>(what: string, body: Promise<T>): Promise<T> {
+    const said = setTimeout(
+      () => console.warn(`mofu: ${what} has held the database for ${this.slow / 1000} s, and every other query waits for it. If it waits for a query made otherwise than through \`tx\`, it never ends: read and write through \`tx\` inside it.`),
+      this.slow,
+    )
+    try {
+      return await body
+    } finally {
+      clearTimeout(said)
+    }
   }
 
   // ---- attachments ----

@@ -326,8 +326,12 @@ while let Ok(change) = failed.next().await {
 
 - **It is kept until the app has dealt with it.** The outcome is written in the transaction that takes the change out of
   the outbox, and goes once the listener has ended. An app that is killed in between, or opened a week later, is told then.
-- **So it may be told twice**: where the app was killed after dealing with it and before Mofu had noted that. What the app
-  writes in answer should be the same written twice, as a row under the key of the one refused is.
+- **What the listener writes is written once.** The listener runs in a transaction and writes through the `tx` it is given.
+  The outcome is deleted in that same transaction. Killed before its end, the app has written nothing and is told again;
+  after it, the write is there and the outcome is gone. The app needs no rule of its own for a change told twice.
+- **The listener holds the database while it runs.** A query made otherwise than through `tx`, a read as a write, waits
+  for it to end. So a listener that waits for such a query never ends, and one that takes long keeps the app's screens
+  waiting. What it does outside the database, such as showing a notice, may be done twice.
 - **A listener that fails is not told again at once.** The outcome stays, and is told to one who listens anew, or when the app is
   next opened.
 - **Mofu writes nothing again by itself.** A change the server never heard is sent until it is answered, however often the

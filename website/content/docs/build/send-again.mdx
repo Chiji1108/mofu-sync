@@ -81,22 +81,18 @@ export const unsaved = sqliteTable('unsaved', {
 **They come from `onFailedChange`**, which carries what was written:
 
 ```ts title="web/src/unsaved.ts"
-export async function keep(op: FailedChange<typeof schema>) {
+export async function keep(op: FailedChange<typeof schema>, tx: Transaction) {
   if (op.table !== 'messages' || !op.values?.body) return false
   const id = op.key.id!
   const { channelId, body } = op.values
   if (op.change === 'update') {
     // An edit of a message that never arrived is an edit of its copy.
-    const copies = await db.update(unsaved).set({ body }).where(eq(unsaved.id, id)).returning()
+    const copies = await tx.query(db.update(unsaved).set({ body }).where(eq(unsaved.id, id)).returning())
     if (copies.length > 0) return true
     // Someone deleted the message, and there is nothing left to edit.
     if (op.failure.kind === 'rowDeleted') return false
   }
-  await db.batch([
-    db.insert(unsaved).values({ id, workspace: op.actor.id, channelId, body, reason: reasonOf(op) }).onConflictDoNothing(),
-    // Told again after it was sent again: the message is in the table, and its words with it.
-    db.delete(unsaved).where(and(eq(unsaved.id, id), isNotNull(unsaved.channelId), inArray(unsaved.id, db.select({ id: messages.id }).from(messages)))),
-  ])
+  await tx.query(db.insert(unsaved).values({ id, workspace: op.actor.id, channelId, body, reason: reasonOf(op) }))
   return true
 }
 ```
@@ -107,21 +103,22 @@ too. The person wrote one message, so there is one copy, with the words as they 
 </Step>
 <Step>
 
-**The listener waits for it.** A failed change stays in the database until the listener has ended, so it is `async`, and the app
-may be killed at any moment in between:
+**The copy is written through `tx`.** The listener runs in a transaction, and Mofu forgets the failed change in that same
+transaction:
 
 ```ts title="web/src/outcomes.ts"
 export const listen = () =>
-  sync.onFailedChange(async (failed) => {
+  sync.onFailedChange(async (failed, tx) => {
     // The words of a message are kept, and shown where they were written (unsaved.ts).
-    if (await keep(failed)) return
+    if (await keep(failed, tx)) return
 ```
 
-It may then be told of the same one twice. The copy has the message's own id, so kept twice it is kept once.
+So the copy is made exactly once. If the app is killed before the listener has ended, nothing of it was written, and the
+change is told again at the next start. If the listener has ended, the copy is there and the change is not told again.
 
-The second telling can come late: after a reload, say, while the person is already sending the message again. A copy made
-then would stay, hidden behind the message, and an edit that is refused later would change that copy and show nothing.
-So the copy of a message that is in the table is deleted in the same transaction that makes it.
+Two things follow from the transaction. Inside the listener, read and write the database only through `tx`: any other
+query, a read included, waits for the transaction to end, so a listener that waits for one never ends. And what the
+listener does outside the database, such as showing a notice, may happen twice.
 
 </Step>
 <Step>
@@ -218,7 +215,7 @@ A task's title is shorter, and easily written again: the app says what happened,
     {"question": "Alice is on a train with no network. Should her message have a button to send it again?", "options": ["Yes, or it may never be sent.", "No. It is in the outbox, and is sent as soon as there is a connection.", "Only after a minute."], "correct": 1, "explanation": "Mofu sends what was not answered for as long as it takes. A button is for what was answered, with a no."},
     {"question": "A message has an `arrival` and is `pending`. What is it waiting for?", "options": ["For the server to take the message.", "For the server to answer an edit of it.", "For others to have read it."], "correct": 1, "explanation": "The arrival is the server's number, so the server has the message. What it has not answered was written after that.", "related": "/docs/architecture/device#what-the-server-has-not-answered"},
     {"question": "Why does Mofu not send a refused message again by itself?", "options": ["It would be refused again: the server read it and said no.", "It no longer has the words.", "To save requests."], "correct": 0, "explanation": "The same words meet the same check. Only the person can change them, or decide that they no longer matter."},
-    {"question": "The app is killed after `keep` has written the copy, and before the listener has ended. What happens at the next start?", "options": ["The copy is there twice.", "It is told again, and the copy is there once, since it has the message's id.", "It is not told again, and the copy stays."], "correct": 1, "explanation": "A failed change is told at least once. What the app writes in answer should be the same written twice."},
+    {"question": "The app is killed after `keep` has written the copy, and before the listener has ended. What happens at the next start?", "options": ["The copy is there twice.", "It is told again, and the copy is written then: the first write was undone with its transaction.", "It is not told again, and the copy stays."], "correct": 1, "explanation": "The copy and the forgetting of the failed change are one transaction. Killed before its end, neither has happened."},
   ]}
 />
 
