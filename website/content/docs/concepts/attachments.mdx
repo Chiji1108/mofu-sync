@@ -1,0 +1,88 @@
+---
+title: Attachments
+description: Photos, videos and documents, kept outside the rows and sent beside them.
+---
+
+Dana posts a photo in a channel from her phone, in a tunnel. The message appears at once, with the photo. When she is back
+online the others get the message in a moment, and the photo when its bytes have followed. Nobody's app handled an upload.
+
+A row is small, and a file is not. An **attachment** is some bytes kept outside SQLite: in R2 on the server, and in a
+directory of the app's on a device. What a row holds is a **reference** to it: its id, size, media type, a name to show,
+and whatever the app adds.
+
+## Saying that a column holds one
+
+```ts title="server/schema.ts"
+export const files = synced(sqliteTable('files', columns.file), (t) => ({
+  parent: { table: messages, by: t.messageId },
+  columnStrategies: { file: attachment(), poster: attachment() },
+}))
+```
+
+A column holds one reference. A message with five photos is five rows of a table that follows messages.
+
+The actor is given a bucket, and the largest file it takes. A device is given a place to keep bytes:
+
+```ts title="server/workspace.ts"
+// Photos, videos and documents: the Worker passes the bytes to R2 and from it.
+attachments: { bucket: this.env.FILES, maxBytes: 2 * 1024 ** 3 },
+```
+
+```ts title="web/src/sync.ts"
+attachments: opfs({ directory: `files-${me}`, maxBytes: 1024 ** 3 }),
+```
+
+## Sending one
+
+The app makes the attachment, which copies the bytes into the device's store and gives a reference, and writes that
+reference in a row as it writes any value:
+
+```ts title="web/src/files.ts"
+// Copied into this browser's store. Nothing waits for the server.
+const file = await workspace.attachments.create(picked, { meta: media })
+const small = poster && (await workspace.attachments.create(poster))
+const messageId = crypto.randomUUID()
+// The message and its file, as one transaction.
+await db.batch([
+  db.insert(messages).values({ id: messageId, workspace: workspace.id, channelId, author: me, body: '' }),
+  db.insert(files).values({ id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small }),
+])
+```
+
+The rows sync as rows do. The bytes follow, in parts of 8 MiB, and a part that failed is sent again alone.
+`attachments.uploads` lists what is on its way.
+
+## Showing one
+
+A device asks where an attachment's bytes are, and is told again when that changes:
+
+| Where | Meaning |
+| --- | --- |
+| on the device | here, and whole: a file to show |
+| on the server | at a URL that does not change, to give to an `<img>` or a `<video>`. A request for a part of the file is answered with that part |
+| pending | the device that made it has not sent its bytes yet |
+| unavailable | released, or not this person's to read |
+
+What a screen needs before the bytes arrive (a picture's width and height, a small preview) goes in the reference's `meta`.
+
+## Who may read one
+
+Whoever is sent a row that references it. An id alone opens nothing: each request for the bytes says who is asking, and
+the actor is asked first.
+
+## What is promised
+
+> Bytes nobody needs may stay. Bytes somebody needs are not deleted.
+
+- An attachment's bytes never change. To change a file is to make another and point at that.
+- Once stored, the bytes of a referenced attachment stay.
+- An attachment no row references is released after an hour, and its bytes are deleted 30 days after that.
+- **Not promised: that the bytes arrive.** The device that made the attachment may never send them, and the row is there all
+  the same.
+- **Not done: anything to the file.** No thumbnails, no resizing, no transcoding. Those are the app's.
+
+## Go on
+
+- Tutorial: [Send photos and files](/docs/build/photos-and-files)
+- Reference: [Attachments](/docs/reference/client#attachments)
+- Internals: [Attachments](/docs/architecture/attachments), [the protocol](/docs/spec/attachments)

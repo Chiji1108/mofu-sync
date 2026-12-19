@@ -1,0 +1,71 @@
+---
+title: Partial sync
+description: Holding a part of a table on a device, by partition, by page, or not at all.
+---
+
+A workspace has a few hundred tasks and a million messages. A phone can hold every task. It cannot hold every message, and
+it does not need to: the person is looking at one channel, and at its newest messages. Partial sync is saying, table by
+table, how much of it a device holds.
+
+## Four ways to hold a table
+
+| | A device holds | For |
+| --- | --- | --- |
+| **Whole** (nothing said) | every row, from the moment the actor is held | tasks, channels, members |
+| **Partitioned** (`partitionBy`) | the rows of the partitions it asked for | messages, by channel |
+| **Paged** (`paged`) | the newest rows, and older ones as it asks | anything that only grows |
+| **Following a parent** (`parent`) | the rows whose parent row it holds | a message's reactions and files |
+
+They are said beside the table, on the server. A table can be both partitioned and paged:
+
+```ts title="server/schema.ts"
+export const messages = synced(sqliteTable('messages', columns.message), (t) => ({ partitionBy: t.channelId, paged: true }))
+export const reactions = synced(
+  sqliteTable('reactions', columns.reaction, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })]),
+  (t) => ({ parent: { table: messages, by: t.messageId } }),
+)
+```
+
+## A screen says what it shows
+
+A device holds a partition for as long as something asks for it. In React, the screen that shows a channel holds that
+channel, and is given what it needs to load more:
+
+```tsx title="web/src/Channel.tsx"
+// While the channel is on screen the device keeps its newest page, and every new message.
+const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
+```
+
+The rows land in the app's own table, and the app reads them with its own queries. `status` says whether what was asked
+for is here: `ready`, `loading`, or `unavailable`.
+
+## Pages
+
+A paged table is cut in the order its rows reached the actor. A device takes the newest page first, receives every new row
+from then on, and takes older pages when the app asks. A page is 50 rows.
+
+<SyncSteps scene="pages" />
+
+The app sorts and shows the rows by any column it likes. Only where the pages are cut is fixed. The number a row arrived
+at can be read in a query, with `arrival(table, actor)`, to order by it or to keep "read up to here".
+
+## Rows a device does not hold
+
+- **The app cannot query what is not there.** A search over every message is asked of the server, which answers with keys;
+  `loadRows` then brings those rows in, and from then on they are held like any others.
+- **A row can be one that some people are never sent.** Whom a row is sent to is said when it is made
+  ([Access control](/docs/concepts/access-control)).
+
+## What it does not do
+
+- **No sync by a condition.** "The rows where `assignee` is me" is not a thing a device can hold. Rows that some people see
+  and others do not are a partition, a visibility, or a sync actor of their own.
+- **Pages are cut one way**, by arrival: not "next month's events".
+- **Mofu runs no query on the server for the app.** What is asked of the server is the app's own route.
+
+## Go on
+
+- Tutorial: [Add channels and messages](/docs/build/channels-and-messages), [Load older messages](/docs/build/older-messages)
+- Guide: [Write on the device, or ask the server](/docs/guides/write-or-ask)
+- Reference: [A partition](/docs/reference/client#a-partition), [In React](/docs/reference/client#in-react)
+- Internals: [Partial sync](/docs/architecture/partial-sync), [Where a row belongs](/docs/architecture/placement)

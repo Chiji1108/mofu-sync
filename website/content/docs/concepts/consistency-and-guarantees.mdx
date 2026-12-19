@@ -1,0 +1,66 @@
+---
+title: Consistency and guarantees
+description: What an app may rely on, what it may not, and what Mofu will not do.
+---
+
+Before building on a sync engine, an app's author needs to know what it promises when things go badly: two people edit at
+once, a phone is offline for a week, the server refuses something. This page is that list, in one place.
+
+Mofu is **local-first by design, server-authoritative by choice**. A device owns what it holds and what it has yet to
+send. A sync actor owns the shared rows, and decides how each change is taken into them.
+
+## Inside one sync actor
+
+| An app may rely on | |
+| --- | --- |
+| **Its own writes** | The app reads what it wrote at once, before the server has heard of it |
+| **One order** | Every device takes the actor's changes in the order the actor applied them |
+| **A whole moment** | What a device holds as confirmed is what the actor held at one version, and nothing from later |
+| **Agreement** | Of the rows two devices both hold, each comes to the same state once both have taken everything and have nothing to send. Which rows a device holds is its own: what it asked for, and what its person is sent |
+| **An answer** | Every change is applied or not, and the app is told when it was not, with what was written |
+| **Nothing lost in silence** | A change may be refused. It is never dropped without the app being told |
+
+## What an app may not rely on
+
+- **That an offline write is accepted.** A check, a column's rule, or a row deleted meanwhile may refuse it.
+- **That what it shows before the answer is what will hold.** A device shows its own writes as a forecast.
+- **That it holds the latest.** A device is as fresh as its last message. Nothing on it says "this is current".
+
+## Across sync actors
+
+Nothing. Two actors share no order and no transaction.
+
+- A change that concerns two actors is two changes, one after the other.
+- A device that syncs several actors holds each at its own version.
+- Rows copied from one actor to another, or [downstream](/docs/concepts/downstream), arrive after a while.
+
+So where an actor's edge is drawn is the app's most important choice ([Sync actors](/docs/concepts/sync-actors)).
+
+## What this design gives up
+
+| Given up | Because |
+| --- | --- |
+| **Devices do not sync with each other.** Two phones with no network share nothing | only a sync actor confirms a change |
+| **Without the server, sync stops.** Each device keeps what it holds and what it wrote | the same |
+| **The server reads the data.** There is no end-to-end encryption | it checks and resolves what is written |
+| **No history.** Every device is brought to the latest state, not through each change on the way | an app that shows history keeps it in a table of its own |
+
+## Limits to plan for
+
+- A device away for long may be sent everything again, and not what it missed. The actor remembers a delete for 90 days,
+  and a device whose last message is older than a delete the actor has since let go of cannot be told of it.
+- A row is 2 MB at most. Larger bytes are an [attachment](/docs/concepts/attachments).
+- An integer is one a JavaScript number holds exactly, from −(2^53 − 1) to 2^53 − 1.
+- The writes of one `atomic` transaction are 1,000,000 bytes at most, and of one sync actor.
+- Access that is revoked removes nothing from a device ([Access control](/docs/concepts/access-control#when-access-ends)).
+
+## Where it stands today
+
+Nothing is released. The server on Durable Objects and the client for a browser are built, and run beside a model of the
+protocol through random histories in their tests. They have not been used in an app that people use, and nothing was
+measured under load ([Project status](/docs/project/status)).
+
+## Go on
+
+- Internals: [Consistency model](/docs/architecture/consistency), [What always holds](/docs/architecture/invariants), [What can go wrong](/docs/architecture/failure-model)
+- Project: [Non-goals](/docs/project/non-goals), [Local-first, and what Mofu is not](/docs/architecture/local-first)
