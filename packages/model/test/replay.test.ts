@@ -15,6 +15,9 @@ import { rules, runs, history, steps } from './steps.ts'
 // confirmed after. But for one thing: a document the app was shown beneath its
 // own unsent writes is in them from then on, though the row it came with is
 // deleted (the model's `shown`). A device that was away was not shown it.
+// So its row may hold what the other world's does not, and a merge of that
+// very thing would change one row and leave the other as it was. From there
+// on each merge brings something neither row holds.
 
 /** A catch-up message that brings, beside itself, the entries it stands for. */
 type Replayed = Down & { entries?: Down[] }
@@ -60,15 +63,22 @@ const fewer = (less: unknown, more: unknown, in_ = ''): unknown => {
   return less
 }
 
+/** Two worlds under the same rules: `net` sends a device that connects what its rows have come to, `replayed` every entry. */
+const worlds = (devices: number, start: World['actor']['rules']) => {
+  const net = new World(devices)
+  const replayed = new World(devices)
+  replayed.actor = new ReplayingActor()
+  replayed.devices = replayed.devices.map((d) => new ReplayingDevice(d.id, d.identity))
+  net.actor.rules = replayed.actor.rules = start
+  return { net, replayed }
+}
+
 const alike = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
   fc.assert(
     fc.property(rules, history(steps(devices, tables)), (start, list) => {
-      const net = new World(devices)
-      const replayed = new World(devices)
-      replayed.actor = new ReplayingActor()
-      replayed.devices = replayed.devices.map((d) => new ReplayingDevice(d.id, d.identity))
-      net.actor.rules = replayed.actor.rules = start
+      const { net, replayed } = worlds(devices, start)
       let shownMore = false
+      let unheld = 100
       const same = (what?: string) => {
         const [less, more] = [net, replayed].map((w) => [expectOf(w), judged(w)])
         assert.deepEqual(shownMore ? fewer(less, more) : less, more, what)
@@ -80,8 +90,9 @@ const alike = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
           const waits = (c: Change) => replayed.devices[s.d]!.outbox.some((o) => o.kind === 'merge' && o.table === c.table && o.key === c.key)
           shownMore ||= entries.some((e) => e.type === 'line' && e.changes.some((c) => c.kind === 'delete' && waits(c)))
         }
-        net.step(s)
-        replayed.step(s)
+        const done = shownMore && (s.do === 'merge' || s.do === 'serverMerge') ? { ...s, payload: [unheld++] } : s
+        net.step(done)
+        replayed.step(done)
         same(s.do)
       }
       for (const s of list) step(s)
@@ -102,6 +113,45 @@ const alike = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
     { numRuns: Math.ceil(runs / 5) },
   )
 }
+
+// The one difference allowed, as it is, with nothing put in place of what is merged. A device with writes of
+// its own to a row is away while the row's document is given 2, the row is deleted and it is made again.
+test('a device that read every entry was shown a document the other was not, and a merge of it changes one row only', () => {
+  const { net, replayed } = worlds(2, { a: 'overwrite', b: 'overwrite' })
+  const both = (s: Step) => (net.step(s), replayed.step(s))
+  const settled = () => (net.settle(), replayed.settle(), [net, replayed].map((w) => [expectOf(w), judged(w)]))
+  const row = { a: 0, b: null, n: 0, partition: 'x', parentKey: 'k', exclude: [] }
+  const merge = (payload: number[]): Step => ({ do: 'merge', d: 1, table: 't', key: 'k', payload, bad: false })
+  const history: Step[] = [
+    { do: 'connect', d: 1 },
+    { do: 'actorReads', d: 1 },
+    { do: 'deviceReads', d: 1 },
+    { do: 'serverInsert', table: 't', key: 'k', ...row, doc: [2], include: [1] },
+    { do: 'insert', d: 1, table: 't', key: 'k', bad: false, ...row, doc: [] },
+    { do: 'serverDelete', table: 't', key: 'k' },
+    { do: 'deviceReads', d: 1 },
+    { do: 'serverInsert', table: 't', key: 'k', ...row, doc: [] },
+    merge([5]),
+    { do: 'disconnect', d: 1 },
+    { do: 'connect', d: 1 },
+  ]
+  for (const s of history) both(s)
+  /** The document of the row, as the actor holds it and as each device sees it. */
+  const docs = (w: World) => [expectOf(w).actor, ...expectOf(w).devices.map((d) => d.sees)].map((at) => at.t?.[0]?.doc)
+  // Once all is sent and heard, the worlds are one but for the 2 in every copy of the document.
+  const [less, more] = settled()
+  assert.deepEqual(docs(net), [[5], [5], [5]])
+  assert.deepEqual(docs(replayed), [[2, 5], [2, 5], [2, 5]])
+  assert.deepEqual(fewer(less, more), more)
+  // A merge of 2 is a change where the row has no 2, and none where it has: the documents are one again,
+  // and the world that changed is one version on.
+  const before = net.actor.version
+  both(merge([2]))
+  settled()
+  assert.deepEqual([net.actor.version, replayed.actor.version], [before + 1, before])
+  const rest = (w: World) => ({ ...expectOf(w), actor: { ...expectOf(w).actor, version: 0 } })
+  assert.deepEqual(rest(net), rest(replayed))
+})
 
 test('a device sent what its rows have come to behaves as one that read every entry: a table held whole', alike(2, ['t']))
 test('a device sent what its rows have come to behaves as one that read every entry: every table, two identities', alike(3, ['t', 'm', 'c']))

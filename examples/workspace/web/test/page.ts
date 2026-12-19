@@ -211,9 +211,12 @@ const tests: Record<string, () => Promise<void>> = {
 
     // What is missing is filled in, and then there is no gap.
     // The rows and the ranges are told apart, so for a moment the button is an old one: pressed then, it asks for nothing.
+    // It is pressed as a person presses it. Each press is a load that is waited for, and a hundred a second are more
+    // than a slow machine looks at in the time: the page that is missing is then not asked for.
     const numbers = () => phone.lines.flatMap((l) => /line (\d+)/.exec(l)?.[1] ?? []).map(Number)
+    let pressed = 0
     await until('none is missing', () => {
-      phone.button('Messages are missing here')?.click()
+      if (Date.now() - pressed > 200) (pressed = Date.now()), phone.button('Messages are missing here')?.click()
       return numbers().every((n, i, all) => i === 0 || n === all[i - 1]! + 1)
     })
     is([numbers()[0]! < 120, numbers().at(-1)], [true, 319], 'the messages')
