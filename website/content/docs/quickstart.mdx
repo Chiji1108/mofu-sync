@@ -1,0 +1,151 @@
+---
+title: Quickstart
+description: A list of todos that syncs between two tabs, on your own machine.
+---
+
+<Callout title="Not released" type="warn">
+Nothing is on npm yet, so the quickstart runs from the repository. It needs Node.js, pnpm and a browser: no Cloudflare
+account, and nothing is deployed. It was run with Node.js 26 and pnpm 12, in Chrome.
+</Callout>
+
+## Run it
+
+```bash
+git clone https://github.com/Chiji1108/mofu-sync.git
+cd mofu-sync
+pnpm install
+pnpm --dir examples/quickstart dev
+```
+
+Open the address it prints. The page is a list of todos, kept in SQLite in the browser. Behind it, on the same address, is
+the app's server: a Worker and a Durable Object, run by Cloudflare's plugin for Vite on your machine.
+
+## See it sync
+
+<Steps>
+<Step>
+
+**Add a todo.** It is on the list at once, and the line under the title says *Up to date* a moment later: the server has it.
+
+</Step>
+<Step>
+
+**Open the link at the bottom of the page**, *Open device b in another tab*. That tab has a database file of its own, as
+another device would. The todo is there.
+
+</Step>
+<Step>
+
+**Put the two tabs side by side** and write in either: add, tick, delete. The other follows.
+
+</Step>
+</Steps>
+
+## Go offline
+
+<Steps>
+<Step>
+
+**Stop the server**: Ctrl-C in the terminal. Both tabs say *Offline: changes are kept, and sent later*.
+
+</Step>
+<Step>
+
+**Add a todo in one tab.** It is on that tab's list, in its database, and the line says *changes to send*. The other tab
+does not have it.
+
+</Step>
+<Step>
+
+**Start the server again**, with the same command. Do not reload: each tab connects again by itself, the todo goes to the
+server, and the other tab shows it.
+
+</Step>
+</Steps>
+
+## What made it sync
+
+The app is `examples/quickstart`: a table, an actor, a Worker, and a page. What is Mofu's in it is little.
+
+**The table is written once**, for the server, with Drizzle. `synced` says that devices hold it too.
+
+```ts title="quickstart/server/schema.ts"
+export const todos = synced(sqliteTable('todos', todo))
+```
+
+**A sync actor is a Durable Object** that holds those rows in its own SQLite: here, one list. It says who may connect and
+who may write.
+
+```ts title="quickstart/server/list.ts"
+export class ListActor extends SyncActor {
+  mofu = mofu(this.ctx, {
+    definition: list,
+    migrate: (db) => migrate(db, migrations),
+    // Who may connect, and who may write each table. Here anyone may, as there is no sign-in.
+    connect: () => 'write',
+    write: { todos: 'anyone' },
+  })
+}
+```
+
+**The Worker says who is asking**, and Mofu takes the socket to the actor.
+
+```ts title="quickstart/server/worker.ts"
+export default {
+  fetch: (request, env) => routeSync(request, { actors: { list: env.LISTS }, identity: 'guest' }),
+} satisfies ExportedHandler<{ LISTS: DurableObjectNamespace<ListActor> }>
+```
+
+**In the browser, the table has one column more**: the list a row belongs to. A device may hold many lists in one database.
+
+```ts title="quickstart/src/schema.ts"
+export const todos = sqliteTable('todos', { list: text(), ...todo })
+```
+
+**The app's database is handed to Mofu**, once.
+
+```ts title="quickstart/src/sync.ts"
+export const sync = await mofu({
+  database: sqlocal(client),
+  migrate,
+  identity: 'guest',
+  schema,
+  definitions: [list],
+  server: `${location.origin}/sync`,
+})
+
+// One list, which everybody who opens this page shares. Holding it keeps its rows on this device and up to date.
+export const everyone = sync.actor(list, 'everyone')
+everyone.hold()
+```
+
+**After that, the app writes as it always did.** These are ordinary Drizzle writes to the app's own SQLite. Mofu's triggers
+note each one, and it is sent.
+
+```tsx title="quickstart/src/main.tsx"
+const add = async (title: string) => void (await db.insert(todos).values({ list: everyone.id, id: crypto.randomUUID(), title, createdAt: Date.now() }))
+const setDone = async (id: string, done: boolean) => void (await db.update(todos).set({ done }).where(eq(todos.id, id)))
+const remove = async (id: string) => void (await db.delete(todos).where(eq(todos.id, id)))
+```
+
+Reading is the app's own too: a query that runs again when the table changes, whoever changed it.
+
+```tsx title="quickstart/src/main.tsx"
+  const { data } = useReactiveQuery(client, db.select().from(todos).orderBy(desc(todos.createdAt)))
+```
+
+`list` in the browser's files is generated: `mofu generate` writes what a device needs of the server's definition into
+`src/sync.gen.ts`, and that file is committed.
+
+## What it leaves out
+
+- **Sign-in.** Everybody is `guest` and shares one list. An app reads who is asking from its own session, in the Worker
+  ([Invite teammates](/docs/build/invite-teammates)).
+- **Two people changing one todo.** Here the write that arrives last is kept, column by column. A table says otherwise where
+  it matters ([Edit one task together](/docs/build/edit-together)).
+- **Cloudflare itself.** Everything here runs on your machine. Deploying is not part of the quickstart, and this app was not deployed.
+
+## Next
+
+- [Build Mofu Workspace](/docs/build) makes a larger app a chapter at a time: workspaces, channels, files, search.
+- [What is Mofu Sync?](/docs/what-is-mofu-sync) says what it is and where it fits.

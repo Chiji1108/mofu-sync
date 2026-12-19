@@ -3,8 +3,11 @@ packages:
   - packages/*
   - examples/*/*
   - examples/todos
+  - examples/quickstart
 
 allowBuilds:
+  # It runs without its install script: the binary comes as a package of its own.
+  '@bufbuild/buf': false
   esbuild: true
   sharp: true
   workerd: true

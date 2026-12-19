@@ -1,0 +1,35 @@
+{
+  "name": "@mofu-sync/example-quickstart",
+  "private": true,
+  "type": "module",
+  "description": "The smallest app that syncs: one list of todos, the page and its Worker on one's own machine. The quickstart is written from it",
+  "scripts": {
+    "dev": "vite",
+    "generate": "mofu generate",
+    "migrations": "drizzle-kit generate --config server/drizzle.config.ts && drizzle-kit generate --config drizzle.config.ts",
+    "check": "tsc --noEmit && mofu generate --check && mofu check"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.2",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@mofu-sync/cli": "workspace:*",
+    "@mofu-sync/client": "workspace:*",
+    "@mofu-sync/definition": "workspace:*",
+    "@mofu-sync/drizzle": "workspace:*",
+    "@mofu-sync/durable-objects": "workspace:*",
+    "@mofu-sync/react": "workspace:*",
+    "@mofu-sync/sqlocal": "workspace:*",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "cf": "^1.0.0",
+    "drizzle-kit": "0.31.11",
+    "drizzle-orm": "^0.44.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.3.1",
+    "sqlocal": "*",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

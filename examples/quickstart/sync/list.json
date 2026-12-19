@@ -1,0 +1,38 @@
+{
+  "actor": "list",
+  "tables": [
+    {
+      "name": "todos",
+      "key": [
+        "id"
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "done",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "createdAt",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "paged": false
+    }
+  ]
+}
