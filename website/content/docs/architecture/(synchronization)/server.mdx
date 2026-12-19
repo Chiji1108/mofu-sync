@@ -2,71 +2,71 @@
 title: On the server
 ---
 
-Mofu runs inside the app's actors. It does not create actors or databases of
+Mofu runs inside the app's actors. It creates no actors or databases of
 its own.
 
 ## What it rests on
 
 **A sync actor is a Durable Object and its SQLite, and sync needs nothing else.** The rows and their versions, the order of
-changes, conflicts, the app's checks, the tombstones and the sockets are all there. No other database is read as it
-starts, and none is written before a change is confirmed.
+changes, conflicts, the app's checks, the tombstones and the sockets are all there. The actor reads no other database when it
+starts, and writes to none before a change is confirmed.
 
-- **It decides everything about a change, alone, in one
-  transaction.** Who may connect and what they may write are checked
-  there too, by the app's functions, against the rows as they are
-  ([Access](/docs/architecture/access)). So are the versions of the
-  protocol and of the app's schema.
-- **What is [downstream](/docs/architecture/downstream) is added by the app that wants it**: a stream of the actor's rows (K2), tables to query
-  across actors (D1), a search by meaning. It is told after the commit. Nothing downstream is asked before a change is applied, and nothing
+- **The actor alone decides everything about a change, in one
+  transaction.** The app's functions check there who may connect and
+  what they may write, against the current rows
+  ([Access](/docs/architecture/access)). The protocol version and the
+  app's schema version are checked there too.
+- **The app adds what it wants [downstream](/docs/architecture/downstream)**: a stream of the actor's rows (K2), tables to query
+  across actors (D1), search by meaning. Downstream is told after the commit. Mofu asks nothing downstream before it applies a change, and nothing
   a device relies on depends on it.
-- **Which actors there are is for the app to know**, where it must reach them all
+- **The app is the one that knows which actors exist**, where it must reach them all
   ([The app's sync actors](/docs/architecture/actors)).
-- **The bytes of files are the one other thing**, for an app that has them: they are in R2
+- **File bytes are the one exception**, for an app that has them: they are in R2
   ([Attachments](/docs/architecture/attachments)).
 
 ## What the server must be
 
-Mofu needs four things from where it runs:
+Mofu needs four things from its host:
 
-- one writer per sync actor, so the order of changes is simply the order they
-  were applied;
+- one writer per sync actor, so the order of changes is simply the order
+  in which they were applied;
 - a SQLite database that belongs to that writer;
 - writes that commit together;
 - WebSockets that stay open while the writer sleeps.
 
-Cloudflare Durable Objects give all four, and Mofu is designed for them.
-The server uses what they give without holding back for another host:
-hibernating WebSockets, alarms for what is owed and for expiring
-tombstones, their storage and its limits.
+Cloudflare Durable Objects provide all four, and Mofu is designed for
+them. The server uses what they offer without holding back for the sake
+of another host: hibernating WebSockets, alarms for work that is owed and
+for expiring tombstones, their storage and its limits.
 
-Another host is not ruled out. One that can give the same may get a
-binding of its own. Rivet Actors appear to give the four; nothing has been
-built or tried there, and no decision of Mofu's waits on whether they can.
-[The protocol](/docs/spec) names no host.
+Another host is not ruled out. One that provides the same four things may
+get its own binding. Rivet Actors appear to provide them; nothing has
+been built or tried there, and no Mofu decision waits on whether they
+can. [The protocol](/docs/spec) names no host.
 
-The server is therefore in two parts, as the clients are:
+So the server has two parts, like the clients:
 
-- **The core** (`@mofu-sync/server`) orders, keeps versions, applies a batch
-  once and calls the app's checks. It depends on two things only: "run SQL in
-  a transaction" and "send to a socket". It imports nothing from a host, so
-  the protocol's vectors run against it in Node.
-- **A binding** (`@mofu-sync/durable-objects`) joins the core to a host: its
-  SQLite, its sockets, its way of sleeping.
+- **The core** (`@mofu-sync/server`) orders changes, keeps versions,
+  applies a batch once and calls the app's checks. It depends on only two
+  things: "run SQL in a transaction" and "send to a socket". It imports
+  nothing from a host, so the protocol's vectors run against it in Node.
+- **A binding** (`@mofu-sync/durable-objects`) connects the core to a
+  host: its SQLite, its sockets, its way of sleeping.
 
-No more is abstracted than those two things until a second binding is
+Nothing beyond those two things is abstracted until a second binding is
 actually written.
 
 ## Inside a Durable Object
 
 <Callout title="Not released" type="warn">
-The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
-for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
+The code comes from [the example app](/docs/build) and may change before the first release. In TypeScript it is built, except
+for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is built.
 </Callout>
 
-The sync actor is the app's own Durable Object. It is given the sync
-definition, which its devices have too, and what is the
-server's alone: who may connect, and who may write each table, with the app's checks as functions
-([The sync definition](/docs/architecture/definition)). Here, a workspace of
+The sync actor is the app's own Durable Object. It takes the sync
+definition, which its devices also have, and the parts that only the
+server has: who may connect, and who may write each table, with the app's checks as functions
+([The sync definition](/docs/architecture/definition)). Here is a workspace from
 [the example app](/docs/build).
 
 ```ts title="server/workspace.ts"
@@ -102,27 +102,27 @@ export class WorkspaceActor extends SyncActor<Env> {
   })
 ```
 
-- **`SyncActor` is a Durable Object** that gives Mofu its requests, its sockets and its alarm. The app adds methods of its own.
-- **`onChange`** is for what must follow each change, **`writers`** for rows worked out from other rows, **`copies`** for
+- **`SyncActor` is a Durable Object** that gives Mofu its requests, its sockets and its alarm. The app adds its own methods.
+- **`onChange`** is for what must follow each change, **`writers`** for rows computed from other rows, **`copies`** for
   [other sync actors](/docs/architecture/actor-to-actor) (the last two are trials), and
   **`downstream`** for [what follows the rows](/docs/architecture/downstream).
-- **What is left out there** is where files are kept
+- **Left out of this example** are where files are stored
   ([Attachments](/docs/architecture/attachments#in-the-app)), and the
   check on what is relayed and not stored
   ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
-- **Every synced table is named under `write`**: `anyone` who may write to the actor, `server` for no device, or a check.
+- **Every synced table is listed under `write`**: `anyone` for anyone who may write to the actor, `server` for no device, or a check.
 - **A check returns nothing to accept**, `reject(reason)` to refuse, or
   the values to write instead and whom the row is hidden from or visible to
   ([Access control](/docs/architecture/access)).
 - **`db` is the actor's own database through Drizzle**, inside the
   transaction that applies the change. The functions are synchronous.
 
-## In front of it, a Worker
+## The Worker in front of the actor
 
-A device does not reach a sync actor directly. The app's Worker says who
-is asking and which actor they want, and Mofu sends the request on.
-In the example the Worker is a Hono app; `routeSync` takes a `Request` and
-needs no framework.
+A device does not reach a sync actor directly. The app's Worker
+determines who is asking and which actor they want, and Mofu forwards the
+request. In the example the Worker is a Hono app; `routeSync` takes a
+`Request` and needs no framework.
 
 ```ts title="server/worker.ts"
 // Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
@@ -141,12 +141,11 @@ app.all('/sync/*', (c) =>
 )
 ```
 
-A request with no session is sent on too, as `null`: `routeSync` then tells the device that nobody is signed in,
-and does not wake the actor. A 401 would not do, since a browser is not told why a socket was not opened.
+The Worker also forwards a request that has no session, with `null` as the identity: `routeSync` then tells the device that nobody is signed in,
+and does not wake the actor. A 401 would not work, because a browser is not told why a socket was not opened.
 
-So who is asking is settled in the Worker, where the network may be
-used; whether they may connect and write is settled in the actor, from
-its tables.
+So the Worker determines who is asking, because it can use the network;
+the actor decides whether they may connect and write, from its tables.
 
 ## The app's own writes
 
@@ -156,18 +155,18 @@ closeVoting(taskId: string) {
 }
 ```
 
-A row is named by its key's columns. A counter is added to, and set only by `reset`
+A row is identified by its key columns. A counter is added to, and is set only by `reset`
 ([Restarting a column](/docs/architecture/conflicts#restarting-a-column)).
 
-No check is asked of these. So where a row the server makes is not for
-everyone, the write says so, as a check would: `insert(messages, row, { hiddenFrom: [bob] })`.
+Mofu runs no check on these writes. So when a row the server creates is
+not for everyone, the write says so, as a check would: `insert(messages, row, { hiddenFrom: [bob] })`.
 
 ## The order rows arrived in
 
-A chat is shown in the order its messages reached the server, and what someone
-has read is a place in that order. Mofu has numbered the rows already,
-to cut pages by, and `arrival` gives the app that number inside a query
-of its own:
+A chat is shown in the order its messages reached the server, and what
+someone has read is a position in that order. Mofu already numbers the
+rows, to split them into pages, and `arrival` gives the app that number
+inside its own queries:
 
 ```ts title="server/workspace.ts"
 return db.select({ unread: count() }).from(messages).where(and(
@@ -178,239 +177,240 @@ return db.select({ unread: count() }).from(messages).where(and(
 )).get()
 ```
 
-It is an expression of Drizzle's, so it is selected, ordered by and compared
-like a column.
+It is a Drizzle expression, so it can be selected, ordered by and
+compared like a column.
 
-- **Each row has a number of its own**, greater than that of every row
-  that came before, and it never changes. A row deleted and made again is a new row,
-  with a new number.
-- **Numbers are not consecutive.** Every change takes one, not only an insert.
-  So unread messages are counted, and not found by subtraction.
-- **It is the order of arrival, not of writing.** A message written offline
-  arrives when its device is back, after what others sent meanwhile.
-- **How far someone has read** is a column of a table of the app's, resolved by
+- **Each row has its own number**, greater than that of every row that
+  came before, and it never changes. A row that is deleted and created
+  again is a new row with a new number.
+- **Numbers are not consecutive.** Every change takes one, not only an
+  insert. So unread messages are counted, not computed by subtraction.
+- **It is arrival order, not write order.** A message written offline
+  arrives when its device reconnects, after what others sent in the
+  meantime.
+- **How far someone has read** is a column in one of the app's tables, resolved by
   [`resolve.max()`](/docs/architecture/conflicts#column-strategies): reports from
   several devices, late or repeated, never move it back.
-- **The numbers are one actor's.** They say nothing beside another actor's.
+- **The numbers belong to one actor.** They say nothing when compared with another actor's.
 
 ## Who a row is sent to
 
-The app's queries on the server see every row, those that exclude someone
-too ([Rows that exclude someone](/docs/architecture/placement#rows-that-exclude-someone)).
-A count for one person must leave those out, or a badge says 3 where their
-device shows 2. `isVisibleTo(messages, reader)`, in the query above, is true of the rows
-the actor sends that person.
+The app's queries on the server see every row, including those that
+exclude someone ([Rows that exclude someone](/docs/architecture/placement#rows-that-exclude-someone)).
+A count for one user must leave those rows out, or a badge says 3 where
+their device shows 2. `isVisibleTo(messages, reader)`, in the query above, is true for the rows
+the actor sends to that user.
 
 - **It asks what the sync actor asks** before it sends a row, of the same record.
-  To look the app's own table of blocks up instead gives another answer: that says whom
-  someone blocks now, and a row keeps whom it excluded when it was made.
-- **A row that follows a parent is visible where both are.** That is
-  worked out once, when the row is made, and kept with it, so the parent is not looked
-  up. The parent's visibility never changes, and a row goes when its parent does.
+  Looking up the app's own table of blocks instead gives a different answer: that table says whom
+  someone blocks now, and a row keeps whom it excluded when it was created.
+- **A row that follows a parent is visible where both are.** Mofu
+  computes that once, when the row is created, and stores it with the row, so it does not look
+  up the parent. The parent's visibility never changes, and a row is deleted when its parent is.
 - **It does not say who may connect.** For someone who has left the
-  workspace it still answers true of nearly every row. The app asks whether they may
+  workspace, it is still true for nearly every row. The app checks whether they may
   connect before it gives them a count.
-- **It does not say what a device holds**: a message in a page not yet
+- **It does not say what a device holds**: a message in a page the device has not yet
   asked for is visible, and is counted.
-- **It costs a look at each row the query comes to.** A row that names two people
-  is billed as four rows read and not one; a row for everyone, as one. No index helps, so the
+- **It costs a check of each row the query reaches.** A row that names two people
+  is billed as four rows read, not one; a row for everyone is billed as one. No index helps, so the
   query should narrow the rows first, by channel and by arrival.
 
 ## What Mofu does there
 
 - **Orders.** Each applied change gets the sync actor's next version.
-- **Keeps a version per column** of each row, beside the
-  app's, and a tombstone of each row deleted, for a period.
+- **Keeps a version per column** of each row, next to the app's columns,
+  and a tombstone for each deleted row, for a period.
 - **Applies a batch once**, by the client's batch number. Ordering, the
   app's checks, the app's tables, the versions and the record of the batch
   are one transaction.
 - **Answers** the sender and **sends the change** to every other socket,
   after the transaction has committed.
-- **Sleeps.** Sockets are hibernating ones; keepalives are answered without
-  waking the actor.
-- **Shakes hands** on the protocol's version and the sync definition, and tells a device to
+- **Sleeps.** The sockets are hibernating ones; keepalives are answered
+  without waking the actor.
+- **Handshakes** on the protocol version and the sync definition, and tells a device to
   start over when it must.
 
 **The state says what has changed.** The sync actor holds the latest
 state and judges every change against it, and every row and column there has the version that last
-wrote it. So the state also answers what a device has missed, and no record of each change is kept
-to say so. There are three ways a device hears:
+wrote it. So the state also answers what a device has missed, and the actor keeps no record of each change
+for that purpose. A device hears about changes in three ways:
 
-| | Sends |
+| Mode | Sends |
 | --- | --- |
 | **Live** | each change, as it is made |
-| **Catch-up**, after time away | what the rows have come to since the device's cursor |
-| **Full resync**, after longer than deletes are remembered | the state whole |
+| **Catch-up**, after time away | the current state of the rows that changed since the device's cursor |
+| **Full resync**, after being away longer than deletes are remembered | the whole state |
 
-Catch-up reads the rows whose version is past the cursor, by an index, and the tombstones past it.
-A message taken back while a phone was off is never
-sent to that phone, and neither is a value that was written over
-([Catch-up](/docs/spec/connecting#catch-up)). It is taken in
-whole or not at all.
+Catch-up reads the rows whose version is past the cursor, through an index, and the tombstones past it.
+A message that was sent and then unsent while a phone was off is never
+sent to that phone, and neither is a value that was overwritten
+([Catch-up](/docs/spec/connecting#catch-up)). The device applies a
+catch-up whole or not at all.
 
-**However much there is, the actor holds one part of it.** A difference larger than a message goes in parts of about 1 MB, in the order
-of the versions, each read when the device says it has the one before ([In parts](/docs/spec/connecting#in-parts)). Sent all in one turn, the first way it was built, 59 MB of rows took 130 MB of memory, where a
+**However much there is to send, the actor holds one part of it.** A difference larger than one message is sent in parts of about 1 MB, in
+version order, and the actor reads each part when the device says it has the previous one ([In parts](/docs/spec/connecting#in-parts)). Sent all in one turn, which is how it was first built, 59 MB of rows took 130 MB of memory, where a
 Durable Object has 128, and everyone else waited for 0.45 seconds ([measured](/docs/architecture/cost#measured)).
 
-**What is sent in parts is the rows as they were when it began.** A row that is written over, or deleted, before a device has been sent it
-is first copied as it was into a table of Mofu's, `mofu_copies`, in the same transaction (copy on write). So the sending always has an end, however much the app writes, and the
-device then shows one moment of the actor. What changed since goes after it as the next difference.
+**What is sent in parts is the rows as they were when sending began.** Before a row that a device has not yet been sent is overwritten or deleted,
+Mofu copies it as it was into its own table, `mofu_copies`, in the same transaction (copy on write). So sending always finishes, however much the app writes, and the
+device then shows one moment of the actor. What changed since then follows as the next difference.
 
-- **With no one being sent parts nothing is copied**, which is nearly always. A change then costs what it did.
-- **A copy serves everyone** who has still to be sent that version of the row. It is dropped once all of them have passed it, or have gone: their sockets
+- **When no device is being sent parts, nothing is copied**, which is nearly always the case. A change then costs what it did before.
+- **One copy serves every device** that has still to be sent that version of the row. Mofu drops it once all of them have passed it, or have gone: their sockets
   closed, or the actor started again without them.
-- **A device holds its moment for a time, and not for as long as its socket is open.** It has two minutes from each part to ask for the next.
-  Then the alarm closes it, and what was kept for it goes.
-- **There is a limit to what is kept**, 1 GB, for devices that do ask but slowly. Past it the one that has come least far is closed and begins again, until what is
-  left is under the limit or one device is left. The last one is never closed for it: closed, it would be sent the same again and closed again, for ever, as it was
-  before this rule (20,000 rows with 4,000 of them written over for each part sent, and room for 1 MB: 114 MB sent in 40 tries and none ended; with the rule, one try). What is kept for one device is never more than the rows it is being sent, so an actor
-  may come to hold what one difference takes beyond the limit. It is looked at after each transaction.
-- **Tombstones wait too.** One that such a device has still to be told of does not expire before the device has it or is closed.
+- **A device keeps its moment for a limited time, not for as long as its socket is open.** It has two minutes after each part to ask for the next.
+  Then the alarm closes it, and what was kept for it is dropped.
+- **There is a limit on what is kept**, 1 GB, for devices that do ask, but slowly. Past the limit, Mofu closes the device that has got least far, and it begins again; this repeats until what is
+  left is under the limit or one device is left. The last device is never closed for this reason: once closed, it would be sent the same data and closed again, forever, as happened
+  before this rule (20,000 rows with 4,000 of them overwritten for each part sent, and room for 1 MB: 114 MB sent in 40 tries and none finished; with the rule, one try). What is kept for one device is never more than the rows it is being sent, so an actor
+  may come to hold what one difference takes beyond the limit. Mofu checks the limit after each transaction.
+- **Tombstones wait too.** A tombstone that such a device has yet to be told about does not expire before the device has it or is closed.
 
-So what a reconnect reads grows with what changed, not with the tables. Of time away there is one period, the 90 days a
-delete is remembered: a row that changed says so for good, and one that is gone cannot
+So what a reconnect reads grows with what changed, not with the size of the tables. Only one length of absence matters: the 90 days for which a
+delete is remembered. A row that changed says so permanently, and a row that is gone cannot
 ([Tombstone expiry](/docs/spec/actor-state#tombstone-expiry)).
 
-**A tombstone is of one life of a row.** A key deleted and made again leaves one for each time. A reaction put on and
-taken off a thousand times leaves a thousand, until they expire.
+**A tombstone belongs to one life of a row.** A key that is deleted and created again leaves one tombstone each time. A reaction added and
+removed a thousand times leaves a thousand, until they expire.
 
-**Mofu's record of a row is in the row.** A Durable Object is billed by the
-row written, and holds 10 GB at most. So on the server Mofu keeps what it
-knows of a row in columns of its own on the app's table, and an update
-writes the app's row, and one index beside it.
+**Mofu's record of a row is in the row.** A Durable Object is billed per
+row written and stores at most 10 GB. So on the server Mofu keeps what it
+knows about a row in its own columns on the app's table, and an update
+writes the app's row and one index next to it.
 
-| Column | Holds | Why a column of its own |
+| Column | Contains | Why a separate column |
 | --- | --- | --- |
-| `_mofu_arrival` | the version at which the row was inserted. Written once | Pages are cut by it. With the partition's column it is one index, so a page is one range of that index and no join ([Partial sync](/docs/architecture/partial-sync)) |
-| `_mofu_version` | the greatest version of the row and its columns. Written with every change | Catch-up finds by it the rows that changed, through an index of its own |
-| `_mofu_visibility` | nothing, for a row everyone is sent. Otherwise the identities it is for, or those it is not for, as JSON; for a row that follows a parent, with the parent's taken in. Written once | The app's queries look at it, through `isVisibleTo`, as the actor does before it sends a row |
-| `_mofu_metadata` | the row's generation and those of inserts coalesced into it, the versions of only those columns changed since the insert, the generations of only those columns restarted, and the edit times of only those columns resolved by `latestEdit`, packed into one value | Mofu reads it whole and writes it whole, and nothing is looked up by it |
-| `_mofu_bytes` | on a table whose rows have a parent: the bytes the row was counted as among what follows those above it, when it was last written | What is taken away when it goes is what was added, whatever the definition is by then |
-| `_mofu_following` | on a table whose rows others follow: the bytes of all that follows the row. Written with each of those, and never with the row's version | No more follows a row than is sent with it, and no write reads them to know ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)) |
+| `_mofu_arrival` | the version at which the row was inserted. Written once | Pages are split by it. Together with the partition's column it is one index, so a page is one range of that index, with no join ([Partial sync](/docs/architecture/partial-sync)) |
+| `_mofu_version` | the greatest version of the row and its columns. Written with every change | Catch-up uses it, through its own index, to find the rows that changed |
+| `_mofu_visibility` | nothing, for a row that is sent to everyone. Otherwise the identities it is for, or those it is not for, as JSON; for a row that follows a parent, with the parent's visibility included. Written once | The app's queries read it, through `isVisibleTo`, as the actor does before it sends a row |
+| `_mofu_metadata` | the row's generation and those of the inserts coalesced into it, the versions of only the columns changed since the insert, the generations of only the columns restarted, and the edit times of only the columns resolved by `latestEdit`, packed into one value | Mofu reads it whole and writes it whole, and looks nothing up by it |
+| `_mofu_bytes` | on a table whose rows have a parent: the bytes the row was counted as, among what follows the rows above it, when it was last written | What is subtracted when the row is deleted is what was added, whatever the definition is by then |
+| `_mofu_following` | on a table whose rows others follow: the bytes of everything that follows the row. Written with each of those rows, and never with the row's version | No more follows a row than is sent with it, and no write has to read those rows to know ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)) |
 
-- **Every synced table has the first four**, and the index on the version. The one on the arrival is made where a table is
-  partitioned or paged. A table whose rows follow others has one on the columns that name the parent, unless its key
+- **Every synced table has the first four**, and the index on the version. The index on the arrival is created where a table is
+  partitioned or paged. A table whose rows follow others has an index on the columns that name the parent, unless its key
   begins with them. Mofu adds them when it sets the table up; the app
-  does not declare them, and a name that begins `_mofu_` is not the
-  app's to use on a synced table.
-- **They are the server's alone.** No device is sent them, no contract
-  names them, and the protocol does not say how an actor stores what it
-  keeps ([Actor state](/docs/spec/actor-state)). What is packed, and
-  how, can change with a migration on the server and no client released.
-- **The device is not the same, on purpose.** There the tables are the
+  does not declare them, and the app may not use a name that begins with
+  `_mofu_` on a synced table.
+- **They exist only on the server.** No device is sent them, no contract
+  names them, and the protocol does not say how an actor stores its
+  state ([Actor state](/docs/spec/actor-state)). What is packed, and
+  how, can change with a migration on the server and no client release.
+- **The device is different on purpose.** There the tables are the
   app's, written by its library and its migrations, and Mofu adds no
   column ([Design principles](/docs/project/principles)). On the server every
   write to a synced table already goes through Mofu.
-- **What is not a row's stays in tables of Mofu's**: tombstones (the row
+- **What does not belong to a row stays in Mofu's own tables**: tombstones (the row
   is gone), each client's last batch, the actor's
-  own id and version, how far it has told what is downstream, and the event log, where there is one.
+  own id and version, how far it has delivered downstream, and the event log, where there is one.
 
-This is decided now because changing it later would rewrite every row in
-every sync actor, at the price of the rows written.
+This is decided now because changing it later would mean rewriting every
+row in every sync actor, at the cost of the rows written.
 
-**Rows that were there before Mofu are copied in.** An app may have had its data in
-the actor before it used Mofu. A synced table begins empty, and the rows are written
-into it from the table they were in, by the app's own `insert`, as the actor starts:
+**Rows that existed before Mofu are copied in.** An app may have had its data in
+the actor before it used Mofu. A synced table starts empty, and the app's own `insert` writes the rows
+into it from their old table as the actor starts:
 
-- **It needs nothing of Mofu's.** `mofu()` holds every event back until it has started, with the
-  Durable Object's own `blockConcurrencyWhile`. The app's migrations are run in it (`migrate`); what the app holds back after is
-  done after, the copy; and the first request waits for all of it.
-- **It is a part at a time, each part a transaction** that deletes the old rows it copied. So what is
-  left of the old table says where to go on from.
-- **The app says the order and whom each row is for.** The order of the writes is the order of
+- **It needs nothing extra from Mofu.** `mofu()` holds every event back until it has started, with the
+  Durable Object's own `blockConcurrencyWhile`. The app's migrations run inside it (`migrate`); what the app holds back afterwards,
+  the copy, runs after that; and the first request waits for all of it.
+- **It runs one part at a time, each part a transaction** that deletes the old rows it copied. So what is
+  left of the old table says where to resume.
+- **The app decides the order and whom each row is for.** The order of the writes is the order of
   [arrival](#the-order-rows-arrived-in), and so of pages.
-- **`onChange` is told of it, as of any write.** Another actor that follows these rows needs that. A
-  notification to a person does not, and the app leaves those out until the copy is done, which it
-  notes in the actor's storage ([how](/docs/guides/existing-data#on-the-server)).
-- **A synced table that has rows when Mofu first sets it up stops the actor**, with the
+- **`onChange` is told about it, as about any write.** Another actor that follows these rows needs that. A
+  notification to a user does not, so the app skips those until the copy is done, which it
+  records in the actor's storage ([how](/docs/guides/existing-data#on-the-server)).
+- **A synced table that already has rows when Mofu first sets it up stops the actor**, with the
   table's name. Taken as they are, rows meant to exclude someone would be sent to everyone.
 
 The steps are in [Add sync to an app with existing data](/docs/guides/existing-data#on-the-server).
 
 **The app's own writes go through Mofu.** A scheduled job, or a call from
-another actor, changes a synced table by calling a function of Mofu's, which
+another actor, changes a synced table by calling a Mofu function, which
 gives the change a version and sends it like any other. A plain SQL write
 to a synced table on the server would reach no device.
 
-**The app is told.** At the end of every transaction that changed synced tables, Mofu calls a function of the app's with what
-changed ([When `onChange` is called](#when-changed-is-called)). What the rows are now, the app reads from its own tables.
+**The app is told.** At the end of every transaction that changed synced tables, Mofu calls one of the app's functions with what
+changed ([When `onChange` is called](#when-changed-is-called)). The app reads the current rows from its own tables.
 
 ### The event log
 
-Sync needs the state and nothing else. Some things need each change, with what a row held before: a notification that
-a task is done, or a note that another actor has something to take. For them there is one thing:
+Sync needs the state and nothing else. Some things need each change, along with what a row contained before: a notification that
+a task is done, or a note that another actor has something to take. For those there is one mechanism:
 **as a transaction ends, the app is told what it changed, and may write in it.**
 
-| | Needs | Kept for it |
+| Consumer | Needs | Kept for it |
 | --- | --- | --- |
-| **Devices**, and what is [downstream](/docs/architecture/downstream) | what rows have come to | nothing beside the state |
+| **Devices**, and what is [downstream](/docs/architecture/downstream) | the current state of the rows | nothing besides the state |
 | **`onChange`** | each change, once, in order | nothing, until it throws |
 
-The **event log** is the table behind `onChange`: a transactional outbox, written in the transaction of the change where `onChange`
-threw, and emptied as each is told. An app that names no `onChange` has none. Nothing in sync
-reads it, so however long it grows, no device ends in another state.
+The **event log** is the table behind `onChange`: a transactional outbox, written in the change's transaction when `onChange`
+throws, and emptied as `onChange` is told of each entry. An app that sets no `onChange` has no event log. Nothing in sync
+reads it, so however long it grows, no device ends up in a different state.
 
 ### When `onChange` is called [#when-changed-is-called]
 
-`onChange` is the last part of the transaction that changed something: after the app's checks and writes, and before
-the commit. It runs in a savepoint of its own.
+`onChange` is the last step of the transaction that changed something: after the app's checks and writes, and before
+the commit. It runs in its own savepoint.
 
-- **What it writes to the actor's database is kept with the change, or not at all.** So for rows of the actor's own,
-  each change is told once: never missed, and never twice. In the ordinary course nothing is written down for it.
-- **Where it throws, the change stands.** The error is logged, what it wrote is undone, and whoever made the change is not
-  told of an error. What it was to be told goes into [the event log](#the-event-log), in the same transaction.
-- **Then it is told from there, in order.** Later changes are added behind, and none is told before those ahead of it. Mofu tries
-  after the next transaction, at its next alarm and as the actor next starts, each entry in a transaction that removes it.
-  A mistake in the code therefore stops the telling, and not the syncing, until it is mended; an app that would rather go on
-  catches the error itself. Nothing is dropped meanwhile, so the event log grows for as long as `onChange` fails, and the app is told its size.
-- **What is told from there is `late`.** That is the change it threw on, and each change added behind it, which is told for the
-  first time and late all the same. The rows are then as they are now, with later changes in them. An `onChange` that adds to what it
-  holds for a row that was added, and reads the rows for anything else, would count one twice: of a late change it reads the rows.
-- **A transaction that changed more than 1 MB is told in several calls**, cut between rows, so that none holds more than the actor has
-  memory for. In the event log each is an entry. So `onChange` does not take one call for the whole of what a write did.
-- **A delete is told once.** Rows that followed the deleted row are deleted too, and `onChange` is told only of the row itself, as devices are.
+- **What it writes to the actor's database is kept with the change, or not at all.** So for the actor's own rows,
+  each change is told exactly once: never missed, and never twice. Normally nothing is written down for this.
+- **If it throws, the change stands.** Mofu logs the error and undoes what `onChange` wrote, and whoever made the change is not
+  told of an error. What `onChange` was to be told goes into [the event log](#the-event-log), in the same transaction.
+- **Then it is told from the event log, in order.** Later changes are added behind, and none is told before those ahead of it. Mofu retries
+  after the next transaction, at its next alarm and when the actor next starts, each entry in a transaction that removes it.
+  A bug in the code therefore stops the telling, not sync, until it is fixed; an app that would rather continue
+  catches the error itself. Nothing is dropped in the meantime, so the event log grows for as long as `onChange` fails, and the app is told its size.
+- **What is told from the event log is `late`.** That is the change `onChange` threw on, and each change added behind it, which is told for the
+  first time and is late all the same. By then the rows are in their current state, with later changes included. An `onChange` that adds to a
+  value it keeps when a row is added, and reads the rows for anything else, would count one twice. So for a late change it reads the rows.
+- **A transaction that changed more than 1 MB is told in several calls**, split between rows, so that no call holds more than the actor has
+  memory for. In the event log each call is an entry. So `onChange` does not get everything a write did in one call.
+- **A delete is told once.** Rows that followed the deleted row are deleted too, and `onChange` is told only about the row itself, as devices are.
   Whatever keeps a copy deletes them from it too.
-- **What it writes to synced tables joins the transaction**, and is told in a call of its own when this one has returned. Calls
-  never overlap. A `onChange` that always writes never ends.
-- **Devices hear after the commit**, of the change and of what `onChange` wrote to synced tables. What it broadcasts goes then too.
-- **Writes inside `mofu.transaction` are told at its end**, and not at all if it throws. A transaction begun on the storage itself is not known to Mofu, so
+- **What it writes to synced tables joins the transaction**, and is told in a separate call after this one returns. Calls
+  never overlap. An `onChange` that always writes never ends.
+- **Devices hear after the commit**, about the change and about what `onChange` wrote to synced tables. What it broadcasts is sent then too.
+- **Writes inside `mofu.transaction` are told when it ends**, and not at all if it throws. Mofu does not know about a transaction begun on the storage itself, so
   Mofu's writes are not put inside one.
 - **If it brings the actor down**, by memory or by time, the change is undone with it: nothing had been committed. A device
-  sends the batch again, and meets the same. `onChange` should do little, and leave the rest to a row and the alarm.
-- **It is synchronous**, and an async function is refused, as for every transaction. A `onChange` that is added to an app later begins with
-  what changes from then on.
+  sends the batch again, and the same thing happens. `onChange` should do little, and leave the rest to a row and the alarm.
+- **It is synchronous**, and an async function is refused, as for every transaction. An `onChange` that is added to an app later starts with
+  the changes made from then on.
 
 ### Work outside the actor
 
-A push notification, or a call to another actor, cannot be in a transaction. It may fail after the change was told,
-and Mofu does not try it again. So where it must happen, `onChange` writes down that it is to be done:
+A push notification, or a call to another actor, cannot be part of a transaction. It may fail after the change was told,
+and Mofu does not retry it. So where the work must happen, `onChange` records that it is to be done:
 
-1. `onChange` puts a row in a table of the app's that is not synced. It is kept with the change, so it is not lost;
-2. the work is begun from the row, after `onChange` and at each alarm while the row is there ([The one alarm](#the-one-alarm));
+1. `onChange` inserts a row into one of the app's tables that is not synced. The row is kept with the change, so it is not lost;
+2. the work is started from the row, after `onChange` and at each alarm while the row is there ([The one alarm](#the-one-alarm));
 3. the row is deleted when the work has succeeded.
 
-The work may be done twice: the actor may stop between 2 and 3. So the other end is given a key to know it by, and drops what it has had:
-**the actor, the version, and whom it is for.** An actor gives each version once.
+The work may be done twice: the actor may stop between steps 2 and 3. So the other end is given a key to recognize it by, and drops what it has already received:
+**the actor, the version, and whom it is for.** An actor issues each version once.
 
-Where the other end is a sync actor there is less to do: it takes the whole of what is its own, and doing that twice comes to the
-same ([From one sync actor to another](/docs/architecture/actor-to-actor)).
+Where the other end is a sync actor there is less to do: it takes the whole of what belongs to it, and doing that twice has the
+same result ([From one sync actor to another](/docs/architecture/actor-to-actor)).
 
-How this compares with a transactional outbox of the app's own:
+How this compares with the app's own transactional outbox:
 
-| | The app's row and the change | Where writing the row fails |
+| Approach | The app's row and the change | If writing the row fails |
 | --- | --- | --- |
 | **A transactional outbox** | one transaction | the change fails too |
-| **A row written in `onChange`** | one transaction | the change stands, and the row is written when `onChange` is told it again, from the event log |
-| **A row written beside a write of the app's, in one `mofu.transaction`** | one transaction | the change fails too |
+| **A row written in `onChange`** | one transaction | the change stands, and the row is written when `onChange` is told of the change again, from the event log |
+| **A row written next to one of the app's writes, in one `mofu.transaction`** | one transaction | the change fails too |
 
-In none is the row lost. The second is for what devices write too: a person's edit is
-not refused because a notification of it could not be written down.
+The row is lost in none of them. The second is for what devices write too: a user's edit is
+not refused because a notification about it could not be recorded.
 
 ### The one alarm
 
-A Durable Object has one alarm. Mofu sets it for its own work, and the app may use it as well, with Cloudflare's own
-`setAlarm`. Mofu schedules nothing for the app. The two share it by one rule: **the alarm is only ever brought forward, and
-whoever is woken looks at what is due.**
+A Durable Object has one alarm. Mofu sets it for its own work, and the app may use it too, with Cloudflare's own
+`setAlarm`. Mofu schedules nothing for the app. The two share the alarm under one rule: **the alarm is only ever moved earlier, and
+whoever is woken checks what is due.**
 
 ```ts
 async alarm() {
@@ -424,48 +424,48 @@ async wakeBy(at: number) {
 }
 ```
 
-- **Mofu keeps to it.** It sets the alarm only where there is none or its own work is due sooner, never deletes it, and looks in a
-  task of its own, so that an alarm the app sets in the same turn is seen.
-- **The app may be woken early**, for Mofu's work. So a wake says nothing of whose it is. The app keeps in its storage when each thing is
+- **Mofu follows the rule.** It sets the alarm only when there is none or its own work is due sooner, never deletes it, and checks in a
+  task of its own, so that it sees an alarm the app sets in the same turn.
+- **The app may be woken early**, for Mofu's work. So a wake says nothing about whose work is due. The app records in its storage when each thing is
   due, as Cloudflare [shows for several events](https://developers.cloudflare.com/durable-objects/api/alarms/).
-- **Mofu goes first in `alarm`.** Its next alarm is then set before the app's code runs, and stands though that throws.
-  Mofu catches what fails in its own work, and tries again later: Cloudflare gives up on a handler that throws after six more tries.
+- **Mofu goes first in `alarm`.** Its next alarm is then set before the app's code runs, and stays set even if that code throws.
+  Mofu catches what fails in its own work, and retries later: Cloudflare gives up on a handler that throws after six more tries.
 
-What is promised, of the data and of the work:
+What is guaranteed, for the data and for the work:
 
-| | |
+| Guarantee | When |
 | --- | --- |
-| **Nothing is lost** | Always, whatever becomes of the alarm. What is owed is in the actor's database: what `onChange` has not had, how far what is downstream was told, and objects to delete |
-| **What is owed is done in time** | While an `alarm` of the app's calls `super.alarm()` and only brings the alarm forward. Then no request is needed |
+| **Nothing is lost** | Always, whatever happens to the alarm. What is owed is in the actor's database: what `onChange` has not been told, how far downstream has been told, and objects to delete |
+| **What is owed is done in time** | While any `alarm` the app defines calls `super.alarm()` and only moves the alarm earlier. Then no request is needed |
 | **What is owed is done at the next access** | Otherwise. Any request, write or start sets the alarm again |
 
-With no access, then, the work of Mofu's waits without end where:
+So with no access, Mofu's work waits indefinitely where:
 
-- the app deleted the alarm. One put off to later is only late, since Mofu works at that wake too;
+- the app deleted the alarm. An alarm moved to a later time only delays the work, since Mofu works at that wake too;
 - the actor stopped in the moment between a write and the alarm for it;
-- the actor was woken and could not start, as where its own migration failed, for as long as Cloudflare tries.
+- the actor was woken and could not start, for example because its own migration failed, for as long as Cloudflare tries.
 
-What waits is telling what is downstream, a `onChange` that threw, tombstones that have expired, rows kept for a device that stopped asking, and objects to delete. Sync does not:
-a device that connects is an access. An app that must have an end to it calls its actors from a Cron Trigger, by
-[its own list](/docs/architecture/actors#the-app-keeps-the-list). Mofu does not, since it would wake every actor there is for the few that wait.
+What waits is telling downstream, an `onChange` that threw, tombstones that have expired, rows kept for a device that stopped asking, and objects to delete. Sync does not wait:
+a device that connects is an access. An app that needs the wait to end calls its actors from a Cron Trigger, using
+[its own list](/docs/architecture/actors#the-app-keeps-the-list). Mofu does not, because that would wake every actor there is for the few that are waiting.
 
-**Of what was deleted the actor keeps the key** and not what the row held, until the tombstone expires, but where the event log has
-yet to tell of it. Nor does catch-up reach what has already left: a device
+**For a deleted row, the actor keeps the key** and not what the row contained, until the tombstone expires, except where the event log has
+yet to tell of it. Catch-up also does not reach what has already left the actor: a device
 that had the row and is offline, a stream, a backup. Each
-forgets in its own time. A document that merges may keep in itself what
-was deleted from it; that is its format's.
+forgets in its own time. A document that merges may keep inside itself what
+was deleted from it; that is up to its format.
 
 ## When the tables change
 
-There is no moment at which every sync actor is migrated: there may be very
-many, and most are asleep.
+There is no moment at which every sync actor is migrated: there may be
+very many, and most are asleep.
 
-- **A sync actor changes its tables when it next wakes.** The app gives its own
-  migrations to `mofu()` (`migrate`), which runs them before the actor takes anything.
+- **A sync actor changes its tables when it next wakes.** The app passes its own
+  migrations to `mofu()` (`migrate`), which runs them before the actor accepts anything.
 - **Mofu then makes its own records match.** It drops the versions it kept
   for a column or table that is gone. A new column needs none: every row
-  holds the default, as it does on every device, and the column gets a
+  has the default, as it does on every device, and the column gets a
   version when someone first sets it.
-- **Which older definitions a sync actor takes is the app's to say** (`alsoAccept`). One
-  is dropped from the list before a column or table is removed, so that no app still sending
+- **The app decides which older definitions a sync actor accepts** (`alsoAccept`). A definition
+  is removed from the list before a column or table is removed, so that no app still sending
   it can connect.

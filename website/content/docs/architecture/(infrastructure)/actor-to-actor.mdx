@@ -2,31 +2,31 @@
 title: From one sync actor to another
 ---
 
-Some rows of one sync actor must show in another: a person's tasks, from
-every workspace, in one list of their own. What to show, and in what form, is the app's rule.
-What is hard is that the two are in different places: a call may be lost, an answer may come late,
+Some rows of one sync actor need to appear in another: a person's tasks, from
+every workspace, in one list of their own. Which rows to show, and in what form, is the app's rule.
+The hard part is that the two actors are in different places: a call may be lost, an answer may arrive late,
 and the two cannot be changed in one transaction.
 
-Two things make it safe. **That there is news is stored, not only said**, and **the receiver takes the whole of what
-is its own**, not what changed.
+Two things make it safe. **The fact that there is news is stored, not only announced**, and **the receiver takes the complete set of
+its own rows**, not just what changed.
 
-`copy` does both, for rows that a column names another actor in. The app says which rows, of which table, into which, and gives it to
-the two actors. In order:
+`copy` does both, for rows in which a column names another actor. The app declares which rows, of which table, go into which table, and gives the declaration to
+both actors. In order:
 
-1. Something changes in the workspace's sync actor. In the same transaction Mofu notes which persons' actors are owed their rows again:
-   whoever a changed row names, whoever it named until then, and whoever may connect now and could not, or the other way.
-   The note is kept with the change, so none is forgotten.
-2. After the commit it sends each of them all that is theirs there, and takes each off once it has answered. An alarm tries those that are left.
-3. In one transaction the person's sync actor makes its rows of that workspace the same as what it was sent: what is new is inserted,
-   what differs is updated, what is not among them is deleted. Only what differs is written, and sent to the person's devices.
+1. Something changes in the workspace's sync actor. In the same transaction, Mofu records which persons' actors are owed their rows again:
+   anyone a changed row names, anyone it named until then, and anyone who may connect now and could not before, or the reverse.
+   The record is stored with the change, so none is forgotten.
+2. After the commit, the actor sends each of them everything that is theirs there, and removes each record once that actor has answered. An alarm retries the ones that are left.
+3. In one transaction, the person's sync actor makes its rows of that workspace match what it was sent: new rows are inserted,
+   rows that differ are updated, and rows that are not in the set are deleted. Only the differences are written, and sent to the person's devices.
 
-<Callout title="A trial" type="warn">
-`copy` is a trial, and is not yet a part of what Mofu promises: its name and its form may change, or it may go.
+<Callout title="Experimental" type="warn">
+`copy` is experimental, and is not yet part of what Mofu promises: its name and its shape may change, or it may be removed.
 </Callout>
 
 <Callout title="Not released" type="warn">
-The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
-for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
+The code comes from [the example app](/docs/build) and may change before the first release. The TypeScript version is built, except
+for [what is listed as missing](/docs/reference/packages#not-there-yet). Nothing is built in Swift, Kotlin or Rust.
 </Callout>
 
 ```ts title="server/sync.ts"
@@ -50,38 +50,38 @@ copies: [assigned.with(this.env.PEOPLE)],
 copies: [assigned.with(this.env.WORKSPACES)],
 ```
 
-**One at a time, and in order.** A workspace sends one at a time, and what is noted meanwhile is sent with the next: so many changes in a
-short time are few messages. Each carries the version it is of, and an actor leaves one that is older than what it took.
+**One at a time, and in order.** A workspace sends one message at a time, and whatever is recorded in the meantime is sent with the next one: so many changes in a
+short time become few messages. Each message carries the version it reflects, and an actor ignores one that is older than what it has already taken.
 
-**The note has the version of the change.** What was sent is taken off only where nothing newer was noted meanwhile, so
-a change that comes during the call is sent again.
+**The record has the version of the change.** What was sent is removed only if nothing newer was recorded in the meantime, so
+a change that arrives during the call is sent again.
 
-**What a person is sent is what a device of theirs could be.** A row that is hidden from them is not among them, and whoever may not
-connect is sent none: so the copy of someone who left a workspace loses its rows of it.
+**A person is sent what one of their devices could be sent.** A row that is hidden from them is not included, and anyone who may not
+connect is sent no rows: so the copy of someone who left a workspace loses its rows of that workspace.
 
-**A copy that is said otherwise is sent to everyone again**: other columns, or another table.
+**A copy whose declaration changes is sent to everyone again**: different columns, or a different table.
 
-It was run in workerd with tasks given, given to another and deleted, members who left and came back, a row hidden from its assignee, and sends that failed.
-It was not run with actors stopped at each step, nor where the actor that takes a copy refuses a row of it, and what becomes of the rows of a workspace that has ended is not built.
+It was run in workerd with tasks assigned, reassigned and deleted, members who left and came back, a row hidden from its assignee, and sends that failed.
+It was not run with actors stopped at each step, or where the actor that takes a copy refuses a row of it. What happens to the rows of a workspace that has ended is not built.
 
 ## What it costs
 
-The whole is read at each change: every task of that person in that workspace, read from a local database and
-sent between two actors, in one answer. For tens or hundreds of rows that is nothing to save. It needs no versions
-of another actor, no rule for deletes that have expired, and no second way for the first time.
+The complete set is read at each change: every task of that person in that workspace, read from a local database and
+sent between two actors, in one answer. For tens or hundreds of rows there is nothing worth saving. It needs no versions
+of another actor, no rule for deletes that have expired, and no separate path for the first time.
 
-For something much larger it would be too much at each change. Then it is better not to copy rows, but to connect the device to
-the actor they are in, or to look for them in a [projection](/docs/architecture/downstream#a-projection). An answer "what came
-after" for such a case was designed and left out of version 1
+For something much larger, that would be too much at each change. Then it is better not to copy rows, but to connect the device to
+the actor they are in, or to query them in a [projection](/docs/architecture/downstream#a-projection). A "what came
+after" answer for such a case was designed and left out of version 1
 ([Roadmap](/docs/project/roadmap)).
 
-`copy` knows one condition: the rows a column names an actor in. A copy that is
-"these rows, for as long as that is shared" is another, and such conditions
-are the app's ([Partial sync](/docs/architecture/partial-sync)): it writes them with `onChange` and its own calls between actors.
+`copy` knows one condition: rows in which a column names an actor. A copy defined as
+"these rows, for as long as that is shared" is a different condition, and such conditions
+are the app's to implement ([Partial sync](/docs/architecture/partial-sync)): it writes them with `onChange` and its own calls between actors.
 
-Where the device can do it, it may be simpler there. A device is connected
-to the person's sync actor and the workspace's alike, so the app can write the
-workspace's row and the person's copy in one local transaction, and Mofu syncs
+Where the device can do the work, doing it there may be simpler. A device is connected
+to both the person's sync actor and the workspace's, so the app can write the
+workspace's row and the person's copy in one local transaction, and Mofu sends
 each to its own sync actor. That works offline and needs no call between
-actors. It does not cover changes made on the server, nor a device running
-an older app.
+actors. It does not cover changes made on the server, or a device running
+an older version of the app.

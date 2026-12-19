@@ -2,58 +2,58 @@
 title: Partial sync
 ---
 
-By default a device holds every row of a synced table. For a table that
-only grows (the lines of a chat, a feed, a log people read) the app marks
-it **paged**, in the sync definition:
+By default, a device holds every row of a synced table. For a table that
+only grows (the messages of a chat, a feed, a log people read), the app marks
+the table **paged** in the sync definition:
 
-- **A device holds the newest rows, and older ones as it asks.** It asks
-  for the newest page first, and from then on receives every new row.
-  Older rows come a page at a time when the app asks, from where it left off or from
-  anywhere else. After time away it is sent what came meanwhile.
-  Where that is more than the server keeps or will send, it starts over,
-  and takes the newest page again.
+- **A device holds the newest rows, and loads older ones on request.** It
+  requests the newest page first, and from then on receives every new row.
+  Older rows arrive a page at a time when the app asks, continuing from where it left off or from
+  anywhere else. After time away, the device is sent what it missed.
+  If that is more than the server keeps or will send, the device starts over
+  and loads the newest page again.
 - **Pages are cut in the order rows reached the server.** The server
-  already numbers every row by when it was made there, so the app adds no
-  column. A new row is always the newest, so a page once held stays whole:
-  nothing later lands inside it. The app sorts and shows the rows by any
-  column it likes; only where the pages are cut is fixed.
-- **The app can read where a row stands.** The number a row arrived at is
-  kept on the device beside the row, and the app can read it: to say which
+  already numbers every row by when it was created there, so the app adds no
+  column. A new row is always the newest, so a page the device already holds
+  stays complete: nothing later lands inside it. The app sorts and displays
+  the rows by any column it likes; only the page boundaries are fixed.
+- **The app can read a row's position.** The device stores the number a row
+  arrived at next to the row, and the app can read it: to tell which
   of two rows came first, or to keep "read up to here" as a number that
-  only grows. A row the device made has none until the server has confirmed it.
-  So the app needs no counter of its own handed out by the server, and the
-  key stays one made on the device.
-- **Everything else is the same**: writing, the rule for each column,
+  only grows. A row the device created has no number until the server has confirmed it.
+  So the app needs no server-issued counter of its own, and the
+  key remains one generated on the device.
+- **Everything else is the same**: writes, the rule for each column,
   counters, deletes. A device writes to the rows it holds.
-- **Starting over is cheap.** A device that must take the sync actor again
-  is sent nothing of a paged table, and asks for one page of it.
-- **Searching is the app's; bringing the rows in is Mofu's.** A device
-  cannot search rows it does not hold. The app asks its own server, gets
-  back keys, and hands them to Mofu, which fetches those rows over its own socket. From then on they are held
-  like any others: kept current, and read through the app's own library.
-  Rows are not put into the device's tables from anywhere else, because
-  only what comes in order on the socket is known to be no older than what
+- **Starting over is cheap.** A device that needs a full resync of the sync
+  actor is sent no rows of a paged table, and requests one page of it.
+- **The app searches; Mofu loads the rows.** A device
+  cannot search rows it does not hold. The app queries its own server, gets
+  back keys, and gives them to Mofu, which fetches those rows over its own socket. From then on the device holds them
+  like any other rows: kept up to date, and read through the app's own library.
+  Rows are never written into the device's tables from any other source, because
+  only what arrives in order on the socket is known to be no older than what
   the device has.
-- **What it does not do.** Pages cannot be cut any other way than by
+- **What it does not do.** Pages cannot be cut by anything other than
   arrival version: not "next month's events", not "the rows that are mine". And
   Mofu runs no query on the server for the app.
 
-**Rows chosen by a condition are not synced as such**, and that is meant. A
+**Mofu does not sync rows selected by a condition**, and that is deliberate. A
 device that held "the rows where this is true" would need the server to
-work out, for every reader, which rows came into view and which left it
+compute, for every reader, which rows entered the view and which left it
 with each change. Mofu's answer to "these people see these rows" is a sync
 actor for them ([Access control](/docs/architecture/access)). A table that is not synced at all is simply not
-given to `synced`.
+passed to `synced`.
 
 ## In the app
 
 <Callout title="Not released" type="warn">
-The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
-for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
+The code comes from [the example app](/docs/build) and may change before the first release. The TypeScript packages are built, except
+for [what is listed as missing](/docs/reference/packages#not-there-yet). Nothing is built in Swift, Kotlin or Rust.
 </Callout>
 
-A screen says what it shows: a sync actor, or of a partitioned table one
-partition. It [holds](/docs/architecture/device#holding-many-connected-to-some) that for as long as it is shown. Here Alice, Bob, Charlie
+A screen declares what it shows: a sync actor, or one partition of a
+partitioned table. It [holds](/docs/architecture/device#holding-many-connected-to-some) that for as long as it is on screen. Here Alice, Bob, Charlie
 and Dana each open a channel of a workspace and scroll up.
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
@@ -138,25 +138,25 @@ sync.actor(&sync_gen::WORKSPACE, "design-team").load_rows(message::Entity, ["m-8
 </Tab>
 </Tabs>
 
-- **`status` says whether the channel is here**, and `ranges` how much of it. A range begins after one arrival and ends with another. One that begins
-  after 0 has the first row: it has nothing older, and the app can show
+- **`status` says whether the channel is on the device**, and `ranges` says how much of it. A range begins after one arrival and ends with another. A range that begins
+  after 0 includes the first row: there is nothing older, and the app can show
   the start of the channel instead of a button.
-- **A `load` ends when its rows are in the app's table.** Offline it waits, and where Mofu has stopped trying it fails
+- **A `load` call completes when its rows are in the app's table.** Offline it waits, and once Mofu has stopped trying it fails
   ([What waits, and what fails](/docs/architecture/device#what-waits-and-what-fails)).
-- **The server keeps nothing of what a device holds.** The device asks for what is held and not yet
-  here on whichever connection there is, so one that is lost loses nothing, and what one tab brings in is there for all.
-- **Left, a channel stays for a while** ([How long rows stay](/docs/architecture/device#how-long-rows-stay)).
-- **A row brought in by its key stands alone.** `loadOlder` goes on from the newest rows back, and not from that row.
-- **A page comes however much is written.** A device that is being sent more than one message holds is answered all the same, and
-  shows the page with the changes it was being sent.
-- **Reading does not change.** The rows are in the app's own table; the
-  app reads them through its library, which notices new ones as it does
+- **The server stores nothing about what a device holds.** The device requests what it holds and does not yet
+  have, on whichever connection is available. So a lost connection loses nothing, and what one tab loads is available to every tab.
+- **After the user leaves a channel, its rows stay for a while** ([How long rows stay](/docs/architecture/device#how-long-rows-stay)).
+- **A row loaded by its key stands alone.** `loadOlder` continues back from the newest rows, not from that row.
+- **A page arrives however much is being written.** A device that is being sent more than one message holds still gets its answer, and
+  shows the page together with the changes it was being sent.
+- **Reading does not change.** The rows are in the app's own table. The
+  app reads them through its library, which notices new rows as it notices
   any write.
 
 ## Reading on from anywhere
 
 Holding a channel and reading back from its end gives one range, from some row to the newest. A chat that opens where its reader left off, a thousand
-messages back, needs another, with rows between the two that nobody has asked for.
+messages back, needs a second range, with rows between the two that nobody has requested.
 
 ```ts
 // A page on each side of the place, and the newest page as ever.
@@ -170,44 +170,44 @@ await channel.loadOlder({ range: left })
 await channel.loadNewer(left)
 ```
 
-- **The app is told where rows are missing.** Within a range none is. Between one range and the next there may be some, so
-  a list that runs from one into the other has to say so, or show one range alone. The numbers are those of `arrival`, so a
-  range is also a condition of the app's own query: greater than `after`, and no greater than `through`.
-- **Ranges that meet are one.** Reading on from the old place, the app comes to the newest rows, and is told of one range.
-- **The place is an arrival, and need not be a row's.** The row that stood there may be deleted. 0 is the beginning, and a number
-  greater than any there is, the present.
-- **A full resync keeps the newest page alone**, of the partitions that are held, and whatever has been asked for and has not come. The app is told that the other
-  ranges are gone, and asks again if it is still there.
+- **The app is told where rows are missing.** Within a range, no row is missing. Between one range and the next, some may be, so
+  a list that runs from one range into the next has to show the gap, or show one range only. The numbers are those of `arrival`, so a
+  range also works as a condition in the app's own query: greater than `after`, and no greater than `through`.
+- **Ranges that meet become one.** When the app reads on from the old position and reaches the newest rows, it is told of a single range.
+- **The position is an arrival, and need not be a row's.** The row that was there may have been deleted. 0 is the beginning, and a number
+  greater than any existing arrival is the present.
+- **A full resync keeps only the newest page** of each held partition, plus whatever has been requested and has not arrived. The app is told that the other
+  ranges are gone, and requests them again if it is still showing them.
 
 ## What a device holds of a table
 
-Data is partitioned in four steps. The first three say where a row belongs; the
-last says how much of it a device holds.
+Mofu partitions data at four levels. The first three determine where a row
+belongs; the last determines how much of it a device holds.
 
-| Step | What it is |
+| Level | Description |
 | --- | --- |
 | Sync actor | who owns the rows, who may read them, and what is kept in one order |
 | Table | the app's model |
 | Partition | rows that belong together for as long as they exist |
 | Range | how much of a partition a device holds, in the order the rows arrived |
 
-Below these, a row is what is synced and a column is what a conflict is
-judged by ([Conflict resolution](/docs/architecture/conflicts)).
+Below these levels, the row is the unit of sync and the column is the unit
+of conflict resolution ([Conflict resolution](/docs/architecture/conflicts)).
 
-A table that names no partition is one partition: the whole of it. So the
-two kinds of table are two cases of one thing. A full table is one
-partition held whole. A paged table is one partition held in part.
+A table that names no partition is a single partition: the whole table. So
+the two kinds of table are two cases of the same thing. A full table is one
+partition held in full. A paged table is one partition held in part.
 
-**A table can be partitioned into partitions** by a column that is never
-changed (an event's calendar, a line's channel), and a device then holds
-the partitions it asks for, each whole or in pages. The reasons are in
-[Where a row belongs](/docs/architecture/placement), with the rows that go
-with a row and the rows that exclude someone.
+**A table can be split into partitions** by a column that never
+changes (an event's calendar, a message's channel). A device then holds
+the partitions it requests, each in full or in pages. The reasons are in
+[Where a row belongs](/docs/architecture/placement), along with rows that
+follow another row and rows that exclude someone.
 
 - **A partition is not a condition.** The column never changes, so a row
-  never passes from one partition to another, and the server has nothing
-  to work out when a row changes. That is what a condition cannot promise,
-  and why pages are cut by arrival version and by nothing else.
-- **When it earns its place.** Many small divisions held by one device,
-  where a sync actor for each would be a socket for each; or divisions
-  that one check or one order must see together.
+  never moves from one partition to another, and the server has nothing
+  to compute when a row changes. A condition cannot guarantee that,
+  which is why pages are cut by arrival version and by nothing else.
+- **When partitions are worth it.** Many small partitions held by one device,
+  where a sync actor for each would mean a socket for each; or partitions
+  that one check or one ordering must see together.

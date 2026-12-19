@@ -3,21 +3,25 @@ title: Project status
 description: What exists today, and what does not.
 ---
 
-**Nothing is released.** There is no package to install. The server, the browser's client and its packages for React, Vue, Svelte
-and Solid
-are built and tested, attachments among them, but for a few smaller things
-([Built](/docs/reference/packages#built)). They have not been used in an app that people use, and on Cloudflare itself the example app was run once, by hand, in December 2026, with one workspace and one person:
-sign-in, sync, files in R2, a stream of K2 read into D1, and both searches answered. Nothing was measured there under load. The native clients are not begun.
+**Nothing is released.** There is no package to install. The server, the
+browser client and its packages for React, Vue, Svelte and Solid are built
+and tested, including attachments, except for a few smaller things
+([Built](/docs/reference/packages#built)). They have not been used in an
+app that people use. On Cloudflare itself, the example app was run once, by
+hand, in December 2026, with one workspace and one person: sign-in, sync,
+files in R2, a K2 stream read into D1, and both searches answered. Nothing
+was measured there under load. Work on the native clients has not started.
 
 What exists:
 
-- **The design**: the pages under Architecture. Decided, except where a
-  page says otherwise.
-- **An example app** ([Build Mofu Workspace](/docs/build)). Its browser app and its server run on these packages in a test. Its native
-  apps compile against declarations.
-- **A draft of protocol version 1**: [the specification](/docs/spec). A
-  first set of test vectors is written by the model, and is not yet every
-  case [Test vectors](/docs/spec/test-vectors) lists.
+- **The design**: the pages under Architecture. It is decided, except
+  where a page says otherwise.
+- **An example app** ([Build Mofu Workspace](/docs/build)). Its browser app
+  and its server run on these packages in a test. Its native apps compile
+  against declarations.
+- **A draft of protocol version 1**: [the specification](/docs/spec). The
+  model writes a first set of test vectors, which does not yet cover every
+  case that [Test vectors](/docs/spec/test-vectors) lists.
 
 What is not known yet:
 
@@ -25,4 +29,4 @@ What is not known yet:
   claim about cost is unmeasured.
   [Open questions](/docs/project/open-questions) lists them.
 
-What comes next is in the [Roadmap](/docs/project/roadmap).
+The [Roadmap](/docs/project/roadmap) covers what comes next.
