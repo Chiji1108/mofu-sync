@@ -730,8 +730,8 @@ They are two questions, and a screen needs both. A channel that is here is shown
 | `removed` | the app took it off this device, here or in another tab | no |
 
 The last four are where Mofu has **stopped**: nothing is tried until the app calls `retry()`. One that was removed comes back as well when it is
-held again after everything had let go of it; a screen that follows another at once does not bring it back. A server that does not answer is meant to count as `offline` after ten seconds. That is not tried, nor is `deleted` against a
-server, since what ends an actor (`destroy`) is designed and not built.
+held again after everything had let go of it; a screen that follows another at once does not bring it back. A server that does not answer is meant to count as `offline` after ten seconds. That is not tried. `deleted` is tried in two halves and not as one: an actor that is ended tells
+whoever is connected, and a client told so shows `deleted`.
 
 **`incompatible` may last until the person updates the app**, and nothing else ends it then. So the app offers the update wherever it says the word
 ([Work offline](/docs/build/work-offline) has it for a browser), and not a wait. What was written meanwhile is sent after the update if the new contract only adds to the old

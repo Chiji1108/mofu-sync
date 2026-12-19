@@ -321,7 +321,7 @@ does not need to. It needs two functions, from a library that does:
 - **Mofu is still not a CRDT.** The sync actor orders every change as
   before. One column's contents are merged by a library; nothing else
   changes.
-- **The format is the app's choice.** `@mofu-sync/yjs` is planned, since
+- **The format is the app's choice.** `@mofu-sync/yjs` is the one that is built, since
   the browser is built first and Yjs is at home there. Anything that
   gives the two functions will do, Automerge among them
   ([Integrations](/docs/reference/integrations)).
