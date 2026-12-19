@@ -3,13 +3,24 @@
   "private": true,
   "type": "module",
   "description": "A sync definition as data: the manifest, its encoding and its digest",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./merge": "./src/merge.ts",
+    "./messages": "./src/messages.ts",
+    "./wire": "./src/wire.ts"
+  },
   "scripts": {
     "test": "node --test 'test/*.test.ts'",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "generate": "buf lint && buf generate"
   },
   "devDependencies": {
+    "@bufbuild/buf": "^1.76.0",
+    "@bufbuild/protoc-gen-es": "^2.17.0",
     "@types/node": "^24.0.0",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0"
   }
 }

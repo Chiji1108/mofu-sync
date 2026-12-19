@@ -12,7 +12,9 @@ import { rules, runs, history, steps } from './steps.ts'
 // its rows have come to, in the other it reads every change in turn,
 // as if it had never been away. From outside the two must not be told apart,
 // at any step: not only once caught up, but in what is pushed, judged and
-// confirmed after.
+// confirmed after. But for one thing: a document the app was shown beneath its
+// own unsent writes is in them from then on, though the row it came with is
+// deleted (the model's `shown`). A device that was away was not shown it.
 
 /** A catch-up message that brings, beside itself, the entries it stands for. */
 type Replayed = Down & { entries?: Down[] }
@@ -50,6 +52,14 @@ const note = (w: World, d: number) => {
   if (w.devices[d]!.outbox.length > 0) seen.pushed++
 }
 
+/** Documents, with nothing asked of them but that the one who was shown more has no less. */
+const fewer = (less: unknown, more: unknown, in_ = ''): unknown => {
+  if (['doc', 'payload'].includes(in_) && Array.isArray(less) && Array.isArray(more)) return less.every((x) => more.includes(x)) ? more : less
+  if (Array.isArray(less) && Array.isArray(more)) return less.map((x, i) => fewer(x, more[i]))
+  if (less && more && typeof less === 'object' && typeof more === 'object') return Object.fromEntries(Object.entries(less).map(([k, v]) => [k, fewer(v, (more as Record<string, unknown>)[k], k)]))
+  return less
+}
+
 const alike = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
   fc.assert(
     fc.property(rules, history(steps(devices, tables)), (start, list) => {
@@ -58,11 +68,21 @@ const alike = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
       replayed.actor = new ReplayingActor()
       replayed.devices = replayed.devices.map((d) => new ReplayingDevice(d.id, d.identity))
       net.actor.rules = replayed.actor.rules = start
+      let shownMore = false
+      const same = (what?: string) => {
+        const [less, more] = [net, replayed].map((w) => [expectOf(w), judged(w)])
+        assert.deepEqual(shownMore ? fewer(less, more) : less, more, what)
+      }
       const step = (s: Step) => {
-        if (s.do === 'deviceReads') note(replayed, s.d)
+        if (s.do === 'deviceReads') {
+          note(replayed, s.d)
+          const entries = (replayed.socks[s.d]!.down[0] as Replayed | undefined)?.entries ?? []
+          const waits = (c: Change) => replayed.devices[s.d]!.outbox.some((o) => o.kind === 'merge' && o.table === c.table && o.key === c.key)
+          shownMore ||= entries.some((e) => e.type === 'line' && e.changes.some((c) => c.kind === 'delete' && waits(c)))
+        }
         net.step(s)
         replayed.step(s)
-        assert.deepEqual([expectOf(net), judged(net)], [expectOf(replayed), judged(replayed)], s.do)
+        same(s.do)
       }
       for (const s of list) step(s)
       // On from there: each connects, sends what it has, hears what came of it, and connects again.
@@ -77,7 +97,7 @@ const alike = (devices: number, tables: ('t' | 'm' | 'c')[]) => () => {
       }
       net.settle()
       replayed.settle()
-      assert.deepEqual([expectOf(net), judged(net)], [expectOf(replayed), judged(replayed)])
+      same()
     }),
     { numRuns: Math.ceil(runs / 5) },
   )

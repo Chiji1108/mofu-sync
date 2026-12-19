@@ -2,6 +2,8 @@
 // actor. Cloudflare says nothing of an object's memory to the object: what is looked at is whether it lives, since one
 // over 128 MB is stopped. Its own figures are in the dashboard. `MEASURE_URL` and `MEASURE_KEY` say where it is.
 
+import { heard, plain } from '../test/host.ts'
+
 const { MEASURE_URL: at, MEASURE_KEY: key } = process.env
 if (!at || !key) throw new Error('MEASURE_URL and MEASURE_KEY are needed')
 const ROWS = Number(process.env.ROWS ?? 50_000)
@@ -26,11 +28,12 @@ const scene = async (devices: number) => {
   const sockets = Array.from({ length: devices }, (_, i) => {
     const ws = new WebSocket(`${at.replace(/^http/, 'ws')}/${query}`)
     let seen = false
-    ws.addEventListener('open', () => ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: `late${i}`, actor: null, cursor: null, syncedIdentity: 'alice' })))
+    ws.binaryType = 'arraybuffer'
+    ws.addEventListener('open', () => ws.send(plain.fromDevice({ type: 'hello', contract: '01', client: `late${i}`, account: 'alice', actor: null, cursor: null, syncedIdentity: 'alice' })))
     ws.addEventListener('message', (e) => {
-      const m = JSON.parse(e.data as string)
+      const m = heard(e)
       if (m.type !== 'changes') return
-      if (m.more) ws.send(JSON.stringify({ type: 'next' }))
+      if (m.more) ws.send(plain.fromDevice({ type: 'next' }))
       else if (!seen) (seen = true), views.push((performance.now() - began) / 1000)
     })
     ws.addEventListener('close', () => void (!seen && closed++))

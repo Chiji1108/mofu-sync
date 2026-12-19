@@ -1,10 +1,8 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    // What runs here is what is built, and not the proposed API the app is checked against.
-    "paths": { "@/*": ["../src/*"] },
     "types": ["@cloudflare/workers-types", "vite/client", "node"]
   },
-  "include": ["page.ts", "built.ts", "proposed.ts", "browser.test.ts", "workerd.d.ts"],
+  "include": ["page.ts", "instead", "actor.ts", "browser.test.ts", "server.test.ts", "worker.ts", "workerd.d.ts", "../../server/drizzle.d.ts"],
   "exclude": []
 }

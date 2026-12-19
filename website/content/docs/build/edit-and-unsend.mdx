@@ -3,11 +3,10 @@ title: "14. Edit and unsend"
 description: "A message is changed or taken back. Where its words went in the meantime is the app's to know."
 ---
 
-<Callout title="Proposed API" type="warn">
-The code is taken from [the app](/docs/build), which compiles against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)). What this chapter uses of it is built, and a test runs these same
-files in a real browser, against this actor
-([Scope and limitations](/docs/build#scope-and-limitations)).
+<Callout title="Not released" type="warn">
+Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
+this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+[Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
@@ -79,16 +78,15 @@ to set.
   sets a column, `unsent`. The words are gone from the row as surely as with a delete, the place in the channel stays, and the
   app empties the files and reactions itself, since nothing was deleted for them to follow.
 - **"Edited."** A column the app sets with the edit. What the message said before is kept nowhere. An app that wants it
-  writes it down from `changed` ([When `changed` is called](/docs/architecture/server#when-changed-is-called)).
+  writes it down from `onChange` ([On the server](/docs/architecture/server)).
 
 ## What happens under the hood
 
 Each device that is connected is sent the delete and removes the row in the same transaction, so there is no moment at
-which it is half there. The server keeps the row's key, with nothing of its words, for as long as the app says a
-delete is remembered (`tombstoneRetention`, 90 days here), to tell devices that are away.
+which it is half there. The server keeps the row's key, with nothing of its words, for 90 days, to tell devices that are away.
 
-**A delete wins over an edit, whichever arrives first.** An edit names the row it was made on. Where that is gone, the edit is answered
-*gone* and does not bring it back.
+**A delete wins over an edit, whichever arrives first.** An edit names the row it was made on. Where that is gone, the edit does nothing,
+and does not bring it back.
 
 **A message taken back before the server had it** is two changes in the outbox, the message and its delete. Whether anyone is shown it
 depends on whether both go in one batch:
@@ -98,7 +96,7 @@ depends on whether both go in one batch:
   in between. It happens where the message was already on its way as the connection was lost, since a batch is sent again as it was;
   and where more than a batch holds, about 1 MB, was written in between.
 
-Either way the server reads its words, and the app's `changed` is told of both. So an app does not promise that a message
+Either way the server reads its words, and the app's `onChange` is told of both. So an app does not promise that a message
 unsent offline was seen by nobody.
 
 ## Where the words have been
@@ -126,12 +124,12 @@ what to write in the app's privacy notice.
 <Accordions multiple>
 <Accordion title="Alice edits on her phone, offline, a message she has unsent on her laptop.">
 
-The message stays gone. Her phone is told *gone* as it connects, and the app says that it was deleted before her change arrived.
+The message stays gone. Her phone is told so as it connects, and the app says that it was deleted before her change arrived.
 
 </Accordion>
 <Accordion title="Bob is reacting to it as it goes.">
 
-His reaction follows a message that is not there, and is answered *gone* too.
+His reaction follows a message that is not there, and does nothing either.
 
 </Accordion>
 <Accordion title="Alice unsends it with no network.">
@@ -165,16 +163,16 @@ There is no row to delete. *Drop*, from [chapter 13](/docs/build/send-again), re
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
-  <Card title="Conflict resolution" href="/docs/architecture/conflicts">
+  <Card title="Conflicts" href="/docs/concepts/conflicts">
     Deletes, and rows made again
   </Card>
-  <Card title="Downstream" href="/docs/architecture/downstream">
+  <Card title="Downstream" href="/docs/concepts/downstream">
     What is told of each change
   </Card>
-  <Card title="Attachments" href="/docs/architecture/attachments">
+  <Card title="Attachments" href="/docs/concepts/attachments">
     When the bytes of a file are deleted
   </Card>
 </Cards>

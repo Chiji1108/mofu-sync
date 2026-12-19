@@ -3,11 +3,10 @@ title: "16. Show who is typing"
 description: "Presence and broadcast: relayed to whoever is connected, and not stored."
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
+this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+[Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
@@ -26,57 +25,38 @@ something said once.
 
 ```ts title="web/src/presence.ts"
 /** Where a person is in the workspace, and whether they are typing there. */
-export type Here = { channel: string | null; typing: boolean }
+export const presenceOf = (workspace: Workspace) => workspace.presence<{ channel: string | null; typing: boolean }>()
+
 /** Something that happens once, for whoever is looking. */
-export type Moment = { kind: 'celebrate'; taskId: string }
+export const momentsOf = (workspace: Workspace) => workspace.broadcast<{ kind: 'celebrate'; taskId: string }>()
 ```
+
+Mofu is told the types and nothing else about them.
 
 </Step>
 <Step>
 
-**Mofu is told the two types**, and nothing else about them:
-
-```ts title="web/src/sync.ts"
-// What is relayed and not stored: where each person is, and a moment to share.
-passedOn: passedOn<Here, Moment>(),
-```
-
-</Step>
-<Step>
-
-**A tab says where it is, and hears where the others are:**
-
-```ts title="web/src/presence.ts"
-// Say where this tab is. It replaces what was said before, and is gone
-// when the tab closes or loses the network.
-export const here = (workspace: Workspace, channel: string | null, typing = false) =>
-  workspace.presence.set({ channel, typing })
-
-// Who is typing in a channel, of everyone else who is connected, as last
-// heard. Who each one is comes from the server, not from what they sent.
-export const typingIn = (workspace: Workspace, channel: string, show: (who: string[]) => void) =>
-  workspace.presence.others((others) =>
-    show(others.filter((o) => o.value.channel === channel && o.value.typing).map((o) => o.identity)),
-  )
-```
-
-</Step>
-<Step>
-
-**The channel uses both.** It says it is here when it opens and nowhere
-when it closes, and that it is typing while there is something in the
-box:
+**A tab hears where the others are.** `others` is everyone else who is connected, as last
+heard. Who each one is comes from the server, and not from what they sent:
 
 ```tsx title="web/src/Channel.tsx"
-// Where this tab is, and who is typing here. Neither is stored.
+const presence = useMemo(() => presenceOf(workspace), [workspace])
+const typing = useLive(presence.others).filter((o) => o.value.channel === id && o.value.typing).map((o) => o.identity)
+```
+
+</Step>
+<Step>
+
+**And says where it is:** here when the channel opens and nowhere
+when it closes, and typing while there is something in the box. Each
+replaces what was said before:
+
+```tsx title="web/src/Channel.tsx"
+// Where this tab is. It is not stored.
 useEffect(() => {
-  here(actor, id)
-  const stop = typingIn(actor, id, setTyping)
-  return () => {
-    stop()
-    here(actor, null)
-  }
-}, [actor, id])
+  presence.set({ channel: id, typing: false })
+  return () => presence.set({ channel: null, typing: false })
+}, [presence, id])
 ```
 
 ```tsx title="web/src/Channel.tsx"
@@ -84,7 +64,7 @@ useEffect(() => {
   value={body}
   onChange={(event) => {
     write(id, event.target.value)
-    here(actor, id, event.target.value !== '')
+    presence.set({ channel: id, typing: event.target.value !== '' })
   }}
   placeholder="A message"
 />
@@ -115,11 +95,11 @@ Here a presence is small, and is not shown to those its sender has
 blocked:
 
 ```ts title="server/workspace.ts"
-passedOn: {
+relay: {
   // Where someone is and whether they are typing: small, and not shown to those they blocked.
   presence: (identity, value, db) => {
     if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
-    return { exclude: blockedBy(db, identity) }
+    return { hiddenFrom: blockedBy(db, identity) }
   },
 },
 ```
@@ -132,7 +112,7 @@ when it is not, so no device says it. The actor says it after the commit
 that finished the task:
 
 ```ts title="server/workspace.ts"
-celebrate(changes: Changes<typeof schema>) {
+celebrate(changes: Changes<typeof workspace>) {
   for (const c of changes.changes) {
     if (c.table === 'tasks' && c.kind === 'update' && c.row.done && c.was.done === false) {
       this.mofu.broadcast({ kind: 'celebrate', taskId: c.row.id })
@@ -148,10 +128,10 @@ celebrate(changes: Changes<typeof schema>) {
 
 ```tsx title="web/src/Celebration.tsx"
 export function Celebration() {
-  const { actor } = useWorkspace()
+  const workspace = useWorkspace()
   const [taskId, setTaskId] = useState<string | null>(null)
 
-  useEffect(() => celebrated(actor, setTaskId), [actor])
+  useEffect(() => momentsOf(workspace).subscribe((moment) => setTaskId(moment.taskId)), [workspace])
 
   // Shown for three seconds, counted from the latest cheer.
   useEffect(() => {
@@ -236,12 +216,12 @@ language, passes over what it is sent. Sync is not affected.
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
-  <Card title="Presence and broadcast" href="/docs/architecture/presence-and-broadcast">
+  <Card title="Presence and broadcast" href="/docs/concepts/presence-and-broadcast">
   </Card>
-  <Card title="Access control" href="/docs/architecture/access">
+  <Card title="Access control" href="/docs/concepts/access-control">
     The check on the server
   </Card>
   <Card title="Cost" href="/docs/architecture/cost">

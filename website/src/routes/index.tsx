@@ -238,7 +238,7 @@ function Home() {
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-24 px-6 py-16 md:py-24">
         <section className="flex flex-col items-center gap-10">
           <div className="flex flex-col items-center gap-6 text-center">
-            <p className="text-sm text-fd-muted-foreground">Open source · Being designed · Nothing is implemented yet</p>
+            <p className="text-sm text-fd-muted-foreground">Open source · Not released yet · The server and the browser’s client are built</p>
             <h1 className="text-5xl font-semibold tracking-tight text-balance md:text-7xl">
               A sync layer for SQLite in Durable Objects.
             </h1>
@@ -249,10 +249,10 @@ function Home() {
             <div className="flex flex-wrap justify-center gap-3">
               <Link
                 to="/docs/$"
-                params={{ _splat: '' }}
+                params={{ _splat: 'quickstart' }}
                 className="rounded-full bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
               >
-                Explore the design →
+                Run the quickstart →
               </Link>
               <a
                 href={`https://github.com/${gitConfig.user}/${gitConfig.repo}`}
@@ -300,7 +300,7 @@ function Home() {
             </p>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
               Mofu is called to set up and to connect to a workspace. Reading and writing rows is your
-              ORM’s. Mofu Sync is not built yet; this code compiles against each ORM as it is today.
+              ORM’s. The TypeScript client is built; Swift, Kotlin and Rust are designed, and their code compiles against each ORM as it is today.
             </p>
           </div>
         </section>
@@ -364,8 +364,8 @@ function Home() {
 
         <section className="flex flex-col gap-8">
           <Heading title="Designed to be checked.">
-            The design and a draft of the protocol are written down before the first line of
-            code, so that they can be read and argued with.
+            The design and the protocol are written down, so that they can be read and argued
+            with, and the code is checked against a model of them.
           </Heading>
           <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-4">
             {checked.map(({ title, body, to }) => (

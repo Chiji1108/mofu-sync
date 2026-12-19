@@ -31,7 +31,7 @@ A table:
 | columns | the synced columns |
 | partition by | the partition column, if the table is partitioned. It is never null, and its representation is *value* |
 | paged | whether the table's mode is paged |
-| follows | the parent's table, and the columns that hold the parent's key, in that key's order |
+| parent | the parent's table, and the columns that hold the parent's key, in that key's order |
 
 A column:
 
@@ -80,9 +80,17 @@ its outbox over the confirmed rows.
 | *payload* | a merge payload of the column's format | as the format merges: one payload | merges it in |
 
 A set is stored as a JSON array with no element twice, and a map as a JSON
-object, both in a text column that is never null. The app writes the
-column whole; a trigger records what that write changed, from the value
-before it.
+object, both in a text column that is never null. An element of a set is a
+text or a number: two are one where they are the same value of the same
+kind, so the text `1` and the number 1 are two. The order of the array says
+nothing, and a write that only changes it is no write. A key of a map holds
+a text, a number, true, false or null, and never a list or an object. Two
+of them are one by the same rule, so 1 and 1.0 are one, and neither is the
+text `1` or true; a key that holds null is a key the map has. The order of
+the keys says nothing either. The app writes the column whole; a trigger
+records what that write changed, from the value before it. What is no such
+array or object is refused: by the device as the app writes it, and by the
+actor.
 
 A **resolution** is a function of the value held, the value arriving, and whether the column is in conflict. It returns the
 value the column is to hold, or refuses the write. It must give the same answer for the same three. An app may give

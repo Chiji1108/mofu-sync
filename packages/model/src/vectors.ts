@@ -2,10 +2,10 @@
 // written so that an implementation in any language can be given the steps
 // and compared. The fixed tests of the model write them (test/converge.test.ts).
 
-import type { ColumnGenerations, Db, Rows, Value, Visibility } from './model.ts'
+import type { ColumnGenerations, Db, Entries, Rows, Value, Visibility } from './model.ts'
 import { World, type Step } from './world.ts'
 
-type RowOut = { key: string; a: Value; b: Value; n: number; s: number[]; doc: number[]; partition?: string; parent?: string; visibility?: Visibility; restarted?: ColumnGenerations }
+type RowOut = { key: string; a: Value; b: Value; n: number; s: number[]; /** Its map, where it holds a key. */ map?: Entries; doc: number[]; partition?: string; parent?: string; visibility?: Visibility; restarted?: ColumnGenerations }
 type Tables = { t?: RowOut[]; m?: RowOut[]; c?: RowOut[] }
 
 export type Expect = {
@@ -36,6 +36,7 @@ const rows = (held: Rows): RowOut[] =>
       b: r.b.value,
       n: r.n,
       s: sorted(r.s),
+      ...(Object.keys(r.m).length > 0 && { map: r.m }),
       doc: sorted(r.doc),
       ...(r.partition !== undefined && { partition: r.partition }),
       ...(r.parent && { parent: r.parent.key }),

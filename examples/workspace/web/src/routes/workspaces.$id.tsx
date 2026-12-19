@@ -1,8 +1,10 @@
+import { useActor } from '@mofu-sync/react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
 import { eq } from 'drizzle-orm'
 import { useReactiveQuery } from 'sqlocal/react'
 import { Celebration } from '../Celebration.tsx'
+import { Members } from '../Members.tsx'
 import { Search } from '../Search.tsx'
 import { SyncStatus } from '../SyncStatus.tsx'
 import { Waiting } from '../Waiting.tsx'
@@ -11,28 +13,24 @@ import { Badge } from '@/components/ui/badge'
 import { client, db } from '../db.ts'
 import { useUnread } from '../reading.ts'
 import { channels } from '../schema.ts'
+import { workspace } from '../sync.gen.ts'
 import { sync } from '../sync.ts'
+import { useWorkspace } from '../workspace.ts'
 
-// One workspace: /workspaces/3f9c… is the workspace named workspaces/3f9c….
 export const Route = createFileRoute('/workspaces/$id')({
-  // Going there holds it: its rows arrive in the app's tables, and what
-  // the app writes there is sent.
-  loader: async ({ params }) => {
-    const name = `workspaces/${params.id}`
-    const actor = sync.actor(name)
-    await actor.connect()
-    return { name, actor }
-  },
+  loader: ({ params }) => sync.actor(workspace, params.id),
   // Another workspace is another screen: a query keeps to the one it was made for.
   remountDeps: ({ params }) => params,
   component: Workspace,
 })
 
 function Workspace() {
-  const { id } = Route.useParams()
-  const { name } = Route.useLoaderData()
-  const { data } = useReactiveQuery(client, db.select().from(channels).where(eq(channels.workspace, name)))
-  const unread = useUnread(name)
+  const workspace = useWorkspace()
+  const { id } = workspace
+  // While it is on the screen, this device stays connected to it.
+  useActor(workspace)
+  const { data } = useReactiveQuery(client, db.select().from(channels).where(eq(channels.workspace, id)))
+  const unread = useUnread(id)
 
   return (
     <>
@@ -66,6 +64,14 @@ function Workspace() {
             ))}
           </nav>
           <Outlet />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Members</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <Members />
         </CardContent>
       </Card>
     </>

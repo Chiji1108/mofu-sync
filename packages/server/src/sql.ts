@@ -1,9 +1,9 @@
-import type { Value } from './messages.ts'
+import type { Value } from '@mofu-sync/definition/messages'
 
 /** What the core asks of a host's SQLite. Everything is synchronous. */
 export interface Sql {
   /** Run one statement, and go through its rows as they are read. A statement that gives none is run at once. */
-  run(query: string, ...params: Value[]): Iterable<Record<string, Value>>
+  run(query: string, ...params: (Value | Uint8Array)[]): Iterable<Record<string, Value>>
   /** All or nothing. Inside another it is a savepoint: where it throws, what it did is undone and the outer one goes on. */
   transaction<T>(body: () => T): T
 }

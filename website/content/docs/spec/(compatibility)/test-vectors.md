@@ -12,7 +12,8 @@ Vectors are written by the
 hand: each fixed history in its tests is kept as a file in `vectors/`,
 with the steps taken and the state they end in. A history the model has
 failed on, cut down to its shortest, becomes a fixed test and so a vector.
-What a step is, and what a file holds, is in `vectors/README.md`.
+What a step is, and what a file holds, is in `vectors/README.md`. Beside them, `vectors/sizes/` is written by hand:
+how large a row is and how large a value relayed is, each case with the bytes it counts.
 
 The files there are a first set and not every case below. They are in the
 model's terms: a step says that a message was read, not what its bytes
@@ -193,6 +194,7 @@ Letting go of an actor:
   the bytes are removed: they are removed when it next starts;
 - where the app says it may be lost, with an in-flight batch and operations after it: *removed* of the first, *reset* of the
   others, and no row of the actor's is left;
+- by a process that is not the one connected: the socket is closed first, and changes on their way are not taken in;
 - taken up again: the actor is taken whole, and a batch made then is
   applied though its client has had batches applied before;
 - another actor's rows and outbox are as they were.

@@ -39,7 +39,7 @@ class Taker {
     this.aside = []
     this.inbox = []
     this.closed = this.caughtUp = this.pushedHere = false
-    const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(m)), close: () => void (this.line === line && (this.closed = true)) }
+    const line: Connection = { client: this.id, identity: 'x', place: null, send: (m) => void (this.line === line && this.inbox.push(JSON.stringify(m))), close: () => void (this.line === line && (this.closed = true)) }
     this.line = line
     core.hello(line, { type: 'hello', contract: '', client: this.id, account: 'x', actor: this.cursor === null ? null : 'a', cursor: this.cursor, syncedIdentity: 'x' })
   }
@@ -189,7 +189,8 @@ for (const [partBytes, copiesMaxBytes] of [[1, undefined], [250, undefined], [1,
         const kept = copies()
         assert.equal((core as unknown as { copies: { bytes: number } }).copies.bytes, kept.bytes, 'what is counted is what is there')
         if (kept.n > 0) seen.copied++
-        if (copiesMaxBytes) assert.ok(kept.bytes <= copiesMaxBytes)
+        // Looked at as the app writes, which is when more is kept. More is kept only for one device alone: it is the last, and is not closed.
+        if (copiesMaxBytes && s.do === 'write') assert.ok(kept.bytes <= copiesMaxBytes || (core as unknown as { copies: { readers: Set<unknown> } }).copies.readers.size === 1)
       }
       // Once no one writes, each has everything, and each of its writes was applied once.
       for (let round = 0; round < 3; round++) {
@@ -206,3 +207,31 @@ for (const [partBytes, copiesMaxBytes] of [[1, undefined], [250, undefined], [1,
     for (const [what, n] of Object.entries(seen)) if (what !== 'over' || copiesMaxBytes) assert.ok(n > runs / 100, `${what} was tried`)
   })
 }
+
+test('a device alone is never closed for the room its copies take, and of several the one furthest on stays', () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec('create table t (id text primary key not null, a integer not null, b text not null, n integer not null default 0)')
+  const core = new Core({ sql: nodeSql(db), manifest, partBytes: 2000, copiesMaxBytes: 1000, partTimeout: 1e9, newActorId: () => 'a', now: () => 0 })
+  core.start()
+  const rows = 200
+  core.transaction(() => void Array.from({ length: rows }, (_, i) => core.insert('t', { id: `r${String(i).padStart(3, '0')}`, a: 0, b: 'x'.repeat(100), n: 0 }, `g${i}`)))
+  const [first, second] = ['c', 'd'].map((id) => new Taker(id))
+  first!.connect(core)
+  // The first is a part ahead when the second begins.
+  while (!first!.read().next);
+  core.next(first!.line)
+  second!.connect(core)
+  // Every row is written over: far more is to be kept than there is room for.
+  core.transaction(() => void Array.from({ length: rows }, (_, i) => core.update('t', [`r${String(i).padStart(3, '0')}`], { a: 1 })))
+  assert.deepEqual([first!.closed, second!.closed], [false, true])
+  for (let n = 0; n < 3; n++) {
+    core.transaction(() => void core.update('t', ['r000'], { a: 2 + n }))
+    while (first!.inbox.length) if (first!.read().next) core.next(first!.line)
+  }
+  assert.equal(first!.closed, false)
+  assert.equal(first!.cursor, core.version)
+  // The one that was closed begins again, alone now, and comes to the end too.
+  second!.connect(core)
+  while (second!.inbox.length) if (second!.read().next) core.next(second!.line)
+  assert.deepEqual([second!.closed, second!.cursor], [false, core.version])
+})

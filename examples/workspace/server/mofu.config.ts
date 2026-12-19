@@ -11,4 +11,5 @@ export default config({
     kotlin: { file: '../android/src/main/kotlin/SyncGen.kt', package: 'dev.mofusync.example.workspace' },
     rust: '../desktop/src/sync_gen.rs',
   },
+  migrations: ['../web/drizzle'],
 })

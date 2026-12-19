@@ -1,11 +1,12 @@
 import { test } from 'node:test'
+import { HoldingDevice } from './held.ts'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import fc from 'fast-check'
 import { Core, Rejected, type Ask, type Changes, type Connection, type Next, type Page, type Push, type Welcome } from '@mofu-sync/server'
 import { nodeSql } from '../../server/test/node.ts'
-import { Device, type Session } from '../src/index.ts'
-import { nodeDatabase } from './node.ts'
+import { Device, type Session } from '../src/device.ts'
+import { definitionOf, nodeDatabase } from './node.ts'
 
 // Partitions and pages, between the client and the server's core. Messages wait in both directions, and what is changed is
 // sent in parts, so a request may find the actor sending them, and the page comes ahead of them. Whenever a device takes something in, it holds of each table
@@ -15,15 +16,15 @@ import { nodeDatabase } from './node.ts'
 const value = (name: string, type: 'text' | 'integer') => ({ name, type, nullable: false, representation: 'value' as const })
 const columns = [value('id', 'text'), value('a', 'integer'), value('part', 'text')]
 const tables = [
-  { name: 'both', key: ['id'], columns, partitionBy: 'part', paged: true, follows: undefined },
+  { name: 'both', key: ['id'], columns, partitionBy: 'part', paged: true, parent: undefined },
   { name: 'parts', key: ['id'], columns, partitionBy: 'part', paged: false },
   { name: 'pages', key: ['id'], columns, paged: true },
   { name: 'whole', key: ['id'], columns, paged: false },
-  { name: 'grandchildren', key: ['id'], columns, paged: false, follows: { table: 'children', by: ['part'] } },
-  { name: 'children', key: ['id'], columns, paged: false, follows: { table: 'both', by: ['part'] } },
-  { name: 'notes', key: ['id'], columns, paged: false, follows: { table: 'whole', by: ['part'] } },
+  { name: 'grandchildren', key: ['id'], columns, paged: false, parent: { table: 'children', by: ['part'] } },
+  { name: 'children', key: ['id'], columns, paged: false, parent: { table: 'both', by: ['part'] } },
+  { name: 'notes', key: ['id'], columns, paged: false, parent: { table: 'whole', by: ['part'] } },
 ]
-const followed = (t: string) => tables.find((x) => x.name === t)!.follows?.table
+const followed = (t: string) => tables.find((x) => x.name === t)!.parent?.table
 const names = tables.map((t) => t.name)
 const manifest = { actor: 'w', tables }
 const create = (more = '') => names.map((t) => `create table ${t} (id text primary key not null, a integer not null, part text not null${more});`).join('')
@@ -32,7 +33,8 @@ type Held = { id: string; a: number; part: string; arrival: number; forAll: bool
 
 class Phone {
   db = new DatabaseSync(':memory:')
-  device!: Device
+  device!: HoldingDevice
+  kept = new Map()
   session!: Session
   line?: Connection
   up: (Push | Ask | Next)[] = []
@@ -45,14 +47,16 @@ class Phone {
     this.db.exec(create(', workspace text'))
   }
   async start() {
-    this.device = new Device(nodeDatabase(() => this.db), { account: this.identity, tables: tables.map((t) => ({ ...t, actor: 'workspace' })), contract: 'c', manifest: 'c' })
-    await this.device.start(this.id, () => true)
+    this.device = new HoldingDevice(nodeDatabase(() => this.db), { identity: this.identity, definitions: [definitionOf(tables, 'c')] })
+    this.device.held = this.kept
+    this.device.always = ['pages']
+    await this.device.start(this.id)
   }
   async connect(core: Core) {
     if (this.line) core.closed(this.line)
-    const { session, hello } = await this.device.open('w')
+    const { session, hello } = await this.device.open('workspace/w')
     Object.assign(this, { session, up: [], down: [] })
-    const line: Connection = { client: this.id, identity: this.identity, place: null, send: (m) => void (this.line === line && this.down.push(JSON.parse(m))), close: () => void (this.line === line && (this.line = undefined)) }
+    const line: Connection = { client: this.id, identity: this.identity, place: null, send: (m) => void (this.line === line && this.down.push(JSON.parse(JSON.stringify(m)))), close: () => void (this.line === line && (this.line = undefined)) }
     this.line = line
     core.hello(line, hello)
   }
@@ -75,7 +79,7 @@ class Phone {
     return this.db.prepare('select cursor from mofu_actors').get()?.cursor as number | null
   }
   ranges(table: string) {
-    return this.db.prepare('select "partition", wanted, places, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: !!r.wanted, places: JSON.parse(r.places as string) as object[], ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
+    return this.db.prepare('select "partition", places, ranges from mofu_partitions where "table" = ?').all(table).map((r) => ({ partition: JSON.parse(r.partition as string) as string | null, wanted: this.device.isHeld({ actor: 'workspace/w', table, partition: JSON.parse(r.partition as string) }), places: JSON.parse(r.places as string) as object[], ranges: JSON.parse(r.ranges as string) as [number, number | null][] }))
   }
   confirmed(table: string) {
     return this.db.prepare(`select r.arrival, r.pending, r.mofu, t.id, t.a, t.part from mofu_rows r left join ${table} t on r."key" = quote(t.id) where r."table" = ?`).all(table).flatMap((r) => {
@@ -159,7 +163,7 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
         if (p.line!.place) seen.meanwhile++
         core.ask(p.line!, sent)
       }
-      const of = (s: { table: string; part: string }) => ({ actor: 'w', table: s.table, partition: s.table === 'pages' ? null : s.part })
+      const of = (s: { table: string; part: string }) => ({ actor: 'workspace/w', table: s.table, partition: s.table === 'pages' ? null : s.part })
       for (const s of list) {
         now++
         const p = phones[s.d]!
@@ -193,11 +197,11 @@ for (const partBytes of [1, 250, 1_000_000]) test(`what is held of partitions an
             else if (w.what === 'delete') p.db.prepare(`delete from ${w.table} where id = ?`).run(w.id)
             else p.db.prepare(`update ${w.table} set a = ? where id = ?`).run(w.a, w.id)
           }
-        } else if (s.do === 'fetch') followed(s.table) || (await p.device.fetch('w', s.table, [[s.id], [`${s.id}${s.id}`]]))
+        } else if (s.do === 'fetch') followed(s.table) || (await p.device.fetch('workspace/w', s.table, [[s.id], [`${s.id}${s.id}`]]))
         else if (['want', 'older', 'around'].includes(s.do)) {
           if (s.table === 'whole' || followed(s.table)) continue
           if (s.do !== 'older') await p.device.want(of(s))
-          if (s.do !== 'want') await p.device.read(of(s), s.do === 'around' ? [{ before: s.at }, { after: s.at }] : undefined)
+          if (s.do !== 'want') await p.device.readOn(of(s), s.do === 'around' ? [{ before: s.at }, { after: s.at }] : undefined)
         }
         else if (s.do === 'unwant') ['both', 'parts'].includes(s.table) && (await p.device.unwant(of(s)))
         else if (s.do === 'say') await p.say()
@@ -253,7 +257,7 @@ const pair = async () => {
     }
   }
   const shown = () => p.db.prepare('select id from both order by id').all().map((r) => r.id).join('')
-  return { core, p, settle, shown, later: (t: number) => (now = t), x: { actor: 'w', table: 'both', partition: 'x' } }
+  return { core, p, settle, shown, later: (t: number) => (now = t), x: { actor: 'workspace/w', table: 'both', partition: 'x' } }
 }
 
 test('a row the app has deleted leaves with its partition, and does not come back where the delete is not taken', async () => {
@@ -280,10 +284,10 @@ test('after a full resync the newest page is held again, and of older ones what 
   await p.connect(core)
   await p.device.want(x)
   await settle()
-  await p.device.read(x)
+  await p.device.readOn(x)
   await settle()
   assert.equal(shown(), 'cdef')
-  await p.device.read(x)
+  await p.device.readOn(x)
   core.closed(p.line!)
   // It is away for longer than deletes are remembered.
   core.delete('both', ['d'])
@@ -293,7 +297,7 @@ test('after a full resync the newest page is held again, and of older ones what 
   await settle()
   assert.equal(shown(), 'abef')
   assert.deepEqual(p.ranges('both').map((r) => [r.places.length, r.ranges.length]), [[0, 2]])
-  await p.device.read(x)
+  await p.device.readOn(x)
   await settle()
   assert.equal(shown(), 'abcef')
 })

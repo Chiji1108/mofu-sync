@@ -7,18 +7,19 @@ title: Sync actors and identities
   connected devices in step with it. An app may have other actors that
   sync nothing; Mofu does not see those. To Mofu a sync actor is a named
   container. Whether it belongs to one
-  person, a group or an organization is the app's business; the app chooses
-  the names (`user:{id}`, `group:{id}`).
+  person, a group or an organization is the app's business; the app names each by
+  its **kind**, which a sync definition gives (`workspace`, `person`), and an **id**.
+  A device reaches it at `/sync/workspace/{id}`, and the Worker finds the Durable Object by the id.
 - **Identity.** An opaque string naming who is connected. The app's sign-in
-  (Better Auth, anything) produces it and hands it to Mofu. Mofu never looks
+  (Better Auth, anything) produces it, and its Worker gives it to Mofu with each request (`routeSync`). Mofu never looks
   inside it.
 
 Users, groups, organizations, members and roles are not Mofu's concepts. An
 app that needs them keeps them in its own tables, which may themselves be
 synced.
 
-The clients' API spells the name out (`syncActor`). `actor` alone already
-means something else in Swift.
+In the clients a sync actor is an `Actor`. In Swift, where the word already means
+something else, its type is `SyncedActor`.
 
 From the start the design allows:
 

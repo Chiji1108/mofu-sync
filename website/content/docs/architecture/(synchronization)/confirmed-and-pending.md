@@ -101,7 +101,7 @@ Three things the rules left open, decided by what held when run.
   writing alone therefore gets exactly what its app saw, which the model
   checks. At first the device raised the edit's base version, by the version the confirmed row then had. It
   could not where it did not hold the row: a message written and edited in a channel that is not open was
-  refused its own edit under *reject*.
+  refused its own edit under `rejectConflict`.
 
 - **A device says whose rows it holds.** The server was to remember the
   identity each database last connected under, and send the whole again
@@ -122,7 +122,7 @@ Three things the rules left open, decided by what held when run.
   all the same, the server's number for its last batch says so
   ([A database set back](/docs/spec/connecting#a-database-set-back)).
 - **Starting over sends only the tables held whole.** Of the others a
-  device asks for what it wants, as it does the first time. And a device
+  device asks for what is held, as it does the first time. And a device
   away for long is not skipped ahead to the newest page: it is sent what
   changed, or it starts over.
 - **Catch-up sends what the rows have come to, and is taken in whole.** It sent

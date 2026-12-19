@@ -2,7 +2,7 @@
   "name": "@mofu-sync/cli",
   "private": true,
   "type": "module",
-  "description": "mofu generate: a sync definition written out as a manifest and as a file of code for each platform",
+  "description": "mofu generate: a sync definition written out as a manifest and as a file of code for each platform. mofu check: the devices' migrations, run and compared with it. mofu breaking: what an app built at another commit could not live with",
   "exports": "./src/index.ts",
   "bin": {
     "mofu": "./src/bin.ts"

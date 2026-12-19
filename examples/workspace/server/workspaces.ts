@@ -1,4 +1,4 @@
-import { and, eq, isNotNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/d1'
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { WorkspaceActor } from './workspace.ts'
@@ -9,44 +9,23 @@ import type { WorkspaceActor } from './workspace.ts'
 type Env = { DB: D1Database; WORKSPACES: DurableObjectNamespace<WorkspaceActor> }
 
 export const workspaces = sqliteTable('workspaces', {
-  name: text().primaryKey(),
+  id: text().primaryKey(),
   live: integer({ mode: 'boolean' }).notNull().default(true),
-  // What is still to be asked of it. It stays until the workspace has answered.
-  due: text({ enum: ['tellAgain', 'end'] }),
-  // When it was asked for. Who was asked for first goes first, and what was asked for again meanwhile is another time.
-  dueAt: integer().notNull().default(0),
 })
 
-// Listed first: a name with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
+// Listed first: an id with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
 export async function makeWorkspace(env: Env, owner: string) {
-  const name = `workspaces/${crypto.randomUUID()}`
-  await drizzle(env.DB).insert(workspaces).values({ name })
-  await env.WORKSPACES.getByName(name).create(owner)
-  return name
+  const id = crypto.randomUUID()
+  await drizzle(env.DB).insert(workspaces).values({ id })
+  await env.WORKSPACES.getByName(id).create(owner)
+  return id
 }
 
-export async function endWorkspace(env: Env, name: string) {
-  await drizzle(env.DB).update(workspaces).set({ live: false, due: 'end', dueAt: Date.now() }).where(eq(workspaces.name, name))
+// Asked again, it comes to the same: where it fails halfway, it is asked again.
+export async function endWorkspace(env: Env, id: string) {
+  await env.WORKSPACES.getByName(id).destroy()
+  await drizzle(env.DB).update(workspaces).set({ live: false }).where(eq(workspaces.id, id))
 }
 
-// For a projection that is new, or has missed some.
-export async function tellAllAgain(env: Pick<Env, 'DB'>) {
-  await drizzle(env.DB).update(workspaces).set({ due: 'tellAgain', dueAt: Date.now() }).where(eq(workspaces.live, true))
-}
-
-// On a timer, some at a time: each is asked, and then taken off. Stopped in between, it is asked twice, which does no harm.
-export async function askWorkspaces(env: Env) {
-  const db = drizzle(env.DB)
-  const next = db.select().from(workspaces).where(isNotNull(workspaces.due)).orderBy(workspaces.dueAt).limit(200)
-  for (const { name, due, dueAt } of await next) {
-    // Only what was asked of it here: something newer stays.
-    const asked = and(eq(workspaces.name, name), eq(workspaces.dueAt, dueAt))
-    try {
-      await env.WORKSPACES.getByName(name)[due!]()
-      await db.update(workspaces).set({ due: null }).where(asked)
-    } catch (error) {
-      console.error(name, error)
-      await db.update(workspaces).set({ dueAt: Date.now() }).where(asked) // To the back, so that it holds up no other.
-    }
-  }
-}
+export const liveWorkspaces = async (env: Pick<Env, 'DB'>) =>
+  (await drizzle(env.DB).select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.live, true))).map((w) => w.id)

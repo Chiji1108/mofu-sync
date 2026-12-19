@@ -33,8 +33,11 @@ a language spells one in its own way (`full_resync` on the wire,
 - **Value**: what SQLite stores: null, an integer, a 64-bit float, text
   (UTF-8) or a blob. A synced integer is from −(2^53 − 1) to 2^53 − 1,
   and a synced float is not NaN.
-- **Row size**: the bytes of a row's values together. A synced row is 2 MB
-  at most (2,000,000 bytes).
+- **Row size**: the bytes of the values of a row's synced columns together: a text as its UTF-8, a blob as itself, an integer or a float
+  as 8, a null as nothing. A synced row is 2 MB at most (2,000,000 bytes). A device and an actor count it alike, each of the row it holds; a device counts it in SQL, in a
+  database whose encoding is UTF-8, as `length(cast(value as blob))` for a text or a blob, so that a device in any language counts it alike.
+- **What follows a row**: the rows that have it as their parent, and those that have them. Together they are 2 MB at most (2,000,000 bytes), each counted as its insert written as JSON, though a socket carries it as fewer bytes, and the row itself not counted. Only the actor counts it, and rejects the operation that would pass it.
+  `vectors/sizes/row.json` has cases.
 - **Attachment**: bytes kept in object storage, outside every row: one
   upload, which never changes. Its **attachment id** is 16 random bytes
   its device made. An actor has an attachment as **granted** (a device
@@ -332,6 +335,6 @@ differs.
 | catch-up | initial sync, backfill | It also covers what a device missed while it was away. |
 | cursor | checkpoint, last seen version | Not the last version seen: that is the seen-through version. |
 | held range | window, subscription | Of a paged table, by arrival version. |
-| follows | foreign key that cascades | It also decides where the row is synced and whom it is excluded from. |
+| parent | foreign key that cascades | It also decides where the row is synced and whom it is excluded from. |
 | blob | blob, attachment, file | A value in a row, inside SQLite. Bytes kept outside it are an attachment, and the row holds a reference to them. |
 | visibility | per-row access control, an allow or a deny list | Fixed at insert, and never changed. It decides who is sent a row, not who may do what: that is the app's check and the sync actor. |

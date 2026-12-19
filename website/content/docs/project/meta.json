@@ -1,7 +1,10 @@
 {
   "title": "Project",
   "pages": [
+    "status",
     "roadmap",
+    "principles",
+    "non-goals",
     "decisions",
     "catch-up-compared",
     "open-questions",

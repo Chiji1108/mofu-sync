@@ -4,7 +4,7 @@ title: Partial sync
 
 By default a device holds every row of a synced table. For a table that
 only grows (the lines of a chat, a feed, a log people read) the app marks
-it **paged**, on the server and where it names the table on the device:
+it **paged**, in the sync definition:
 
 - **A device holds the newest rows, and older ones as it asks.** It asks
   for the newest page first, and from then on receives every new row.
@@ -43,94 +43,68 @@ device that held "the rows where this is true" would need the server to
 work out, for every reader, which rows came into view and which left it
 with each change. Mofu's answer to "these people see these rows" is a sync
 actor for them ([Access control](/docs/architecture/access)). A table that is not synced at all is simply not
-named to Mofu.
+given to `synced`.
 
 ## In the app
 
-<Callout title="Proposed API" type="warn">
-This code shows how it is meant to read. It is taken
-from [the example app](/docs/build), and may change before
-the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
+for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
-A device says which sync actors it holds, and of a partitioned table which
-partitions. Here Alice, Bob, Charlie and Dana each open a channel of a
-workspace and scroll up.
+A screen says what it shows: a sync actor, or of a partitioned table one
+partition. It [holds](/docs/architecture/device#holding-many-connected-to-some) that for as long as it is shown. Here Alice, Bob, Charlie
+and Dana each open a channel of a workspace and scroll up.
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
 
-```ts title="web/src/channel.ts"
-// Hold a workspace: its tasks arrive whole, its messages by the channel.
-const workspace = sync.actor('workspaces/design-team')
-await workspace.connect()
-const channel = workspace.partition('messages', 'development')
-
-// The newest page now, and every new message from here on.
-await channel.want()
-
-// The person scrolls up.
-const held = await channel.older()
-if (held?.after === 0) {
-  // Nothing older to ask for: the app shows the start of the channel.
-}
-
-// Reading is the app's own, through SQLocal: the query runs again when
-// a message arrives, or is written in this tab or another. In the order the
-// messages reached the server, and last what it has not confirmed.
-const arrived = arrival(messages, messages.workspace)
-client
-  .reactiveQuery(
-    db.select().from(messages)
-      .where(eq(messages.channelId, 'development'))
-      .orderBy(sql`${arrived} nulls last`),
-  )
-  .subscribe(show)
-
-// A search of the app's own server gave a key: bring that message in.
-await workspace.fetch('messages', [{ id: 'm-8d2f' }])
-
-// The person leaves the channel.
-await channel.letGo()
+```tsx title="web/src/Channel.tsx"
+// While the channel is on screen the device keeps its newest page, and every new message.
+const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
+// ...
+{hasOlder && (
+  <Button variant="outline" size="sm" className="self-start" onClick={() => void loadOlder().catch(unlessStopped)}>
+    Older messages
+  </Button>
+)}
+{/* What is here is shown, whatever else is so. Only where there is nothing is it said why. */}
+{read === 'ok' && rows.length === 0 && <p className="text-muted-foreground">{nothing[status]}</p>}
 ```
 
 </Tab>
 <Tab value="iPhone">
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
-// Hold a workspace: its tasks arrive whole, its messages by the channel.
-let workspace = mofu.actor("workspaces/design-team")
-try await workspace.connect()
-let channel = workspace.partition(Message.self, "development")
-// The newest page now, and every new message from here on.
-atTheStart = try await channel.want()?.after == 0
-self.channel = channel
+if channel.ranges.current.first?.hasOlder == true {
+  // It fails only where Mofu has stopped trying, and `ConnectionLine` says so already.
+  Button("Older") { SwiftUI.Task { try? await channel.loadOlder() } }
+}
+// What is here is shown, whatever else is so. Only where there is nothing is it said why.
+if messages.isEmpty, $messages.loadError == nil, !$messages.isLoading {
+  switch channel.status.current {
+  case .loading: ProgressView()
+  case .ready: Text("No messages yet")
+  case .unavailable: Text("These messages are not on this iPhone yet")
+  }
+}
 // ...
-// The person scrolls up.
-guard let held = try? await channel?.older() else { return }
-atTheStart = held.after == 0
+// For as long as the view is there.
+.task { await channel.hold() }
 ```
 
 </Tab>
 <Tab value="Android">
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
-// Hold a workspace: its tasks arrive whole, its messages by the channel.
-val workspace = mofu.actor("workspaces/design-team")
-workspace.connect()
-val channel = workspace.partition(MessageEntity::class, "development")
-
-// The newest page now, and every new message from here on.
-channel.want()
+val channel = mofu.actor(Sync.workspace, "design-team").partition<MessageEntity>("development")
+val held = launch { channel.hold() }
 
 // The person scrolls up.
-val held = channel.older()
-if (held?.after == 0L) {
-    // Nothing older to ask for: the app shows the start of the channel.
-}
+if (channel.ranges.value.firstOrNull()?.hasOlder == true) channel.loadOlder()
 
 // The person leaves the channel.
-channel.letGo()
+held.cancel()
 ```
 
 </Tab>
@@ -138,17 +112,15 @@ channel.letGo()
 
 ```rust title="desktop/src/main.rs"
 // Hold a workspace: its tasks arrive whole, its messages by the channel.
-let workspace = sync.actor("workspaces/design-team");
-workspace.connect().await?;
-let channel = workspace.partition(message::Entity, "development");
+let channel = sync.actor(&sync_gen::WORKSPACE, "design-team").partition(message::Entity, "development");
 
-// The newest page now, and every new message from here on.
-channel.want().await?;
+// The newest page now, and every new message, until `_held` is dropped.
+let _held = channel.hold();
+channel.load_newest().await?;
 
 // The person scrolls up.
-let held = channel.older(None).await?;
-if held.is_some_and(|range| range.after == 0) {
-    // Nothing older to ask for: the app shows the start of the channel.
+if channel.ranges().borrow().first().is_some_and(HeldRange::has_older) {
+    channel.load_older(None).await?;
 }
 
 // Reading is the app's own, through SeaORM, as before: in the order the
@@ -160,23 +132,21 @@ let _messages = message::Entity::find()
     .await?;
 
 // A search of the app's own server gave a key: bring that message in.
-workspace.fetch(message::Entity, ["m-8d2f".to_owned()]).await?;
-
-// The person leaves the channel.
-channel.let_go().await?;
+sync.actor(&sync_gen::WORKSPACE, "design-team").load_rows(message::Entity, ["m-8d2f".to_owned()]).await?;
 ```
 
 </Tab>
 </Tabs>
 
-- **`want` and `older` say what is held**: a range, by the arrival it begins after and the one it ends with. One that begins
-  after 0 has the first row: there is nothing older to ask for, and the app can show
-  the start of the channel instead of a spinner.
-- **What is wanted is kept on the device, and the server keeps nothing of it.** `want`, `older`, `newer`, `around` and `fetch` write
-  down what the app wants; whichever connection there is, now or later, asks for what is wanted and not yet
-  here. So offline they wait, a connection that is lost loses nothing, and one tab may want what another brings in.
-- **`letGo` ends what waits.** A `want` or an `older` still waiting then comes back with no range.
-- **A row brought in by its key stands alone.** `older` goes on from the newest rows back, and not from that row.
+- **`status` says whether the channel is here**, and `ranges` how much of it. A range begins after one arrival and ends with another. One that begins
+  after 0 has the first row: it has nothing older, and the app can show
+  the start of the channel instead of a button.
+- **A `load` ends when its rows are in the app's table.** Offline it waits, and where Mofu has stopped trying it fails
+  ([What waits, and what fails](/docs/architecture/device#what-waits-and-what-fails)).
+- **The server keeps nothing of what a device holds.** The device asks for what is held and not yet
+  here on whichever connection there is, so one that is lost loses nothing, and what one tab brings in is there for all.
+- **Left, a channel stays for a while** ([How long rows stay](/docs/architecture/device#how-long-rows-stay)).
+- **A row brought in by its key stands alone.** `loadOlder` goes on from the newest rows back, and not from that row.
 - **A page comes however much is written.** A device that is being sent more than one message holds is answered all the same, and
   shows the page with the changes it was being sent.
 - **Reading does not change.** The rows are in the app's own table; the
@@ -185,19 +155,19 @@ channel.let_go().await?;
 
 ## Reading on from anywhere
 
-`want` and `older` hold one range, from some row to the newest. A chat that opens where its reader left off, a thousand messages back,
-needs another, with rows between the two that nobody has asked for.
+Holding a channel and reading back from its end gives one range, from some row to the newest. A chat that opens where its reader left off, a thousand
+messages back, needs another, with rows between the two that nobody has asked for.
 
 ```ts
 // A page on each side of the place, and the newest page as ever.
-let held = await channel.around(readTo)
+await channel.loadAround(readTo)
+
+// What is here in all, the oldest first.
+const [left, newest] = channel.ranges.current
 
 // The person scrolls, one way or the other.
-held = await channel.older(held)
-held = await channel.newer(held)
-
-// What is held in all, the oldest first, now and on each change.
-channel.ranges((ranges) => show(ranges))
+await channel.loadOlder({ range: left })
+await channel.loadNewer(left)
 ```
 
 - **The app is told where rows are missing.** Within a range none is. Between one range and the next there may be some, so
@@ -206,7 +176,7 @@ channel.ranges((ranges) => show(ranges))
 - **Ranges that meet are one.** Reading on from the old place, the app comes to the newest rows, and is told of one range.
 - **The place is an arrival, and need not be a row's.** The row that stood there may be deleted. 0 is the beginning, and a number
   greater than any there is, the present.
-- **A full resync keeps the newest page alone**, and whatever has been asked for and has not come. The app is told that the other
+- **A full resync keeps the newest page alone**, of the partitions that are held, and whatever has been asked for and has not come. The app is told that the other
   ranges are gone, and asks again if it is still there.
 
 ## What a device holds of a table

@@ -12,7 +12,7 @@ A Durable Object is found by its name, and Cloudflare gives the code of an app n
 list of the names it has used. So an app that must reach every one of its actors keeps
 a list itself, in whatever database it has. Two things need one:
 
-- **a projection that is new, or has missed something**: every actor is asked to
+- **a projection that is new, or has missed something**: it asks every actor to
   tell of its rows again ([Downstream](/docs/architecture/downstream#beginning-recovering-and-filling-again));
 - **whatever the app does to all of them**, such as removing one person everywhere.
 
@@ -24,41 +24,33 @@ In [the example app](/docs/build) it is a table beside those of sign-in:
 
 ```ts title="server/workspaces.ts"
 export const workspaces = sqliteTable('workspaces', {
-  name: text().primaryKey(),
+  id: text().primaryKey(),
   live: integer({ mode: 'boolean' }).notNull().default(true),
-  // What is still to be asked of it. It stays until the workspace has answered.
-  due: text({ enum: ['tellAgain', 'end'] }),
-  // When it was asked for. Who was asked for first goes first, and what was asked for again meanwhile is another time.
-  dueAt: integer().notNull().default(0),
 })
 
-// Listed first: a name with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
+// Listed first: an id with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
 export async function makeWorkspace(env: Env, owner: string) {
-  const name = `workspaces/${crypto.randomUUID()}`
-  await drizzle(env.DB).insert(workspaces).values({ name })
-  await env.WORKSPACES.getByName(name).create(owner)
-  return name
+  const id = crypto.randomUUID()
+  await drizzle(env.DB).insert(workspaces).values({ id })
+  await env.WORKSPACES.getByName(id).create(owner)
+  return id
 }
 ```
 
-Two rules are in it, and they hold for any such list:
+One rule is in it, and it holds for any such list: **the id is written before the actor is made.** The two are in different places and cannot be one
+transaction. Stopped in between, the list has an id too many, and an actor that holds nothing answers that
+it has nothing to tell.
 
-- **The name is written before the actor is made.** The two are in different places and cannot be one
-  transaction. Stopped in between, the list has a name too many, and an actor that holds nothing answers that
-  it has nothing to tell.
-- **What is to be asked is noted first, and taken off once it was answered.** A thousand actors are
-  more than one call of a Worker can ask. A timer asks some at a time, and may be stopped anywhere.
-
-The actor may be the one to write its name down, when it is first set up. Where the list is
+The actor may be the one to write its id down, when it is first set up. Where the list is
 also what a person is shown, as a list of their workspaces, a synced table in each person's own actor is
 the better place for that ([From one sync actor to another](/docs/architecture/actor-to-actor)).
 
 ## Ending one
 
-`mofu.end()` ends the actor it is called in, for good.
+`destroy()` ends the actor it is called on, for good.
 
-1. The actor stores a mark that it has ended. From here on every device is told *ended*, and stops; the app
-   decides what becomes of the rows the device has.
+1. The actor stores a mark that it has ended, and the call returns. From here on every device is told `deleted`, and stops; the app
+   decides what becomes of the rows the device has ([What stays on the device](/docs/architecture/access#what-stays-on-the-device)).
 2. Where there is something downstream, the alarm tells it that nothing is left of this actor.
 3. Then what the actor stored is deleted, but for the mark.
 
@@ -66,7 +58,7 @@ The mark stays because a Durable Object that was deleted and is reached again is
 empty. A device that comes back after a year would find an empty actor, and take it for the one it knew. The
 mark is a few bytes.
 
-**A name that has ended is not used again.** What replaces it gets a name of its own.
+**An id that has ended is not used again.** What replaces it gets an id of its own.
 
 Attachments of an ended actor are deleted with it, after the wait that any released one has
 ([Attachments](/docs/architecture/attachments#deleting)).
@@ -97,7 +89,7 @@ yesterday keeps what it needs for that itself, such as an export of its tables, 
 instead of deleting them.
 
 **Where it was done all the same**, the actor is not to be synced with any more. The way out that
-we see is to let no device connect to it, copy its rows through Mofu into a new actor under another name, let the
+we see is to let no device connect to it, copy its rows through Mofu into a new actor under another id, let the
 devices go there, end the old one, and delete what the projection has of it. That has not been tried.
 
 ### How it may come later
@@ -123,4 +115,4 @@ Read from Cloudflare's pages, not tried.
 
 - How all but the mark is best deleted: `deleteAll` takes everything, and writing the mark again after it is
   a moment in which there is none.
-- What a device should do with its rows when its actor has ended, beyond what the app does.
+- None of `destroy()` is built. A client was tried against an actor that answers as an ended one would.

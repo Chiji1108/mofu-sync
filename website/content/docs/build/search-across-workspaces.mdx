@@ -3,11 +3,9 @@ title: "22. Search across workspaces"
 description: "A projection in D1: the app's tables again, in one database, to ask across sync actors."
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Runs on Cloudflare only" type="warn">
+What this chapter uses of Mofu is built, and was run on Cloudflare once, by one small workspace. On one's own machine there is
+no K2, so this search finds nothing there ([Scope and limitations](/docs/build#scope-and-limitations)).
 </Callout>
 
 ## Goal
@@ -22,17 +20,13 @@ that, and no sync actor does: each is one workspace.
 <Step>
 
 **The reader of chapter 21 keeps a projection**: the messages and the
-members of every workspace, as tables in one D1 database.
-
-```ts title="server/reader.ts"
-// Messages of every workspace in one database, to search across them,
-// and the members, to say whose they are to read.
-into: projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
-```
+members of every workspace, as tables in one D1 database. They are the
+two the workspace names in `downstream`: the messages to search in, and
+the members to say whose they are to read.
 
 Each table there has columns more than the workspace's own: `actor`,
-the workspace a row came from; its `version`; and the row's visibility: `excluded`, those it
-is never sent to, and `included`, the only ones it is sent to, or null.
+the id of the workspace a row came from; its `version`; and the row's visibility: `hiddenFrom`, those it
+is never sent to, and `visibleTo`, the only ones it is sent to, or null.
 
 </Step>
 <Step>
@@ -45,8 +39,8 @@ projection, so the query itself says what the person may read:
 // The projection holds every row, and Mofu does not stand in front of it.
 export const readable = `
   EXISTS (SELECT 1 FROM members who WHERE who.actor = m.actor AND who.userId = ?1)
-  AND NOT EXISTS (SELECT 1 FROM json_each(m.excluded) WHERE value = ?1)
-  AND (m.included IS NULL OR EXISTS (SELECT 1 FROM json_each(m.included) WHERE value = ?1))`
+  AND NOT EXISTS (SELECT 1 FROM json_each(m.hiddenFrom) WHERE value = ?1)
+  AND (m.visibleTo IS NULL OR EXISTS (SELECT 1 FROM json_each(m.visibleTo) WHERE value = ?1))`
 
 export async function search(database: D1Database, identity: string, words: string) {
   const { results } = await database
@@ -75,7 +69,7 @@ app.get('/search', signedIn, async (c) => c.json(await search(c.env.SEARCH, c.ge
 
 **What comes back is keys.** A device that wants to show one of the
 messages asks its workspace for the row, as chapter 8 said, with
-`fetch`. From then on the device holds it like any other.
+`loadRows`. From then on the device holds it like any other.
 
 </Step>
 </Steps>
@@ -117,7 +111,7 @@ long the search still finds that workspace's messages. Asking for the
 row is refused: the workspace's own check is not behind.
 
 </Accordion>
-<Accordion title={<>The query forgets <code>excluded</code> or <code>included</code>.</>}>
+<Accordion title={<>The query forgets <code>hiddenFrom</code> or <code>visibleTo</code>.</>}>
 
 Then a search shows someone a
 message that excluded them. Nothing in Mofu catches that: here
@@ -127,7 +121,7 @@ the app's code is the only check.
 <Accordion title="The projection is lost.">
 
 Every workspace tells again, into a new one.
-Nothing was only there. Set back to yesterday, it needs the same, and nobody notices for the app: whoever sets it back calls `tellAllAgain`.
+Nothing was only there. Set back to yesterday, it needs the same, and nobody notices for the app: whoever sets it back asks each workspace to `republish`.
 
 </Accordion>
 </Accordions>
@@ -136,21 +130,21 @@ Nothing was only there. Set back to yesterday, it needs the same, and nobody not
 
 <Quiz
   questions={[
-    {"question": "Why can a sync actor not answer this search?", "options": ["A Durable Object cannot run LIKE.", "Each holds one workspace. A question across workspaces needs their rows in one place.", "Search is too slow for an actor."], "correct": 1, "explanation": "This is where questions across actors are answered.", "related": "/docs/architecture/downstream#a-projection"},
+    {"question": "Why can a sync actor not answer this search?", "options": ["A Durable Object cannot run LIKE.", "Each holds one workspace. A question across workspaces needs their rows in one place.", "Search is too slow for an actor."], "correct": 1, "explanation": "This is where questions across actors are answered.", "related": "/docs/architecture/downstream"},
     {"question": "Who makes sure a search does not return a message that excludes the person searching?", "options": ["Mofu, as for everything it sends.", "The app's query. The projection holds every row, and Mofu does not stand in front of it.", "D1."], "correct": 1, "explanation": "The reader is the app's own server code, trusted as the actor is. What it answers is the app's to check."},
     {"question": "The search finds a message the device does not hold. How does the device come to show it?", "options": ["The search returns the row, and the app inserts it.", "The device asks its workspace for the row by key, and from then on holds it.", "It cannot be shown until the channel is opened."], "correct": 1, "explanation": "An app that inserted it would make a row the server does not know.", "related": "/docs/architecture/partial-sync"},
     {"question": "The D1 database is deleted by mistake. What is lost?", "options": ["Every message.", "Nothing that was only there: the projection is made again from the workspaces.", "The messages written since the last copy."], "correct": 1, "explanation": "A projection holds the latest state, and that is what the actors hold too."},
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
-  <Card title="A projection" href="/docs/architecture/downstream#a-projection">
+  <Card title="Downstream" href="/docs/concepts/downstream">
   </Card>
-  <Card title="Partial sync" href="/docs/architecture/partial-sync">
+  <Card title="Partial sync" href="/docs/concepts/partial-sync">
     A row asked for by its key
   </Card>
-  <Card title="Access control" href="/docs/architecture/access">
+  <Card title="Access control" href="/docs/concepts/access-control">
   </Card>
 </Cards>

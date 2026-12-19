@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { Events } from '../src/events.ts'
 import { Core, Rejected, type Changes, type Connection, type Entry, type Operation, type Options, type Page } from '../src/index.ts'
+import { fits } from '../src/rows.ts'
 import { nodeSql } from './node.ts'
 
 // What the model has no part of: the app's tables and their constraints, writes that join one transaction, and who is
@@ -38,7 +39,7 @@ const make = (more: Partial<Options> = {}, changed?: (e: Entry, core: Core) => v
 }
 const connect = (core: Core, client: string, cursor: number | null = null) => {
   const sent: string[] = []
-  const line: Connection = { client, identity: 'alice', place: null, send: (m) => void sent.push(m), close: () => {} }
+  const line: Connection = { client, identity: 'alice', place: null, send: (m) => void sent.push(JSON.stringify(m)), close: () => {} }
   core.hello(line, { type: 'hello', contract: '', client, account: 'alice', actor: cursor === null ? null : 'actor', cursor, syncedIdentity: 'alice' })
   const read = () => sent.splice(0).map((m) => JSON.parse(m)).filter((m) => m.type === 'changes') as Changes[]
   return { line, read, sent }
@@ -52,6 +53,63 @@ test('a column a device does not send has the default of the table, and the othe
   core.push(a.line, { type: 'push', batch: 1, ops: [insert(1, 't', { title: 'Buy milk' })] })
   assert.deepEqual(a.read()[0]!.results, [[1, 'applied']])
   assert.deepEqual((b.read()[0]!.changes[0] as { values: object }).values, { id: 't', title: 'Buy milk', state: 'open', votes: 0 })
+})
+
+test('bytes are base64 as a socket gives them, and a text in their place is no value of the column', () => {
+  const bytes = { name: 'body', type: 'blob' as const, nullable: false, representation: 'value' as const }
+  for (const held of ['', 'AAEC', 'AAEC/w==', 'aGVsbG8=']) assert.ok(fits(bytes, held), held)
+  for (const not of ['hello!', 'aGVsbG8', 'AAE=C', 'A===', 'AA\nEC']) assert.ok(!fits(bytes, not), not)
+})
+
+test('what a part of a transaction said and deleted is undone with it', () => {
+  const { core, count } = make()
+  const a = connect(core, 'a')
+  core.insert('tasks', { id: 't', title: 'One' }, 'g1')
+  a.sent.length = 0
+  core.transaction(() => {
+    assert.ok(core.attemptInside(() => {
+      core.broadcast({ moved: 't' })
+      core.delete('tasks', ['t'])
+      throw new Error('no')
+    }))
+    core.broadcast({ kept: 't' })
+  })
+  assert.equal(count('tasks'), 1)
+  assert.deepEqual(a.sent.map((m) => JSON.parse(m)).filter((m) => m.type === 'said').map((m) => m.event), [{ kept: 't' }])
+  assert.equal(core.oldestDelete, undefined)
+})
+
+test('an operation that could not be read is rejected with why, and the rest of the batch stands', () => {
+  const { core, count } = make()
+  const a = connect(core, 'a')
+  a.read()
+  core.push(a.line, { type: 'push', batch: 2, ops: [insert(1, 't', { title: 'One' })], unread: [{ seq: 2, unread: 'an integer outside the range of a synced integer' }] })
+  assert.deepEqual(a.read()[0]!.results, [[1, 'applied'], [2, 'rejected', 'an integer outside the range of a synced integer']])
+  assert.equal(count('tasks'), 1)
+})
+
+test('the operations of one transaction of the app\'s are applied all or none, and the rest of the batch stands either way', () => {
+  const told: number[] = []
+  const { core, count } = make({ extension: (c) => void told.push(...c.changes.map((x) => x.version)) })
+  const [a, b] = [connect(core, 'a'), connect(core, 'b')]
+  a.read(), b.read()
+  const empty = { seq: 4, table: 'tasks', key: ['u'], gen: 'g3', kind: 'update' as const, values: { title: { value: '', base: 0 } } }
+  core.push(a.line, { type: 'push', batch: 6, ops: [
+    insert(1, 't', { title: 'Alone' }),
+    // The second of these breaks a constraint of the table: the first is undone with it, and the version it took is given back.
+    { ...insert(2, 'u', { title: 'Two' }), atomic: 2 }, { ...insert(3, 'v', { title: '' }), atomic: 2 }, { ...empty, atomic: 2 },
+    // And these stand together.
+    { ...insert(5, 'w', { title: 'Five' }), atomic: 5 }, { ...insert(6, 'x', { title: 'Six' }), atomic: 5 },
+  ] })
+  const why = 'another write of its transaction was not applied'
+  assert.deepEqual(a.read()[0]!.results, [[1, 'applied'], [2, 'rejected', why], [3, 'rejected', 'a constraint of the table'], [4, 'rejected', why], [5, 'applied'], [6, 'applied']])
+  assert.deepEqual([count('tasks'), core.version, told], [3, 3, [1, 2, 3]])
+  // Another device is sent what stands, and nothing of what was undone.
+  assert.deepEqual(b.read().flatMap((m) => m.changes.map((c) => c.key[0])), ['t', 'w', 'x'])
+  // One that could not be read undoes its transaction too, and an update of a row that is gone does.
+  core.push(a.line, { type: 'push', batch: 9, ops: [{ ...insert(7, 'y', { title: 'Seven' }), atomic: 7 }, { ...insert(9, 'z', { title: 'Nine' }), atomic: 9 }, { ...empty, seq: 10, key: ['none'], atomic: 9 }], unread: [{ seq: 8, unread: 'unread', atomic: 7 }] })
+  assert.deepEqual(a.read()[0]!.results, [[7, 'rejected', why], [9, 'rejected', why], [10, 'gone'], [8, 'rejected', 'unread']])
+  assert.deepEqual([count('tasks'), core.version], [3, 3])
 })
 
 test('what a constraint of the table refuses is rejected, and the rest of the batch stands', () => {
@@ -427,4 +485,141 @@ test('a page is read by an index, a device that is being sent parts has it as of
   const again = connect(core, 'c')
   assert.equal(ask(c, { partition: 'x' }), undefined)
   assert.ok(ask(again, { partition: 'x' }))
+})
+
+const update = (seq: number, id: string, gen: string, more: object): Operation => ({ seq, table: 'tasks', key: [id], gen, kind: 'update', ...more })
+
+test('a check gives other values for what the change carries: they are written, sent to all, and the writer is told in the same way', () => {
+  const failed: unknown[] = []
+  const { core } = make({ failed: (e) => void failed.push(e), check: ({ after }) => (after ? { values: { title: String(after.title).trim() } } : undefined) })
+  const [a, b] = [connect(core, 'a'), connect(core, 'b')]
+  a.read(), b.read()
+  const values = (m: Changes[]) => m.flatMap((x) => x.changes.map((c) => (c as { values: object }).values))
+  core.push(a.line, { type: 'push', batch: 1, ops: [insert(1, 't', { title: '  One ' })] })
+  assert.deepEqual([values(a.read())[0], values(b.read())[0]], Array(2).fill({ id: 't', title: 'One', state: 'open', votes: 0 }))
+  core.push(a.line, { type: 'push', batch: 2, ops: [update(2, 't', 'g1', { values: { title: { value: ' Two', base: 1 } } })] })
+  assert.deepEqual([values(a.read()), values(b.read())], [[{ title: 'Two' }], [{ title: 'Two' }]])
+  // What it comes to is what was there: nothing is written.
+  core.push(a.line, { type: 'push', batch: 3, ops: [update(3, 't', 'g1', { values: { title: { value: 'Two ', base: 2 } } })] })
+  assert.deepEqual(a.read()[0]!.results, [[3, 'applied']])
+  assert.deepEqual([core.version, b.read(), failed], [2, [], []])
+})
+
+test('a check that sets a column the change does not carry is not followed there, and one that gives what a column cannot hold refuses', () => {
+  const failed: unknown[] = []
+  let answer: object = { title: 'Mine' }
+  const { core } = make({ failed: (e) => void failed.push(e), check: () => ({ values: answer as { title: string } }) })
+  core.insert('tasks', { id: 't', title: 'One', state: 'open', votes: 0 }, 'g')
+  const a = connect(core, 'a')
+  a.read()
+  core.push(a.line, { type: 'push', batch: 1, ops: [update(1, 't', 'g', { values: { state: { value: 'closed', base: 1 } } })] })
+  assert.deepEqual(a.read()[0]!.changes.map((c) => (c as { values: object }).values), [{ state: 'closed' }])
+  answer = { title: 7 }
+  core.push(a.line, { type: 'push', batch: 2, ops: [update(2, 't', 'g', { values: { title: { value: 'Two', base: 1 } } })] })
+  assert.equal(a.read()[0]!.results![0]![1], 'rejected')
+  assert.equal(failed.length, 2)
+})
+
+test('the check is told what was sent, and not only what it came to', () => {
+  const asked: unknown[] = []
+  const { core } = make({ check: (w) => void asked.push(w.changed) })
+  core.insert('tasks', { id: 't', title: 'One', state: 'open', votes: 3 }, 'g')
+  const a = connect(core, 'a')
+  core.push(a.line, { type: 'push', batch: 2, ops: [update(1, 't', 'g', { values: { title: { value: 'Two', base: 1 }, state: { value: 'open', base: 1 } }, amounts: { votes: { amount: 2 } } }), { seq: 2, table: 'tasks', key: ['t'], gen: 'g', kind: 'delete' }] })
+  assert.deepEqual(asked, [{ values: { title: 'Two' }, added: { votes: 2 } }, { values: {}, added: {} }])
+})
+
+test('a document no library can read is refused wherever it comes from, and the actor holds what it held', () => {
+  const format = { format: 'odd', merge: (held: Uint8Array, arriving: Uint8Array) => { if (arriving[0] === 0) throw new Error('no'); return new Uint8Array([...new Set([...held, ...arriving])]) } }
+  const [notes] = [{ name: 'notes', type: 'blob' as const, nullable: true, representation: 'payload' as const, format: 'odd' }]
+  const manifest = { actor: 'workspace', tables: [{ name: 'pages', key: ['id'], paged: false, columns: [definition.tables[0]!.columns[0]!, notes] }] }
+  const { db, sql } = make()
+  db.exec('create table pages (id text primary key not null, notes blob)')
+  assert.throws(() => new Core({ sql, manifest, newActorId: () => 'x', now: () => 0 }), /the format "odd"/)
+  const core = new Core({ sql, manifest, formats: [format], newActorId: () => 'x', now: () => 0 })
+  core.start()
+  const of = (...x: number[]) => Buffer.from(x).toString('base64')
+  const held = () => [...(db.prepare('select notes from pages').get()!.notes as Uint8Array)]
+  core.insert('pages', { id: 'p', notes: null }, 'g')
+  core.update('pages', ['p'], { notes: of(1) })
+  const a = connect(core, 'a')
+  a.read()
+  const write = (seq: number, payload: string): Operation => ({ seq, table: 'pages', key: ['p'], gen: 'g', kind: 'update', payloads: { notes: { payload } } })
+  core.push(a.line, { type: 'push', batch: 4, ops: [write(1, of(0)), write(2, 'not base64!'), write(3, of(2)), { seq: 4, table: 'pages', key: ['q'], gen: 'h', kind: 'insert', values: { id: 'q', notes: of(0) }, seen: 0 }] })
+  assert.deepEqual(a.read()[0]!.results!.map(([, r]) => r), ['rejected', 'rejected', 'applied', 'rejected'])
+  assert.deepEqual(held(), [1, 2])
+  assert.throws(() => core.update('pages', ['p'], { notes: of(0) }), /rejected/)
+  assert.throws(() => core.restartColumns('pages', ['p'], { notes: of(0) }), /cannot be restarted/)
+  core.restartColumns('pages', ['p'], { notes: of(5) })
+  assert.deepEqual(held(), [5])
+})
+
+test('what the server says in a transaction is said once that has been kept, and not where it was not', () => {
+  const { core } = make()
+  const a = connect(core, 'a')
+  a.sent.splice(0)
+  assert.throws(() => core.transaction(() => (core.broadcast('no'), assert.fail('undone'))))
+  assert.deepEqual(a.sent, [])
+  core.transaction(() => (core.broadcast('yes'), core.insert('tasks', { id: 't', title: 'One' }, 'g')))
+  assert.deepEqual(a.sent.map((m) => JSON.parse(m).type), ['changes', 'said'])
+})
+
+test('a presence there is no room for is passed over, and the last one stands', () => {
+  const failed: unknown[] = []
+  const { core } = make({ failed: (e) => void failed.push(e) })
+  const [a, b] = [connect(core, 'a'), connect(core, 'b')]
+  b.sent.splice(0)
+  core.say(a.line, { type: 'say', speaker: 0, presence: 'here' })
+  core.say(a.line, { type: 'say', speaker: 0, presence: 'x'.repeat(5000) })
+  assert.deepEqual(b.sent.map((m) => JSON.parse(m).presence), ['here'])
+  assert.equal(failed.length, 1)
+})
+
+test('an actor that is no more says so to whoever is connected, and to whoever comes', () => {
+  const { core } = make()
+  const a = connect(core, 'a')
+  a.sent.splice(0)
+  core.destroy()
+  const b = connect(core, 'b')
+  assert.deepEqual([...a.sent, ...b.sent].map((m) => JSON.parse(m)), Array(2).fill({ type: 'refused', reason: 'ended' }))
+  assert.equal(core.connections, 0)
+})
+
+test('a row is 2,000,000 bytes at most, counted alike for text, bytes and numbers, from a device and from the server', () => {
+  const { core, count } = make({ partBytes: 10_000_000 })
+  const a = connect(core, 'a')
+  a.read()
+  // Each "é" is two bytes, and the rest of the row 2 + 4 + 8.
+  const just = 'é'.repeat((2_000_000 - 14) / 2)
+  core.push(a.line, { type: 'push', batch: 2, ops: [insert(1, 't1', { title: just }), insert(2, 't2', { title: `${just}é` })] })
+  assert.deepEqual(a.read().find((m) => m.results)!.results!.map(([, r, reason]) => [r, reason]), [['applied', undefined], ['rejected', 'the row would be over 2,000,000 bytes']])
+  const update = (seq: number, title: string): Operation => ({ seq, table: 'tasks', key: ['t1'], gen: 'g1', kind: 'update', values: { title: { value: title, base: 1 } } })
+  core.push(a.line, { type: 'push', batch: 3, ops: [update(3, `${just}x`)] })
+  assert.deepEqual(a.read().find((m) => m.results)!.results!.map(([, r]) => r), ['rejected'])
+  assert.equal(count('tasks'), 1)
+  assert.throws(() => core.insert('tasks', { id: 't3', title: `${just}é` }, 'g'), /over 2,000,000 bytes/)
+})
+
+test('a document that would grow past what a row may hold is refused, and an event that is too large is passed over', () => {
+  // The longer stands.
+  const format = { format: 'odd', merge: (held: Uint8Array, arriving: Uint8Array) => (arriving.length > held.length ? arriving : held) }
+  const notes = { name: 'notes', type: 'blob' as const, nullable: true, representation: 'payload' as const, format: 'odd' }
+  const manifest = { actor: 'workspace', tables: [{ name: 'pages', key: ['id'], paged: false, columns: [definition.tables[0]!.columns[0]!, notes] }] }
+  const failed: unknown[] = []
+  const { db, sql } = make()
+  db.exec('create table pages (id text primary key not null, notes blob)')
+  const core = new Core({ sql, manifest, formats: [format], newActorId: () => 'x', now: () => 0, failed: (e) => void failed.push(e) })
+  core.start()
+  const bytes = (n: number) => Buffer.alloc(n, 1).toString('base64')
+  core.insert('pages', { id: 'p', notes: bytes(1_500_000) }, 'g')
+  const [a, b] = [connect(core, 'a'), connect(core, 'b')]
+  a.read()
+  core.push(a.line, { type: 'push', batch: 1, ops: [{ seq: 1, table: 'pages', key: ['p'], gen: 'g', kind: 'update', payloads: { notes: { payload: bytes(1_999_999) } } }] })
+  core.push(a.line, { type: 'push', batch: 2, ops: [{ seq: 2, table: 'pages', key: ['p'], gen: 'g', kind: 'update', payloads: { notes: { payload: bytes(2_000_000) } } }] })
+  assert.deepEqual(a.read().flatMap((m) => m.results ?? []).map(([, r]) => r), ['applied', 'rejected'])
+  b.sent.splice(0)
+  core.say(a.line, { type: 'say', event: 'x'.repeat(3_990) })
+  core.say(a.line, { type: 'say', event: 'x'.repeat(4_000) })
+  assert.deepEqual(b.sent.map((m) => JSON.parse(m).event.length), [3_990])
+  assert.equal(failed.length, 1)
 })

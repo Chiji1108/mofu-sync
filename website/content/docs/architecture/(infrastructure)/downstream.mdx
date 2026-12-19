@@ -5,7 +5,12 @@ title: Downstream
 How what is in the sync actors can be followed from outside them: a stream of their rows, tables to query
 across actors, and an index to search by meaning. It is part of version 1, and no app needs it to sync.
 The telling, and what a projection makes of it, are in the
-[model](/docs/architecture/confirmed-and-pending#how-it-is-checked). The rest is a design.
+[model](/docs/architecture/confirmed-and-pending#how-it-is-checked). **The actor's side is built**: what it tells is checked beside the model at every
+step of random histories, and in workerd against something that stands for the stream and answers as K2 says it does: it stores, it refuses
+without throwing, and it stores and says it may not have. **The projection is built** (`@mofu-sync/d1`): its rules are run beside actors of the server's core
+through random histories, with records read in any order and more than once, and its reader against something that stands for K2's
+leases, with Node's SQLite and with the D1 that Miniflare runs. On Cloudflare the example app told a stream of K2 and its reader wrote a D1 once, by hand, in December 2026, with one workspace and one person: its rows came to
+D1 within a minute, and the search across workspaces and the search by meaning each found its message. No more than that was tried there, and nothing measured: K2 has no stand-in on one's own machine.
 
 ## Sync does not need it
 
@@ -13,21 +18,15 @@ A sync actor is a Durable Object with its SQLite, and sync is that and the devic
 option, and left out by leaving the option out: then there is no stream, no D1, nothing to deploy beside
 the actors and nothing kept for it.
 
-<Callout title="Proposed API" type="warn">
-This code shows how it is meant to read. It is taken
-from [the example app](/docs/build), and may change before
-the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
-</Callout>
-
 ```ts title="server/workspace.ts"
 // For the search across workspaces. The sync needs none of it.
-downstream: { to: k2(this.env.CHANGES), tables: { members: true, messages: true } },
+downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true } },
 ```
 
 | Part | Package | Where it runs | What it is for |
 | --- | --- | --- | --- |
 | Sync | `@mofu-sync/server`, `@mofu-sync/durable-objects` | the actor | Sync |
-| The stream | `@mofu-sync/k2` | the actor | Its rows, for anything outside to follow |
+| The stream, of K2 | none: the `downstream` option | the actor | Its rows, for anything outside to follow |
 | A projection | `@mofu-sync/d1` | a Worker on a timer | Tables to query across sync actors |
 | Search by meaning | none: the app's code, shown in [the example](/docs/build/search-by-meaning) | a Worker | Finding what was meant, and not the words |
 
@@ -49,10 +48,23 @@ So the actor keeps nothing for downstream but a few numbers:
 | **pass** | how often everything was told from the beginning |
 | **start** | the version at which the present pass began |
 
-1. A change is committed, and the devices are told. If the actor has a downstream, it sets its alarm.
+1. A change is committed, and the devices are told. If the actor has a downstream, it sets its alarm for a second later, so that
+   changes that come close together are one call.
 2. The alarm reads the rows and tombstones after *told through*, in the order of their versions, as many as fit one call
-   (5 MB for K2), and sends them.
-3. The call succeeds, and *told through* moves on. The alarm is set again if there is more.
+   (4,000,000 bytes, where K2 takes 5,000,000), and sends them.
+3. The stream answers that it stored the call, and *told through* moves on. The alarm is set again, for at once, if there is more.
+
+**Only the stream's own word that it stored counts.** A call to K2 that is refused does not throw: it answers `success: false`, with
+a code and whether the same call may be made again. Whatever is not `success: true`, and a call that throws, moves nothing on.
+
+| The stream | The actor |
+| --- | --- |
+| stored the call | moves *told through* on |
+| did not store it, and may be asked again (`retryable`), or was not reached | tells again after a second, then two, then four, up to a minute |
+| says asking again is no use: the stream is gone or its input is off, or it does not know whether it stored | tells again in the same way, up to an hour |
+
+The last waits longer because nothing changes it but something outside the actor. It is still told again, because one of those
+answers is that the call may have been stored, and because the actor has nowhere else to say it. Each failure is logged with K2's code.
 
 A call whose outcome is not known is made again. What is sent then may differ from what was sent before, because rows
 have changed since. That is no harm, as the next section shows.
@@ -63,7 +75,7 @@ week late tells each row once.
 ### What it does not give
 
 It is not a history. Who changed what, and what a row was before, is not in it. An app that must act on each change has
-[`changed`](/docs/architecture/server#when-changed-is-called), in the actor and in the transaction.
+[`onChange`](/docs/architecture/server#when-changed-is-called), in the actor and in the transaction.
 
 ## The records
 
@@ -71,7 +83,7 @@ Every record has the number of the stream's format, the actor's name, the pass, 
 
 | Record | Says |
 | --- | --- |
-| **row** | the whole row as it is, whom it is for, and the keys of the rows it follows |
+| **row** | the whole row as it is, by the names SQLite has for its columns; whom it is for (`visibility`); and the keys of the rows it follows, the nearest first (`follows`) |
 | **gone** | a row was deleted |
 | **large** | a row is there, and does not fit one record |
 | **all** | a pass is complete: whatever is of an earlier pass, and was there when this one began, is gone |
@@ -83,8 +95,10 @@ device: the reader deletes it.
 columns out of it. A column that nobody outside asks for is paid for at every change of its row, and a column nobody outside
 should see does not leave the actor. An actor that starts with another choice than before begins a new pass.
 
+A record is JSON, as UTF-8, in the `content` of a record of K2.
+
 **A row that does not fit.** A record of K2 is 1 MB at most and a synced row may be 2 MB
-([Limits](/docs/architecture/tables#limits)). Such a row is told as *large*, and the projection holds
+([Limits](/docs/architecture/tables#limits)). What is counted is the bytes that are sent, with the actor's name in them. A row whose record would be over 900,000 bytes is told as *large*, and the projection holds
 none for it and not an old one. Leaving out the column that makes it large lets it be told.
 
 Whatever reads the stream is the app's own server code, and is trusted as the actor is: rows that are not for everyone
@@ -93,29 +107,46 @@ are in it.
 ## A projection
 
 **It is the app's tables again, in one database**, each row with `actor`, `version`, and whom it is for
-(`excluded`, `included`).
+(`hiddenFrom`, `visibleTo`).
 
 ```ts title="server/reader.ts"
-export default reader<Env>((env) => ({
-  stream: env.CHANGES,
-  // Messages of every workspace in one database, to search across them,
-  // and the members, to say whose they are to read.
-  into: projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
-  // The first time, and when it was away for too long: every workspace tells of itself again.
-  missed: () => tellAllAgain(env),
+// A Worker of its own, on a timer: it keeps the messages and the members of every workspace in one database.
+export default projection<Env>((env) => ({
+  from: { endpoint: env.CHANGES_URL, token: env.CHANGES_TOKEN },
+  to: env.SEARCH,
+  definition: workspace,
+  // Whom to ask for everything again, where it is new or has missed some.
+  actors: { namespace: env.WORKSPACES, ids: () => liveWorkspaces(env) },
 }))
 ```
+
+**It reads over HTTP.** A Worker's binding to a stream of K2 writes and does not read, so the reader is given the stream's address
+and an API token that may consume from it, as a secret. It makes its own place in the stream by a name (`mofu`), from the oldest
+record kept, and K2 leases each batch to one reader at a time. What one read gave is written to D1 in one `batch()`, which is one
+transaction, and said to be read after that.
+
+**It makes its tables itself**, where there are none: one for each synced table of the definition, by the names SQLite has for it and
+its columns, with `actor`, `version`, `pass`, `hiddenFrom` and `visibleTo`, and the actor and the key as the primary key. A column the
+definition has since been given is added. Only the key's columns are `not null`, because an actor may leave any other out. Indexes
+are the app's. Its own notes are in tables named `mofu_…`.
 
 **Records may come twice, late, and in any order**, and it comes to the same. K2 promises delivery at least once and no
 order between readers. Each record is written by a rule that looks only at versions and passes:
 
 - a **row** is written unless the projection knows something newer: the row at a greater version, its *gone*, the *gone* of a
   row it follows, or the *all* of a later pass that it was not in;
-- a **gone** deletes the row and what follows it, where they are not newer, and is noted;
+- a **gone** deletes the row and what follows it, however far down, where they are not newer, and is noted;
+- a **large** deletes what was kept of the row, where that is older, and is noted;
 - an **all** deletes what its pass did not tell of.
 
 So readers may run side by side and need not wait for each other, and a reader that is stopped halfway reads the same
-records again. The notes of *gone* can be deleted once the stream no longer has a record that old.
+records again. The notes of *gone* are deleted once the stream no longer has a record that old: after as long as the stream keeps
+records, which the reader is told (`retention`, seven days unless said, as K2 has it).
+
+**One run reads until the stream has no more, or for twenty seconds.** What one read gave, a hundred records at most, is one
+`batch()`, and D1 counts a batch as one of the thousand queries an invocation may make, however many statements are in it. A
+record that is not an actor's is passed over. One in a format this reader does not know is
+of a newer actor, and stops it there until it is deployed anew.
 
 **What it is good for, and what it is not.** It trails the actors by a little, and rows of different actors are not of one
 moment. It is read and never written: a write goes to the actor. And Mofu does not stand in front of
@@ -125,28 +156,34 @@ it: it holds every row, so **whatever answers from it asks whether this person m
 ## Beginning, recovering and filling again
 
 These are one operation. **The actor begins a new pass, and tells every row.**
-It is asked for with `mofu.tellAgain()`, returns at once, and is the alarm's work from there.
+It is asked for with `republish()`, returns at once, and is the alarm's work from there.
 
 | When | Who begins it |
 | --- | --- |
-| The projection is new | the app, for each of its actors |
-| The reader was away for longer than the stream keeps records | the app, for each of its actors. The reader notices by its own clock, and calls `missed` |
+| The projection is new | the projection, for each of the app's actors |
+| The reader was away for longer than the stream keeps records | the same. It notices by its own clock, and deletes what it holds of actors that are no longer in the app's list |
 | The projection was lost, or set back in time | the app, for each of its actors |
 | The actor was given a downstream, or other tables or columns to tell | the actor, as it starts |
-| Deletes expired in the actor before they were told, because the stream could not be reached for longer than `tombstoneRetention` | the actor |
+| Deletes expired in the actor before they were told, because the stream could not be reached for longer than tombstones are kept | the actor |
 
-The app goes through [its own list of actors](/docs/architecture/actors#the-app-keeps-the-list). The stream cannot
+The projection is given [the app's own list of actors](/docs/architecture/actors#the-app-keeps-the-list) (`ids`). The stream cannot
 name them: an actor that has been quiet for longer than the stream keeps records is not in it.
+
+**An actor that ended while the reader was away** told so, and after seven days that record is gone from the stream. So a reader that
+comes back after longer holds its list against what it has: everything of an actor that is not in `ids` is deleted, in the same
+transaction that notes whom to ask. `ids` is therefore to name every actor that has not ended. One that it leaves out by mistake is
+deleted from the projection, and is there again when it is asked to `republish`.
 
 **A pass ends, whatever is written meanwhile.** It goes through the rows in the order of their versions up to the one at which it
 began. A row that changes moves behind that, so what is left only gets less.
 
 **The projection stays in use.** What it holds is replaced row by row, and what is no longer there is deleted at the end
 of the pass. Where it was never complete, it is incomplete until then. An app that would rather not show that fills a new database and
-switches to it when the list is done.
+switches to it when every actor has told.
 
 **An actor that ends** tells an *all* with nothing before it, and everything of it is deleted
-([Ending one](/docs/architecture/actors#ending-one)).
+([Ending one](/docs/architecture/actors#ending-one)). It is deleted only once the stream has answered that it stored that record, and
+until then the actor keeps what it stored and tells again, as above.
 
 ### How much it is
 
@@ -157,7 +194,7 @@ seconds, and all of them together for 5.2.
 | | What limits it |
 | --- | --- |
 | One actor | 5 MB a call, and a call at a time, so that devices are answered in between |
-| All of them at once | A stream of K2 takes 30 MB a second. The app asks some at a time |
+| All of them at once | A stream of K2 takes 30 MB a second. The projection asks 50 actors in each run, and does not wait for them to end |
 | The projection | A D1 database holds 10 GB, and cannot be made larger. An app with more tells fewer columns or keeps several databases, by workspace for instance. Mofu does not divide it |
 | A row | 1 MB in a record of K2, 2 MB in D1 |
 
@@ -199,4 +236,9 @@ Read from Cloudflare's pages, not tried.
 
 - How K2, D1, Vectorize and Workers AI behave together. None of this has run on Cloudflare.
 - What the stream costs for a busy app, once K2 is billed.
-- How long the alarm should wait for more changes before it tells. Longer is cheaper, and the projection trails by more.
+- Whether what K2 answers to a reader, and what D1 takes in one batch, are as their pages say. The reader asks for 100 records
+  at a time: of rows near 1 MB that is more than a Worker's memory, and K2's pages name no most for the bytes of one answer.
+- Whether asking 50 actors a run keeps under what the stream takes in a second, for an app with many large actors.
+- How long the alarm should wait for more changes before it tells. It waits a second, which is a guess. Longer is cheaper, and the projection trails by more.
+- An actor whose storage was set back in time counts its passes from one again, and a projection that knew a later pass takes nothing from it
+  until the app asks it to forget that actor. Version 1 has no way for an actor to learn that it was set back.

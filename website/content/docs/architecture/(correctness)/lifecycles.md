@@ -27,13 +27,14 @@ that something that begins and ends has no name yet.
 | A column's value | column generation | the column is restarted | is answered *reset* ([Restarting a column](/docs/architecture/conflicts#restarting-a-column)) |
 | A batch in the outbox | its number | its result arrives | sent again, it is applied once and answered as it was |
 | What a device holds | cursor, and the ranges it holds | the actor's tombstones no longer reach back to it | the device takes the actor whole, and keeps its outbox |
+| What a screen holds | the app, or the tab, that holds it | it is released, or the tab is closed or killed | the rows stay, and are removed later ([How long rows stay](/docs/architecture/device#how-long-rows-stay)) |
 | A connection | the socket, in the order hellos were read | the same client says hello again | the socket is closed, and nothing read from it is applied |
 | An attachment (a design: [Attachments](/docs/architecture/attachments)) | attachment id; in storage, a name the actor makes for each upload | it is released: no row has referenced it for a while | a delete is of a name that is never written again |
 | An upload | the grant, and storage's upload id | it is finished, or its URLs expire | begins again; parts sent for a grant that ended are aborted |
 
 The first six are generations in the narrow sense of
 [Terms](/docs/spec/terms#data-model): one inside the next, and a change
-is applied only where all are the ones it was made on. The next three are
+is applied only where all are the ones it was made on. The next four are
 the same rule about what is on its way, and the last two the same rule
 about what is kept outside the database.
 
@@ -78,9 +79,12 @@ otherwise.
 | A device let in anew, with a batch applied whose answer was lost and changes not yet sent | It is told the batch's results, and then *reset* of the rest. It takes the rows whole |
 | Someone removed while the actor sleeps with their socket open | The actor asks about every socket as it wakes, before it reads or sends. Not in the model: the client's tests hold it |
 | The server deployed with another contract while sockets are open | A socket the actor would not welcome now is closed before anything is read from it |
-| A page asked for and not answered when the socket closes | What is wanted is kept on the device, so it is asked for again. The first request ends with its socket |
+| A page asked for and not answered when the socket closes | What is held, or waited for, is asked for again on the next. The first request ends with its socket |
 | A page asked for while the actor sends parts | It is answered at once, and the device takes it in with the changes that bring it as far |
-| Several tabs with one database | One device. Not in the model |
+| Several tabs with one database | One device, and one of the tabs is connected for all. Not in the model |
+| A tab is killed while it holds a channel | The browser ends its lock, so it holds nothing more. Nothing it left in the database has to be put right. Not in the model: it was tried in a trial of the browser's client |
+| One tab takes an actor off the device while another waits for a page of it | What waits fails, with `removed`, and the rows do not come back by themselves. Not in the model: it was tried in the same trial |
+| Access is revoked while a page is waited for | What waits fails, and what is on the device stays. The same |
 | The app killed between a write and the next | Nothing to do: by construction |
 
 ## What has no name yet

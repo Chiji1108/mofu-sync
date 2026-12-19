@@ -1,0 +1,87 @@
+---
+title: Access control
+description: Who may connect to a sync actor, who may write what, and whom a row is sent to.
+---
+
+In a workspace, only members may read anything. Any member may add a task, a message may be edited by its author alone,
+and only the server adds or removes a member. A message from someone you blocked should never reach your device. Each of
+those is a few lines in the sync actor, in the app's own code.
+
+## Three questions, asked on the server
+
+| Question | Where it is answered | When |
+| --- | --- | --- |
+| Who is this? | the app's Worker, from its own sign-in | each request |
+| May they connect to this actor? | `connect` | when a device connects |
+| May they make this change? | `write`, for each table | each change |
+
+Mofu has no users and no roles. It is given an **identity**, a string, and the app's functions decide what it means.
+
+```ts title="server/workspace.ts"
+// Whoever has a row in `members`, for as long as it is there.
+connect: memberOf(members.userId),
+write: {
+  members: 'server', // by `invite` and `remove`
+  channels: 'anyone',
+  tasks: 'anyone',
+  messages: ({ identity, before, after }, db) => {
+    if (before && before.author !== identity) return reject('a message is its author\'s')
+    if (!after) return
+    if (after.author !== identity) return reject('a message is written under your own name')
+    if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
+    // Whom it is hidden from is said where the row is made: those the author blocked never get it.
+    return { values: { body: after.body.trim() }, hiddenFrom: before ? undefined : blockedBy(db, identity) }
+  },
+```
+
+## Connecting
+
+`connect` answers `'write'`, `'read'` or nothing for an identity. `memberOf(column)` is the common answer: whoever has a
+row in a table of members, for as long as the row is there. Delete the row and that person's devices are disconnected.
+
+A browser on the app's own address is known by its cookie. Any other client gives `mofu()` a `token` function, and the
+Worker reads what it returns with `credentials(request)`.
+
+## Writing
+
+Each synced table is one of:
+
+- `'anyone'`: whoever is connected and may write.
+- `'server'`: no device. Only the actor's own code writes it.
+- **a check**: a function given the change as it would be written, the row `before` and `after`. It accepts by returning
+  nothing, refuses with `reject(reason)`, or corrects the values that are written.
+
+A check runs in the actor, in the transaction of the change, so it can read any other row to decide. A change it refuses is
+taken back on the device that made it, and the person is told the reason
+([Offline and pending](/docs/concepts/offline-and-pending)).
+
+## Whom a row is sent to
+
+A check may also say, when a row is made, that some identities are never sent it (`hiddenFrom`), or that only some are
+(`visibleTo`). The row is then simply not on those devices: there is nothing for the app to filter.
+
+<SyncSteps scene="blocked" />
+
+## What the device knows
+
+Nothing of these rules. A device writes at once, offline or not, and learns the answer later. So an app should not offer
+what the server will refuse: a rule that the screen needs, such as "only the author sees Edit", the app also writes on the
+screen. The server's is the one that holds.
+
+## When access ends
+
+Someone removed is sent nothing more, and their device is told (`noAccess`). **Nothing is removed from the device**: what is
+there may be the person's only copy of what they wrote. The app decides, with `removeFromDevice()`.
+
+## What it does not do
+
+- **No policy language.** A rule is a function of the app's.
+- **Nobody can take back what a device already holds.** A device that never connects again keeps it.
+- **The server reads the data.** That is how it checks. There is no end-to-end encryption.
+- **A check sees one row's change.** Rows written in one transaction are each checked on their own.
+
+## Go on
+
+- Tutorial: [Invite teammates](/docs/build/invite-teammates), [Block a user](/docs/build/block-someone)
+- Reference: [Who may connect](/docs/reference/server#who-may-connect), [A check](/docs/reference/server#a-check), [`connection`](/docs/reference/client#connection)
+- Internals: [Access control](/docs/architecture/access)

@@ -20,10 +20,10 @@ message Table {
   // The partition column, if the table is partitioned.
   optional string partition_by = 4;
   bool paged = 5;
-  Follows follows = 6;
+  Parent parent = 6;
 }
 
-message Follows {
+message Parent {
   // The parent's table.
   string table = 1;
   // The columns that hold the parent's key, in that key's order.

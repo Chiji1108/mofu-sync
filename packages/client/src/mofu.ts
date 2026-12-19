@@ -1,98 +1,104 @@
 // What an app is given: its sync actors, connected for as long as it wants them so. The rules are the device's
 // (device.ts); here are its sockets, and who is told what.
 
-import { adds, type Definition, type Manifest } from '@mofu-sync/definition'
-import type { Ask, Changes, Incompatible, Next, Page, Push, Refused, Value, Welcome } from '@mofu-sync/server'
-import { ClientUnconfirmed, Device, type OperationOutcome, type Part, type Session, type Transactions } from './device.ts'
+import { relayed, relayMax, type Definition } from '@mofu-sync/definition'
+import { encoder, fromActor } from '@mofu-sync/definition/wire'
+import type { Ask, Attach, Next, Push, Say, Value, Values } from '@mofu-sync/server'
+import { Attachments } from './attachments.ts'
+import { ClientUnconfirmed, Device, type OperationOutcome, type Part, type Session } from './device.ts'
 import { OutOfStep, type Place, type Ranges } from './rows.ts'
+import { Tables } from './schema.ts'
+import type * as Api from './types.ts'
+import type { Connection, Failure, HeldRange, Live, Options, Status, Stopped, Tabs, Waiting } from './types.ts'
 
-/** What is needed of the SQLite the app runs on. A package for one gives this. */
-export type Database = Transactions & {
-  /** Called after a commit that may have written to the outbox, on this connection or another. */
-  committed(listener: () => void): () => void
-  /** Runs it for one at a time of those that have the database open. It ends when the promise it gives does. */
-  alone(run: () => Promise<void>): Promise<void>
+/** For one that has its database to itself: a phone, or a test. */
+export function alone(): Tabs {
+  const names = new Map<object, string>()
+  const listeners = new Set<(what: any) => void>()
+  return {
+    hold: (name) => { const own = {}; names.set(own, name); return () => void names.delete(own) },
+    held: async () => new Set(names.values()),
+    say: (what) => void queueMicrotask(() => { for (const l of [...listeners]) l(what) }),
+    listen: (l) => (listeners.add(l), () => void listeners.delete(l)),
+  }
 }
 
-export type Options = {
-  database: Database
-  /**
-   * Whose the database is: who is signed in, by the same text as the server knows them by. The first it is opened for has it from then on,
-   * and for another it does not open. Until someone is signed in there is nobody to sync for, and `mofu` is not called.
-   */
-  account: string
-  /** The definition as it was generated, and the column of the device's tables that names the sync actor a row belongs to. */
-  tables: { definition: Definition; actor: string }
-  /** Where the app's Worker is. A sync actor's name is added to it. */
-  server: string
-  /** How a socket is opened, where it needs more than a URL: a browser sends the cookies it has for the server by itself. */
-  socket?(url: string): WebSocket | Promise<WebSocket>
+/** What only a test says. */
+export type Internals = {
+  socket?(url: string, protocols?: string[]): WebSocket | Promise<WebSocket>
+  /** A request for an attachment. */
+  fetch?(url: string, init: RequestInit): Promise<Response>
+  timing?: Partial<Timing>
+}
+/** How long a connection is kept after the last who held it, how often it is looked what is still held, and the clock. */
+type Timing = { linger: number; look: number; now(): number }
+
+const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed'])
+/** What was waited for does not come by waiting. Nothing on the device was changed by it. */
+export class UnavailableError extends Error {
+  readonly reason: Stopped
+  constructor(reason: Stopped) {
+    super(`it cannot come: ${reason}`)
+    this.reason = reason
+  }
 }
 
-export type Status =
-  | 'offline' // not connected; changes are kept and sent later
-  | 'syncing' // connected, with changes still to send or to receive
-  | 'synced' // nothing to send, and everything received
-  | 'incompatible' // the server does not take this app's sync contract. Changes are kept, and Mofu tries again
-  | 'unauthenticated' // nobody is signed in at the server, or another than the database's account. Changes are kept, and nothing is tried until `connect` is called again
-  | 'refused' // the person may not connect to this sync actor. The same holds
-  | 'ended' // the sync actor is no more. The same holds
-  | 'clientUnconfirmed' // the database was set back, or is not the only one with its client id, until `startAsNewClient()`
-
-/**
- * Rows of a partition that this device holds with none missing between them: those whose arrival is greater than `after`, and no
- * greater than `through`. With `after` 0 there is nothing older. With `through` null it reaches the newest, and new rows join it.
- */
-export type HeldRange = { after: number; through: number | null }
-
-/** Letting go of a sync actor would lose what only this device has. Nothing was changed. */
+/** What only this device has would be lost. Nothing was changed. */
 export class PendingChangesError extends Error {
-  /** A change the actor has not answered, sent or not. */
-  readonly writes = true
-  /** A file the server is not known to have. This client has no files yet. */
-  readonly uploads = false
+  /** A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it. */
+  readonly writes: boolean = true
+  /** A file the server is not known to have: on its way, or rejected, for which no wait helps. `uploads` says which. */
+  readonly uploads: boolean = false
 }
 
-/** Listeners told now, where there is something to tell, and on each change. */
 class Watched<T> {
-  value?: T
+  value: T
+  constructor(value: T) {
+    this.value = value
+  }
   private listeners = new Set<(value: T) => void>()
   set(value: T) {
     if (JSON.stringify(value) === JSON.stringify(this.value)) return
     this.value = value
     for (const l of [...this.listeners]) l(value)
   }
-  listen = (listener: (value: T) => void): (() => void) => {
-    // Each listening is its own, though the function be the same.
-    const own = (value: T) => listener(value)
+  hear = (changed: () => void): (() => void) => {
+    const own = () => changed()
     this.listeners.add(own)
-    if (this.value !== undefined) own(this.value)
     return () => void this.listeners.delete(own)
+  }
+  get live(): Live<T> {
+    const own = this
+    return { get current() { return own.value! }, subscribe: own.hear }
   }
 }
 
-export async function mofu(options: Options): Promise<Mofu> {
-  const { definition, actor } = options.tables
-  if (definition.format !== 1) throw new Error('the definition is of a form this client was not built for')
-  const device = new Device(options.database, {
-    account: options.account,
-    tables: definition.manifest.tables.map((t) => ({ ...t, actor })),
-    contract: definition.digest,
-    manifest: JSON.stringify(definition.manifest),
-  })
-  await device.start(crypto.randomUUID(), (was) => adds(JSON.parse(was) as Manifest, definition.manifest))
-  return new Mofu(device, options)
+/** Runs the app's migrations, and makes Mofu's tables and triggers match the app's tables. It does not wait for a connection. */
+export async function mofu<S, const D extends readonly Definition[], X = unknown>(options: Options<S, D, X>, internals: Internals = {}): Promise<Api.Mofu<S, D, X>> {
+  const { database, definitions, formats, identity, migrate } = options
+  const tables = new Tables(options.schema as object, definitions)
+  const device = new Device(database, { identity, definitions, formats, now: internals.timing?.now })
+  await device.prepare(tables.form)
+  await migrate?.()
+  await device.start(crypto.randomUUID(), { tables: tables.form })
+  return new Mofu(device, tables, options as unknown as Options<object, readonly Definition[]>, internals) as unknown as Api.Mofu<S, D, X>
 }
 
 export class Mofu {
   /** @internal */ readonly device: Device
-  /** @internal */ readonly options: Options
+  /** @internal */ readonly tables: Tables
+  /** @internal */ readonly options: Options<object, readonly Definition[]>
+  /** @internal */ readonly internals: Internals
   /** @internal This one, of those that have the database open, sends and receives. */ sends = false
-  /** @internal */ unconfirmed = false
   private actors = new Map<string, Actor>()
   private waiting = new Set<() => Promise<void>>()
-  private names = new Watched<string[]>()
-  private listeners = new Set<(outcome: OperationOutcome) => unknown>()
+  /** What is told of rows, looked at when the app's queries are. */
+  private showing = new Set<() => Promise<void>>()
+  private shown = false
+  private waits = new Watched<{ kind: string; id: string }[]>([])
+  /** The sync actors this device has something for that they may not have: those not connected too. */
+  readonly pending = this.waits.live
+  private listeners = new Set<(failed: object) => unknown>()
   private telling = false
   private tellAgain = false
   /** Those a listener failed on. They are told again to one that listens anew, or when the app is next opened. */
@@ -100,12 +106,29 @@ export class Mofu {
   private looking = false
   private again = false
   private stop: (() => void)[] = []
+  /** @internal */ readonly tabs: Tabs
+  /** @internal */ readonly timing: Timing
+  /** @internal What is held, as it was last looked at. */ held = new Set<string>()
 
   /** @internal */
-  constructor(device: Device, options: Options) {
+  constructor(device: Device, tables: Tables, options: Options<object, readonly Definition[]>, internals: Internals) {
     this.device = device
+    this.tables = tables
     this.options = options
-    this.stop.push(options.database.committed(() => this.look()))
+    this.internals = internals
+    this.stop.push(options.database.committed(() => ((this.shown = true), this.look())))
+    this.tabs = options.database.tabs ?? alone()
+    this.timing = { linger: 5000, look: 15_000, now: Date.now, ...internals.timing }
+    this.stop.push(this.tabs.listen((m) => this.hear(m)))
+    // Of a tab that was killed nobody is told.
+    const every = setInterval(() => this.look(), this.timing.look)
+    ;(every as { unref?(): void }).unref?.()
+    this.stop.push(() => clearInterval(every))
+    this.tabs.say({ who: true })
+    // The others are told at once that nobody is here any more, where the browser lets it be said.
+    const leaves = () => this.tabs.say({ gone: this.tab })
+    globalThis.addEventListener?.('pagehide', leaves)
+    this.stop.push(() => globalThis.removeEventListener?.('pagehide', leaves))
     const online = () => this.reconnect()
     globalThis.addEventListener?.('online', online)
     this.stop.push(() => globalThis.removeEventListener?.('online', online))
@@ -115,49 +138,50 @@ export class Mofu {
     void options.database.alone(async () => {
       if (over) return
       this.sends = true
-      this.reconnect()
+      // What the one before said of its connections is over.
+      for (const a of this.actors.values()) a.drop('connecting')
+      this.tabs.say({ leads: true })
+      this.look()
       void this.tell()
       await closed
     })
     this.look()
   }
 
-  /** A sync actor, by its name. This alone connects to nothing and stores nothing. */
-  actor(name: string): Actor {
+  /** The sync actor of this kind and this id. This alone connects to nothing and stores nothing. */
+  actor({ manifest }: Definition, id: string): Actor {
+    if (!this.options.definitions.some((d) => d.manifest.actor === manifest.actor)) throw new Error(`"${manifest.actor}" is not among the \`definitions\``)
+    return this.named(`${manifest.actor}/${id}`)
+  }
+  private named(name: string): Actor {
     let actor = this.actors.get(name)
     if (!actor) this.actors.set(name, (actor = new Actor(this, name)))
     return actor
   }
 
   /**
-   * The outcomes of operations that were not applied, one at a time. Each is kept in the database until the listener has returned,
+   * The changes the server did not apply, one at a time. Each is kept in the database until the listener has returned,
    * or the promise it gave has ended: closed before, the app is told again. Of several tabs, the one that sends is told.
    */
-  outcomes(listener: (outcome: OperationOutcome) => unknown): () => void {
-    const own = (o: OperationOutcome) => listener(o)
+  onFailedChange(listener: (failed: object) => unknown): () => void {
+    const own = (failed: object) => listener(failed)
     this.listeners.add(own)
     this.failed.clear()
     void this.tell()
     return () => void this.listeners.delete(own)
   }
 
-  /** The sync actors with a change of the app's they have not answered: those not connected too. */
-  pending(listener: (actors: string[]) => void): () => void {
-    return this.names.listen(listener)
-  }
-
-  /** Goes on as a new client, where the status is `clientUnconfirmed`. */
-  async startAsNewClient(): Promise<void> {
-    if (!this.unconfirmed) return
+  /** @internal The database was found to be a copy of another, or an earlier one. It goes on as a new client, and what it had not heard of is handed back. */
+  async anew(): Promise<void> {
+    for (const a of this.actors.values()) a.drop('connecting')
     await this.device.startAsNewClient(crypto.randomUUID())
-    this.unconfirmed = false
-    for (const a of this.actors.values()) a.drop()
     this.reconnect()
     this.look()
   }
 
   /** Disconnects from everything, and lets another tab send and receive. The database stays open. */
   close() {
+    this.closed = true
     this.sends = false
     for (const a of this.actors.values()) a.drop()
     for (const stop of this.stop.splice(0)) stop()
@@ -176,7 +200,8 @@ export class Mofu {
         if (!next || !this.sends || this.listeners.size === 0) continue
         this.tellAgain = true
         try {
-          await Promise.all([...this.listeners].map(async (l) => l(next)))
+          const failed = this.say(next)
+          await Promise.all([...this.listeners].map(async (l) => l(failed)))
           await this.device.dealtWith(next.id)
         } catch (e) {
           this.failed.add(next.id)
@@ -189,15 +214,59 @@ export class Mofu {
       this.telling = false
     }
   }
-  /** @internal The database was found to be another's, or an earlier one. Nothing is sent or received. */
-  stopAll() {
-    this.unconfirmed = true
-    for (const a of this.actors.values()) a.drop()
+  /** What came of an operation, as the app has its tables. */
+  private say({ id, actor, table, key, change, values, outcome }: OperationOutcome): object {
+    const of = refOf(actor)
+    const failure: Failure = outcome.kind === 'rejected' ? { kind: 'rejected', reason: outcome.reason ?? '' } : { kind: ({ gone: 'rowDeleted', removed: 'unknown', reset: 'notSent' } as const)[outcome.kind] }
+    return { id, actor: of, change, failure, ...this.tables.row(table, key, values, change === 'insert' ? { [of.kind]: of.id } : {}) }
   }
   private reconnect() {
     for (const a of this.actors.values()) a.begin()
   }
 
+  private closed = false
+  /** @internal This tab, among those that share the connection. */
+  readonly tab = crypto.randomUUID()
+  private here?: () => void
+  /** A tab says how it is connected, or asks, or something is held or let go there. */
+  private hear(m: Heard) {
+    for (const [name, c] of (!this.sends && m.connection) || []) this.named(name).heard(c)
+    if (m.said) this.named(m.said[0]).told(m.said[1], m.said[2])
+    if (m.event) this.named(m.event[0]).happened(m.event[1], m.event[2])
+    if (m.leads) for (const a of this.actors.values()) a.sayAgain()
+    if (m.files) {
+      this.named(m.files[0]).attachments.heard(m.files[1])
+      this.shown = true
+      this.look()
+    }
+    if (!this.sends) return void (m.held && this.look())
+    if (m.who) {
+      this.tabs.say({ connection: [...this.actors].map(([name, a]) => [name, a.connection.current]) })
+      for (const a of this.actors.values()) a.tellOthers()
+    }
+    if (m.speak) this.named(m.speak[0]).speak(m.speak[1], m.speak[2])
+    if (m.gone) for (const a of this.actors.values()) a.silence((tab) => tab === m.gone)
+    if (m.retry) this.named(m.retry).again()
+    if (m.removed) this.named(m.removed).removed()
+    if (m.held) this.look()
+  }
+  /** @internal Something is said of this tab: the one that connects says it for as long as this one is here. */
+  speak(name: string, what: Spoken) {
+    this.here ??= this.tabs.hold(`tab:${this.tab}`)
+    this.tabs.say({ speak: [name, this.tab, what] } satisfies Heard)
+  }
+  /** @internal */
+  hold(names: string[]): () => void {
+    const held = names.map((n) => this.tabs.hold(n))
+    this.tabs.say({ held: true })
+    let over = false
+    return () => {
+      if (over) return
+      over = true
+      for (const release of held) release()
+      this.tabs.say({ held: true })
+    }
+  }
   /** @internal Something was written, or was answered: it is sent, and who waits for it is told. */
   look() {
     this.again = true
@@ -207,9 +276,25 @@ export class Mofu {
       while (this.again) {
         this.again = false
         const pending = await this.device.pending()
-        this.names.set([...pending.keys()])
+        this.waits.set([...pending.keys()].map(refOf))
+        this.held = await this.tabs.held()
+        if (this.closed) return
+        // Connected are those that are held, and those with something to send.
+        if (this.sends) {
+          for (const a of this.actors.values()) a.silence((tab) => !this.held.has(`tab:${tab}`))
+          const names = [...this.held].flatMap((n) => (n.startsWith('tab:') ? [] : [JSON.parse(n) as [string, string?, Value?]]))
+          const parts = names.flatMap(([actor, table, partition]) => (table ? [{ actor, table, partition: partition! }] : []))
+          // Connected too are those with a file still to be sent.
+          const sending = this.options.attachments ? await this.device.filesWaiting() : []
+          const wanted = new Set([...names.map(([actor]) => actor), ...pending.keys(), ...sending])
+          for (const name of new Set([...wanted, ...this.actors.keys()])) this.named(name).want(wanted.has(name))
+          for (const [name, a] of this.actors) a.look(pending.has(name), parts.filter((p) => p.actor === name))
+        }
         for (const w of [...this.waiting]) await w()
-        for (const [name, a] of this.actors) a.look(pending.has(name))
+        if (this.shown) {
+          this.shown = false
+          for (const w of [...this.showing]) await w()
+        }
         void this.tell()
       }
       // In one step with finding that nobody asked again.
@@ -219,24 +304,26 @@ export class Mofu {
       report(e)
     })
   }
-  /** @internal */
-  async answered(actor: string, signal?: AbortSignal): Promise<void> {
-    signal?.throwIfAborted()
-    const last = (await this.device.pending()).get(actor)?.last
-    if (last === undefined) return
-    await this.until(async () => {
-      const left = (await this.device.pending()).get(actor)
-      return !left || left.first > last || undefined
-    }, signal)
-  }
-  /** @internal Tells what is found now, and each time it is something else. */
-  watch<T>(find: () => Promise<T>, listener: (value: T) => void): () => void {
-    const found = new Watched<T>()
+  /** @internal What is found of the rows, and again each time the app's queries are told of a commit. */
+  watch<T>(first: T, find: () => Promise<T>): Live<T> {
+    const found = new Watched<T>(first)
     const look = async () => found.set(await find())
-    const stop = found.listen(listener)
-    this.waiting.add(look)
-    this.look()
-    return () => (stop(), void this.waiting.delete(look))
+    let n = 0
+    return {
+      get current() { return found.value },
+      subscribe: (changed) => {
+        const stop = found.hear(changed)
+        if (n++ === 0) this.showing.add(look)
+        void look().catch(report)
+        let over = false
+        return () => {
+          if (over) return
+          over = true
+          stop()
+          if (--n === 0) this.showing.delete(look)
+        }
+      },
+    }
   }
   /** @internal Waits until there is something to say, which is looked for now and each time something was written or received. */
   until<T>(find: () => Promise<T | undefined>, signal?: AbortSignal): Promise<T> {
@@ -263,73 +350,236 @@ export class Mofu {
   }
 }
 
-const range = ([after, through]: Ranges[number]): HeldRange => ({ after, through })
+const range = ([after, through]: Ranges[number]): HeldRange => ({ after, through, hasOlder: after > 0, hasNewer: through !== null })
+const refOf = (name: string) => ({ kind: name.slice(0, name.indexOf('/')), id: name.slice(name.indexOf('/') + 1) })
+/** What a tab says of itself, or says once. */
+type Spoken = { presence: unknown } | { event: unknown }
+/** The server passes over what is larger, and the app would not know. What every tab says together may still be. */
+const fitsRelay = (value: unknown) => {
+  if (relayed(value) > relayMax) throw new RangeError(`what is relayed is ${relayMax.toLocaleString('en')} bytes of JSON at most`)
+}
+type Heard = {
+  who?: true; held?: true; leads?: true; retry?: string; removed?: string; gone?: string; connection?: [string, Connection][]
+  speak?: [actor: string, tab: string, what: Spoken]
+  /** What was heard of one who is connected, by the connection and who speaks on it: null where they are gone. With neither, nobody is known to be there. */
+  said?: [actor: string, who?: string, what?: Other | null]
+  event?: [actor: string, event: unknown, from: string | null]
+  /** Something changed of an actor's attachments, or of one of them: what is shown of them is looked at again. */
+  files?: [actor: string, id?: string]
+}
+type Other = { identity: string; value: unknown }
+/** Where a screen says where it is many times a second, so often is it sent, in milliseconds. The last is always sent. */
+const EVERY = 250
 const report = (e: unknown) => console.error('mofu:', e)
 
 /** One sync actor, as this device has it. */
 export class Actor {
+  /** Its kind and its id. */
   readonly name: string
+  readonly id: string
   private mofu: Mofu
   private wanted = false
   private ws?: WebSocket
+  /** What writes its messages as a socket carries them. */
+  private written?: ReturnType<typeof encoder>
   private session?: Session
   private opening = false
   private tries = 0
   private timer?: ReturnType<typeof setTimeout>
-  private state = new Watched<Status>()
+  private linger?: ReturnType<typeof setTimeout>
+  /** The server said no, or it was removed from the device: not tried until it is held anew, or the app says so. */
+  private stopped = false
+  private state = new Watched<Connection>('connecting')
+  private stamped = 0
+  private partitions = new Map<string, Partition>()
+  readonly connection = this.state.live
+  /** Whether what is held whole is here. */
+  readonly status: Live<Status>
   /** What is done for this actor is done one thing at a time, in the order it came. */
   private last: Promise<unknown> = Promise.resolve()
+
+  private get wire() {
+    return (this.written ??= encoder(this.mofu.options.definitions.find((d) => d.manifest.actor === this.kind)!.manifest))
+  }
 
   /** @internal */
   constructor(mofu: Mofu, name: string) {
     this.mofu = mofu
     this.name = name
-    this.state.set('offline')
+    this.id = refOf(name).id
+    this.status = statusOf(mofu.watch(false, () => mofu.device.whole(name)), this)
+    const at = `${addressOf(mofu.options.server).replace(/^ws/, 'http')}/${refOf(name).kind}/${encodeURIComponent(this.id)}/attachments`
+    this.attachments = new Attachments({
+      name,
+      device: mofu.device,
+      files: mofu.options.attachments,
+      url: (id) => `${at}/${id}`,
+      request: async (url, init = {}) => {
+        // Who is asking is said as the socket says it: the token the app gives, or the cookies a browser has for the server.
+        const said = await mofu.options.token?.()
+        if (said === null) throw new TypeError('nobody is signed in')
+        const headers = { ...(init.headers as Record<string, string>), ...(said !== undefined && { authorization: `Bearer ${said}` }) }
+        return (mofu.internals.fetch ?? fetch)(url, { ...init, headers, ...(said === undefined && { credentials: 'include' }) })
+      },
+      welcomed: () => this.ws !== undefined && this.session?.welcome !== undefined,
+      say: (m) => this.ws && this.say(this.ws, m),
+      changed: () => mofu.tabs.say({ files: [name] } satisfies Heard),
+      until: (find, signal) => mofu.until(find, signal),
+      watch: (first, find) => mofu.watch(first, find),
+      report,
+      now: mofu.timing.now,
+    })
+    // Connected anew, a device asks again for what it waits for.
+    this.state.hear(() => (this.state.value === 'syncing' || this.state.value === 'synced') && this.attachments.heard())
   }
 
-  /** Holds it and stays connected to it. It does not wait to be connected: `status` says. Called again, it tries again where it was refused. */
-  async connect(): Promise<void> {
-    this.wanted = true
-    this.begin()
-  }
-  /** Its rows stay, and what the app writes to them is recorded, and sent once connected again. */
-  async disconnect(): Promise<void> {
-    this.wanted = false
-    this.drop()
+  // Given to others on their own, these need no `this`.
+  /** Keeps it connected, from now until the function it gives is called. Nothing to wait for. */
+  readonly hold = (): (() => void) => this.mofu.hold([JSON.stringify([this.name])])
+  /** Tries again, where the server said no. */
+  readonly retry = (): void => {
+    // What is asked for from here on does not fail for what was so before.
+    if (stops.has(this.state.value)) this.state.set('connecting')
+    this.mofu.tabs.say({ retry: this.name })
   }
   /** Its rows are removed from this device; nothing is deleted on the server. */
-  async letGo({ discard = false } = {}): Promise<void> {
+  async removeFromDevice({ discardChanges = false } = {}): Promise<void> {
     await this.turn(async () => {
-      if (!(await this.mofu.device.letGo(this.name, discard))) throw new PendingChangesError(`"${this.name}" has not answered every change made here`)
-      this.wanted = false
-      this.drop()
+      const files = await this.mofu.device.filesOf(this.name)
+      if (!discardChanges && (await this.mofu.device.filesToSend(this.name)).length > 0) {
+        const writes = (await this.mofu.device.pending()).has(this.name)
+        throw Object.assign(new PendingChangesError(`"${this.name}" has files the server is not known to have`), { writes, uploads: true })
+      }
+      if (!(await this.mofu.device.letGo(this.name, discardChanges))) throw new PendingChangesError(`"${this.name}" has not answered every change made here`)
+      // Its files are gone with its rows.
+      for (const id of files) await this.mofu.options.attachments?.remove(id)
     })
+    this.mofu.tabs.say({ removed: this.name })
     this.mofu.look()
   }
-  /** Waits until the actor has answered everything written on this device up to the call. Answered is not accepted. */
-  waitForPendingWrites({ signal }: { signal?: AbortSignal } = {}): Promise<void> {
-    return this.mofu.answered(this.name, signal)
+  /** One transaction of the app's whose writes to this actor are applied all or none. */
+  atomic<T>(body: (tx: unknown) => Promise<T>): Promise<T> {
+    return this.mofu.device.atomic(this.name, body)
   }
-  status(listener: (status: Status) => void): () => void {
-    return this.state.listen(listener)
+  /** Waits until the actor has answered everything written on this device up to the call. Answered is not accepted. */
+  async waitForPendingWrites({ signal }: Waiting = {}): Promise<void> {
+    signal?.throwIfAborted()
+    const { device } = this.mofu
+    const last = (await device.pending()).get(this.name)?.last
+    if (last === undefined) return
+    await this.wait(async () => {
+      const left = (await device.pending()).get(this.name)
+      return !left || left.first > last || undefined
+    }, signal)
   }
   /** One partition of a table, or the whole of one that is held by the page and not partitioned. */
-  partition(table: string, value: string | number | null = null): Partition {
-    const { partitionBy, paged } = this.mofu.device.table(table)
+  partition(of: object, at?: unknown): Partition {
+    const table = this.mofu.tables.name(of)
+    const { partitionBy, paged } = this.mofu.device.table(this.kind, table)
     if (!partitionBy && !paged) throw new Error(`"${table}" is held whole`)
-    if (!partitionBy !== (value === null)) throw new Error(partitionBy ? `"${table}" is partitioned: say which partition` : `"${table}" is not partitioned`)
-    return new Partition(this.mofu, { actor: this.name, table, partition: value })
+    if (!partitionBy !== (at === undefined || at === null)) throw new Error(partitionBy ? `"${table}" is partitioned: say which partition` : `"${table}" is not partitioned`)
+    const value = partitionBy ? this.mofu.tables.value(table, partitionBy, at) : null
+    const name = JSON.stringify([this.name, table, value])
+    let p = this.partitions.get(name)
+    if (!p) this.partitions.set(name, (p = new Partition(this, this.mofu, { actor: this.name, table, partition: value })))
+    return p
   }
   /** Rows by their keys, brought in over the socket and held from then on. One that is not there is passed over. */
-  async fetch(table: string, keys: Record<string, Value>[]): Promise<void> {
-    const { device } = this.mofu
-    const of = keys.map((k) => device.table(table).key.map((c) => {
-      if (k[c] === undefined || k[c] === null) throw new Error(`a key of "${table}" has its "${c}"`)
-      return k[c]
-    }))
-    await device.fetch(this.name, table, of)
-    await this.mofu.until(async () => (await device.fetched(this.name, table, of)) || undefined)
+  async loadRows(of: object, rows: object[], { signal }: Waiting = {}): Promise<void> {
+    signal?.throwIfAborted()
+    const { device, tables } = this.mofu
+    const table = tables.name(of)
+    const { key } = device.table(this.kind, table)
+    const keys = rows.map((row) => key.map((c) => tables.valueIn(table, c, row)))
+    const release = this.hold()
+    try {
+      await device.fetch(this.name, table, keys)
+      await this.wait(async () => (await device.fetched(this.name, table, keys)) || undefined, signal)
+    } finally {
+      release()
+    }
   }
+
+  private get kind() {
+    return refOf(this.name).kind
+  }
+
+  // ---- what is relayed and not stored ----
+
+  /** What this tab says of itself, and who the others are. */
+  private mine: { value: unknown; at: number; timer?: ReturnType<typeof setTimeout> } = { value: null, at: 0 }
+  private known = new Map<string, Other>()
+  private others = new Watched<Other[]>([])
+  private hearing = new Set<(event: unknown, from: string | null) => void>()
+  private readonly present = {
+    set: (value: unknown) => {
+      fitsRelay(value)
+      const { mine } = this
+      mine.value = value ?? null
+      if (mine.timer) return
+      const say = () => ((mine.at = Date.now()), (mine.timer = undefined), this.mofu.speak(this.name, { presence: mine.value }))
+      const wait = mine.at + EVERY - Date.now()
+      if (wait <= 0) say()
+      else mine.timer = setTimeout(say, wait)
+    },
+    others: this.others.live,
+  }
+  presence() {
+    return this.present
+  }
+  private readonly moments = {
+    send: (event: unknown) => (fitsRelay(event), this.mofu.speak(this.name, { event })),
+    subscribe: (listener: (event: any, from: string | null) => void) => {
+      const own = (event: unknown, from: string | null) => listener(event, from)
+      this.hearing.add(own)
+      return () => void this.hearing.delete(own)
+    },
+  }
+  broadcast() {
+    return this.moments
+  }
+  /** @internal Another tab has begun to connect, and does not know what this one said. */
+  sayAgain() {
+    if (this.mine.value !== null) this.mofu.speak(this.name, { presence: this.mine.value })
+  }
+  /** @internal */
+  told(who?: string, what?: Other | null) {
+    if (!who) this.known.clear()
+    else if (what) this.known.set(who, what)
+    else this.known.delete(who)
+    this.others.set([...this.known.values()])
+  }
+  /** @internal */
+  happened(event: unknown, from: string | null) {
+    for (const l of [...this.hearing]) l(event, from)
+  }
+
+  /** Of the tab that connects: what each tab says of itself, and the number it speaks by. */
+  private speakers = new Map<string, { number: number; presence: unknown }>()
+  private speaking = 0
+  /** @internal */
+  speak(tab: string, what: Spoken) {
+    if ('event' in what) return this.utter({ type: 'say', event: what.event })
+    const speaker = this.speakers.get(tab) ?? { number: this.speaking++, presence: null }
+    speaker.presence = what.presence
+    this.speakers.set(tab, speaker)
+    this.utter({ type: 'say', speaker: speaker.number, presence: speaker.presence })
+  }
+  /** @internal Those that are no more are not present. */
+  silence(gone: (tab: string) => boolean) {
+    for (const tab of [...this.speakers.keys()].filter(gone)) this.speak(tab, { presence: null }), this.speakers.delete(tab)
+  }
+  /** @internal A tab that has just opened is told who is there. */
+  tellOthers() {
+    for (const [who, what] of this.known) this.mofu.tabs.say({ said: [this.name, who, what] } satisfies Heard)
+  }
+  /** What is not said while the actor hears is not said later. */
+  private utter(m: Say) {
+    if (this.ws && this.session?.welcome) this.say(this.ws, m)
+  }
+
+  /** The files of its rows: made here and sent beside them, and others' read from the server. */
+  readonly attachments: Attachments
 
   private turn<T>(body: () => Promise<T>): Promise<T> {
     const made = this.last.then(body)
@@ -337,24 +587,94 @@ export class Actor {
     return made
   }
 
+  /** @internal */
+  heard(c: Connection) {
+    if (this.state.value === c) return
+    this.state.set(c)
+    this.mofu.look()
+  }
+  /** @internal */
+  again() {
+    this.stopped = false
+    this.set('connecting')
+    this.mofu.look()
+  }
+  /** @internal Removed by any tab: it does not come back by itself while the same screens hold it. */
+  removed() {
+    this.stopped = true
+    this.drop('removed')
+  }
+  /** @internal Waits for what only the actor can bring. What is here already needs no actor; nor is it waited for where it was said that it will not come. */
+  wait<T>(find: () => Promise<T | undefined>, signal?: AbortSignal): Promise<T> {
+    return this.mofu.until(async () => {
+      const found = await find()
+      const c = this.state.value
+      if (found === undefined && stops.has(c)) throw new UnavailableError(c as Stopped)
+      return found
+    }, signal)
+  }
+  private set(c: Connection) {
+    if (this.state.value === c) return
+    this.state.set(c)
+    // Only the one that connects knows: another that is closed says nothing of it.
+    if (this.mofu.sends) this.mofu.tabs.say({ connection: [[this.name, c]] })
+    this.mofu.look()
+  }
+  /** @internal Whether somebody holds it, or something waits to be sent. A while passes before it is let go, for a screen is followed by another. */
+  want(wanted: boolean) {
+    if (wanted) {
+      clearTimeout(this.linger)
+      this.linger = undefined
+      this.wanted = true
+      if (!this.timer) this.begin()
+    } else if (this.wanted && !this.linger) {
+      const end = () => {
+        this.linger = undefined
+        this.wanted = this.stopped = false
+        this.tries = 0
+        this.drop('connecting')
+      }
+      // Stopped, there is no connection to keep for the next screen, which tries anew.
+      if (this.stopped) end()
+      else this.linger = setTimeout(end, this.mofu.timing.linger)
+    }
+  }
   /** @internal Connects now, where it is to be connected and is not. */
   begin() {
-    if (!this.wanted || !this.mofu.sends || this.mofu.unconfirmed || this.ws || this.opening) return
+    if (!this.wanted || this.stopped || !this.mofu.sends || this.ws || this.opening) return
     clearTimeout(this.timer)
+    this.timer = undefined
     this.opening = true
+    // A network that swallows everything says no more than none does.
+    const silent = setTimeout(() => this.state.value === 'connecting' && this.set('offline'), 10_000)
+    ;(silent as { unref?(): void }).unref?.()
     this.turn(async () => {
       const { session, hello } = await this.mofu.device.open(this.name)
-      const url = `${this.mofu.options.server}/${this.name}`
-      const ws = await (this.mofu.options.socket?.(url) ?? new WebSocket(url))
+      const url = `${addressOf(this.mofu.options.server)}/${this.kind}/${encodeURIComponent(this.id)}`
+      // Asked for before each connection: it may have been renewed, or the person may have signed out.
+      const { token } = this.mofu.options
+      const said = token && (await token())
+      if (said === null) {
+        this.opening = false
+        // Nobody is signed in, and the server would say no more: as with its word, it is the app that tries again.
+        this.stopped = true
+        this.tries = 0
+        return this.drop('unauthenticated')
+      }
+      // A socket of a browser's carries no header of the page's: the token is said where the socket names its protocols.
+      const protocols = said === undefined ? undefined : ['mofu', `mofu.token.${(new TextEncoder().encode(said) as unknown as { toBase64(options: { alphabet: 'base64url'; omitPadding: true }): string }).toBase64({ alphabet: 'base64url', omitPadding: true })}`]
+      const ws = await (this.mofu.internals.socket?.(url, protocols) ?? new WebSocket(url, protocols))
       this.opening = false
       // It was disconnected meanwhile.
-      if (!this.wanted || !this.mofu.sends || this.mofu.unconfirmed) return ws.close()
+      if (!this.wanted || this.stopped || !this.mofu.sends) return ws.close()
       this.ws = ws
       this.session = session
-      const greet = () => this.ws === ws && ws.send(JSON.stringify(hello))
+      // Every message is bytes, each way.
+      ws.binaryType = 'arraybuffer'
+      const greet = () => this.ws === ws && ws.send(this.wire.fromDevice(hello))
       if (ws.readyState === ws.OPEN) greet()
       else ws.addEventListener('open', greet)
-      ws.addEventListener('message', (e) => void this.turn(() => this.read(ws, e.data as string)).catch((e) => this.failed(ws, e)))
+      ws.addEventListener('message', (e) => void this.turn(() => this.read(ws, e.data as ArrayBuffer)).catch((e) => this.failed(ws, e)))
       ws.addEventListener('close', () => this.ws === ws && this.lost('offline'))
     }).catch((e) => {
       this.opening = false
@@ -363,21 +683,34 @@ export class Actor {
     })
   }
 
-  private async read(ws: WebSocket, data: string) {
+  private async read(ws: WebSocket, data: ArrayBuffer) {
     if (this.ws !== ws) return
     const { device } = this.mofu
     const session = this.session!
-    const m = JSON.parse(data) as Welcome | Incompatible | Refused | Changes | Page
+    const m = fromActor(new Uint8Array(data))
+    if (m.type === 'attached') return this.attachments.attached(m)
+    if (m.type === 'stored') {
+      await this.attachments.stored(m.id)
+      return this.mofu.tabs.say({ files: [this.name, m.id] } satisfies Heard)
+    }
     if (m.type === 'incompatible') return this.lost('incompatible')
     if (m.type === 'refused') {
       // Said, and not guessed. What is here stays until the app says otherwise, and it is the app that tries again.
-      this.wanted = false
+      this.stopped = true
       this.tries = 0
-      return this.drop(m.reason)
+      return this.drop(({ refused: 'noAccess', ended: 'deleted' } as Record<string, Connection>)[m.reason] ?? (m.reason as Connection))
     }
     if (m.type === 'welcome') {
-      this.state.set('syncing')
-      return device.welcome(session, m)
+      this.set('syncing')
+      await device.welcome(session, m)
+      for (const { number, presence } of this.speakers.values()) if (presence !== null) this.utter({ type: 'say', speaker: number, presence })
+      return
+    }
+    if (m.type === 'said') {
+      const { tabs } = this.mofu
+      if ('event' in m) tabs.say({ event: [this.name, m.event, m.identity] } satisfies Heard)
+      else tabs.say({ said: [this.name, `${m.connection}:${m.speaker}`, m.presence === null ? null : { identity: m.identity, value: m.presence }] } satisfies Heard)
+      return
     }
     if (m.type === 'page') {
       await device.page(session, m)
@@ -387,28 +720,34 @@ export class Actor {
     if (session.caughtUp) this.tries = 0
     this.mofu.look()
   }
-  private say(ws: WebSocket, m: Push | Next | Ask) {
-    if (this.ws === ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(m))
+  private say(ws: WebSocket, m: Push | Next | Ask | Say | Attach) {
+    if (this.ws === ws && ws.readyState === ws.OPEN) ws.send(this.wire.fromDevice(m))
   }
 
   /** @internal What was written is sent, and what is wanted is asked for. */
-  look(pending: boolean) {
+  look(pending: boolean, held: Part[]) {
     const { ws, session } = this
+    // What is held is kept, from its last day on, and not from its first.
+    const now = this.mofu.timing.now()
+    if (held.length > 0 && Math.abs(now - this.stamped) > 3_600_000) (this.stamped = now), void this.mofu.device.touch(held, now).catch(report)
     if (!ws || !session?.caughtUp) return
     this.turn(async () => {
       if (this.ws !== ws) return
-      for (const ask of await this.mofu.device.asks(session)) this.say(ws, ask)
+      for (const ask of await this.mofu.device.asks(session, held)) this.say(ws, ask)
       if (this.ws !== ws) return
-      this.state.set(pending || session.inParts || session.asked.size > 0 ? 'syncing' : 'synced')
-      const push = pending && (await this.mofu.device.push(session))
+      const synced = !pending && !session.inParts && session.asked.size === 0
+      this.set(synced ? 'synced' : 'syncing')
+      if (synced) await this.mofu.device.sweep(this.name, now - (this.mofu.options.keepDays ?? 7) * 86_400_000)
+      // A batch waits for the actor's word on every attachment made here: one message each way, and not the upload.
+      const push = (await this.attachments.ready()) && pending && this.ws === ws && (await this.mofu.device.push(session))
       if (push) this.say(ws, push)
     }).catch((e) => this.failed(ws, e))
   }
 
   private async failed(ws: WebSocket, e: unknown) {
     if (this.ws !== ws) return
-    if (e instanceof ClientUnconfirmed) return this.mofu.stopAll()
-    report(e)
+    if (e instanceof ClientUnconfirmed) return this.mofu.anew().catch(report)
+    if (!(e instanceof OutOfStep)) report(e)
     // What it has does not fit what it is sent: it takes the actor whole.
     if (e instanceof OutOfStep) await this.mofu.device.giveUpCursor(this.name).catch(report)
     if (this.ws === ws) this.lost('offline')
@@ -416,61 +755,81 @@ export class Actor {
   /** The connection ended, and not by the app's wish. It is tried again, less and less often. */
   private lost(status: 'offline' | 'incompatible') {
     this.drop(status)
-    if (!this.wanted) return
+    if (!this.wanted || this.stopped) return
     const most = status === 'incompatible' ? 300_000 : 30_000
     this.timer = setTimeout(() => this.begin(), Math.random() * Math.min(most, 500 * 2 ** this.tries++))
   }
   /** @internal */
-  drop(status: Status = 'offline') {
+  drop(status: Connection = 'offline') {
     clearTimeout(this.timer)
+    this.timer = undefined
     const { ws } = this
     this.ws = this.session = undefined
+    this.attachments.lost()
     ws?.close()
-    this.state.set(this.mofu.unconfirmed ? 'clientUnconfirmed' : status)
+    // Who was there is not known to be there now.
+    if (ws) this.mofu.tabs.say({ said: [this.name] } satisfies Heard)
+    this.set(status)
   }
 }
 
-/** One partition of a table, in one sync actor: a channel's messages. What is wanted of it is kept, and asked for whenever there is a connection. */
+/** Of something that is here or is not, and is brought by an actor. */
+function statusOf(here: Live<boolean>, { connection }: { connection: Live<Connection> }): Live<Status> {
+  const now = (): Status => (here.current ? 'ready' : ['connecting', 'syncing', 'synced'].includes(connection.current) ? 'loading' : 'unavailable')
+  return {
+    get current() { return now() },
+    subscribe: (changed) => {
+      let was = now()
+      const look = () => now() !== was && ((was = now()), changed())
+      const stops = [here.subscribe(look), connection.subscribe(look)]
+      return () => stops.forEach((stop) => stop())
+    },
+  }
+}
+/** Where a socket is opened, of the address the app gives: one of the web's, or a path of the page's own site. */
+const addressOf = (server: string) => new URL(server, globalThis.location?.href).href.replace(/^http/, 'ws').replace(/\/$/, '')
+
+/** One partition of a table, in one sync actor: a channel's messages. This alone connects to nothing and stores nothing. */
 export class Partition {
+  readonly ranges: Live<HeldRange[]>
+  /** Whether its newest is here. */
+  readonly status: Live<Status>
+  private actor: Actor
   private mofu: Mofu
   private part: Part
   /** @internal */
-  constructor(mofu: Mofu, part: Part) {
+  constructor(actor: Actor, mofu: Mofu, part: Part) {
+    this.actor = actor
     this.mofu = mofu
     this.part = part
+    const { device } = mofu
+    this.ranges = mofu.watch<HeldRange[]>([], async () => (await device.ranges(part)).map(range))
+    this.status = statusOf(mofu.watch(false, () => device.here(part)), actor)
   }
-  /** Takes its newest page, or all of it where the table is not paged, and every new row from now on. */
-  async want(): Promise<HeldRange | undefined> {
-    await this.mofu.device.want(this.part)
-    return this.come([])
+  /** Keeps it here and up to date, and its actor connected, from now until the function it gives is called. Nothing to wait for. */
+  readonly hold = (): (() => void) => {
+    const { actor, table, partition } = this.part
+    const release = this.mofu.hold([JSON.stringify([actor, table, partition])])
+    const touch = () => void this.mofu.device.touch([this.part], this.mofu.timing.now()).catch(report)
+    touch()
+    return () => (release(), touch())
   }
-  /** Takes the page before a range, and without one the page before the newest range as it is now. Asked twice before it has come, it is the same page. */
-  async older(range?: HeldRange): Promise<HeldRange | undefined> {
-    return this.come(await this.mofu.device.read(this.part, range && [{ before: range.after }]))
-  }
-  /** Takes the page after a range. */
-  async newer(range: HeldRange): Promise<HeldRange | undefined> {
-    return this.come(await this.mofu.device.read(this.part, range.through === null ? [] : [{ after: range.through }]))
-  }
-  /** Takes a page on each side of an arrival, with the newest page: where someone stopped reading, say. */
-  async around(arrival: number): Promise<HeldRange | undefined> {
-    await this.mofu.device.want(this.part)
-    return this.come(await this.mofu.device.read(this.part, [{ before: arrival }, { after: arrival }]))
-  }
-  /** What is held, the oldest first, now and on each change: between one range and the next there may be rows that are not. */
-  ranges(listener: (ranges: HeldRange[]) => void): () => void {
-    return this.mofu.watch(async () => (await this.mofu.device.ranges(this.part)).map(range), listener)
-  }
-  /** Stops receiving it, and removes its rows from this device. What was written to them is still sent. */
-  async letGo(): Promise<void> {
-    await this.mofu.device.unwant(this.part)
-    this.mofu.look()
-  }
-  /** The range that has a place, once it has come, and with no place the newest. It is none where the partition was let go of. */
-  private async come(places: Place[]): Promise<HeldRange | undefined> {
-    await this.mofu.until(async () => (await this.mofu.device.has(this.part, places)) || undefined)
-    const at = places.map((p) => ('before' in p ? p.before : p.after))[0] ?? Infinity
-    const found = (await this.mofu.device.ranges(this.part)).find(([after, through]) => after <= at && (through === null || at <= through))
-    return found && range(found)
+  // Each ends once the rows are in the app's table, and holds the partition until then. With no network it waits; `signal` ends the
+  // wait, and what does not come by waiting is an `UnavailableError`. They need no `this`: an adapter gives them on as they are.
+  readonly loadNewest = (options?: Waiting): Promise<void> => this.load(async () => [], options)
+  /** The page before a range, and with none before the newest that is here. */
+  readonly loadOlder = ({ range, signal }: Waiting & { range?: HeldRange } = {}): Promise<void> =>
+    this.load(async () => (range ? [{ before: range.after }] : this.mofu.device.before(this.part)), { signal })
+  readonly loadNewer = (range: HeldRange, options?: Waiting): Promise<void> => this.load(async () => (range.through === null ? [] : [{ after: range.through }]), options)
+  readonly loadAround = (arrival: number, options?: Waiting): Promise<void> => this.load(async () => [{ before: arrival }, { after: arrival }], options)
+  private async load(from: () => Promise<Place[]>, { signal }: Waiting = {}): Promise<void> {
+    signal?.throwIfAborted()
+    const release = this.hold()
+    try {
+      const places = await from()
+      await this.actor.wait(async () => (await this.mofu.device.read(this.part, places, this.mofu.timing.now())) || undefined, signal)
+    } finally {
+      release()
+    }
   }
 }

@@ -1,0 +1,100 @@
+---
+title: How it works
+description: Two SQLite databases with the same tables, and what moves between them.
+---
+
+The [quickstart](/docs/quickstart) wrote to a table with Drizzle, and the row was on another device. This page says what was
+between the two. It is short on purpose: each part has a page of its own, linked where it is named.
+
+## Two databases, the same tables
+
+A device keeps the app's rows in the app's own SQLite. A **sync actor** keeps the same tables in a SQLite of its own, on the
+server: one Durable Object for each unit of data the app chooses, such as a list, a workspace or a person. A device talks to
+the actors it holds, over one WebSocket each, and to nothing else.
+
+```mermaid
+flowchart LR
+    subgraph a [Device a]
+        appA[The app] --> dbA[(Its SQLite)]
+    end
+    subgraph s [Server]
+        actor[Sync actor<br/>a Durable Object] --> dbS[(Its SQLite<br/>the same tables)]
+    end
+    subgraph b [Device b]
+        appB[The app] --> dbB[(Its SQLite)]
+    end
+    dbA <-->|changes| actor
+    actor <-->|changes| dbB
+```
+
+## Step through it
+
+Alice and Bob hold one task. Alice goes offline and changes its title, Bob assigns it to himself, and Alice comes back.
+Press the button to move a step at a time, and *Try it yourself* to go on by hand: this is the model of the protocol, the one
+its tests run, running in this page.
+
+<SyncSteps scene="offline-edit" view="sync" />
+
+Four things in it are the whole of the design.
+
+## A write is noted where it is made
+
+The app writes a row with its data library, as it always did. Mofu has put triggers on each synced table, and a trigger notes
+the change in a table of Mofu's own, the **outbox**, in the same transaction. Nothing waits for a network: the write is done
+when SQLite says so, and it is on the screen. Offline, the outbox grows, and it is sent when the server is reached
+([On the device](/docs/architecture/device)).
+
+That is why the app's code does not change. There is no call to make after a write, and no store beside the database to
+keep in step with it.
+
+## One actor puts changes in order
+
+A sync actor takes the changes each device sends and applies them one after another, in the order they arrive. Each row it
+changes is given the next **version**, a number that only goes up. Two devices that wrote at once did not write at once for
+the actor: one came first.
+
+So there is nothing for two devices to agree on between themselves. What two edits of one row come to is a rule the table
+declares, column by column: the value that arrives, the one edited later, the first, the greater, a counter that adds, a set, a document that merges
+([Conflicts](/docs/concepts/conflicts)). The rule is applied in one place, the actor, which is also where the
+app says who may write what, and may refuse a change with a reason ([Access control](/docs/concepts/access-control)).
+
+## A device asks for what it has missed
+
+A device remembers the last version it was sent. Connecting, it says that number, and the actor sends the rows that changed
+since: not each change that was made, only how those rows are now. A device away for a minute and one away for a month are
+answered in the same way ([On the server](/docs/architecture/server)).
+
+There is one case where it is not. An actor keeps the note that a row was deleted for 90 days, and then lets it go. A device
+whose number is from before a delete that was let go could miss it, so it is sent every row it may hold, and replaces what it
+had: a full resync. So is a device
+that was signed in as someone else, or whose app has a new sync definition.
+
+## What the app sees is worked out
+
+A device keeps two things apart: what the actor has **confirmed**, and what the app wrote that is still **pending** in the
+outbox. The rows the app reads are the first with the second applied on top. When something arrives it goes into the
+confirmed rows, and the app's rows are worked out again; when the actor answers a change, it leaves the outbox. Nothing that
+arrives is ever weighed against an edit, which is where sync engines go wrong
+([Offline and pending](/docs/concepts/offline-and-pending)).
+
+In the figure, that is the moment Alice comes back: Bob's assignment goes into her confirmed row, her title is still on top
+of it, and she sees both.
+
+## What both sides agree on
+
+The server's tables are written once, and a **sync definition** is made from them: which tables are synced, their keys, and
+how a change to each column is written down. `mofu generate` writes it out for each client, and a device says which one it
+has when it connects. An actor takes a device whose definition it knows, and tells any other to update
+([Synced tables](/docs/concepts/synced-tables#one-definition-for-both-sides)).
+
+## What this costs
+
+One actor deciding is what makes the rest simple, and it is paid for:
+
+- **Devices do not sync with each other.** Without the server, each keeps what it has and what it wrote, and nothing is shared.
+- **The server reads the data**, to check and resolve it. There is no end-to-end encryption.
+- **Nothing is atomic across two actors.** What goes from one to another arrives after a while.
+- **A change can be refused.** The app is told which, and why, and shows it.
+
+[Consistency and guarantees](/docs/concepts/consistency-and-guarantees) says exactly what a device may rely on, and
+[What always holds](/docs/architecture/invariants) lists it.

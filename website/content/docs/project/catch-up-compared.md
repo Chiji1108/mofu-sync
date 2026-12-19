@@ -117,6 +117,8 @@ second. One run of each (`pnpm measure several` in `packages/durable-objects`).
 | 1 that stops asking, closed after 20 s | never | 18,836 rows, 7.4 MB | 12.3 MB | 3.9 |
 | 5, 4 s apart, 2 MB kept at most | 17.7 to 18.2 s for two; three closed | 5,105 rows, 2 MB | 5.4 MB | 2.9 |
 
+- The last line is from before a rule that was added since: the last device being sent parts is not closed for the room its copies take
+  ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)). It was not run again.
 - **A copy is shared**, so it grows with how far apart the devices began and not with how many there are.
 - A copy is one row written and, dropped, one more. That is the most a change can cost beyond the 2 it always does.
 - Nothing was left in any of them once the devices were done or closed.

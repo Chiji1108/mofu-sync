@@ -3,11 +3,10 @@ title: "11. Send photos and files"
 description: "Attachments: the row is synced, and the bytes are kept beside it."
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Run by hand, on one's own machine" type="warn">
+What this chapter uses of Mofu is built for a browser. In the app a photo was sent and read by hand, with the R2 of one's own
+machine; the app's own test leaves attachments out, and nothing was sent to R2 on Cloudflare. The code is taken from [the app](/docs/build), is checked by the compiler, and may change before the first
+release ([Packages](/docs/reference/packages#built)).
 </Callout>
 
 ## Goal
@@ -29,38 +28,32 @@ and the row holds a small value that points at them: a **reference**.
 **A file is a row that follows its message**, as a reaction is. Two of
 its columns hold references: the file, and a small image to show first.
 
-```ts title="server/schema.ts"
-// What the app keeps of a photo or a video beside its bytes.
+```ts title="shared/columns.ts"
 export type Media = { width?: number; height?: number; seconds?: number }
-
-// A file of a message: a photo, a video, a recording, a document. Its
-// bytes are in R2, and the row holds a reference to them. The row is with
-// everyone as soon as it is written; its bytes follow.
-export const files = sqliteTable('files', {
+// ...
+export const file = {
   id: text().primaryKey(),
   messageId: text().notNull(),
   kind: text({ enum: ['image', 'video', 'audio', 'file'] }).notNull(),
   file: text({ mode: 'json' }).$type<Reference<Media>>().notNull(),
-  // A small image to show first. The device that sent the file made it.
-  poster: text({ mode: 'json' }).$type<Reference>(),
-})
+  poster: text({ mode: 'json' }).$type<Reference>(), // a small image to show first
+}
 ```
 
 A reference holds an id, the size, the type, the file's name, and
-whatever the app puts in `app`: here the width and height, so that the
+whatever the app puts in `meta`: here the width and height, so that the
 screen can leave the right room for a photo that has not arrived.
 
 </Step>
 <Step>
 
-**The definition says which columns are references:**
+**The server's table says which columns are references:**
 
-```ts title="server/sync.ts"
-// A file is held where its message is, sent to whom its message is, and deleted with it.
-files: {
-  follows: { table: messages, by: [files.messageId] },
-  columns: [column(files.file, attachment()), column(files.poster, attachment())],
-},
+```ts title="server/schema.ts"
+export const files = synced(sqliteTable('files', columns.file), (t) => ({
+  parent: { table: messages, by: t.messageId },
+  columnStrategies: { file: attachment(), poster: attachment() },
+}))
 ```
 
 A message with five photos is five rows. Whom the message excludes
@@ -73,13 +66,8 @@ A message with five photos is five rows. Whom the message excludes
 used through its binding.
 
 ```ts title="server/workspace.ts"
-// Photos, videos and documents: the Worker passes the bytes to R2 and from it, and never through this actor.
-attachments: {
-  store: attachments({ bucket: this.env.FILES }),
-  maxBytes: 2 * 1024 ** 3,
-  // A file no row references for an hour is released, and its bytes are deleted 30 days later.
-  releaseAfter: hours(1),
-},
+// Photos, videos and documents: the Worker passes the bytes to R2 and from it.
+attachments: { bucket: this.env.FILES, maxBytes: 2 * 1024 ** 3 },
 ```
 
 And the Worker is given the same bucket. This is the line left out since
@@ -87,7 +75,7 @@ chapter 2:
 
 ```diff title="server/worker.ts"
      identity: c.get('identity'),
-+    files: attachments({ bucket: c.env.FILES }),
++    bucket: c.env.FILES,
    }),
  )
 ```
@@ -103,8 +91,7 @@ a message by the message's author.
 
 ```ts title="server/workspace.ts"
 files: ({ identity, before, after }, db) => {
-  const messageId = (after ?? before)!.messageId
-  const message = db.select().from(messages).where(eq(messages.id, messageId)).get()
+  const message = db.select().from(messages).where(eq(messages.id, (after ?? before)!.messageId)).get()
   if (message?.author !== identity) return reject('a file is its message\'s author\'s')
 },
 ```
@@ -120,11 +107,10 @@ uploaded them.
 take:
 
 ```ts title="web/src/sync.ts"
-// Where this browser keeps the bytes of photos, videos and documents: its own file system.
-attachments: { files: opfs({ directory: `files-${me}` }), maxBytes: 1024 ** 3 },
+attachments: opfs({ directory: `files-${me}`, maxBytes: 1024 ** 3 }),
 ```
 
-Over that, the oldest are removed first. A file the server does not have
+`opfs` is the browser's own file system. Over that, the oldest are removed first. A file the server does not have
 yet is never removed to make room.
 
 </Step>
@@ -139,17 +125,17 @@ It does not wait for the server, and works offline.
 // alone, so a file it refused would leave its message behind, empty.
 const largest = 2 * 1024 ** 3
 
-export async function sendFile(actor: Workspace, workspace: string, channelId: string, picked: File) {
+export async function sendFile(workspace: Workspace, channelId: string, picked: File) {
   if (picked.size === 0 || picked.size > largest) return say('A file is sent up to 2 GB, and not empty')
   const { kind, media, poster } = await describe(picked)
   // Copied into this browser's store. Nothing waits for the server.
-  const file = await actor.attachments.create(picked, { name: picked.name, type: picked.type, app: media })
-  const small = poster && (await actor.attachments.create(poster, { type: poster.type }))
+  const file = await workspace.attachments.create(picked, { meta: media })
+  const small = poster && (await workspace.attachments.create(poster))
   const messageId = crypto.randomUUID()
   // The message and its file, as one transaction.
   await db.batch([
-    db.insert(messages).values({ id: messageId, workspace, channelId, author: me, body: '' }),
-    db.insert(files).values({ id: crypto.randomUUID(), workspace, messageId, kind, file, poster: small }),
+    db.insert(messages).values({ id: messageId, workspace: workspace.id, channelId, author: me, body: '' }),
+    db.insert(files).values({ id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small }),
   ])
 }
 ```
@@ -173,15 +159,14 @@ return loaded(document.createElement('video'), file, 'loadeddata', async (video)
 says so again when it changes:
 
 ```tsx title="web/src/FileOf.tsx"
-let made: string | undefined
-// Called again when the bytes reach the server: nothing here asks twice.
-const stop = actor.attachments.location(reference, (location) => {
-  if (location.at === 'device') return setSource((made ??= URL.createObjectURL(location.file)))
-  setSource(location.at === 'server' ? location.url : null)
-})
+// An attachment never changes: its id says all of it.
+const location = useLive(useMemo(() => (reference ? workspace.attachments.location(reference) : nowhere), [workspace, reference?.id]))
+const file = location?.at === 'device' ? location.file : null
+// ...
+return location?.at === 'server' ? location.url : made
 ```
 
-On Alice's browser that is the file in its store. On Bob's it is nothing
+`nowhere` is for a row with no poster, and `made` is a URL the browser makes for `file`. On Alice's browser that is the file in its store. On Bob's it is nothing
 at first, and then a URL, which he is told of when the bytes are there.
 
 </Step>
@@ -214,9 +199,7 @@ a bar says so:
 ```tsx title="web/src/FileOf.tsx"
 // How far a file has got, on the device that sends it. Nothing on any other.
 function Sending({ id }: { id: string }) {
-  const { actor } = useWorkspace()
-  const [upload, setUpload] = useState<Upload>()
-  useEffect(() => actor.attachments.uploads((all) => setUpload(all.find((one) => one.id === id))), [actor, id])
+  const upload = useLive(useWorkspace().attachments.uploads).find((one) => one.id === id)
   return upload && <progress value={upload.sent} max={upload.size} aria-label="Sending" className="block w-40" />
 }
 ```
@@ -281,7 +264,7 @@ and it is for the app to say when to call it lost.
 `create` fails, so no row is written. The person is told:
 
 ```tsx title="web/src/Channel.tsx"
-if (picked) sendFile(actor, name, id, picked).catch(() => say('The file was not sent: this browser could not keep it'))
+if (picked) sendFile(workspace, id, picked).catch(() => say('The file was not sent: this browser could not keep it'))
 ```
 
 </Accordion>
@@ -318,7 +301,7 @@ nothing.
 <Accordion title="The photo arrives damaged.">
 
 That the bytes are as many as was said is checked. What they are is not.
-An app that must know puts a checksum in the reference's `app`, and
+An app that must know puts a checksum in the reference's `meta`, and
 compares.
 
 </Accordion>
@@ -336,14 +319,14 @@ compares.
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
-  <Card title="Attachments" href="/docs/architecture/attachments">
+  <Card title="Attachments" href="/docs/concepts/attachments">
   </Card>
   <Card title="Rows that follow a row" href="/docs/architecture/placement#rows-that-follow-a-row">
   </Card>
-  <Card title="The client" href="/docs/reference/client#attachments">
+  <Card title="The client" href="/docs/reference/client">
     `create`, `location`, `download`, `uploads`
   </Card>
 </Cards>

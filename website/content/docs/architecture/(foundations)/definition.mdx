@@ -2,10 +2,9 @@
 title: The sync definition
 ---
 
-<Callout title="Proposed API" type="warn">
-This code shows how it is meant to read. It compiles
-against types in `packages/api`, nothing behind it is built, and it may
-change before the first release ([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
+for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
 </Callout>
 
 An app that syncs says three things, and each has one owner.
@@ -13,7 +12,7 @@ An app that syncs says three things, and each has one owner.
 | | What it is | Whose it is | Where it is |
 | --- | --- | --- | --- |
 | **The tables** | columns, keys, defaults | the app's, in each library it uses: Drizzle, SQLiteData, Room, SeaORM | on every platform, in that platform's own words |
-| **The sync definition** | which tables are synced and how: partitions, what follows what, a strategy for each column | Mofu's shape, the app's content | written once beside the server's tables; the part a device needs is generated for every device |
+| **The sync definition** | which tables are synced and how: partitions, what follows what, a strategy for each column | Mofu's shape, the app's content | written once, on the server's tables; the part a device needs is generated for every device |
 | **The policy** | who may connect, what each may write | the server's alone | in the sync actor, as code |
 
 They are kept apart on purpose. The tables stay the app's: nothing is
@@ -30,7 +29,7 @@ synced, and of each:
 - its name, its key, and its columns with what SQLite stores in each;
 - the **partition** column, and whether the table is **paged**
   ([Where a row belongs](/docs/architecture/placement));
-- the row its rows **follow**. A row that follows another is held where
+- the row its rows **follow**, their `parent`. A row that follows another is held where
   that one is held, by partition and by page; excludes whoever that
   one excludes; and is deleted with it;
 - for each column, its **strategy**: how a write to it is represented
@@ -45,13 +44,13 @@ confirmed. It does not need to know how the server resolves a value, so
 it is not told. What a device and a sync actor agree on is the **sync
 contract**: the definition less its resolutions. That is what
 `mofu generate` writes, and what the digest is taken of. Changing
-`replace()` to `max()` on a column changes no generated file, and needs
+a column from a plain value to `resolve.max()` changes no generated file, and needs
 no client released.
 
 What it does not hold:
 
 - **The app's checks, and who may connect.** Those are the policy. A function that resolves a value
-  (`resolve`) is written here, with the column, and is no part of the contract: no generated file has it.
+  (`resolve`) is written with the column, and is no part of the contract: no generated file has it.
 - **How large a page is.** The server says it; nothing a device does
   depends on it.
 - **The column a device keeps a row's sync actor in**, and columns only
@@ -60,47 +59,67 @@ What it does not hold:
 
 ## Writing it
 
-It is written once, in TypeScript, beside the server's Drizzle tables,
-which give the names, the keys and the columns. Only what the tables do
-not say is written, and columns are named by reference.
-[The example app](/docs/build)'s:
+It is written once, in TypeScript, on the server's Drizzle tables. A table given to `synced` is synced, and
+what the table itself does not say is said there: where its rows belong, and the strategy of a column that is not
+a plain value. [The example app](/docs/build)'s:
 
-```ts title="server/sync.ts"
-export const workspace = define({
-  actor: 'workspace',
-  schema,
-  tables: {
-    members: {},
-    channels: {},
-    tasks: {
-      columns: [
-        column(tasks.assignee, replace({ onConflict: 'reject' })),
-        column(tasks.done, any()), // once done, done
-        column(tasks.notes, yjs()), // edits by two people merge
-        column(tasks.votes, counter()),
-      ],
-    },
-    messages: { partitionBy: messages.channelId, paged: true },
-    reactions: { follows: { table: messages, by: [reactions.messageId] } },
-    // A file is held where its message is, sent to whom its message is, and deleted with it.
-    files: {
-      follows: { table: messages, by: [files.messageId] },
-      columns: [column(files.file, attachment()), column(files.poster, attachment())],
-    },
-    blocks: {},
-    reads: { columns: [column(reads.readTo, max())] }, // never moves back
+```ts title="server/schema.ts"
+export const tasks = synced(sqliteTable('tasks', columns.task), {
+  columnStrategies: {
+    assignee: resolve.rejectConflict(),
+    done: resolve.any(), // once done, done
+    notes: yjs(), // edits by two people merge
+    votes: counter(),
   },
+})
+export const messages = synced(sqliteTable('messages', columns.message), (t) => ({ partitionBy: t.channelId, paged: true }))
+export const reactions = synced(
+  sqliteTable('reactions', columns.reaction, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })]),
+  (t) => ({ parent: { table: messages, by: t.messageId } }),
+)
+export const files = synced(sqliteTable('files', columns.file), (t) => ({
+  parent: { table: messages, by: t.messageId },
+  columnStrategies: { file: attachment(), poster: attachment() },
+}))
+export const blocks = synced(sqliteTable('blocks', columns.block, (t) => [primaryKey({ columns: [t.blocker, t.blocked] })]))
+export const reads = synced(sqliteTable('reads', columns.read, (t) => [primaryKey({ columns: [t.channelId, t.userId] })]), {
+  columnStrategies: { readTo: resolve.max() }, // never moves back
 })
 ```
 
+`synced` gives back the very table it was given, so Drizzle and Drizzle Kit see no difference. A table that is not given to it
+is the actor's alone.
+
+`define` makes a definition of everything a schema file exports, for one kind of sync actor:
+
+```ts title="server/sync.ts"
+// The two kinds of sync actor. `mofu generate` writes them out for every client.
+export const workspace = define('workspace', schema)
+export const person = define('person', personSchema)
+```
+
 The server is always TypeScript (a Durable Object), so every app has a
-place for this file whatever its clients are written in. The server is
-given it, beside its policy:
+place for this whatever its clients are written in. The server is
+given the definition beside its policy:
 
 ```ts title="server/workspace.ts"
-// What this actor and its devices agree on (sync.ts).
-definition: workspace,
+mofu = mofu(this.ctx, {
+  definition: workspace,
+  migrate: (db) => migrate(db, migrations),
+  // Whoever has a row in `members`, for as long as it is there.
+  connect: memberOf(members.userId),
+  write: {
+    members: 'server', // by `invite` and `remove`
+    channels: 'anyone',
+    tasks: 'anyone',
 ```
+
+Which of the two a thing is said in:
+
+| In `synced()` | In `mofu()` |
+| --- | --- |
+| what a table is, wherever it is used: its partition, its parent, whether it is paged, its columns' strategies | what this actor does with it: who may connect and write, whom a row is hidden from, what happens after a change |
+| every device is told it, but for how a value is resolved | no device is told it |
 
 ## Generating it
 
@@ -117,6 +136,7 @@ export default config({
     kotlin: { file: '../android/src/main/kotlin/SyncGen.kt', package: 'dev.mofusync.example.workspace' },
     rust: '../desktop/src/sync_gen.rs',
   },
+  migrations: ['../web/drizzle'],
 })
 ```
 
@@ -132,7 +152,7 @@ export default config({
 <Tab value="Browser">
 
 ```ts title="web/src/sync.gen.ts"
-export const person: Definition = {
+export const person = {
   format: 1,
   digest: '4b8512bf7ec83205',
   manifest: {
@@ -144,11 +164,9 @@ export const person: Definition = {
 ```
 
 ```ts title="web/src/sync.ts"
-tables: tables(schema, [
-  { definition: workspace, actor: 'workspace' },
-  // Rows of the person's own sync actor, not of a workspace.
-  { definition: person, actor: 'person' },
-]),
+identity: me,
+schema,
+definitions: [workspace, person],
 ```
 
 </Tab>
@@ -170,9 +188,7 @@ TableDefinition(
 ```
 
 ```swift title="ios/Sources/Workspace/App.swift"
-holds: [
-  .holds(Sync.workspace, in: [Task.self, Message.self, Reaction.self, File.self], actor: "workspace")
-]
+tables: [SyncedTables(Sync.workspace, Task.self, Message.self, Reaction.self, File.self)],
 ```
 
 </Tab>
@@ -187,15 +203,12 @@ TableDefinition(
         ColumnDefinition("userId", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
         ColumnDefinition("emoji", ColumnType.TEXT, nullable = false, representation = Representation.VALUE),
     ),
-    follows = Follows(table = "messages", by = listOf("messageId")),
+    parent = Parent(table = "messages", by = listOf("messageId")),
 ),
 ```
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
-holds(Sync.workspace) {
-    tables(TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class)
-    actor("workspace")
-}
+tables = listOf(SyncedTables(Sync.workspace, TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class)),
 ```
 
 </Tab>
@@ -209,13 +222,12 @@ ColumnDefinition { name: "votes", kind: ColumnType::Integer, nullable: false, re
 ```
 
 ```rust title="desktop/src/main.rs"
-.holds(
-    Holds::of(&sync_gen::WORKSPACE)
+.tables(
+    SyncedTables::of(&sync_gen::WORKSPACE)
         .table(task::Entity)
         .table(message::Entity)
         .table(reaction::Entity)
-        .table(file::Entity)
-        .actor("workspace"),
+        .table(file::Entity),
 )
 ```
 
@@ -227,13 +239,13 @@ What is generated, and what is not:
 - **Only the sync definition.** Not the app's tables, not its
   migrations, not its types. Those stay the app's, in the library it
   chose. An app still names a table to Mofu by its own type for it
-  (`Message.self`, `message::Entity`), so a table taken out of the
+  (`Message.self`, `message::Entity`; in TypeScript, the whole schema), so a table taken out of the
   definition and still asked for is found when Mofu starts.
 - **The same definitions give the same files**, byte for byte, with no
   network.
 - **The files are committed.** An iPhone or Android build needs neither
   Node nor the command. `mofu generate --check` fails in CI when what is
-  committed is not what would be written.
+  committed is not what would be written, and `mofu generate --watch` writes them again whenever the configuration or a file it imports changes.
 - **No one installs `buf`, or reads a `.proto`.** The manifest's shape is
   a protobuf message, like the protocol's own messages, and the file is
   that message as JSON. That is Mofu's concern and not the app's.
@@ -241,23 +253,26 @@ What is generated, and what is not:
   one written for another form, and says to run the command again.
 
 `define` and `mofu generate` are built (`packages/drizzle`,
-`packages/cli`), and the example's manifests and four files are what the
+`packages/cli`), as is `synced`, and the example's manifests and four files are what the
 command writes: the example's check runs `mofu generate --check`. They
 compile with the proposed clients in TypeScript, Swift, Kotlin and Rust.
 `define` refuses, when the file is loaded, what cannot be synced: a table
 with no key, a counter that is not an integer, a strategy on a key's column,
-a parent that is not synced. `mofu check` and `mofu breaking` are not
-built.
+a parent that is not synced. Of these the types refuse what they can see: text as a counter, a column of another table. `mofu check` and `mofu breaking` are built.
 
 ## How agreement is known
 
 In three places, the earliest first.
 
-- **In CI.** `mofu check` opens the database each platform would
-  create, reads the shape of its synced tables as SQLite reports it, and
-  compares that with the manifest. `mofu breaking` compares the
-  manifests with those of another commit, and says what an app still on
-  the older ones could not live with.
+- **In CI.** `mofu check` runs the migrations of each device's database, the SQL files in `migrations`, on an empty one. It reads the shape of
+  the synced tables as SQLite reports it, and compares that with the manifest. On the way it finds a migration that copies a column
+  the old table lacks, which SQLite would otherwise take for text
+  ([an example](/docs/guides/existing-data#where-the-app-had-no-sync)). The database has no rows: what a migration does to those that are there, such as one that refuses a null
+  some row holds, is not found. Room and SQLiteData's migrations are code and not files, and are not read. `mofu breaking --against <commit>` compares the
+  definitions with the manifests committed at another commit of git, and says what an app still on
+  the older ones could not live with: a sync actor, table or column that is gone or is another thing, and a new column that may not be null. Every manifest of that commit is
+  compared, and one it cannot read, or a commit with none, is an error and not an answer (it ends with 2; with 1 where something is found). It reads
+  manifests alone, so it does not know that the server's table gives such a column a default, with which the actor takes the older app.
 - **When the database is opened.** A client does the first of those
   itself: it must read its tables to make its triggers, and it stops
   with what differs. Differences that are allowed: columns only the
@@ -265,7 +280,7 @@ In three places, the earliest first.
   manifest the device's table lacks, which it neither sends nor keeps.
 - **When a device connects.** Hello carries the digest in the device's
   generated definition ([hello](/docs/spec/connecting#hello)). The sync actor takes
-  its own, and those of earlier builds the app lists for it. A device on
+  its own, and those of earlier builds the app lists for it (`alsoAccept`). A device on
   any other is refused and told to update. This takes the place of a
   schema number the app raised by hand.
 
@@ -286,7 +301,7 @@ column a counter, a set, a map or a merging column, or stops it being
 one. For those a new table or column is added and the old one removed.
 
 How the server resolves a value column is not in a manifest at all, so
-it is not on either list: `replace()` can become `max()`, or a function,
+it is not on either list: a plain value can become `resolve.max()`, or a function,
 and no manifest changes. A device that has writes still to send sends
 them as it made them, and the server resolves them as it now does.
 

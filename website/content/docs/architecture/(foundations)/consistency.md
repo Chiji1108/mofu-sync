@@ -19,7 +19,7 @@ app: every person, group or document that is a sync actor decides for
 itself and for nothing else.
 
 Local-first is the way Mofu is designed, not a promise that nothing can
-stop it. [What local-first means here](/docs/what-is-mofu-sync#what-local-first-means-here)
+stop it. [What local-first means here](/docs/architecture/local-first#what-local-first-means-here)
 says which of its ideals Mofu meets and which it does not.
 
 ## Who holds what
@@ -98,7 +98,7 @@ among themselves would each need the whole of the rule.
 | **Devices do not sync with each other.** Two phones in a room with no network share nothing | only the actor confirms |
 | **Shared state does not move while the server cannot be reached.** Each device goes on alone | the same |
 | **No transaction across actors, and no moment across them** | each actor decides alone, which is what lets each sleep, move and be restored alone |
-| **The server reads the data** | it checks and resolves what is written ([What it is not](/docs/what-is-mofu-sync#what-it-is-not)) |
+| **The server reads the data** | it checks and resolves what is written ([What it is not](/docs/architecture/local-first#what-it-is-not)) |
 
 What is deliberately left out, and why it stays out, is on
-[Non-goals](/docs/non-goals).
+[Non-goals](/docs/project/non-goals).

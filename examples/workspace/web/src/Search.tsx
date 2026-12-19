@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { useSearch } from './search.ts'
-import { idOf, useWorkspace } from './workspace.ts'
+import { useWorkspace } from './workspace.ts'
 
 const said = {
   asked: 'Searching the workspace…',
@@ -12,11 +12,11 @@ const said = {
 }
 
 export function Search({ channels }: { channels: { id: string; name: string }[] }) {
-  const { name } = useWorkspace()
+  const { id } = useWorkspace()
   const [typed, setTyped] = useState('')
   const [composing, setComposing] = useState(false)
   const words = typed.trim()
-  const { hits, server } = useSearch(name, words, composing)
+  const { hits, server } = useSearch(id, words, composing)
 
   return (
     <search className="flex flex-col gap-2 text-sm">
@@ -34,7 +34,7 @@ export function Search({ channels }: { channels: { id: string; name: string }[] 
               <li key={hit.id}>
                 <Link
                   to="/workspaces/$id/channels/$channelId"
-                  params={{ id: idOf(name), channelId: hit.channelId }}
+                  params={{ id, channelId: hit.channelId }}
                   search={{ at: hit.arrival ?? undefined }}
                   // Opened at it already, the address does not change, and it may have been scrolled away from.
                   onClick={() => document.getElementById(hit.id)?.scrollIntoView({ block: 'center' })}

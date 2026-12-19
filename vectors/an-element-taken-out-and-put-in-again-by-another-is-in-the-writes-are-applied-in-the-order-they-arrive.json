@@ -53,12 +53,6 @@
     {"do":"elements","d":0,"table":"t","key":"k","value":[2],"bad":false},
     {"do":"release"},
     {"do":"push","d":0},
-    {"do":"push","d":1},
-    {"do":"actorReads","d":0},
-    {"do":"deviceReads","d":0},
-    {"do":"push","d":0},
-    {"do":"push","d":1},
-    {"do":"push","d":0},
     {"do":"push","d":1}
   ],
   "expect": {
@@ -84,8 +78,7 @@
         "told": [
           {"seq":1,"outcome":"applied"},
           {"seq":2,"outcome":"applied"},
-          {"seq":3,"outcome":"applied"},
-          {"seq":4,"outcome":"applied"}
+          {"seq":3,"outcome":"applied"}
         ],
         "handedBack": 0
       },

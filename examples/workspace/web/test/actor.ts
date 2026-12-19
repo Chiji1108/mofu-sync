@@ -1,11 +1,15 @@
+import { routeSync } from '@mofu-sync/durable-objects'
 import { eq } from 'drizzle-orm'
-import { toActor } from '../../../../packages/durable-objects/src/index.ts'
 import { channels, members, messages, reactions, reads } from '../../server/schema.ts'
+import type { PersonActor } from '../../server/person.ts'
 import { WorkspaceActor } from '../../server/workspace.ts'
 
-// The example's workspace in workerd, over `proposed.ts`. The Worker before it has no sign-in: who asks is in the address.
+export { LocalStream } from '../../server/local.ts'
+export { PersonActor } from '../../server/person.ts'
 
-export class TestActor extends WorkspaceActor {
+// The example's actors in workerd. The Worker before them has no sign-in: who asks is in the address.
+
+export class TestWorkspace extends WorkspaceActor {
   async do(what: string, a: { who: string; channelId: string; from: number; rows: number }): Promise<unknown> {
     const { db } = this.mofu
     if (what === 'create') {
@@ -29,18 +33,18 @@ export class TestActor extends WorkspaceActor {
   }
 }
 
-type Env = { ACTORS: DurableObjectNamespace<TestActor> }
+type Env = { WORKSPACES: DurableObjectNamespace<TestWorkspace>; PEOPLE: DurableObjectNamespace<PersonActor>; FILES: R2Bucket }
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     if (url.pathname === '/up') return new Response('yes')
-    const [, what, id, more] = /^(.*)\/workspaces\/([^/]+)\/?(.*)$/.exec(url.pathname)!
-    const actor = env.ACTORS.getByName(`workspaces/${id}`)
     const identity = url.searchParams.get('as')!
     // As `server/worker.ts` has them.
-    if (what === '/sync') return toActor(request, { actor, identity })
+    if (url.pathname.startsWith('/sync/')) return routeSync(request, { actors: { workspace: env.WORKSPACES, person: env.PEOPLE }, identity, bucket: env.FILES })
+    const [, what, id, more] = /^(.*)\/workspaces\/([^/]+)\/(.*)$/.exec(url.pathname)!
+    const actor = env.WORKSPACES.getByName(id!)
     if (what === '') {
-      const said = more === 'search' ? await actor.search(identity, url.searchParams.get('q') ?? '') : await actor.unreadIn(identity)
+      const said = await actor.search(identity, url.searchParams.get('q') ?? '')
       return said ? Response.json(said) : new Response(null, { status: 403 })
     }
     return Response.json((await actor.do(more!, await request.json())) ?? null)

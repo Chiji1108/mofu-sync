@@ -6,6 +6,12 @@ The device opens a WebSocket to the actor. The app's own request (its URL,
 its credentials) decides which actor and which identity
 ([Access](/docs/spec/access)).
 
+A client whose app gives it a token says it among the subprotocols the socket
+names, since a browser's socket carries no header of the page's: `mofu`,
+and `mofu.token.` followed by the token, as UTF-8 in base64url with no
+padding. The server takes `mofu`, and reads the token as it would one in an
+`Authorization: Bearer` header. A client given none names no subprotocol.
+
 ## hello
 
 The device's first message.
@@ -104,7 +110,9 @@ excluded the identity.
   was held.
 - The device takes in the *deletes* first, then the *updates*, then the *inserts*, a row
   after the one it follows. A parent changed last comes after its child, and may come
-  in a later part, so the order is made once all of them are there.
+  in a later part, so the order is made once all of them are there. Until then a device shows
+  nothing of a part, and need not hold the parts in memory: one that keeps them in its database drops
+  them where the connection ends before the last.
 
 So what was written and then written over, or made and then deleted, while
 a device was away is not sent to it. That is said of the reading: what was
@@ -204,10 +212,9 @@ may be ones the actor has seen under other operations, and the actor would
 take those for applied.
 
 The device then does nothing with the welcome and closes the socket. It
-connects to no actor, keeps its outbox, and tells the app. Nothing is
-stored of it: after the app is started again the next welcome says the same.
+must not send what is in its outbox under this client id.
 
-The app may have it **go on as a new client**. In one transaction the
+It **goes on as a new client**, by itself or when the app says so. In one transaction the
 device takes a new client id, and for every actor it syncs empties the
 outbox, telling the app **removed** of every operation, has no in-flight
 batch, and gives up its cursor. None is told *reset*: the database as it
@@ -292,6 +299,9 @@ transaction has committed, and where the device stops before that is done, when 
 
 Letting go of a partition is another thing: the actor is still held, and what
 the outbox holds is sent ([Device state](/docs/spec/device-state)).
+
+The socket is closed before the rows are removed, whichever process or tab of the device has it, and nothing that was still to be read from it is
+taken in: it would be changes to rows the device no longer has.
 
 The actor is told nothing. A device that takes it up again begins as one
 that never held it, with the client id and the *last seq* it has. *Last seq*

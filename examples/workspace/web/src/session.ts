@@ -1,7 +1,6 @@
-import { createAuthClient } from 'better-auth/client'
+import { authClient } from './auth.ts'
 
-// Sign-in is the app's own, here Better Auth.
-export const authClient = createAuthClient({ baseURL: 'https://workspace.example' })
+export { authClient }
 
 // The session is asked of the server. With no network there is no answer,
 // and whoever was last signed in on this device still is.
@@ -10,7 +9,7 @@ if (!session.error) localStorage.setItem('me', session.data?.user.id ?? '')
 
 // With nobody signed in there is no database to open yet. The page for it is the app's own, and nothing after this runs here.
 if (!localStorage.getItem('me')) {
-  location.assign('/sign-in')
+  location.assign('/sign-in.html')
   await new Promise(() => {})
 }
 

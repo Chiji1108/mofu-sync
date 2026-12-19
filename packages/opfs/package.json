@@ -1,0 +1,20 @@
+{
+  "name": "@mofu-sync/opfs",
+  "private": true,
+  "type": "module",
+  "description": "Where a browser keeps the bytes of attachments: its own file system (OPFS)",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test --test-timeout=120000 'test/*.test.ts'",
+    "open": "OPEN=1 node test/browser.test.ts",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/client": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

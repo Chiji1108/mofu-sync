@@ -2,9 +2,9 @@
 // with Yjs.
 
 import { diffUpdate, encodeStateVectorFromUpdate, mergeUpdates } from 'yjs'
-import type { Payload } from '../../api/src/merge.ts'
+import type { Payload } from '@mofu-sync/definition/merge'
 
-const format: Payload<Uint8Array> = {
+const format: Payload = {
   representation: 'payload',
   format: 'yjs',
   merge: (held, arriving) => mergeUpdates([held, arriving]),
@@ -12,6 +12,6 @@ const format: Payload<Uint8Array> = {
 }
 
 /** The column holds a document's state as one update (`Y.encodeStateAsUpdate`). */
-export function yjs(): Payload<Uint8Array> {
+export function yjs(): Payload {
   return format
 }

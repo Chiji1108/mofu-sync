@@ -18,6 +18,25 @@ const types = ['integer', 'real', 'text', 'blob'] as const
 const representations = ['value', 'counter', 'set', 'map', 'payload'] as const
 
 /** One column of a synced table, and how a change to it is represented. */
+/**
+ * The largest row that is synced, in bytes: the values of its synced columns together. A text is counted as its UTF-8, bytes as
+ * themselves, a number as 8 and a null as nothing. So D1 holds any of them.
+ */
+export const rowMax = 2_000_000
+/**
+ * The most that may follow one row, in bytes: the rows that have it as their parent, and those that have them, as the JSON they
+ * are sent in. The row itself is not counted, so it is written as freely with many following it as with none. A page carries a row
+ * with all that follow it, and so is no more than a row and this.
+ */
+export const followingMax = 2_000_000
+/** The most one connection may have relayed at once: an event, or what it says of itself, all its speakers together. */
+export const relayMax = 4_000
+/**
+ * What a value relayed counts against `relayMax`: the bytes of its UTF-8 as JSON, written as RFC 8785 writes it. That is how
+ * `JSON.stringify` writes a value read from JSON, but for the order of the keys, which leaves the length as it is.
+ */
+export const relayed = (value: unknown): number => utf8.encode(JSON.stringify(value) ?? '').length
+
 export type ColumnDefinition = {
   name: string
   /** What SQLite stores in it. */
@@ -40,7 +59,7 @@ export type ColumnDefinition = {
 /**
  * What an attachment column holds: bytes kept outside the row, named. A
  * client makes one from a file, and the app writes it like any value.
- * `app` is the app's own: a width, a duration, a placeholder.
+ * `meta` is the app's own: a width, a duration, a placeholder.
  */
 export type Reference<A = undefined> = {
   /** The attachment id: 32 hex digits, made on the device. */
@@ -50,7 +69,15 @@ export type Reference<A = undefined> = {
   /** The media type, as the device said it. */
   type: string
   name?: string
-  app?: A
+  meta?: A
+}
+
+/** A write refused, with the reason the person is told. */
+export class Rejected {
+  readonly reason: string
+  constructor(reason: string) {
+    this.reason = reason
+  }
 }
 
 /** One synced table. */
@@ -58,8 +85,8 @@ export type TableDefinition = {
   /** The table's name in SQLite, on the actor and on every device. */
   name: string
   /** The key's columns, in the key's order. */
-  key: string[]
-  columns: ColumnDefinition[]
+  key: readonly string[]
+  columns: readonly ColumnDefinition[]
   /** The column that says which partition a row is in. It never changes. */
   partitionBy?: string
   /** Held by the page: the newest rows, and older ones as a device asks. */
@@ -70,14 +97,14 @@ export type TableDefinition = {
    * it excludes whoever its parent excludes; and it is deleted
    * with its parent.
    */
-  follows?: { table: string; by: string[] }
+  parent?: { table: string; by: readonly string[] }
 }
 
 /** A sync contract as data: what can be written to a file and read in any language. */
 export type Manifest = {
   /** The name of this kind of sync actor: `workspace`, `person`. */
   actor: string
-  tables: TableDefinition[]
+  tables: readonly TableDefinition[]
 }
 
 /**
@@ -93,22 +120,70 @@ export type Definition = {
 }
 
 /**
- * Whether a manifest only adds to an older one: tables, and columns that may be null. Then what a device wrote under the
- * older means the same under it. A manifest does not say which columns have a default, so one that may not be null is not
- * taken to be only an addition.
+ * A manifest read from somewhere it may not be one, such as a file of another commit: the value as a manifest, or an error
+ * that says the first thing wrong with it. Every member is to be there and of its type, and none besides: one written by a
+ * later Mofu, with something this one does not know, is not read as if it lacked it.
  */
-export function adds(older: Manifest, newer: Manifest): boolean {
+export function manifestOf(value: unknown): Manifest {
+  const fail = (what: string): never => {
+    throw new Error(`not a manifest: ${what}`)
+  }
+  const text = (v: unknown) => typeof v === 'string' && v !== ''
+  const texts = (v: unknown) => Array.isArray(v) && v.every(text)
+  const members = (v: unknown, at: string, needed: Record<string, (v: unknown) => boolean>, optional: Record<string, (v: unknown) => boolean> = {}) => {
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${at} is not an object`)
+    for (const [name, is] of Object.entries(needed)) if (!is((v as Record<string, unknown>)[name])) fail(`${at} has no "${name}", or not one of its type`)
+    for (const [name, held] of Object.entries(v)) {
+      if (name in needed) continue
+      if (!(name in optional)) fail(`${at} has "${name}", which is no part of a manifest`)
+      if (!optional[name]!(held)) fail(`"${name}" of ${at} is not of its type`)
+    }
+  }
+  const among = (all: readonly string[]) => (v: unknown) => all.includes(v as string)
+  const bool = (v: unknown) => typeof v === 'boolean'
+  members(value, 'it', { actor: text, tables: Array.isArray })
+  const manifest = value as Manifest
+  manifest.tables.forEach((t: unknown, i) => {
+    members(t, `table ${i}`, { name: text, key: (v) => texts(v) && (v as unknown[]).length > 0, columns: Array.isArray, paged: bool }, { partitionBy: text, parent: (v) => typeof v === 'object' && v !== null })
+    const table = t as TableDefinition
+    table.columns.forEach((c: unknown, j) => members(c, `column ${j} of "${table.name}"`, { name: text, type: among(types), nullable: bool, representation: among(representations) }, { format: text, attachment: bool }))
+    if (table.parent) members(table.parent, `the parent of "${table.name}"`, { table: text, by: texts })
+    for (const name of [...table.key, ...(table.partitionBy ? [table.partitionBy] : []), ...(table.parent?.by ?? [])]) if (!table.columns.some((c) => c.name === name)) fail(`"${table.name}" has no column "${name}"`)
+  })
+  return manifest
+}
+
+/**
+ * What an app built with an older manifest could not live with under a newer one, each said in a line: none where the newer
+ * only adds tables, and columns that may be null. Then what a device wrote under the older means the same under it. A manifest
+ * does not say which columns have a default, so a new one that may not be null is among them.
+ */
+export function breaks(older: Manifest, newer: Manifest): string[] {
+  if (older.actor !== newer.actor) return [`the sync actor was "${older.actor}", and is "${newer.actor}"`]
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
-  const column = (c: ColumnDefinition) => [c.name, c.type, c.nullable, c.representation, c.format ?? '', c.attachment ?? false]
-  const about = (t: TableDefinition) => [t.key, t.partitionBy ?? '', t.paged, t.follows?.table, t.follows?.by]
-  return older.actor === newer.actor && older.tables.every((was) => {
+  const said = (c: ColumnDefinition) => `${c.type}${c.nullable ? '' : ' not null'}${c.representation === 'value' ? '' : `, a ${c.representation}${c.format ? ` of ${c.format}` : ''}`}${c.attachment ? ', an attachment' : ''}`
+  const parent = (t: TableDefinition) => (t.parent ? `"${t.parent.table}" by (${t.parent.by.join(', ')})` : 'no row')
+  return older.tables.flatMap((was) => {
     const now = newer.tables.find((t) => t.name === was.name)
-    const had = new Map(was.columns.map((c) => [c.name, c]))
-    return !!now && same(about(was), about(now))
-      && was.columns.every((c) => now.columns.some((d) => same(column(c), column(d))))
-      && now.columns.every((c) => had.has(c.name) || c.nullable)
+    if (!now) return [`"${was.name}" is synced no more`]
+    const had = new Set(was.columns.map((c) => c.name))
+    return [
+      ...(same(was.key, now.key) ? [] : [`"${was.name}" had the key (${was.key.join(', ')}), and has (${now.key.join(', ')})`]),
+      ...(was.partitionBy === now.partitionBy ? [] : [`"${was.name}" was ${was.partitionBy ? `partitioned by "${was.partitionBy}"` : 'not partitioned'}, and is ${now.partitionBy ? `partitioned by "${now.partitionBy}"` : 'not partitioned'}`]),
+      ...(was.paged === now.paged ? [] : [`"${was.name}" was ${was.paged ? 'held by the page' : 'held whole'}, and is ${now.paged ? 'held by the page' : 'held whole'}`]),
+      ...(same(was.parent, now.parent) ? [] : [`a row of "${was.name}" followed ${parent(was)}, and follows ${parent(now)}`]),
+      ...was.columns.flatMap((c) => {
+        const d = now.columns.find((d) => d.name === c.name)
+        if (!d) return [`"${was.name}"."${c.name}" is synced no more`]
+        return said(c) === said(d) ? [] : [`"${was.name}"."${c.name}" was ${said(c)}, and is ${said(d)}`]
+      }),
+      ...now.columns.filter((c) => !had.has(c.name) && !c.nullable).map((c) => `"${was.name}"."${c.name}" is new and may not be null: an older app makes rows without it`),
+    ]
   })
 }
+
+/** Whether a manifest only adds to an older one: tables, and columns that may be null. */
+export const adds = (older: Manifest, newer: Manifest): boolean => breaks(older, newer).length === 0
 
 // The protobuf wire format, as far as a manifest needs it: fields in the
 // order of their numbers, and a field left out where it holds its default.
@@ -147,7 +222,7 @@ const table = (t: TableDefinition) => [
   ...t.columns.toSorted(byName).flatMap((c) => bytes(3, column(c))),
   ...(t.partitionBy === undefined ? [] : string(4, t.partitionBy)),
   ...number(5, t.paged ? 1 : 0),
-  ...(t.follows === undefined ? [] : bytes(6, [...string(1, t.follows.table), ...t.follows.by.flatMap((b) => string(2, b))])),
+  ...(t.parent === undefined ? [] : bytes(6, [...string(1, t.parent.table), ...t.parent.by.flatMap((b) => string(2, b))])),
 ]
 
 /**

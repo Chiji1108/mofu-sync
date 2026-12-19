@@ -34,13 +34,20 @@ export const steps = (devices: number, tables: ('t' | 'm' | 'c')[], keys = ['k',
   const d = fc.integer({ min: 0, max: devices - 1 })
   const table = fc.constantFrom(...tables)
   const one = <T extends Step['do']>(name: T, rest: object = {}) => fc.record({ do: fc.constant(name), ...rest })
-  return fc.oneof(
+  /** What an app writes. */
+  const writes = [
     { weight: 6, arbitrary: sentTo(one('insert', { d, table, key, bad, ...row })) },
     { weight: 5, arbitrary: fc.tuple(one('set', { d, table, key, bad }), write).map(([s, w]) => ({ ...s, ...w })) },
     { weight: 3, arbitrary: one('add', { d, table, key, amount, bad }) },
     { weight: 4, arbitrary: one('merge', { d, table, key, payload: docPart.filter((p) => p.length > 0), bad }) },
     { weight: 3, arbitrary: one('elements', { d, table, key, value: fc.subarray([1, 2, 3, 4]), bad }) },
+    { weight: 3, arbitrary: one('entries', { d, table, key, value: fc.dictionary(fc.constantFrom('x', 'y', 'z'), fc.integer({ min: 1, max: 3 })), bad }) },
     { weight: 4, arbitrary: one('delete', { d, table, key, bad }) },
+  ]
+  return fc.oneof(
+    ...writes,
+    // Some of them in one transaction, to be applied all or none. No document is written in one.
+    { weight: 3, arbitrary: one('atomic', { d, writes: fc.array(fc.oneof(...writes).filter((w) => w.do !== 'merge').map((w) => (w.do === 'insert' ? { ...w, doc: [] } : w)), { minLength: 1, maxLength: 3 }) }) },
     { weight: 3, arbitrary: one('connect', { d }) },
     { weight: 1, arbitrary: one('disconnect', { d }) },
     { weight: 1, arbitrary: one('reopen', { d }) },
@@ -62,7 +69,7 @@ export const steps = (devices: number, tables: ('t' | 'm' | 'c')[], keys = ['k',
     { weight: 1, arbitrary: fc.tuple(one('serverSet', { table, key }), write).map(([s, w]) => ({ ...s, ...w })) },
     { weight: 1, arbitrary: one('serverAdd', { table, key, amount }) },
     { weight: 1, arbitrary: one('serverMerge', { table, key, payload: docPart.filter((p) => p.length > 0) }) },
-    { weight: 2, arbitrary: one('serverRestart', { table, key, col: fc.constantFrom('a' as const, 'b' as const, 'n' as const, 's' as const, 'doc' as const), value: val }) },
+    { weight: 2, arbitrary: one('serverRestart', { table, key, col: fc.constantFrom('a' as const, 'b' as const, 'n' as const, 's' as const, 'm' as const, 'doc' as const), value: val }) },
     { weight: 1, arbitrary: one('serverDelete', { table, key }) },
     { weight: 1, arbitrary: one('rules', { rules }) },
     { weight: 5, arbitrary: one('pass', { time: fc.integer({ min: 1, max: 3 }) }) },

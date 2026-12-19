@@ -41,10 +41,9 @@ Every chapter has the same parts: the goal; what is built; what happens
 under the hood; what if something goes wrong; questions; and where the
 design pages say more.
 
-<Callout title="Proposed API" type="warn">
-The code is in `examples/workspace` and is written against the API as
-declarations. What is behind them is only begun, so the app does not run on its own yet
-([Scope and limitations](#scope-and-limitations)). The figures run a
+<Callout title="Not released" type="warn">
+The code is in `examples/workspace`. Its server and its browser app run on Mofu's packages. The native apps of chapter 19 do not: those clients are
+not built ([Scope and limitations](#scope-and-limitations)). The figures run a
 model of the protocol, not Mofu Sync.
 </Callout>
 
@@ -57,7 +56,7 @@ model of the protocol, not Mofu Sync.
 | 1 | [Store tasks on the device](/docs/build/local-tasks) | SQLite, the app's own tables |
 | 2 | [Sync tasks between two devices](/docs/build/sync-two-devices) | a sync actor, the sync definition and `mofu generate`, the outbox |
 | 3 | [Work offline](/docs/build/work-offline) | confirmed state and pending operations |
-| 4 | [Edit one task together](/docs/build/edit-together) | conflicts, a strategy for each column, counters, operation outcomes |
+| 4 | [Edit one task together](/docs/build/edit-together) | conflicts, a strategy for each column, counters, changes that fail |
 
 **Part II: A workspace**
 
@@ -110,7 +109,7 @@ of its own in D1, for sign-in and the list of its workspaces, and from Part V on
 
 The **sync definition** is what the server and every client agree on:
 which tables are synced, how they are partitioned, the kind and rule of
-each column. It is written once, beside the server's tables, and
+each column. It is written once, with the server's tables, and
 `mofu generate` writes it out for each client; the generated files are
 committed, and a client whose definition the server no longer takes is
 told to update ([chapter 2](/docs/build/sync-two-devices),
@@ -174,6 +173,7 @@ One sync actor for each workspace, and one for each person.
 | `reactions` | the workspace | rows that follow a message; a composite primary key of three columns |
 | `files` | the workspace | rows that follow a message, each with references to bytes kept in R2 |
 | `tasks` | the workspace | a strategy for each column: a counter, and notes that merge (a Yjs document) |
+| `reads` | the workspace | how far each person has read, for themselves alone |
 | `blocks` | the workspace | who has blocked whom: what the server reads to decide whom a message excludes |
 | `my_tasks` | the person | the tasks assigned to them, from every workspace, written by the server |
 
@@ -195,7 +195,7 @@ history, to show how they are read:
 - Alice's browser finds the network.
 
 Her change names a row that is gone, so it is not applied, and her app is
-told so with the reason: *gone*. In catch-up, her browser is sent the
+told so with the reason: *the row was deleted*. In catch-up, her browser is sent the
 delete alone, and the task leaves her list. Bob's title, which no one will
 see again, is not sent. Nothing is
 brought back, and nothing was dropped without her app hearing of it
@@ -203,10 +203,16 @@ brought back, and nothing was dropped without her app hearing of it
 
 ## Scope and limitations
 
-- **It does not run on its own yet.** Mofu's packages are declarations, and `vite` stops where the app first
-  calls Mofu. What is built ([Built](/docs/ecosystem/packages#built)) is enough for its channels, messages and reactions: a test opens
-  several devices of the browser app side by side in a real browser, against its own actor in workerd, with the rest left out
-  (`examples/workspace/web/test`). To look at it there: `pnpm open`.
+- **It runs on one's own machine**: `pnpm dev` in `examples/workspace/web` serves the page and, behind it, the app's own Worker
+  with its actors, its sign-in in D1 and its files in R2, all as files on that machine. Two accounts were made there by hand, one
+  invited the other, and a photo one sent was read by the other from the server. Of K2, Workers AI and Vectorize there is nothing
+  on one's own machine: what the actors tell is taken and not kept (`server/local.ts`), so the search across workspaces finds
+  nothing there, and the search by meaning is left out.
+- **Its tests are two** (`examples/workspace/web/test`). One opens several devices of the browser app side by side in a
+  Chrome, against the app's own actors in workerd, with files in the R2 that Miniflare runs. Who is
+  signed in, and the Worker in front, are the test's there: many people are in one browser. To look at it: `pnpm open`. The other runs the app's own Worker
+  with no screen: people sign up, a workspace is made, one invites another, and a file one sends is read by the other. The page where a person signs in is in neither.
+- **On Cloudflare it was run once, by hand, in December 2026, with one workspace and one person**: sign-in, sync, files, and both searches. Little was measured there ([Cost](/docs/architecture/cost)).
 - **A channel only some members may read.** Everyone who may connect to
   a workspace is sent every channel. A private channel is a sync actor
   of its own, as a workspace is.
@@ -236,7 +242,7 @@ brought back, and nothing was dropped without her app hearing of it
 
 The same folder is meant to become the app itself: `server`, `web`,
 `ios`, `android` and `desktop` are there now as code that compiles
-against the proposed API. The server and
+against declarations. The server and
 the browser come first ([Roadmap](/docs/project/roadmap)): the browser's
 app is then also a demo, opened from this site, where two tabs with a
 database each edit a task and go offline. It would then be what the

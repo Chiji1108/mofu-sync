@@ -16,22 +16,22 @@ struct Media: Codable, Sendable {
 func sendPhoto(_ photo: URL, size: CGSize) async throws {
   @Dependency(\.defaultDatabase) var database
   @Dependency(\.defaultMofu) var mofu
-  let workspace = mofu.actor("workspaces/design-team")
+  let workspace = mofu.actor(Sync.workspace, "design-team")
   // Copied into this device's store. Nothing waits for the server.
   let file = try await workspace.attachments.create(
     from: photo,
     type: "image/jpeg",
     name: photo.lastPathComponent,
-    app: Media(width: Int(size.width), height: Int(size.height))
+    meta: Media(width: Int(size.width), height: Int(size.height))
   )
   let messageID = UUID().uuidString
   try await database.write { db in
     try Message.insert {
-      Message(id: messageID, workspace: "workspaces/design-team", channelID: "development", author: "bob", body: "")
+      Message(id: messageID, workspace: "design-team", channelID: "development", author: "bob", body: "")
     }
     .execute(db)
     try File.insert {
-      File(id: UUID().uuidString, workspace: "workspaces/design-team", messageID: messageID, kind: "image", file: file)
+      File(id: UUID().uuidString, workspace: "design-team", messageID: messageID, kind: "image", file: file)
     }
     .execute(db)
   }
@@ -60,7 +60,7 @@ struct FileView: View {
   }
 
   func follow() async {
-    let workspace = mofu.actor(row.workspace)
+    let workspace = mofu.actor(Sync.workspace, row.workspace)
     // Goes on until the view is gone: the bytes may reach the server while it is on screen.
     for await location in workspace.attachments.location(row.file) {
       switch location {
@@ -68,7 +68,7 @@ struct FileView: View {
       // `AsyncImage` takes a URL and no headers, so the file is brought here. `location` says when it is.
       // Where that fails, `location` says again where it is once the device is back online.
       case .server: _ = try? await workspace.attachments.download(row.file)
-      case .pending, .nowhere: source = nil
+      case .pending, .unavailable, nil: source = nil
       }
     }
   }

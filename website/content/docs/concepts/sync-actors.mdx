@@ -1,0 +1,85 @@
+---
+title: Sync actors
+description: The unit of data that syncs together, and the first thing an app decides.
+---
+
+A team's chat app has workspaces. Everyone in a workspace sees the same channels, messages and tasks, and nobody outside it
+sees any. In Mofu that workspace is a **sync actor**: a small server of its own, with its own SQLite, that holds the
+workspace's rows and keeps every connected device in step with them.
+
+On Cloudflare a sync actor is a Durable Object. An app has as many as it has workspaces, and one that nobody is connected
+to is asleep.
+
+## A kind, and an id
+
+An app declares each *kind* of sync actor once, from the tables it holds. The example app has two: a workspace, and a
+person's own data.
+
+```ts title="server/sync.ts"
+export const workspace = define('workspace', schema)
+export const person = define('person', personSchema)
+```
+
+One actor is a kind and an id: the workspace `3f9c…`. The id is the app's to choose, and the actor is there from the first
+time it is named.
+
+## What a device does with one
+
+A device names the actors it wants, and **holds** them while it shows them. Holding is what connects: Mofu opens a socket
+to an actor that is held, and brings its rows into the app's own tables. Released, the rows stay on the device, and
+`removeFromDevice()` takes them off it.
+
+```tsx
+const workspace = sync.actor(definition, id) // names it, and connects to nothing
+const release = workspace.hold() // on the screen: connected, and its rows kept current
+release() // off it: the rows stay
+```
+
+In React, `useActor(workspace)` holds it for as long as the component is shown. One device holds many actors at once: every
+workspace the person is in, and their own.
+
+## Who is connecting
+
+Mofu has no users, groups or roles. It knows an **identity**: a string the app's own sign-in gives for whoever is asking.
+The app's Worker says it for each request, and sends the request on to the right actor:
+
+```ts title="server/worker.ts"
+app.all('/sync/*', (c) =>
+  routeSync(c.req.raw, {
+    actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
+    identity: c.get('identity'),
+    bucket: c.env.FILES,
+  }),
+)
+```
+
+What that identity may do is the actor's to say ([Access control](/docs/concepts/access-control)).
+
+## Where to draw the edge
+
+This is the choice that is hard to change later. An actor is the edge of three things at once:
+
+| Inside one sync actor | Across two |
+| --- | --- |
+| Every device sees the changes in one order | No order is shared |
+| A transaction is applied all or none (`atomic`) | A change to both is two changes, one after the other |
+| One answer to "who may connect" | Each answers for itself |
+
+So rows that must change together, or that the same people see, belong in one actor. A workspace, a document, a project
+or a person's own settings are each a good one. "Everything in the app" is not: every device that connects would be in
+step with every row.
+
+A row does not move from one actor to another. Moving it is a delete in one and an insert in the other.
+
+## What it does not do
+
+- **Two actors do not talk through Mofu by themselves.** Where a person's tasks from every workspace are wanted in one
+  place, the app says which rows are copied to which actor, and they arrive after a while.
+- **Nothing is searched across actors.** A search across every workspace reads a copy of their rows kept elsewhere
+  ([Downstream](/docs/concepts/downstream)).
+
+## Go on
+
+- Guide: [Reach every sync actor, and end one](/docs/guides/reach-every-actor)
+- Reference: [`mofu(ctx, options)`](/docs/reference/server#mofuctx-options), [a sync actor on a device](/docs/reference/client#a-sync-actor)
+- Internals: [The app's sync actors](/docs/architecture/actors), [From one sync actor to another](/docs/architecture/actor-to-actor)

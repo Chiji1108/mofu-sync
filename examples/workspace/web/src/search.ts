@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { useReactiveQuery } from 'sqlocal/react'
 import { client, db } from './db.ts'
 import { messages } from './schema.ts'
-import { idOf } from './workspace.ts'
 
 /** A message that was found, and a little of it. `arrival` is null where it has not been sent yet. */
 export type Hit = { id: string; channelId: string; author: string; excerpt: string; arrival: number | null }
@@ -44,7 +43,7 @@ export function useSearch(workspace: string, words: string, composing: boolean) 
     const asking = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const response = await fetch(`https://workspace.example/workspaces/${idOf(workspace)}/search?q=${encodeURIComponent(words)}`, { signal: asking.signal })
+        const response = await fetch(`/workspaces/${workspace}/search?q=${encodeURIComponent(words)}`, { signal: asking.signal })
         if (!response.ok) throw new Error(`the search was not answered: ${response.status}`)
         setAnswer({ words, hits: await response.json() })
       } catch {

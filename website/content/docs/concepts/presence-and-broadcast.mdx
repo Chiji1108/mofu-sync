@@ -1,0 +1,72 @@
+---
+title: Presence and broadcast
+description: What is worth telling the others now, and not worth keeping.
+---
+
+"Bob is typing…" is true for three seconds. Storing it as a row would write to the database for every keystroke, sync it to
+people who are offline, and leave it to be cleaned up. Mofu has a second way to send, for exactly this: the sync actor
+relays it to whoever is connected now, and stores nothing.
+
+## Two shapes
+
+- **A presence** is what one connection says of itself for as long as it is connected: which channel it is in, whether it
+  is typing. Saying it again replaces it. Someone who connects later is given everyone's, and it is gone when the
+  connection closes.
+- **A broadcast** is said once, to whoever is connected now: a task was just finished, cheer.
+
+Both are typed by the app, and belong to one sync actor:
+
+```ts title="web/src/presence.ts"
+/** Where a person is in the workspace, and whether they are typing there. */
+export const presenceOf = (workspace: Workspace) => workspace.presence<{ channel: string | null; typing: boolean }>()
+
+/** Something that happens once, for whoever is looking. */
+export const momentsOf = (workspace: Workspace) => workspace.broadcast<{ kind: 'celebrate'; taskId: string }>()
+```
+
+A presence has `set(value)`, and `others`: everyone else connected, each with their identity. A broadcast has
+`send(event)` and `subscribe(listener)`.
+
+## A row, or this?
+
+| | A row | What is relayed |
+| --- | --- | --- |
+| Stored | yes | no |
+| Arrives | yes, once the device connects | perhaps, if the device is connected now |
+| In order | yes | not promised |
+| Written offline | kept and sent later | dropped |
+
+So a thing that must not be lost is a row, however small. What is relayed is for what the screen may show a moment late,
+or never.
+
+## The server has a say
+
+The actor may check what is relayed, and hide it from someone, as it does for rows:
+
+```ts title="server/workspace.ts"
+relay: {
+  // Where someone is and whether they are typing: small, and not shown to those they blocked.
+  presence: (identity, value, db) => {
+    if ((JSON.stringify(value) ?? '').length > 500) return reject('a presence is small')
+    return { hiddenFrom: blockedBy(db, identity) }
+  },
+},
+```
+
+And the actor's own code may broadcast: here, when a change marks a task done.
+
+```ts title="server/workspace.ts"
+this.mofu.broadcast({ kind: 'celebrate', taskId: c.row.id })
+```
+
+## What it does not do
+
+- **Nothing is promised to arrive.** There is no retry and no answer.
+- **Nothing is kept for someone offline.**
+- **It reaches one actor's connections.** There is no presence across every workspace.
+
+## Go on
+
+- Tutorial: [Show who is typing](/docs/build/who-is-typing)
+- Reference: [Presence and broadcast](/docs/reference/client#presence-and-broadcast)
+- Internals: [Presence and broadcast](/docs/architecture/presence-and-broadcast)

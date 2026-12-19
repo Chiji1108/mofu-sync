@@ -26,15 +26,13 @@ The server decides, column by column, in the order it took the changes.
   changes. An update to a row the server does not have is answered "gone",
   so nothing half-made appears whatever tombstones have expired.
 
-**Deletes are remembered for a period the app sets**, 90 days unless it
-says otherwise, or for good. A tombstone expires when it is older
-than the period.
+**Deletes are remembered for 90 days.** A tombstone expires when it is older
+than that.
 
-- The promise to the app: nothing younger than the period brings a deleted
+- The promise to the app: nothing younger than 90 days brings a deleted
   row back. An insert older than that, never sent until now or restored
   from an old copy of the database, makes the row again, because the server
-  can no longer tell it from a new row. A shorter period saves room and
-  rows written; a longer one widens the promise.
+  can no longer tell it from a new row.
 
 **A device that was away for longer than that takes the whole sync actor again**, since it might hold a row it would
 not be told is gone. Its own unsent changes are kept.
@@ -44,14 +42,17 @@ The rules are in [the protocol](/docs/spec), [Tombstone expiry](/docs/spec/actor
 ## Column strategies
 
 Each synced column has a **strategy**: how it is synced. With nothing
-said, a column is a value that the last write to arrive replaces.
+said, a column is a value that the last write to arrive replaces. The others are said where the table is, under `columnStrategies`:
 
-```ts
-column(tasks.assignee, replace({ onConflict: 'reject' }))
-column(tasks.progress, max())
-column(tasks.votes, counter())
-column(tasks.tags, set())
-column(tasks.notes, yjs())
+```ts title="server/schema.ts"
+export const tasks = synced(sqliteTable('tasks', columns.task), {
+  columnStrategies: {
+    assignee: resolve.rejectConflict(),
+    done: resolve.any(), // once done, done
+    notes: yjs(), // edits by two people merge
+    votes: counter(),
+  },
+})
 ```
 
 Mofu has a server that every change passes through, in one order. So a
@@ -61,7 +62,7 @@ device sends:
 
 | Kind | A device sends | Strategies | What every client needs |
 | --- | --- | --- | --- |
-| **Value** | the value written, the version it was written on, and when | `replace()`, `first()`, `max()`, `min()`, `any()`, `all()`, `resolve()` | nothing of the strategy: a value is a value |
+| **Value** | the value written, the version it was written on, and when | none said, or `resolve`: `.rejectConflict()`, `.latestEdit()`, `.first()`, `.max()`, `.min()`, `.any()`, `.all()`, or a function of the app's | nothing of the strategy: a value is a value |
 | **Operation** | what the write did | `counter()`, `set()`, `map()` | Mofu's own code for it, which every client has |
 | **Payload** | a part of a document, in a library's format | `yjs()`, a format of the app's own (`custom()`) | the library, in its language |
 
@@ -93,16 +94,16 @@ a **conflict**.
 
 | Strategy | The server writes | For |
 | --- | --- | --- |
-| `replace()` (the default), or in full `replace({ onConflict: 'overwrite' })` | the arriving value | most columns |
-| `replace({ onConflict: 'reject' })` | the arriving value, unless there is a conflict: then the value held stays, and the device is told | who a task is assigned to; a slot being booked |
-| `replace({ onConflict: 'latestEdit' })` | the arriving value, unless there is a conflict and the value held was edited later: then that stays, and the device is told | what several people, or one person's devices, set while offline, where the last to touch it should stand |
-| `first()` | the arriving value, only where the column holds null | who took a request; when an invitation was accepted; who a message is from |
-| `max()`, `min()` | the greater, or the lesser, of the value held and the value arriving | how far someone has read; the earliest time seen |
-| `any()`, `all()` | true if either is; true only if both are | done, once done; allowed, while no one objects |
+| none said | the arriving value | most columns |
+| `resolve.rejectConflict()` | the arriving value, unless there is a conflict: then the value held stays, and the device is told | who a task is assigned to; a slot being booked |
+| `resolve.latestEdit()` | the arriving value, unless there is a conflict and the value held was edited later: then that stays, and the device is told | what several people, or one person's devices, set while offline, where the last to touch it should stand |
+| `resolve.first()` | the arriving value, only where the column holds null | who took a request; when an invitation was accepted; who a message is from |
+| `resolve.max()`, `resolve.min()` | the greater, or the lesser, of the value held and the value arriving | how far someone has read; the earliest time seen |
+| `resolve.any()`, `resolve.all()` | true if either is; true only if both are | done, once done; allowed, while no one objects |
 | `resolve(function)` | what the app's function returns, unless it refuses | anything else the app can say as a function of two values |
 
 They are one thing: **a function of the value held, the value arriving and whether they are in conflict, which returns the value to hold
-or refuses the write.** The names above it are such functions, ready made, and `resolve` takes one of the app's own. `latestEdit` is the
+or refuses the write.** `resolve` takes one of the app's own, and those named on it are ready made. `latestEdit` is the
 exception: it needs the time of each edit, which the server keeps for the columns that ask for it.
 
 - **A resolution runs on every write, in conflict or not.** 30 written
@@ -124,7 +125,7 @@ exception: it needs the time of each edit, which the server keeps for the column
   the server's alone all the same: what is generated for devices has none of it.
 
   ```ts
-  column(tasks.priority, resolve(({ current, incoming, conflict }) => (conflict ? Math.max(current, incoming) : incoming)))
+  columnStrategies: { priority: resolve(({ current, incoming, conflict }) => (conflict ? Math.max(current, incoming) : incoming)) }
   ```
 
   It is given values only, and must give the same answer for the same
@@ -146,24 +147,26 @@ exception: it needs the time of each edit, which the server keeps for the column
 Under `first()` a column is filled once. What the devices write after that changes nothing.
 
 ```ts
-column(requests.takenBy, first()) // null until someone takes it
-column(messages.author, first()) // never null: whoever made the row
+// In `requests`: null until someone takes it.
+columnStrategies: { takenBy: resolve.first() }
+// In `messages`: never null, so it is whoever made the row.
+columnStrategies: { author: resolve.first() }
 ```
 
-- **First is first to reach the server**, as *last* is under `replace()`. For the
+- **First is first to reach the server**, as *last* is where nothing is said. For the
   earliest by a clock, `min()` of a time.
 - **Null is no value.** It is what the column holds until it is filled, and a device that writes null
   to a filled column empties nothing. Any other value is one, 0 and the empty text too.
 - **So a column that is never null is as its row was made.** No device changes it, and there is no strategy
   of another name for that.
-- **It is not `reject`.** That refuses a write made without sight of the one held, and takes one
+- **It is not `rejectConflict`.** That refuses a write made without sight of the one held, and takes one
   made knowing of it. `first()` takes neither.
 - **The device that came second is answered *applied***, as under `max()`, and shows the value
   that stands. Where the app must be told that the write was refused, the rule is a check for the row, or
   `resolve` for the column:
 
   ```ts
-  column(requests.takenBy, resolve(({ current, incoming }) => (current === null ? incoming : reject('someone has taken it'))))
+  columnStrategies: { takenBy: resolve(({ current, incoming }) => (current === null ? incoming : reject('someone has taken it'))) }
   ```
 - **The server may still change it**, as it may any column: a request is given back by a write of the
   server's, or the column restarted.
@@ -178,7 +181,7 @@ By default the change that arrives last stands. `latestEdit` asks for the one
   without sight of each other, nothing but a clock can say which was later.
 - **It does not promise the true order.** A device whose clock is behind
   loses conflicts it should have won, and one whose clock is ahead wins some
-  it should have lost. Where that must not be, `reject` asks the person.
+  it should have lost. Where that must not be, `rejectConflict` asks the person.
 - **No edit is of the future.** The server takes none to be later than the
   moment it arrives. So an edit from a clock that is far ahead counts, at
   worst, as it would by default: as made when it arrived.
@@ -217,10 +220,10 @@ An update changes a column within its generation. Restarting a column
 begins a new generation of it.
 
 ```ts title="server/workspace.ts"
-  // Votes begin again at 0: a vote cast before this, on a device still offline, is not counted.
-  restartVoting(taskId: string) {
-    this.mofu.restartColumns(tasks, { id: taskId }, { votes: 0 })
-  }
+// Votes begin again at 0: a vote cast before this, on a device still offline, is not counted.
+restartVoting(taskId: string) {
+  this.mofu.reset(tasks, { id: taskId }, { votes: 0 })
+}
 ```
 
 A high score set back for a new season, votes begun again, a document
@@ -235,7 +238,7 @@ back. An update cannot say that. Written to 0, a counter still takes the
   value, an amount, an element or a merge payload. No strategy has a
   rule of its own for it.
 - **Such a write is answered `reset`**, not `rejected`: nothing was wrong
-  with it, and the app decides whether to make it again. Other columns
+  with it. The app is told that it was `notSent`, and decides whether to make it again. Other columns
   of the same write are applied as ever.
 - **A device stops showing the write when it hears the column was
   restarted**, and
@@ -269,8 +272,8 @@ added two.
   device sends the sum of the differences and the server adds it. Counters
   do not conflict.
 - **Both sides must know the column is a counter**, because what is sent
-  changes. The app says so on the server and when it names the table on the
-  device, and the check compares the two ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)).
+  changes. It is said once, on the server, and is in the definition every device is given
+  ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)).
 - **Every change a device makes to a counter is an addition.** Setting it
   to 0 sends "minus what it was"; if someone added one meanwhile, one is
   left. Only the server, writing through Mofu ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)), can set a
@@ -318,14 +321,14 @@ does not need to. It needs two functions, from a library that does:
 - **Mofu is still not a CRDT.** The sync actor orders every change as
   before. One column's contents are merged by a library; nothing else
   changes.
-- **The format is the app's choice.** `@mofu-sync/yjs` is planned, since
+- **The format is the app's choice.** `@mofu-sync/yjs` is the one that is built, since
   the browser is built first and Yjs is at home there. Anything that
   gives the two functions will do, Automerge among them
-  ([Integrations](/docs/ecosystem/integrations)).
+  ([Integrations](/docs/reference/integrations)).
 
 In [the example app](/docs/build) a task's notes are a Yjs
-document. On the server it is one word beside the counter, and in Alice's
-browser it is named the same way with the table:
+document. In the schema it is one word beside the counter. Alice's browser gives Mofu the same library (`formats: [yjs()]`), and the
+app binds an editor to the column:
 
 ```ts title="web/src/notes.ts"
 const doc = new Y.Doc()

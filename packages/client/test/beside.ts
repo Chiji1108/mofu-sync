@@ -1,23 +1,30 @@
+import { HoldingDevice } from './held.ts'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import type { Ask as Asked, Change as Sent, Changes, Operation, Page } from '@mofu-sync/server'
-import { additive, type Ask, type Change, type Contract, type Device as Model, type Down, type Op, type Row as ModelRow, type Up } from '../../model/src/model.ts'
+import { additive, entries, merge, type Ask, type Change, type Contract, type Entries, type Device as Model, type Down, type Op, type Row as ModelRow, type Up } from '../../model/src/model.ts'
 import { World, type Step } from '../../model/src/world.ts'
 import { copyOf } from '../../server/test/node.ts'
-import { has as serverHas, manifest } from '../../server/test/beside.ts'
-import { ClientUnconfirmed, Device, type Session } from '../src/index.ts'
-import { nodeDatabase } from './node.ts'
+import { bytesOf, format, has as serverHas, manifest, numbersOf } from '../../server/test/beside.ts'
+import { ClientUnconfirmed, type Session } from '../src/device.ts'
+import { fromHex } from '../src/table.ts'
+import { definitionOf, nodeDatabase } from './node.ts'
 
 // The client beside the model. Each device of the world has another at its side, on SQLite. It is written to as an app
 // writes, is sent what the model's is sent, and after each step the two must hold the same, send the same and have told
 // the app the same.
 
-const ACTOR = 'w'
-const tables = manifest.tables.map((t) => ({ ...t, actor: 'workspace' }))
+const ACTOR = 'workspace/w'
+const ID = 'w'
+const numbers = (hex: unknown) => (hex === null || hex === undefined ? [] : merge([], [...fromHex(hex as string)]))
+
+/** So few rows of a table are taken in at a time, where it is said: what a table of many rows goes through is then gone through by a few. */
+const rowsAtOnce = process.env.AT_ONCE ? Number(process.env.AT_ONCE) : undefined
 
 class Twin {
   db = new DatabaseSync(':memory:')
-  device!: Device
+  device!: HoldingDevice
+  kept = new Map()
   session?: Session
   told: [number, string][] = []
   /** The number of each request on its way, by what it is for. */
@@ -32,12 +39,17 @@ class Twin {
 
   constructor(client: number) {
     this.client = client
-    this.db.exec('create table t (id text primary key not null, a integer not null, b integer, n integer not null, workspace text, draft text) without rowid; create table m (id text primary key not null, a integer not null, b integer, n integer not null, part text not null, workspace text); create table c (id text primary key not null, a integer not null, b integer, n integer not null, parent text not null, workspace text)')
+    this.db.exec(`create table t (id text primary key not null, a integer not null, b integer, n integer not null, s text not null default '[]', m text not null default '{}', doc blob not null, workspace text, draft text) without rowid; create table m (id text primary key not null, a integer not null, b integer, n integer not null, s text not null default '[]', m text not null default '{}', doc blob not null, part text not null, workspace text); create table c (id text primary key not null, a integer not null, b integer, n integer not null, s text not null default '[]', m text not null default '{}', doc blob not null, parent text not null, workspace text)`)
+  }
+  get definition() {
+    const { manifest: of } = definitionOf(manifest.tables)
+    return { format: 1 as const, digest: JSON.stringify(this.contract), manifest: { ...of, contract: this.contract } }
   }
   async start() {
     this.session = undefined
-    this.device = new Device(nodeDatabase(() => this.db), { account: 'one', tables, contract: JSON.stringify(this.contract), manifest: JSON.stringify(this.contract) })
-    await this.device.start(String(this.client), (old) => additive(JSON.parse(old), this.contract))
+    this.device = new HoldingDevice(nodeDatabase(() => this.db), { identity: 'one', definitions: [this.definition], formats: [format], rowsAtOnce })
+    this.device.held = this.kept
+    await this.device.start(String(this.client), { only: (was, now) => additive((was as typeof this.definition.manifest).contract, (now as typeof this.definition.manifest).contract) })
     await this.hear()
   }
   /** The app deals with what it is told. */
@@ -57,22 +69,32 @@ class Twin {
     return this.theirs.get(g) ?? Number(g)
   }
   /** One operation of the client's as the model has it. */
-  op(o: Operation): object {
-    const at = { seq: o.seq, table: o.table, key: o.key[0], gen: this.back(o.gen) }
+  op(o: Operation, said: (bytes: unknown) => number[] = numbersOf): object {
+    const at = { seq: o.seq, table: o.table, key: o.key[0], gen: this.back(o.gen), atomic: o.atomic }
     if (o.kind === 'delete') return { ...at, kind: 'delete' }
-    if (o.kind === 'insert') return { ...at, kind: 'insert', a: o.values.a, b: o.values.b, n: o.values.n, partition: o.values.part, parent: o.parent && [o.values.parent, this.back(o.parent)], after: o.after && this.back(o.after), seen: o.seen }
+    if (o.kind === 'insert') return { ...at, kind: 'insert', a: o.values.a, b: o.values.b, n: o.values.n, doc: said(o.values.doc), partition: o.values.part, parent: o.parent && [o.values.parent, this.back(o.parent)], after: o.after && this.back(o.after), seen: o.seen }
+    if (o.elements?.s) return { ...at, kind: 'elements', added: [...o.elements.s.added].sort(), removed: [...o.elements.s.removed].sort(), on: o.elements.s.on }
+    if (o.entries?.m) return { ...at, kind: 'entries', set: mapped(o.entries.m.set), removed: [...o.entries.m.removed].sort(), on: o.entries.m.on }
+    if (o.payloads?.doc) return { ...at, kind: 'merge', payload: said(o.payloads.doc.payload), on: o.payloads.doc.on }
     const [[col, w] = []] = Object.entries(o.values ?? {})
     if (w) return { ...at, kind: 'set', col, value: w.value, base: w.base, on: w.on }
     return { ...at, kind: 'add', amount: o.amounts!.n!.amount, on: o.amounts!.n!.on }
   }
 }
-const modelOp = ({ seq, table, key, gen, ...o }: Op): object => {
-  const at = { seq, table, key, gen, kind: o.kind }
-  if (o.kind === 'insert') return { ...at, a: o.a, b: o.b, n: o.n, partition: o.partition, parent: o.parent && [o.parent.key, o.parent.gen], after: o.after, seen: o.seen }
+const modelOp = ({ seq, table, key, gen, atomic, ...o }: Op): object => {
+  const at = { seq, table, key, gen, atomic, kind: o.kind }
+  if (o.kind === 'insert') return { ...at, a: o.a, b: o.b, n: o.n, doc: o.doc, partition: o.partition, parent: o.parent && [o.parent.key, o.parent.gen], after: o.after, seen: o.seen }
   if (o.kind === 'set') return { ...at, col: o.col, value: o.value, base: o.base, on: o.on }
+  if (o.kind === 'elements') return { ...at, added: o.added, removed: o.removed, on: o.on }
+  if (o.kind === 'entries') return { ...at, set: mapped(o.set), removed: [...o.removed].sort(), on: o.on }
+  if (o.kind === 'merge') return { ...at, payload: o.payload, on: o.on }
   return o.kind === 'add' ? { ...at, amount: o.amount, on: o.on } : at
 }
 const plain = (x: unknown) => JSON.parse(JSON.stringify(x))
+/** A set's elements, as the model has them: in order. */
+const sorted = (text: unknown) => (JSON.parse(text as string) as number[]).sort((x, y) => x - y)
+/** A map's entries, as the model has them: its keys in order. */
+const mapped = (held: unknown) => entries({}, (typeof held === 'string' ? JSON.parse(held) : held) as Entries, [])
 
 const wire = (c: Change, gen: (g: number) => string): Sent => {
   const at = { table: c.table, key: [c.key], gen: gen(c.gen) }
@@ -80,12 +102,15 @@ const wire = (c: Change, gen: (g: number) => string): Sent => {
   if (c.kind === 'insert') {
     const { row: r } = c
     const versions = Object.fromEntries((['a', 'b'] as const).filter((x) => r[x].ver !== r.arrival).map((x) => [x, r[x].ver]))
-    return { ...at, kind: 'insert', arrival: r.arrival, gens: r.gens.slice(1).map(gen), values: { id: c.key, a: r.a.value, b: r.b.value, n: r.n, ...(c.table === 'm' && { part: r.partition! }), ...(c.table === 'c' && { parent: r.parent!.key }) }, versions, restarted: r.restarted as Record<string, number> }
+    return { ...at, kind: 'insert', arrival: r.arrival, gens: r.gens.slice(1).map(gen), values: { id: c.key, a: r.a.value, b: r.b.value, n: r.n, s: JSON.stringify(r.s), m: JSON.stringify(r.m), doc: bytesOf(r.doc), ...(c.table === 'm' && { part: r.partition! }), ...(c.table === 'c' && { parent: r.parent!.key }) }, versions, restarted: r.restarted as Record<string, number> }
   }
-  const values: Record<string, number | null> = {}
+  const values: Record<string, string | number | null> = {}
   const versions: Record<string, number> = {}
   for (const x of ['a', 'b'] as const) if (c[x]) (values[x] = c[x]!.value), (versions[x] = c[x]!.ver)
   if (c.n !== undefined) values.n = c.n
+  if (c.s) values.s = JSON.stringify(c.s)
+  if (c.m) values.m = JSON.stringify(c.m)
+  if (c.doc) values.doc = bytesOf(c.doc)
   return { ...at, kind: 'update', gens: c.coalesced === undefined ? undefined : [gen(c.coalesced)], values, versions, restarted: c.restarted && { [c.restarted.col]: c.restarted.gen } }
 }
 
@@ -109,7 +134,7 @@ export class ClientWorld {
     const was = about && { up: about.sock.up.length, unconfirmed: about.dev.unconfirmed }
     world.step(s)
     if (about) await this.follow(s as Step & { d: number }, about.twin, about.dev, down, was!)
-    for (const [d, twin] of this.twins.entries()) this.same(twin, world.devices[d]!)
+    for (const [d, twin] of this.twins.entries()) this.same(twin, world.devices[d]!, s.do === 'deviceRestore')
   }
 
   private async follow(s: Step & { d: number }, twin: Twin, dev: Model, down: Down | undefined, was: { up: number; unconfirmed: boolean }) {
@@ -119,12 +144,12 @@ export class ClientWorld {
     switch (s.do) {
       case 'insert':
         if (s.table === 'c') {
-          const make = () => db.prepare(`insert into c select ?, ?, ?, ?, ?, ? where not exists (select 1 from c where id = ?)`).run(s.key, s.a, s.b, s.n, s.parentKey, ACTOR, s.key)
+          const make = () => db.prepare(`insert into c (id, a, b, n, doc, parent, workspace) select ?, ?, ?, ?, ?, ?, ? where not exists (select 1 from c where id = ?)`).run(s.key, s.a, s.b, s.n, Uint8Array.from(s.doc), s.parentKey, ID, s.key)
           if (db.prepare('select 1 from m where id = ?').get(s.parentKey) || db.prepare('select 1 from c where id = ?').get(s.key)) make()
           else assert.throws(make, /follows is not here/)
           break
         }
-        db.prepare(`insert into ${s.table} (id, a, b, n, workspace${s.table === 'm' ? ', part' : ''}) select ?, ?, ?, ?, ?${s.table === 'm' ? ', ?' : ''} where not exists (select 1 from ${s.table} where id = ?)`).run(s.key, s.a, s.b, s.n, ACTOR, ...(s.table === 'm' ? [s.partition] : []), s.key)
+        db.prepare(`insert into ${s.table} (id, a, b, n, doc, workspace${s.table === 'm' ? ', part' : ''}) select ?, ?, ?, ?, ?, ?${s.table === 'm' ? ', ?' : ''} where not exists (select 1 from ${s.table} where id = ?)`).run(s.key, s.a, s.b, s.n, Uint8Array.from(s.doc), ID, ...(s.table === 'm' ? [s.partition] : []), s.key)
         break
       case 'set':
         db.prepare(`update ${s.table} set ${s.col} = ? where id = ?`).run(s.value, s.key)
@@ -132,8 +157,31 @@ export class ClientWorld {
       case 'add':
         db.prepare(`update ${s.table} set n = n + ? where id = ?`).run(s.amount, s.key)
         break
+      case 'elements':
+        // The app writes the set whole, in whatever order it has it.
+        db.prepare(`update ${s.table} set s = ? where id = ?`).run(JSON.stringify([...s.value].reverse()), s.key)
+        break
+      case 'entries':
+        // The app writes the map whole, with its keys in whatever order it has them.
+        db.prepare(`update ${s.table} set m = ? where id = ?`).run(JSON.stringify(Object.fromEntries(Object.entries(s.value).reverse())), s.key)
+        break
+      case 'merge': {
+        // As an editor does: it writes the whole of what it shows, with what was added.
+        const row = db.prepare(`select doc from ${s.table} where id = ?`).get(s.key)
+        if (!row) break
+        const [was, now] = [[...(row.doc as Uint8Array)], merge([...(row.doc as Uint8Array)], s.payload)]
+        // With nothing new it may all the same be other bytes: here one thing is said twice.
+        db.prepare(`update ${s.table} set doc = ? where id = ?`).run(Uint8Array.from(now.length === new Set(was).size ? [...was, was[0]!] : now), s.key)
+        break
+      }
       case 'delete':
         db.prepare(`delete from ${s.table} where id = ?`).run(s.key)
+        break
+      case 'atomic':
+        // The app's own transaction, with its writes made in it as they are made anywhere.
+        await twin.device.atomic(ACTOR, async () => {
+          for (const w of s.writes) await this.follow({ ...w, d: s.d }, twin, dev, down, was)
+        })
         break
       case 'connect':
       case 'reopen': {
@@ -153,12 +201,12 @@ export class ClientWorld {
         await twin.device.unwant(part(s.partition))
         break
       case 'older':
-        await twin.device.read(part(s.partition))
+        await twin.device.readOn(part(s.partition))
         await this.asks(twin, sock, was.up)
         break
       case 'around':
         await twin.device.want(part(s.partition))
-        await twin.device.read(part(s.partition), [{ before: s.at }, { after: s.at }])
+        await twin.device.readOn(part(s.partition), [{ before: s.at }, { after: s.at }])
         await this.asks(twin, sock, was.up)
         break
       case 'fetch':
@@ -173,13 +221,25 @@ export class ClientWorld {
         assert.equal(!!pushed, !!p, 'whether there was something to push')
         if (pushed && p) {
           this.pushed++
-          assert.deepEqual(plain({ batch: pushed.batch, ops: pushed.ops.map((o) => twin.op(o)), own: pushed.own }), plain({ batch: p.batch, ops: p.ops.map(modelOp), own: p.own.map((o) => [o.after, o.version]) }))
+          const [mine, theirs] = [pushed.ops.map((o) => twin.op(o, (bytes) => merge([], numbersOf(bytes)))), p.ops.map(modelOp)]
+          // Where the document it was made on is not the one confirmed, the actor passes over the payload, and the device may send more of it.
+          for (const [i, o] of p.ops.entries()) {
+            const held = dev.confirmed[o.table].get(o.key)
+            if (o.kind !== 'merge' || (held?.gens.includes(o.gen) && held.restarted.doc === o.on)) continue
+            const sent = mine[i] as { payload: number[] }
+            assert.ok(o.payload.every((x) => sent.payload.includes(x)), 'a payload for a document that is no more')
+            // It is sent again as it was sent.
+            const kept = dev.outbox.find((x) => x.seq === o.seq)
+            if (kept?.kind === 'merge') kept.payload = sent.payload
+            sent.payload = o.payload
+          }
+          assert.deepEqual(plain({ batch: pushed.batch, ops: mine, own: pushed.own }), plain({ batch: p.batch, ops: theirs, own: p.own.map((o) => [o.after, o.version]) }))
         }
         break
       }
       case 'deviceReads': {
         if (!down || !twin.session) break
-        if (down.type === 'incompatible') break
+        if (down.type === 'incompatible' || down.type === 'said') break
         if (down.type === 'welcome') {
           const found = await twin.device.welcome(twin.session, { type: 'welcome', actor: String(down.actor), identity: String(dev.identity), version: 0, lastBatch: down.lastBatch, fullResync: down.fullResync }).then(() => false, (e) => {
             if (e instanceof ClientUnconfirmed) return true
@@ -239,7 +299,9 @@ export class ClientWorld {
     // Its generation was made by the trigger.
     for (const o of dev.outbox) {
       if (o.kind !== 'insert' || twin.mine.has(o.gen)) continue
-      const made = twin.db.prepare(`select op ->> '$.gen' as gen from mofu_outbox where seq = ?`).get(o.seq)!.gen as string
+      // Inside a transaction the model has made all of its writes already, and the app not yet.
+      const made = twin.db.prepare(`select op ->> '$.gen' as gen from mofu_outbox where seq = ?`).get(o.seq)?.gen as string | undefined
+      if (made === undefined) continue
       twin.mine.set(o.gen, made)
       twin.theirs.set(made, o.gen)
     }
@@ -263,17 +325,17 @@ export class ClientWorld {
 
   private sameRows(twin: Twin, dev: Model, t: 't' | 'm' | 'c') {
     const { db } = twin
-    const columns = `id, a, b, n${t === 'm' ? ', part' : t === 'c' ? ', parent' : ''}`
+    const columns = `id, a, b, n, s, m, lower(hex(doc)) as doc${t === 'm' ? ', part' : t === 'c' ? ', parent' : ''}`
     const sees = [...dev.visible()[t]].sort(([x], [y]) => (x < y ? -1 : 1))
-    assert.deepEqual(plain(db.prepare(`select ${columns} from ${t} order by id`).all()), plain(sees.map(([id, r]) => ({ id, a: r.a.value, b: r.b.value, n: r.n, part: r.partition, parent: r.parent?.key }))), 'what the app sees')
+    assert.deepEqual(plain(db.prepare(`select ${columns} from ${t} order by id`).all().map((r) => ({ ...r, s: sorted(r.s), m: mapped(r.m), doc: numbers(r.doc) }))), plain(sees.map(([id, r]) => ({ id, a: r.a.value, b: r.b.value, n: r.n, s: r.s, m: r.m, doc: merge([], r.doc), part: r.partition, parent: r.parent?.key }))), 'what the app sees')
     const kept = new Map(db.prepare('select json_extract(\'["\' || replace("key", \'\'\'\', \'\') || \'"]\', \'$[0]\') as id, arrival, pending, mofu from mofu_rows where "table" = ?').all(t).map((r) => [r.id as string, r]))
-    const meta = (r: { gens: string[]; arrival: number | null; versions: Record<string, number>; restarted: object }, values: Record<string, unknown>) => [r.gens.map((g) => twin.back(g)), r.arrival, ...(['a', 'b'] as const).flatMap((c) => [values[c], r.versions[c] ?? r.arrival]), values.n, values.part ?? values.parent ?? null, r.restarted]
+    const meta = (r: { gens: string[]; arrival: number | null; versions: Record<string, number>; restarted: object }, values: Record<string, unknown>) => [r.gens.map((g) => twin.back(g)), r.arrival, ...(['a', 'b'] as const).flatMap((c) => [values[c], r.versions[c] ?? r.arrival]), values.n, sorted(values.s), mapped(values.m), numbers(values.doc), values.part ?? values.parent ?? null, r.restarted]
     const confirmed = [...kept].flatMap(([id, r]) => {
       const m = JSON.parse(r.mofu as string)
       const was = r.pending ? m.was : { ...m, arrival: r.arrival, values: db.prepare(`select ${columns} from ${t} where id = ?`).get(id) }
       return was ? [[id, ...meta(was, was.values)]] : []
     })
-    const theirs = [...dev.confirmed[t]].map(([id, r]: [string, ModelRow]) => [id, r.gens, r.arrival, r.a.value, r.a.ver, r.b.value, r.b.ver, r.n, r.partition ?? r.parent?.key ?? null, r.restarted])
+    const theirs = [...dev.confirmed[t]].map(([id, r]: [string, ModelRow]) => [id, r.gens, r.arrival, r.a.value, r.a.ver, r.b.value, r.b.ver, r.n, r.s, r.m, merge([], r.doc), r.partition ?? r.parent?.key ?? null, r.restarted])
     const byId = (x: unknown[], y: unknown[]) => (x[0]! < y[0]! ? -1 : 1)
     assert.deepEqual(plain(confirmed.sort(byId)), plain(theirs.sort(byId)), 'what is confirmed')
     const pending = new Set(dev.outbox.filter((o) => o.table === t).map((o) => o.key))
@@ -285,20 +347,23 @@ export class ClientWorld {
     }
   }
 
-  private same(twin: Twin, dev: Model) {
+  private same(twin: Twin, dev: Model, restored = false) {
     const { db } = twin
     if (!this.world.socks[this.twins.indexOf(twin)]!.open) twin.session = undefined
     const ops = db.prepare('select seq, "table", op from mofu_outbox order by seq').all().map((r) => {
       const o = JSON.parse(r.op as string)
-      return twin.op({ seq: r.seq, table: r.table, ...o } as Operation)
+      // What was put by of a document is not compared here, but where it is sent. What was sent of it is kept.
+      for (const [c, w] of Object.entries(o.payloads ?? {}) as [string, { payload?: string }][]) w.payload = o.sent?.[c]?.payload
+      return twin.op({ seq: r.seq, table: r.table, ...o } as Operation, numbers)
     })
     const clean = (x: unknown) => JSON.parse(JSON.stringify(x), (_, v) => (v === null ? undefined : v))
-    assert.deepEqual(clean(ops), clean(dev.logged().map(modelOp)), 'the outbox')
+    assert.deepEqual(clean(ops), clean(dev.outbox.map(modelOp)), 'the outbox')
     for (const t of ['t', 'm', 'c'] as const) this.sameRows(twin, dev, t)
+    if (restored) twin.kept.clear(), [...dev.wanted].forEach((p) => { const x = { actor: ACTOR, table: 'm', partition: p }; twin.kept.set(JSON.stringify(x), x) })
     const parts = db.prepare('select * from mofu_partitions order by "partition"').all()
     const ranges = (of: [string, unknown][]) => of.filter(([, r]) => (r as unknown[]).length > 0).sort(([x], [y]) => (x < y ? -1 : 1))
     assert.deepEqual(ranges(parts.map((p) => [JSON.parse(p.partition as string), JSON.parse(p.ranges as string)])), ranges([...dev.ranges].map(([p, rs]) => [p, rs.map((r) => [r.after, r.through])])), 'the ranges held')
-    assert.deepEqual(parts.filter((p) => p.wanted).map((p) => JSON.parse(p.partition as string)), [...dev.wanted].sort(), 'what is wanted')
+    assert.deepEqual([...twin.device.held.values()].map((p) => p.partition).sort(), [...dev.wanted].sort(), 'what is wanted')
     assert.deepEqual(db.prepare('select "key" from mofu_asked order by "key"').all().map((r) => JSON.parse(r.key as string)[0]), [...dev.fetching].sort(), 'what is to be fetched')
     assert.deepEqual(twin.told, dev.told.filter(([, outcome]) => outcome !== 'applied'), 'what the app was told')
     const a = db.prepare('select * from mofu_actors').get()
@@ -308,5 +373,5 @@ export class ClientWorld {
   }
 }
 const part = (partition: string) => ({ actor: ACTOR, table: 'm', partition })
-/** Letting go of what is not the head, and keeping that, is a thing a device may do and this one does not. */
-export const has = (s: Step) => serverHas(s) && s.do !== 'letGo'
+/** Letting go of what is not the head, and keeping that, is a thing a device may do and this one does not. What is relayed is not the device's to keep, and nothing added to a counter is no write. */
+export const has = (s: Step) => serverHas(s) && !['letGo', 'present', 'shout', 'serverShout'].includes(s.do) && !(s.do === 'add' && s.amount === 0)

@@ -1,0 +1,78 @@
+---
+title: Offline and pending
+description: What the app sees of a write the server has not answered, and what it is told when one is not applied.
+---
+
+Alice renames a task on a train with no signal. The new title is on her screen at once. Ten minutes later she has a
+connection, and the title is on Bob's screen too. Nothing in her app's code knew whether she was online.
+
+## A write never waits
+
+The app writes to its own SQLite, with its own data library:
+
+```ts title="web/src/tasks.ts"
+export async function rename(id: string, title: string) {
+  await db.update(tasks).set({ title }).where(eq(tasks.id, id))
+}
+```
+
+That is the whole of it. Mofu notes the change in the same transaction, in its **outbox**, and sends it when the actor can
+be reached. Until the actor answers, the change is **pending**. The outbox is in the database file, so a pending change
+outlives the tab and the app being closed.
+
+## What the app reads meanwhile
+
+A device keeps apart what the actor has **confirmed** and what is pending. The rows the app reads are the confirmed rows
+with the pending changes on top, so the app always sees its own writes, and what others wrote arrives underneath them.
+
+Step through it: Alice edits offline, Bob changes the same task meanwhile, and she comes back.
+
+<SyncSteps scene="offline-edit" />
+
+What she sees before the answer is a forecast. The actor decides, and it may decide otherwise.
+
+## Showing that something is not synced yet
+
+The app can ask which rows have a write the server has not answered, in a query of its own:
+
+```tsx title="web/src/Waiting.tsx"
+db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, id), isPending(tasks, tasks.workspace))),
+```
+
+And how the device stands with an actor is a value that changes, `connection`: `offline`, `syncing`, `synced` among
+others. `sync.pending` lists the sync actors that have changes still to send.
+
+## When a change is not applied
+
+The actor answers every change: applied, or not. One that is not applied is taken back on the device, so the row is as the
+server has it, and the app is told, with what was written:
+
+```ts title="web/src/outcomes.ts"
+const { table, failure } = failed
+switch (failure.kind) {
+  case 'rejected':
+    return say(`${table} was not saved: ${failure.reason}`)
+  case 'rowDeleted':
+    return say(`${table} was deleted before your change arrived`)
+  case 'unknown':
+    return say(`a change to ${table} may not have been saved`)
+  case 'notSent':
+    return say(`a change to ${table} was not sent, and will not be`)
+}
+```
+
+A change is never dropped without this. What the person typed is in `values`, for an app that would rather keep their
+words and let them try again than only say that it failed.
+
+## What it does not promise
+
+- **That an offline write is accepted.** A check of the app's on the server, or a column's rule, may refuse it.
+- **That the device holds the latest.** It is as fresh as its last message.
+- **That rows of one transaction are judged together.** Each row is judged on its own, unless the app writes them in
+  `atomic`, and then all are applied or none.
+
+## Go on
+
+- Guide: [Write on the device, or ask the server](/docs/guides/write-or-ask)
+- Reference: [`connection`](/docs/reference/client#connection), [A change that was not applied](/docs/reference/client#a-change-that-was-not-applied), [Writes applied all or none](/docs/reference/client#writes-applied-all-or-none)
+- Internals: [Confirmed and pending](/docs/architecture/confirmed-and-pending), [On the device](/docs/architecture/device)

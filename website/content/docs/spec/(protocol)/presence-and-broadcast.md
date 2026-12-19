@@ -26,7 +26,10 @@ An **event**: said once.
 | --- | --- |
 | event | bytes the app made |
 
-Mofu does not read the bytes.
+Mofu does not read the bytes. An actor may pass over what is larger than it keeps; the one that is built passes over an
+event of more than 4,000 bytes, and a presence where all a socket's would then be more. A value is counted as the
+bytes of its UTF-8 as JSON written by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785), whatever the sender wrote, so
+that a device in any language counts it alike; `vectors/sizes/relay.json` has cases.
 
 ## What the actor does with it
 

@@ -24,7 +24,7 @@ the column may be null, or one reference: a JSON object of at most
 | `size` | the number of bytes: an integer from 1 to 83,886,080,000 |
 | `type` | the media type, as the device said it. Not checked |
 | `name` | a file name, or absent. Not checked, and not a path |
-| `app` | any JSON value, or absent. Mofu does not read it |
+| `meta` | any JSON value, or absent: the app's own. Mofu does not read it |
 
 A reference is a value like any other: it is sent in row changes as
 text, takes a column version, and is resolved as a value column is, by
@@ -32,7 +32,7 @@ text, takes a column version, and is resolved as a value column is, by
 is given another file by writing another reference.
 
 Nothing here says what the bytes are. An app that must know that a file
-is the one it meant keeps a checksum of its own in `app`, and compares.
+is the one it meant keeps a checksum of its own in `meta`, and compares.
 
 ## attach
 
@@ -42,7 +42,8 @@ been told is stored.
 | Field | Meaning |
 | --- | --- |
 | id | the attachment id |
-| size, type | as the reference has them |
+| size | as the reference has it |
+| media_type | the reference's `type` |
 
 ## What the actor does with it
 
@@ -62,7 +63,10 @@ The actor keeps a table of attachments
 5. `attached`, with the upload id.
 
 An actor whose app takes no attachments refuses every `attach` as *too
-large*.
+large*, and so does any actor asked by an identity that may not write.
+
+Where storage does not answer in step 4, nothing is kept and the actor
+closes the socket. Welcomed again, the device sends `attach` again.
 
 ## attached
 
@@ -113,7 +117,7 @@ The device does.
 
 | Answer | Meaning |
 | --- | --- |
-| 204 | storage has the part. The mark is in the `ETag` header |
+| 204 | storage has the part. The mark is the value of the `ETag` header, as it is, with its quotes |
 | 400 | the body is not as long as the part |
 | 404 | nothing is granted to this identity under this id |
 | 409 | this upload takes no parts: the attachment is stored, or has another upload |
@@ -186,8 +190,10 @@ references it, or it was granted to that identity.
 | 304 | the caller has them |
 | 404 | not this identity's to read, or the actor does not have it. Which of the two is not said |
 | 409 | granted, and not stored yet |
+| 416 | the range begins at or after the end |
 
-A `HEAD` is answered the same way without the bytes. An id alone reads
+A range sent with `If-Range` is given where its value is the `ETag` this attachment was answered with, and the whole otherwise: a
+browser's cache asks so for every range once it holds one part. A `HEAD` is answered the same way without the bytes. An id alone reads
 nothing, and learns nothing.
 
 An attachment holds whatever a device sent, and comes from the app's own
@@ -273,6 +279,11 @@ it as granted. Its device, if it still has the bytes, sends `attach` and
 then a part, and the upload is found to have been completed.
 
 A grant a row references does not end.
+
+An actor that its app ends first ends
+every upload and deletes every object it has a name for, those released
+among them, and only then removes what it kept. Where storage does not
+answer, it tries again.
 
 No message says an attachment was released or deleted. A device learns
 it as a 404, or a change *rejected*.

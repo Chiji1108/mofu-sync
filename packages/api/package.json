@@ -2,18 +2,22 @@
   "name": "@mofu-sync/api",
   "private": true,
   "type": "module",
-  "description": "The proposed API as types, what they must refuse, and a check that the code on the site is taken from the example app",
+  "description": "What is proposed and not built, as types; what the types of the packages must refuse; and a check that the code on the site is taken from the example app",
   "scripts": {
     "check": "tsc --noEmit && node check-docs.ts"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.0.0",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@mofu-sync/client": "workspace:*",
     "@mofu-sync/definition": "workspace:*",
     "@mofu-sync/drizzle": "workspace:*",
+    "@mofu-sync/durable-objects": "workspace:*",
+    "@mofu-sync/react": "workspace:*",
     "@mofu-sync/yjs": "workspace:*",
     "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
     "drizzle-orm": "^0.44.0",
-    "sqlocal": "*",
+    "react": "^19.0.0",
     "typescript": "^7.0.2"
   }
 }

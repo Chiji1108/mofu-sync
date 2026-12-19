@@ -3,11 +3,10 @@ title: "1. Store tasks on the device"
 description: A list of tasks in the browser's own SQLite, with no server and nothing of Mofu's.
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
+this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+[Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
@@ -26,7 +25,12 @@ SQLocal needs the page to be cross-origin isolated, and its Vite plugin
 sets the two headers while developing.
 
 <Files>
+  <Folder name="shared" defaultOpen>
+    <File name="columns.ts" />
+  </Folder>
   <Folder name="web" defaultOpen>
+    <File name="drizzle.config.ts" />
+    <Folder name="drizzle" />
     <File name="index.html" />
     <File name="vite.config.ts" />
     <Folder name="src" defaultOpen>
@@ -65,21 +69,35 @@ export const Route = createFileRoute('/workspaces/$id')({
 ```
 
 A screen in it asks which workspace it is in with `useWorkspace()`, and
-is given its name, `workspaces/design-team`.
+is given its `id`, `design-team`.
 
 </Step>
 <Step>
 
-**The table**, declared in Drizzle:
+**The table**, declared in Drizzle. Its columns are in a folder beside
+`web`, as the server will have the same ones:
 
-```ts title="web/src/schema.ts"
-export const tasks = sqliteTable('tasks', {
-  id: text().primaryKey(), // made here, at random
-  workspace: text().notNull(),
+```ts title="shared/columns.ts"
+export const task = {
+  id: text().primaryKey(), // made on the device
   title: text().notNull(),
   assignee: text(),
-  notes: blob().$type<Uint8Array>(), // a Yjs document
+  notes: bytes(), // a Yjs document
   done: integer({ mode: 'boolean' }).notNull().default(false),
+  votes: integer().notNull().default(0),
+}
+```
+
+```ts title="web/src/schema.ts"
+const workspace = text().notNull()
+// ...
+export const tasks = sqliteTable('tasks', { workspace, ...columns.task })
+```
+
+`bytes` is a column of the app's own, as Drizzle's `blob()` makes a Node `Buffer` of what it reads, which a browser does not have:
+
+```ts title="shared/columns.ts"
+const bytes = customType<{ data: Uint8Array; driverData: ArrayBuffer | Uint8Array }>({ dataType: () => 'blob', fromDriver: (held) => new Uint8Array(held) })
 ```
 
 The key is text made on the device, at random, so that a task can be
@@ -90,25 +108,40 @@ for later chapters.
 </Step>
 <Step>
 
-**The database**, opened and migrated as any app does it. `me` is who is signed in, which is for chapter 6: until then, read it as any name.
+**The database**, opened as any app does it. `me` is who is signed in, which is for chapter 6: until then, read it as any name.
 
 ```ts title="web/src/db.ts"
 const device = new URLSearchParams(location.search).get('device') ?? 'a'
-export const client = new SQLocalDrizzle({ databasePath: `workspace-${me}-${device}.sqlite3`, reactive: true })
+const databasePath = `workspace-${me}-${device}.sqlite3`
+// ...
+export const client = new SQLocalDrizzle({ databasePath, reactive: true })
 export const db = drizzle(client.driver, client.batchDriver, { schema })
-
-// The app's own migrations, run before anything reads or writes.
-await db.run(sql`
-  CREATE TABLE IF NOT EXISTS tasks (
-    id TEXT PRIMARY KEY,
-    workspace TEXT NOT NULL,
-    title TEXT NOT NULL,
-    assignee TEXT,
-    notes BLOB,
-    done INTEGER NOT NULL DEFAULT 0,
-    votes INTEGER NOT NULL DEFAULT 0
-  )`)
 ```
+
+</Step>
+<Step>
+
+**Its migrations** are Drizzle's. `drizzle-kit` writes the SQL from the
+schema, a file for each change, and the files are committed:
+
+```bash
+pnpm drizzle-kit generate
+```
+
+The app runs those this database has not had:
+
+```ts title="web/src/db.ts"
+const files = Object.values(import.meta.glob<string>('../drizzle/*.sql', { query: '?raw', import: 'default', eager: true }))
+export const migrate = migrations(client, files)
+```
+
+`migrations` is from `@mofu-sync/sqlocal`, and is a few lines: it runs each file once, in the order of their names, and keeps
+how many this database has had in SQLite's own `user_version`. Reading that and running the rest is one transaction: of two
+tabs opened at once, the second finds it done. It is there for an app with no way of its own. An app that already runs its
+migrations some other way keeps that, and hands it to Mofu as it is: Mofu only calls it, before it touches a table.
+
+For this chapter, read `main.tsx` as awaiting `migrate()` before it draws
+anything.
 
 </Step>
 <Step>
@@ -130,7 +163,12 @@ export async function remove(id: string) {
 }
 ```
 
-Each task is written with the name of the workspace it is in.
+Each task is written with the id of the workspace it is in.
+
+<Callout title="A Drizzle write runs when it is awaited" type="warn">
+`db.insert(…)` builds a query and does not run it. Without `await`, or `.then()`, nothing is written, nothing is synced, and
+no error says so. `void db.insert(…)` in an event handler is the usual way to meet this. It is Drizzle's, not Mofu's.
+</Callout>
 
 </Step>
 <Step>
@@ -141,11 +179,12 @@ shadcn/ui's:
 
 ```tsx title="web/src/Tasks.tsx"
 export function Tasks() {
-  const { name } = useWorkspace()
+  const { id } = useWorkspace()
   // Reading is the app's own. The query runs again whenever the table
   // changes, whoever changed it.
-  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, name)))
+  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, id)))
   const [title, setTitle] = useState('')
+  // ...
 
   return (
     <section className="flex flex-col gap-3">
@@ -153,7 +192,7 @@ export function Tasks() {
         onSubmit={(event) => {
           event.preventDefault()
           if (!title.trim()) return
-          void addTask(name, title)
+          void addTask(id, title)
           setTitle('')
         }}
       >
@@ -161,15 +200,17 @@ export function Tasks() {
       </form>
       <ul className="flex flex-col gap-2">
         {data.map((task) => (
-          <li key={task.id} className="flex items-center gap-2 text-sm">
+          <li key={task.id} className="flex flex-wrap items-center gap-2 text-sm">
             <Checkbox checked={Boolean(task.done)} onCheckedChange={(done) => void setDone(task.id, done)} />
             <span className="flex-1">{task.title}</span>
+            // ...
             <Button variant="outline" size="sm" onClick={() => void vote(task.id)}>
               ▲ {task.votes}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => void remove(task.id)}>
               Delete
             </Button>
+            // ...
           </li>
         ))}
       </ul>
@@ -195,8 +236,8 @@ with the rows the app wrote. Nothing else:
 
 | id | workspace | title | done | votes |
 | --- | --- | --- | --- | --- |
-| `3f9c…` | `workspaces/design-team` | Write the brief | 0 | 0 |
-| `a41e…` | `workspaces/design-team` | Book the room | 1 | 2 |
+| `3f9c…` | `design-team` | Write the brief | 0 | 0 |
+| `a41e…` | `design-team` | Book the room | 1 | 2 |
 
 ## What if something goes wrong?
 
@@ -225,13 +266,13 @@ Chapter 3 asks the browser not to
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
   <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
     What a table must hold to if it is to be synced later: a key made on the device, and the rest
   </Card>
-  <Card title="What it is not" href="/docs/what-is-mofu-sync#what-it-is-not">
+  <Card title="What it is not" href="/docs/architecture/local-first#what-it-is-not">
     Why Mofu has no way of reading rows of its own
   </Card>
 </Cards>

@@ -67,6 +67,7 @@ const words = (op: Op): string => {
     case 'set': return op.col === 'a' ? `set title to "${titles[op.value!]}", made on version ${op.base}` : `assign to ${people[op.value!]}, made on version ${op.base}`
     case 'add': return `add ${op.amount} to votes`
     case 'elements': return `put in ${op.added.length}, take out ${op.removed.length}`
+    case 'entries': return `set ${Object.keys(op.set).length}, remove ${op.removed.length}`
     case 'merge': return `add to the notes: ${op.payload.map((x) => notes[x]).join(', ')}`
     case 'restart': return `restart ${op.col}`
     case 'delete': return 'delete'
@@ -383,13 +384,13 @@ export const scenes: Scene[] = [
     .open('Bob', 'design')
     .frame('Before', 'Alice has both channels open. Bob has only #design.')
     .say('Alice', 'design', 1)
-    .frame('A message in #design', 'Both hold #design, so it goes down both lines.')
+    .frame('A message in #design', 'Both hold #design, so both have it.')
     .say('Alice', 'random', 2)
-    .frame('A message in #random', 'The server has it. Bob does not hold #random, so nothing is sent to him.')
+    .frame('A message in #random', 'The server has it. Bob does not hold #random, so his device keeps nothing of it.')
     .open('Bob', 'random')
-    .frame('Bob opens #random', 'His device asks for the channel and is given its newest page. From here on he is sent what is written there.')
+    .frame('Bob opens #random', 'His device asks for the channel and is given its newest page. From here on he has what is written there.')
     .leave('Bob', 'design')
-    .frame('Bob leaves #design', 'The rows leave his device. Nothing is said to the server, and nothing is deleted there.')
+    .frame('#design leaves Bob\'s device', 'He has not opened it for a while, so its rows go. Nothing is said to the server, and nothing is deleted there.')
     .end('channels', 'chat'),
 
   new Telling()
@@ -415,9 +416,9 @@ export const scenes: Scene[] = [
     .older('Alice', 'design')
     .frame('Before', 'Alice holds all three messages. Bob holds the newest two.')
     .react('Alice', 'm3')
-    .frame('A reaction to message 3', 'Bob holds message 3, so the reaction that follows it is sent to him.')
+    .frame('A reaction to message 3', 'Bob holds message 3, so he has the reaction that follows it.')
     .react('Alice', 'm1')
-    .frame('A reaction to message 1', 'Bob does not hold message 1. The reaction is not sent to him.')
+    .frame('A reaction to message 1', 'Bob does not hold message 1, so his device keeps nothing of the reaction.')
     .older('Bob', 'design')
     .frame('Bob scrolls up', 'Message 1 arrives, and its reaction with it.')
     .end('reactions', 'chat'),

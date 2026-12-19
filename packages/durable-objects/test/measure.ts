@@ -4,7 +4,7 @@ import { connect as dial, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@mofu-sync/server'
-import { Client, Host, until } from './host.ts'
+import { Client, Host, heard, plain, until } from './host.ts'
 
 // What an actor costs, in workerd on this machine: rows read and written for each kind of change, and the time and
 // memory of sending a large difference, with what it does to a device that writes meanwhile. `pnpm measure`.
@@ -68,8 +68,9 @@ const deaf = (w: Host, id: string) => new Promise<Socket>((done) => {
   s.write(`GET /?as=alice HTTP/1.1\r\nHost: ${w.at}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`)
   s.once('data', () => {
     s.pause()
-    const hello = Buffer.from(JSON.stringify({ type: 'hello', contract: 'one', client: id, account: 'alice', actor: null, cursor: null, syncedIdentity: 'alice' }))
-    const head = hello.length < 126 ? Buffer.from([0x81, 0x80 | hello.length]) : Buffer.from([0x81, 0xfe, hello.length >> 8, hello.length & 255])
+    const hello = plain.fromDevice({ type: 'hello', contract: '01', client: id, account: 'alice', actor: null, cursor: null, syncedIdentity: 'alice' })
+    // A frame of bytes, and the last of its message.
+    const head = hello.length < 126 ? Buffer.from([0x82, 0x80 | hello.length]) : Buffer.from([0x82, 0xfe, hello.length >> 8, hello.length & 255])
     s.write(Buffer.concat([head, Buffer.alloc(4), hello]))
     done(s)
   })
@@ -142,16 +143,17 @@ class Slow {
   constructor(w: Host, id: string, rate: number, stops = false) {
     let queue = Promise.resolve()
     this.ws = new WebSocket(`ws://${w.at}/?as=alice`)
-    this.ws.addEventListener('open', () => this.ws.send(JSON.stringify({ type: 'hello', contract: 'one', client: id, account: 'alice', actor: null, cursor: null, syncedIdentity: 'alice' })))
+    this.ws.binaryType = 'arraybuffer'
+    this.ws.addEventListener('open', () => this.ws.send(plain.fromDevice({ type: 'hello', contract: '01', client: id, account: 'alice', actor: null, cursor: null, syncedIdentity: 'alice' })))
     this.ws.addEventListener('close', () => (this.closed = true))
     this.ws.addEventListener('message', (e) => {
-      const data = e.data as string
+      const bytes = (e.data as ArrayBuffer).byteLength
+      const m = heard(e)
       queue = queue.then(async () => {
-        await wait((data.length / rate) * 1000)
-        const m = JSON.parse(data)
+        await wait((bytes / rate) * 1000)
         if (m.type !== 'changes') return
         if (!m.more) this.views.push({ at: performance.now(), version: m.version })
-        else if (!stops && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ type: 'next' }))
+        else if (!stops && this.ws.readyState === WebSocket.OPEN) this.ws.send(plain.fromDevice({ type: 'next' }))
       })
     })
   }
@@ -229,7 +231,7 @@ const following = async (marks: number) => {
 const only = process.argv[2]
 if (!only || only === 'following') {
   const out = []
-  for (const marks of [10, 1000, 10_000, 50_000, 100_000, 200_000]) out.push(await following(marks))
+  for (const marks of [10, 1000, 5000]) out.push(await following(marks))
   console.table(out)
 }
 if (!only || only === 'rows') console.table((await rows()).map((r) => ({ ...r, ...('rows' in r && { rows: JSON.stringify(r.rows) }) })))

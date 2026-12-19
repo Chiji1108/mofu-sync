@@ -11,17 +11,25 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@mofu-sync/definition": "workspace:*",
+    "@mofu-sync/drizzle": "workspace:*",
     "@mofu-sync/server": "workspace:*"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "^0.44.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.2",
     "@cloudflare/workers-types": "^5.20261208.1",
-    "@mofu-sync/definition": "workspace:*",
+    "@mofu-sync/yjs": "workspace:*",
     "@types/node": "^24.0.0",
     "cf": "^1.0.0",
+    "drizzle-orm": "^0.44.0",
     "esbuild": "^0.28.0",
+    "miniflare": "^5.20261208.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "workerd": "^1.20261208.1"
+    "workerd": "^1.20261208.1",
+    "yjs": "^13.6.0"
   }
 }

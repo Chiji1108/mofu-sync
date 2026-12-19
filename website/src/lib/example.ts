@@ -5,7 +5,7 @@ import tasksTs from '../../../examples/workspace/web/src/tasks.ts?raw';
 import channelSwift from '../../../examples/workspace/ios/Sources/Workspace/ChannelView.swift?raw';
 import syncKt from '../../../examples/workspace/android/src/main/kotlin/Sync.kt?raw';
 import mainRs from '../../../examples/workspace/desktop/src/main.rs?raw';
-import syncTs from '../../../examples/workspace/server/sync.ts?raw';
+import schemaTs from '../../../examples/workspace/server/schema.ts?raw';
 
 /** From the first line that has `start` to the next line that is `end` at the same indent. */
 function cut(file: string, source: string, start: string, end: string): string {
@@ -54,8 +54,8 @@ export const writes = [
 ];
 
 export const definition = {
-  file: 'server/sync.ts',
-  code: cut('server/sync.ts', syncTs, 'export const workspace = define({', '})'),
+  file: 'server/schema.ts',
+  code: cut('server/schema.ts', schemaTs, 'export const tasks = synced(', '})'),
 };
 
 export const generated = [

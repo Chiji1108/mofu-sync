@@ -8,5 +8,6 @@ monorepo_root = true
 config_roots = ["website", "packages/*", "crates/*"]
 
 [tools]
-node = "24"
+# 26 or later: bytes are written as hex and base64 by `Uint8Array`'s own methods, which 24 has not.
+node = "26"
 pnpm = "12"

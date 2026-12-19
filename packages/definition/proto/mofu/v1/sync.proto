@@ -1,0 +1,386 @@
+// What a device and a sync actor say to each other on their socket: every binary frame is one `FromDevice` or one
+// `FromActor`. The text frames `ping` and `pong` are not here (the specification, "Keepalive"), and neither are the
+// bytes of an attachment, which go by HTTP.
+//
+// A message names its tables and columns once, in `names`, and its rows say them by their place there. So a message
+// is read with nothing but itself, and neither side needs the other's manifest.
+syntax = "proto3";
+
+package mofu.v1;
+
+// ---- what both say ----
+
+// What a column holds, as SQLite stores it. With none of them set it is null.
+message Value {
+  oneof kind {
+    sint64 integer = 1;
+    double real = 2;
+    string text = 3;
+    bytes blob = 4;
+  }
+}
+
+// A row's key: its columns' values, in the key's order.
+message Key {
+  repeated Value values = 1;
+}
+
+// A table a message speaks of, and those of its columns the message speaks of.
+message Names {
+  string table = 1;
+  repeated string columns = 2;
+}
+
+// One column of one row. `column` is its place among the table's `Names.columns`. With no value set it is null.
+message Cell {
+  uint32 column = 1;
+  oneof value {
+    sint64 integer = 2;
+    double real = 3;
+    string text = 4;
+    bytes blob = 5;
+  }
+}
+
+// A version said of one column.
+message ColumnVersion {
+  uint32 column = 1;
+  uint64 version = 2;
+}
+
+// ---- from a device ----
+
+message FromDevice {
+  oneof message {
+    Hello hello = 1;
+    Push push = 2;
+    Next next = 3;
+    Ask ask = 4;
+    Say say = 5;
+    Attach attach = 6;
+  }
+}
+
+message Hello {
+  // The digest of the device's sync contract: 8 bytes.
+  bytes contract = 1;
+  string client = 2;
+  // Whose the device's database is.
+  string account = 3;
+  // The actor the device's rows are of, and how far it has them. Neither, where it has none.
+  optional string actor = 4;
+  optional uint64 cursor = 5;
+  // The `identity` of the welcome the device took its rows under.
+  optional string synced_identity = 6;
+}
+
+message Push {
+  uint64 batch = 1;
+  repeated Names names = 2;
+  repeated Operation operations = 3;
+  // The versions earlier batches of this client's took, of those confirmed while operations waited behind them.
+  repeated Span own = 4;
+}
+
+message Span {
+  uint64 after = 1;
+  uint64 through = 2;
+}
+
+// One write of the device's. `table` is its place among the push's `names`.
+message Operation {
+  uint64 seq = 1;
+  uint32 table = 2;
+  Key key = 3;
+  // The row generation: 8 bytes.
+  bytes gen = 4;
+  oneof kind {
+    Insert insert = 5;
+    Update update = 6;
+    Delete delete = 7;
+  }
+  // The transaction of the app's it was made in, where all of that is to be applied or none: a number of the device's, which
+  // the operations of no other transaction have. Those that have one follow each other in a batch.
+  optional uint64 atomic = 8;
+
+  message Insert {
+    repeated Cell values = 1;
+    // The generation the device itself had deleted under this key.
+    optional bytes after = 2;
+    // The device's seen-through version.
+    uint64 seen = 3;
+    // The generation of the row this one follows.
+    optional bytes parent = 4;
+    // When the write was made, by the device's clock, in milliseconds.
+    optional int64 at = 5;
+  }
+  message Update {
+    optional int64 at = 1;
+    repeated Write writes = 2;
+  }
+  message Delete {}
+}
+
+// What an update does to one column, by the column's representation. `on` is the column generation it was made on.
+message Write {
+  uint32 column = 1;
+  optional uint64 on = 2;
+  oneof kind {
+    Assign assign = 3;
+    // How much was added: an integer or a real.
+    Value amount = 4;
+    // A merge payload of the column's format.
+    bytes payload = 5;
+    Elements elements = 6;
+    Entries entries = 7;
+  }
+
+  // A value, and the version of the column it was written on.
+  message Assign {
+    Value value = 1;
+    uint64 base = 2;
+  }
+  // The elements of a set that were added and removed: each a text or a number.
+  message Elements {
+    repeated Value added = 1;
+    repeated Value removed = 2;
+  }
+  // The keys of a map that were set, each with what it now holds, and those that were removed.
+  message Entries {
+    repeated Entry set = 1;
+    repeated string removed = 2;
+  }
+  // What a key of a map holds: a text, a number, true or false, or with none of them set, null.
+  message Entry {
+    string key = 1;
+    oneof value {
+      sint64 integer = 2;
+      double real = 3;
+      string text = 4;
+      bool truth = 5;
+    }
+  }
+}
+
+// The device has the part it was sent, and takes the next.
+message Next {}
+
+// Rows of a paged or partitioned table that the device does not hold.
+message Ask {
+  uint64 request = 1;
+  string table = 2;
+  oneof of {
+    Partition partition = 3;
+    Keys keys = 4;
+  }
+
+  // Of one partition the newest, or those that arrived at a version or before it, or after one. `partition` is null in a
+  // table that is not partitioned.
+  message Partition {
+    Value partition = 1;
+    oneof side {
+      uint64 before = 2;
+      uint64 after = 3;
+    }
+  }
+  message Keys {
+    repeated Key keys = 1;
+  }
+}
+
+// What is relayed and not stored. Its values are the app's, as JSON.
+message Say {
+  oneof kind {
+    Presence presence = 1;
+    string event = 2;
+  }
+
+  // It takes the place of what this speaker said last. With no value the speaker is gone.
+  message Presence {
+    uint32 speaker = 1;
+    optional string value = 2;
+  }
+}
+
+// An attachment the device made, and has not been told is stored.
+message Attach {
+  // 16 bytes.
+  bytes id = 1;
+  uint64 size = 2;
+  string media_type = 3;
+}
+
+// ---- from an actor ----
+
+message FromActor {
+  oneof message {
+    Welcome welcome = 1;
+    Incompatible incompatible = 2;
+    Refused refused = 3;
+    Changes changes = 4;
+    Page page = 5;
+    Said said = 6;
+    Attached attached = 7;
+    Stored stored = 8;
+  }
+}
+
+message Welcome {
+  string actor = 1;
+  // Who the device was let in as: the identity, and the membership where the app says one.
+  string identity = 2;
+  uint64 version = 3;
+  uint64 last_batch = 4;
+  bool full_resync = 5;
+}
+
+// The actor does not take the device's sync contract.
+message Incompatible {}
+
+// The device may not connect, and is told why before its socket is closed.
+message Refused {
+  Reason reason = 1;
+
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // Nobody is signed in, or another than the database's.
+    REASON_UNAUTHENTICATED = 1;
+    // They may not connect to this actor.
+    REASON_REFUSED = 2;
+    // The actor is no more.
+    REASON_ENDED = 3;
+  }
+}
+
+// What a device is told of one row. `table` is its place among the message's `names`.
+message Change {
+  uint32 table = 1;
+  Key key = 2;
+  bytes gen = 3;
+  oneof kind {
+    Insert insert = 4;
+    Update update = 5;
+    Delete delete = 6;
+  }
+
+  message Insert {
+    uint64 arrival = 1;
+    Written written = 2;
+  }
+  message Update {
+    Written written = 1;
+  }
+  message Delete {}
+}
+
+// A row's columns as they are now.
+message Written {
+  // The generations of inserts coalesced into the row.
+  repeated bytes gens = 1;
+  repeated Cell values = 2;
+  // The value columns written since the row arrived.
+  repeated ColumnVersion versions = 3;
+  // The columns that began a generation since.
+  repeated ColumnVersion restarted = 4;
+}
+
+message Changes {
+  repeated Names names = 1;
+  repeated Change changes = 2;
+  // The version these follow on from: the same in every part. None in a full resync.
+  optional uint64 after = 3;
+  uint64 version = 4;
+  bool caught_up = 5;
+  // There are more, which the actor reads when the device says `next`.
+  bool more = 6;
+  // The batch these answer, with a result for each of its operations.
+  Batch batch = 7;
+  repeated Result results = 8;
+}
+
+message Batch {
+  uint64 number = 1;
+  uint64 after = 2;
+  uint64 version = 3;
+}
+
+// The change result of one operation, by its seq.
+message Result {
+  uint64 seq = 1;
+  Outcome outcome = 2;
+  // Why, where the app gave a reason.
+  optional string reason = 3;
+
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_APPLIED = 1;
+    OUTCOME_REJECTED = 2;
+    OUTCOME_GONE = 3;
+    // The write was made on a generation of its column that the actor has since ended.
+    OUTCOME_RESET = 4;
+  }
+}
+
+// What was asked for, as it is at `version`.
+// `names` and `rows` have the numbers of a `Changes`' `names` and `changes`: an actor writes rows once for both.
+message Page {
+  repeated Names names = 1;
+  // Each an insert.
+  repeated Change rows = 2;
+  uint64 request = 3;
+  // What these rows are all of: one range, or for rows asked for by key one for each.
+  repeated Range ranges = 4;
+  uint64 version = 5;
+  // The keys asked for of which there is no row.
+  repeated Key gone = 6;
+}
+
+// Arrivals after one version and through another, in one partition. With no `through` it is the partition's head.
+message Range {
+  Value partition = 1;
+  uint64 after = 2;
+  optional uint64 through = 3;
+}
+
+message Said {
+  oneof kind {
+    Presence presence = 1;
+    Event event = 2;
+  }
+
+  // `connection` names the socket it was said on, among those open.
+  message Presence {
+    uint32 connection = 1;
+    string identity = 2;
+    uint32 speaker = 3;
+    optional string value = 4;
+  }
+  // `identity` is the actor's word, and none for the app's server.
+  message Event {
+    optional string identity = 1;
+    string value = 2;
+  }
+}
+
+// The answer to an `Attach`.
+message Attached {
+  bytes id = 1;
+  oneof answer {
+    // The bytes are stored.
+    bool stored = 2;
+    // The upload to send the parts to.
+    string upload = 3;
+    Refusal refused = 4;
+  }
+
+  enum Refusal {
+    REFUSAL_UNSPECIFIED = 0;
+    REFUSAL_TOO_LARGE = 1;
+    REFUSAL_TAKEN = 2;
+  }
+}
+
+// An attachment has been kept as stored.
+message Stored {
+  bytes id = 1;
+}

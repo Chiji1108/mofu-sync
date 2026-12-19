@@ -10,16 +10,16 @@ nothing else. What is below it is in version 1 too, and an app adds it or does n
 | | In version 1 | Built |
 | --- | --- | --- |
 | The protocol, its vectors and its model | yes | the model, and a first set of vectors |
-| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | the core and its Durable Object, for a part of it ([Built](/docs/ecosystem/packages#built)) |
-| The browser's client | yes | for tables held whole, by the partition and by the page |
+| The server: rows, conflicts, checks, visibility, pages, partitions, presence | yes | yes ([Built](/docs/reference/packages#built)) |
+| The browser's client, with hooks for React | yes | yes, but for [a few things](/docs/reference/packages#not-there-yet) |
 | The native clients: `MofuSQLiteData`, `mofu-room`, `mofu-seaorm` | yes | no |
 | From one sync actor to another, by the app's own calls | yes | in the example, with what it needs of Mofu |
-| Ending a sync actor | yes | no |
+| Ending a sync actor | yes | yes |
 | *Added by the app that wants it* | | |
-| Attachments, in R2 | yes | no; a page of the protocol and a model of their own |
-| Telling a stream of the rows (K2) | yes | no; in the model |
-| A projection in D1, and the search across actors | yes | no; in the model |
-| Search by meaning (Workers AI, Vectorize) | yes, as code of the example app | the code; it has not run on Cloudflare |
+| Attachments, in R2 | yes | on the server and in the browser's client, with the R2 that Miniflare runs, and on Cloudflare once, by hand, in December 2026, with one workspace and one person; not in the native clients |
+| Telling a stream of the rows (K2) | yes | yes; a stream of K2 was told once, by one small workspace |
+| A projection in D1, and the search across actors | yes | yes, with the D1 that Miniflare runs; on Cloudflare it read that one workspace |
+| Search by meaning (Workers AI, Vectorize) | yes, as code of the example app | the code; on Cloudflare it found one message by its meaning, and no more was asked of it |
 
 **After version 1**, none of it ruled out by what version 1 does:
 
@@ -29,7 +29,8 @@ nothing else. What is below it is in version 1 too, and an app adds it or does n
 | `since`: asking an actor what came after a version | An actor that follows another takes the whole of its part, and a projection is told ([From one sync actor to another](/docs/architecture/actor-to-actor)). It can come when something is found that is too large for that |
 | Copies of an actor in R2, for a new device to start from | It makes a first connection cheaper and changes nothing else ([Reserved](/docs/spec/reserved)) |
 | A history of every change (Basin) | An app that needs one writes it from `changed`. What Mofu could promise of it is its own question |
-| `mofu studio` | The figures' drawings on a real app ([Observing](/docs/architecture/observing)) |
+| `mofu studio` | The figures' drawings on a real app ([Observing](/docs/architecture/observing)): a sync actor and its devices, watched as they are. An actor has no way to be asked what it holds from outside, and who may ask is to be settled first |
+| `mofu init` | What it would write is the app's own files, which differ by its framework and its SQLite library, and change while the API does. The tutorial is the way in until then |
 | Other SQLite libraries, other hosts, other streams and databases | See below |
 
 ### Does it hold without what was left out
@@ -54,17 +55,17 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
    what the model leaves out comes first, then the vectors.
 2. The client API, written down for every client before the first is
    built, so that the first does not settle what the others cannot
-   follow ([The proposed API](/docs/ecosystem/packages#the-proposed-api)).
-3. The server and the browser. Begun: the server's core and its Durable Object are built for tables held whole, by the partition and by the page, and rows that follow a row, with
-   values and counters ([Built](/docs/ecosystem/packages#built)). `@mofu-sync/server`,
-   `@mofu-sync/durable-objects`, `@mofu-sync/better-auth`
-   and `@mofu-sync/client` with `@mofu-sync/sqlocal` and `@mofu-sync/drizzle`,
-   with one identity per sync actor. Server,
-   client and model are then one language: the rule for applying a change
+   follow ([The proposed API](/docs/reference/packages#the-proposed-api)).
+3. The server and the browser: `@mofu-sync/server`,
+   `@mofu-sync/durable-objects`
+   and `@mofu-sync/client` with `@mofu-sync/sqlocal`, `@mofu-sync/drizzle` and `@mofu-sync/react`.
+   Server, client and model are one language: the rule for applying a change
    is one function used on both sides, the model is run against the real
    thing, and a change of design is tried in a day. The example app in a
-   browser is its first user, and the demo on this site.
-4. Downstream: `@mofu-sync/k2`, then `@mofu-sync/d1` and the reader, then the example's search by meaning. It comes before the
+   browser is its first user, and is to be the demo on this site.
+   **The example runs on these packages and nothing in their place** ([How it is checked](/docs/reference/packages#built)), and its tests run its own Worker with the D1 and R2 that Miniflare runs: one from signing up to a file read by another person, one its screens in a Chrome with a file among them. On one's own machine it runs whole but for the stream and the search by meaning, with its own sign-in and files
+   ([Scope and limitations](/docs/build#scope-and-limitations)). On Cloudflare itself it was run once, by hand, in December 2026, with one workspace and one person; nothing was measured there.
+4. Downstream: the actor's telling of a stream, then `@mofu-sync/d1` and its reader, then the example's search by meaning. **The actor's telling and the reader are built**, the telling beside the model and in workerd, the reader beside actors of the server's core with something that stands for K2 and the D1 that Miniflare runs; and on Cloudflare a stream of K2 was told and read once, by one small workspace. The search by meaning is still the example's code alone, and found one message there. It comes before the
    native clients because what it needs of the actor is small and is best found out while the server is still being written.
 5. `MofuSQLiteData`. First tried in Pochical's iPhone app, with its
    widget, which reads and writes the same database from another process.
@@ -75,7 +76,7 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
 8. Rows that follow a row
    ([Where a row belongs](/docs/architecture/placement)), and pages and partitions in each client
    that exists by then. The server and the browser's client have all three.
-9. Attachments ([their page](/docs/architecture/attachments)), on the server and in each client.
+9. Attachments ([their page](/docs/architecture/attachments)), on the server and in each client. **The server and the browser's client are built**, the server beside the model and with the R2 that Miniflare runs, the client against that server and `@mofu-sync/opfs` in a Chrome; the example app runs with them on one's own machine, and sent files to R2 on Cloudflare once.
 10. Several sync actors per device, in production. Who may connect, and rows that exclude someone, are built
    ([Access control](/docs/architecture/access)). Pochical moves its data over last: it has users, and its clock-based
    ordering is replaced by the rule of [Conflict resolution](/docs/architecture/conflicts) when it does.
@@ -89,4 +90,4 @@ Clients for other SQLite libraries (GRDB alone, sqlx alone, rusqlite, Expo,
 wa-sqlite alone) wait until someone needs one. So does a binding for another
 host (`@mofu-sync/rivet`), if that host can give what the server uses
 ([Decisions](/docs/project/decisions)). Where each stands is on
-[Integrations](/docs/ecosystem/integrations).
+[Integrations](/docs/reference/integrations).

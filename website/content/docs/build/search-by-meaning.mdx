@@ -3,11 +3,9 @@ title: "23. Search by meaning"
 description: "Embeddings with Workers AI and Vectorize, following the projection."
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Runs on Cloudflare only" type="warn">
+What this chapter uses of Mofu is built, and was run on Cloudflare once, by one small workspace. Workers AI and Vectorize are
+not on one's own machine, so this search is left out there ([Scope and limitations](/docs/build#scope-and-limitations)).
 </Callout>
 
 ## Goal
@@ -162,7 +160,7 @@ Messages that come again unchanged change nothing here. Where it is a new databa
 </Accordion>
 <Accordion title="The person is in hundreds of workspaces.">
 
-A filter has room for some thirty names, so several questions are asked and their answers put together by how near they are.
+A filter has room for some thirty ids, so several questions are asked and their answers put together by how near they are.
 
 </Accordion>
 <Accordion title="The person was removed from a workspace a moment ago.">
@@ -176,19 +174,18 @@ As in chapter 22: the search is behind by a little, and the workspace's own chec
 
 <Quiz
   questions={[
-    {"question": "The index returns a message whose author has blocked the person asking. What keeps it from being shown?", "options": ["The index: the vector says who may read it.", "The query on the rows that follows. The index only gives candidates.", "The device, when it draws it."], "correct": 1, "explanation": "Permission is asked in one place, of the rows.", "related": "/docs/architecture/downstream#search-by-meaning"},
+    {"question": "The index returns a message whose author has blocked the person asking. What keeps it from being shown?", "options": ["The index: the vector says who may read it.", "The query on the rows that follows. The index only gives candidates.", "The device, when it draws it."], "correct": 1, "explanation": "Permission is asked in one place, of the rows.", "related": "/docs/architecture/downstream"},
     {"question": "Why are messages taken off the list after their vectors were written, and not before?", "options": ["It is faster.", "Stopped in between, they are done again. The other way round they would be forgotten.", "Vectorize needs the list."], "correct": 1, "explanation": "Done twice comes to the same. Not done is found by nobody."},
     {"question": "A new model is to be used. What has to happen in the workspaces?", "options": ["Each tells its rows again.", "Each makes new vectors.", "Nothing. The projection has every message."], "correct": 2, "explanation": "Each step follows the one before it and can be made again from it."},
     {"question": "Why is there only one indexer?", "options": ["Vectorize takes one connection.", "Two could finish in the wrong order, and an edited message would keep the vector of its old text.", "Workers AI is slow."], "correct": 1, "explanation": "The projection can refuse an older row by its version. The index has nothing like that."},
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
-  <Card title="Search by meaning" href="/docs/architecture/downstream#search-by-meaning">
-  </Card>
-  <Card title="A projection" href="/docs/architecture/downstream#a-projection">
+  <Card title="Downstream" href="/docs/concepts/downstream">
+    The projection, and an index that follows it
   </Card>
   <Card title="Search a workspace" href="/docs/build/search">
     What one workspace answers about itself

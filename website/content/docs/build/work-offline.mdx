@@ -3,11 +3,10 @@ title: "3. Work offline"
 description: Edits made with no network are kept and sent later, and the app says so.
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
+this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+[Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
@@ -27,35 +26,27 @@ What this chapter adds is what the person is told.
 <Steps>
 <Step>
 
-**A line of status.** Mofu says where a sync actor stands, and the app
-puts it in words:
-
-```ts title="web/src/workspace.ts"
-/** How this device stands with a workspace, as it changes. */
-export function useStatus(actor: Workspace) {
-  const [status, setStatus] = useState<Status>('offline')
-  useEffect(() => actor.status(setStatus), [actor])
-  return status
-}
-```
+**A line of status.** Mofu says how the device stands with a sync actor,
+and the app puts it in words. `useLive` gives a component what something
+is now, and again whenever it changes:
 
 ```tsx title="web/src/SyncStatus.tsx"
-const words: Record<Status, string> = {
+const words: Record<Connection, string> = {
+  connecting: 'Connecting…',
   offline: 'Offline. Your changes are kept and sent later.',
   syncing: 'Syncing…',
   synced: 'Up to date',
-  incompatible: 'This version cannot sync just now. Update the app if you can.',
-  clientUnconfirmed: 'This database was restored or copied, and has stopped syncing.',
+  incompatible: 'This version of the app cannot sync.',
   // ...
 }
 
 export function SyncStatus() {
-  const { name, actor } = useWorkspace()
+  const workspace = useWorkspace()
   // ...
-  const status = useStatus(actor)
+  const connection = useLive(workspace.connection)
   // ...
-      <Badge role="status" variant={status === 'synced' ? 'secondary' : 'outline'}>
-        {words[status]}
+      <Badge role="status" variant={connection === 'synced' ? 'secondary' : 'outline'}>
+        {words[connection]}
       </Badge>
   // ...
 }
@@ -64,18 +55,41 @@ export function SyncStatus() {
 </Step>
 <Step>
 
+**A way out where the app is too old.** At `incompatible` the server does not take this build's contract. Mofu tries again now and then, as the server
+may only be in the middle of a deploy. Where it is the app that is old, trying changes nothing, so the person is given what does. In a browser
+that is loading the page again:
+
+```tsx title="web/src/SyncStatus.tsx"
+      {connection === 'incompatible' && (
+        <Button variant="outline" size="sm" onClick={() => location.reload()}>
+          Update the app
+        </Button>
+      )}
+```
+
+A load waits meanwhile, with nothing to say when it ends. So no screen shows a spinner for one: `status` is `unavailable`, and the channel says that its
+messages are not here yet. What is here can be read and written. A service worker that
+answers with the old files must be told to fetch the new ones first. On a phone the button opens the store.
+
+**What was written meanwhile may come back unsent after the update.** Where the new contract only adds tables and columns that may be null, it is sent. Any other
+change could give an old change another meaning, so Mofu hands it to the app as `notSent`
+([why](/docs/project/decisions)), and the person decides: for a message, [chapter 13](/docs/build/send-again) is where that is made.
+
+</Step>
+<Step>
+
 **Which tasks are waiting.** `offline` does not say whether there is anything to
-send. `pending`, in the app's own query, is true of a row until the server has answered
+send. `isPending`, in the app's own query, is true of a row until the server has answered
 what the person did to it
 ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)):
 
 ```tsx title="web/src/Waiting.tsx"
 export function Waiting() {
-  const { name } = useWorkspace()
+  const { id } = useWorkspace()
   // Those with a change the server has not answered.
   const { data: waiting } = useReactiveQuery(
     client,
-    db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, name), pending(tasks, tasks.workspace))),
+    db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, id), isPending(tasks, tasks.workspace))),
   )
   if (waiting.length === 0) return null
   return <p className="text-sm text-muted-foreground">Not synced yet: {waiting.map((task) => task.title).join(', ')}</p>
@@ -88,13 +102,12 @@ export function Waiting() {
 **A promise from the browser** not to clear the database, since changes
 made offline now wait in it:
 
-```ts title="web/src/keep.ts"
-// A browser may clear a site's storage, and what was not yet sent with
-// it. The app asks the browser to keep it, and says so if it will not.
-if (!(await sync.kept()) && !(await navigator.storage.persist())) {
-  say('Changes made offline may be lost if the browser clears this site')
-}
+```tsx title="web/src/main.tsx"
+// A browser may clear a site's storage, and what was not sent yet with it.
+void navigator.storage.persist().then((kept) => kept || say('Changes made offline may be lost if the browser clears this site'))
 ```
+
+`say` is the next step's.
 
 </Step>
 <Step>
@@ -204,10 +217,10 @@ nothing, and the app is told. That is the next chapter.
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
-  <Card title="Confirmed and pending" href="/docs/architecture/confirmed-and-pending">
+  <Card title="Offline and pending" href="/docs/concepts/offline-and-pending">
     The two things a device keeps, and why
   </Card>
   <Card title="What always holds" href="/docs/architecture/invariants">

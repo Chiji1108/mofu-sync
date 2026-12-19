@@ -1,12 +1,12 @@
 import { PendingChangesError } from '@mofu-sync/client'
 import { say } from './notices.ts'
-import { sync } from './sync.ts'
+import type { Workspace } from './workspace.ts'
 
 // Take a workspace off this device. Whether what only this device has may be
 // lost is the person's to say: asked again with `discard`, it goes.
-export async function leave(name: string, discard = false) {
+export async function leave(workspace: Workspace, discardChanges = false) {
   try {
-    await sync.actor(name).letGo({ discard })
+    await workspace.removeFromDevice({ discardChanges })
     return true
   } catch (error) {
     if (!(error instanceof PendingChangesError)) throw error

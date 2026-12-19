@@ -3,11 +3,10 @@ title: "2. Sync tasks between two devices"
 description: A sync actor on the server, and the app's database handed to Mofu.
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
+this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+[Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
@@ -24,36 +23,30 @@ gives it a database file of its own.
 <Steps>
 <Step>
 
-**On the server, the same table.** The workspace is not a column here:
-the whole database belongs to one workspace.
+**On the server, the same table**, from the same columns. The workspace
+is not one of them here: the whole database belongs to one workspace.
+`synced` around it says that Mofu keeps it the same everywhere.
 
 ```ts title="server/schema.ts"
-export const tasks = sqliteTable('tasks', {
-  id: text().primaryKey(), // made on the device
-  title: text().notNull(),
-  assignee: text(),
-  notes: blob().$type<Uint8Array>(), // a Yjs document
-  done: integer({ mode: 'boolean' }).notNull().default(false),
+export const tasks = synced(sqliteTable('tasks', columns.task), {
+  // ...
+})
 ```
+
+What is left out there is how two edits of one task come out (chapter 4).
+For this chapter, read it as `synced(sqliteTable('tasks', columns.task))`:
+every column takes the value that arrives last.
 
 </Step>
 <Step>
 
-**What is synced is said once**, in a file beside the server's tables,
-and made from them:
+**What both sides must agree on** is made from those tables, and is
+called the sync definition. `workspace` is the kind of sync actor they
+are in:
 
 ```ts title="server/sync.ts"
-export const workspace = define({
-  actor: 'workspace',
-  schema,
-  tables: {
-    // ...
-  },
-})
+export const workspace = define('workspace', schema)
 ```
-
-This is the sync definition: what both sides must agree on. For this
-chapter, read the tasks as named with nothing said of them, `tasks: {}`.
 
 </Step>
 <Step>
@@ -67,48 +60,37 @@ pnpm mofu generate
 ```
 
 ```ts title="web/src/sync.gen.ts"
-export const workspace: Definition = {
+export const workspace = {
   format: 1,
-  digest: '87aee75d6c3e35e5',
+  digest: 'b0571bb1c13d532a',
   manifest: {
     actor: 'workspace',
     tables: [
 ```
 
 The file is data: nothing of the server's is in the browser's bundle.
-Run the command again whenever `sync.ts` changes; CI fails with
+Run the command again whenever the server's tables change, or leave `mofu generate --watch` running, which does; CI fails with
 `mofu generate --check` if it was forgotten.
 
 </Step>
 <Step>
 
-**A sync actor** is a Durable Object that holds those tables and hands
-its sockets and its alarm to Mofu:
+**A sync actor** is a Durable Object that holds those tables. Its class
+extends Mofu's, which takes the sockets and the alarm:
 
 ```ts title="server/workspace.ts"
-export class WorkspaceActor extends DurableObject<Env> {
-  mofu = mofu<typeof schema, Identity>(this.ctx, {
-    // What this actor and its devices agree on (sync.ts).
+export class WorkspaceActor extends SyncActor<Env> {
+  mofu = mofu(this.ctx, {
     definition: workspace,
+    migrate: (db) => migrate(db, migrations),
     // ...
   })
-
-  fetch(request: Request) {
-    return this.mofu.fetch(request)
-  }
-  webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
-    this.mofu.webSocketMessage(ws, message)
-  }
-  webSocketClose(ws: WebSocket) {
-    this.mofu.webSocketClose(ws)
-  }
-  async alarm() {
-    await this.mofu.alarm()
-    await this.tellPeople()
-  }
   // ...
 }
 ```
+
+`migrations` is what `drizzle-kit` writes for a Durable Object from
+`server/schema.ts`, and `migrate` is Drizzle's own.
 
 That is the whole of the server's side: a Durable Object and the SQLite in it. No other database is needed.
 
@@ -117,10 +99,9 @@ Cloudflare lets a Durable Object go back to an earlier moment (point-in-time rec
 not learn of it, and would differ from it for good ([why, and what to do instead](/docs/architecture/actors#do-not-set-one-back-in-time)).
 </Callout>
 
-What is left out there is said in later chapters: who may connect
-(chapter 6), the rest of the tables, and more. For this chapter, read
-the tasks as declared with nothing to say about them, `tasks: {}`: every
-column takes the value that arrives last.
+What is left out there is said in later chapters: who may connect and
+who may write (chapter 6), and more. For this chapter, read it as
+`connect: () => 'write'` and `write: { tasks: 'anyone' }`.
 
 </Step>
 <Step>
@@ -132,76 +113,79 @@ server is:
 ```ts title="server/worker.ts"
 // Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
 app.use(async (c, next) => {
-  c.set('identity', await identityOf(auth(c.env), c.req.raw))
+  c.set('identity', (await auth(c.env).api.getSession({ headers: credentials(c.req.raw) }))?.user.id ?? null)
   await next()
 })
 
-// A device is sent on whoever asks: where nobody is signed in, Mofu tells it so.
-// A device's socket to a workspace: /sync/workspaces/3f9c… is for the sync
-// actor named workspaces/3f9c…. The request goes on to it, with who is asking.
-// Its files are under the same address, and their bytes stop here.
-app.all('/sync/workspaces/:id/*', (c) =>
-  toActor(c.req.raw, {
-    actors: c.env.WORKSPACES,
-    name: `workspaces/${c.req.param('id')}`,
+// A device's socket, and its files: /sync/workspace/3f9c… is the workspace 3f9c….
+app.all('/sync/*', (c) =>
+  routeSync(c.req.raw, {
+    actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
     identity: c.get('identity'),
     // ...
   }),
 )
 ```
 
-`toActor` is Mofu's: it sends the request on to the Durable Object of
-that name. What is left out there is where files are kept (chapter 11).
-Until chapter 6, read `identityOf` as returning the same name for
-everyone.
+`routeSync` is Mofu's: it sends the request to the Durable Object the
+address names, with who is asking. Where nobody is signed in, it tells
+the device so. `person` is for chapter 18, and what is left out is where
+files are kept (chapter 11). Until chapter 6, read the identity as the
+same name for everyone.
 
 </Step>
 <Step>
 
 **In the app, one new file.** It gives Mofu the database that is already
-open and the generated definition, and says which column names the
-sync actor a row belongs to:
+open, its migrations, its tables and the generated definition:
 
 ```ts title="web/src/sync.ts"
 export const sync = await mofu({
-  // The SQLite the app runs on, and the library its tables are declared in.
   database: sqlocal(client),
-  // Whose it is. For anyone else it does not open.
-  account: me,
-  // Each of this browser's tables has a column the server's does not: the
-  // name of the sync actor a row belongs to.
-  tables: tables(schema, [
-    { definition: workspace, actor: 'workspace' },
-    // ...
-  ]),
+  migrate,
+  identity: me,
+  schema,
+  definitions: [workspace, person],
+  server: `${location.origin}/sync`, // the page's own server
   // ...
-  // The app's own site: the browser sends the session's cookie there by itself.
-  server: 'https://workspace.example/sync',
 })
 ```
 
-`me` is who is signed in, and is for chapter 6 too: until then, read it as that same name.
+`mofu` runs `migrate` itself, with its triggers off, so `main.tsx` no
+longer does. `identity` says whose the database is: for anyone else it
+does not open. Until chapter 6, read `me` as that same name, and until
+chapter 18 read `definitions` as `[workspace]`.
+
+The definition is of a `workspace`, so each of this browser's tables has
+a column of that name beside the server's: which workspace a row belongs
+to. Chapter 1 gave it one.
 
 Nothing is said twice. When a later chapter adds a rule to a table, it is
-added to the definition, and the browser has it once the file is
-generated again.
+added on the server, and the browser has it once the file is generated
+again.
 
 </Step>
 <Step>
 
-**And the device connects to the workspace** when the person goes to it. The route
-of chapter 1 gave a screen the workspace's name; it now holds the
-workspace too:
+**And the device stays connected to the workspace** while it is on the
+screen. The route of chapter 1 gave a screen the workspace's `id`; it now
+gives the sync actor, which has one:
 
 ```diff title="web/src/routes/workspaces.$id.tsx"
--  loader: ({ params }) => ({ name: `workspaces/${params.id}` }),
-+  loader: async ({ params }) => {
-+    const name = `workspaces/${params.id}`
-+    const actor = sync.actor(name)
-+    await actor.connect()
-+    return { name, actor }
-+  },
+-  loader: ({ params }) => ({ id: params.id }),
++  loader: ({ params }) => sync.actor(workspace, params.id),
 ```
+
+```tsx title="web/src/routes/workspaces.$id.tsx"
+function Workspace() {
+  const workspace = useWorkspace()
+  const { id } = workspace
+  // While it is on the screen, this device stays connected to it.
+  useActor(workspace)
+```
+
+Naming a sync actor does nothing yet. `useActor` holds it: the device
+connects, and lets it go when the screen is left. The rows stay.
 
 </Step>
 <Step>
@@ -211,8 +195,8 @@ workspace too:
 in the second: it is ticked in the first. `Tasks.tsx` and `tasks.ts`
 were not touched.
 
-`useWorkspace()` now gives a screen `actor` beside `name`: the sync
-actor this device holds. The next chapters ask it for things.
+What `useWorkspace()` gives is now the sync actor. The next chapters ask
+it for things.
 
 </Step>
 </Steps>
@@ -286,10 +270,10 @@ device seen twice, and only one of them talks to the server.
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
-  <Card title="Sync actors and identities" href="/docs/architecture/concepts">
+  <Card title="Sync actors" href="/docs/concepts/sync-actors">
   </Card>
   <Card title="Capturing the app's changes" href="/docs/architecture/device#capturing-the-apps-changes">
     How a write is noticed

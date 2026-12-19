@@ -1,0 +1,92 @@
+---
+title: Show what is synced, and what was not saved
+description: The three things a screen says about sync, each from a value Mofu keeps current.
+---
+
+An app that works offline owes its user three answers: am I connected, has what I wrote been saved, and did anything I
+wrote fail. Each is a few lines, and none of them is in the way of the app's own screens.
+
+## Am I connected?
+
+Each sync actor has a `connection`, a value that changes by itself. In React `useLive` reads it. The example has words
+for each state:
+
+```tsx title="web/src/SyncStatus.tsx"
+const words: Record<Connection, string> = {
+  connecting: 'Connecting…',
+  offline: 'Offline. Your changes are kept and sent later.',
+  syncing: 'Syncing…',
+  synced: 'Up to date',
+  incompatible: 'This version of the app cannot sync.',
+  unauthenticated: 'Sign in again to sync. Your changes are kept.',
+  noAccess: 'You no longer have access to this workspace',
+  deleted: 'This workspace was deleted',
+  removed: 'This workspace was removed from this device',
+}
+```
+
+```tsx title="web/src/SyncStatus.tsx"
+const connection = useLive(workspace.connection)
+```
+
+Mofu tries again by itself while `connecting`, `offline` or `incompatible`. At `unauthenticated`, `noAccess` and `deleted`
+it has stopped, and nothing happens until the app calls `retry()`. So those want a button:
+
+```tsx title="web/src/SyncStatus.tsx"
+{stopped && (
+  <Button variant="outline" size="sm" onClick={() => workspace.retry()}>
+    Connect again
+  </Button>
+)}
+```
+
+## Has what I wrote been saved?
+
+`isPending` is an expression for the app's own query: whether the server has yet to answer a write of the row.
+
+```tsx title="web/src/Waiting.tsx"
+db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, id), isPending(tasks, tasks.workspace))),
+```
+
+Selected as a column, it marks each row in a list: a clock beside a message that is still on its way.
+`sync.pending` says the same for the whole device, which is what to ask before signing out.
+
+## Did anything I wrote fail?
+
+One listener, for the whole app. It is told each change the server did not apply, with what was written and why:
+
+```ts title="web/src/outcomes.ts"
+export const listen = () =>
+  sync.onFailedChange(async (failed) => {
+    // The words of a message are kept, and shown where they were written (unsaved.ts).
+    if (await keep(failed)) return
+    const { table, failure } = failed
+    switch (failure.kind) {
+      case 'rejected':
+        return say(`${table} was not saved: ${failure.reason}`)
+```
+
+By then the row is already as the server has it, so the listener's work is telling the person. What a person typed at
+length is worth more than a notice: the example keeps a failed message's words in a table of its own, not synced, and shows
+them where they were written, to send again or drop.
+
+A change that failed while the app was closed is told when it is next opened.
+
+## Is what I asked for here?
+
+A screen that shows a part of a table has one more thing to say. `status` is `ready`, `loading` or `unavailable`, for an
+actor's whole tables and for each partition. With `ready` and no rows, there are none; with `unavailable`, `connection`
+says why.
+
+## What to watch for
+
+- **Show what is on the device whatever the connection.** Rows that are here are readable offline, and hiding them behind
+  a spinner throws that away.
+- **`synced` is about this device and this actor**, at its last message. It does not say that nobody else has written since.
+- **`unknown` is a real answer.** A change whose answer will never come may have been applied.
+
+## Next
+
+- Concept: [Offline and pending](/docs/concepts/offline-and-pending)
+- Reference: [`connection`](/docs/reference/client#connection), [`status`](/docs/reference/client#status), [A change that was not applied](/docs/reference/client#a-change-that-was-not-applied)
+- Tutorial: [Show what is being sent](/docs/build/send-again)

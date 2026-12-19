@@ -1,4 +1,4 @@
-import type { OperationOutcome } from '@mofu-sync/client'
+import type { FailedChange } from '@mofu-sync/client'
 import { eq } from 'drizzle-orm'
 import { db } from './db.ts'
 import type * as schema from './schema.ts'
@@ -7,15 +7,15 @@ import { me } from './session.ts'
 
 type Unsaved = typeof unsaved.$inferSelect
 
-const reasonOf = ({ outcome }: OperationOutcome<typeof schema>) => {
-  switch (outcome.kind) {
+const reasonOf = ({ failure }: FailedChange<typeof schema>) => {
+  switch (failure.kind) {
     case 'rejected':
-      return outcome.reason
-    case 'gone':
+      return failure.reason
+    case 'rowDeleted':
       return 'the message was deleted'
-    case 'removed':
+    case 'unknown':
       return 'it may not have arrived'
-    case 'reset':
+    case 'notSent':
       return 'it was never sent'
   }
 }
@@ -25,18 +25,18 @@ const reasonOf = ({ outcome }: OperationOutcome<typeof schema>) => {
  * It may be told of one twice, so the copy has the message's own id: kept
  * twice, it is kept once.
  */
-export async function keep(op: OperationOutcome<typeof schema>) {
-  if (op.table !== 'messages' || !op.values) return false
-  const id = String(op.key.id)
-  const { channelId, body } = op.values as { channelId?: string; body: string }
+export async function keep(op: FailedChange<typeof schema>) {
+  if (op.table !== 'messages' || !op.values?.body) return false
+  const id = op.key.id!
+  const { channelId, body } = op.values
   if (op.change === 'update') {
     // An edit of a message that never arrived is an edit of its copy.
     const copies = await db.update(unsaved).set({ body }).where(eq(unsaved.id, id)).returning()
     if (copies.length > 0) return true
     // Someone deleted the message, and there is nothing left to edit.
-    if (op.outcome.kind === 'gone') return false
+    if (op.failure.kind === 'rowDeleted') return false
   }
-  await db.insert(unsaved).values({ id, workspace: op.actor, channelId, body, reason: reasonOf(op) }).onConflictDoNothing()
+  await db.insert(unsaved).values({ id, workspace: op.actor.id, channelId, body, reason: reasonOf(op) }).onConflictDoNothing()
   return true
 }
 

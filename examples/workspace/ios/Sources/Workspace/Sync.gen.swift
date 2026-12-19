@@ -6,14 +6,14 @@ enum Sync {
   static let workspace = Definition(
     format: 1,
     actor: "workspace",
-    digest: "87aee75d6c3e35e5",
+    digest: "b0571bb1c13d532a",
     tables: [
       TableDefinition(
-        name: "members",
-        key: ["userId"],
+        name: "blocks",
+        key: ["blocker", "blocked"],
         columns: [
-          ColumnDefinition("userId", .text, nullable: false, representation: .value),
-          ColumnDefinition("role", .text, nullable: false, representation: .value),
+          ColumnDefinition("blocker", .text, nullable: false, representation: .value),
+          ColumnDefinition("blocked", .text, nullable: false, representation: .value),
         ]
       ),
       TableDefinition(
@@ -25,15 +25,23 @@ enum Sync {
         ]
       ),
       TableDefinition(
-        name: "tasks",
+        name: "files",
         key: ["id"],
         columns: [
           ColumnDefinition("id", .text, nullable: false, representation: .value),
-          ColumnDefinition("title", .text, nullable: false, representation: .value),
-          ColumnDefinition("assignee", .text, nullable: true, representation: .value),
-          ColumnDefinition("notes", .blob, nullable: true, representation: .payload(format: "yjs")),
-          ColumnDefinition("done", .integer, nullable: false, representation: .value),
-          ColumnDefinition("votes", .integer, nullable: false, representation: .counter),
+          ColumnDefinition("messageId", .text, nullable: false, representation: .value),
+          ColumnDefinition("kind", .text, nullable: false, representation: .value),
+          ColumnDefinition("file", .text, nullable: false, representation: .value, attachment: true),
+          ColumnDefinition("poster", .text, nullable: true, representation: .value, attachment: true),
+        ],
+        parent: Parent(table: "messages", by: ["messageId"])
+      ),
+      TableDefinition(
+        name: "members",
+        key: ["userId"],
+        columns: [
+          ColumnDefinition("userId", .text, nullable: false, representation: .value),
+          ColumnDefinition("role", .text, nullable: false, representation: .value),
         ]
       ),
       TableDefinition(
@@ -56,27 +64,7 @@ enum Sync {
           ColumnDefinition("userId", .text, nullable: false, representation: .value),
           ColumnDefinition("emoji", .text, nullable: false, representation: .value),
         ],
-        follows: Follows(table: "messages", by: ["messageId"])
-      ),
-      TableDefinition(
-        name: "files",
-        key: ["id"],
-        columns: [
-          ColumnDefinition("id", .text, nullable: false, representation: .value),
-          ColumnDefinition("messageId", .text, nullable: false, representation: .value),
-          ColumnDefinition("kind", .text, nullable: false, representation: .value),
-          ColumnDefinition("file", .text, nullable: false, representation: .value, attachment: true),
-          ColumnDefinition("poster", .text, nullable: true, representation: .value, attachment: true),
-        ],
-        follows: Follows(table: "messages", by: ["messageId"])
-      ),
-      TableDefinition(
-        name: "blocks",
-        key: ["blocker", "blocked"],
-        columns: [
-          ColumnDefinition("blocker", .text, nullable: false, representation: .value),
-          ColumnDefinition("blocked", .text, nullable: false, representation: .value),
-        ]
+        parent: Parent(table: "messages", by: ["messageId"])
       ),
       TableDefinition(
         name: "reads",
@@ -85,6 +73,27 @@ enum Sync {
           ColumnDefinition("channelId", .text, nullable: false, representation: .value),
           ColumnDefinition("userId", .text, nullable: false, representation: .value),
           ColumnDefinition("readTo", .integer, nullable: false, representation: .value),
+        ]
+      ),
+      TableDefinition(
+        name: "tasks",
+        key: ["id"],
+        columns: [
+          ColumnDefinition("id", .text, nullable: false, representation: .value),
+          ColumnDefinition("title", .text, nullable: false, representation: .value),
+          ColumnDefinition("assignee", .text, nullable: true, representation: .value),
+          ColumnDefinition("notes", .blob, nullable: true, representation: .payload(format: "yjs")),
+          ColumnDefinition("done", .integer, nullable: false, representation: .value),
+          ColumnDefinition("votes", .integer, nullable: false, representation: .counter),
+        ]
+      ),
+      TableDefinition(
+        name: "unreads",
+        key: ["channelId", "userId"],
+        columns: [
+          ColumnDefinition("channelId", .text, nullable: false, representation: .value),
+          ColumnDefinition("userId", .text, nullable: false, representation: .value),
+          ColumnDefinition("unread", .integer, nullable: false, representation: .value),
         ]
       ),
     ]

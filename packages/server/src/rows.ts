@@ -1,5 +1,6 @@
-import type { ColumnDefinition, TableDefinition } from '@mofu-sync/definition'
-import type { Key, Value, Values } from './messages.ts'
+import { rowMax, type ColumnDefinition, type TableDefinition } from '@mofu-sync/definition'
+import { elementsOf, entriesOf, fromBase64, toBase64 } from '@mofu-sync/definition/merge'
+import type { Key, Value, Values } from '@mofu-sync/definition/messages'
 import { first, quote, type Sql } from './sql.ts'
 
 // Mofu's record of a row is in the row, in four columns of its own on the app's table
@@ -27,9 +28,15 @@ export type Row = {
   wrote: Record<string, number>
   /** The generation of each column restarted: the version at which it last was. */
   restarted: Record<string, number>
+  /** When the value of each column resolved by the latest edit was written, as the actor judged it. No device is sent it. */
+  edited: Record<string, number>
+  /** Of a row that has a parent: the bytes it was counted as among what follows those above it, when it was last written. None, of a row written before its table had one: it is counted when it is next written. */
+  bytes?: number
+  /** The bytes of all that follows the row, each as it was counted. Mofu's alone: writing it is no write of the row. */
+  following: number
 }
 
-type Metadata = { g: string[]; j?: number[]; v?: Record<string, number>; r?: Record<string, number> }
+type Metadata = { g: string[]; j?: number[]; v?: Record<string, number>; r?: Record<string, number>; e?: Record<string, number> }
 const some = <T extends object>(x: T) => (Object.keys(x).length > 0 ? x : undefined)
 
 /** Who is sent a row that follows another: those who are sent both. */
@@ -40,9 +47,22 @@ export function both(x: Visibility, y: Visibility): Visibility {
   return visibilityOf({ exclude: [...x.exclude, ...y.exclude] })
 }
 
+const utf8 = new TextEncoder()
+
+/** A row would be over `rowMax`. Nothing of it was kept. */
+export class TooLarge extends Error {}
+/** More would follow a row than `followingMax`. */
+export class TooMuch extends Error {}
+
+const base64 = /^[A-Za-z0-9+/]*={0,2}$/
 /** Whether a value may be in a column, as the definition says it: an integer is one a JavaScript number holds exactly. */
 export function fits(column: ColumnDefinition, value: Value): boolean {
   if (value === null) return column.nullable
+  if (column.representation === 'set') return elementsOf(value) !== undefined
+  if (column.representation === 'map') return entriesOf(value) !== undefined
+  // Whether its bytes are of the column's format is for the format to say.
+  // Bytes are base64 here, as they are read from a socket: a text in their place is no value of the column.
+  if (column.type === 'blob') return typeof value === 'string' && value.length % 4 === 0 && base64.test(value)
   if (column.type === 'text') return typeof value === 'string'
   return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)
 }
@@ -51,11 +71,11 @@ export function fits(column: ColumnDefinition, value: Value): boolean {
 export class Table {
   readonly name: string
   readonly columns: Map<string, ColumnDefinition>
-  readonly key: string[]
+  readonly key: readonly string[]
   readonly paged: boolean
   readonly partitionBy: string | undefined
   /** The columns that name the row each row of this follows, the table that one is in, and the tables whose rows follow this one's. */
-  readonly by: string[]
+  readonly by: readonly string[]
   parent: Table | undefined
   readonly followed: Table[] = []
   private sql: Sql
@@ -67,10 +87,10 @@ export class Table {
     this.key = definition.key
     this.paged = definition.paged
     this.partitionBy = definition.partitionBy
-    this.by = definition.follows?.by ?? []
+    this.by = definition.parent?.by ?? []
     this.columns = new Map(definition.columns.map((c) => [c.name, c]))
     const t = quote(this.name)
-    const is = (columns: string[]) => columns.map((c) => `${quote(c)} = ?`).join(' and ')
+    const is = (columns: readonly string[]) => columns.map((c) => `${quote(c)} = ?`).join(' and ')
     const where = is(this.key)
     this.statements = {
       where,
@@ -101,12 +121,25 @@ export class Table {
       this.sql.run(`alter table ${t} add column _mofu_visibility text`)
       this.sql.run(`alter table ${t} add column _mofu_metadata text`)
     }
+    // Where a table is given a parent, or rows to follow its own, after it was synced, there is nothing yet to count.
+    if (this.followed.length > 0 && !has.has('_mofu_following')) this.sql.run(`alter table ${t} add column _mofu_following integer`)
+    if (this.parent && !has.has('_mofu_bytes')) this.sql.run(`alter table ${t} add column _mofu_bytes integer`)
     this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_version`)} on ${t} (_mofu_version)`)
     // A key that begins with the row followed finds those that follow it already.
     if (this.parent && this.by.some((c, i) => c !== this.key[i])) this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_follows`)} on ${t} (${this.by.map(quote).join(', ')})`)
     if (this.paged || this.partitionBy) this.sql.run(`create index if not exists ${quote(`_mofu_${this.name}_arrival`)} on ${t} (${this.partitionBy ? `${quote(this.partitionBy)}, ` : ''}_mofu_arrival)`)
   }
 
+  /** The bytes of a row's values, as `rowMax` counts them. */
+  size(values: Values): number {
+    let bytes = 0
+    for (const [c, column] of this.columns) {
+      const v = values[c]
+      if (typeof v === 'number') bytes += 8
+      else if (typeof v === 'string') bytes += column.type === 'blob' ? Math.floor((v.length * 3) / 4) - (v.endsWith('==') ? 2 : v.endsWith('=') ? 1 : 0) : utf8.encode(v).length
+    }
+    return bytes
+  }
   get(key: Key): Row | undefined {
     const row = first(this.sql.run(this.statements.one, ...key))
     return row && this.read(row)
@@ -114,17 +147,30 @@ export class Table {
   /** Columns with no value take the table's defaults, and the row is given what they are. */
   insert(row: Row) {
     const given = Object.keys(row.values)
-    const all = [...given, '_mofu_arrival', '_mofu_version', '_mofu_visibility', '_mofu_metadata']
-    this.sql.run(`insert into ${quote(this.name)} (${all.map(quote).join(', ')}) values (${all.map(() => '?').join(', ')})`, ...Object.values(row.values), row.arrival, row.version, row.visibility && JSON.stringify(row.visibility), metadata(row))
+    const all = [...given, '_mofu_arrival', '_mofu_version', '_mofu_visibility', '_mofu_metadata', ...(this.parent ? ['_mofu_bytes'] : [])]
+    this.sql.run(`insert into ${quote(this.name)} (${all.map(quote).join(', ')}) values (${all.map(() => '?').join(', ')})`, ...given.map((c) => this.stored(c, row.values[c]!)), row.arrival, row.version, row.visibility && JSON.stringify(row.visibility), metadata(row), ...(this.parent ? [row.bytes ?? null] : []))
     if (given.length < this.columns.size) Object.assign(row.values, this.get(row.key)!.values)
+    // With the table's defaults, which are known only now.
+    if (this.size(row.values) > rowMax) {
+      this.delete(row.key)
+      throw new TooLarge()
+    }
   }
   /** Writes the columns named, and Mofu's record of the row. */
   update(row: Row, written: string[]) {
-    const set = [...written.map(quote), '_mofu_version', '_mofu_metadata'].map((c) => `${c} = ?`).join(', ')
-    this.sql.run(`update ${quote(this.name)} set ${set} where ${this.statements.where}`, ...written.map((c) => row.values[c]!), row.version, metadata(row), ...row.key)
+    const set = [...written.map(quote), '_mofu_version', '_mofu_metadata', ...(this.parent ? ['_mofu_bytes'] : [])].map((c) => `${c} = ?`).join(', ')
+    this.sql.run(`update ${quote(this.name)} set ${set} where ${this.statements.where}`, ...written.map((c) => this.stored(c, row.values[c]!)), row.version, metadata(row), ...(this.parent ? [row.bytes ?? null] : []), ...row.key)
   }
   delete(key: Key) {
     this.sql.run(this.statements.delete, ...key)
+  }
+  /** What a row is counted as, where the table's defaults made it another than it was written as. */
+  count(key: Key, bytes: number) {
+    this.sql.run(`update ${quote(this.name)} set _mofu_bytes = ? where ${this.statements.where}`, bytes, ...key)
+  }
+  /** Adds to what follows a row. Its version is as it was: nobody is sent the row for it. */
+  follow(key: Key, bytes: number) {
+    this.sql.run(`update ${quote(this.name)} set _mofu_following = coalesce(_mofu_following, 0) + ? where ${this.statements.where}`, bytes, ...key)
   }
   /** The rows written after a version, oldest write first. They are read as they are gone through. */
   *since(version: number): Iterable<Row> {
@@ -164,10 +210,13 @@ export class Table {
     return (first(this.sql.run(`select max(_mofu_version) as v from ${quote(this.name)}`))!.v as number | null) ?? 0
   }
 
+  private stored(column: string, value: Value) {
+    return value !== null && this.columns.get(column)!.type === 'blob' ? fromBase64(value as string) : value
+  }
   private read(row: Record<string, Value>): Row {
     const m = JSON.parse(row._mofu_metadata as string) as Metadata
     const values: Values = {}
-    for (const c of this.columns.keys()) values[c] = row[c]!
+    for (const [c, { type }] of this.columns) values[c] = type === 'blob' && row[c] !== null ? toBase64(row[c] as unknown as Uint8Array | ArrayBuffer) : row[c]!
     return {
       key: this.key.map((c) => row[c]!),
       values,
@@ -178,8 +227,11 @@ export class Table {
       joined: m.j ?? [],
       wrote: m.v ?? {},
       restarted: m.r ?? {},
+      edited: m.e ?? {},
+      bytes: (row._mofu_bytes as number | null | undefined) ?? undefined,
+      following: (row._mofu_following as number | null | undefined) ?? 0,
     }
   }
 }
 
-const metadata = (row: Row) => JSON.stringify({ g: row.gens, j: row.joined.length > 0 ? row.joined : undefined, v: some(row.wrote), r: some(row.restarted) } satisfies Metadata)
+const metadata = (row: Row) => JSON.stringify({ g: row.gens, j: row.joined.length > 0 ? row.joined : undefined, v: some(row.wrote), r: some(row.restarted), e: some(row.edited) } satisfies Metadata)

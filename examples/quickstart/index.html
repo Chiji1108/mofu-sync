@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Mofu Sync quickstart</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+      main { max-width: 28rem; margin: 3rem auto; padding: 0 1rem; }
+      h1 { margin: 0; }
+      .status { margin: 0.25rem 0 1.5rem; color: GrayText; }
+      .status[data-connection='synced'] { color: #16803c; }
+      .status[data-connection='offline'] { color: #b45309; }
+      form input { width: 100%; box-sizing: border-box; padding: 0.6rem 0.75rem; font: inherit; border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 0.5rem; background: transparent; }
+      ul { list-style: none; padding: 0; margin: 1rem 0 2rem; }
+      li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0; border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+      li label { flex: 1; display: flex; gap: 0.6rem; align-items: center; }
+      li input:checked + span { text-decoration: line-through; color: GrayText; }
+      li button { border: 0; background: none; font: inherit; font-size: 1.2rem; color: GrayText; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

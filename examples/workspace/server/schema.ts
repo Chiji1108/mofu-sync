@@ -1,83 +1,33 @@
-import type { Reference } from '@mofu-sync/drizzle'
-import { blob, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { attachment, counter, resolve, synced } from '@mofu-sync/drizzle'
+import { yjs } from '@mofu-sync/yjs'
+import { primaryKey, sqliteTable } from 'drizzle-orm/sqlite-core'
+import * as columns from '../shared/columns.ts'
 
-// One workspace's sync actor. Each device declares the same tables in its own library.
+// One workspace's sync actor. A table in `synced` is synced; any other would be this actor's alone.
 
-export const members = sqliteTable('members', {
-  userId: text().primaryKey(),
-  role: text({ enum: ['owner', 'member'] }).notNull(),
-})
-
-export const tasks = sqliteTable('tasks', {
-  id: text().primaryKey(), // made on the device
-  title: text().notNull(),
-  assignee: text(),
-  notes: blob().$type<Uint8Array>(), // a Yjs document
-  done: integer({ mode: 'boolean' }).notNull().default(false),
-  votes: integer().notNull().default(0),
-})
-
-export const channels = sqliteTable('channels', {
-  id: text().primaryKey(),
-  name: text().notNull(),
-})
-
-export const messages = sqliteTable('messages', {
-  id: text().primaryKey(),
-  channelId: text().notNull(),
-  author: text().notNull(),
-  body: text().notNull(),
-})
-
-// Whom each person has blocked. A row is sent to the one who made it only.
-export const blocks = sqliteTable(
-  'blocks',
-  {
-    blocker: text().notNull(),
-    blocked: text().notNull(),
+export const members = synced(sqliteTable('members', columns.member, (t) => [primaryKey({ columns: [t.userId] })]))
+export const channels = synced(sqliteTable('channels', columns.channel))
+export const tasks = synced(sqliteTable('tasks', columns.task), {
+  columnStrategies: {
+    assignee: resolve.rejectConflict(),
+    done: resolve.any(), // once done, done
+    notes: yjs(), // edits by two people merge
+    votes: counter(),
   },
-  (t) => [primaryKey({ columns: [t.blocker, t.blocked] })],
+})
+export const messages = synced(sqliteTable('messages', columns.message), (t) => ({ partitionBy: t.channelId, paged: true }))
+export const reactions = synced(
+  sqliteTable('reactions', columns.reaction, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })]),
+  (t) => ({ parent: { table: messages, by: t.messageId } }),
 )
-
-export const reactions = sqliteTable(
-  'reactions',
-  {
-    messageId: text().notNull(),
-    userId: text().notNull(),
-    emoji: text().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })],
-)
-
-// How far each person has read each channel: the `arrival` of the last
-// message they have seen. A row is sent to the one it is of only.
-export const reads = sqliteTable(
-  'reads',
-  {
-    channelId: text().notNull(),
-    userId: text().notNull(),
-    readTo: integer().notNull(),
-  },
-  (t) => [primaryKey({ columns: [t.channelId, t.userId] })],
-)
-
-// What the app keeps of a photo or a video beside its bytes.
-export type Media = { width?: number; height?: number; seconds?: number }
-
-// A file of a message: a photo, a video, a recording, a document. Its
-// bytes are in R2, and the row holds a reference to them. The row is with
-// everyone as soon as it is written; its bytes follow.
-export const files = sqliteTable('files', {
-  id: text().primaryKey(),
-  messageId: text().notNull(),
-  kind: text({ enum: ['image', 'video', 'audio', 'file'] }).notNull(),
-  file: text({ mode: 'json' }).$type<Reference<Media>>().notNull(),
-  // A small image to show first. The device that sent the file made it.
-  poster: text({ mode: 'json' }).$type<Reference>(),
+export const files = synced(sqliteTable('files', columns.file), (t) => ({
+  parent: { table: messages, by: t.messageId },
+  columnStrategies: { file: attachment(), poster: attachment() },
+}))
+export const blocks = synced(sqliteTable('blocks', columns.block, (t) => [primaryKey({ columns: [t.blocker, t.blocked] })]))
+export const reads = synced(sqliteTable('reads', columns.read, (t) => [primaryKey({ columns: [t.channelId, t.userId] })]), {
+  columnStrategies: { readTo: resolve.max() }, // never moves back
 })
 
-// Not synced: whose own actor is still to hear that their tasks here changed, and at which version the last of it was.
-export const tell = sqliteTable('tell', {
-  person: text().primaryKey(),
-  version: integer().notNull(),
-})
+// Worked out by the server from the rows above, and kept as rows: a row for each member and channel, sent to that member alone.
+export const unreads = synced(sqliteTable('unreads', columns.unread, (t) => [primaryKey({ columns: [t.channelId, t.userId] })]))

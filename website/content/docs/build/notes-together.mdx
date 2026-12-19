@@ -3,11 +3,10 @@ title: "17. Write notes together"
 description: "A column that merges: two people type in one task's notes, and both keep what they typed."
 ---
 
-<Callout title="Proposed API" type="warn">
-Nothing is implemented, so this chapter cannot be run
-yet. The code is taken from [the app](/docs/build), which compiles
-against the API as declarations
-([Packages](/docs/ecosystem/packages#the-proposed-api)).
+<Callout title="Not released" type="warn">
+Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
+this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+[Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
@@ -22,11 +21,11 @@ wrote. Here both stay.
 <Step>
 
 **The notes are a Yjs document, kept whole in one column.** The column
-has been in the table since chapter 1. The definition says how it
+has been in the table since chapter 1. Its strategy says how it
 merges:
 
-```ts title="server/sync.ts"
-column(tasks.notes, yjs()), // edits by two people merge
+```ts title="server/schema.ts"
+notes: yjs(), // edits by two people merge
 ```
 
 </Step>
@@ -37,7 +36,6 @@ a device merges by the same rule. The file says only the format's name,
 `yjs`, so the app gives the library for that name:
 
 ```ts title="web/src/sync.ts"
-// The library for the format the notes are merged by.
 formats: [yjs()],
 ```
 
@@ -173,7 +171,7 @@ it does not have.
   ]}
 />
 
-## Architecture
+## Go deeper
 
 <Cards>
   <Card title="Columns that merge" href="/docs/architecture/conflicts#columns-that-merge">

@@ -18,15 +18,13 @@ What that decides:
   per column, and no log.
 - **Changes sent together.** A device gathers what the app wrote over a
   short moment into one batch, so many edits wake the sync actor once and
-  write one record of the batch. How long it gathers is the app's to set; a
-  chat wants it short.
+  write one record of the batch.
 - **Asleep whenever nothing is said.** Sockets hibernate, and keepalives
   are answered without waking the sync actor.
 - **Nothing kept for good that grows with edits.** The latest state, and
   tombstones and kept answers,
   which are dropped after a period ([Conflict resolution](/docs/architecture/conflicts)).
-  What stays is one number for each device that has sent a batch, and the
-  tombstones where the app says never to expire them.
+  What stays is one number for each device that has sent a batch.
 - **What is downstream costs nothing where it is left out**, and where it is there the actor writes one row for
   each telling, not for each change ([Downstream](/docs/architecture/downstream)). What is read is each row told, once.
 - **A reconnect reads what changed.** Catch-up finds the rows that changed
@@ -39,7 +37,7 @@ that every device ends in the same state.
 
 ## Measured
 
-In workerd on a laptop, with what is [built](/docs/ecosystem/packages#built) (`pnpm measure` in `packages/durable-objects`). Rows are those Cloudflare
+In workerd on a laptop, with what is [built](/docs/reference/packages#built) (`pnpm measure` in `packages/durable-objects`). Rows are those Cloudflare
 counts and bills. Times and memory are this machine's, and say how things grow, not what they are on Cloudflare.
 
 | | Rows read | Rows written | Of which |
@@ -49,8 +47,8 @@ counts and bills. Times and memory are this machine's, and say how things grow, 
 | A device deletes a row | 10 | 4 | the row taken out, its tombstone, the index on the tombstone's key, the client's last batch |
 | The app updates 1 row | 6 | 2 | the row, the index on its version |
 | The app updates 10 rows at once | 42 | 20 | the same, for each |
-| The same, with a `changed` | | +0 | beside what `changed` itself writes |
-| The same, where `changed` throws | | +2 | the event log's entry, and the app's own write that was undone |
+| The same, with an `onChange` | | +0 | beside what `onChange` itself writes |
+| The same, where `onChange` throws | | +2 | the event log's entry, and the app's own write that was undone |
 | A device connects that missed nothing | 3 | 0 | |
 | It missed 10 rows of 10,000 | 12 | 0 | |
 | A new device takes 10,000 rows | 10,004 | 0 | |
@@ -78,6 +76,30 @@ does not, and the 59 MB took 0.8 seconds in place of 0.5. Without anything being
 
 A transaction is not cut, whatever its size: the app writing 50,000 rows in one held everyone up for 1.1 seconds. An app that can write in
 smaller ones should.
+
+**On Cloudflare itself**, once in December 2026, each figure from one run and timed from the laptop that asked:
+
+| Rows of 200 bytes, in one transaction | The transaction | Another request to the same actor waited |
+| --- | --- | --- |
+| 5,000 | 0.5 s | 0.3 s |
+| 20,000 | 1.1 s | 0.9 s |
+| 100,000 | 4.7 s | 4.5 s |
+| 200,000 | 12.8 s | 12.7 s |
+
+Everyone waits for as long as the transaction takes. Where rows are also worked out as it writes (`@mofu-sync/derived`, a
+workspace with seven rules), 100,000 rows in one transaction took 9 seconds and 200,000 took 19; 300,000 went over the 30 seconds
+of processor time an actor has for one request, and the actor was reset. Whether anything of it was kept was not looked at.
+
+`rebuild` and `check` of that workspace, with the rows in one table that has no index for its rule:
+
+| Rows | `check` | `rebuild` | Rows read by each |
+| --- | --- | --- | --- |
+| 50,000 | 0.4 s | 0.4 s | 0.8 million |
+| 100,000 | 0.6 s | 1.0 s | 1.6 million |
+| 200,000 | 1.1 s | 1.0 s | 3.2 million |
+
+So a rebuild is far from the 30 seconds at these sizes, and is billed as sixteen rows read for each row it has. Nothing larger was tried,
+and no other shape of rule.
 
 ## To be measured
 

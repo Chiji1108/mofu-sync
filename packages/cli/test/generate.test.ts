@@ -7,7 +7,7 @@ const manifest: Manifest = {
   actor: 'teamSpace',
   tables: [
     { name: 'notes', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, representation: 'value' }, { name: 'body', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }], partitionBy: 'id', paged: true },
-    { name: 'stars', key: ['noteId', 'by'], columns: [{ name: 'noteId', type: 'text', nullable: false, representation: 'value' }, { name: 'by', type: 'text', nullable: false, representation: 'value' }, { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true }], paged: false, follows: { table: 'notes', by: ['noteId'] } },
+    { name: 'stars', key: ['noteId', 'by'], columns: [{ name: 'noteId', type: 'text', nullable: false, representation: 'value' }, { name: 'by', type: 'text', nullable: false, representation: 'value' }, { name: 'file', type: 'text', nullable: true, representation: 'value', attachment: true }], paged: false, parent: { table: 'notes', by: ['noteId'] } },
   ],
 }
 const definition: Definition = { format: 1, digest: digest(manifest), manifest }
@@ -36,9 +36,10 @@ test('every file holds the digest, every table and every column, and is named fo
   for (const [path, mark] of [['a.ts', "attachment: true }"], ['a.swift', 'attachment: true)'], ['a.kt', 'attachment = true)'], ['a.rs', 'attachment: true }']] as const) {
     assert.equal(files.get(path)!.split(mark).length, 2, path)
   }
-  assert.ok(files.get('a.ts')!.includes('export const teamSpace: Definition'))
+  assert.ok(files.get('a.ts')!.includes('export const teamSpace = {') && files.get('a.ts')!.includes('} as const satisfies Definition'))
   assert.ok(files.get('a.swift')!.includes('static let teamSpace = Definition('))
   assert.ok(files.get('a.kt')!.includes('package com.example\n') && files.get('a.kt')!.includes('val teamSpace = Definition('))
+  assert.ok(files.get('a.kt')!.includes(`object StarsSync {\n    private const val ROW = "FROM mofu_rows WHERE actor = stars.teamSpace AND \\"table\\" = 'stars' AND \\"key\\" = quote(stars.noteId) || ',' || quote(stars.by)"`))
   assert.ok(files.get('a.rs')!.includes('pub static TEAM_SPACE: Definition'))
 })
 

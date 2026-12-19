@@ -26,7 +26,8 @@ whatever is sent before it.
 A device told *refused*, for whichever reason, tells the app, and **does not connect again by itself**:
 not after a time, and not as the network comes back. The app has it connect.
 It loses nothing: its rows, its cursor, its outbox and its attachments are as they were, and the
-app may go on writing.
+app may go on writing. What is on the device is removed by the app alone
+([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)).
 
 **Everything else is *offline*.** A socket that does not open, or closes without a word, says nothing of
 access, and the device connects again by itself.

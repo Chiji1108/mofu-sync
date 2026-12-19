@@ -5,12 +5,16 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import dev.mofusync.room.AttachmentLocation
 import dev.mofusync.room.Mofu
-import dev.mofusync.room.Outcome
+import dev.mofusync.room.AttachmentFiles
+import dev.mofusync.room.Failure
+import dev.mofusync.room.SyncedTables
 import dev.mofusync.room.Reference
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 suspend fun sessionToken(): String? = null
 
@@ -19,38 +23,28 @@ suspend fun start(context: Context, me: String): Pair<AppDatabase, Mofu> {
     val db = Room.databaseBuilder<AppDatabase>(context, "workspace-$me.db")
         .setDriver(BundledSQLiteDriver())
         .build()
-    val mofu = Mofu.start(db, account = me) {
-        server("https://workspace.example/sync")
-        token(::sessionToken)
-        // What is synced, and how, is in the generated definition. The app
-        // says which of its entities hold it, and the column for the actor.
-        holds(Sync.workspace) {
-            tables(TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class)
-            actor("workspace")
-        }
+    val mofu = Mofu.start(
+        db,
+        identity = me,
+        server = "https://workspace.example/sync",
+        token = ::sessionToken,
+        tables = listOf(SyncedTables(Sync.workspace, TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class)),
         // Where this device keeps the bytes of photos, videos and documents.
-        attachments(File(context.filesDir, "files-$me"))
-    }
+        attachments = AttachmentFiles(File(context.filesDir, "files-$me")),
+    )
     return db to mofu
 }
 
-suspend fun openChannel(mofu: Mofu) {
-    // Hold a workspace: its tasks arrive whole, its messages by the channel.
-    val workspace = mofu.actor("workspaces/design-team")
-    workspace.connect()
-    val channel = workspace.partition(MessageEntity::class, "development")
-
-    // The newest page now, and every new message from here on.
-    channel.want()
+// For a screen: `LaunchedEffect(channel) { channel.hold() }` keeps it for as long as the screen is there.
+suspend fun openChannel(mofu: Mofu) = coroutineScope {
+    val channel = mofu.actor(Sync.workspace, "design-team").partition<MessageEntity>("development")
+    val held = launch { channel.hold() }
 
     // The person scrolls up.
-    val held = channel.older()
-    if (held?.after == 0L) {
-        // Nothing older to ask for: the app shows the start of the channel.
-    }
+    if (channel.ranges.value.firstOrNull()?.hasOlder == true) channel.loadOlder()
 
     // The person leaves the channel.
-    channel.letGo()
+    held.cancel()
 }
 
 suspend fun send(db: AppDatabase, body: String) {
@@ -59,7 +53,7 @@ suspend fun send(db: AppDatabase, body: String) {
     db.messages().insert(
         MessageEntity(
             id = UUID.randomUUID().toString(),
-            workspace = "workspaces/design-team",
+            workspace = "design-team",
             channelId = "development",
             author = "charlie",
             body = body,
@@ -71,13 +65,13 @@ suspend fun send(db: AppDatabase, body: String) {
 // and are with everyone in a moment. The bytes follow, and until they
 // reach the server this device alone has them.
 suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
-    val workspace = mofu.actor("workspaces/design-team")
+    val workspace = mofu.actor(Sync.workspace, "design-team")
     // Copied into this device's store. Nothing waits for the server.
     val file = workspace.attachments.create(photo, type = "image/jpeg", name = photo.name)
     val messageId = UUID.randomUUID().toString()
     db.files().insert(
-        MessageEntity(id = messageId, workspace = "workspaces/design-team", channelId = "development", author = "charlie", body = ""),
-        FileEntity(id = UUID.randomUUID().toString(), workspace = "workspaces/design-team", messageId = messageId, kind = "image", file = file.json),
+        MessageEntity(id = messageId, workspace = "design-team", channelId = "development", author = "charlie", body = ""),
+        FileEntity(id = UUID.randomUUID().toString(), workspace = "design-team", messageId = messageId, kind = "image", file = file.json),
     )
 }
 
@@ -87,10 +81,10 @@ suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
 // the flow goes on, and says when they are.
 suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
     val reference = Reference.parse(row.file)
-    return mofu.actor(row.workspace).attachments.location(reference).map { location ->
+    return mofu.actor(Sync.workspace, row.workspace).attachments.location(reference).map { location ->
         when (location) {
             is AttachmentLocation.OnDevice, is AttachmentLocation.OnServer -> location
-            AttachmentLocation.Pending, AttachmentLocation.Nowhere -> null
+            AttachmentLocation.Pending, AttachmentLocation.Unavailable, null -> null
         }
     }
 }
@@ -98,12 +92,12 @@ suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
 suspend fun listen(mofu: Mofu) {
     // An operation that was not applied. The row is already as the server has it;
     // this is for telling the person.
-    mofu.outcomes.collect { op ->
-        when (val outcome = op.outcome) {
-            is Outcome.Rejected -> println("${op.table} was not saved: ${outcome.reason}")
-            Outcome.Gone -> println("${op.table} was deleted before your change arrived")
-            Outcome.Removed -> println("a change to ${op.table} may not have been saved")
-            Outcome.Reset -> println("a change to ${op.table} was not sent, and will not be")
+    mofu.failedChanges.collect { change ->
+        when (val failure = change.failure) {
+            is Failure.Rejected -> println("${change.table} was not saved: ${failure.reason}")
+            Failure.RowDeleted -> println("${change.table} was deleted before your change arrived")
+            Failure.Unknown -> println("a change to ${change.table} may not have been saved")
+            Failure.NotSent -> println("a change to ${change.table} was not sent, and will not be")
         }
     }
 }

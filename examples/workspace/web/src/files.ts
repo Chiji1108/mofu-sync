@@ -13,16 +13,16 @@ import type { Workspace } from './workspace.ts'
 // alone, so a file it refused would leave its message behind, empty.
 const largest = 2 * 1024 ** 3
 
-export async function sendFile(actor: Workspace, workspace: string, channelId: string, picked: File) {
+export async function sendFile(workspace: Workspace, channelId: string, picked: File) {
   if (picked.size === 0 || picked.size > largest) return say('A file is sent up to 2 GB, and not empty')
   const { kind, media, poster } = await describe(picked)
   // Copied into this browser's store. Nothing waits for the server.
-  const file = await actor.attachments.create(picked, { name: picked.name, type: picked.type, app: media })
-  const small = poster && (await actor.attachments.create(poster, { type: poster.type }))
+  const file = await workspace.attachments.create(picked, { meta: media })
+  const small = poster && (await workspace.attachments.create(poster))
   const messageId = crypto.randomUUID()
   // The message and its file, as one transaction.
   await db.batch([
-    db.insert(messages).values({ id: messageId, workspace, channelId, author: me, body: '' }),
-    db.insert(files).values({ id: crypto.randomUUID(), workspace, messageId, kind, file, poster: small }),
+    db.insert(messages).values({ id: messageId, workspace: workspace.id, channelId, author: me, body: '' }),
+    db.insert(files).values({ id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small }),
   ])
 }

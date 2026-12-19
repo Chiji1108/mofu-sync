@@ -14,7 +14,8 @@ On the device Mofu is not a database and brings no query API of its own.
 It sits inside the data library the app already uses (Drizzle, SQLiteData,
 Room or SeaORM), so the models and the queries stay as they are.
 
-Nothing is implemented yet. [The design](website/content/docs/index.md) and
+Nothing is released yet. The server and the browser's client are built in part
+([what is there](website/content/docs/reference/packages.md#built)). [The design](website/content/docs/index.md) and
 [the protocol](website/content/docs/spec/index.md), which says what a
 device and a sync actor say to each other, are the pages of the site in
 [`website/`](website/), published at <https://mofusync.dev>.

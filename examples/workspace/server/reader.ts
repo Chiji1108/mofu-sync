@@ -1,17 +1,16 @@
 import { projection } from '@mofu-sync/d1'
-import { reader, type Stream } from '@mofu-sync/k2'
-import * as schema from './schema.ts'
-import { tellAllAgain } from './workspaces.ts'
+import { workspace } from './sync.ts'
+import type { WorkspaceActor } from './workspace.ts'
+import { liveWorkspaces } from './workspaces.ts'
 
-type Env = { CHANGES: Stream; SEARCH: D1Database; DB: D1Database }
+// A Worker's binding to a stream writes to it and does not read: the reader has the stream's address and a token that may consume.
+type Env = { CHANGES_URL: string; CHANGES_TOKEN: string; SEARCH: D1Database; DB: D1Database; WORKSPACES: DurableObjectNamespace<WorkspaceActor> }
 
-// A Worker of its own, on a timer: it follows every workspace's rows.
-
-export default reader<Env>((env) => ({
-  stream: env.CHANGES,
-  // Messages of every workspace in one database, to search across them,
-  // and the members, to say whose they are to read.
-  into: projection({ database: env.SEARCH, schema, tables: ['messages', 'members'] }),
-  // The first time, and when it was away for too long: every workspace tells of itself again.
-  missed: () => tellAllAgain(env),
+// A Worker of its own, on a timer: it keeps the messages and the members of every workspace in one database.
+export default projection<Env>((env) => ({
+  from: { endpoint: env.CHANGES_URL, token: env.CHANGES_TOKEN },
+  to: env.SEARCH,
+  definition: workspace,
+  // Whom to ask for everything again, where it is new or has missed some.
+  actors: { namespace: env.WORKSPACES, ids: () => liveWorkspaces(env) },
 }))

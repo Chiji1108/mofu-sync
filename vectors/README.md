@@ -161,3 +161,10 @@ meaning between the socket and HTTP.
 - **Only the end**, but for what is said of attachments. What else holds
   part of the way through a history is asserted in the model's tests and
   is not in the file.
+
+## Sizes
+
+`sizes/` is written by hand, not by the model. `row.json` has values and rows with the bytes a row counts
+of them, and whether the row is within the limit: a text is its UTF-8, a blob its bytes (in hex here, and
+`repeat` times over where it says so), an integer or a float 8, a null nothing. `relay.json` has values
+with the bytes they count against what is relayed: their UTF-8 as JSON, written as RFC 8785 writes it.

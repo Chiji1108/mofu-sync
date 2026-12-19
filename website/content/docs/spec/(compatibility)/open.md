@@ -2,32 +2,22 @@
 title: Open questions
 ---
 
-- The largest message and page, in bytes. A row is
-  2 MB at most ([Terms](/docs/spec/terms#data-model)), a host takes a
-  message of 32 MiB, and the numbers follow from how many rows a batch,
-  a page and a transaction may hold. A page also carries the rows that
-  follow its rows, all of them, so one row with very many has a page as large as they are
+- The largest message, in bytes. A row is
+  2 MB at most ([Terms](/docs/spec/terms#data-model)), and a host takes a
+  message of 32 MiB. What the implementations do: a device closes a batch at about 1 MB of operations as UTF-8, with what their documents send, and an
+  operation alone may be larger, though not past 32 MiB, as its values are a row's; a batch sent again is sent as it was the first time. An actor sends a difference in parts of about 1 MB as UTF-8, and ends a page before a row that has no room in it with all that follow it; a row with all that follow it is never more than itself and 2 MB
+  ([Terms](/docs/spec/terms#data-model)). The protocol names no figure for a message.
+- **A page in parts.** It was built and taken out again: the actor kept a place within one row's family with each connection, a difference in flight waited for it,
+  and a device still had to hold every part. A bound on what follows a row took its place
   ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
-- **A page too large for the actor.** A row and all that follow it are one message, however large together. Few rows are enough: 500 of 100 KB each took
-  216 MB ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)). The actor needs a bound in
-  bytes, since running out of memory stops it for everyone, and the device asks for the same again. What is considered:
-  - **Refuse.** The actor counts the bytes as it reads, stops at the bound, and answers that this row is too large to send. Small, and it protects everyone
-    else. The device has to know not to ask again, the app has to be told, and the row cannot be reached.
-  - **Send the page in parts**, as a difference is, each asked for with *next*. The actor then holds one part at a time, and nothing is out of reach. It
-    needs the rows as they were when the page was begun, and the place reached within one row's family. The device
-    still keeps all of it aside.
-  - **Refuse the write** that would make the family too large. The size must then be known at each write, which is a count kept beside every parent
-    and wrong for a family whose rows are sent to some only.
-
-  The first is needed whichever is chosen, as the parts of a device that keeps them aside have an end too. Whether the second is worth its
-  rules depends on whether apps have such rows; a partition of its own serves those that grow.
-- **The room a device needs for parts it keeps aside.** Beside the rows it has, it holds what is sent until the last part: in a full resync as much as the actor's
-  tables. To be measured on phones and in browsers, with what a device does where there is
-  no room: it must keep its rows and its outbox, and tell the app.
-- **A device too slow for the room an actor gives it.** Where the rows are written over faster than it takes them, and more would have to be kept for it than the
-  actor allows, it is closed and begins again, and may be closed again. Whether it should be told, so that the app can say so, is not settled.
-- How a row's size is counted alike on a device and on the actor, so
-  that a device can tell before it sends.
+- **The room a device needs for a difference it keeps aside.** The client keeps the parts in a table of its database until the last, and takes them in a
+  table at a time and a thousand rows at a time. The keys of the rows it goes through are in a table of its database too, so the room in memory is that of a thousand rows, however
+  many there are. Tried on SQLite in Node with a file: 1,600,000 small rows were taken in by a process whose heap may be 64 MB, with a heap of about 50 MB, the same as for
+  100,000; a message that is not in parts is still held whole, as it came. On disk it needs the difference once more beside the rows, and their keys, until it is taken in. To be measured on phones and in browsers, with what a device
+  does where there is no room: it must keep its rows and its outbox, and tell the app.
+- **A device too slow for the room an actor gives it.** The actor that is built closes such a device only while another is being sent parts too, so one of them
+  always comes to its end and a device that begins again is not closed for ever. What it keeps for the last one is not bounded but by the difference itself: an actor whose
+  storage is nearly full has no room for that, and what happens then was not tried. A device that is sent changes faster than its link carries them never catches up, in any design.
 - How a device learns that a merging column's document is near the
   largest row, in time for the app to have the column restarted.
 - What it costs an actor to find a partition's rows in the order they
@@ -45,14 +35,19 @@ title: Open questions
   is not settled.
 - Whether the app's check may set a column the change did not carry (a
   time of last edit, set by the server).
-- Whether a batch can ask to be applied all or nothing. That alone would
-  keep the changes of one transaction of the app's together: a device
-  reads its outbox only between transactions, so a batch is always made of
-  whole ones, and what the actor makes of a batch reaches other devices as
-  one change. What it would not give is judging each transaction of a
-  batch apart. For that the outbox would have to say where each ends, which a
-  trigger cannot see and a commit hook cannot write; and Room has no such
-  hook.
+- An atomic transaction and a merging column. A write of a document is said by the
+  operation that already waits for that document, where one does
+  ([A column that merges](/docs/spec/device-state#a-column-that-merges)), and what it sends is worked out
+  as it is sent. So it could be neither kept in the transaction nor counted in its size, and the device
+  refuses it there. Whether such a write should make an operation of its own, with what it sends kept, is not settled.
+- An atomic transaction is of one sync actor, and a write in it to the rows of another is refused. Writes to the rows of two
+  actors that stand or fall together are not there, and nothing here could give them:
+  no actor judges what another holds.
+- How an app opens an atomic transaction where the app's own transaction
+  is not handed to it by a call of Mofu's: Room, SwiftData and SeaORM each
+  open theirs in their own way. The mark is a row written inside the
+  transaction, which any of them can write; what the call looks like in each
+  is not settled.
 - A row replaced without a delete being seen (`INSERT OR REPLACE` does
   this unless SQLite is told to run the delete triggers). Seen, it is a
   delete and an insert of a new generation. Unseen, the device must tell
@@ -72,7 +67,7 @@ title: Open questions
   itself for restored.
 - What the [model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
   does not cover, and so has only been read: operations joined in a
-  batch; what is sent in parts, and a page that comes between them (the server's and the client's tests do); the resolutions *any*, *all* and *server*; a map; a value the
+  batch; what is sent in parts, and a page that comes between them (the server's and the client's tests do); the resolutions *any*, *all* and *server*; a value the
   app's check corrects; a format's own merge (the model's document is a
   set, merged by union); schemas.
 - A write of a merging column that the app's check refuses, while a
@@ -84,8 +79,8 @@ title: Open questions
   by its row.
 - Whether a merging column takes a version when a merge payload is merged. No
   device reads one: nothing is judged against it.
-- The largest presence. All the presences of a socket must fit in what
-  the host keeps with it, which is read as 2KB and not tried. And how
+- The largest presence. The server that is built keeps 4,000 bytes of
+  JSON for all of a socket's, each counted as [what is relayed](/docs/spec/presence-and-broadcast) is, and passes over what does not fit; the protocol names no figure. And how
   often a device may say one before the actor passes over the rest.
 - Whether a rejected `say` should be told to its sender.
 - Which differences between two manifests an actor may take

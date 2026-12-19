@@ -18,37 +18,29 @@ title: Open questions
   - the model's operations each write one column, and it joins none. That
     an update of several columns loses only the restarted one, and that
     writes made before and after a column was restarted are never joined, are written in
-    the specification and not held by the model. It has no map either;
+    the specification and not held by the model;
   - how a client hands the app a merging column's new document, and what
     a Yjs binding does with the editor that held the old one;
   - what an app shows for a write answered `reset`: the reason is plain,
     the wording is the app's;
-  - whether `restartColumns(table, key, values)`, shaped like `update`,
-    reads better than a call that names one column.
 - What writing the server's API as types turned up
-  ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
+  ([The proposed API](/docs/reference/packages#the-proposed-api)):
   - whether the app's own writes on the server could be plain Drizzle
     writes, recorded by triggers as on a device, in place of calls to
     Mofu that name a row by its key's columns;
   - how a row names its parent where the parent's key is several
     columns, since Drizzle's types do not carry such a key and the order
     of the columns is then checked only when the actor starts;
-  - whether one check for a table, given the kind of change, reads
-    better than a function for each kind: only an insert may say whom a
-    row excludes, and the types do not say so;
-  - whether who is asking is always settled in the Worker, as sketched,
+  - that only an insert may say whom a row excludes is not in the types;
+  - whether who is asking is always settled in the Worker, as it is,
     or may also be settled in the actor.
 - What writing the devices' API turned up
-  ([The proposed API](/docs/ecosystem/packages#the-proposed-api)):
+  ([The proposed API](/docs/reference/packages#the-proposed-api)):
   - a composite primary key reads differently in each library: SeaORM
     and Room declare it on the entity, and the SQLiteData table in the
     example declares none, leaving it to where the table is created. A
     row's key is passed to Mofu as text in two of the three sketches,
     which is not enough for such a key;
-  - the name a device knows a sync actor by, the value of the column
-    that holds a row's sync actor, and what the app's Worker routes by
-    are one string in the example. Nothing yet says they must be, or
-    checks that they are;
   - a partition is named by one text value in Swift, Kotlin and Rust. In JavaScript it may be a number too, and is
     left out for a table that is held by the page and not partitioned;
   - Room does not use a column's default when an entity is inserted, so
@@ -58,10 +50,10 @@ title: Open questions
     on Room's tables. The client rests on it, and it is to be tried.
 - Presence and broadcast ([Presence and broadcast](/docs/architecture/presence-and-broadcast))
   are in the design, the protocol ([its page](/docs/spec/presence-and-broadcast)),
-  the model and the browser's proposed API. Still open:
-  - what a Durable Object keeps with a socket is read as 2KB, from
-    PartyKit's pages and not Cloudflare's, and whether it is still there
-    after the object sleeps was not said; nor is it known what waking
+  the model, the server and the browser's client. Still open:
+  - a connection's presences are kept with its socket, also while the object sleeps, which was tried in `workerd`. Whether the 4,000
+    bytes the server allows always fit there was not tried;
+  - it is not known what waking
     for each message costs beside a row written;
   - whether the actor should send only to some sockets (those with a
     channel open). A socket can carry tags to send by, but a tag is set
@@ -72,11 +64,11 @@ title: Open questions
     all, or asks for them;
   - the calls in Swift, Kotlin and Rust are not written.
 - The sync definition ([The sync definition](/docs/architecture/definition))
-  is in the proposed APIs of all four clients, the example, and the
+  is in the APIs of all four clients, the example, and the
   protocol's hello. Still open:
   - `mofu generate` is built, and the example's files are what it
-    writes. `mofu check` (each platform's tables against the manifests)
-    and `mofu breaking` (the manifests against another commit's) are not;
+    writes, and `mofu check` runs the migrations that are SQL files, and `mofu breaking` compares the definitions with another commit's manifests. Not
+    built: a check of Room's and SQLiteData's migrations, or of a migration over rows that are there;
   - a manifest does not say whether a column has a default, so what
     compares two manifests cannot tell a new column that is safe (one
     with a default) from one that is not, unless it is nullable;
@@ -101,9 +93,10 @@ title: Open questions
     measured;
   - a counter whose sum does not fit 64 bits is rejected, and the device
     has no way to say so before it sends;
-  - `set()` and `map()` hold JSON in a text column. Which values an
-    element or a key's value may be, and how two JSON texts of one value
-    are known to be equal, is not written. A map is not in the model;
+  - a key of a `map()` holds a text, a number, true, false or null, and
+    two are one where they are the same value of the same kind
+    ([Definition](/docs/spec/definition)). A map of maps is not there: an
+    app that wants one writes its keys as paths, or keeps a document;
   - `any()`, `all()` and `resolve()` are in the API; the model
     runs *overwrite*, *reject*, *latest edit*, *first*, *max* and *min*;
   - what a device may show before the server answers. It shows what its
@@ -114,7 +107,7 @@ title: Open questions
 - Columns that merge ([Conflict resolution](/docs/architecture/conflicts#columns-that-merge))
   are in the design, the protocol
   ([A column that merges](/docs/spec/device-state#a-column-that-merges)),
-  the model and the proposed API. Still open:
+  the model, the server and the browser's client. Still open:
   - the model's document is a set merged by union. That a library's own
     merge keeps what the rules need of it (any order, twice the same)
     is taken on trust;
@@ -128,7 +121,7 @@ title: Open questions
   - Yjs in Swift and Kotlin has not been looked into, so the example's
     three native apps leave the column out.
 - The line between a client's core and its two parts
-  ([Packages](/docs/ecosystem/packages#the-three-parts-of-a-client))
+  ([Packages](/docs/reference/packages#the-three-parts-of-a-client))
   is written once, for JavaScript, and has met one SQLite and one
   library. Whether it holds for a second of each (expo-sqlite, say) is
   not known, and neither is what it looks like in Swift, Kotlin and Rust,
@@ -160,8 +153,8 @@ title: Open questions
     at least be told that something was lost.
 - What is not yet known of what is downstream: how K2, D1, Vectorize and Workers AI behave together, the stream's
   cost, and how long to wait before telling ([Downstream](/docs/architecture/downstream#not-yet-known)).
-- Attachments are a design, a page of the specification, a model of
-  their own, and a proposed API the example compiles against. What is not yet known of them is on
+- Attachments are built on the server and in the browser's client, and have met only the R2 that Miniflare
+  runs. What is not yet known of them is on
   [their page](/docs/architecture/attachments#not-yet-known). First to
   settle: what asking the actor at each request costs a video.
 - The limits on what is synced are decided ([Limits](/docs/architecture/tables#limits));
@@ -179,15 +172,17 @@ title: Open questions
   ([Noticing](/docs/architecture/device#noticing)). sqlx has a commit hook
   for a connection and a call made for every new connection of a pool, and
   SeaORM takes a pool the app has built. Not yet tried together.
-- Whether a batch may be applied all or nothing. That is what would make
-  several rows the app wrote in one transaction arrive together or not at
-  all ([Open questions](/docs/spec/open)).
+- How an app opens an atomic transaction in Swift, Kotlin and Rust. In TypeScript
+  `actor.atomic(body)` hands the app the transaction of the package for its SQLite, and what is
+  written in it to that actor's rows is applied all or none. A write of a document is refused in one, and so is a write to
+  another sync actor's rows ([Open questions](/docs/spec/open)).
 - What an actor costs on Cloudflare itself. Rows read and written, memory and time are
-  [measured](/docs/architecture/cost#measured) in workerd on a laptop. To be tried there: how long a large transaction holds everyone up,
+  [measured](/docs/architecture/cost#measured) in workerd on a laptop. A large transaction and a rebuild of worked-out rows were [timed there once](/docs/architecture/cost#measured). To be tried there:
   the memory of parts where many devices come back at once on slow links or with a larger database
   ([20 on a fast one lived](/docs/project/catch-up-compared#on-cloudflare)), and that an index is billed as the rows it counts.
-- Whether a device that is sent parts catches up while writes go on faster than it takes them, and the room it needs to keep the parts aside
-  ([the specification's open points](/docs/spec/open)). The first is known to fail.
+- The room a device needs to keep the parts of a difference aside ([the specification's open points](/docs/spec/open)). A device that is sent parts
+  while rows are written over now comes to its end: the last one being sent parts is not closed for the room its copies take
+  ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)).
 - An entry of the event log is one row of SQLite's, 2 MB at most. A row near that size, changed while `changed` throws, does not fit with what
   it held before, and its transaction fails.
 - What the triggers cost the app's writes on a device, measured, before the
@@ -201,8 +196,6 @@ title: Open questions
   absence in a table of many partitions, what the actor does with a page
   of more bytes than it can send, and whether a deleted row may leave the rows
   that followed it ([What is not settled](/docs/architecture/placement#what-is-not-settled)).
-- Files (pictures and other large values). Left to the app in the first
-  version: it keeps them where it likes and syncs a reference.
 - Observing a real app ([Observing](/docs/architecture/observing)): what
   each client must expose of its pending changes, whether watching a
   Durable Object keeps it awake, and who may watch a deployed one. The
@@ -243,9 +236,16 @@ title: Open questions
   that finds its own sync state broken should reset too: neither the
   specification nor the model has that cause.
 - **What the first client found the API does not say.**
-  - With more than one definition, which of them a sync actor's name is of.
-  - How a tab that does not hold the lock has an actor connected, and hears its status.
   - How a connection that has died without closing is noticed.
+- **Holding, and what follows from it** ([Holding many, connected to some](/docs/architecture/device#holding-many-connected-to-some)). It was
+  tried on SQLocal and Node's SQLite, in a copy of the client. Not tried, or not settled:
+  - `hold()` in Swift, Kotlin and Rust, which are types only, and an iPhone app and its widget that hold from two processes;
+  - that a server which does not answer is `offline` after ten seconds;
+  - whether seven days is the right time to keep what nobody holds. It is a guess;
+  - a device whose storage is full: what `load…` says, and what is given up first;
+  - going back to a channel that was left shows its rows at once, with nothing empty between: so in 50 of 50 tries in Chrome, and once not
+    in 50 on a machine busy with other work. It is not promised;
+  - hooks for Solid, which follow React's.
 - **A row made and deleted before the server had either is sent all the same.** The server reads its words, and so does whatever follows the
   changes; and where the two fall into two batches, other devices are shown the row in between ([chapter 14](/docs/build/edit-and-unsend)). A
   device could leave both out where neither is in a batch yet. It could not where the insert is in one that may have arrived, so
@@ -261,6 +261,5 @@ title: Open questions
   to be tried on devices. Whether iOS should also keep a file left out
   of backup, to catch a phone erased and restored, which the keychain
   does not. Whether a desktop marker tied to the machine is worth
-  having. How `startAsNewClient()` is offered to the person: asked, or
-  done for them with a notice.
+  having.
 - The rest of [the protocol's own list](/docs/spec/open).

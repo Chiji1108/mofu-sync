@@ -7,11 +7,12 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import sqlocal from 'sqlocal/vite'
 import { createServer, type Plugin } from 'vite'
-import { Host } from '../../../../packages/durable-objects/test/host.ts'
 import { inChrome } from '../../../../packages/sqlocal/test/chrome.ts'
+import { worker } from './worker.ts'
 
-// The example app in a Chrome, several devices of it side by side, on the client that is built and an actor in workerd.
-// Its screens, queries and checks are the example's own files. `instead` has what stands for the parts that are not built.
+// The example app in a Chrome, several devices of it side by side, and its actors in workerd, with the R2 that Miniflare runs.
+// Its screens, queries and checks are the example's own files, on Mofu's own packages. `instead` has who is signed in and where
+// the server is: many people in one browser, which a cookie cannot say. Signing in itself is in `server.test.ts`.
 // With `OPEN=1` it is only served, to be looked at: the last address it prints runs the tests, and the others are the app.
 
 const here = import.meta.dirname
@@ -22,18 +23,16 @@ const instead: Plugin = {
     if (!importer || !/^(\.|@\/)/.test(source)) return
     const found = await this.resolve(source, importer, { ...options, skipSelf: true })
     const name = found && basename(found.id)
-    if (name && dirname(found.id) === src && ['sync.ts', 'session.ts', 'mine.ts', 'presence.ts', 'files.ts', 'FileOf.tsx', 'keep.ts'].includes(name)) return `${here}/instead/${name}`
+    if (name && dirname(found.id) === src && ['sync.ts', 'session.ts'].includes(name)) return `${here}/instead/${name}`
   },
 }
 
 const folder = mkdtempSync(`${tmpdir()}/mofu-workspace-`)
-const proposed = `${here}/proposed.ts`
-const alias = Object.fromEntries(['durable-objects', 'd1', 'r2', 'k2'].map((p) => [`@mofu-sync/${p}`, proposed]))
-const host = await new Host(mkdtempSync(`${folder}/h-`), { entry: `${here}/actor.ts`, alias }).start()
+const host = await worker(`${here}/actor.ts`, { WORKSPACES: 'TestWorkspace', PEOPLE: 'PersonActor' })
 const server = await createServer({
   configFile: false, root: resolve(here, '..'), logLevel: 'error', cacheDir: `${folder}/vite`,
   plugins: [instead, react(), tailwindcss(), sqlocal()],
-  resolve: { alias: { '@': src } },
+  resolve: { alias: { '@': src, '@mofu-sync/opfs': resolve(here, '../../../../packages/opfs/src/index.ts') } },
   optimizeDeps: { entries: ['src/main.tsx', 'test/page.ts'] },
   server: { port: 5198, fs: { allow: [resolve(here, '../../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
 })

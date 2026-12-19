@@ -2,18 +2,18 @@
 
 import type { Definition } from '@mofu-sync/client'
 
-export const workspace: Definition = {
+export const workspace = {
   format: 1,
-  digest: '87aee75d6c3e35e5',
+  digest: 'b0571bb1c13d532a',
   manifest: {
     actor: 'workspace',
     tables: [
       {
-        name: 'members',
-        key: ['userId'],
+        name: 'blocks',
+        key: ['blocker', 'blocked'],
         columns: [
-          { name: 'userId', type: 'text', nullable: false, representation: 'value' },
-          { name: 'role', type: 'text', nullable: false, representation: 'value' },
+          { name: 'blocker', type: 'text', nullable: false, representation: 'value' },
+          { name: 'blocked', type: 'text', nullable: false, representation: 'value' },
         ],
         paged: false,
       },
@@ -27,15 +27,24 @@ export const workspace: Definition = {
         paged: false,
       },
       {
-        name: 'tasks',
+        name: 'files',
         key: ['id'],
         columns: [
           { name: 'id', type: 'text', nullable: false, representation: 'value' },
-          { name: 'title', type: 'text', nullable: false, representation: 'value' },
-          { name: 'assignee', type: 'text', nullable: true, representation: 'value' },
-          { name: 'notes', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' },
-          { name: 'done', type: 'integer', nullable: false, representation: 'value' },
-          { name: 'votes', type: 'integer', nullable: false, representation: 'counter' },
+          { name: 'messageId', type: 'text', nullable: false, representation: 'value' },
+          { name: 'kind', type: 'text', nullable: false, representation: 'value' },
+          { name: 'file', type: 'text', nullable: false, representation: 'value', attachment: true },
+          { name: 'poster', type: 'text', nullable: true, representation: 'value', attachment: true },
+        ],
+        paged: false,
+        parent: { table: 'messages', by: ['messageId'] },
+      },
+      {
+        name: 'members',
+        key: ['userId'],
+        columns: [
+          { name: 'userId', type: 'text', nullable: false, representation: 'value' },
+          { name: 'role', type: 'text', nullable: false, representation: 'value' },
         ],
         paged: false,
       },
@@ -60,29 +69,7 @@ export const workspace: Definition = {
           { name: 'emoji', type: 'text', nullable: false, representation: 'value' },
         ],
         paged: false,
-        follows: { table: 'messages', by: ['messageId'] },
-      },
-      {
-        name: 'files',
-        key: ['id'],
-        columns: [
-          { name: 'id', type: 'text', nullable: false, representation: 'value' },
-          { name: 'messageId', type: 'text', nullable: false, representation: 'value' },
-          { name: 'kind', type: 'text', nullable: false, representation: 'value' },
-          { name: 'file', type: 'text', nullable: false, representation: 'value', attachment: true },
-          { name: 'poster', type: 'text', nullable: true, representation: 'value', attachment: true },
-        ],
-        paged: false,
-        follows: { table: 'messages', by: ['messageId'] },
-      },
-      {
-        name: 'blocks',
-        key: ['blocker', 'blocked'],
-        columns: [
-          { name: 'blocker', type: 'text', nullable: false, representation: 'value' },
-          { name: 'blocked', type: 'text', nullable: false, representation: 'value' },
-        ],
-        paged: false,
+        parent: { table: 'messages', by: ['messageId'] },
       },
       {
         name: 'reads',
@@ -94,11 +81,34 @@ export const workspace: Definition = {
         ],
         paged: false,
       },
+      {
+        name: 'tasks',
+        key: ['id'],
+        columns: [
+          { name: 'id', type: 'text', nullable: false, representation: 'value' },
+          { name: 'title', type: 'text', nullable: false, representation: 'value' },
+          { name: 'assignee', type: 'text', nullable: true, representation: 'value' },
+          { name: 'notes', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' },
+          { name: 'done', type: 'integer', nullable: false, representation: 'value' },
+          { name: 'votes', type: 'integer', nullable: false, representation: 'counter' },
+        ],
+        paged: false,
+      },
+      {
+        name: 'unreads',
+        key: ['channelId', 'userId'],
+        columns: [
+          { name: 'channelId', type: 'text', nullable: false, representation: 'value' },
+          { name: 'userId', type: 'text', nullable: false, representation: 'value' },
+          { name: 'unread', type: 'integer', nullable: false, representation: 'value' },
+        ],
+        paged: false,
+      },
     ],
   },
-}
+} as const satisfies Definition
 
-export const person: Definition = {
+export const person = {
   format: 1,
   digest: '4b8512bf7ec83205',
   manifest: {
@@ -117,4 +127,4 @@ export const person: Definition = {
       },
     ],
   },
-}
+} as const satisfies Definition

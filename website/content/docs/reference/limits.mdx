@@ -1,0 +1,56 @@
+---
+title: Limits
+description: The numbers Mofu holds to, and what happens at each.
+---
+
+<Callout title="Not released" type="warn">
+These are the numbers in the code today, and may change before the first release. Cloudflare's own limits are beside
+them and are not listed here.
+</Callout>
+
+A change beyond a limit is refused, never cut down.
+
+## Rows and values
+
+| | Limit | Beyond it |
+| --- | --- | --- |
+| A row | 2,000,000 bytes: the values of its synced columns together | the change is refused |
+| The rows that follow one row, as its `parent` | 2,000,000 bytes together | the change is refused |
+| An integer | −(2^53 − 1) to 2^53 − 1: one a JavaScript number holds exactly | the change is refused |
+| The writes of one `atomic` transaction | 1,000,000 bytes, and one sync actor | the write fails, and the transaction with it |
+| What one connection has relayed at once: a presence, or a broadcast | 4,000 bytes | it is not relayed |
+
+A text is counted as its UTF-8, bytes as themselves, a number as 8 and a null as nothing.
+
+## Pages and time
+
+| | Is |
+| --- | --- |
+| A page of a paged table | 50 rows |
+| A page of any other table | 1,000 rows |
+| How long a sync actor remembers a delete | 90 days. A device whose last message is older than a delete that was let go is sent everything again |
+
+None of these is an option.
+
+## Attachments
+
+| | Is |
+| --- | --- |
+| The largest attachment | what the app says: `maxBytes`, of the sync actor |
+| A part of an upload | 8 MiB |
+| The parts of one upload | 10,000 at most |
+| An attachment no row references | released after an hour |
+| A released attachment's bytes | deleted after 30 days |
+| What a device keeps of others' files | what the app says: `maxBytes`, of `opfs()` |
+
+## A projection in D1
+
+| | Is |
+| --- | --- |
+| The columns of a table that is told downstream | 92 at most, less one for each column of its key past the first, and two for each table its rows follow. `projection()` refuses more as it starts: D1 takes 100 values in a statement |
+
+## Where a refusal is told
+
+A change the server refused comes to the app through `onFailedChange`, with a `failure` whose `kind` is `rejected` and
+whose `reason` says which limit or rule it was ([A change that was not applied](/docs/reference/client#a-change-that-was-not-applied)).
+What fails on the device, such as a write too large for `atomic`, fails where it is written, as an error.

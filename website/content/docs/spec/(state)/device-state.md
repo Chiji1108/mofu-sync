@@ -46,6 +46,15 @@ In the app's database, for each actor it syncs:
   confirmed, as one **operation** for each row a write of the app's
   changed, in the order the writes were made. An operation holds:
   - its **seq** ([Seq](#seq));
+  - where the app made it in an **atomic transaction**, a number that the
+    operations of that transaction have and no other has: the seq of the
+    first of them. An atomic transaction is one transaction of the app's
+    on this database, opened for one sync actor: its operations for that
+    actor are applied by it all or none
+    ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
+    A write in it to another actor's rows is refused, and so is a write
+    of a merging column, which is said by whatever operation waits for
+    that document and not by one of the transaction's own;
   - the table, the key, the row's generation, and whether the row was
     inserted, updated or deleted;
   - for an insert, the value of every synced column that is not a
@@ -92,10 +101,11 @@ In the app's database, for each actor it syncs:
   the partition's **head**. A device **holds** a partition that has a
   head.
 - **wanted partitions**, for each table that is paged or partitioned: the
-  partitions the app has asked the device to hold. They are kept through
-  a full resync. A table that is not partitioned is one partition, which every
-  device wants. A wanted partition is held once its first page has
-  arrived ([Taking up a partition](/docs/spec/receiving#taking-up-a-partition)).
+  partitions the device is to hold, each with when the app last had a use for it. They are kept through
+  a full resync. One the app has had no use for during a time is let go of, where the app allows it: only
+  while the device has caught up and the outbox holds nothing for the actor ([Letting go](/docs/spec/receiving#letting-go)).
+  A wanted partition is held once its first page has
+  arrived ([Taking up a partition](/docs/spec/receiving#taking-up-a-partition)). A table that is not partitioned is one partition.
 - **wanted rows**: of a wanted partition, the places the app asked to read on from, each an arrival version and which way; and the keys of rows the app has asked for and that have not come
   ([What is asked for](/docs/spec/receiving#what-is-asked-for)).
 
@@ -152,18 +162,28 @@ device works out again the rows the outbox names, and writes them with its
 triggers told to record nothing. Columns of the app's table that are not
 synced are left as they are.
 
+A write of the app's that would make a synced row larger than a row may be ([Row size](/docs/spec/terms#data-model)) is
+refused as it is made, and nothing of it is recorded: the actor would reject it. The rows the device writes itself are not
+counted. A row within the limit here may still be over it at the actor, where another column holds more.
+
 ## A column that merges
 
 The app writes a whole document to a merging column, as it writes any
 value. A trigger cannot say what one document holds that another does
-not, so the operation records only that the column was written.
+not, so the operation records only that the column was written. While such an
+operation of the same row generation and the same column generation is in the outbox and in no batch, another write of the column adds none: the
+one that waits says it already. The row generation is the first the row lists.
 
 - **What the app sees.** For a merging column that an operation in the
   outbox names, the app's table holds the app's own document. When the rows
   are worked out again, the column is written as the confirmed document
   with the app's own merged into it. A column no operation names is
   written as confirmed. So a merge payload that arrives is under the app's
-  unanswered writes at once, and takes nothing from them.
+  unanswered writes at once, and takes nothing from them. What was merged in so
+  is of the app's own document from then on, for the app writes the whole of it: where two devices
+  made a row of one key, and the confirmed one is deleted while the app's waits, what the app was shown of its document is sent within the app's. A
+  device that was away when that row came and went was not shown it, and sends its own alone. An operation that was sent
+  carried what the document held then; the app sees all the same what was merged in since, and its next write sends it.
 - **What is sent.** When a push is made, a merging column an update names
   carries the part of the app's document that the confirmed document
   does not hold, and an insert carries the app's document. A format that

@@ -74,7 +74,7 @@ is there so that the last two do not happen by accident.
 
 | | What holds |
 | --- | --- |
-| 15 | **The app's tables on a device are the app's.** Mofu adds no column to them, asks for no change to them, and keeps what it needs in tables of its own. On the server Mofu keeps three columns of its own on each synced table, which no device is sent and no contract names. |
+| 15 | **The app's tables on a device are the app's.** A synced table has one column for the sync actor a row belongs to, which the app declares. Mofu adds no column of its own, and keeps what it needs in tables of its own. On the server Mofu keeps columns of its own on each synced table, which no device is sent and no contract names. |
 | 16 | **A write of the app's and its record are one.** They commit in one transaction of the device's SQLite, whichever library made the write. |
 | 17 | **A batch is one transaction on the server**: the order, the app's checks, the tables, the versions and the record of the batch. |
 | 18 | **The server's cost follows the rows, not the edits.** Nothing is kept for ever in proportion to the number of edits ([Cost](/docs/architecture/cost)). What is kept for ever is listed under [What stays](#what-stays). |
@@ -86,9 +86,9 @@ Besides the app's rows and Mofu's record of each:
 | What | Grows with | Bound |
 | --- | --- | --- |
 | A client's last batch number | databases that have ever pushed | never dropped; a few bytes each. The batch result is dropped after the period |
-| A tombstone | deletes, each life of a key for itself, within the period deletes are remembered for | dropped after it; kept for good only where the app says never to forget |
+| A tombstone | deletes, each life of a key for itself, within the period deletes are remembered for | dropped after it |
 | The generations a row lists | inserts coalesced into the row | 8 bytes for each; a row made once on one device lists one |
-| The event log, where there is one | changes while `changed` throws | empty once all are told |
+| The event log, where there is one | changes while `onChange` throws | empty once all are told |
 | What is kept for downstream | nothing | a few numbers for the actor, however long the stream cannot be reached |
 | A column that merges ([Columns that merge](/docs/architecture/conflicts#columns-that-merge)) | the edits made to that document, where the format keeps a trace of them | the format's own; the app chose it. A row's largest size on the server bounds it |
 | A device's outbox | writes made while it cannot reach the server | none on the device: it is the person's own disk, and the changes are theirs |
@@ -108,7 +108,7 @@ moment.
 | | What holds |
 | --- | --- |
 | 19 | **Sync does not wait for what is downstream**, and works the same where there is none. Nothing above depends on a stream or a projection. It rests on the actor alone. |
-| 20 | **The actor stays bounded**, whatever happens downstream. Only a `changed` that keeps throwing makes it grow. |
+| 20 | **The actor stays bounded**, whatever happens downstream. Only a `onChange` that keeps throwing makes it grow. |
 | 21 | **A projection ends as the actors are.** Once the writing stops and everything told was read, it holds the rows each actor holds, whatever was told twice, late or out of order. |
 | 22 | **Filling again ends, and ends right**, from any state of the projection and whatever is written meanwhile. |
 | 23 | **Nothing deleted comes back** in a projection, however late a record of it arrives within the time the stream keeps records. |
@@ -128,7 +128,7 @@ moment.
   be lost is a row.
 - **A history**, by the core. Values that were written over are kept
   only as long as syncing needs them. An app that wants one adds it
-  with [`changed`](/docs/architecture/server#when-changed-is-called).
+  with [`onChange`](/docs/architecture/server#when-changed-is-called).
 - **A projection being of one moment.** It trails the actors, and rows
   of different actors are not of the same instant.
 - **A delete older than the period.** An insert that old, never sent
