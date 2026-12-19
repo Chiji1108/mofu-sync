@@ -3,16 +3,19 @@
 
 import type { Live } from '../src/types.ts'
 
-type Kept<T> = Live<T> & { set(value: T): void; readonly heard: number }
+type Kept<T> = Live<T> & { set(value: T): void; readonly heard: number; readonly everHeard: number }
 export const live = <T>(value: T): Kept<T> => {
   const heard = new Set<() => void>()
+  let ever = 0
   return {
     get current() { return value },
     get heard() { return heard.size },
+    get everHeard() { return ever },
     subscribe(changed) {
       // Two of the same function are two that listen.
       const one = () => changed()
       heard.add(one)
+      ever++
       return () => void heard.delete(one)
     },
     set(next) {
@@ -23,13 +26,17 @@ export const live = <T>(value: T): Kept<T> => {
 }
 const held = () => {
   let n = 0
-  return { hold: () => (n++, () => void n--), get held() { return n } }
+  let ever = 0
+  return { hold: () => (n++, ever++, () => void n--), get held() { return n }, get everHeld() { return ever } }
 }
 export const world = () => {
   const partition = Object.assign(held(), { status: live('loading'), ranges: live<{ after: number; through: number | null; hasOlder: boolean }[]>([]), loadNewest() {}, loadOlder() {}, loadNewer() {}, loadAround() {} })
   const asked: unknown[][] = []
   const actor = Object.assign(held(), { status: live('loading'), connection: live('connecting'), partition: (...of: unknown[]) => (asked.push(of), partition) })
-  return { actor, partition, asked, count: live(0) }
+  const count = live(0)
+  /** How many holds and listeners there have been in all: none, of what was only rendered on a server. */
+  const begun = () => [actor.everHeld, partition.everHeld, actor.connection.everHeard, actor.status.everHeard, partition.status.everHeard, partition.ranges.everHeard, count.everHeard]
+  return { actor, partition, asked, count, begun }
 }
 export type World = ReturnType<typeof world>
 

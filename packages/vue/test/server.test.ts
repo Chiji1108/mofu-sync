@@ -5,7 +5,7 @@ import { renderToString } from 'vue/server-renderer'
 import { world } from '../../client/test/shown.ts'
 import { useActor, useLive, usePartition } from '../src/index.ts'
 
-test('rendered on a server, a component shows what is so and holds and listens to nothing afterwards', async () => {
+test('rendered on a server, a component shows what is so and begins no hold and listens to nothing', async () => {
   const w = world()
   const Case = defineComponent({
     setup() {
@@ -16,5 +16,5 @@ test('rendered on a server, a component shows what is so and holds and listens t
     },
   })
   for (let i = 0; i < 3; i++) assert.equal(await renderToString(createSSRApp(Case)), '<p>connecting loading 0</p>')
-  assert.deepEqual([w.actor.held, w.partition.held, w.actor.connection.heard, w.actor.status.heard, w.partition.status.heard, w.partition.ranges.heard, w.count.heard], [0, 0, 0, 0, 0, 0, 0])
+  assert.deepEqual(w.begun(), [0, 0, 0, 0, 0, 0, 0])
 })

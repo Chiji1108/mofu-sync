@@ -2,19 +2,21 @@
 
 import type { Actor, Connection, HeldRange, Live, Partition, PartitionOf, Status, Table } from '@mofu-sync/client'
 import type { Definition } from '@mofu-sync/definition'
-import { createSignal, onCleanup, type Accessor } from 'solid-js'
+import { createSignal, onSettled, type Accessor } from 'solid-js'
 
 /** What something is now, and again whenever it changes. */
 export function useLive<T>(live: Live<T>): Accessor<T> {
   // The value stays where it is, and what is kept is that it changed: a signal reads a function it is given as a way to its value.
   const [changes, changed] = createSignal(0)
-  onCleanup(live.subscribe(() => changed((n) => n + 1)))
+  const again = () => changed((n) => n + 1)
+  // Once the component is on a page, which on a server it never is. It may have changed since it was first read.
+  onSettled(() => (again(), live.subscribe(again)))
   return () => (changes(), live.current)
 }
 
 /** Holds a sync actor while the component is: the device stays connected to it. */
 export function useActor<D extends Definition>(actor: Actor<D>): { status: Accessor<Status>; connection: Accessor<Connection> } {
-  onCleanup(actor.hold())
+  onSettled(() => actor.hold())
   return { status: useLive(actor.status), connection: useLive(actor.connection) }
 }
 
@@ -35,7 +37,7 @@ export function usePartition<D extends Definition, T extends Table>(
   partition: Partition
 } {
   const partition = actor.partition(...of)
-  onCleanup(partition.hold())
+  onSettled(() => partition.hold())
   const { loadNewest, loadOlder, loadNewer, loadAround } = partition
   const ranges = useLive(partition.ranges)
   return { status: useLive(partition.status), ranges, hasOlder: () => ranges().at(-1)?.hasOlder ?? false, loadNewest, loadOlder, loadNewer, loadAround, partition }
