@@ -1,11 +1,24 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { DynamicCodeBlock } from 'fumadocs-ui/components/dynamic-codeblock';
-import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs';
 import { HomeLayout } from 'fumadocs-ui/layouts/home';
 import { ArrowDown, CircleCheck, Cloud, Database, Moon, ServerOff, Terminal, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
+import {
+  siDrizzle,
+  siJetpackcompose,
+  siKotlin,
+  siReact,
+  siRust,
+  siSolid,
+  siSvelte,
+  siSwift,
+  siTypescript,
+  siVuedotjs,
+  type SimpleIcon,
+} from 'simple-icons';
 import { SyncSteps } from '@/components/simulators/sync';
-import { definition, generated, screens, writes } from '@/lib/example';
+import { definition, generated, read, screens, writes } from '@/lib/example';
 import { baseOptions, homeLinks } from '@/lib/layout.shared';
 import { gitConfig } from '@/lib/shared';
 
@@ -47,12 +60,50 @@ const why: { icon: LucideIcon; title: string; body: string }[] = [
   },
 ];
 
-const support: { where: string; orm: string; ui: string; built: boolean }[] = [
-  { where: 'Web · TypeScript', orm: 'Drizzle on SQLocal', ui: 'React, Vue, Svelte, Solid', built: true },
-  { where: 'iOS, macOS · Swift', orm: 'SQLiteData', ui: 'SwiftUI', built: false },
-  { where: 'Android · Kotlin', orm: 'Room', ui: 'Jetpack Compose', built: false },
-  { where: 'Desktop · Rust', orm: 'SeaORM', ui: 'any', built: false },
+const support: { where: string; language: string; orm: string; ui: string[]; built: boolean }[] = [
+  { where: 'Web', language: 'TypeScript', orm: 'Drizzle on SQLocal', ui: ['React', 'Vue', 'Svelte', 'Solid'], built: true },
+  { where: 'iOS, macOS', language: 'Swift', orm: 'SQLiteData', ui: ['SwiftUI'], built: false },
+  { where: 'Android', language: 'Kotlin', orm: 'Room', ui: ['Jetpack Compose'], built: false },
+  { where: 'Desktop', language: 'Rust', orm: 'SeaORM', ui: ['any'], built: false },
 ];
+
+// The marks of what has one in Simple Icons. SQLocal, SQLiteData, Room and SeaORM have none there, and are named in words.
+const marks: Record<string, SimpleIcon> = {
+  TypeScript: siTypescript,
+  Swift: siSwift,
+  Kotlin: siKotlin,
+  Rust: siRust,
+  React: siReact,
+  Vue: siVuedotjs,
+  Svelte: siSvelte,
+  Solid: siSolid,
+  SwiftUI: siSwift,
+  'Jetpack Compose': siJetpackcompose,
+  'Drizzle ORM': siDrizzle,
+  'Drizzle on SQLocal': siDrizzle,
+};
+
+/** How light a colour is, from 0 to 1. */
+function lightness(hex: string) {
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** A name with its mark before it, where it has one. A mark too dark or too light to be seen on both themes takes the text's colour. */
+function Named({ name, children }: { name: string; children?: ReactNode }) {
+  const mark = marks[name];
+  const seen = mark && lightness(mark.hex) > 0.15 && lightness(mark.hex) < 0.78;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {mark && (
+        <svg viewBox="0 0 24 24" className="size-4 shrink-0" fill={seen ? `#${mark.hex}` : 'currentColor'} aria-hidden>
+          <path d={mark.path} />
+        </svg>
+      )}
+      {children ?? name}
+    </span>
+  );
+}
 
 function Heading({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
@@ -75,8 +126,17 @@ function Docs({ to, children }: { to: string; children: ReactNode }) {
   );
 }
 
-/** What a tab is called: a client that is not built says so where it is chosen. */
-const tab = ({ language, planned }: { language: string; planned: boolean }) => (planned ? `${language} · Planned` : language);
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="flex items-center gap-3 text-2xl font-semibold tracking-tight">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[#e8913a] text-base text-white">{n}</span>
+        {title}
+      </h3>
+      <p className="text-fd-muted-foreground">{children}</p>
+    </div>
+  );
+}
 
 function Home() {
   return (
@@ -110,56 +170,83 @@ function Home() {
           </div>
         </section>
 
-        <section className="flex flex-col gap-8">
-          <Heading title="Write with the ORM you have.">
-            No query API of Mofu’s, and none for writes. A write to a synced table is sent, and
-            what others wrote arrives in the same table. This is the example app’s own code.
+        <section className="flex flex-col gap-12">
+          <Heading title="Your ORM for data. Mofu for sync.">
+            Rows are read and written with the library your app already has. Mofu is called for
+            what only a sync engine knows: what is connected, what is still to send, and what a
+            device keeps.
           </Heading>
+
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            <Tabs items={writes.map(tab)}>
+            <Step n={1} title="Read and write with your ORM.">
+              Keep using your ORM to read and write SQLite. A write to a synced table is sent, and
+              what others wrote arrives in the same table.
+            </Step>
+            <Tabs defaultValue="TypeScript">
+              <TabsList>
+                {writes.map(({ language, planned }) => (
+                  <TabsTrigger key={language} value={language}>
+                    <Named name={language}>{planned ? `${language} · Planned` : language}</Named>
+                  </TabsTrigger>
+                ))}
+              </TabsList>
               {writes.map(({ language, planned, lang, orm, file, code }) => (
-                <Tab key={language} value={tab({ language, planned })}>
+                <TabsContent key={language} value={language}>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold">{orm}</span>
+                    <span className="font-semibold">
+                      <Named name={orm} />
+                    </span>
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${planned ? 'bg-fd-muted text-fd-muted-foreground' : 'bg-green-500/10 text-green-600 dark:text-green-400'}`}
                     >
                       {planned ? 'Planned: the client is not built' : 'Built'}
                     </span>
                   </div>
+                  {!planned && (
+                    <>
+                      <p className="mb-1 text-sm font-medium text-fd-muted-foreground">Read</p>
+                      <DynamicCodeBlock lang="tsx" code={read.code} codeblock={{ title: read.file }} />
+                      <p className="mt-3 mb-1 text-sm font-medium text-fd-muted-foreground">Write</p>
+                    </>
+                  )}
                   <DynamicCodeBlock lang={lang} code={code} codeblock={{ title: file }} />
                   <p className="mt-2 flex items-center gap-2 text-sm font-medium">
                     <CircleCheck className="size-4 text-green-500" aria-hidden /> No Mofu API calls.
                   </p>
-                </Tab>
+                </TabsContent>
               ))}
             </Tabs>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              The TypeScript client is built. Swift, Kotlin and Rust are designed, and their code
-              here compiles against each ORM as it is today.
+              This is the example app’s own code. The read is a query of SQLocal’s that runs again
+              when its table changes, whoever changed it. Swift, Kotlin and Rust are designed, and
+              their code here compiles against each ORM as it is today.
             </p>
           </div>
-        </section>
 
-        <section className="flex flex-col gap-8">
-          <Heading title="Show it with the framework you have.">
-            Three functions, the same in each: hold a sync actor while a screen shows it, hold a
-            part of a table, and read a value that changes. Each package is a few lines over the
-            client.
-          </Heading>
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            <Tabs items={screens.map((s) => s.framework)}>
+            <Step n={2} title="Use Mofu for sync.">
+              Three functions, the same in each framework: hold a sync actor while a screen shows
+              it, hold a part of a table, and read a value that changes, such as the connection or
+              what is still to send.
+            </Step>
+            <Tabs defaultValue="React">
+              <TabsList>
+                {screens.map(({ framework }) => (
+                  <TabsTrigger key={framework} value={framework}>
+                    <Named name={framework} />
+                  </TabsTrigger>
+                ))}
+              </TabsList>
               {screens.map(({ framework, lang, pkg, file, code }) => (
-                <Tab key={framework} value={framework}>
+                <TabsContent key={framework} value={framework}>
                   <p className="mb-2 font-mono text-sm">{pkg}</p>
                   <DynamicCodeBlock lang={lang} code={code} codeblock={{ title: file }} />
-                </Tab>
+                </TabsContent>
               ))}
             </Tabs>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              Reading rows is your library’s too: a query that runs again when its table changes.
-              SwiftUI and Jetpack Compose are to need no package: <Docs to="guides/swiftui">SwiftUI</Docs>,{' '}
-              <Docs to="guides/compose">Compose</Docs>.
+              Each package is a few lines over the client. SwiftUI and Jetpack Compose are to need
+              none: <Docs to="guides/swiftui">SwiftUI</Docs>, <Docs to="guides/compose">Compose</Docs>.
             </p>
           </div>
         </section>
@@ -213,7 +300,9 @@ function Home() {
             <div className="grid w-full grid-cols-2 gap-3 md:grid-cols-4">
               {generated.map(({ language, library, file }) => (
                 <Box key={language} className="p-4">
-                  <span className="font-semibold">{language}</span>
+                  <span className="font-semibold">
+                    <Named name={language} />
+                  </span>
                   <span className="text-sm text-fd-muted-foreground">{library}</span>
                   <span className="font-mono text-xs text-fd-muted-foreground">{file}</span>
                 </Box>
@@ -258,11 +347,23 @@ function Home() {
                 </tr>
               </thead>
               <tbody>
-                {support.map(({ where, orm, ui, built }) => (
+                {support.map(({ where, language, orm, ui, built }) => (
                   <tr key={where} className="border-t">
-                    <td className="px-4 py-2 font-medium">{where}</td>
-                    <td className="px-4 py-2">{orm}</td>
-                    <td className="px-4 py-2">{ui}</td>
+                    <td className="px-4 py-2 font-medium">
+                      <Named name={language}>
+                        {where} · {language}
+                      </Named>
+                    </td>
+                    <td className="px-4 py-2">
+                      <Named name={orm} />
+                    </td>
+                    <td className="px-4 py-2">
+                      <span className="flex flex-wrap gap-x-3 gap-y-1">
+                        {ui.map((name) => (
+                          <Named key={name} name={name} />
+                        ))}
+                      </span>
+                    </td>
                     <td className="px-4 py-2">
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${built ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'bg-fd-muted text-fd-muted-foreground'}`}

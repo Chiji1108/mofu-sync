@@ -2,6 +2,7 @@
 // the site is built. A piece that is no longer in its file stops the
 // build, so the page cannot show code the example does not have.
 import tasksTs from '../../../examples/workspace/web/src/tasks.ts?raw';
+import tasksTsx from '../../../examples/workspace/web/src/Tasks.tsx?raw';
 import channelSwift from '../../../examples/workspace/ios/Sources/Workspace/ChannelView.swift?raw';
 import syncKt from '../../../examples/workspace/android/src/main/kotlin/Sync.kt?raw';
 import mainRs from '../../../examples/workspace/desktop/src/main.rs?raw';
@@ -21,6 +22,20 @@ function cut(file: string, source: string, start: string, end: string): string {
     .map((line) => line.slice(indent))
     .join('\n');
 }
+
+/** The one line that has `has`, without its indent. */
+function line(file: string, source: string, has: string): string {
+  const found = source.split('\n').filter((l) => l.includes(has));
+  if (found.length !== 1) throw new Error(`${file} has ${found.length} lines with "${has}"`);
+  return found[0]!.trim();
+}
+
+// A read in the app's own library, where the client is built. The native examples order their reads by a helper of Mofu's,
+// and so are not shown under "No Mofu API calls".
+export const read = {
+  file: 'web/src/Tasks.tsx',
+  code: line('web/src/Tasks.tsx', tasksTsx, 'useReactiveQuery(client, db.select().from(tasks)'),
+};
 
 export const writes = [
   {
