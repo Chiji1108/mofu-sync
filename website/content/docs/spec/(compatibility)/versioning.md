@@ -2,8 +2,9 @@
 title: Versioning
 ---
 
-- **Protocol.** The number in hello. A change that an older peer could
-  misread raises it. An actor may speak several.
+- **Protocol.** Version 1 has no number of its own, and hello carries none.
+  A message is protobuf, so a field can be added to one and an older peer
+  passes over it.
 - **Definition.** The digest of the app's manifest, in hello
   ([Definition](/docs/spec/definition)). A device never sends a column its
   manifest does not have, and drops a column it receives and does not

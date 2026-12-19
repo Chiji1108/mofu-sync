@@ -77,7 +77,7 @@ The tombstones are kept for two things:
   An insert made knowing of it is a new generation of the row, and is
   applied. Where a key was deleted more than once, the last delete is the one asked of.
 
-The app sets a period, or says never. A tombstone expires when
+The actor's host sets a period, or says never; `@mofu-sync/durable-objects` fixes it at 90 days. A tombstone expires when
 the delete is older than the period, and *expired through* moves to its version. A device whose cursor is
 before that may hold a row it would not be told is gone. It is sent the whole actor
 ([welcome, incompatible or refused](/docs/spec/connecting#welcome-incompatible-or-refused)), so every

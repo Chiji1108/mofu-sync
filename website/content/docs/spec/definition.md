@@ -141,7 +141,7 @@ is sent as it was made, whatever will be made of it.
 
 An actor may take an older manifest beside its own only where the two
 differ by: tables the older lacks; and columns the older lacks, each
-nullable or with a default. With any other difference the device and
+nullable. With any other difference the device and
 the actor would read the same row change differently. A column's
 resolution is in neither manifest, so changing it makes no difference
 here at all.

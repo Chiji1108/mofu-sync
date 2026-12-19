@@ -18,15 +18,15 @@ last.
 | Field | Meaning |
 | --- | --- |
 | speaker | a number the device chooses for who on it is speaking. One socket may carry several: the tabs of a browser that share it. 0 where there is one |
-| presence | bytes the app made, or nothing. Nothing takes the speaker's presence away |
+| presence | a value the app made, as JSON text, or nothing. Nothing takes the speaker's presence away |
 
 An **event**: said once.
 
 | Field | Meaning |
 | --- | --- |
-| event | bytes the app made |
+| event | a value the app made, as JSON text |
 
-Mofu does not read the bytes. An actor may pass over what is larger than it keeps; the one that is built passes over an
+An actor reads the text as JSON, and a text that is none is no message. It does nothing else with the value. An actor may pass over what is larger than it keeps; the one that is built passes over an
 event of more than 4,000 bytes, and a presence where all a socket's would then be more. A value is counted as the
 bytes of its UTF-8 as JSON written by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785), whatever the sender wrote, so
 that a device in any language counts it alike; `vectors/sizes/relay.json` has cases.
@@ -57,7 +57,7 @@ outlasts the sleep and not the socket.
 
 | Field | Meaning |
 | --- | --- |
-| connection | the number that names the socket that spoke, among the actor's open sockets. Not in an event of the app's on the server |
+| connection | with a presence: the number that names the socket that spoke, among the actor's open sockets |
 | identity | that socket's identity, without its [membership](/docs/spec/access#membership). Not in an event of the app's on the server |
 | speaker | with a presence: as `say` carried it |
 | presence | bytes, or nothing: the speaker is no longer present |
