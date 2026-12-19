@@ -1,7 +1,10 @@
 {
   "compilerOptions": {
     "target": "es2024",
-    "lib": ["es2024", "dom"],
+    "lib": [
+      "es2024",
+      "dom"
+    ],
     "module": "nodenext",
     "strict": true,
     "noEmit": true,
@@ -10,5 +13,8 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true
   },
-  "include": ["src"]
+  "include": [
+    "src",
+    "test"
+  ]
 }

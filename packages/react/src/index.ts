@@ -4,8 +4,11 @@ import type { Actor, Connection, HeldRange, Live, Partition, PartitionOf, Status
 import type { Definition } from '@mofu-sync/definition'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 
-/** What something is now, and again whenever it changes. */
-export const useLive = <T>(live: Live<T>): T => useSyncExternalStore(live.subscribe, () => live.current)
+/** What something is now, and again whenever it changes. Rendered on a server, it is what it was then. */
+export function useLive<T>(live: Live<T>): T {
+  const now = () => live.current
+  return useSyncExternalStore(live.subscribe, now, now)
+}
 
 /** Holds a sync actor while this is shown: the device stays connected to it. */
 export function useActor<D extends Definition>(actor: Actor<D>): { status: Status; connection: Connection } {

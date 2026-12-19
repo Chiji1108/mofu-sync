@@ -1,4 +1,7 @@
 // The client in Vue. Each composable is a few lines over the client, which knows nothing of Vue.
+//
+// They are for a component's setup: what they begin, they begin when the component is mounted. Called anywhere else (a store,
+// an effect scope) they begin nothing. There, subscribe to the `Live` itself.
 
 import type { Actor, Connection, HeldRange, Live, Partition, PartitionOf, Status, Table } from '@mofu-sync/client'
 import type { Definition } from '@mofu-sync/definition'

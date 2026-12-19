@@ -1,6 +1,14 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { until } from '../../durable-objects/test/host.ts'
+
+// Its own, and not the Durable Objects host's: a package that only opens a page has no use for the rest of that.
+const until = async (what: string, is: () => boolean, ms: number) => {
+  const end = Date.now() + ms
+  while (!is()) {
+    if (Date.now() > end) throw new Error(`it was waited for in vain: ${what}`)
+    await new Promise((r) => setTimeout(r, 20))
+  }
+}
 
 const chrome = [process.env.CHROME, '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => p && existsSync(p))
 
