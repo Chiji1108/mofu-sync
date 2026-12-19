@@ -3,6 +3,7 @@
 //
 //   mofu generate          write the manifests and each platform's file
 //   mofu generate --check  fail if what is committed is not what would be written
+//   mofu generate --watch  write them again whenever the configuration, or a file it imports, changes
 //
 // What is generated is the sync definition and nothing else: no tables,
 // no migrations, none of the app's types. The same definitions give the

@@ -245,7 +245,7 @@ What is generated, and what is not:
   network.
 - **The files are committed.** An iPhone or Android build needs neither
   Node nor the command. `mofu generate --check` fails in CI when what is
-  committed is not what would be written.
+  committed is not what would be written, and `mofu generate --watch` writes them again whenever the configuration or a file it imports changes.
 - **No one installs `buf`, or reads a `.proto`.** The manifest's shape is
   a protobuf message, like the protocol's own messages, and the file is
   that message as JSON. That is Mofu's concern and not the app's.

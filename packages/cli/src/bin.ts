@@ -2,10 +2,10 @@
 // The `mofu` command. It reads mofu.config.ts from the directory it is run
 // in (or the file `--config` names); paths in it are from that file.
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { breaks, manifestOf, type Manifest } from '@mofu-sync/definition'
 import { check } from './check.ts'
@@ -14,6 +14,7 @@ import { note, ok, stop, verdict, wrong } from './say.ts'
 
 const usage = `mofu generate          write the manifests and each platform's file
 mofu generate --check  fail if what is committed is not what would be written
+mofu generate --watch  write them again whenever the configuration, or a file it imports, changes
 mofu check             run the devices' migrations, and compare the tables with the definitions
 mofu breaking --against <commit>
                        say what an app built at that commit of git could not live with now
@@ -22,15 +23,23 @@ mofu breaking --against <commit>
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { check: { type: 'boolean', default: false }, config: { type: 'string', default: 'mofu.config.ts' }, against: { type: 'string' } },
+  options: { check: { type: 'boolean', default: false }, watch: { type: 'boolean', default: false }, config: { type: 'string', default: 'mofu.config.ts' }, against: { type: 'string' } },
 })
 
-if (positionals.length !== 1 || !['generate', 'check', 'breaking'].includes(positionals[0]!) || (positionals[0] === 'breaking') !== (values.against !== undefined)) {
+if (positionals.length !== 1 || !['generate', 'check', 'breaking'].includes(positionals[0]!) || (positionals[0] === 'breaking') !== (values.against !== undefined) || (values.watch && (positionals[0] !== 'generate' || values.check))) {
   console.error(usage)
   process.exit(2)
 }
 
 const file = resolve(values.config)
+
+// Watching is Node's own: it runs this command again, without `--watch`, whenever a file that run imported has changed. Those are
+// the configuration and the definitions with all they import, which is what the files written are made from.
+if (values.watch) {
+  const again = spawn(process.execPath, ['--watch', '--watch-preserve-output', fileURLToPath(import.meta.url), 'generate', '--config', file], { stdio: 'inherit' })
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => again.kill(signal))
+  process.exit(await new Promise<number>((done) => again.on('exit', (code) => done(code ?? 0))))
+}
 const config = ((await import(pathToFileURL(file).href).catch((error: Error) => stop(`${values.config}: ${error.message}`))) as { default?: Config }).default ?? stop(`${values.config} has no default export: export default config({ ... })`)
 const shown = (path: string) => relative(process.cwd(), path) || '.'
 
@@ -101,6 +110,9 @@ for (const [path, text] of generate(config)) {
   if (values.check) {
     if ((await readFile(to, 'utf8').catch(() => null)) !== text) stale.push(shown(to))
     else ok(shown(to))
+  } else if ((await readFile(to, 'utf8').catch(() => null)) === text) {
+    // Left as it is: a file written again with what it holds would wake whatever watches it, this command among them.
+    ok(shown(to))
   } else {
     await mkdir(dirname(to), { recursive: true })
     await writeFile(to, text)

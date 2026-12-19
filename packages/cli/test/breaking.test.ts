@@ -99,3 +99,40 @@ test('what an app built at another commit could not live with is said, and where
   assert.equal(stderr.trim().split('\n').length, 1)
   assert.deepEqual(mofu('breaking', '--against', 'nowhere'), { status: 2, said: '✗ git knows no commit "nowhere"' })
 })
+
+test('`mofu generate --watch` writes the files again when a file the configuration imports changes, and not when nothing has', async (t) => {
+  const { spawn } = await import('node:child_process')
+  const { readFileSync, statSync } = await import('node:fs')
+  const folder = mkdtempSync(`${tmpdir()}/mofu-watch-`)
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  const tables = (name: string) => writeFileSync(`${folder}/tables.ts`, `export const tables = [{ name: '${name}', key: ['id'], paged: false, columns: [${JSON.stringify(column('id'))}] }]\n`)
+  tables('lines')
+  writeFileSync(`${folder}/mofu.config.ts`, `import { tables } from './tables.ts'\nexport default { manifests: 'sync', generate: {}, definitions: [{ format: 1, digest: 'x', manifest: { actor: 'room', tables } }] }\n`)
+  const watching = spawn(process.execPath, [bin, 'generate', '--watch'], { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'] })
+  t.after(() => watching.kill())
+  let said = ''
+  watching.stdout.on('data', (d) => (said += d))
+  const until = async (what: string, test: () => boolean) => {
+    for (let i = 0; i < 200; i++) {
+      if (test()) return
+      await new Promise((done) => setTimeout(done, 50))
+    }
+    assert.fail(`${what}: ${said}`)
+  }
+  const held = () => { try { return JSON.parse(readFileSync(`${folder}/sync/room.json`, 'utf8')).tables[0].name } catch { return null } }
+  await until('the first writing', () => held() === 'lines')
+  const first = statSync(`${folder}/sync/room.json`).mtimeMs
+  // The file the configuration imports, and not the configuration itself.
+  tables('marks')
+  await until('the second writing', () => held() === 'marks')
+  // Touched and the same: it runs again, and the manifest is left as it is.
+  const second = statSync(`${folder}/sync/room.json`).mtimeMs
+  assert.ok(second > first)
+  const runs = () => said.split('✓').length
+  const before = runs()
+  tables('marks')
+  await until('a run that writes nothing', () => runs() > before)
+  assert.equal(statSync(`${folder}/sync/room.json`).mtimeMs, second)
+  assert.match(said.slice(said.lastIndexOf('✓')), /^✓ sync\/room\.json/)
+  assert.equal(spawnSync(process.execPath, [bin, 'generate', '--watch', '--check'], { cwd: folder }).status, 2)
+})

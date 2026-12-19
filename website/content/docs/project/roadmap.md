@@ -29,7 +29,8 @@ nothing else. What is below it is in version 1 too, and an app adds it or does n
 | `since`: asking an actor what came after a version | An actor that follows another takes the whole of its part, and a projection is told ([From one sync actor to another](/docs/architecture/actor-to-actor)). It can come when something is found that is too large for that |
 | Copies of an actor in R2, for a new device to start from | It makes a first connection cheaper and changes nothing else ([Reserved](/docs/spec/reserved)) |
 | A history of every change (Basin) | An app that needs one writes it from `changed`. What Mofu could promise of it is its own question |
-| `mofu studio` | The figures' drawings on a real app ([Observing](/docs/architecture/observing)) |
+| `mofu studio` | The figures' drawings on a real app ([Observing](/docs/architecture/observing)): a sync actor and its devices, watched as they are. An actor has no way to be asked what it holds from outside, and who may ask is to be settled first |
+| `mofu init` | What it would write is the app's own files, which differ by its framework and its SQLite library, and change while the API does. The tutorial is the way in until then |
 | Other SQLite libraries, other hosts, other streams and databases | See below |
 
 ### Does it hold without what was left out
