@@ -38,7 +38,7 @@ export class LoggingActor extends Actor {
       for (const c of changes) {
         if (c.kind !== 'update') continue
         if (c.coalesced !== undefined) out.push({ ...update, coalesced: c.coalesced })
-        for (const col of ['a', 'b', 'n', 's', 'doc'] as const) if (c[col] !== undefined) written.add(col)
+        for (const col of ['a', 'b', 'n', 's', 'm', 'doc'] as const) if (c[col] !== undefined) written.add(col)
       }
       for (const col of written) {
         const gen = now.restarted[col]

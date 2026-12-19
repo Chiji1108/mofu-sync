@@ -18,7 +18,7 @@ title: Open questions
   - the model's operations each write one column, and it joins none. That
     an update of several columns loses only the restarted one, and that
     writes made before and after a column was restarted are never joined, are written in
-    the specification and not held by the model. It has no map either;
+    the specification and not held by the model;
   - how a client hands the app a merging column's new document, and what
     a Yjs binding does with the editor that held the old one;
   - what an app shows for a write answered `reset`: the reason is plain,
@@ -93,9 +93,10 @@ title: Open questions
     measured;
   - a counter whose sum does not fit 64 bits is rejected, and the device
     has no way to say so before it sends;
-  - `map()` holds JSON in a text column. Which values a key's value may
-    be, and how two JSON texts of one value are known to be equal, is not
-    written. A map is not in the model, and is not built;
+  - a key of a `map()` holds a text, a number, true, false or null, and
+    two are one where they are the same value of the same kind
+    ([Definition](/docs/spec/definition)). A map of maps is not there: an
+    app that wants one writes its keys as paths, or keeps a document;
   - `any()`, `all()` and `resolve()` are in the API; the model
     runs *overwrite*, *reject*, *latest edit*, *first*, *max* and *min*;
   - what a device may show before the server answers. It shows what its
@@ -171,9 +172,10 @@ title: Open questions
   ([Noticing](/docs/architecture/device#noticing)). sqlx has a commit hook
   for a connection and a call made for every new connection of a pool, and
   SeaORM takes a pool the app has built. Not yet tried together.
-- Whether a batch may be applied all or nothing. That is what would make
-  several rows the app wrote in one transaction arrive together or not at
-  all ([Open questions](/docs/spec/open)).
+- How an app opens an atomic transaction in Swift, Kotlin and Rust. In TypeScript
+  `actor.atomic(body)` hands the app the transaction of the package for its SQLite, and what is
+  written in it to that actor's rows is applied all or none. A write of a document is refused in one, and so is a write to
+  another sync actor's rows ([Open questions](/docs/spec/open)).
 - What an actor costs on Cloudflare itself. Rows read and written, memory and time are
   [measured](/docs/architecture/cost#measured) in workerd on a laptop. A large transaction and a rebuild of worked-out rows were [timed there once](/docs/architecture/cost#measured). To be tried there:
   the memory of parts where many devices come back at once on slow links or with a larger database

@@ -4,8 +4,7 @@ description: The API of the client in TypeScript, read from its types.
 ---
 
 <Callout title="Not released" type="warn">
-These tables are made from the types of `@mofu-sync/client`, and may change before the first release. Columns that are maps are
-not built ([Not there yet](/docs/ecosystem/packages#not-there-yet)).
+These tables are made from the types of `@mofu-sync/client`, and may change before the first release.
 </Callout>
 
 How it is used is in
@@ -43,6 +42,27 @@ What `actor(definition, id)` gives. Naming one connects to nothing
 ([Holding many, connected to some](/docs/architecture/device#holding-many-connected-to-some)).
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Actor" />
+
+### Writes applied all or none
+
+`atomic(body)` is one transaction of the app's, on its own database. What `body` writes in it to the rows of this sync actor
+is applied by the actor all or none: where one write is not applied, none is, and each comes through `onFailedChange`.
+`body` is given the transaction as the package for the app's SQLite has it, and writes through that:
+
+```ts
+await workspace.atomic(async (tx) => {
+  await tx.query(db.insert(tasks).values(task))
+  await tx.query(db.insert(assignees).values(assignee))
+})
+```
+
+- With `@mofu-sync/sqlocal`, `tx` is SQLocal's transaction: `tx.query` runs a statement Drizzle built, `tx.sql` one written out.
+- A write that could not be kept with the others fails, and the transaction with it:
+  - one to a row of another sync actor;
+  - one of a document (a merging column), and a row made with a document that is not empty;
+  - one that takes its operations over 1,000,000 bytes together.
+- It is not called inside another. A transaction inside another waits for the outer one, as with the app's SQLite itself, and Mofu cannot tell that from two made at the same time.
+- Without it, each row a transaction wrote is judged on its own, as before.
 
 ### `connection`
 

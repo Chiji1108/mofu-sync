@@ -1,11 +1,11 @@
 // The server's core: what one sync actor does with its SQLite. It knows of no host, no socket and no clock but the
 // one it is given. Its rules are the protocol's (website/content/docs/spec); the model in packages/model is run beside it.
 //
-// Built: tables held whole, by the partition and by the page, values with every resolution, counters and sets, rows that exclude someone, catch-up, full resync,
-// tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast. Not built: maps.
+// Built: tables held whole, by the partition and by the page, values with every resolution, counters, sets and maps, rows that exclude someone, catch-up, full resync,
+// tombstones and their expiry, restore, documents, a check that corrects values, presence and broadcast.
 
 import { Rejected, followingMax, relayed, relayMax, rowMax, type ColumnDefinition, type Manifest } from '@mofu-sync/definition'
-import { elements, elementsOf, merged, type Merged } from '@mofu-sync/definition/merge'
+import { elements, elementsOf, entries, entriesOf, entriesWritten, isScalar, merged, type Merged } from '@mofu-sync/definition/merge'
 import type { Ask, Attach, Attached, Batch, Change, FromActor, ChangeResult, Changes, Hello, Incompatible, Key, Operation, Own, Page, Push, Range, Refused, Result, Said, Say, Stored, Value, Values, Welcome } from '@mofu-sync/definition/messages'
 import { Copies, type Place } from './copies.ts'
 import { Attachments, type AttachmentOptions } from './attachments.ts'
@@ -121,6 +121,8 @@ const gone = { result: 'gone' } as const
 const tooLarge = { result: 'rejected', reason: 'the row would be over 2,000,000 bytes' } as const
 const tooMuch = { result: 'rejected', reason: 'more would follow a row than is sent with it' } as const
 const applied = { result: 'applied' } as const
+/** Thrown to undo writes that stand together, where one of them was not applied. */
+const NOT = Symbol('not applied')
 const rejected = (reason?: string) => ({ result: 'rejected' as const, reason })
 type Last = Pick<Changes, 'caughtUp' | 'batch' | 'results'>
 type Sent = { version: number; change: Change; visibility: Visibility }
@@ -164,6 +166,8 @@ export class Core {
   private open = false
   private telling: { after: number; bytes: number; changes: Told[]; sizes: number[] } = { after: 0, bytes: 0, changes: [], sizes: [] }
   private inExtension = false
+  /** In a transaction: writes are being made that stand together or not at all. */
+  private inWhole = false
   /** In a transaction: whose access is to be looked at once it has committed. */
   private rechecks = new Set<string>()
   /** In a transaction: what is to be said once it has committed. */
@@ -193,7 +197,7 @@ export class Core {
     for (const t of options.manifest.tables) {
       const missing = t.columns.find((c) => c.representation === 'payload' && !this.formats.has(c.format!))
       if (missing) throw new Error(`"${t.name}" has a column in the format "${missing.format}", which this server was not given`)
-      const not = t.columns.some((c) => !['value', 'counter', 'payload', 'set'].includes(c.representation) || (c.type === 'blob') !== (c.representation === 'payload') || (c.representation === 'set' && (c.type !== 'text' || c.nullable)))
+      const not = t.columns.some((c) => (c.type === 'blob') !== (c.representation === 'payload') || ((c.representation === 'set' || c.representation === 'map') && (c.type !== 'text' || c.nullable)))
       if (not) throw new Error(`"${t.name}" is synced in a way this server does not have yet`)
       if (!t.parent) continue
       const child = this.table(t.name)
@@ -430,9 +434,28 @@ export class Core {
     const batch: Batch = { number: push.batch, after, version: after }
     const results: Result[] = []
     this.transaction(() => {
-      for (const op of push.ops) {
+      const judge = (op: Operation) => {
         const { result, reason } = may.writes ? this.apply(op, after, from.identity, {}, push.own) : rejected('only reading is allowed here')
         results.push(reason === undefined ? [op.seq, result] : [op.seq, result, reason])
+        return result
+      }
+      // One that could not be read was of a transaction too: none of that is applied.
+      const unread = new Set((push.unread ?? []).map((u) => u.atomic))
+      for (let i = 0; i < push.ops.length; ) {
+        const { atomic } = push.ops[i]!
+        if (atomic === undefined) {
+          judge(push.ops[i++]!)
+          continue
+        }
+        // The operations of one transaction of the app's: all are applied, or none is.
+        const all = push.ops.slice(i, push.ops.findLastIndex((op) => op.atomic === atomic) + 1)
+        i += all.length
+        const told = results.length
+        const not = unread.has(atomic) || this.whole(() => all.every((op) => judge(op) === 'applied'))
+        if (!not) continue
+        // The one that was not applied says why, and the others that it was not.
+        const [failed] = results.splice(told).filter(([, result]) => result !== 'applied')
+        for (const op of all) results.push(op.seq === failed?.[0] ? failed : [op.seq, 'rejected', 'another write of its transaction was not applied'])
       }
       for (const { seq, unread } of push.unread ?? []) results.push([seq, 'rejected', unread])
       // What an extension writes after it is no part of the batch: the device has not seen that.
@@ -538,10 +561,17 @@ export class Core {
       if (!now) throw new Error(`"${c}" is a set: a JSON array of texts and numbers, with none twice`)
       return { added: now.filter((x) => !was.includes(x)), removed: was.filter((x) => !now.includes(x)), on: on(c) }
     }
+    /** A map is written whole too: the keys that hold another value than the row's are set, and those it has not are removed. */
+    const mapped = (c: string, value: Value) => {
+      const now = entriesOf(value)
+      if (!now) throw new Error(`"${c}" is a map: a JSON object whose keys hold texts, numbers, true, false or null`)
+      return { ...entriesWritten(entriesOf(row.values[c]) ?? new Map(), now), on: on(c) }
+    }
     this.write({
       kind: 'update', table, key, gen: row.gens[0]!,
-      values: Object.fromEntries(all.filter((x) => !document(x) && of(x) !== 'set').map(([c, value]) => [c, { value, base: this.version, on: on(c) }])),
+      values: Object.fromEntries(all.filter((x) => !document(x) && of(x) !== 'set' && of(x) !== 'map').map(([c, value]) => [c, { value, base: this.version, on: on(c) }])),
       elements: Object.fromEntries(all.filter((x) => of(x) === 'set').map(([c, value]) => [c, written(c, value)])),
+      entries: Object.fromEntries(all.filter((x) => of(x) === 'map').map(([c, value]) => [c, mapped(c, value)])),
       payloads: Object.fromEntries(all.filter((x) => document(x) && x[1] !== null).map(([c, value]) => [c, { payload: value as string, on: on(c) }])),
       amounts: Object.fromEntries(Object.entries(amounts).map(([c, amount]) => [c, { amount, on: on(c) }])),
     })
@@ -669,7 +699,7 @@ export class Core {
         for (const [c, v] of given) {
           if (t.places(c) || row.restarted[c] !== undefined) continue
           const { representation } = t.columns.get(c)!
-          const value = representation === 'counter' ? sum(row.values[c]!, v) : representation === 'payload' ? this.merge(t, c, row.values[c]!, v) : representation === 'set' ? elements(row.values[c] as string, elementsOf(v)!, []) : this.resolve(t, c, row, next, v, 0, start, [], identity, op.at)
+          const value = representation === 'counter' ? sum(row.values[c]!, v) : representation === 'payload' ? this.merge(t, c, row.values[c]!, v) : representation === 'set' ? elements(row.values[c] as string, elementsOf(v)!, []) : representation === 'map' ? entries(row.values[c] as string, Object.fromEntries(entriesOf(v)!), []) : this.resolve(t, c, row, next, v, 0, start, [], identity, op.at)
           if (value === undefined) return rejected('a counter cannot hold the sum')
           if (value instanceof Rejected) {
             if (representation === 'payload') return rejected(value.reason)
@@ -753,10 +783,14 @@ export class Core {
     let reset = false
     const put = Object.entries(op.elements ?? {})
     if (!put.every(([, w]) => elementsOf(JSON.stringify(w.added)) && elementsOf(JSON.stringify(w.removed)))) return rejected('not elements of a set')
+    const mapped = Object.entries(op.entries ?? {})
+    if (!mapped.every(([, w]) => Object.values(w.set).every(isScalar) && w.removed.every((k) => typeof k === 'string'))) return rejected('not entries of a map')
     const sent: [string, ColumnDefinition['representation'], { on?: number }, Value, number?][] = [
       ...Object.entries(op.values ?? {}).map(([c, w]) => [c, 'value', w, w.value, w.base] as const),
       // What a set would hold, were it written now: it is written where it is reached, below.
       ...put.map(([c, w]) => [c, 'set', w, elements(typeof row.values[c] === 'string' ? (row.values[c] as string) : '[]', w.added, w.removed)] as const),
+      // And a map: each key is set or removed, in the order the writes arrive.
+      ...mapped.map(([c, w]) => [c, 'map', w, entries(typeof row.values[c] === 'string' ? (row.values[c] as string) : '{}', w.set, w.removed)] as const),
       ...Object.entries(op.amounts ?? {}).map(([c, w]) => [c, 'counter', w, w.amount] as const),
       ...Object.entries(op.payloads ?? {}).map(([c, w]) => [c, 'payload', w, w.payload] as const),
     ].map((x) => [...x])
@@ -774,7 +808,7 @@ export class Core {
       }
       const held = row.values[c]!
       // Nothing is in conflict with a set either: each element is put in or taken out, in the order the writes arrive.
-      const value = representation === 'counter' ? sum(held, arriving) : representation === 'payload' ? this.merge(t, c, held, arriving) : representation === 'set' ? arriving : this.resolve(t, c, row, next, arriving, base ?? 0, start, own, identity, op.at)
+      const value = representation === 'counter' ? sum(held, arriving) : representation === 'payload' ? this.merge(t, c, held, arriving) : representation === 'set' || representation === 'map' ? arriving : this.resolve(t, c, row, next, arriving, base ?? 0, start, own, identity, op.at)
       if (value === undefined) return rejected('a counter cannot hold the sum')
       if (value instanceof Rejected) {
         // Bytes nobody can read are a fault of the sender's, and no resolution.
@@ -911,7 +945,7 @@ export class Core {
     this.telling.sizes.push(size)
     this.telling.bytes += size
     // Told as it grows, so that a large transaction is never held whole. What the extension itself writes waits for its turn.
-    if (!this.inExtension && this.telling.bytes > this.partBytes) this.tell()
+    if (!this.inExtension && !this.inWhole && this.telling.bytes > this.partBytes) this.tell()
     return applied
   }
   /** Tells the first part of what there is to tell, cut between rows. */
@@ -928,6 +962,23 @@ export class Core {
       this.options.extension!({ after, version, changes: part })
     } finally {
       this.inExtension = false
+    }
+  }
+  /**
+   * Writes that stand together: where `body` gives false, all it did is undone. Nothing of them is told an extension before they
+   * stand, and what waited to be told is told first. Says whether it was undone.
+   */
+  private whole(body: () => boolean): boolean {
+    while (this.telling.changes.length > 0) this.tell()
+    this.inWhole = true
+    try {
+      const undone = this.attemptInside(() => {
+        if (!body()) throw NOT
+      })
+      if (undone && undone.error !== NOT) throw undone.error
+      return undone !== undefined
+    } finally {
+      this.inWhole = false
     }
   }
   /** For an extension: what `body` does is undone where it throws, its versions too, and the transaction goes on. Gives what was thrown. */

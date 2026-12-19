@@ -59,3 +59,33 @@ export function elements(held: string, added: readonly Element[], removed: reado
   const now = [...new Set([...was, ...added])].filter((x) => !removed.includes(x))
   return now.length === was.length && now.every((x, i) => x === was[i]) ? held : JSON.stringify(now)
 }
+
+/** What a key of a map holds: a text, a number, true, false or null. Two are one where they are the same value of the same kind. */
+export type Scalar = string | number | boolean | null
+export const isScalar = (x: unknown): x is Scalar => x === null || typeof x === 'string' || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x))
+/** The entries of a map, from the JSON object a text column holds: none where it is no such object, or a key holds a list or an object. */
+export function entriesOf(text: unknown): Map<string, Scalar> | undefined {
+  if (typeof text !== 'string') return
+  try {
+    const all: unknown = JSON.parse(text)
+    if (all === null || typeof all !== 'object' || Array.isArray(all)) return
+    const entries = Object.entries(all)
+    return entries.every(([, v]) => isScalar(v)) ? new Map(entries as [string, Scalar][]) : undefined
+  } catch {}
+}
+/**
+ * A map after a write of it: what was set is set, after what it held, and what was removed is out. The same text, where nothing
+ * changed: the order of the keys says nothing.
+ */
+export function entries(held: string, set: Readonly<Record<string, Scalar>>, removed: readonly string[]): string {
+  const now = entriesOf(held) ?? new Map<string, Scalar>()
+  let changed = false
+  for (const [k, v] of Object.entries(set)) if (!now.has(k) || now.get(k) !== v) now.set(k, v), (changed = true)
+  for (const k of removed) changed = now.delete(k) || changed
+  // Made with its own properties, whatever a key is called.
+  return changed ? JSON.stringify(Object.fromEntries(now)) : held
+}
+/** What a map written whole sets and removes of the one before it. */
+export function entriesWritten(was: ReadonlyMap<string, Scalar>, now: ReadonlyMap<string, Scalar>): { set: Record<string, Scalar>; removed: string[] } {
+  return { set: Object.fromEntries([...now].filter(([k, v]) => !was.has(k) || was.get(k) !== v)), removed: [...was.keys()].filter((k) => !now.has(k)) }
+}

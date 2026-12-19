@@ -2,7 +2,7 @@
 // no socket. Its rules are the model's, which is run beside it.
 //
 // Built: tables held whole, by the partition and by the page, values, counters and documents, rows that follow others, many sync
-// actors of several kinds. Not built: maps.
+// actors of several kinds.
 
 import { adds, type Definition, type Manifest, type TableDefinition } from '@mofu-sync/definition'
 import type { Merged } from '@mofu-sync/definition/merge'
@@ -11,9 +11,12 @@ import { OutOfStep, confirm, join, mapKey, reaches, visible, type Lives, type Pl
 import { Table, toHex, type SyncedTable } from './table.ts'
 
 export type Run = (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]>
-export type Transactions = {
-  /** Statements run as one transaction, on the database the app writes through. Where `body` throws, none is kept. */
-  transaction<T>(body: (sql: Run) => Promise<T>): Promise<T>
+export type Transactions<X = unknown> = {
+  /**
+   * Statements run as one transaction, on the database the app writes through. Where `body` throws, none is kept. `tx` is that
+   * transaction as the app writes through it, for what the app itself writes in it (`atomic`).
+   */
+  transaction<T>(body: (sql: Run, tx: X) => Promise<T>): Promise<T>
 }
 
 /** What came of an operation of the app's that was not applied. The row is already as the server has it. */
@@ -148,6 +151,11 @@ export class Device {
       await sql('create table if not exists mofu_aside (n integer primary key, actor text not null, "table" text not null, "key" text not null, change text not null)')
       await sql('create index if not exists mofu_aside_key on mofu_aside (actor, "table", "key")')
       await sql('create table if not exists mofu_staged (n integer primary key, new integer not null, rows text not null)')
+      // The transaction of the app's whose writes to one sync actor are applied all or none, while it is open: what its operations are marked with, and their bytes.
+      await sql('create table if not exists mofu_atomic (one integer primary key check (one = 1), id integer not null, actor text not null, bytes integer not null)')
+      // And the keys of the rows of the table being gone through, with those of the rows that came, went or are now others in the tables gone through before it.
+      await sql('create table if not exists mofu_work (n integer primary key, "key" text not null unique)')
+      await sql('create table if not exists mofu_moved ("table" text not null, "key" text not null, ended integer not null, primary key ("table", "key")) without rowid')
       await sql('create table if not exists mofu_partitions (actor text not null, "table" text not null, "partition" text not null, at integer not null, places text not null, ranges text not null, primary key (actor, "table", "partition"))')
       await sql('create table if not exists mofu_asked (actor text not null, "table" text not null, "key" text not null, primary key (actor, "table", "key"))')
       await sql('create table if not exists mofu_outcomes (id integer primary key, outcome text not null)')
@@ -234,7 +242,14 @@ export class Device {
         await this.write(sql, a.name, ops)
         let bytes = 0
         const fits = ops.findIndex((op, i) => (bytes += utf8.encode(JSON.stringify(this.tables.get(op.table)!.said(op))).length) > BATCH && i > 0)
-        if (fits > 0) ops.length = fits
+        // The operations of one atomic transaction go in one batch. Where not all of them have room after others, they wait for the
+        // next; and they are no more than a batch may hold, so the first of a batch are sent whole.
+        const { atomic } = ops[(fits > 0 ? fits : ops.length) - 1]!
+        const from = ops.findIndex((op) => op.atomic !== undefined && op.atomic === atomic)
+        const cut = atomic !== undefined && (fits > 0 ? ops[fits]!.atomic === atomic : (await sql(`select 1 from mofu_outbox where actor = ? and seq > ? and op ->> '$.atomic' = ? limit 1`, [a.name, ops.at(-1)!.seq, atomic])).length > 0)
+        if (cut && from > 0) ops.length = from
+        else if (cut) ops.length = ops.findLastIndex((op) => op.atomic === atomic) + 1
+        else if (fits > 0) ops.length = fits
         a.sent = ops.at(-1)!.seq
         // What a document sends is fixed as it is first sent, and the batch is sent again the same. What is written after is another operation.
         for (const op of ops) if (op.kind === 'update' && merging.has(op.seq)) await sql(`update mofu_outbox set op = json_set(op, '$.sent', json(?)) where seq = ?`, [JSON.stringify(op.payloads), op.seq])
@@ -243,6 +258,20 @@ export class Device {
       }
       session.pushed = true
       return { type: 'push', batch: a.sent, ops: ops.map((op) => this.tables.get(op.table)!.said(op)), own: (JSON.parse(a.own) as Known[]).map(([after, version]): Own[number] => [after, version]) } satisfies Push
+    })
+  }
+
+  /**
+   * What the app writes in `body` to the rows of one sync actor is applied by it all or none. The writes are the app's own, made
+   * through `tx`, in one transaction with the marks that say so. One asked for inside another waits for it to end, and so for ever:
+   * nothing here tells that from two asked for at one time.
+   */
+  atomic<T>(actor: string, body: (tx: any) => Promise<T>): Promise<T> {
+    return this.db.transaction(async (sql, tx) => {
+      await sql('insert into mofu_atomic select 1, seq + 1, ?, 0 from mofu_client', [actor])
+      const made = await body(tx)
+      await sql('delete from mofu_atomic')
+      return made
     })
   }
 
@@ -322,15 +351,18 @@ export class Device {
     }
     await this.work(sql, a.name, async (t) => {
       const arriving = Map.groupBy(sent.get(t.def.name) ?? [], (c) => mapKey(c.key))
-      const named = changes ? [...arriving.keys()] : (await sql('select distinct "key" as k from mofu_aside where actor = ? and "table" = ?', [a.name, t.def.name])).map((r) => r.k as string)
-      const ranges = new Map(!t.asked || named.length === 0 ? [] : (await this.partitions(sql, a.name, t)).map((p) => [p.partition, p.ranges]))
-      const keys = new Map<string, Key>(named.map((k) => [k, JSON.parse(k) as Key]))
-      for (const op of left.get(t.def.name) ?? []) keys.set(mapKey(op.key), op.key)
-      if (whole) {
-        for (const { k } of [...(await sql(t.keys, [a.name])), ...(await sql(t.aside, [a.name])), ...(await sql(`select distinct op -> '$.key' as k from mofu_outbox where actor = ? and "table" = ?`, [a.name, t.def.name]))]) keys.set(k as string, JSON.parse(k as string) as Key)
+      let ranges: Map<Value, Ranges> | undefined
+      const keys = [...(sent.get(t.def.name) ?? []), ...(left.get(t.def.name) ?? [])].map((x) => x.key)
+      // What came in parts, and where all of the actor's rows came, every row held: named by what reads them, and never held here together.
+      const more = async () => {
+        if (!changes) await sql('insert or ignore into mofu_work ("key") select distinct "key" from mofu_aside where actor = ? and "table" = ?', [a.name, t.def.name])
+        if (!whole) return
+        for (const all of [t.keys, t.aside]) await sql(`insert or ignore into mofu_work ("key") ${all}`, [a.name])
+        await sql(`insert or ignore into mofu_work ("key") select op -> '$.key' from mofu_outbox where actor = ? and "table" = ?`, [a.name, t.def.name])
       }
-      return { keys: [...keys.values()], change: async (held) => {
+      return { keys, more: changes && !whole ? undefined : more, change: async (held) => {
         if (whole) for (const k of held.keys()) held.set(k, null)
+        if (t.asked) ranges ??= new Map((await this.partitions(sql, a.name, t)).map((p) => [p.partition, p.ranges]))
         // Those of the rows looked at now, each row's in the order they came.
         const of = changes
           ? [...held.keys()].flatMap((k) => arriving.get(k) ?? [])
@@ -338,7 +370,7 @@ export class Device {
         for (const c of of) {
           const row = held.get(mapKey(c.key)) ?? null
           // The actor does not know what is held of these, and sends what changed in all of them.
-          if ((t.asked || t.parent) && !(c.kind === 'insert' ? !t.asked || ranges.get(t.partitionOf(c.values))?.some(([after, through]) => c.arrival > after && (through === null || c.arrival <= through)) : row?.gens.includes(c.gen))) continue
+          if ((t.asked || t.parent) && !(c.kind === 'insert' ? !t.asked || ranges!.get(t.partitionOf(c.values))?.some(([after, through]) => c.arrival > after && (through === null || c.arrival <= through)) : row?.gens.includes(c.gen))) continue
           held.set(mapKey(c.key), confirm(row, c, t))
         }
       } }
@@ -359,30 +391,48 @@ export class Device {
    * it.
    */
   private async work(sql: Run, actor: string, of: (t: Table) => Promise<Work | undefined> | Work | undefined) {
-    /** The rows that came, went, or are now others under their keys, by table: to the app, or as confirmed. */
-    const moved = new Map<Table, { keys: Key[]; ended: Set<string> }>()
+    /**
+     * The tables of which rows came, went, or are now others under their keys: to the app, or as confirmed. Which rows, `mofu_moved`
+     * says, and the keys of the table gone through are in `mofu_work`: a table of any size is gone through with the room of a few rows.
+     */
+    const moved = new Set<Table>()
     for (const t of this.tables.values()) {
       if (t.def.actor !== kindOf(actor)) continue
-      const { keys: named = [], change } = (await of(t)) ?? {}
-      const from = t.parent && moved.get(t.parent)
-      const following = from?.keys.length ? await sql(t.following, [actor, JSON.stringify(from.keys)]) : []
-      const keys = [...new Map(named.concat(following.map((r) => JSON.parse(r.k as string) as Key)).map((k) => [mapKey(k), k])).values()]
-      if (keys.length === 0) continue
-      // So many rows at a time, that a table of any size is taken in with the room of a few. What is written of them waits until all
-      // that goes has gone, as it does where they are looked at together.
-      const staged = keys.length > this.rowsAtOnce
-      const all = { keys: [] as Key[], ended: new Set<string>() }
-      for (let i = 0; i < keys.length; i += this.rowsAtOnce) {
-        const rows = await this.look(sql, actor, t, keys.slice(i, i + this.rowsAtOnce), async (held) => {
-          if (from?.ended.size) for (const [k, row] of held) if (row && from.ended.has(mapKey(t.parentOf(row.values)))) held.set(k, null)
+      const { keys: named = [], more, change } = (await of(t)) ?? {}
+      const from = t.parent && moved.has(t.parent) ? t.parent : undefined
+      if (named.length === 0 && !more && !from) continue
+      if (named.length > 0) await sql('insert or ignore into mofu_work ("key") select value from json_each(?)', [JSON.stringify(named.map(mapKey))])
+      await more?.()
+      if (from) await sql(`insert or ignore into mofu_work ("key") ${t.following}`, [actor, from.def.name])
+      const [{ count }] = (await sql('select count(*) as count from mofu_work')) as [{ count: number }]
+      // So many rows at a time. What is written of them waits until all that goes has gone, as it does where they are looked at together.
+      const staged = count > this.rowsAtOnce
+      for (let n = 0; ; ) {
+        const page = await sql('select n, "key" as k from mofu_work where n > ? order by n limit ?', [n, this.rowsAtOnce])
+        if (page.length === 0) break
+        n = page.at(-1)!.n as number
+        const all = page.map((r) => JSON.parse(r.k as string) as Key)
+        // A key is gone through once, however SQLite wrote it: one written another way than it is here is put after the rest, as it is here.
+        const other = all.filter((k, i) => mapKey(k) !== page[i]!.k)
+        if (other.length > 0) await sql('insert or ignore into mofu_work ("key") select value from json_each(?)', [JSON.stringify(other.map(mapKey))])
+        const keys = all.filter((k, i) => mapKey(k) === page[i]!.k)
+        if (keys.length === 0) continue
+        const rows = await this.look(sql, actor, t, keys, async (held) => {
+          // What followed a row that is no more is no more.
+          const parents = from ? [...held.values()].flatMap((row) => (row ? [mapKey(t.parentOf(row.values))] : [])) : []
+          const ended = new Set(parents.length === 0 ? [] : (await sql('select "key" as k from mofu_moved where "table" = ? and ended and "key" in (select value from json_each(?))', [from!.def.name, JSON.stringify(parents)])).map((r) => r.k as string))
+          if (ended.size > 0) for (const [k, row] of held) if (row && ended.has(mapKey(t.parentOf(row.values)))) held.set(k, null)
           await change?.(held)
         })
         await this.show(sql, actor, t, rows, staged)
         if (t.followed.length === 0) continue
-        const ended = rows.filter((r) => r.before.was && !r.was?.gens.includes(r.before.was.gens[0]!))
-        for (const r of rows) if (mapKey(r.before.gens) !== mapKey(r.row?.gens ?? []) || ended.includes(r)) all.keys.push(r.key)
-        for (const r of ended) all.ended.add(mapKey(r.key))
+        const ended = new Set(rows.filter((r) => r.before.was && !r.was?.gens.includes(r.before.was.gens[0]!)))
+        const went = rows.filter((r) => mapKey(r.before.gens) !== mapKey(r.row?.gens ?? []) || ended.has(r)).map((r) => [mapKey(r.key), ended.has(r) ? 1 : 0])
+        if (went.length === 0) continue
+        await sql('insert into mofu_moved ("table", "key", ended) select ?, value ->> 0, value ->> 1 from json_each(?)', [t.def.name, JSON.stringify(went)])
+        moved.add(t)
       }
+      await sql('delete from mofu_work')
       if (staged) {
         for (const [isNew, write] of [[0, (rows: string) => sql(t.update, [rows, actor])], [1, (rows: string) => sql(t.insert, [actor, rows])]] as const) {
           for (let n = 0; ; ) {
@@ -394,8 +444,8 @@ export class Device {
         }
         await sql('delete from mofu_staged')
       }
-      if (t.followed.length > 0) moved.set(t, all)
     }
+    if (moved.size > 0) await sql('delete from mofu_moved')
   }
   /** Reads some rows as confirmed, lets them be changed, and works out what the app then sees of them. */
   private async look(sql: Run, actor: string, t: Table, keys: Key[], change?: Work['change']): Promise<Looked[]> {
@@ -822,12 +872,13 @@ async function hush<T>(sql: Run, body: () => Promise<T>): Promise<T> {
 
 type Values = Record<string, Value>
 const written = (op: Operation): Values | null =>
-  op.kind === 'delete' ? null : op.kind === 'insert' ? op.values : { ...Object.fromEntries(Object.entries(op.values ?? {}).map(([c, w]) => [c, w.value])), ...Object.fromEntries(Object.entries(op.amounts ?? {}).map(([c, w]) => [c, w.amount])), ...Object.fromEntries(Object.entries(op.elements ?? {}).map(([c, w]) => [c, JSON.stringify(w.added)])), ...Object.fromEntries(Object.entries(op.payloads ?? {}).map(([c, w]) => [c, w.payload])) }
+  op.kind === 'delete' ? null : op.kind === 'insert' ? op.values : { ...Object.fromEntries(Object.entries(op.values ?? {}).map(([c, w]) => [c, w.value])), ...Object.fromEntries(Object.entries(op.amounts ?? {}).map(([c, w]) => [c, w.amount])), ...Object.fromEntries(Object.entries(op.elements ?? {}).map(([c, w]) => [c, JSON.stringify(w.added)])), ...Object.fromEntries(Object.entries(op.entries ?? {}).map(([c, w]) => [c, JSON.stringify(w.set)])), ...Object.fromEntries(Object.entries(op.payloads ?? {}).map(([c, w]) => [c, w.payload])) }
 /** What `mofu_rows` has in its last column. `was` is the confirmed row of one the outbox names, with its values. */
 type Kept = Pick<Row, 'gens' | 'versions' | 'restarted'> & { was?: Row | null }
 
 /** Which rows of a table are looked at, and what is changed in them as confirmed, by key. */
-type Work = { keys: Key[]; change?: (held: Map<string, Row | null>) => void | Promise<void> }
+/** `more` puts into `mofu_work` the keys of rows that are too many to be given as `keys`. */
+type Work = { keys: Key[]; more?: () => Promise<void>; change?: (held: Map<string, Row | null>) => void | Promise<void> }
 /**
  * A row as it is looked at. `before` has it as it was kept: as confirmed, and as the app saw it, with its generations. Then it as
  * confirmed, the operations on it in the outbox, and what the app sees for that.
@@ -848,7 +899,8 @@ function due(p: { places: Place[]; ranges: Ranges }, paged: boolean): (Place | {
 /** An operation as the outbox has it. SQLite's JSON says null where there is none. */
 const operation = (r: Record<string, unknown>): Operation => {
   const op = JSON.parse(r.op as string)
-  if (op.kind === 'update') for (const w of [op.values, op.amounts, op.elements, op.payloads].flatMap((of) => Object.values(of ?? {})) as any[]) if (w && typeof w === 'object' && w.on === null) delete w.on
+  if (op.atomic === null) delete op.atomic
+  if (op.kind === 'update') for (const w of [op.values, op.amounts, op.elements, op.entries, op.payloads].flatMap((of) => Object.values(of ?? {})) as any[]) if (w && typeof w === 'object' && w.on === null) delete w.on
   if (op.after === null) delete op.after
   return { seq: r.seq, table: r.table, ...op } as Operation
 }

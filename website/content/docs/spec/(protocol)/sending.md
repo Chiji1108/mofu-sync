@@ -28,6 +28,16 @@ column since: merged, that comes to the same as sending the two apart.
 If the app changes something the batch names while it is in flight, that is
 a later operation and goes out with the next batch.
 
+A change made in an **atomic transaction** of the app's carries its number
+([device state](/docs/spec/device-state)). The changes of one atomic transaction are sent in
+one batch, one after another: where not all of them have room after what
+is before them, the batch ends before the first. They are never more than a batch may hold:
+the device refuses the write that would take the operations of one, as it keeps
+them, over 1,000,000 bytes. And none of them carries a merge payload, whose
+size is not known until the message is made: the device refuses a write of a
+merging column in an atomic transaction, and an insert made in one with a
+merging column that is not empty.
+
 No reply is sent to a push. The device learns the batch result
 from the changes message that carries what it did
 ([changes](/docs/spec/receiving#changes)).
@@ -46,6 +56,16 @@ case is for a message read from a socket that should have been closed.
 The batch is applied in one transaction with the app's tables, and the
 app's checks run inside it. Each row change is judged on its own, in the
 order sent; one being rejected does not undo the others.
+
+The changes of one atomic transaction are the exception: they are applied
+all or none. They are judged in their order, each on what those before it
+made. Where one is not *applied*, whatever its result, what those before it
+did is undone, with what the app's own code wrote for them, and none after it is judged. That one has its
+result, and each of the others is *rejected*, which says to the app that it was
+not applied because another write of its transaction was not. Where one of
+them could not be read ([On the wire](/docs/spec#on-the-wire)), none is applied. The rest of the batch stands
+either way. A change that is applied and changes nothing
+([A batch that changes nothing](#a-batch-that-changes-nothing)) is applied.
 
 A row that excludes the sender's identity is, for this batch, a row the actor
 does not have: an *insert* of its key, an *update* and a *delete* are

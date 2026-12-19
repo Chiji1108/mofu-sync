@@ -99,6 +99,9 @@ message Operation {
     Update update = 6;
     Delete delete = 7;
   }
+  // The transaction of the app's it was made in, where all of that is to be applied or none: a number of the device's, which
+  // the operations of no other transaction have. Those that have one follow each other in a batch.
+  optional uint64 atomic = 8;
 
   message Insert {
     repeated Cell values = 1;
@@ -129,6 +132,7 @@ message Write {
     // A merge payload of the column's format.
     bytes payload = 5;
     Elements elements = 6;
+    Entries entries = 7;
   }
 
   // A value, and the version of the column it was written on.
@@ -140,6 +144,21 @@ message Write {
   message Elements {
     repeated Value added = 1;
     repeated Value removed = 2;
+  }
+  // The keys of a map that were set, each with what it now holds, and those that were removed.
+  message Entries {
+    repeated Entry set = 1;
+    repeated string removed = 2;
+  }
+  // What a key of a map holds: a text, a number, true or false, or with none of them set, null.
+  message Entry {
+    string key = 1;
+    oneof value {
+      sint64 integer = 2;
+      double real = 3;
+      string text = 4;
+      bool truth = 5;
+    }
   }
 }
 

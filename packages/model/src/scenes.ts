@@ -67,6 +67,7 @@ const words = (op: Op): string => {
     case 'set': return op.col === 'a' ? `set title to "${titles[op.value!]}", made on version ${op.base}` : `assign to ${people[op.value!]}, made on version ${op.base}`
     case 'add': return `add ${op.amount} to votes`
     case 'elements': return `put in ${op.added.length}, take out ${op.removed.length}`
+    case 'entries': return `set ${Object.keys(op.set).length}, remove ${op.removed.length}`
     case 'merge': return `add to the notes: ${op.payload.map((x) => notes[x]).join(', ')}`
     case 'restart': return `restart ${op.col}`
     case 'delete': return 'delete'

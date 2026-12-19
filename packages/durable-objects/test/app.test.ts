@@ -31,7 +31,7 @@ const manifest: Manifest = {
   actor: 'app',
   tables: [
     { name: 'members', key: ['user_id'], paged: false, columns: [value('user_id'), value('role')] },
-    { name: 'tasks', key: ['id'], paged: false, columns: [value('id'), value('title'), value('due_at', 'integer', true), value('labels'), value('done', 'integer'), { ...value('votes', 'integer'), representation: 'counter' }, { name: 'notes', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }, value('size'), { ...value('tags'), representation: 'set' }] },
+    { name: 'tasks', key: ['id'], paged: false, columns: [value('id'), value('title'), value('due_at', 'integer', true), value('labels'), value('done', 'integer'), { ...value('votes', 'integer'), representation: 'counter' }, { name: 'notes', type: 'blob', nullable: true, representation: 'payload', format: 'yjs' }, value('size'), { ...value('tags'), representation: 'set' }, { ...value('fields'), representation: 'map' }] },
     { name: 'log', key: ['id'], paged: false, columns: [value('id'), value('line')] },
   ],
 }
@@ -43,7 +43,7 @@ class Line {
   heard: any[] = []
   closed = false
   private ws!: WebSocket
-  private seq = 0
+  seq = 0
   private host: Host
   private who: string
   constructor(host: Host, who: string) {
@@ -96,7 +96,7 @@ test('rows are to the app what Drizzle says they are, in its checks, in what it 
   const a = await new Line(w, 'alice').open()
   assert.deepEqual(await a.insert('t', { title: 'who am I', due_at: 5, labels: '["b"]', notes: notes('one') }), ['applied'])
   const [t] = await w.tell('tasks')
-  assert.deepEqual({ ...t, notes: undefined }, { id: 't', title: 'owner', due: 5000, labels: ['b'], done: false, votes: 0, size: 'small', tags: [], notes: undefined })
+  assert.deepEqual({ ...t, notes: undefined }, { id: 't', title: 'owner', due: 5000, labels: ['b'], done: false, votes: 0, size: 'small', tags: [], fields: {}, notes: undefined })
   // A resolution of the app's own is given a list, and what it gives is stored as one.
   await a.push({ kind: 'update', key: ['t'], gen: hex('t'), values: { labels: { value: '["a"]', base: 0 } }, payloads: { notes: { payload: notes('two') } } })
   const [after] = await w.tell('tasks')
@@ -115,10 +115,10 @@ test('rows are to the app what Drizzle says they are, in its checks, in what it 
   await w.tell('insert', { title: 'From the server' })
   await w.tell('update', { id: 'made by the server' })
   await w.tell('reset', { id: 'made by the server' })
-  assert.deepEqual((await w.tell('tasks'))[1], { id: 'made by the server', title: 'From the server', due: 1000, labels: ['b', 'a'], done: true, votes: 0, notes: null, size: 'small', tags: [] })
+  assert.deepEqual((await w.tell('tasks'))[1], { id: 'made by the server', title: 'From the server', due: 1000, labels: ['b', 'a'], done: true, votes: 0, notes: null, size: 'small', tags: [], fields: {} })
   await until('the device has all of it', () => a.rows.some((c) => c.kind === 'update' && c.values.votes === 0))
   assert.deepEqual(a.rows.filter((c) => c.key[0] === 'made by the server').map((c) => c.kind !== 'delete' && c.values), [
-    { id: 'made by the server', title: 'From the server', due_at: 1, labels: '[]', done: 0, votes: 0, notes: null, size: 'small', tags: '[]' },
+    { id: 'made by the server', title: 'From the server', due_at: 1, labels: '[]', done: 0, votes: 0, notes: null, size: 'small', tags: '[]', fields: '{}' },
     { done: 1, votes: 2, labels: '["b","a"]' }, { votes: 0 },
   ])
   await until('it is cheered', () => a.said.length > 0)
@@ -171,6 +171,50 @@ test('a set takes what each write put in and took out, whoever wrote it, and the
   assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), values: { tags: { value: '["x"]', base: 0 } } }), ['rejected', 'not a value of this column'])
   assert.deepEqual(await a.insert('u', { title: 'x', tags: '["a","a"]' }), ['rejected', 'not values of this table'])
   assert.match((await w.tell('tag', { id: 't', tags: ['a', 'a'] })).error, /is a set/)
+})
+
+test('a map takes the keys each write set and removed, whoever wrote it, and the app writes it whole', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice', role: 'owner' })
+  const a = await new Line(w, 'alice').open()
+  const put = (set: Record<string, unknown>, removed: string[] = []) => a.push({ kind: 'update', key: ['t'], gen: hex('t'), entries: { fields: { set, removed } } })
+  const fields = async () => (await w.tell('tasks'))[0].fields
+  assert.deepEqual(await a.insert('t', { title: 'x', fields: '{"a":1}' }), ['applied'])
+  // Neither write knew of the other: nothing is in conflict, and both stand. Of one key the write that arrives last stands.
+  assert.deepEqual(await put({ b: 'x', c: true }), ['applied'])
+  assert.deepEqual(await put({ b: 'y', d: null, e: 0.5 }, ['a']), ['applied'])
+  assert.deepEqual(await fields(), { b: 'y', c: true, d: null, e: 0.5 })
+  // The app's own write is of the whole: the keys it leaves out are removed, and the devices are sent the map as it then is.
+  await w.tell('fields', { id: 't', fields: { c: 1, z: false } })
+  assert.deepEqual(await fields(), { c: 1, z: false })
+  await until('the device has it', () => a.rows.some((c) => c.kind === 'update' && c.values.fields === '{"c":1,"z":false}'))
+  // What is no entry of a map is refused, and a write of the whole column is no write of a map.
+  assert.deepEqual(await put({ n: NaN }), ['rejected', 'not entries of a map'])
+  assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), values: { fields: { value: '{"x":1}', base: 0 } } }), ['rejected', 'not a value of this column'])
+  assert.deepEqual(await a.insert('u', { title: 'x', fields: '[1]' }), ['rejected', 'not values of this table'])
+  assert.match((await w.tell('fields', { id: 't', fields: { a: { b: 1 } } })).error, /is a map/)
+})
+
+test('the writes of one transaction of the app\'s are applied all or none, over a socket', async () => {
+  const w = await world()
+  await w.tell('join', { who: 'alice', role: 'owner' })
+  const a = await new Line(w, 'alice').open()
+  const made = (id: string) => ({ table: 'tasks', kind: 'insert', key: [id], gen: hex(id), values: { id, title: id, due_at: null, labels: '[]', fields: '{}', done: 0, votes: 0, notes: null }, seen: 0 })
+  const batch = async (ops: object[]) => {
+    const ofs = ops.map((op) => ({ ...op, seq: ++a.seq }))
+    a.send({ type: 'push', batch: a.seq, ops: ofs as Operation[] })
+    const of = () => (a.heard as Changes[]).find((m) => m.batch?.number === a.seq && m.results?.length)
+    await until('the batch is answered', () => !!of())
+    return of()!.results!.map((r) => r.slice(1))
+  }
+  const titles = async () => (await w.tell('tasks')).map((t: { id: string }) => t.id).sort()
+  // The second writes to a row that is not there: neither it nor the row made with it is applied, and the write beside them is.
+  const why = 'another write of its transaction was not applied'
+  assert.deepEqual(await batch([{ ...made('p'), atomic: 1 }, { table: 'tasks', kind: 'delete', key: ['none'], gen: hex('none'), atomic: 1 }, made('q')]), [['rejected', why], ['gone'], ['applied']])
+  assert.deepEqual(await titles(), ['q'])
+  // Where each is applied, all are.
+  assert.deepEqual(await batch([{ ...made('r'), atomic: 4 }, { ...made('s'), atomic: 4 }]), [['applied'], ['applied']])
+  assert.deepEqual(await titles(), ['q', 'r', 's'])
 })
 
 test('whoever has a row among the members is let in, for as long as it is there, and one let in again is another member', async () => {
@@ -292,7 +336,7 @@ test('what the rows have come to is told to the stream a little after they chang
   const [{ id }] = await w.tell('tasks')
   assert.deepEqual(first.map(({ call: _, ...r }) => r), [
     { actor: 'one', format: 1, pass: 1, version: 1, kind: 'row', table: 'members', key: ['alice'], values: { user_id: 'alice', role: 'member' }, visibility: null, follows: [] },
-    { actor: 'one', format: 1, pass: 1, version: 2, kind: 'row', table: 'tasks', key: [id], values: { id, title: 'not for bob, this', labels: '[]', done: 0, votes: 0, size: 'small', tags: '[]' }, visibility: { exclude: ['bob'] }, follows: [] },
+    { actor: 'one', format: 1, pass: 1, version: 2, kind: 'row', table: 'tasks', key: [id], values: { id, title: 'not for bob, this', labels: '[]', done: 0, votes: 0, size: 'small', tags: '[]', fields: '{}' }, visibility: { exclude: ['bob'] }, follows: [] },
     { actor: 'one', format: 1, pass: 1, version: 0, kind: 'all' },
   ])
   // Changes that come close together are one call, and a row is in it once.

@@ -7,13 +7,18 @@ import { Actor, Device, Projection, additive, emptyDb, sees, show, type Visibili
 // `exclude` and `include` stand for what the app's check says of who is sent the row: everyone but some, or some only.
 type Values = { a: number; b: Value; n: number; doc: number[]; partition: string; parentKey: string; exclude: number[]; include?: number[] }
 
+/** A write of an app's on a device that may be made in an atomic transaction: no document is written in one, and a row made in one has none. */
+export type Write = Extract<Step, { do: 'insert' | 'set' | 'add' | 'elements' | 'entries' | 'delete' }>
 export type Step =
   | ({ do: 'insert'; d: number; table: Table; key: string; bad: boolean } & Values)
   | { do: 'set'; d: number; table: Table; key: string; col: Col; value: Value; bad: boolean }
   | { do: 'add'; d: number; table: Table; key: string; amount: number; bad: boolean }
   | { do: 'merge'; d: number; table: Table; key: string; payload: number[]; bad: boolean }
   | { do: 'elements'; d: number; table: Table; key: string; value: number[]; bad: boolean }
+  | { do: 'entries'; d: number; table: Table; key: string; value: Record<string, number>; bad: boolean }
   | { do: 'delete'; d: number; table: Table; key: string; bad: boolean }
+  /** Writes of the app's in one transaction, to be applied all or none. */
+  | { do: 'atomic'; d: number; writes: Write[] }
   | { do: 'connect' | 'disconnect' | 'push' | 'actorReads' | 'deviceReads'; d: number }
   // The device's connection is lost and it connects again, while the actor still has the socket and what was sent on it; the actor reads from such a socket.
   | { do: 'reopen' | 'actorReadsEarlier'; d: number }
@@ -207,7 +212,9 @@ export class World {
       case 'add': return dev.add(s.table, s.key, s.amount, s.bad)
       case 'merge': return dev.merge(s.table, s.key, s.payload, s.bad)
       case 'elements': return dev.elements(s.table, s.key, s.value, s.bad)
+      case 'entries': return dev.entries(s.table, s.key, s.value, s.bad)
       case 'delete': return dev.delete(s.table, s.key, s.bad)
+      case 'atomic': return dev.atomic(() => s.writes.forEach((w) => this.run({ ...w, d: s.d })))
       case 'want': return dev.want(s.partition)
       case 'unwant': return dev.unwant(s.partition)
       case 'letGo': return dev.letGo(s.partition)

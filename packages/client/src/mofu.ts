@@ -74,14 +74,14 @@ class Watched<T> {
 }
 
 /** Runs the app's migrations, and makes Mofu's tables and triggers match the app's tables. It does not wait for a connection. */
-export async function mofu<S, const D extends readonly Definition[]>(options: Options<S, D>, internals: Internals = {}): Promise<Api.Mofu<S, D>> {
+export async function mofu<S, const D extends readonly Definition[], X = unknown>(options: Options<S, D, X>, internals: Internals = {}): Promise<Api.Mofu<S, D, X>> {
   const { database, definitions, formats, identity, migrate } = options
   const tables = new Tables(options.schema as object, definitions)
   const device = new Device(database, { identity, definitions, formats, now: internals.timing?.now })
   await device.prepare(tables.form)
   await migrate?.()
   await device.start(crypto.randomUUID(), { tables: tables.form })
-  return new Mofu(device, tables, options as unknown as Options<object, readonly Definition[]>, internals) as unknown as Api.Mofu<S, D>
+  return new Mofu(device, tables, options as unknown as Options<object, readonly Definition[]>, internals) as unknown as Api.Mofu<S, D, X>
 }
 
 export class Mofu {
@@ -455,6 +455,10 @@ export class Actor {
     })
     this.mofu.tabs.say({ removed: this.name })
     this.mofu.look()
+  }
+  /** One transaction of the app's whose writes to this actor are applied all or none. */
+  atomic<T>(body: (tx: unknown) => Promise<T>): Promise<T> {
+    return this.mofu.device.atomic(this.name, body)
   }
   /** Waits until the actor has answered everything written on this device up to the call. Answered is not accepted. */
   async waitForPendingWrites({ signal }: Waiting = {}): Promise<void> {

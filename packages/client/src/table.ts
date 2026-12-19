@@ -24,6 +24,8 @@ export const fromHex = (hex: string): Uint8Array => bytesOf.fromHex(hex)
  * The statements for one table. Many rows are read or written by one statement, given to it as JSON: in a browser each
  * statement is a message to a worker and back.
  */
+/** The most bytes the operations of one atomic transaction may be, as the outbox keeps them: no more than one batch holds. */
+export const atomicMax = 1_000_000
 /** The bytes of a value, as `rowMax` counts them, in SQL any SQLite runs alike. A text is counted as its bytes in a database whose encoding is UTF-8. */
 export const sizeOf = (value: string) => `case typeof(${value}) when 'null' then 0 when 'integer' then 8 when 'real' then 8 else length(cast(${value} as blob)) end`
 
@@ -33,6 +35,8 @@ export class Table {
   readonly counters: Set<string>
   /** The columns that hold a set: a JSON array, written whole by the app, of which a write is what it put in and took out. */
   readonly sets: Set<string>
+  /** The columns that hold a map: a JSON object, written whole by the app, of which a write is the keys it set and removed. */
+  readonly maps: Set<string>
   /** The columns that merge, and what merges them. */
   readonly merging = new Map<string, Merged>()
   readonly blobs: ReadonlySet<string>
@@ -52,10 +56,10 @@ export class Table {
     this.columns = def.columns.map((c) => c.name)
     this.counters = new Set(def.columns.filter((c) => c.representation === 'counter').map((c) => c.name))
     this.sets = new Set(def.columns.filter((c) => c.representation === 'set').map((c) => c.name))
+    this.maps = new Set(def.columns.filter((c) => c.representation === 'map').map((c) => c.name))
     this.types = new Map(def.columns.map((c) => [c.name, c.type]))
     this.blobs = new Set(def.columns.filter((c) => c.type === 'blob').map((c) => c.name))
     for (const c of def.columns) {
-      if (c.representation === 'map') throw new Error(`"${def.name}"."${c.name}" is a map, which is not built yet`)
       if (c.representation !== 'payload') continue
       const format = formats.get(c.format!)
       if (!format) throw new Error(`"${def.name}"."${c.name}" holds "${c.format}", and \`formats\` has no library for it`)
@@ -139,11 +143,11 @@ export class Table {
     return `select json_array(${this.def.key.map((c) => `mofu ->> ${path('was.values', c)}`).join(', ')}) as k from mofu_rows where actor = ?1 and "table" = ${text(this.def.name)} and pending and mofu ->> '$.was' is not null`
   }
   /**
-   * The keys of the rows that follow some rows: given the actor, and the keys of those as JSON. Beside the rows the app sees they are
-   * those that went from its sight with the row they follow, and those it made that are not seen.
+   * The keys of the rows that follow the rows of a table that `mofu_moved` names: given the actor, and that table. Beside the rows the
+   * app sees they are those that went from its sight with the row they follow, and those it made that are not seen.
    */
   get following() {
-    const follow = (column: (c: string) => string) => `(${this.placed.map(column).join(', ')}) in (select ${this.placed.map((_, i) => at('value', i)).join(', ')} from json_each(?2))`
+    const follow = (column: (c: string) => string) => `(${this.placed.map(column).join(', ')}) in (select ${this.placed.map((_, i) => at('"key"', i)).join(', ')} from mofu_moved where "table" = ?2)`
     return `${this.keys} and ${follow(name)}
       union ${this.aside} and ${follow((c) => `mofu ->> ${path('was.values', c)}`)}
       union select op -> '$.key' from mofu_outbox where actor = ?1 and "table" = ${text(this.def.name)} and op ->> '$.kind' = 'insert' and ${follow((c) => `op ->> ${path('values', c)}`)}`
@@ -205,20 +209,34 @@ export class Table {
     const key = (row: 'NEW' | 'OLD') => `json_array(${this.def.key.map((c) => `${row}.${name(c)}`).join(', ')})`
     const here = (row: 'NEW' | 'OLD') => `actor = ${this.named(row)} and "table" = ${t} and "key" = ${this.keyOf(row)}`
     const seq = `(select seq from mofu_client)`
+    /** The atomic transaction a write is made in, where one is open for its sync actor. */
+    const atomic = (row: 'NEW' | 'OLD') => `(select id from mofu_atomic where actor = ${this.named(row)})`
     /** When a write is made, by this device's clock, in milliseconds: what a column resolved by the latest edit is judged by. */
     const now = `cast((julianday('now') - 2440587.5) * 86400000 as integer)`
     const record = (row: 'NEW' | 'OLD', op: string) => `
+      select raise(abort, 'a row of another sync actor is written in an atomic transaction') where exists (select 1 from mofu_atomic where actor is not ${this.named(row)});
       insert into mofu_actors (name, last_batch) select ${this.named(row)}, seq from mofu_client where not exists (select 1 from mofu_actors where name = ${this.named(row)});
       update mofu_client set seq = seq + 1;
-      insert into mofu_outbox (seq, actor, "table", "key", op) select ${seq}, ${this.named(row)}, ${t}, ${this.keyOf(row)}, ${op};`
+      insert into mofu_outbox (seq, actor, "table", "key", op) select ${seq}, ${this.named(row)}, ${t}, ${this.keyOf(row)}, ${op};
+      update mofu_atomic set bytes = bytes + (select length(cast(op as blob)) from mofu_outbox where seq = ${seq}) where actor = ${this.named(row)};
+      select raise(abort, 'the writes of one atomic transaction to a sync actor would be over ${atomicMax.toLocaleString('en')} bytes') where (select bytes from mofu_atomic where actor = ${this.named(row)}) > ${atomicMax};`
     /** The confirmed row is set aside by the first write to it. */
     const aside = `case when pending then mofu else json_set(mofu, '$.was', json_object('gens', mofu -> '$.gens', 'arrival', arrival, 'versions', mofu -> '$.versions', 'restarted', mofu -> '$.restarted', 'values', ${values('OLD')})) end`
     const written = this.columns.filter((c) => !this.def.key.includes(c) && !this.placed.includes(c))
     const sets = written.filter((c) => this.sets.has(c))
-    const plain = written.filter((c) => !this.merging.has(c) && !this.sets.has(c))
+    const maps = written.filter((c) => this.maps.has(c))
+    const plain = written.filter((c) => !this.merging.has(c) && !this.sets.has(c) && !this.maps.has(c))
     /** The elements one row has in a set that the other has not: a text and a number are never one. */
     const only = (c: string, has: 'NEW' | 'OLD', not: 'NEW' | 'OLD') => `json_each(${has}.${name(c)}) x where not exists (select 1 from json_each(${not}.${name(c)}) y where y.atom = x.atom and (y.type = 'text') = (x.type = 'text'))`
     const put = (c: string) => `exists (select 1 from ${only(c, 'NEW', 'OLD')}) or exists (select 1 from ${only(c, 'OLD', 'NEW')})`
+    /** What a key holds, as its kind: an integer and a real are both a number, and 1 is never true. */
+    const kind = (x: string) => `case when ${x}.type in ('integer', 'real') then 'number' else ${x}.type end`
+    /** The keys one row sets in a map that the other does not set so, and those it has that the other has not. */
+    const set = (c: string, has: 'NEW' | 'OLD', not: 'NEW' | 'OLD') => `json_each(${has}.${name(c)}) x where not exists (select 1 from json_each(${not}.${name(c)}) y where y.key = x.key and y.atom is x.atom and ${kind('y')} = ${kind('x')})`
+    const removed = (c: string) => `json_each(OLD.${name(c)}) x where not exists (select 1 from json_each(NEW.${name(c)}) y where y.key = x.key)`
+    const mapped = (c: string) => `exists (select 1 from ${set(c, 'NEW', 'OLD')}) or exists (select 1 from ${removed(c)})`
+    /** No map: the server would refuse it. */
+    const unmapped = this.maps.size === 0 ? '0' : [...this.maps].map((c) => `json_type(NEW.${name(c)}) is not 'object' or exists (select 1 from json_each(NEW.${name(c)}) where type in ('array', 'object'))`).join(' or ')
     const documents = [...this.merging.keys()]
     const differs = (c: string) => `OLD.${name(c)} is not NEW.${name(c)}`
     /** The operations that say a document was written, the one the row has now. */
@@ -247,30 +265,42 @@ export class Table {
     const insert = `${parent ? `
       select raise(abort, 'the row this one follows is not here') where ${parent} is null;` : ''}
       select raise(abort, 'a synced row was replaced: update it, or delete it and insert it again') where exists (select 1 from mofu_rows where ${here('NEW')} and mofu ->> '$.gens[0]' is not null);
-      ${record('NEW', `json_object('kind', 'insert', 'key', ${key('NEW')}, 'gen', lower(hex(randomblob(8))), 'at', ${now}, 'values', ${values('NEW')},
+      ${record('NEW', `json_object('kind', 'insert', 'atomic', ${atomic('NEW')}, 'key', ${key('NEW')}, 'gen', lower(hex(randomblob(8))), 'at', ${now}, 'values', ${values('NEW')},
         'after', (select op ->> '$.gen' from mofu_outbox where ${here('NEW')} and op ->> '$.kind' = 'delete' order by seq desc limit 1), 'seen', (select seen from mofu_actors where name = ${this.named('NEW')})${parent ? `, 'parent', ${parent}` : ''})`)}
       update mofu_rows set mofu = json_set(mofu, '$.gens', json_array((select op ->> '$.gen' from mofu_outbox where seq = ${seq})), '$.versions', json('{}'), '$.restarted', json('{}')) where ${here('NEW')};
       insert into mofu_rows select ${this.named('NEW')}, ${t}, ${this.keyOf('NEW')}, null, 1, json_object('gens', json_array(op ->> '$.gen'), 'versions', json('{}'), 'restarted', json('{}'), 'was', null)
         from mofu_outbox where seq = ${seq} and not exists (select 1 from mofu_rows where ${here('NEW')});`
     const size = this.columns.map((c) => sizeOf(`NEW.${name(c)}`)).join(' + ')
     const large = `select raise(abort, 'a synced row of "${this.def.name.replaceAll("'", "''")}" would be over ${rowMax.toLocaleString('en')} bytes');`
+    const noDocument = `select raise(abort, 'a document of "${this.def.name.replaceAll("'", "''")}" is written in an atomic transaction');`
+    const noMap = `select raise(abort, 'a map of "${this.def.name.replaceAll("'", "''")}" is a JSON object whose keys hold texts, numbers, true, false or null');`
     return [
       // The server would refuse it. It is refused at once, as the app writes it, and never sent.
       make('large', 'insert', `NEW.${this.actor} is not null and ${size} > ${rowMax}`, large),
       make('larger', 'update', `NEW.${this.actor} is not null and ${size} > ${rowMax}`, large),
+      ...(this.maps.size === 0 ? [] : [
+        make('mapped', 'insert', `NEW.${this.actor} is not null and (${unmapped})`, noMap),
+        make('mapping', 'update', `NEW.${this.actor} is not null and (${unmapped})`, noMap),
+      ]),
+      // What a document sends is worked out as it is sent, and by the operation that waits for it: it can be neither counted nor kept in a transaction.
+      ...(documents.length === 0 ? [] : [
+        make('whole', 'insert', `NEW.${this.actor} is not null and exists (select 1 from mofu_atomic) and (${documents.map((c) => `length(NEW.${name(c)}) > 0`).join(' or ')})`, noDocument),
+        make('wholly', 'update', `NEW.${this.actor} is not null and exists (select 1 from mofu_atomic) and (${documents.map((c) => `${differs(c)} or (OLD.${this.actor} is null and length(NEW.${name(c)}) > 0)`).join(' or ')})`, noDocument),
+      ]),
       make('insert', 'insert', `NEW.${this.actor} is not null`, insert),
       // A row that was the app's alone is given to a sync actor.
       make('join', 'update', `OLD.${this.actor} is null and NEW.${this.actor} is not null`, insert),
-      make('update', 'update', `OLD.${this.actor} is not null and (${[fixed, ...plain.map(differs), ...sets.map((c) => `(${put(c)})`), ...documents.map((c) => `(${wrote(c)})`)].join(' or ')})`, `
+      make('update', 'update', `OLD.${this.actor} is not null and (${[fixed, ...plain.map(differs), ...sets.map((c) => `(${put(c)})`), ...maps.map((c) => `(${mapped(c)})`), ...documents.map((c) => `(${wrote(c)})`)].join(' or ')})`, `
       select raise(abort, 'the key and the sync actor of a synced row cannot change, nor its partition or the row it follows') where ${fixed};
-      ${record('OLD', `json_object('kind', 'update', 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]', 'at', ${now},
+      ${record('OLD', `json_object('kind', 'update', 'atomic', ${atomic('OLD')}, 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]', 'at', ${now},
         'values', ${each(plain.filter((c) => !this.counters.has(c)), (c) => `json_object('value', ${held('NEW', c)}, 'base', coalesce(mofu ->> ${path('versions', c)}, arrival, 0), 'on', mofu ->> ${path('restarted', c)})`)},
         'amounts', ${each(plain.filter((c) => this.counters.has(c)), (c) => `json_object('amount', NEW.${name(c)} - OLD.${name(c)}, 'on', mofu ->> ${path('restarted', c)})`)},
         'elements', ${each(sets, (c) => `json_object('added', json((select json_group_array(x.atom) from ${only(c, 'NEW', 'OLD')})), 'removed', json((select json_group_array(x.atom) from ${only(c, 'OLD', 'NEW')})), 'on', mofu ->> ${path('restarted', c)})`, put)},
+        'entries', ${each(maps, (c) => `json_object('set', json((select json_group_object(x.key, case x.type when 'true' then json('true') when 'false' then json('false') else x.atom end) from ${set(c, 'NEW', 'OLD')})), 'removed', json((select json_group_array(x.key) from ${removed(c)})), 'on', mofu ->> ${path('restarted', c)})`, mapped)},
         'payloads', ${each(documents, (c) => `json_object('on', mofu ->> ${path('restarted', c)})`, wrote)}) from mofu_rows where ${here('OLD')}`)}
       update mofu_rows set mofu = ${aside}, pending = 1 where ${here('OLD')};`),
       make('delete', 'delete', `OLD.${this.actor} is not null`, `
-      ${record('OLD', `json_object('kind', 'delete', 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]') from mofu_rows where ${here('OLD')}`)}
+      ${record('OLD', `json_object('kind', 'delete', 'atomic', ${atomic('OLD')}, 'key', ${key('OLD')}, 'gen', mofu ->> '$.gens[0]') from mofu_rows where ${here('OLD')}`)}
       ${hide}${follow && `
       update mofu_client set quiet = 2; ${follow} update mofu_client set quiet = 0;`}`),
       // It is deleted as the row it follows is.

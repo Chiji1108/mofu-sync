@@ -375,6 +375,14 @@ export declare type Operation = Message<"mofu.v1.Operation"> & {
     value: Operation_Delete;
     case: "delete";
   } | { case: undefined; value?: undefined };
+
+  /**
+   * The transaction of the app's it was made in, where all of that is to be applied or none: a number of the device's, which
+   * the operations of no other transaction have. Those that have one follow each other in a batch.
+   *
+   * @generated from field: optional uint64 atomic = 8;
+   */
+  atomic?: bigint | undefined;
 };
 
 /**
@@ -507,6 +515,12 @@ export declare type Write = Message<"mofu.v1.Write"> & {
      */
     value: Write_Elements;
     case: "elements";
+  } | {
+    /**
+     * @generated from field: mofu.v1.Write.Entries entries = 7;
+     */
+    value: Write_Entries;
+    case: "entries";
   } | { case: undefined; value?: undefined };
 };
 
@@ -561,6 +575,76 @@ export declare type Write_Elements = Message<"mofu.v1.Write.Elements"> & {
  * Use `create(Write_ElementsSchema)` to create a new message.
  */
 export declare const Write_ElementsSchema: GenMessage<Write_Elements>;
+
+/**
+ * The keys of a map that were set, each with what it now holds, and those that were removed.
+ *
+ * @generated from message mofu.v1.Write.Entries
+ */
+export declare type Write_Entries = Message<"mofu.v1.Write.Entries"> & {
+  /**
+   * @generated from field: repeated mofu.v1.Write.Entry set = 1;
+   */
+  set: Write_Entry[];
+
+  /**
+   * @generated from field: repeated string removed = 2;
+   */
+  removed: string[];
+};
+
+/**
+ * Describes the message mofu.v1.Write.Entries.
+ * Use `create(Write_EntriesSchema)` to create a new message.
+ */
+export declare const Write_EntriesSchema: GenMessage<Write_Entries>;
+
+/**
+ * What a key of a map holds: a text, a number, true or false, or with none of them set, null.
+ *
+ * @generated from message mofu.v1.Write.Entry
+ */
+export declare type Write_Entry = Message<"mofu.v1.Write.Entry"> & {
+  /**
+   * @generated from field: string key = 1;
+   */
+  key: string;
+
+  /**
+   * @generated from oneof mofu.v1.Write.Entry.value
+   */
+  value: {
+    /**
+     * @generated from field: sint64 integer = 2;
+     */
+    value: bigint;
+    case: "integer";
+  } | {
+    /**
+     * @generated from field: double real = 3;
+     */
+    value: number;
+    case: "real";
+  } | {
+    /**
+     * @generated from field: string text = 4;
+     */
+    value: string;
+    case: "text";
+  } | {
+    /**
+     * @generated from field: bool truth = 5;
+     */
+    value: boolean;
+    case: "truth";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message mofu.v1.Write.Entry.
+ * Use `create(Write_EntrySchema)` to create a new message.
+ */
+export declare const Write_EntrySchema: GenMessage<Write_Entry>;
 
 /**
  * The device has the part it was sent, and takes the next.

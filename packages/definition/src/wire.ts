@@ -5,7 +5,7 @@ import { create, fromBinary, toBinary, type MessageInitShape } from '@bufbuild/p
 import { BinaryWriter, WireType } from '@bufbuild/protobuf/wire'
 import * as pb from './gen/mofu/v1/sync_pb.js'
 import type { Ask, Attach, Attached, Change, Changes, FromActor, FromDevice, Hello, Key, Operation, Page, Push, Refused, Result, Said, Say, Stored, Unread, Value, Values, Welcome } from './messages.ts'
-import { fromBase64, toBase64 } from './merge.ts'
+import { fromBase64, toBase64, type Scalar } from './merge.ts'
 
 type Hex = { toHex(): string }
 const toHex = (bytes: Uint8Array) => (bytes as unknown as Hex).toHex()
@@ -29,6 +29,9 @@ type Kind = MessageInitShape<typeof pb.ValueSchema>['kind']
 const kindOf = (v: Value, blob: boolean): Kind =>
   v === null ? undefined : typeof v === 'string' ? (blob ? { case: 'blob', value: fromBase64(v) } : { case: 'text', value: v }) : Number.isSafeInteger(v) ? { case: 'integer', value: big(v) } : { case: 'real', value: v }
 const value = (v: Value) => ({ kind: kindOf(v, false) })
+/** What a key of a map holds. */
+const held = (v: Scalar): MessageInitShape<typeof pb.Write_EntrySchema>['value'] =>
+  v === null ? undefined : typeof v === 'boolean' ? { case: 'truth', value: v } : typeof v === 'string' ? { case: 'text', value: v } : Number.isSafeInteger(v) ? { case: 'integer', value: big(v) } : { case: 'real', value: v }
 const key = (k: Key) => ({ values: k.map(value) })
 const valueOf = (k: pb.Value['kind'] | pb.Cell['value'] | undefined): Value =>
   k?.case === undefined ? null : k.case === 'integer' ? whole(k.value) : k.case === 'blob' ? toBase64(k.value) : k.value
@@ -100,10 +103,11 @@ export function encoder(manifest: Typed) {
                   ...Object.entries(op.amounts ?? {}).map(([c, w]) => ({ column: naming.column(t, c), on: on(w), kind: { case: 'amount' as const, value: value(w.amount) } })),
                   ...Object.entries(op.payloads ?? {}).map(([c, w]) => ({ column: naming.column(t, c), on: on(w), kind: { case: 'payload' as const, value: fromBase64(w.payload) } })),
                   ...Object.entries(op.elements ?? {}).map(([c, w]) => ({ column: naming.column(t, c), on: on(w), kind: { case: 'elements' as const, value: { added: w.added.map(value), removed: w.removed.map(value) } } })),
+                  ...Object.entries(op.entries ?? {}).map(([c, w]) => ({ column: naming.column(t, c), on: on(w), kind: { case: 'entries' as const, value: { set: Object.entries(w.set).map(([key, v]) => ({ key, value: held(v) })), removed: w.removed } } })),
                 ],
               },
             }
-    return { seq: big(op.seq), table: t.at, key: key(op.key), gen: fromHex(op.gen), kind }
+    return { seq: big(op.seq), table: t.at, key: key(op.key), gen: fromHex(op.gen), atomic: op.atomic === undefined ? undefined : big(op.atomic), kind }
   }
 
   const fromDevice = (m: FromDevice): MessageInitShape<typeof pb.FromDeviceSchema>['message'] => {
@@ -218,7 +222,7 @@ export function encoder(manifest: Typed) {
 }
 
 const operationOf = (names: ReturnType<typeof named>, op: pb.Operation): Operation => {
-  const base = { seq: whole(op.seq), table: names.table(op.table), key: keyOf(op.key), gen: toHex(op.gen) }
+  const base = { seq: whole(op.seq), table: names.table(op.table), key: keyOf(op.key), gen: toHex(op.gen), ...(op.atomic !== undefined && { atomic: whole(op.atomic) }) }
   if (op.kind.case === 'delete') return { ...base, kind: 'delete' }
   if (op.kind.case === 'insert') {
     const i = op.kind.value
@@ -232,6 +236,7 @@ const operationOf = (names: ReturnType<typeof named>, op: pb.Operation): Operati
     if (w.kind.case === 'assign') (out.values ??= {})[c] = { value: valueOf(w.kind.value.value?.kind), base: whole(w.kind.value.base), ...on }
     else if (w.kind.case === 'amount') (out.amounts ??= {})[c] = { amount: valueOf(w.kind.value.kind) as number, ...on }
     else if (w.kind.case === 'payload') (out.payloads ??= {})[c] = { payload: toBase64(w.kind.value), ...on }
+    else if (w.kind.case === 'entries') (out.entries ??= {})[c] = { set: Object.fromEntries(w.kind.value.set.map((e) => [e.key, e.value.case === 'truth' ? e.value.value : valueOf(e.value)])), removed: w.kind.value.removed, ...on }
     else if (w.kind.case === 'elements') (out.elements ??= {})[c] = { added: w.kind.value.added.map((v) => valueOf(v.kind) as string | number), removed: w.kind.value.removed.map((v) => valueOf(v.kind) as string | number), ...on }
     else throw new Error('mofu: a write is of no kind this version knows')
   }
@@ -243,7 +248,7 @@ const read = (names: ReturnType<typeof named>, op: pb.Operation): Operation | Un
   try {
     return operationOf(names, op)
   } catch (e) {
-    if (e instanceof Outside) return { seq: whole(op.seq), unread: 'an integer outside the range of a synced integer' }
+    if (e instanceof Outside) return { seq: whole(op.seq), unread: 'an integer outside the range of a synced integer', ...(op.atomic !== undefined && { atomic: Number(op.atomic) }) }
     throw e
   }
 }

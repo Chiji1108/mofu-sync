@@ -1,7 +1,5 @@
 // What an app's server is written with: a sync actor as a class of the app's own, its tables as Drizzle declares them. Under it is
 // the actor as a Durable Object (actor.ts), which knows names and what SQLite holds; here a row is what Drizzle says it is.
-//
-// Not built: the strategy `map`. An app that asks for it is told so where its actor starts.
 
 import { DurableObject } from 'cloudflare:workers'
 import { getTableColumns, is, sql, SQL, type InferInsertModel, type InferSelectModel } from 'drizzle-orm'

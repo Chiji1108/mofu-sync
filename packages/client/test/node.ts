@@ -10,7 +10,7 @@ export const definitionOf = (tables: readonly TableDefinition[], contract?: stri
 
 const last = new WeakMap<DatabaseSync, Promise<unknown>>()
 /** Node's SQLite as the app's. Transactions of one connection wait for one another, as they do in a browser. */
-export function nodeDatabase(of: () => DatabaseSync, count?: { statements: number }): Transactions {
+export function nodeDatabase(of: () => DatabaseSync, count?: { statements: number }): Transactions<DatabaseSync> {
   return {
     transaction(body) {
       const db = of()
@@ -23,7 +23,7 @@ export function nodeDatabase(of: () => DatabaseSync, count?: { statements: numbe
             if (s.columns().length > 0) return s.all(...(params as any[])) as Record<string, unknown>[]
             s.run(...(params as any[]))
             return []
-          })
+          }, db)
           db.exec('commit')
           return made
         } catch (e) {

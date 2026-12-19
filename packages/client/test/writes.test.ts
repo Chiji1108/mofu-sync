@@ -55,7 +55,7 @@ test('only synced columns that changed are recorded, and a statement may write m
   // Each write says when it was made, by this device's clock.
   const { at, ...last } = ops(db).at(-1)
   assert.ok(Math.abs(at - Date.now()) < 60_000, `${at}`)
-  assert.deepEqual(last, { kind: 'update', key: ['r', 1, 1], gen: ops(db)[0].gen, values: { [`a 'col"`]: { value: null, base: 0, on: null } }, amounts: {}, elements: {}, payloads: {} })
+  assert.deepEqual(last, { kind: 'update', key: ['r', 1, 1], gen: ops(db)[0].gen, values: { [`a 'col"`]: { value: null, base: 0, on: null } }, amounts: {}, elements: {}, entries: {}, payloads: {}, atomic: null })
   assert.deepEqual(db.prepare('select distinct actor from mofu_rows').all().length, 1)
 })
 
@@ -78,6 +78,31 @@ test('a set is written whole, and what is recorded is what the write put in and 
   assert.equal(ops(db).length, 3)
   // What is no JSON is not written.
   assert.throws(() => db.exec(`update lists set tags = 'x'`), /JSON/i)
+})
+
+test('a map is written whole, and what is recorded is the keys the write set and removed', async () => {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`create table cards (id text primary key not null, fields text not null default '{}', w text)`)
+  const cards = { name: 'cards', key: ['id'], paged: false, columns: [col('id', 'text'), { ...col('fields', 'text'), representation: 'map' as const }] }
+  const device = new Device(nodeDatabase(() => db), { identity: 'me', definitions: [definitionOf([cards], 'c', 'w')] })
+  await device.start('me')
+  db.exec(`insert into cards values ('c', '{"a":1,"b":"x","c":true,"d":null}', 'w')`)
+  const written = () => ops(db).at(-1).entries?.fields
+  // In another order, or with a number written another way, it is the same map, and no write.
+  db.exec(`update cards set fields = '{"d":null,"c":true,"b":"x","a":1.0}'`)
+  assert.equal(ops(db).length, 1)
+  // The number 1, the text 1 and true are three values, and null is one too.
+  db.exec(`update cards set fields = '{"a":"1","b":"x","c":1,"d":false,"e":null}'`)
+  assert.deepEqual(written(), { set: { a: '1', c: 1, d: false, e: null }, removed: [], on: null })
+  db.exec(`update cards set fields = '{"a":"1","__proto__":2}'`)
+  assert.deepEqual({ ...written(), set: Object.entries(written().set), removed: [...written().removed].sort() }, { set: [['__proto__', 2]], removed: ['b', 'c', 'd', 'e'], on: null })
+  assert.equal(ops(db).length, 3)
+  // What is no map is not written: no JSON, a list, or a key that holds a list or an object.
+  assert.throws(() => db.exec(`update cards set fields = 'x'`), /JSON/i)
+  assert.throws(() => db.exec(`update cards set fields = '[1]'`), /a map of "cards"/)
+  assert.throws(() => db.exec(`update cards set fields = '{"a":{"b":1}}'`), /a map of "cards"/)
+  assert.throws(() => db.exec(`insert into cards values ('d', '{"a":[1]}', 'w')`), /a map of "cards"/)
+  assert.equal(ops(db).length, 3)
 })
 
 test('a row of the app\'s alone is an insert when it is given to a sync actor', async () => {
@@ -153,7 +178,7 @@ test('a difference in parts is kept in the database until its last part, and tak
     assert.equal(await device.receive(session, { type: 'changes', changes: [c], version: v, caughtUp: true, more: !last }), last)
     assert.deepEqual([aside(), shown().length], last ? [0, 5] : [i + 1, 5], 'nothing is shown of a part')
   }
-  assert.deepEqual([shown(), db.prepare('select count(*) as n from mofu_staged').get()!.n], [[[1, 'one'], [2, '2'], [3, '3'], [4, '4'], [9, '0']], 0])
+  assert.deepEqual([shown(), db.prepare('select (select count(*) from mofu_staged) + (select count(*) from mofu_work) + (select count(*) from mofu_moved) as n').get()!.n], [[[1, 'one'], [2, '2'], [3, '3'], [4, '4'], [9, '0']], 0])
 
   // A connection that ends between two parts: what it had of the difference is not taken in by the next.
   await device.receive(session, { type: 'changes', changes: [insert(['r', 5, 1], '5', 0, 'g5', 10)], version: v + 1, after: v, caughtUp: true, more: true })
@@ -207,6 +232,10 @@ test('a batch is about as large as a message may be, with what its documents sen
   await device.receive(session, { type: 'changes', version: 1, caughtUp: true, changes: ids.map((id, i) => ({ table: 'pages', kind: 'insert', key: [id], gen: `g${i}`, arrival: 1, values: { id, notes: null } })) })
   // Each sends 400,000 characters of base64, and has next to nothing in the outbox.
   db.exec(`update pages set notes = randomblob(300000)`)
+  // A document is not written in an atomic transaction, nor a row made in one with a document: what it sends is not known until it is sent.
+  for (const write of [`update pages set notes = x'01' where id = 'p1'`, `insert into pages values ('w', 'p4', x'01')`]) {
+    await assert.rejects(device.atomic('actor/w', async (tx: DatabaseSync) => tx.exec(write)), /a document of "pages" is written in an atomic transaction/)
+  }
   // Sent again as it was sent first, though the documents have grown since.
   const first = await device.push(session)
   db.exec(`update pages set notes = randomblob(900000)`)
@@ -226,6 +255,43 @@ const batches = async (device: Device, session: Session, version: number) => {
   }
   return sizes
 }
+
+test('what the app writes in an atomic transaction is marked as one, for its sync actor alone, and goes in one batch', async () => {
+  const { db, device, session } = await make()
+  const put = (tx: DatabaseSync, actor: string, at: number, c = `${at}`) => tx.exec(`insert into ${T} ("the actor", room, at, x, ${C}) values ('${actor}', 'r', ${at}, 1, '${c}')`)
+  const marks = () => ops(db).map((o) => [o.key[1], o.atomic])
+  put(db, 'w', 1)
+  assert.equal(await device.atomic('the actor/w', async (tx: DatabaseSync) => {
+    put(tx, 'w', 2), put(tx, 'w', 4)
+    tx.exec(`update ${T} set ${C} = 'two' where at = 2`)
+    tx.exec(`delete from ${T} where at = 4`)
+    return 'made'
+  }), 'made')
+  put(db, 'w', 5)
+  await device.atomic('the actor/w', async (tx: DatabaseSync) => put(tx, 'w', 6))
+  assert.deepEqual(marks(), [[1, null], [2, 2], [4, 2], [2, 2], [4, 2], [5, null], [6, 7]])
+  // It is of one sync actor: a write to the rows of another fails, and the transaction with it.
+  await assert.rejects(device.atomic('the actor/w', async (tx: DatabaseSync) => (put(tx, 'w', 3), put(tx, 'other', 30))), /a row of another sync actor is written in an atomic transaction/)
+  // Where it throws, nothing is written, and the next is not inside it.
+  await assert.rejects(device.atomic('the actor/w', async (tx: DatabaseSync) => { put(tx, 'w', 7); throw new Error('no') }), /no/)
+  // Its operations are no more than a batch holds: a write over that fails, and the transaction with it.
+  await assert.rejects(device.atomic('the actor/w', async (tx: DatabaseSync) => { for (const at of [8, 9, 10]) put(tx, 'w', at, at + 'x'.repeat(400_000)) }), /atomic transaction to a sync actor would be over 1,000,000 bytes/)
+  assert.deepEqual([marks().length, db.prepare('select count(*) as n from mofu_atomic').get()!.n], [7, 0])
+
+  // Two rows of 400,000 bytes wait, and a transaction of two more: it has no room after them, and is sent whole in the next batch.
+  for (const at of [11, 12]) put(db, 'w', at, at + 'x'.repeat(400_000))
+  await device.atomic('the actor/w', async (tx: DatabaseSync) => { for (const at of [13, 14]) put(tx, 'w', at, at + 'x'.repeat(400_000)) })
+  put(db, 'w', 15)
+  await take(device, session, [])
+  const sent: (number | undefined)[][] = []
+  for (let push, v = version; (push = await device.push(session)); v++) {
+    sent.push(push.ops.map((op) => op.atomic))
+    await device.receive(session, { type: 'changes', after: v, version: v + 1, caughtUp: true, changes: [], batch: { number: push.batch, after: v, version: v + 1 }, results: push.ops.map((op): [number, 'applied'] => [op.seq, 'applied']) })
+    version = v + 1
+  }
+  // What is sent says nothing of a transaction where there was none.
+  assert.deepEqual(sent, [[undefined, 2, 2, 2, 2, undefined, 7, undefined, undefined], [10, 10, undefined]])
+})
 
 test('a batch is counted in the bytes it is sent in, not in characters', async () => {
   for (const one of ['あ', '😀']) {

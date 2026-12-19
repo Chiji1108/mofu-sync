@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fc from 'fast-check'
-import { World, type Step } from '../src/world.ts'
+import { World, type Step, type Write } from '../src/world.ts'
 import { expectOf, replay, vectorOf } from '../src/vectors.ts'
 import { keeper } from './keep.ts'
 import { history, many, rules, runs, steps } from './steps.ts'
@@ -71,12 +71,17 @@ test('under first, a value once held stays, whatever the devices write, until th
   assert.ok(filled > 0 && kept > 0)
 })
 
-const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'delete', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads']
+const quiet: Step['do'][] = ['insert', 'set', 'add', 'merge', 'elements', 'entries', 'delete', 'atomic', 'connect', 'disconnect', 'push', 'actorReads', 'deviceReads']
+
+/** A step, or the writes of one transaction. */
+const each = (s: Step): Step[] => (s.do === 'atomic' ? s.writes : [s])
+/** A write the app's check refuses. */
+const refused = (s: Step) => 'bad' in s && s.bad
 
 test('a device writing alone gets exactly what its app saw', () => {
   // Writes the server would refuse are left out: the app's check refusing, and a check that leaves the writer out of its own row.
   const hides = (s: Step) => s.do === 'insert' && (s.exclude.includes(1) || (s.include !== undefined && !s.include.includes(1)))
-  const alone = steps(1, ['t']).filter((s) => quiet.includes(s.do) && !('bad' in s && s.bad) && !hides(s))
+  const alone = steps(1, ['t']).filter((s) => quiet.includes(s.do) && each(s).every((w) => !refused(w) && !hides(w)))
   fc.assert(
     fc.property(history(alone), (list) => {
       const w = new World(1)
@@ -95,7 +100,8 @@ test('a device writing alone gets exactly what its app saw', () => {
 })
 
 test('a device writing alone is never refused an edit of its own, whatever it holds of the rows by then', () => {
-  const alone = steps(1, ['t', 'm', 'c'], many).filter((s) => [...quiet, 'pass', 'want', 'unwant', 'older', 'around', 'fetch'].includes(s.do) && !('bad' in s && s.bad))
+  // An edit in a transaction is refused with a write beside it that the actor does not apply, as one to a row the device let go of: those are left out.
+  const alone = steps(1, ['t', 'm', 'c'], many).filter((s) => s.do !== 'atomic' && [...quiet, 'pass', 'want', 'unwant', 'older', 'around', 'fetch'].includes(s.do) && !refused(s))
   let unseen = 0
   fc.assert(
     fc.property(history(alone), (list) => {
@@ -1367,6 +1373,89 @@ vector('an element taken out and put in again by another is in: the writes are a
   w.step(put(0, [2]))
   w.settle()
   assert.equal(w.actor.version, version)
+})
+
+// ---- an atomic transaction: its writes are applied all or none ----
+
+const row = (d: number, k: string) => make(d, 't', k) as Write
+
+vector('the writes of an atomic transaction are applied all or none: one made on a row that another deleted undoes the rows made with it', 2, (w) => {
+  w.step(make(0, 't', 'k'))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step({ do: 'delete', d: 0, table: 't', key: 'k', bad: false })
+  // It does not know that the row is gone, and writes to it in a transaction with a row of its own, and a row beside them.
+  w.step({ do: 'atomic', d: 1, writes: [row(1, 'j'), { do: 'add', d: 1, table: 't', key: 'k', amount: 2, bad: false }] })
+  w.step(make(1, 't', 'l'))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual([...w.actor.db.t.keys()], ['l'])
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected', 'gone', 'applied'])
+})
+
+vector('the writes of an atomic transaction that are all applied stand, and one the app\'s check refuses undoes the others', 2, (w) => {
+  w.step({ do: 'atomic', d: 0, writes: [row(0, 'k'), row(0, 'j'), { do: 'add', d: 0, table: 't', key: 'k', amount: 2, bad: false }] })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual([...w.actor.db.t].map(([k, r]) => [k, r.n]), [['k', 2], ['j', 0]])
+  const { version } = w.actor
+  w.step({ do: 'atomic', d: 1, writes: [{ do: 'add', d: 1, table: 't', key: 'k', amount: 1, bad: false }, { do: 'delete', d: 1, table: 't', key: 'j', bad: true }] })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual([w.actor.version, w.actor.db.t.get('k')!.n, w.actor.db.t.has('j')], [version, 2, true])
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['rejected', 'rejected'])
+})
+
+// ---- a map: what is sent is the keys a write set and removed ----
+
+const map = (d: number, value: Record<string, number>): Step => ({ do: 'entries', d, table: 't', key: 'k', value, bad: false })
+
+vector('two devices write one map while apart: the keys each set are set, and those each removed are out', 2, (w) => {
+  w.step(make(0, 't', 'k'))
+  w.step(map(0, { x: 1, y: 1 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 0 })
+  w.step({ do: 'disconnect', d: 1 })
+  // Each writes the map whole. Neither write is the other's undoing: a key one did not touch is as the other left it.
+  w.step(map(0, { x: 2, y: 1 }))
+  w.step(map(1, { x: 1, z: 3 }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.m, { x: 2, z: 3 })
+})
+
+vector('of two writes of one key of a map the one that arrives last stands, and a key removed and set again is set', 2, (w) => {
+  w.step(make(0, 't', 'k'))
+  w.step(map(0, { x: 1 }))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step(map(1, { x: 3, y: 1 }))
+  w.step(map(0, {}))
+  w.step(map(0, { x: 2 }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.m, { x: 3, y: 1 })
+  // A map written as it is changes nothing, and takes no version.
+  const { version } = w.actor
+  w.step(map(0, { y: 1, x: 3 }))
+  w.settle()
+  assert.equal(w.actor.version, version)
+})
+
+vector('a map restarted by the server holds what the server put there, and takes what is set after', 2, (w) => {
+  w.step(make(0, 't', 'k'))
+  w.settle()
+  w.step({ do: 'disconnect', d: 1 })
+  w.step(map(1, { y: 1 }))
+  w.step({ do: 'serverRestart', table: 't', key: 'k', col: 'm', value: 2 })
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.m, { x: 2 })
+  w.step(map(1, { x: 2, z: 1 }))
+  w.settle()
+  assert.deepEqual(w.differences(), [])
+  assert.deepEqual(w.actor.db.t.get('k')!.m, { x: 2, z: 1 })
+  assert.deepEqual(w.devices[1]!.told.map(([, v]) => v), ['reset', 'applied'])
 })
 
 vector('a row for some identities only is sent to no other, not even one who signs in later', 3, (w) => {

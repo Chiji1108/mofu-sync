@@ -63,6 +63,30 @@ test('an operation that could not be read is rejected with why, and the rest of 
   assert.equal(count('tasks'), 1)
 })
 
+test('the operations of one transaction of the app\'s are applied all or none, and the rest of the batch stands either way', () => {
+  const told: number[] = []
+  const { core, count } = make({ extension: (c) => void told.push(...c.changes.map((x) => x.version)) })
+  const [a, b] = [connect(core, 'a'), connect(core, 'b')]
+  a.read(), b.read()
+  const empty = { seq: 4, table: 'tasks', key: ['u'], gen: 'g3', kind: 'update' as const, values: { title: { value: '', base: 0 } } }
+  core.push(a.line, { type: 'push', batch: 6, ops: [
+    insert(1, 't', { title: 'Alone' }),
+    // The second of these breaks a constraint of the table: the first is undone with it, and the version it took is given back.
+    { ...insert(2, 'u', { title: 'Two' }), atomic: 2 }, { ...insert(3, 'v', { title: '' }), atomic: 2 }, { ...empty, atomic: 2 },
+    // And these stand together.
+    { ...insert(5, 'w', { title: 'Five' }), atomic: 5 }, { ...insert(6, 'x', { title: 'Six' }), atomic: 5 },
+  ] })
+  const why = 'another write of its transaction was not applied'
+  assert.deepEqual(a.read()[0]!.results, [[1, 'applied'], [2, 'rejected', why], [3, 'rejected', 'a constraint of the table'], [4, 'rejected', why], [5, 'applied'], [6, 'applied']])
+  assert.deepEqual([count('tasks'), core.version, told], [3, 3, [1, 2, 3]])
+  // Another device is sent what stands, and nothing of what was undone.
+  assert.deepEqual(b.read().flatMap((m) => m.changes.map((c) => c.key[0])), ['t', 'w', 'x'])
+  // One that could not be read undoes its transaction too, and an update of a row that is gone does.
+  core.push(a.line, { type: 'push', batch: 9, ops: [{ ...insert(7, 'y', { title: 'Seven' }), atomic: 7 }, { ...insert(9, 'z', { title: 'Nine' }), atomic: 9 }, { ...empty, seq: 10, key: ['none'], atomic: 9 }], unread: [{ seq: 8, unread: 'unread', atomic: 7 }] })
+  assert.deepEqual(a.read()[0]!.results, [[7, 'rejected', why], [9, 'rejected', why], [10, 'gone'], [8, 'rejected', 'unread']])
+  assert.deepEqual([count('tasks'), core.version], [3, 3])
+})
+
 test('what a constraint of the table refuses is rejected, and the rest of the batch stands', () => {
   const { core, count } = make()
   const a = connect(core, 'a')

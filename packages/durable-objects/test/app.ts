@@ -1,4 +1,4 @@
-import { counter, define, resolve, set, synced } from '@mofu-sync/drizzle'
+import { counter, define, map, resolve, set, synced } from '@mofu-sync/drizzle'
 import { yjs } from '@mofu-sync/yjs'
 import { eq } from 'drizzle-orm'
 import { blob, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
@@ -19,10 +19,11 @@ const tasks = synced(
     notes: blob().$type<Uint8Array>(),
     size: text().notNull().default('small'),
     tags: text({ mode: 'json' }).$type<(string | number)[]>().notNull().default([]),
+    fields: text({ mode: 'json' }).$type<Record<string, string | number | boolean | null>>().notNull().default({}),
   }),
   {
     columnStrategies: {
-      done: resolve.any(), votes: counter(), notes: yjs(), size: resolve.latestEdit(), tags: set(),
+      done: resolve.any(), votes: counter(), notes: yjs(), size: resolve.latestEdit(), tags: set(), fields: map(),
       // As the app has it: a list, and not the text of one.
       labels: resolve(({ current, incoming }) => [...new Set([...current, ...incoming])].sort()),
     },
@@ -75,7 +76,7 @@ export class AppActor extends SyncActor {
     migrate: async () => {
       for (const s of [
         'create table if not exists members (user_id text primary key not null, role text not null)',
-        `create table if not exists tasks (id text primary key not null, title text not null, due_at integer, labels text not null default '[]', done integer not null default 0, votes integer not null default 0, notes blob, size text not null default 'small', tags text not null default '[]')`,
+        `create table if not exists tasks (id text primary key not null, title text not null, due_at integer, labels text not null default '[]', done integer not null default 0, votes integer not null default 0, notes blob, size text not null default 'small', tags text not null default '[]', fields text not null default '{}')`,
         'create table if not exists log (id text primary key not null, line text not null)',
         'create table if not exists heard (n integer primary key, what text not null)',
       ]) this.ctx.storage.sql.exec(s)
@@ -113,6 +114,7 @@ export class AppActor extends SyncActor {
     if (what === 'insert') return this.mofu.insert(tasks, { ...(a.id ? { id: a.id } : {}), title: a.title, due: new Date(1000) }, a.visibility)
     if (what === 'update') return this.mofu.update(tasks, { id: a.id }, { done: true, votes: add(2), labels: ['b', 'a'] })
     if (what === 'tag') return this.mofu.update(tasks, { id: a.id }, { tags: a.tags })
+    if (what === 'fields') return this.mofu.update(tasks, { id: a.id }, { fields: a.fields })
     if (what === 'reset') return this.mofu.reset(tasks, { id: a.id }, { votes: 0 })
     if (what === 'db') return void db.insert(tasks as never)
     if (what === 'no key') return this.mofu.delete(tasks, { title: 'x' })

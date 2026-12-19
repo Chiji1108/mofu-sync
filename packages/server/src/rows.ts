@@ -1,5 +1,5 @@
 import { rowMax, type ColumnDefinition, type TableDefinition } from '@mofu-sync/definition'
-import { elementsOf, fromBase64, toBase64 } from '@mofu-sync/definition/merge'
+import { elementsOf, entriesOf, fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import type { Key, Value, Values } from '@mofu-sync/definition/messages'
 import { first, quote, type Sql } from './sql.ts'
 
@@ -58,6 +58,7 @@ export class TooMuch extends Error {}
 export function fits(column: ColumnDefinition, value: Value): boolean {
   if (value === null) return column.nullable
   if (column.representation === 'set') return elementsOf(value) !== undefined
+  if (column.representation === 'map') return entriesOf(value) !== undefined
   // Whether its bytes are of the column's format is for the format to say.
   if (column.type === 'text' || column.type === 'blob') return typeof value === 'string'
   return column.type === 'integer' ? Number.isSafeInteger(value) : typeof value === 'number' && Number.isFinite(value)

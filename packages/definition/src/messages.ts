@@ -1,7 +1,7 @@
 // The messages between a device and an actor, as the code holds them. On a socket they are protobuf (wire.ts), and nothing
 // but that file and what holds a socket knows it.
 
-import type { Element } from './merge.ts'
+import type { Element, Scalar } from './merge.ts'
 
 /** What a column holds, as SQLite gives it. Bytes are base64 here, and wherever the core holds them. */
 export type Value = string | number | null
@@ -9,20 +9,24 @@ export type Values = Record<string, Value>
 /** The key's columns, in the key's order. */
 export type Key = Value[]
 
-/** One operation of a device's. `on` names the generation of the column it was made on: none, where the device knew of none. */
-export type Operation = { seq: number; table: string; key: Key; gen: string } & (
+/**
+ * One operation of a device's. `on` names the generation of the column it was made on: none, where the device knew of none.
+ * `atomic` names the transaction of the app's it was made in, where the app asked that all of it be applied or none: those that
+ * name one follow each other in a batch, and the actor applies them all, or none of them.
+ */
+export type Operation = { seq: number; table: string; key: Key; gen: string; atomic?: number } & (
   /**
    * `after`: the generation the device itself had deleted under this key. `seen`: its seen-through version. `parent`: the
    * generation of the row it follows, in a table whose rows follow others. `at`, here and of an update's values: when the write was
    * made, by the device's clock.
    */
   | { kind: 'insert'; values: Values; after?: string; seen: number; parent?: string; at?: number }
-  | { kind: 'update'; at?: number; values?: Record<string, { value: Value; base: number; on?: number }>; amounts?: Record<string, { amount: number; on?: number }>; payloads?: Record<string, { payload: string; on?: number }>; elements?: Record<string, { added: Element[]; removed: Element[]; on?: number }> }
+  | { kind: 'update'; at?: number; values?: Record<string, { value: Value; base: number; on?: number }>; amounts?: Record<string, { amount: number; on?: number }>; payloads?: Record<string, { payload: string; on?: number }>; elements?: Record<string, { added: Element[]; removed: Element[]; on?: number }>; entries?: Record<string, { set: Record<string, Scalar>; removed: string[]; on?: number }> }
   | { kind: 'delete' }
 )
 
 /** An operation that could not be read, and why: the actor rejects it, and applies the others of its batch. */
-export type Unread = { seq: number; unread: string }
+export type Unread = { seq: number; unread: string; atomic?: number }
 
 export type Hello = {
   type: 'hello'

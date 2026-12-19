@@ -46,6 +46,15 @@ In the app's database, for each actor it syncs:
   confirmed, as one **operation** for each row a write of the app's
   changed, in the order the writes were made. An operation holds:
   - its **seq** ([Seq](#seq));
+  - where the app made it in an **atomic transaction**, a number that the
+    operations of that transaction have and no other has: the seq of the
+    first of them. An atomic transaction is one transaction of the app's
+    on this database, opened for one sync actor: its operations for that
+    actor are applied by it all or none
+    ([What the actor does with a batch](/docs/spec/sending#what-the-actor-does-with-a-batch)).
+    A write in it to another actor's rows is refused, and so is a write
+    of a merging column, which is said by whatever operation waits for
+    that document and not by one of the transaction's own;
   - the table, the key, the row's generation, and whether the row was
     inserted, updated or deleted;
   - for an insert, the value of every synced column that is not a

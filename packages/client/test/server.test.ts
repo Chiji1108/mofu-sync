@@ -172,3 +172,43 @@ test('whatever is written while a device is sent parts, it holds what the actor 
   console.log(JSON.stringify(seen))
   for (const [what, n] of Object.entries(seen)) assert.ok(n > runs / 100, `${what}: ${n}`)
 })
+
+test('an atomic transaction of the app\'s is applied all or none by the actor, and the device ends with what the actor holds', async () => {
+  const actor = new DatabaseSync(':memory:')
+  actor.exec('create table t (id text primary key not null, a integer not null, b text not null, n integer not null)')
+  const core = new Core({ sql: nodeSql(actor), manifest, now: () => 0, newActorId: () => 'a1' })
+  core.start()
+  core.transaction(() => void core.insert('t', { id: 'p', a: 0, b: '', n: 0 }, 'gp'))
+  const [one, two] = [new Phone('1'), new Phone('2')]
+  const all = async (p: Phone) => {
+    for (let m; (m = await p.push()); ) core.push(p.line!, m)
+    while (p.inbox.length > 0) await p.read(core)
+  }
+  for (const p of [one, two]) await p.start(), await p.connect(core), await all(p)
+  const insert = (tx: DatabaseSync, id: string) => tx.exec(`insert into t values ('${id}', 1, '', 0, 'w')`)
+
+  // One deletes a row. The other has not been told, and writes to it in a transaction with two rows of its own.
+  one.db.exec(`delete from t where id = 'p'`)
+  await all(one)
+  await two.device.atomic('workspace/w', async (tx: DatabaseSync) => {
+    insert(tx, 'x')
+    tx.exec(`update t set a = 5 where id = 'p'`)
+    insert(tx, 'y')
+  })
+  two.db.exec(`insert into t values ('alone', 1, '', 0, 'w')`)
+  assert.equal(JSON.parse(rowsOf(two.db)).length, 4)
+  await all(two)
+  // None of the three is applied, the write beside them is, and each that was not comes to the app with why.
+  assert.equal(rowsOf(actor), JSON.stringify([{ id: 'alone', a: 1, b: '', n: 0 }]))
+  assert.equal(rowsOf(two.db), rowsOf(actor))
+  const why = 'another write of its transaction was not applied'
+  assert.deepEqual((await two.device.outcomes()).map((o) => [o.key.id, o.outcome.kind, 'reason' in o.outcome ? o.outcome.reason : undefined]), [['x', 'rejected', why], ['p', 'gone', undefined], ['y', 'rejected', why]])
+
+  // One that the actor applies reaches the other device as one change.
+  await two.device.atomic('workspace/w', async (tx: DatabaseSync) => (insert(tx, 'x'), insert(tx, 'y')))
+  await all(two)
+  const told = one.inbox.filter((m) => m.type === 'changes').map((m) => m.changes.map((c) => c.key[0]))
+  assert.deepEqual(told.at(-1), ['x', 'y'])
+  await all(one)
+  assert.deepEqual([rowsOf(one.db), rowsOf(two.db)], [rowsOf(actor), rowsOf(actor)])
+})

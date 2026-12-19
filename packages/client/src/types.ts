@@ -42,7 +42,7 @@ type Differ<A, B> = Exclude<A, B> | Exclude<B, A>
 // ------------------------------------------------------ what it sits on
 
 /** What the core needs of the SQLite the app runs on. A package for one gives this. */
-export type Database = Transactions & {
+export type Database<X = unknown> = Transactions<X> & {
   /**
    * Called after a commit that may have written to the outbox or to what the device says it holds (`mofu_partitions`, `mofu_asked`,
    * `mofu_outcomes`), on this connection or another, and after the app's own queries were told of it: what is said of rows is said
@@ -80,9 +80,9 @@ export type Files = {
 }
 
 /** What `mofu()` is given, once, where the app starts. */
-export type Options<S, D extends readonly Definition[]> = {
+export type Options<S, D extends readonly Definition[], X = unknown> = {
   /** The database the app already has open, from the package for the SQLite it runs on. */
-  database: Database
+  database: Database<X>
   /**
    * The app's own migrations, run before anything else. Where the app's tables are not as this database was last opened with, Mofu's
    * triggers are off meanwhile, and what is written is not sent. Left out, the database is migrated already.
@@ -242,7 +242,7 @@ export type Attachments = {
 // --------------------------------------------------------------- actor
 
 /** One sync actor, as this device has it. Naming it connects to nothing and stores nothing. */
-export type Actor<D extends Definition> = {
+export type Actor<D extends Definition, X = unknown> = {
   readonly id: string
   /**
    * Stay connected to it, until the function returned is called: its rows
@@ -273,6 +273,15 @@ export type Actor<D extends Definition> = {
    * (`uploads`). It waits, and rejects, as `load…` does.
    */
   waitForPendingWrites(options?: Waiting): Promise<void>
+  /**
+   * One transaction of the app's whose writes to this sync actor are applied all or none: where the actor does not apply one of
+   * them, it applies none, and each comes through `onFailedChange`. `tx` is the transaction as the package for the app's SQLite
+   * gives it, and the app writes through it: what is written to this database otherwise waits until `body` has ended. A write
+   * that could not be kept with the others fails, and the transaction with it: one to a row of another sync actor, one of a
+   * document (a merging column), and one that takes its operations over 1,000,000 bytes together. Where `body` throws, nothing is
+   * written. Not to be called inside another: a transaction inside another waits for it, as with the app's SQLite itself.
+   */
+  atomic<T>(body: (tx: X) => Promise<T>): Promise<T>
   /**
    * Remove its rows and files from this device, in every tab. Nothing is deleted on the server. Where that would lose something, it
    * fails with `PendingChangesError` and changes nothing. With `discardChanges` it goes on: the changes come through
@@ -329,9 +338,9 @@ export type Failure =
   | { kind: 'notSent' }
 
 /** What `mofu()` gives back. */
-export type Mofu<S, D extends readonly Definition[]> = {
+export type Mofu<S, D extends readonly Definition[], X = unknown> = {
   /** The sync actor of this kind and this id. */
-  actor<K extends D[number]>(definition: K, id: string): Actor<K>
+  actor<K extends D[number]>(definition: K, id: string): Actor<K, X>
   /**
    * The changes the server did not apply, one at a time. Each is
    * kept in the database until the listener has returned, or the promise it returned has ended well: where the app is closed before, it

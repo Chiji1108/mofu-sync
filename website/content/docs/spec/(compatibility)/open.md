@@ -11,9 +11,9 @@ title: Open questions
   and a device still had to hold every part. A bound on what follows a row took its place
   ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
 - **The room a device needs for a difference it keeps aside.** The client keeps the parts in a table of its database until the last, and takes them in a
-  table at a time and a thousand rows at a time. What it still holds together in memory is the keys of one table's rows, so the room grows with how many rows there are, and not
-  with what is in them. Tried on SQLite in Node with a file: 400,000 rows of 2,000 bytes were taken in by a process whose heap may be 128 MB, where 100,000 of them
-  took 1,900 MB before. On disk it needs the difference once more beside the rows, until it is taken in. To be measured on phones and in browsers, with what a device
+  table at a time and a thousand rows at a time. The keys of the rows it goes through are in a table of its database too, so the room in memory is that of a thousand rows, however
+  many there are. Tried on SQLite in Node with a file: 1,600,000 small rows were taken in by a process whose heap may be 64 MB, with a heap of about 50 MB, the same as for
+  100,000; a message that is not in parts is still held whole, as it came. On disk it needs the difference once more beside the rows, and their keys, until it is taken in. To be measured on phones and in browsers, with what a device
   does where there is no room: it must keep its rows and its outbox, and tell the app.
 - **A device too slow for the room an actor gives it.** The actor that is built closes such a device only while another is being sent parts too, so one of them
   always comes to its end and a device that begins again is not closed for ever. What it keeps for the last one is not bounded but by the difference itself: an actor whose
@@ -35,14 +35,19 @@ title: Open questions
   is not settled.
 - Whether the app's check may set a column the change did not carry (a
   time of last edit, set by the server).
-- Whether a batch can ask to be applied all or nothing. That alone would
-  keep the changes of one transaction of the app's together: a device
-  reads its outbox only between transactions, so a batch is always made of
-  whole ones, and what the actor makes of a batch reaches other devices as
-  one change. What it would not give is judging each transaction of a
-  batch apart. For that the outbox would have to say where each ends, which a
-  trigger cannot see and a commit hook cannot write; and Room has no such
-  hook.
+- An atomic transaction and a merging column. A write of a document is said by the
+  operation that already waits for that document, where one does
+  ([A column that merges](/docs/spec/device-state#a-column-that-merges)), and what it sends is worked out
+  as it is sent. So it could be neither kept in the transaction nor counted in its size, and the device
+  refuses it there. Whether such a write should make an operation of its own, with what it sends kept, is not settled.
+- An atomic transaction is of one sync actor, and a write in it to the rows of another is refused. Writes to the rows of two
+  actors that stand or fall together are not there, and nothing here could give them:
+  no actor judges what another holds.
+- How an app opens an atomic transaction where the app's own transaction
+  is not handed to it by a call of Mofu's: Room, SwiftData and SeaORM each
+  open theirs in their own way. The mark is a row written inside the
+  transaction, which any of them can write; what the call looks like in each
+  is not settled.
 - A row replaced without a delete being seen (`INSERT OR REPLACE` does
   this unless SQLite is told to run the delete triggers). Seen, it is a
   delete and an insert of a new generation. Unseen, the device must tell
@@ -62,7 +67,7 @@ title: Open questions
   itself for restored.
 - What the [model](/docs/architecture/confirmed-and-pending#how-it-is-checked)
   does not cover, and so has only been read: operations joined in a
-  batch; what is sent in parts, and a page that comes between them (the server's and the client's tests do); the resolutions *any*, *all* and *server*; a map; a value the
+  batch; what is sent in parts, and a page that comes between them (the server's and the client's tests do); the resolutions *any*, *all* and *server*; a value the
   app's check corrects; a format's own merge (the model's document is a
   set, merged by union); schemas.
 - A write of a merging column that the app's check refuses, while a

@@ -94,21 +94,18 @@ In `packages/` too, with tests, and not yet a part of what Mofu promises: their 
 
 What an app asks for of these is refused as it starts, with a message that names it.
 
-- **On the server**: `map()`. `attachments` are built, with the R2 that Miniflare runs. `downstream` and its reader, `@mofu-sync/d1`, are built. On Cloudflare each was run once, by one small workspace.
-- **In the client**: columns that are maps. `attachments` are built in the browser's client, with `@mofu-sync/opfs`; the native clients have none.
+- **On the server**: `attachments` are built, with the R2 that Miniflare runs. `downstream` and its reader, `@mofu-sync/d1`, are built. On Cloudflare each was run once, by one small workspace.
+- **In the client**: `attachments` are built in the browser's client, with `@mofu-sync/opfs`; the native clients have none.
 
 And these are not refused, but missing:
 
-- **A bound on what a device takes in at once that does not grow at all.** A difference sent in parts is kept in the device's database
-  until its last, and taken in a thousand rows at a time; the keys of one table's rows are still held in memory together
-  ([Open questions](/docs/spec/open)).
 - **Keepalive.** No device sends `ping`, and no host answers it ([Staying connected](/docs/spec/keepalive)).
 - **Drizzle's `casing` option**, on a device. A column is written under the name it has in SQLite.
 
 How it is checked:
 
 - **The model runs beside the core, step by step.** The core is given what the model's actor is given, on real SQLite, and its messages go
-  to the model's devices. The two must hold the same after every step: in all 104 [vectors](/docs/spec/test-vectors) (those the client runs are the 99 that
+  to the model's devices. The two must hold the same after every step: in all 109 [vectors](/docs/spec/test-vectors) (those the client runs are the 104 that
   let go of nothing but a head and relay nothing), and in random histories of three devices.
 - **In workerd**, the runtime Cloudflare runs, the actor is stopped again and again while devices write, killed inside `changed`, put to sleep, also between two parts, and given a transaction of 50,000 rows. A device that stops asking for parts is closed by the alarm. Nothing was applied twice or lost. Someone is removed while connected, while the actor sleeps, just before it stops, and in a
   transaction that fails.

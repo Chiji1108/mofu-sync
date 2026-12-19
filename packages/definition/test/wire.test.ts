@@ -23,9 +23,9 @@ const devices: FromDevice[] = [
     ops: [
       { seq: 1, table: 'notes', key: ['n1'], gen: gen(1), kind: 'insert', values: { id: 'n1', title: 'あ title', n: -5, ratio: 0.25, doc, tags: null }, seen: 12, at: 1797000000123 },
       { seq: 2, table: 'notes', key: ['n2'], gen: gen(2), kind: 'insert', values: { id: 'n2', title: '', n: 0, ratio: 1.5, doc: null, tags: '["a"]' }, after: gen(7), seen: 0, parent: gen(8) },
-      { seq: 3, table: 'notes', key: ['n1'], gen: gen(1), kind: 'update', at: 5, values: { title: { value: 'b', base: 12, on: 3 }, tags: { value: null, base: 0 } }, amounts: { n: { amount: -2 }, ratio: { amount: 0.5, on: 1 } }, payloads: { doc: { payload: doc, on: 2 } }, elements: { tags: { added: ['x', 1], removed: [2.5], on: 4 } } },
+      { seq: 3, table: 'notes', key: ['n1'], gen: gen(1), kind: 'update', at: 5, values: { title: { value: 'b', base: 12, on: 3 }, tags: { value: null, base: 0 } }, amounts: { n: { amount: -2 }, ratio: { amount: 0.5, on: 1 } }, payloads: { doc: { payload: doc, on: 2 } }, elements: { tags: { added: ['x', 1], removed: [2.5], on: 4 } }, entries: { tags: { set: { a: 'x', b: 1, c: 2.5, d: true, e: false, f: null, __proto__: 'own' } as Record<string, string | number | boolean | null>, removed: ['g', ''], on: 4 }, title: { set: {}, removed: [] } } },
       { seq: 4, table: 'other', key: ['k', 2], gen: gen(3), kind: 'update' },
-      { seq: 5, table: 'notes', key: ['n2'], gen: gen(2), kind: 'delete' },
+      { seq: 5, table: 'notes', key: ['n2'], gen: gen(2), kind: 'delete', atomic: 4 },
     ],
   },
   { type: 'push', batch: 0, ops: [] },
