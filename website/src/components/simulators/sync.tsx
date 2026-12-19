@@ -1212,7 +1212,7 @@ function Figure() {
         ))}
       </div>
       <p className="text-xs text-fd-muted-foreground">
-        The protocol’s model, running in this page. Mofu Sync itself is not built yet.{' '}
+        The protocol’s model, running in this page: the one the server and the client are tested beside.{' '}
         {now.problems.length === 0 ? "The model's checks hold." : `The model's checks found: ${now.problems.join('; ')}`}
       </p>
     </div>

@@ -21,11 +21,11 @@ own. It sits inside the one the app chose.
   SQLite. A sync actor is a Cloudflare Durable Object, or anything shaped
   like one ([What the server must be](/docs/architecture/server#what-the-server-must-be)). Mofu runs inside them, puts changes in order and
   relays them to every connected device.
-- On a device, Mofu adds no column to the app's tables and asks for no
-  change to them. Everything it
+- On a device, a synced table has one column that says the sync actor a row belongs to, which the app declares. Mofu adds
+  no column of its own. Everything it
   keeps (versions, an outbox of unsent changes, cursors) is in tables of its own, prefixed
   `mofu_`, and they are the same few however many tables the app syncs. The
-  app's models need no field for sync. On the server, where every write
+  app's models need no other field for sync. On the server, where every write
   goes through Mofu, it keeps columns of its own on each synced table
   ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)). What Mofu does put on a synced table
   is its triggers, and the rules of [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to).
@@ -75,7 +75,7 @@ it stands on each:
 | Working together | yes, through a sync actor |
 | Lasting: the data outlives the service | in part. Each device keeps its data, in an ordinary SQLite file, and the app goes on working on it. Sync stops |
 | Private | no. The server reads the data, to check and resolve what is written |
-| In the user's hands | as far as the app lets it be. Mofu adds no column to the app's tables on a device and keeps no copy the app cannot read |
+| In the user's hands | as far as the app lets it be. Mofu keeps nothing of its own in the app's tables on a device, and no copy the app cannot read |
 
 Three things follow, and they are meant:
 

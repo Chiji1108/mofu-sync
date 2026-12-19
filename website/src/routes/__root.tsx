@@ -46,7 +46,7 @@ function RootComponent() {
         <RootProvider>
           {/* Said on every page: the site describes a design. Closing it is remembered. */}
           <Banner id="design-stage">
-            Mofu Sync is being designed. Nothing here is implemented yet.
+            Mofu Sync is not released yet. The server and the browser’s client are built, and the API may still change.
           </Banner>
           <Outlet />
         </RootProvider>
