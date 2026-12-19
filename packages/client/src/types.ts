@@ -342,11 +342,14 @@ export type Mofu<S, D extends readonly Definition[], X = unknown> = {
   /** The sync actor of this kind and this id. */
   actor<K extends D[number]>(definition: K, id: string): Actor<K, X>
   /**
-   * The changes the server did not apply, one at a time. Each is
-   * kept in the database until the listener has returned, or the promise it returned has ended well: where the app is closed before, it
-   * is told again. So what the listener writes should be the same written twice. Of several tabs, one is told.
+   * The changes the server did not apply, one at a time. The listener runs in one transaction with the forgetting of the
+   * change, and writes through `tx`, the transaction as the package for the app's SQLite gives it: what it writes is kept
+   * if and only if the app is not told of that change again. Where it throws, or the app is closed before it has ended,
+   * nothing of it is written and the change is told again. What is written to this database otherwise waits until the
+   * listener has ended, so a listener that waits for such a write never ends. What it does outside the database, such as
+   * showing a notice, may be done twice. Of several tabs, one is told.
    */
-  onFailedChange(listener: (failed: FailedChange<S>) => unknown): () => void
+  onFailedChange(listener: (failed: FailedChange<S>, tx: X) => unknown): () => void
   /**
    * The sync actors this device has something for that they may not have: a change they
    * have not answered, or a file not known to be stored. Empty, nothing is lost by signing out.

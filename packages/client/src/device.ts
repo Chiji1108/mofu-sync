@@ -782,9 +782,15 @@ export class Device {
   outcomes(): Promise<OperationOutcome[]> {
     return this.db.transaction(async (sql) => (await sql('select id, outcome from mofu_outcomes order by id')).map((r) => ({ id: r.id as number, ...(JSON.parse(r.outcome as string) as Omit<OperationOutcome, 'id'>) })))
   }
-  /** The app has dealt with it. */
-  async dealtWith(id: number): Promise<void> {
-    await this.db.transaction((sql) => sql('delete from mofu_outcomes where id = ?', [id]))
+  /**
+   * The app deals with it in `body`, and it is forgotten, in one transaction: what the app writes through `tx` is there
+   * if and only if it is not told of this one again.
+   */
+  async deal(id: number, body: (tx: any) => Promise<unknown> = async () => {}): Promise<void> {
+    await this.db.transaction(async (sql, tx) => {
+      await body(tx)
+      await sql('delete from mofu_outcomes where id = ?', [id])
+    })
   }
 
   // ---- attachments ----

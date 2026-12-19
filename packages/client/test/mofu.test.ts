@@ -316,16 +316,21 @@ test('what was refused is kept with what was written until the app has dealt wit
   const heard: unknown[] = []
   let begun = () => {}
   const waits = new Promise<void>((done) => (begun = done))
-  b.sync.onFailedChange((o: any) => (heard.push(o.values), begun(), new Promise(() => {})))
-  await waits
-  assert.equal(b.kept, 1)
-  await b.open(manifest, true)
-  // One that fails is not told again by itself, and another who listens is.
+  // What it writes is in the transaction that forgets the change: closed before the end, neither has happened.
+  let close = (_: Error) => {}
   const said = console.error
   let errors = 0
   console.error = () => errors++
-  const stop = b.sync.onFailedChange((o: any) => (heard.push(o.values), Promise.reject(new Error('the disk is full'))))
+  b.sync.onFailedChange((o: any, tx: any) => (heard.push(o.values), tx.exec(`update tasks set draft = 7`), begun(), new Promise((_, no) => (close = no))))
+  await waits
+  const opened = b.open(manifest, true)
+  close(new Error('the tab is closed'))
+  await opened
   await until('it failed', () => errors === 1)
+  assert.deepEqual([b.kept, b.db.prepare('select draft from tasks').get()!.draft], [1, null])
+  // One that fails is not told again by itself, and another who listens is.
+  const stop = b.sync.onFailedChange((o: any) => (heard.push(o.values), Promise.reject(new Error('the disk is full'))))
+  await until('it failed', () => errors === 2)
   b.write(`update tasks set draft = 1`)
   await new Promise((r) => setTimeout(r, 20))
   console.error = said
@@ -335,9 +340,9 @@ test('what was refused is kept with what was written until the app has dealt wit
   b.sync.onFailedChange((o: any) => heard.push(o.values))()
   await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual([b.kept, heard.length], [1, 2])
-  b.sync.onFailedChange((o: any) => heard.push(o.values))
+  b.sync.onFailedChange((o: any, tx: any) => (heard.push(o.values), tx.exec(`update tasks set draft = 8`)))
   await until('it is dealt with', () => b.kept === 0)
-  assert.deepEqual(heard, Array(3).fill({ state: 'doing' }))
+  assert.deepEqual([heard, b.db.prepare('select draft from tasks').get()!.draft], [Array(3).fill({ state: 'doing' }), 8])
   await b.open()
   await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual(b.failed, [])

@@ -98,7 +98,7 @@ export class Mofu {
   private waits = new Watched<{ kind: string; id: string }[]>([])
   /** The sync actors this device has something for that they may not have: those not connected too. */
   readonly pending = this.waits.live
-  private listeners = new Set<(failed: object) => unknown>()
+  private listeners = new Set<(failed: object, tx: unknown) => unknown>()
   private telling = false
   private tellAgain = false
   /** Those a listener failed on. They are told again to one that listens anew, or when the app is next opened. */
@@ -160,11 +160,12 @@ export class Mofu {
   }
 
   /**
-   * The changes the server did not apply, one at a time. Each is kept in the database until the listener has returned,
-   * or the promise it gave has ended: closed before, the app is told again. Of several tabs, the one that sends is told.
+   * The changes the server did not apply, one at a time. The listener runs in a transaction that also forgets the change:
+   * what it writes through `tx` is kept if and only if the app is not told of that change again. Of several tabs, the one
+   * that sends is told.
    */
-  onFailedChange(listener: (failed: object) => unknown): () => void {
-    const own = (failed: object) => listener(failed)
+  onFailedChange(listener: (failed: object, tx: unknown) => unknown): () => void {
+    const own = (failed: object, tx: unknown) => listener(failed, tx)
     this.listeners.add(own)
     this.failed.clear()
     void this.tell()
@@ -201,8 +202,7 @@ export class Mofu {
         this.tellAgain = true
         try {
           const failed = this.say(next)
-          await Promise.all([...this.listeners].map(async (l) => l(failed)))
-          await this.device.dealtWith(next.id)
+          await this.device.deal(next.id, (tx) => Promise.all([...this.listeners].map(async (l) => l(failed, tx))))
         } catch (e) {
           this.failed.add(next.id)
           report(e)

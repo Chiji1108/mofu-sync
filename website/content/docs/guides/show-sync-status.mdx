@@ -57,9 +57,9 @@ One listener, for the whole app. It is told each change the server did not apply
 
 ```ts title="web/src/outcomes.ts"
 export const listen = () =>
-  sync.onFailedChange(async (failed) => {
+  sync.onFailedChange(async (failed, tx) => {
     // The words of a message are kept, and shown where they were written (unsaved.ts).
-    if (await keep(failed)) return
+    if (await keep(failed, tx)) return
     const { table, failure } = failed
     switch (failure.kind) {
       case 'rejected':

@@ -57,7 +57,7 @@ class Twin {
     for (const { id, outcome } of await this.device.outcomes()) {
       this.told.push([id, outcome.kind])
       if (!('reason' in outcome) && this.handing) this.discarded++
-      await this.device.dealtWith(id)
+      await this.device.deal(id)
     }
   }
   handing = false

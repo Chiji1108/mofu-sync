@@ -4,9 +4,9 @@ import { keep } from './unsaved.ts'
 
 // A change the server did not apply. The row is already as the server has it; this is for telling the person.
 export const listen = () =>
-  sync.onFailedChange(async (failed) => {
+  sync.onFailedChange(async (failed, tx) => {
     // The words of a message are kept, and shown where they were written (unsaved.ts).
-    if (await keep(failed)) return
+    if (await keep(failed, tx)) return
     const { table, failure } = failed
     switch (failure.kind) {
       case 'rejected':

@@ -154,7 +154,13 @@ Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the
 
 ## A change that was not applied
 
-What a listener given to `onFailedChange` receives. The row is already as the server has it.
+What a listener given to `onFailedChange` receives, with a transaction as its second argument. The row is already as the
+server has it.
+
+The listener runs in that transaction, and the failed change is forgotten in it too. What the listener writes through `tx`
+is kept if and only if the change is not told again: if it throws, or the app is closed before it has ended, nothing is
+written and the change is told again. Write to the database only through `tx` inside the listener. Any other write waits
+for the listener to end. What the listener does outside the database may happen twice.
 
 | | |
 | --- | --- |
