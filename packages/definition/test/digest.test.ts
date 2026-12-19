@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createHash, randomBytes } from 'node:crypto'
-import { adds, digest, encode, sha256, type Manifest } from '../src/index.ts'
+import { adds, breaks, manifestOf, digest, encode, sha256, type Manifest } from '../src/index.ts'
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex')
 
@@ -103,4 +103,44 @@ test('a manifest that only adds tables and columns that may be null can read wha
     of({ ...table([column('id'), column('x')]), name: 'u' }),
     { ...was, actor: 'b' },
   ]) assert.ok(!adds(was, now), JSON.stringify(now))
+})
+
+test('what an older app could not live with is said, each in a line', () => {
+  const column = (name: string, more: object = {}) => ({ name, type: 'text' as const, nullable: false, representation: 'value' as const, ...more })
+  const was = { actor: 'a', tables: [
+    { name: 't', key: ['id'], paged: false, columns: [column('id'), column('x'), column('n', { type: 'integer' }), column('gone', { nullable: true })] },
+    { name: 'old', key: ['id'], paged: false, columns: [column('id')] },
+    { name: 'c', key: ['id'], paged: true, partitionBy: 'room', parent: { table: 't', by: ['t'] }, columns: [column('id'), column('room'), column('t')] },
+  ] }
+  const now = { actor: 'a', tables: [
+    { name: 't', key: ['id', 'x'], paged: false, columns: [column('id'), column('x', { nullable: true }), column('n', { type: 'integer', representation: 'counter' }), column('must'), column('may', { nullable: true })] },
+    { name: 'c', key: ['id'], paged: false, columns: [column('id'), column('room'), column('t')] },
+    { name: 'added', key: ['id'], paged: false, columns: [column('id')] },
+  ] }
+  assert.deepEqual(breaks(was, now), [
+    '"t" had the key (id), and has (id, x)',
+    '"t"."x" was text not null, and is text',
+    '"t"."n" was integer not null, and is integer not null, a counter',
+    '"t"."gone" is synced no more',
+    '"t"."must" is new and may not be null: an older app makes rows without it',
+    '"old" is synced no more',
+    '"c" was partitioned by "room", and is not partitioned',
+    '"c" was held by the page, and is held whole',
+    'a row of "c" followed "t" by (t), and follows no row',
+  ])
+  assert.deepEqual(breaks(was, { ...was, actor: 'b' }), ['the sync actor was "a", and is "b"'])
+  assert.deepEqual(breaks(was, { ...was, tables: [...was.tables, now.tables[2]!] }), [])
+})
+
+test('every manifest the examples commit is read as one, and what the command writes is read back', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs')
+  const from = new URL('../../../examples/workspace/sync/', import.meta.url)
+  const names = readdirSync(from).filter((n) => n.endsWith('.json'))
+  assert.ok(names.length >= 2)
+  for (const name of names) {
+    const held = JSON.parse(readFileSync(new URL(name, from), 'utf8'))
+    assert.deepEqual(manifestOf(held), held)
+  }
+  assert.throws(() => manifestOf(null), /not a manifest: it is not an object/)
+  assert.throws(() => manifestOf({ actor: 'a', tables: [null] }), /table 0 is not an object/)
 })

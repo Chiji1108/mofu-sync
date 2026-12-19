@@ -120,22 +120,70 @@ export type Definition = {
 }
 
 /**
- * Whether a manifest only adds to an older one: tables, and columns that may be null. Then what a device wrote under the
- * older means the same under it. A manifest does not say which columns have a default, so one that may not be null is not
- * taken to be only an addition.
+ * A manifest read from somewhere it may not be one, such as a file of another commit: the value as a manifest, or an error
+ * that says the first thing wrong with it. Every member is to be there and of its type, and none besides: one written by a
+ * later Mofu, with something this one does not know, is not read as if it lacked it.
  */
-export function adds(older: Manifest, newer: Manifest): boolean {
+export function manifestOf(value: unknown): Manifest {
+  const fail = (what: string): never => {
+    throw new Error(`not a manifest: ${what}`)
+  }
+  const text = (v: unknown) => typeof v === 'string' && v !== ''
+  const texts = (v: unknown) => Array.isArray(v) && v.every(text)
+  const members = (v: unknown, at: string, needed: Record<string, (v: unknown) => boolean>, optional: Record<string, (v: unknown) => boolean> = {}) => {
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${at} is not an object`)
+    for (const [name, is] of Object.entries(needed)) if (!is((v as Record<string, unknown>)[name])) fail(`${at} has no "${name}", or not one of its type`)
+    for (const [name, held] of Object.entries(v)) {
+      if (name in needed) continue
+      if (!(name in optional)) fail(`${at} has "${name}", which is no part of a manifest`)
+      if (!optional[name]!(held)) fail(`"${name}" of ${at} is not of its type`)
+    }
+  }
+  const among = (all: readonly string[]) => (v: unknown) => all.includes(v as string)
+  const bool = (v: unknown) => typeof v === 'boolean'
+  members(value, 'it', { actor: text, tables: Array.isArray })
+  const manifest = value as Manifest
+  manifest.tables.forEach((t: unknown, i) => {
+    members(t, `table ${i}`, { name: text, key: (v) => texts(v) && (v as unknown[]).length > 0, columns: Array.isArray, paged: bool }, { partitionBy: text, parent: (v) => typeof v === 'object' && v !== null })
+    const table = t as TableDefinition
+    table.columns.forEach((c: unknown, j) => members(c, `column ${j} of "${table.name}"`, { name: text, type: among(types), nullable: bool, representation: among(representations) }, { format: text, attachment: bool }))
+    if (table.parent) members(table.parent, `the parent of "${table.name}"`, { table: text, by: texts })
+    for (const name of [...table.key, ...(table.partitionBy ? [table.partitionBy] : []), ...(table.parent?.by ?? [])]) if (!table.columns.some((c) => c.name === name)) fail(`"${table.name}" has no column "${name}"`)
+  })
+  return manifest
+}
+
+/**
+ * What an app built with an older manifest could not live with under a newer one, each said in a line: none where the newer
+ * only adds tables, and columns that may be null. Then what a device wrote under the older means the same under it. A manifest
+ * does not say which columns have a default, so a new one that may not be null is among them.
+ */
+export function breaks(older: Manifest, newer: Manifest): string[] {
+  if (older.actor !== newer.actor) return [`the sync actor was "${older.actor}", and is "${newer.actor}"`]
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
-  const column = (c: ColumnDefinition) => [c.name, c.type, c.nullable, c.representation, c.format ?? '', c.attachment ?? false]
-  const about = (t: TableDefinition) => [t.key, t.partitionBy ?? '', t.paged, t.parent?.table, t.parent?.by]
-  return older.actor === newer.actor && older.tables.every((was) => {
+  const said = (c: ColumnDefinition) => `${c.type}${c.nullable ? '' : ' not null'}${c.representation === 'value' ? '' : `, a ${c.representation}${c.format ? ` of ${c.format}` : ''}`}${c.attachment ? ', an attachment' : ''}`
+  const parent = (t: TableDefinition) => (t.parent ? `"${t.parent.table}" by (${t.parent.by.join(', ')})` : 'no row')
+  return older.tables.flatMap((was) => {
     const now = newer.tables.find((t) => t.name === was.name)
-    const had = new Map(was.columns.map((c) => [c.name, c]))
-    return !!now && same(about(was), about(now))
-      && was.columns.every((c) => now.columns.some((d) => same(column(c), column(d))))
-      && now.columns.every((c) => had.has(c.name) || c.nullable)
+    if (!now) return [`"${was.name}" is synced no more`]
+    const had = new Set(was.columns.map((c) => c.name))
+    return [
+      ...(same(was.key, now.key) ? [] : [`"${was.name}" had the key (${was.key.join(', ')}), and has (${now.key.join(', ')})`]),
+      ...(was.partitionBy === now.partitionBy ? [] : [`"${was.name}" was ${was.partitionBy ? `partitioned by "${was.partitionBy}"` : 'not partitioned'}, and is ${now.partitionBy ? `partitioned by "${now.partitionBy}"` : 'not partitioned'}`]),
+      ...(was.paged === now.paged ? [] : [`"${was.name}" was ${was.paged ? 'held by the page' : 'held whole'}, and is ${now.paged ? 'held by the page' : 'held whole'}`]),
+      ...(same(was.parent, now.parent) ? [] : [`a row of "${was.name}" followed ${parent(was)}, and follows ${parent(now)}`]),
+      ...was.columns.flatMap((c) => {
+        const d = now.columns.find((d) => d.name === c.name)
+        if (!d) return [`"${was.name}"."${c.name}" is synced no more`]
+        return said(c) === said(d) ? [] : [`"${was.name}"."${c.name}" was ${said(c)}, and is ${said(d)}`]
+      }),
+      ...now.columns.filter((c) => !had.has(c.name) && !c.nullable).map((c) => `"${was.name}"."${c.name}" is new and may not be null: an older app makes rows without it`),
+    ]
   })
 }
+
+/** Whether a manifest only adds to an older one: tables, and columns that may be null. */
+export const adds = (older: Manifest, newer: Manifest): boolean => breaks(older, newer).length === 0
 
 // The protobuf wire format, as far as a manifest needs it: fields in the
 // order of their numbers, and a field left out where it holds its default.

@@ -11,7 +11,7 @@
 //
 //   mofu check             run the devices' migrations on an empty database, and compare its tables with the definitions
 //
-// Not built: `mofu breaking` (the manifests against those of another commit).
+//   mofu breaking --against <commit>   what an app built at that commit could not live with now
 
 import type { ColumnDefinition, Definition, TableDefinition } from '@mofu-sync/definition'
 

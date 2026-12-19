@@ -37,6 +37,10 @@ Mofu runs them first, before it reads the tables and makes its triggers.
 Nothing else is needed. Older apps neither send the column nor keep it,
 and take it when they are updated.
 
+Whether a change is one of these is asked before it is released: `mofu breaking --against <commit>`, with the commit the
+released app was built at, says each thing that app could not live with, and fails where there is one, or where it could not read that commit's manifests. Of a new column that
+may not be null it says so whether or not the server gives it a default, which a manifest does not hold.
+
 ## Remove a column or a table
 
 1. Release an app that no longer uses it, with a migration that drops it on the device. The server still holds it.

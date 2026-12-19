@@ -72,7 +72,7 @@ In `packages/`, with tests. None is published.
 | `definition` | a definition's encoding and digest, and whether one only adds to another; the messages of a socket as protobuf, written and read |
 | `drizzle` | `synced`, `define`, the column strategies, a device's `arrival` and `isPending` |
 | `yjs` | the Yjs format |
-| `cli` | `mofu generate`, and `mofu check` |
+| `cli` | `mofu generate`, `mofu check` and `mofu breaking` |
 | `server` | the core: tables held whole, by the partition and by the page, rows that follow a row, values, counters and documents; catch-up, full resync, parts of one moment with their time limit and room, visibility, tombstones, column restarts; who may connect and write, asked again where the app says, and memberships; a check that corrects values; presence and broadcast; ending an actor; the event log and what `onChange` is given |
 | `durable-objects` | `mofu()`, `SyncActor` and `routeSync` over the core: its storage, hibernating sockets, the alarm, the app's own writes through Drizzle |
 | `client` | `mofu()`: several definitions, and tables named as the app's schema has them; the app's migrations with Mofu's triggers off; the outbox, confirmed rows, catch-up and parts; `hold`, `status` and `connection`, partitions and pages; documents, presence and broadcast for every tab of a device; failed changes kept until the app has dealt with them, `pending`, and taking an actor off the device; a database of one identity |

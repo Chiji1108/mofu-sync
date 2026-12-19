@@ -258,7 +258,7 @@ command writes: the example's check runs `mofu generate --check`. They
 compile with the proposed clients in TypeScript, Swift, Kotlin and Rust.
 `define` refuses, when the file is loaded, what cannot be synced: a table
 with no key, a counter that is not an integer, a strategy on a key's column,
-a parent that is not synced. Of these the types refuse what they can see: text as a counter, a column of another table. `mofu check` is built, and `mofu breaking` is not.
+a parent that is not synced. Of these the types refuse what they can see: text as a counter, a column of another table. `mofu check` and `mofu breaking` are built.
 
 ## How agreement is known
 
@@ -268,9 +268,11 @@ In three places, the earliest first.
   the synced tables as SQLite reports it, and compares that with the manifest. On the way it finds a migration that copies a column
   the old table lacks, which SQLite would otherwise take for text
   ([an example](/docs/guides/existing-data#where-the-app-had-no-sync)). The database has no rows: what a migration does to those that are there, such as one that refuses a null
-  some row holds, is not found. Room and SQLiteData's migrations are code and not files, and are not read. `mofu breaking` (not built) would compare the
-  manifests with those of another commit, and says what an app still on
-  the older ones could not live with.
+  some row holds, is not found. Room and SQLiteData's migrations are code and not files, and are not read. `mofu breaking --against <commit>` compares the
+  definitions with the manifests committed at another commit of git, and says what an app still on
+  the older ones could not live with: a sync actor, table or column that is gone or is another thing, and a new column that may not be null. Every manifest of that commit is
+  compared, and one it cannot read, or a commit with none, is an error and not an answer (it ends with 2; with 1 where something is found). It reads
+  manifests alone, so it does not know that the server's table gives such a column a default, with which the actor takes the older app.
 - **When the database is opened.** A client does the first of those
   itself: it must read its tables to make its triggers, and it stops
   with what differs. Differences that are allowed: columns only the

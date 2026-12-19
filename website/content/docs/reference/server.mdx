@@ -44,7 +44,7 @@ Elsewhere:
 | Function | From | Does |
 | --- | --- | --- |
 | `projection(options)` | `@mofu-sync/d1` | a Worker of its own: the latest rows of every actor, as tables in D1 ([A projection](/docs/architecture/downstream#a-projection)) |
-| `config(config)` | `@mofu-sync/cli` | what `mofu generate` writes and where, and the migrations `mofu check` runs |
+| `config(config)` | `@mofu-sync/cli` | what `mofu generate` writes and where (`mofu breaking` reads the manifests of another commit from there), and the migrations `mofu check` runs |
 
 ## The sync definition
 

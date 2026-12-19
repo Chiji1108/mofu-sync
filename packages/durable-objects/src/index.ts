@@ -5,7 +5,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { getTableColumns, is, sql, SQL, type InferInsertModel, type InferSelectModel } from 'drizzle-orm'
 import { drizzle, type DrizzleSqliteDODatabase } from 'drizzle-orm/durable-sqlite'
 import { getTableConfig, type SQLiteColumn, type SQLiteTable } from 'drizzle-orm/sqlite-core'
-import { adds, digest, type Manifest } from '@mofu-sync/definition'
+import { breaks, digest, type Manifest } from '@mofu-sync/definition'
 import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import { Rejected, type Bound, type Defined, type Resolution, type Schema } from '@mofu-sync/drizzle'
 import { file, type Answered, type Asked } from './files.ts'
@@ -321,7 +321,8 @@ export function mofu<S extends Schema, K extends keyof S>(ctx: DurableObjectStat
     const had = (table: string, column: string) => older.tables.find((t) => t.name === table)?.columns.some((c) => c.name === column)
     const hasDefault = (table: string, column: string) => getTableConfig(tables.get(table)!.table).columns.find((c) => c.name === column)!.hasDefault
     const eased = { ...manifest, tables: manifest.tables.map((t) => ({ ...t, columns: t.columns.map((c) => ({ ...c, nullable: c.nullable || (!had(t.name, c.name) && hasDefault(t.name, c.name)) })) })) }
-    if (!adds(older, eased)) fail(`a manifest of \`alsoAccept\` (${digest(older)}) differs from this one by more than tables, and columns that may be null or have a default`)
+    const not = breaks(older, eased)
+    if (not.length > 0) fail(`a manifest of \`alsoAccept\` (${digest(older)}) differs from this one by more than tables, and columns that may be null or have a default: ${not.join('; ')}`)
     taken.add(digest(older))
   }
 

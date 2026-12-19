@@ -67,8 +67,8 @@ title: Open questions
   is in the APIs of all four clients, the example, and the
   protocol's hello. Still open:
   - `mofu generate` is built, and the example's files are what it
-    writes, and `mofu check` runs the migrations that are SQL files. `mofu breaking` (the manifests against another commit's) is not
-    built, and neither is a check of Room's and SQLiteData's migrations, or of a migration over rows that are there;
+    writes, and `mofu check` runs the migrations that are SQL files, and `mofu breaking` compares the definitions with another commit's manifests. Not
+    built: a check of Room's and SQLiteData's migrations, or of a migration over rows that are there;
   - a manifest does not say whether a column has a default, so what
     compares two manifests cannot tell a new column that is safe (one
     with a default) from one that is not, unless it is nullable;
