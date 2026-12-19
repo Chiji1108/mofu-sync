@@ -320,9 +320,13 @@ test('an actor that was ended is so for good: who is connected is told, what it 
 const stream = async (w: Host, what: string, about: object = {}) => (await fetch(`http://${w.at}/stream/${what}`, { method: 'POST', body: JSON.stringify(about) })).json() as Promise<any>
 type Told = { call: number; actor: string; format: number; pass: number; version: number; kind: string; table?: string; key?: unknown[]; values?: Values; visibility?: unknown; follows?: unknown[] }
 /** What the stream has, once it has `n` records or more. */
-const told = async (w: Host, n: number): Promise<Told[]> => {
+const told = (w: Host, n: number): Promise<Told[]> => toldOnce(w, `${n} records`, (records) => records.length >= n)
+/** One read at a time, each waited for: a read still on its way when the world stops is a failure of the test's. */
+const toldOnce = async (w: Host, what: string, enough: (records: Told[]) => boolean): Promise<Told[]> => {
   let records: Told[] = []
-  await until(`the stream has ${n} records`, () => (void stream(w, 'read').then((r) => (records = r)), records.length >= n), 15_000)
+  for (const end = Date.now() + 15_000; !enough((records = await stream(w, 'read'))); await new Promise((r) => setTimeout(r, 20))) {
+    if (Date.now() > end) assert.fail(`the stream has not ${what}`)
+  }
   return records
 }
 const brief = (records: Told[]) => records.map((r) => (r.kind === 'all' ? `all ${r.pass}@${r.version}` : `${r.kind} ${r.table}/${r.key} ${r.pass}@${r.version}`))
@@ -374,8 +378,7 @@ test('a stream that stored and says it may not have is told again, which is no h
   assert.deepEqual([brief(twice).map((r) => r.replace(/tasks\/.+ 1@/, 'tasks/… 1@')), new Set(twice.map((r) => r.call)).size], [['row tasks/… 1@2', 'row tasks/… 1@2'], 2])
   await stream(w, 'fails')
   await w.tell('join', { who: 'bob' })
-  let all: Told[] = []
-  await until('bob is told', () => (void stream(w, 'read').then((r) => (all = r)), all.some((r) => r.table === 'members' && r.key![0] === 'bob')), 15_000)
+  const all = await toldOnce(w, 'bob', (records) => records.some((r) => r.table === 'members' && r.key![0] === 'bob'))
   const last = all.filter((r) => r.call === all.at(-1)!.call)
   // What was not known to be stored is in the call that is, with what came since: nothing is passed over.
   assert.deepEqual(brief(last).map((r) => r.replace(/tasks\/.+ 1@/, 'tasks/… 1@')).slice(-2), ['row tasks/… 1@2', 'row members/bob 1@3'])
