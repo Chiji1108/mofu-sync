@@ -1,6 +1,9 @@
 import { mofu, type Connection } from '@mofu-sync/client'
 import { digest, type Definition } from '@mofu-sync/definition'
-import { SQLocal } from 'sqlocal'
+import { eq } from 'drizzle-orm'
+import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { drizzle } from 'drizzle-orm/sqlite-proxy'
+import { SQLocalDrizzle } from 'sqlocal/drizzle'
 import { manifest } from '../../durable-objects/test/manifest.ts'
 import { lines, schema } from '../../client/test/tables.ts'
 import { sqlocal } from '../src/index.ts'
@@ -8,6 +11,8 @@ import { sqlocal } from '../src/index.ts'
 // What only a browser has: SQLite in a worker, several tabs of one file, locks, and queries that run again by themselves.
 // `pnpm test`, or `pnpm open` to look at it in a browser. Each visit is of new files; the server is one for as long as it runs.
 
+/** The table as the app's queries name it. */
+const tasks = sqliteTable('tasks', { id: text().primaryKey(), title: text().notNull(), workspace: text() })
 const workspace: Definition = { format: 1, digest: digest(manifest), manifest }
 const out = document.querySelector('#out')!
 const say = (line: string) => (out.textContent += `\n${line}`)
@@ -26,7 +31,7 @@ const close = (sync: object) => (sync as { close(): void }).close()
 
 /** A tab with a file open. */
 async function tab(file: string, as: string, token?: () => Promise<string | null>) {
-  const client = new SQLocal({ databasePath: file === ':memory:' ? file : `${visit}-${file}.sqlite3`, reactive: true })
+  const client = new SQLocalDrizzle({ databasePath: file === ':memory:' ? file : `${visit}-${file}.sqlite3`, reactive: true })
   is((await client.getDatabaseInfo()).storageType, file === ':memory:' ? 'memory' : 'opfs', 'where it is kept')
   await client.sql`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`
   await client.sql`create table if not exists lines (id text primary key not null, room text not null, body text not null, workspace text)`
@@ -51,7 +56,9 @@ async function tab(file: string, as: string, token?: () => Promise<string | null
     // At once, and not when the other end has answered.
     ws?.dispatchEvent(new CloseEvent('close'))
   }
-  const it = { client, sync, one, network, status: one.connection.current as Connection, rows: async () => client.sql`select id, title, votes from tasks order by id` }
+  /** The app's queries, built by Drizzle and run by SQLocal. */
+  const db = drizzle(client.driver, client.batchDriver)
+  const it = { client, db, sync, one, network, status: one.connection.current as Connection, rows: async () => client.sql`select id, title, votes from tasks order by id` }
   one.connection.subscribe(() => (it.status = one.connection.current))
   return it
 }
@@ -201,6 +208,45 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until('it is synced', () => a.status === 'synced')
     close(a.sync)
     await a.client.destroy()
+  },
+  async 'an atomic transaction written through Drizzle: the actor applies all of it or none, and the device ends with what the actor holds'() {
+    const [a, b] = [await tab('atomic-a', 'alice'), await tab('atomic-b', 'bob')]
+    const [p, q, r, s] = ['p', 'q', 'r', 's'].map((x) => `w${x}-${visit}`) as [string, string, string, string]
+    const mine = (rows: Record<string, any>[]) => rows.map((x) => x.id).filter((id) => id.startsWith('w') && id.endsWith(visit)).sort()
+    const failed: string[] = []
+    b.sync.onFailedChange((f) => void failed.push(`${(f.key as { id: string }).id} ${f.failure.kind}`))
+    for (const x of [a, b]) x.one.hold()
+    await a.db.insert(tasks).values({ id: p, title: 'x', workspace: 'one' })
+    await until('the other has it', async () => mine(await b.rows()).length === 1)
+    // The other is away while the row is deleted, and writes to it in a transaction with a row of its own.
+    b.network(false)
+    await a.db.delete(tasks).where(eq(tasks.id, p))
+    await a.one.waitForPendingWrites()
+    await b.one.atomic(async (tx) => {
+      await tx.query(b.db.insert(tasks).values({ id: q, title: 'x', workspace: 'one' }))
+      await tx.query(b.db.update(tasks).set({ title: 'y' }).where(eq(tasks.id, p)))
+    })
+    is(mine(await b.rows()), [p, q], 'what the device shows before the actor has answered')
+    b.network(true)
+    await b.one.waitForPendingWrites()
+    await until('the app is told of both', () => failed.length === 2)
+    is(failed.sort(), [`${p} rowDeleted`, `${q} rejected`], 'what was not applied')
+    is(mine(await b.rows()), [], 'what the device shows')
+    is(mine((await tell('state')).rows), [], 'what the actor holds')
+    // One whose writes are all applied stands, and what throws in one writes nothing.
+    await b.one.atomic(async (tx) => {
+      await tx.query(b.db.insert(tasks).values({ id: r, title: 'x', workspace: 'one' }))
+      await tx.sql`insert into tasks (id, title, workspace) values (${s}, 'x', 'one')`
+    })
+    const thrown = await b.one.atomic(async (tx) => {
+      await tx.query(b.db.delete(tasks).where(eq(tasks.id, r)))
+      throw new Error('no')
+    }).catch((e: Error) => e.message)
+    is(thrown, 'no', 'what it threw')
+    await b.one.waitForPendingWrites()
+    is(mine((await tell('state')).rows), [r, s], 'what the actor holds')
+    await until('the other has them', async () => mine(await a.rows()).length === 2)
+    for (const x of [a, b]) close(x.sync), await x.client.destroy()
   },
   async 'a first view of many rows, written to while it comes'() {
     const have = (await tell('state')).rows.length
