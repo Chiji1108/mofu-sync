@@ -777,24 +777,25 @@ const held = (rows: TaskRow[], messages: MessageRow[], chat: boolean) => {
  * each box holds at each moment is what the model says of the steps up to it.
  */
 function Wire() {
-  const tick = useSim((s) => s.tick);
-  // Each move is played from its start.
-  return <Played key={tick} />;
-}
-
-function Played() {
-  const { now, steps, moved, scene, replay } = useSim((s) => s);
+  const { now, steps, moved, tick, scene, replay } = useSim((s) => s);
   const chat = scene.kind === 'chat' || scene.kind === 'blocking';
   // Asked for less motion, nothing is played: the boxes hold what they hold at the end, and the list says what happened.
   const still = useReducedMotion();
-  /** How many of the events have been played. The one with this number is the one being played. */
-  const [done, setDone] = useState(still ? moved.length : 0);
+  /**
+   * How many of the events have been played: the one with this number is the one being played. It is of one move, and
+   * each move is played from its start. The drawing stays as it is between moves, so that what the first event changes
+   * is seen to change.
+   */
+  const start = still ? moved.length : 0;
+  const [played, setPlayed] = useState({ tick, done: start });
+  const done = played.tick === tick ? played.done : start;
+  const setDone = (done: number) => setPlayed({ tick, done });
   const playing = moved[done];
   useEffect(() => {
     if (!playing) return;
-    const timer = setTimeout(() => setDone(done + 1), (playing.kind === 'message' ? travel : stay) * 1000);
+    const timer = setTimeout(() => setPlayed({ tick, done: done + 1 }), (playing.kind === 'message' ? travel : stay) * 1000);
     return () => clearTimeout(timer);
-  }, [done, playing]);
+  }, [tick, done, playing]);
 
   // A message on its way has changed nothing where it is going: what is held is what was held before it is read.
   const at_ = playing ? (playing.kind === 'message' ? playing.after - 1 : playing.after) : steps.length;
@@ -880,7 +881,7 @@ function Played() {
         {/* What was done where no message is: the box it was done in. */}
         {here && (
           <motion.rect
-            key={done}
+            key={`${tick}-${done}`}
             x={here === 'server' ? 104 : at[here].x - 92}
             y={here === 'server' ? 4 : at[here].y}
             width={here === 'server' ? 192 : 184}
@@ -906,7 +907,7 @@ function Played() {
             const left = who === 'Alice';
             return (
               <motion.g
-                key={done}
+                key={`${tick}-${done}`}
                 initial={{ x: along[0]!.x, y: along[0]!.y, opacity: 0 }}
                 animate={{ x: along.map((p) => p.x), y: along.map((p) => p.y), opacity: [0, 1, 1, 0] }}
                 transition={{ duration: travel, ease: 'linear', times: when, opacity: { duration: travel, times: [0, 0.1, 0.9, 1] } }}
@@ -944,10 +945,10 @@ function Played() {
               const line = said(event);
               return (
                 <li key={i}>
-                  {/* Chosen, the boxes hold what they held when it had happened, and the rest plays on from there. */}
+                  {/* Chosen, it is played again from where it began, and the rest plays on from there. */}
                   <button
                     type="button"
-                    onClick={() => setDone(i + 1)}
+                    onClick={() => setDone(i)}
                     aria-current={i === done ? 'step' : undefined}
                     className={cn(
                       'flex w-full items-baseline gap-2 rounded-md px-1.5 py-0.5 text-left transition-[opacity,background-color] hover:bg-fd-accent',
