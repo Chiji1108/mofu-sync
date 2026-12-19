@@ -58,7 +58,8 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
    follow ([The proposed API](/docs/reference/packages#the-proposed-api)).
 3. The server and the browser: `@mofu-sync/server`,
    `@mofu-sync/durable-objects`
-   and `@mofu-sync/client` with `@mofu-sync/sqlocal`, `@mofu-sync/drizzle` and `@mofu-sync/react`.
+   and `@mofu-sync/client` with `@mofu-sync/sqlocal`, `@mofu-sync/drizzle`, and `@mofu-sync/react`,
+   `@mofu-sync/vue`, `@mofu-sync/svelte` and `@mofu-sync/solid` for the screen.
    Server, client and model are one language: the rule for applying a change
    is one function used on both sides, the model is run against the real
    thing, and a change of design is tried in a day. The example app in a

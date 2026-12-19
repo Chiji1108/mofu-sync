@@ -22,6 +22,7 @@ How it is used is in
 | `arrival(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
 | `isPending(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: whether the server has yet to answer a write of the row ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)) |
 | `usePartition`, `useActor`, `useLive` | `@mofu-sync/react` | [for a React screen](#in-react) |
+| The same three | `@mofu-sync/vue`, `@mofu-sync/svelte`, `@mofu-sync/solid` | [for a screen in Vue, Svelte or Solid](#in-vue-svelte-and-solid) |
 
 ## `mofu(options)`
 
@@ -198,6 +199,66 @@ export function unlessStopped(error: unknown) {
   if (!(error instanceof UnavailableError)) throw error
 }
 ```
+
+## In Vue, Svelte and Solid
+
+The same three functions, holding the same and giving the same. What differs is how each framework reads a value that
+changes.
+
+| Package | For | A value is | Read as |
+| --- | --- | --- | --- |
+| `@mofu-sync/vue` | Vue 3.5 | a ref | `connection` in a template, `connection.value` in a script |
+| `@mofu-sync/svelte` | Svelte 5 | a property | `workspace.connection`, and `.current` of what `useLive` gives |
+| `@mofu-sync/solid` | Solid 2 | an accessor | `connection()` |
+
+```vue
+<script setup lang="ts">
+import { useActor, useLive, usePartition } from '@mofu-sync/vue'
+
+const { connection } = useActor(workspace)
+const { status, hasOlder, loadOlder } = usePartition(workspace, messages, channelId)
+const waiting = useLive(sync.pending)
+</script>
+
+<template>
+  <p>{{ connection }} · {{ waiting.length }} to send</p>
+  <button v-if="hasOlder" @click="loadOlder()">Older</button>
+</template>
+```
+
+```svelte
+<script lang="ts">
+  import { useActor, useLive, usePartition } from '@mofu-sync/svelte'
+
+  // Not taken apart: a property read here would be read once.
+  const actor = useActor(workspace)
+  const channel = usePartition(workspace, messages, channelId)
+  const waiting = useLive(sync.pending)
+</script>
+
+<p>{actor.connection} · {waiting.current.length} to send</p>
+{#if channel.hasOlder}<button onclick={() => channel.loadOlder()}>Older</button>{/if}
+```
+
+```tsx
+import { useActor, useLive, usePartition } from '@mofu-sync/solid'
+
+function Channel() {
+  const { connection } = useActor(workspace)
+  const { hasOlder, loadOlder } = usePartition(workspace, messages, channelId)
+  const waiting = useLive(sync.pending)
+  return (
+    <>
+      <p>{connection()} · {waiting().length} to send</p>
+      <Show when={hasOlder()}><button onClick={() => loadOlder()}>Older</button></Show>
+    </>
+  )
+}
+```
+
+In React the partition held follows the arguments from one render to the next. In these three a component's script runs
+once, so the partition is the one named then: a component that is to show another channel is made again, by a `key` in Vue,
+a `{#key}` block in Svelte, or a keyed `<Show>` in Solid.
 
 ## For a package that sits inside another SQLite
 

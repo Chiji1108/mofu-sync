@@ -7,5 +7,8 @@ node_modules/
 .env.*
 .dev.vars*
 
+# Written and removed by the Svelte package's server test; left behind only by a run that was killed
+packages/svelte/test/Case.server.js
+
 # Accounts made by hand on one machine, for `pnpm dev` of the example
 examples/workspace/web/test/local-accounts.json

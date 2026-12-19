@@ -1,0 +1,25 @@
+{
+  "name": "@mofu-sync/vue",
+  "private": true,
+  "type": "module",
+  "description": "The client's values and holds as Vue composables",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test --test-timeout=120000 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@mofu-sync/client": "workspace:*",
+    "@mofu-sync/definition": "workspace:*"
+  },
+  "peerDependencies": {
+    "vue": "^3.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vue": "3.5.47"
+  }
+}

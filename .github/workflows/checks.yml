@@ -43,7 +43,11 @@ jobs:
           for package in client sqlocal; do
             (cd packages/$package && pnpm check && pnpm test)
           done
-          (cd packages/react && pnpm check)
+      - name: The client in React, Vue, Svelte and Solid, each in a browser
+        run: |
+          for package in react vue svelte solid; do
+            (cd packages/$package && pnpm check && pnpm test)
+          done
       - name: The proposed API, and the site's code blocks
         working-directory: packages/api
         run: pnpm check

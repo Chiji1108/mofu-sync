@@ -117,9 +117,10 @@ language observes things:
 | Swift | `Live`: observed by a view, and an `AsyncSequence` | Planned, in `MofuSQLiteData` |
 | Kotlin | `Flow` and `StateFlow` | Planned, in `mofu-room` |
 | Rust | Channels (`watch`, `broadcast`) | Planned, in `mofu-seaorm` |
-| React | `useLive`, `useActor`, `usePartition` | Planned, as `@mofu-sync/react` |
-| Solid | The same, as signals | After React |
-| Vue, Svelte | A composable, a store | When someone asks |
+| React | `useLive`, `useActor`, `usePartition`, as hooks | Built, as `@mofu-sync/react` |
+| Vue | The same, as composables that give refs | Built, as `@mofu-sync/vue`, for Vue 3.5 |
+| Svelte | The same, read as `.current` or as properties | Built, as `@mofu-sync/svelte`, for Svelte 5 |
+| Solid | The same, as accessors | Built, as `@mofu-sync/solid`, for Solid 2 |
 | SwiftUI | Nothing more: `.task` holds, and a view observes `current` | [A guide](/docs/guides/swiftui) |
 | Jetpack Compose | Nothing more: `LaunchedEffect` holds, and a `StateFlow` is collected as state | [A guide](/docs/guides/compose) |
 

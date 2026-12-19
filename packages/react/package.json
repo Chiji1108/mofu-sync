@@ -5,7 +5,8 @@
   "description": "The client's values and holds as React hooks",
   "exports": "./src/index.ts",
   "scripts": {
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "node --test --test-timeout=120000 'test/*.test.ts'"
   },
   "dependencies": {
     "@mofu-sync/client": "workspace:*",
@@ -15,8 +16,12 @@
     "react": "^19.0.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.3.0",
     "react": "^19.0.0",
-    "typescript": "^7.0.2"
+    "react-dom": "^19.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
   }
 }

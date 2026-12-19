@@ -13,6 +13,9 @@ title: Packages
 | npm | `@mofu-sync/d1` | D1: the reader that keeps the actors' rows as tables to query across them |
 | npm | `@mofu-sync/client` | nothing: the core of a JavaScript client |
 | npm | `@mofu-sync/react` | React: hooks that hold what a screen shows |
+| npm | `@mofu-sync/vue` | Vue: the same, as composables |
+| npm | `@mofu-sync/svelte` | Svelte: the same, for Svelte 5 |
+| npm | `@mofu-sync/solid` | Solid: the same, for Solid 2 |
 | npm | `@mofu-sync/sqlocal` | SQLocal: SQLite in a browser |
 | npm | `@mofu-sync/drizzle` | Drizzle: `synced()`, which says beside a table how it is synced, and `define()`, which makes the sync definition of a schema |
 | crates.io | `mofu-sync` | nothing: the Rust client's core |
@@ -32,7 +35,8 @@ There is no package for R2, K2 or a sign-in. A bucket and a stream are bindings 
 are. Who is asking is one string, which the app's Worker has from whatever sign-in it uses and gives to `routeSync`
 ([Sync actors and identities](/docs/architecture/concepts)): with Better Auth it is a line.
 
-`@mofu-sync/react` is a few lines over the client. Solid is to follow it, and Vue and Svelte when someone asks. SwiftUI and Compose need no
+`@mofu-sync/react`, `@mofu-sync/vue`, `@mofu-sync/svelte` and `@mofu-sync/solid` are each a few lines over the client, and the
+same three functions. SwiftUI and Compose need no
 package, since the platform's own ways to begin and end a task are all there is to it: [SwiftUI](/docs/guides/swiftui),
 [Compose](/docs/guides/compose).
 
