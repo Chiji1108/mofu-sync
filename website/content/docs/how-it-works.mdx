@@ -1,16 +1,16 @@
 ---
 title: How it works
-description: Two SQLite databases with the same tables, and what moves between them.
+description: Two SQLite databases with the same tables, and how changes move between them.
 ---
 
-The [quickstart](/docs/quickstart) wrote to a table with Drizzle, and the row was on another device. This page says what was
-between the two. It is short on purpose: each part has a page of its own, linked where it is named.
+In the [quickstart](/docs/quickstart), a Drizzle write on one device showed up on another. This page explains what
+happened in between. It is deliberately short: each topic links to a page with the details.
 
-## Two databases, the same tables
+## Two databases, same tables
 
-A device keeps the app's rows in the app's own SQLite. A **sync actor** keeps the same tables in a SQLite of its own, on the
-server: one Durable Object for each unit of data the app chooses, such as a list, a workspace or a person. A device talks to
-the actors it holds, over one WebSocket each, and to nothing else.
+A device stores your app's rows in the app's own SQLite. A **sync actor** stores the same tables in its own SQLite on
+the server. Each actor is one Durable Object for one unit of data you choose, such as a list, a workspace or a person.
+A device connects only to the actors it holds, with one WebSocket per actor.
 
 ```mermaid
 flowchart LR
@@ -29,72 +29,75 @@ flowchart LR
 
 ## Step through it
 
-Alice and Bob hold one task. Alice goes offline and changes its title, Bob assigns it to himself, and Alice comes back.
-Press the button to move a step at a time, and *Try it yourself* to go on by hand: this is the model of the protocol, the one
-its tests run, running in this page.
+Alice and Bob both hold one task. Alice goes offline and renames it, Bob assigns it to himself, and Alice reconnects.
+Press the button to advance one step, or *Try it yourself* to drive it by hand. The figure runs the protocol's model,
+the same one the tests use.
 
 <SyncSteps scene="offline-edit" view="sync" />
 
-Four things in it are the whole of the design.
+The whole design comes down to four ideas.
 
-## A write is noted where it is made
+## Mofu records writes locally
 
-The app writes a row with its data library, as it always did. Mofu has put triggers on each synced table, and a trigger notes
-the change in a table of Mofu's own, the **outbox**, in the same transaction. Nothing waits for a network: the write is done
-when SQLite says so, and it is on the screen. Offline, the outbox grows, and it is sent when the server is reached
-([On the device](/docs/architecture/device)).
+Your app writes a row with its data library, as usual. Mofu installs triggers on each synced table. In the same
+transaction as your write, a trigger records the change in Mofu's **outbox** table. Nothing waits for the network: the
+write is done when SQLite commits, and the row is on screen. While the device is offline the outbox grows, and Mofu
+sends it once the server is reachable ([On the device](/docs/architecture/device)).
 
-That is why the app's code does not change. There is no call to make after a write, and no store beside the database to
-keep in step with it.
+This is why your app code does not change. You make no call after a write, and there is no second store to keep in step
+with the database.
 
-## One actor puts changes in order
+## One actor orders the changes
 
-A sync actor takes the changes each device sends and applies them one after another, in the order they arrive. Each row it
-changes is given the next **version**, a number that only goes up. Two devices that wrote at once did not write at once for
-the actor: one came first.
+A sync actor applies the changes it receives one at a time, in arrival order. Each row it changes gets the next
+**version**, a number that only goes up. Two devices can write at the same moment, but the actor always sees one of them
+first.
 
-So there is nothing for two devices to agree on between themselves. What two edits of one row come to is a rule the table
-declares, column by column: the value that arrives, the one edited later, the first, the greater, a counter that adds, a set, a document that merges
-([Conflicts](/docs/concepts/conflicts)). The rule is applied in one place, the actor, which is also where the
-app says who may write what, and may refuse a change with a reason ([Access control](/docs/concepts/access-control)).
+So devices never have to agree with each other. Each table declares, per column, how two edits to the same row resolve:
+the last write to arrive, the later edit, the first write, the larger value, a counter that adds, a set, or a document
+that merges ([Conflicts](/docs/concepts/conflicts)). The actor is the only place that rule runs. It is also where your
+app decides who can write what, and where it can refuse a change with a reason
+([Access control](/docs/concepts/access-control)).
 
-## A device asks for what it has missed
+## A device catches up from its last version
 
-A device remembers the last version it was sent. Connecting, it says that number, and the actor sends the rows that changed
-since: not each change that was made, only how those rows are now. A device away for a minute and one away for a month are
-answered in the same way ([On the server](/docs/architecture/server)).
+A device remembers the last version it received. When it connects, it sends that number, and the actor replies with the
+rows that changed since then. It sends the current state of those rows, not every change made to them. A device that
+was away for a minute and one that was away for a month go through the same steps
+([On the server](/docs/architecture/server)).
 
-There is one case where it is not. An actor keeps the note that a row was deleted for 90 days, and then lets it go. A device
-whose number is from before a delete that was let go could miss it, so it is sent every row it may hold, and replaces what it
-had: a full resync. So is a device
-that was signed in as someone else, or whose app has a new sync definition.
+There is one exception. An actor keeps a tombstone for each deleted row for 90 days, then discards it. A device whose
+version is older than a discarded tombstone could miss that delete. The actor sends that device every row it may hold,
+and the device replaces what it had. This is a full resync. It also happens when a device was signed in as someone else,
+or when its app has a new sync definition.
 
-## What the app sees is worked out
+## How Mofu computes the local view
 
-A device keeps two things apart: what the actor has **confirmed**, and what the app wrote that is still **pending** in the
-outbox. The rows the app reads are the first with the second applied on top. When something arrives it goes into the
-confirmed rows, and the app's rows are worked out again; when the actor answers a change, it leaves the outbox. Nothing that
-arrives is ever weighed against an edit, which is where sync engines go wrong
-([Offline and pending](/docs/concepts/offline-and-pending)).
+A device keeps two things separate: the rows the actor has **confirmed**, and the changes your app made that are still
+**pending** in the outbox. Your app reads the confirmed rows with the pending changes applied on top. When a change
+arrives, Mofu writes it into the confirmed rows and recomputes what your app sees. When the actor answers a pending
+change, Mofu removes it from the outbox. Mofu never compares an incoming change against a local edit, which is where
+sync engines tend to go wrong ([Offline and pending](/docs/concepts/offline-and-pending)).
 
-In the figure, that is the moment Alice comes back: Bob's assignment goes into her confirmed row, her title is still on top
-of it, and she sees both.
+In the figure, this is the moment Alice reconnects: Bob's assignment lands in her confirmed row, her new title stays on
+top, and she sees both.
 
-## What both sides agree on
+## One definition for both sides
 
-The server's tables are written once, and a **sync definition** is made from them: which tables are synced, their keys, and
-how a change to each column is written down. `mofu generate` writes it out for each client, and a device says which one it
-has when it connects. An actor takes a device whose definition it knows, and tells any other to update
-([Synced tables](/docs/concepts/synced-tables#one-definition-for-both-sides)).
+You define the server's tables once. Mofu derives a **sync definition** from them: which tables sync, their keys, and
+how a change to each column is encoded. `mofu generate` writes it out for each client, and a device reports which
+definition it has when it connects. An actor accepts a device whose definition it knows and tells any other device to
+update ([Synced tables](/docs/concepts/synced-tables#one-definition-for-both-sides)).
 
-## What this costs
+## Trade-offs
 
-One actor deciding is what makes the rest simple, and it is paid for:
+A single actor simplifies sync, with a few trade-offs:
 
-- **Devices do not sync with each other.** Without the server, each keeps what it has and what it wrote, and nothing is shared.
-- **The server reads the data**, to check and resolve it. There is no end-to-end encryption.
-- **Nothing is atomic across two actors.** What goes from one to another arrives after a while.
-- **A change can be refused.** The app is told which, and why, and shows it.
+- **Devices do not sync with each other.** Without the server, each device keeps its own data and its own writes, and
+  shares nothing.
+- **The server reads the data** to check and resolve it. There is no end-to-end encryption.
+- **Nothing is atomic across two actors.** Data that moves from one actor to another arrives later.
+- **The server can refuse a change.** Mofu tells your app which change and why, and your app should show it.
 
-[Consistency and guarantees](/docs/concepts/consistency-and-guarantees) says exactly what a device may rely on, and
-[What always holds](/docs/architecture/invariants) lists it.
+[Consistency and guarantees](/docs/concepts/consistency-and-guarantees) states exactly what a device can rely on, and
+[What always holds](/docs/architecture/invariants) lists the invariants.

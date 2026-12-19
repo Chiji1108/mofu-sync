@@ -30,10 +30,10 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { AnimatePresence, MotionConfig, motion, useAnimate, useReducedMotion } from 'motion/react';
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createStore, useStore } from 'zustand';
-import type { Event, Message } from '../../../../packages/inspection/src/index.ts';
-import { act, channels, events, inspect, nextNote, nextTitle, scenes, type Kind, type Scene } from '../../../../packages/model/src/scenes.ts';
+import type { Message } from '../../../../packages/inspection/src/index.ts';
+import { act, channels, events, inspect, nextNote, nextTitle, scenes, type Happened, type Kind, type Scene } from '../../../../packages/model/src/scenes.ts';
 import type { Step } from '../../../../packages/model/src/world.ts';
 import { cn } from '@/lib/cn';
 import { read, type DeviceView, type MessageRow, type Person, type TaskRow, type View } from './workspace';
@@ -54,7 +54,7 @@ type Sim = {
   /** What everyone holds after those steps. */
   now: View;
   /** What happened in the last move, in order. Nothing, after a jump. */
-  moved: Event[];
+  moved: Happened[];
   /** Counts the moves, so that what is drawn moving is drawn again. */
   tick: number;
   /** Where the reader took over from, to come back to. */
@@ -689,9 +689,50 @@ const way = (x: number) => {
   return { points, times: [0, lengths[0]! / whole, (lengths[0]! + lengths[1]!) / whole, 1] };
 };
 const fills: Record<Person, string> = { Alice: 'fill-violet-500', Bob: 'fill-sky-500' };
-/** How long one message is drawn moving, and how long before the next sets off. */
+/** How long one message is drawn moving, and how long is stayed on what happened where no message is. */
 const travel = 1.1;
-const apart = 0.85;
+const stay = 0.8;
+
+/** A message in a word or two, to travel with it along the line. What it says in full is in the list. */
+const short: Record<Message, string> = {
+  push: 'change',
+  confirmed: 'saved',
+  changes: 'changes',
+  refused: 'not saved',
+  hello: 'hello',
+  welcome: 'welcome',
+  ask: 'ask',
+  rows: 'rows',
+  said: 'said',
+};
+
+/** Where an event happened, where it is not on a line. */
+const where = (e: Happened) => (e.kind === 'applied' ? 'server' : e.kind === 'message' ? undefined : (e.device as Person));
+
+/** A line of what a box holds. Lit when what it says changes, so that the eye is taken to it. */
+function Line({ x, y, lit, className, children }: { x: number; y: number; lit: string; className: string; children: string }) {
+  return (
+    <g>
+      <AnimatePresence initial={false}>
+        <motion.rect
+          key={children}
+          x={x - 84}
+          y={y - 12}
+          width={168}
+          height={17}
+          rx={5}
+          fill={lit}
+          initial={{ opacity: 0.4 }}
+          animate={{ opacity: 0 }}
+          transition={{ duration: 1.6 }}
+        />
+      </AnimatePresence>
+      <text x={x} y={y} textAnchor="middle" className={className}>
+        {children}
+      </text>
+    </g>
+  );
+}
 
 const colours: Record<Message, string> = {
   push: '#f59e0b',
@@ -707,20 +748,20 @@ const colours: Record<Message, string> = {
 
 /** What a device is holding, in a line. */
 /** An event as a line of the list: who, what, and its colour. What is not a message is grey, but a write and a refusal. */
-const said = (e: Event): { who: string; what: string; colour: string } => {
+const said = (e: Happened): { who: string; what: string; colour: string } => {
   switch (e.kind) {
     case 'message':
       return { who: `${e.from} → ${e.to}`, what: e.text, colour: colours[e.what] };
     case 'wrote':
       return { who: e.device, what: `wrote: ${e.text}`, colour: '#f59e0b' };
     case 'applied':
-      return { who: e.actor, what: `applied it: version ${e.version}`, colour: '#94a3b8' };
+      return { who: e.actor, what: `applied · version ${e.version}`, colour: '#94a3b8' };
     case 'connected':
       return { who: e.device, what: 'connected', colour: '#94a3b8' };
     case 'disconnected':
       return { who: e.device, what: 'disconnected', colour: '#94a3b8' };
     case 'told':
-      return { who: e.device, what: `the app is told (${e.outcome}): ${e.text}`, colour: e.outcome === 'removed' ? '#9ca3af' : '#ef4444' };
+      return { who: e.device, what: `app notified (${e.outcome}): ${e.text}`, colour: e.outcome === 'removed' ? '#9ca3af' : '#ef4444' };
   }
 };
 
@@ -730,18 +771,42 @@ const held = (rows: TaskRow[], messages: MessageRow[], chat: boolean) => {
   return task ? `${task.title} · ▲ ${task.votes}` : 'no task';
 };
 
-/** The server and the two devices, and each message of the last move drawn moving between them. */
+/**
+ * The server and the two devices, and the last move played one event at a time: a message is drawn along its line and
+ * what it changes changes when it arrives, and what was done where no message is lights the box it was done in. What
+ * each box holds at each moment is what the model says of the steps up to it.
+ */
 function Wire() {
-  const { now, moved, tick, scene, replay } = useSim((s) => s);
-  // Only a message crosses a line. The rest of what happened is in the list under the drawing.
-  const sent = moved.filter((e) => e.kind === 'message');
+  const { now, steps, moved, tick, scene, replay } = useSim((s) => s);
   const chat = scene.kind === 'chat' || scene.kind === 'blocking';
-  // Asked for less motion, nothing travels: the list under the drawing says what was sent.
+  // Asked for less motion, nothing is played: the boxes hold what they hold at the end, and the list says what happened.
   const still = useReducedMotion();
+  /**
+   * How many of the events have been played: the one with this number is the one being played. It is of one move, and
+   * each move is played from its start. The drawing stays as it is between moves, so that what the first event changes
+   * is seen to change.
+   */
+  const start = still ? moved.length : 0;
+  const [played, setPlayed] = useState({ tick, done: start });
+  const done = played.tick === tick ? played.done : start;
+  const setDone = (done: number) => setPlayed({ tick, done });
+  const playing = moved[done];
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setTimeout(() => setPlayed({ tick, done: done + 1 }), (playing.kind === 'message' ? travel : stay) * 1000);
+    return () => clearTimeout(timer);
+  }, [tick, done, playing]);
+
+  // A message on its way has changed nothing where it is going: what is held is what was held before it is read.
+  const at_ = playing ? (playing.kind === 'message' ? playing.after - 1 : playing.after) : steps.length;
+  const view = useMemo(() => (at_ === steps.length ? now : read(inspect(steps.slice(0, at_)))), [now, steps, at_]);
+  const here = playing && where(playing);
+  const glow = playing?.kind === 'told' ? '#ef4444' : playing?.kind === 'applied' ? '#22c55e' : '#f59e0b';
+
   return (
     <div className="flex flex-col gap-2">
       <svg viewBox="0 0 400 240" className="mx-auto w-full max-w-[560px]" role="img" aria-label="The server and the two devices">
-        {now.devices.map((device) => (
+        {view.devices.map((device) => (
           <g key={device.name}>
             <motion.path
               d={line(at[device.name].x)}
@@ -767,17 +832,18 @@ function Wire() {
         <text x={146} y={29} className="fill-fd-foreground text-[13px] font-semibold">
           Durable Object
         </text>
-        <text x={200} y={52} textAnchor="middle" className="fill-fd-foreground text-[11px]">
-          {held(now.server.rows, now.server.messages, chat)}
-        </text>
-        <text x={200} y={70} textAnchor="middle" className="fill-fd-muted-foreground text-[11px]">
-          SQLite · version {now.server.version}
-        </text>
+        <Line x={200} y={52} lit="#22c55e" className="fill-fd-foreground text-[11px]">
+          {held(view.server.rows, view.server.messages, chat)}
+        </Line>
+        <Line x={200} y={70} lit="#22c55e" className="fill-fd-muted-foreground text-[11px]">
+          {`SQLite · version ${view.server.version}`}
+        </Line>
 
-        {now.devices.map((device) => {
+        {view.devices.map((device) => {
           const { x, y } = at[device.name];
           const pending = device.outbox.length;
-          const level = device.cursor === now.server.version;
+          const level = device.cursor === view.server.version;
+          const differs = !chat && !same(device.sees, view.server.rows);
           return (
             <g key={device.name}>
               <rect
@@ -796,82 +862,104 @@ function Wire() {
               <text x={x - 55} y={y + 24.5} className="fill-fd-foreground text-[13px] font-semibold">
                 {device.name}
               </text>
-              <text
-                x={x}
-                y={y + 46}
-                textAnchor="middle"
-                // Amber where it is not what the server holds.
-                className={cn('text-[11px]', chat || same(device.sees, now.server.rows) ? 'fill-fd-foreground' : 'fill-amber-500')}
-              >
+              {/* Amber where it is not what the server holds. */}
+              <Line x={x} y={y + 46} lit={differs ? '#f59e0b' : '#22c55e'} className={cn('text-[11px]', differs ? 'fill-amber-500' : 'fill-fd-foreground')}>
                 {held(device.sees, device.messages, chat)}
-              </text>
-              <text
+              </Line>
+              <Line
                 x={x}
                 y={y + 64}
-                textAnchor="middle"
+                lit={pending > 0 ? '#f59e0b' : level ? '#22c55e' : '#94a3b8'}
                 className={cn('text-[11px]', pending > 0 ? 'fill-amber-500' : level ? 'fill-green-500' : 'fill-fd-muted-foreground')}
               >
-                Cursor {device.cursor ?? 'none'} · {pending > 0 ? `Pending ${pending}` : level ? 'Up to date' : 'Nothing pending'}
-              </text>
+                {`Cursor ${device.cursor ?? 'none'} · ${pending > 0 ? `Pending ${pending}` : level ? 'Up to date' : 'Nothing pending'}`}
+              </Line>
             </g>
           );
         })}
 
-        {!still && sent.map((signal, i) => {
-          const up = signal.to === 'server';
-          const { points, times } = way(at[up ? (signal.from as Person) : (signal.to as Person)].x);
-          // Up the line is the same way, from its other end.
-          const along = up ? [...points].reverse() : points;
-          const when = up ? times.map((t) => 1 - t).reverse() : times;
-          const timing = { delay: i * apart, duration: travel };
-          return (
-            <g key={`${tick}-${i}`}>
-              <motion.circle
-                r={6}
-                fill={colours[signal.what]}
-                initial={{ cx: along[0]!.x, cy: along[0]!.y, opacity: 0 }}
-                animate={{ cx: along.map((p) => p.x), cy: along.map((p) => p.y), opacity: [0, 1, 1, 0] }}
-                transition={{ ...timing, ease: 'linear', times: when, opacity: { ...timing, times: [0, 0.1, 0.85, 1] } }}
-              />
-              <motion.text
-                x={200}
-                y={139}
-                textAnchor="middle"
-                fill={colours[signal.what]}
-                // Its own ground, so that it reads where it crosses a line.
-                paintOrder="stroke"
-                strokeWidth={5}
-                className="stroke-fd-background text-[11px] font-medium"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: [0, 1, 1, 0] }}
-                // Gone before the next message sets off, so that two labels are never read at once.
-                transition={{ ...timing, times: [0, 0.1, 0.66, 0.76] }}
+        {/* What was done where no message is: the box it was done in. */}
+        {here && (
+          <motion.rect
+            key={`${tick}-${done}`}
+            x={here === 'server' ? 104 : at[here].x - 92}
+            y={here === 'server' ? 4 : at[here].y}
+            width={here === 'server' ? 192 : 184}
+            height={here === 'server' ? 82 : 76}
+            rx={12}
+            fill="none"
+            stroke={glow}
+            initial={{ opacity: 1, strokeWidth: 5 }}
+            animate={{ opacity: 0, strokeWidth: 1.5 }}
+            transition={{ duration: stay }}
+          />
+        )}
+
+        {playing?.kind === 'message' &&
+          (() => {
+            const up = playing.to === 'server';
+            const who = (up ? playing.from : playing.to) as Person;
+            const { points, times } = way(at[who].x);
+            // Up the line is the same way, from its other end.
+            const along = up ? [...points].reverse() : points;
+            const when = up ? times.map((t) => 1 - t).reverse() : times;
+            // Its word is on the outer side of the line, clear of the other device's.
+            const left = who === 'Alice';
+            return (
+              <motion.g
+                key={`${tick}-${done}`}
+                initial={{ x: along[0]!.x, y: along[0]!.y, opacity: 0 }}
+                animate={{ x: along.map((p) => p.x), y: along.map((p) => p.y), opacity: [0, 1, 1, 0] }}
+                transition={{ duration: travel, ease: 'linear', times: when, opacity: { duration: travel, times: [0, 0.1, 0.9, 1] } }}
               >
-                {up ? `${signal.from} → server` : `server → ${signal.to}`}: {signal.text}
-              </motion.text>
-            </g>
-          );
-        })}
+                <circle r={6} fill={colours[playing.what]} />
+                <text
+                  x={left ? -11 : 11}
+                  y={4}
+                  textAnchor={left ? 'end' : 'start'}
+                  fill={colours[playing.what]}
+                  // Its own ground, so that it reads where it crosses a line.
+                  paintOrder="stroke"
+                  strokeWidth={5}
+                  className="stroke-fd-background text-[11px] font-semibold"
+                >
+                  {short[playing.what]}
+                </text>
+              </motion.g>
+            );
+          })()}
       </svg>
 
       <div className="rounded-lg border bg-fd-card p-3">
         <div className="mb-1 flex items-center justify-between">
-          <p className="text-xs text-fd-muted-foreground">What happened in this step, in order</p>
-          <button type="button" className={cn(button, 'inline-flex items-center gap-1')} disabled={sent.length === 0} onClick={replay}>
+          <p className="text-xs text-fd-muted-foreground">Events in this step</p>
+          <button type="button" className={cn(button, 'inline-flex items-center gap-1')} disabled={moved.length === 0} onClick={replay}>
             <RotateCcw className="size-3" /> Replay
           </button>
         </div>
         {moved.length === 0 ? (
           <p className="text-sm text-fd-muted-foreground">Nothing happened.</p>
         ) : (
-          <ol className="space-y-0.5 text-sm">
+          <ol className="text-sm">
             {moved.map((event, i) => {
               const line = said(event);
               return (
-                <li key={i} className="flex items-baseline gap-2">
-                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: line.colour }} />
-                  <span className="shrink-0 text-fd-muted-foreground">{line.who}</span>
-                  <span>{line.what}</span>
+                <li key={i}>
+                  {/* Chosen, it is played again from where it began, and the rest plays on from there. */}
+                  <button
+                    type="button"
+                    onClick={() => setDone(i)}
+                    aria-current={i === done ? 'step' : undefined}
+                    className={cn(
+                      'flex w-full items-baseline gap-2 rounded-md px-1.5 py-0.5 text-left transition-[opacity,background-color] hover:bg-fd-accent',
+                      i === done && 'bg-fd-accent font-medium',
+                      i > done && 'opacity-40',
+                    )}
+                  >
+                    <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: line.colour }} />
+                    <span className="shrink-0 text-fd-muted-foreground">{line.who}</span>
+                    <span>{line.what}</span>
+                  </button>
                 </li>
               );
             })}
@@ -1120,7 +1208,7 @@ function Figure() {
         </div>
         {/* Room for two lines, so that a longer note does not move what is under it. */}
         <p className="min-h-15 text-sm text-fd-muted-foreground sm:min-h-10">
-          {driving ? 'Press anything. After each thing you do, everything that can be delivered is.' : frame.note}
+          {driving ? 'Press any control. After each action, every message that can be delivered is delivered.' : frame.note}
         </p>
       </div>
 
@@ -1212,8 +1300,8 @@ function Figure() {
         ))}
       </div>
       <p className="text-xs text-fd-muted-foreground">
-        The protocol’s model, running in this page: the one the server and the client are tested beside.{' '}
-        {now.problems.length === 0 ? "The model's checks hold." : `The model's checks found: ${now.problems.join('; ')}`}
+        This runs the protocol’s model in the page, the same one the server and client are tested against.{' '}
+        {now.problems.length === 0 ? 'All model checks pass.' : `Model checks found: ${now.problems.join('; ')}`}
       </p>
     </div>
   );

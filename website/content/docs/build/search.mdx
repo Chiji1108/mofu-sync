@@ -1,20 +1,20 @@
 ---
 title: "15. Search a workspace"
-description: "This device answers at once with what it holds, the server with everything. What it finds is shown and not kept."
+description: "The device answers right away from what it holds, and the server answers from everything. Results are shown, not stored."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and
+the parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-A person types a word. What their device has is there with the first letter, and a moment later what is in channels they never opened.
-A result opens the channel at that message, with what was said around it.
+A user types a word. Matches from their device appear with the first letter, and a moment later so do matches from channels they never opened.
+A result opens the channel at that message, with the conversation around it.
 
-A device holds a few pages of the messages. The workspace's sync actor holds them all, so the whole search is a question to it, and not a
+A device holds a few pages of the messages. The workspace's sync actor holds all of them, so a full search is a request to the actor, not a
 matter of sync.
 
 ## Build
@@ -22,7 +22,7 @@ matter of sync.
 <Steps>
 <Step>
 
-**The actor searches its own table**, by an ordinary query:
+**The actor searches its own table** with an ordinary query:
 
 ```ts title="server/workspace.ts"
 // The newest messages with these words in them, and a little of each. Those that exclude whoever asks are not among them,
@@ -48,16 +48,16 @@ search(reader: string, words: string) {
 }
 ```
 
-- **It asks what `connect` asks.** The search does not go through the socket, so nothing has looked whether this person is a member.
-- **`isVisibleTo` leaves out what excludes them** ([chapter 10](/docs/build/block-someone)). Forgotten, the search would show what their device was never sent.
-- **`instr` and not `LIKE`.** A pattern of `LIKE` may have
-  [50 bytes](https://developers.cloudflare.com/durable-objects/platform/limits/#sql-storage-limits) in a Durable Object. Japanese takes three
-  for a character, so the 17th is an error. In `instr` a `%` is also only a `%`.
+- **It asks what `connect` asks.** The search doesn't go through the socket, so nothing has checked whether this user is a member.
+- **`isVisibleTo` leaves out messages that exclude the user** ([chapter 10](/docs/build/block-someone)). Without it, the search would show text their device was never sent.
+- **`instr`, not `LIKE`.** A `LIKE` pattern can be at most
+  [50 bytes](https://developers.cloudflare.com/durable-objects/platform/limits/#sql-storage-limits) in a Durable Object. A Japanese character takes three
+  bytes, so the 17th character is an error. In `instr`, a `%` is also just a `%`.
 
 </Step>
 <Step>
 
-**The Worker passes the question on:**
+**The Worker forwards the request:**
 
 ```ts title="server/worker.ts"
 // Messages of one workspace, from the workspace itself.
@@ -70,7 +70,7 @@ app.get('/workspaces/:id/search', signedIn, async (c) => {
 </Step>
 <Step>
 
-**The device searches what it has**, by the same query of its own table:
+**The device searches what it holds**, with the same query on its own table:
 
 ```ts title="web/src/search.ts"
 // What this device has of the workspace, what is not sent yet included.
@@ -92,15 +92,15 @@ function onDevice(workspace: string, words: string) {
 }
 ```
 
-What has not been sent is in it, and comes first. This is all there is with no network. Of the channels
-opened in the last week the device has a few pages each ([chapter 7](/docs/build/channels-and-messages)). An app that
-wants more to be found offline holds more channels.
+The results include messages that haven't been sent yet, and those come first. With no network, this is all there is. For each channel
+opened in the last week, the device has a few pages ([chapter 7](/docs/build/channels-and-messages)). An app that
+wants to find more offline holds more channels.
 
 </Step>
 <Step>
 
-**The two are asked at different times.** The device's own answer costs nothing, so it follows every key. The server reads every message for each
-question, so it is asked once the person has stopped typing:
+**The two searches run at different times.** The device's own answer costs nothing, so it runs on every keystroke. The server reads every message for each
+request, so the app asks it once the user has stopped typing:
 
 ```ts title="web/src/search.ts"
 export function useSearch(workspace: string, words: string, composing: boolean) {
@@ -128,12 +128,12 @@ export function useSearch(workspace: string, words: string, composing: boolean) 
   }, [workspace, words, composing])
 ```
 
-Nor is it asked while `composing`: Japanese is typed as sounds and then turned into words, and until then the words are not what the person means.
+The app doesn't ask while `composing` either: Japanese is typed as sounds and then converted into words, and until then the text isn't what the user means.
 
 </Step>
 <Step>
 
-**One list is made of both:**
+**Both answers become one list:**
 
 ```ts title="web/src/search.ts"
   // What was answered to other words is not shown for these.
@@ -144,16 +144,16 @@ Nor is it asked while `composing`: Japanese is typed as sounds and then turned i
   const more = hits.size > most
 ```
 
-Each side is asked for one more than is shown. So it is known whether there are more, also where the server has nineteen and five were never sent.
+Each side is asked for one more result than is shown. That tells the app whether there are more, even when the server has nineteen and five were never sent.
 
-**The server's answer is the screen's, and not a row.** It could have been brought into the table, by `loadRows` with each key. Then
-every search would leave rows behind that nobody opened, each alone in its channel.
-Twenty excerpts are about 3 KB, and are gone with the next word.
+**The server's answer belongs to the screen, not to a table.** The app could have loaded the results into the table, using `loadRows` with each key. Then
+every search would leave behind rows that nobody opened, each alone in its channel.
+Twenty excerpts are about 3 KB, and they are gone with the next word.
 
 </Step>
 <Step>
 
-**A result is a link to a place in the channel**: the message's `arrival`, as in [chapter 12](/docs/build/read-and-unread).
+**A result links to a position in the channel**: the message's `arrival`, as in [chapter 12](/docs/build/read-and-unread).
 
 ```tsx title="web/src/Search.tsx"
 <Link
@@ -171,7 +171,7 @@ Twenty excerpts are about 3 KB, and are gone with the next word.
 validateSearch: (search): { at?: number } => (typeof search.at === 'number' ? { at: search.at } : {}),
 ```
 
-Only now is something synced, the page the message is in and the one after it:
+Only now is anything synced: the page that contains the message, and the page after it.
 
 ```ts title="web/src/reading.ts"
 /**
@@ -191,63 +191,63 @@ export async function openAt(channel: Partition, channelId: string, at: number, 
 }
 ```
 
-The channel also has its newest page, and says *Messages are missing here* between the two.
-Opening a result marks nothing as read, unless it is so new that the end of the channel is on the screen with it.
+The channel also has its newest page, and shows *Messages are missing here* between the two.
+Opening a result marks nothing as read, unless the message is so new that the end of the channel is on screen with it.
 
 </Step>
 </Steps>
 
 ## What happens under the hood
 
-No figure here: a search is no part of the protocol. Alice types *venue*, and a message from March has it.
+There is no figure here: search is not part of the protocol. Alice types *venue*, and a message from March contains it.
 
-1. With each key, the query of her own database runs. She has no message from March, so it finds nothing, and the line beneath says that the workspace is being searched.
-2. A third of a second after the last key, the request is sent. A key pressed before the answer ends it, and what is answered to other words is not shown.
-3. The actor looks whether she is a member now, reads every message, and answers with the newest twenty she may see. It says `arrival` 4,812.
-4. The answer is on the screen. Her database is as it was.
-5. She presses the result. `loadAround(4812)` asks for a page on each side, over the socket, and they arrive as rows like any others.
-6. The channel scrolls to the message. From here on an edit of it reaches her, as of any message she holds.
+1. On each keystroke, the query on her own database runs. She has no message from March, so it finds nothing, and the line below says that the workspace is being searched.
+2. A third of a second after the last keystroke, the app sends the request. A keystroke before the answer arrives cancels it, and an answer to other words is not shown.
+3. The actor checks whether she is a member now, reads every message, and answers with the newest twenty she may see. The answer gives `arrival` 4,812.
+4. The answer is on screen. Her database is unchanged.
+5. She presses the result. `loadAround(4812)` requests a page on each side, over the socket, and the pages arrive as rows like any others.
+6. The channel scrolls to the message. From here on, an edit to it reaches her, as for any message she holds.
 
-**What it costs.** Measured in workerd on one machine, with the app's own actor and messages of a few words:
+**Cost.** Measured in workerd on one machine, with the app's own actor and messages a few words long:
 
-| Messages | A word that few have | A word that every message has |
+| Messages | A word few messages contain | A word every message contains |
 | --- | --- | --- |
 | 10,000 | 1 ms | 3 ms |
 | 100,000 | 8 ms | 27 ms |
 | 300,000 | 26 ms | 80 ms |
 
-An actor does one thing at a time, so whatever else is asked of it waits that long. Each message is a
-[row read](https://developers.cloudflare.com/durable-objects/platform/pricing/), and each that matches is read once more as they are put in order. Up to some hundred thousand messages that is the
-whole of it, with no index to keep right. Past that, an index of three letters (SQLite's FTS5 with `trigram`) makes a missing or rare word fast.
-It did nothing for a common one, took a third more room, and finds no word of two letters, as many in Japanese are, so those would still be searched for like this.
+An actor does one thing at a time, so anything else asked of it waits that long. Each message is a
+[row read](https://developers.cloudflare.com/durable-objects/platform/pricing/), and each match is read once more when the results are sorted. Up to some hundred thousand messages, that is the
+whole cost, with no index to keep correct. Beyond that, a trigram index (SQLite's FTS5 with `trigram`) makes a missing or rare word fast.
+It did nothing for a common word, took a third more space, and finds no two-letter word, as many Japanese words are, so those would still be searched this way.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
 <Accordion title="There is no network.">
 
-What the device has is shown, with a line that says it is not all. An empty list without that line would say that there is no such message, which nobody knows.
+The app shows what the device holds, with a line saying that this is not everything. An empty list without that line would say that no such message exists, which nobody knows.
 
 </Accordion>
 <Accordion title="The message was deleted after it was found.">
 
-The excerpt stays on the screen until the search is asked again. Opened, the channel is shown from its newest page, with a word that the message is not there any more.
+The excerpt stays on screen until the search runs again. When the result is opened, the channel shows its newest page, with a notice that the message is no longer there.
 
 </Accordion>
-<Accordion title="The person was removed a moment ago.">
+<Accordion title="The user was removed a moment ago.">
 
-The server tells them nothing, and the line says that the workspace could not be asked. What their device still holds is found, as it is still shown.
+The server tells them nothing, and the line says that the workspace could not be searched. Messages their device still holds are found, just as they are still shown.
 
 </Accordion>
 <Accordion title="Alice unsent a message with no network, and searches for it.">
 
-Her device does not have it, but once she can ask, the server may not have heard of the delete yet, and finds it for a moment more.
+Her device doesn't have it. But once she can ask the server, the server may not have received the delete yet, and it finds the message for a moment longer.
 
 </Accordion>
-<Accordion title="It is the same word, written in another way.">
+<Accordion title="The same word is written another way.">
 
-カフェ does not find ｶﾌｪ or かふぇ, and Café is not cafe: only A to Z are taken alike, large or small. An app that wants more keeps a second column with the text
-made plain, written in the check, and searches that.
+カフェ doesn't find ｶﾌｪ or かふぇ, and Café is not cafe: only A to Z match regardless of case. An app that wants more keeps a second column with the
+normalized text, written in the check, and searches that column.
 
 </Accordion>
 </Accordions>
@@ -256,10 +256,10 @@ made plain, written in the check, and searches that.
 
 <Quiz
   questions={[
-    {"question": "Why is the server's answer not written into the messages table?", "options": ["The table is the server's alone.", "Every search would leave rows on the device that nobody opened.", "An excerpt is faster to show."], "correct": 1, "explanation": "A result is for the moment it is looked at. Only the one that is opened is brought in, with what is around it.", "related": "/docs/architecture/partial-sync"},
-    {"question": "The search leaves out `isVisibleTo`. Who notices?", "options": ["Mofu: it never gives a row to someone it excludes.", "Nobody. Someone who was blocked is shown words their device was never sent.", "The check of the messages table."], "correct": 1, "explanation": "Mofu keeps to a row's visibility in what it syncs. A query of the app's own reads the table as it is.", "related": "/docs/architecture/server"},
-    {"question": "With no network, Alice searches for a word she knows was said, and the list is empty. What may the app say?", "options": ["Nothing was found.", "That only what is on this device was searched.", "That the message was deleted."], "correct": 1, "explanation": "The device holds a few pages. It can say what it has, and not what there is."},
-    {"question": "Why does a result carry an `arrival`, and not only the message's id?", "options": ["It is shorter.", "Pages are places in the order of arrival, so it says what to ask for around the message. An id says nothing of its neighbours.", "Ids change when a message is edited."], "correct": 1, "explanation": "`loadAround` takes a place. `loadRows` takes a key, and brings that one row with nothing around it.", "related": "/docs/architecture/server#the-order-rows-arrived-in"},
+    {"question": "Why isn't the server's answer written into the messages table?", "options": ["Only the server can write to the table.", "Every search would leave rows on the device that nobody opened.", "An excerpt is faster to show."], "correct": 1, "explanation": "A result is for the moment someone looks at it. Only the result that is opened is loaded, with the messages around it.", "related": "/docs/architecture/partial-sync"},
+    {"question": "The search leaves out `isVisibleTo`. Who notices?", "options": ["Mofu: it never gives a row to someone it excludes.", "Nobody. A blocked user is shown text their device was never sent.", "The check on the messages table."], "correct": 1, "explanation": "Mofu enforces a row's visibility in what it syncs. Your app's own query reads the table as it is.", "related": "/docs/architecture/server"},
+    {"question": "With no network, Alice searches for a word she knows was said, and the list is empty. What can the app say?", "options": ["Nothing was found.", "That only this device was searched.", "That the message was deleted."], "correct": 1, "explanation": "The device holds a few pages. It can say what it has, not what exists."},
+    {"question": "Why does a result carry an `arrival`, and not only the message's id?", "options": ["It is shorter.", "Pages are positions in the arrival order, so it says what to request around the message. An id says nothing about its neighbours.", "Ids change when a message is edited."], "correct": 1, "explanation": "`loadAround` takes a position. `loadRows` takes a key, and loads that one row with nothing around it.", "related": "/docs/architecture/server#the-order-rows-arrived-in"},
   ]}
 />
 
@@ -267,9 +267,9 @@ made plain, written in the check, and searches that.
 
 <Cards>
   <Card title="Partial sync" href="/docs/concepts/partial-sync">
-    What a device holds, and reading on from anywhere
+    What a device holds, and continuing to read from any position
   </Card>
   <Card title="Search across workspaces" href="/docs/build/search-across-workspaces">
-    Chapter 22: what no one actor can answer
+    Chapter 22: what no single actor can answer
   </Card>
 </Cards>

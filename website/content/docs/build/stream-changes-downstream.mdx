@@ -1,37 +1,38 @@
 ---
-title: "21. Tell a stream of every workspace"
-description: "Downstream: the latest rows of every sync actor, told to a stream in K2."
+title: "21. Send every workspace's rows to a stream"
+description: "Downstream: every sync actor sends its latest rows to a stream in K2."
 ---
 
 <Callout title="Runs on Cloudflare only" type="warn">
-What this chapter uses of Mofu is built, and was run on Cloudflare once, by one small workspace. On one's own machine there is
-no K2: what the actors tell is taken and not kept ([Scope and limitations](/docs/build#scope-and-limitations)).
+The Mofu features this chapter uses are built, and were run on Cloudflare once, with one small workspace. There is no K2 on
+your own machine: what the actors send is accepted and not stored ([Scope and limitations](/docs/build#scope-and-limitations)).
 </Callout>
 
 ## Goal
 
-Some questions are about every workspace at once, and a sync actor is one workspace. From here to the end of the course the rows of
-all of them are brought together outside. No device ever waits for it, and the workspaces work the same without it.
+Some questions are about every workspace at once, and a sync actor is one workspace. From here to the end of the course, the
+rows of all workspaces are brought together outside the actors. No device ever waits for this, and the workspaces work the same
+without it.
 
 ## Build
 
 <Steps>
 <Step>
 
-**The workspace is told where to tell of its rows, and of which.**
+**Tell the workspace which stream to send its rows to, and which tables to send.**
 
 ```ts title="server/workspace.ts"
 // For the search across workspaces. The sync needs none of it.
 downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true } },
 ```
 
-Until now this app needed Durable Objects alone for its rows. K2 is the first thing beside them, and this line is all the workspace
-knows of it.
+Until now this app needed only Durable Objects for its rows. K2 is the first service alongside them, and this line is all the
+workspace knows about it.
 
 </Step>
 <Step>
 
-**A reader is a Worker of its own**, on a timer. It follows the stream and puts what it reads in a database:
+**Run a reader as its own Worker**, on a timer. It follows the stream and writes what it reads to a database:
 
 ```ts title="server/reader.ts"
 export default projection<Env>((env) => ({
@@ -43,22 +44,23 @@ export default projection<Env>((env) => ({
 }))
 ```
 
-The workspace writes to the stream by a binding, and a binding does not read: the reader is given the stream's address, and as a
-secret an API token that may consume from it. What is there is the next chapter's.
+The workspace writes to the stream through a binding, and a binding cannot read. So the reader gets the stream's address and, as
+a secret, an API token that is allowed to consume from it. The next chapter covers what ends up in the database.
 
 </Step>
 <Step>
 
-**Somebody must know which workspaces there are.** A stream keeps records for days, so it cannot tell a new reader of a workspace
-that has been quiet for a month. The app knows: it has written each id down since [chapter 5](/docs/build/create-a-workspace).
+**Something has to know which workspaces exist.** A stream keeps records for days, so it cannot tell a new reader about a
+workspace that has been quiet for a month. Your app knows: it has recorded each id since
+[chapter 5](/docs/build/create-a-workspace).
 
 ```ts title="server/workspaces.ts"
 export const liveWorkspaces = async (env: Pick<Env, 'DB'>) =>
   (await drizzle(env.DB).select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.live, true))).map((w) => w.id)
 ```
 
-Where the reader is new, or has missed some, it asks each of these to `republish`, which every `SyncActor` has. A workspace that is asked
-answers at once, and tells its rows from its alarm.
+When the reader is new, or has missed records, it asks each of these workspaces to `republish`, a method every `SyncActor` has.
+A workspace that is asked answers immediately, and sends its rows from its alarm.
 
 </Step>
 </Steps>
@@ -67,43 +69,44 @@ answers at once, and tells its rows from its alarm.
 
 <SyncSteps scene="delivered-downstream" />
 
-Tell of rows yourself, lose an answer, and read the records in the wrong order.
+In the figure, send rows yourself, lose an answer, and read the records in the wrong order.
 
-- **Told after the fact.** A write to a stream cannot be part of the
+- **Rows are sent after the commit.** A write to a stream cannot be part of the
   actor's transaction. So the actor commits first, answers the devices,
-  and tells the stream after, from an alarm.
-- **What is told is what a row has come to.** Changed ten times since the last telling, it is told once. The actor has this
-  already, as it has for a device that was away: every row has a version. It keeps one number beside, how far it has told.
-- **Records may come twice, late, or in the wrong order.** Each has a version, and an older one does not take the place of a newer one.
-- **Everything again is the same thing from the beginning.** The actor sets its number back to nothing and goes on as ever. At the end it says that
-  the pass is complete, and whatever was not in it is gone.
+  and then sends to the stream from an alarm.
+- **The actor sends each row's current state.** A row that changed ten times since the last send is sent once. The actor already
+  has what it needs for this, as it does for a device that was away: every row has a version. It keeps one extra number, how far
+  it has sent.
+- **Records can arrive twice, late, or in the wrong order.** Each has a version, and an older record does not replace a newer one.
+- **Sending everything again is the same process from the beginning.** The actor resets its number to nothing and carries on as
+  usual. At the end it says that the pass is complete, and whatever was not in the pass is gone.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
 <Accordion title="The stream cannot be reached.">
 
-The actor tries again from its alarm. Nothing is kept for the stream meanwhile and nothing is lost: when it is back, each row is told as it then is.
+The actor tries again from its alarm. It stores nothing for the stream in the meantime, and nothing is lost: when the stream is back, the actor sends each row as it is at that time.
 
 </Accordion>
 <Accordion title="The reader is away for longer than the stream keeps records.">
 
-It knows from its own clock, and asks every workspace to tell everything again.
+It knows from its own clock, and asks every workspace to send everything again.
 
 </Accordion>
-<Accordion title="A workspace changes while it tells everything.">
+<Accordion title="A workspace changes while it sends everything.">
 
-A row that changes moves behind the version at which the telling began, and is told as it is when its turn comes. So there is always less left, and the telling ends.
+A row that changes moves behind the version at which the pass began, and is sent as it is when its turn comes. So there is always less left to send, and the pass ends.
 
 </Accordion>
-<Accordion title="A workspace is made, and the app stops before it has written the id down.">
+<Accordion title="A workspace is created, and the app stops before it has recorded the id.">
 
-It is the other way round: the id is written down first. An id with no workspace behind it has nothing to tell.
+The order is the other way round: the app records the id first. An id with no workspace behind it has nothing to send.
 
 </Accordion>
 <Accordion title="A workspace is ended.">
 
-It says that nothing is left of it, and then deletes what it stored ([The app's sync actors](/docs/architecture/actors)).
+It says that none of its rows are left, and then deletes what it stored ([The app's sync actors](/docs/architecture/actors)).
 
 </Accordion>
 </Accordions>
@@ -112,10 +115,10 @@ It says that nothing is left of it, and then deletes what it stored ([The app's 
 
 <Quiz
   questions={[
-    {"question": "Why are rows told after the commit, and not as part of it?", "options": ["It could be, but it would be slower.", "A write to something outside the actor cannot be in the actor's transaction. The actor commits, and tells after.", "The stream must be read before it is written."], "correct": 1, "explanation": "This is a constraint and not a choice. It is also why a device never waits for anything downstream.", "related": "/docs/architecture/downstream"},
-    {"question": "The stream is away for a week, and a task is renamed fifty times. What has the workspace kept for the stream?", "options": ["Fifty changes.", "Nothing but how far it had told. The task is told once, with the title it then has.", "The last change."], "correct": 1, "explanation": "The rows are what is told, and they are there anyway.", "related": "/docs/architecture/downstream"},
-    {"question": "An old record of a message is read after the record that says it was deleted. What does the reader do?", "options": ["It puts the message back.", "It asks the workspace.", "It drops it: the delete has a greater version."], "correct": 2, "explanation": "That is why nothing depends on the order the stream keeps."},
-    {"question": "Why can a new reader not begin from the stream alone?", "options": ["A stream can be read only once.", "A workspace that has been quiet for longer than the stream keeps records is not in it.", "K2 does not tell which records are old."], "correct": 1, "explanation": "The app's own list names it, and it is asked to tell again.", "related": "/docs/architecture/actors"},
+    {"question": "Why are rows sent after the commit, and not as part of it?", "options": ["They could be, but it would be slower.", "A write to something outside the actor cannot be in the actor's transaction. The actor commits, then sends.", "The stream must be read before it is written."], "correct": 1, "explanation": "This is a constraint and not a choice. It is also why a device never waits for anything downstream.", "related": "/docs/architecture/downstream"},
+    {"question": "The stream is unreachable for a week, and a task is renamed fifty times. What has the workspace kept for the stream?", "options": ["Fifty changes.", "Nothing except how far it had sent. The task is sent once, with the title it has at that time.", "The last change."], "correct": 1, "explanation": "The actor sends rows, and the rows are there anyway.", "related": "/docs/architecture/downstream"},
+    {"question": "An old record of a message is read after the record that says it was deleted. What does the reader do?", "options": ["It puts the message back.", "It asks the workspace.", "It discards the record: the delete has a higher version."], "correct": 2, "explanation": "That is why nothing depends on the order of the stream."},
+    {"question": "Why can a new reader not begin from the stream alone?", "options": ["A stream can be read only once.", "A workspace that has been quiet for longer than the stream keeps records is not in it.", "K2 does not say which records are old."], "correct": 1, "explanation": "The app's own list names that workspace, and the reader asks it to send again.", "related": "/docs/architecture/actors"},
   ]}
 />
 
@@ -125,6 +128,6 @@ It says that nothing is left of it, and then deletes what it stored ([The app's 
   <Card title="Downstream" href="/docs/concepts/downstream">
   </Card>
   <Card title="The app's sync actors" href="/docs/architecture/actors">
-    The list, ending one, and what must not be done to one
+    The list of actors, ending one, and what you must not do to one
   </Card>
 </Cards>

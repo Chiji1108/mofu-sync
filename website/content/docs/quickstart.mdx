@@ -1,14 +1,14 @@
 ---
 title: Quickstart
-description: A list of todos that syncs between two tabs, on your own machine.
+description: Sync a todo list between two browser tabs on your machine.
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is on npm yet, so the quickstart runs from the repository. It needs Node.js, pnpm and a browser: no Cloudflare
-account, and nothing is deployed. It was run with Node.js 26 and pnpm 12, in Chrome.
+Nothing is on npm yet, so the quickstart runs from the repository. You need Node.js, pnpm and a browser. You do not
+need a Cloudflare account, and nothing is deployed. It was tested with Node.js 26 and pnpm 12, in Chrome.
 </Callout>
 
-## Run it
+## Run the app
 
 ```bash
 git clone https://github.com/Chiji1108/mofu-sync.git
@@ -17,26 +17,26 @@ pnpm install
 pnpm --dir examples/quickstart dev
 ```
 
-Open the address it prints. The page is a list of todos, kept in SQLite in the browser. Behind it, on the same address, is
-the app's server: a Worker and a Durable Object, run by Cloudflare's plugin for Vite on your machine.
+Open the URL it prints. You get a todo list stored in SQLite in the browser. The app's server, a Worker and a Durable
+Object, runs locally at the same URL through Cloudflare's Vite plugin.
 
-## See it sync
+## Watch it sync
 
 <Steps>
 <Step>
 
-**Add a todo.** It is on the list at once, and the line under the title says *Up to date* a moment later: the server has it.
+**Add a todo.** It appears immediately, and a moment later the line under the title says *Up to date*: the server has it.
 
 </Step>
 <Step>
 
-**Open the link at the bottom of the page**, *Open device b in another tab*. That tab has a database file of its own, as
-another device would. The todo is there.
+**Open the link at the bottom of the page**, *Open device b in another tab*. That tab uses its own database file, so
+it behaves like a second device. The todo is there.
 
 </Step>
 <Step>
 
-**Put the two tabs side by side** and write in either: add, tick, delete. The other follows.
+**Put the two tabs side by side** and add, check off or delete todos in either one. The other tab updates.
 
 </Step>
 </Steps>
@@ -51,30 +51,30 @@ another device would. The todo is there.
 </Step>
 <Step>
 
-**Add a todo in one tab.** It is on that tab's list, in its database, and the line says *changes to send*. The other tab
-does not have it.
+**Add a todo in one tab.** It is on that tab's list and in its database, and the line says *changes to send*. The other
+tab does not have it.
 
 </Step>
 <Step>
 
-**Start the server again**, with the same command. Do not reload: each tab connects again by itself, the todo goes to the
-server, and the other tab shows it.
+**Start the server again** with the same command. Do not reload: each tab reconnects on its own, the todo is sent to
+the server, and the other tab shows it.
 
 </Step>
 </Steps>
 
-## What made it sync
+## How the app is wired
 
-The app is `examples/quickstart`: a table, an actor, a Worker, and a page. What is Mofu's in it is little.
+The app lives in `examples/quickstart`: a table, an actor, a Worker and a page. Very little of it is Mofu code.
 
-**The table is written once**, for the server, with Drizzle. `synced` says that devices hold it too.
+**Define the table once**, on the server, with Drizzle. `synced` marks it as a table that devices hold too.
 
 ```ts title="quickstart/server/schema.ts"
 export const todos = synced(sqliteTable('todos', todo))
 ```
 
-**A sync actor is a Durable Object** that holds those rows in its own SQLite: here, one list. It says who may connect and
-who may write.
+**A sync actor is a Durable Object** that stores those rows in its own SQLite. Here, one actor is one list. It decides
+who can connect and who can write.
 
 ```ts title="quickstart/server/list.ts"
 export class ListActor extends SyncActor {
@@ -88,7 +88,7 @@ export class ListActor extends SyncActor {
 }
 ```
 
-**The Worker says who is asking**, and Mofu takes the socket to the actor.
+**The Worker identifies the caller**, and Mofu routes the WebSocket to the actor.
 
 ```ts title="quickstart/server/worker.ts"
 export default {
@@ -96,13 +96,13 @@ export default {
 } satisfies ExportedHandler<{ LISTS: DurableObjectNamespace<ListActor> }>
 ```
 
-**In the browser, the table has one column more**: the list a row belongs to. A device may hold many lists in one database.
+**In the browser, the table has one extra column**: the list each row belongs to. That lets a device hold many lists in one database.
 
 ```ts title="quickstart/src/schema.ts"
 export const todos = sqliteTable('todos', { list: text(), ...todo })
 ```
 
-**The app's database is handed to Mofu**, once.
+**Pass your database to Mofu**, once.
 
 ```ts title="quickstart/src/sync.ts"
 export const sync = await mofu({
@@ -119,8 +119,8 @@ export const everyone = sync.actor(list, 'everyone')
 everyone.hold()
 ```
 
-**After that, the app writes as it always did.** These are ordinary Drizzle writes to the app's own SQLite. Mofu's triggers
-note each one, and it is sent.
+**After that, write as usual.** These are plain Drizzle writes to the app's own SQLite. Mofu's triggers record each
+one, and Mofu sends it.
 
 ```tsx title="quickstart/src/main.tsx"
 const add = async (title: string) => void (await db.insert(todos).values({ list: everyone.id, id: crypto.randomUUID(), title, createdAt: Date.now() }))
@@ -129,28 +129,29 @@ const remove = async (id: string) => void (await db.delete(todos).where(eq(todos
 ```
 
 <Callout title="A Drizzle write runs when it is awaited" type="warn">
-`db.insert(…)` builds a query and does not run it. Without `await`, or `.then()`, nothing is written, nothing is synced, and
-no error says so. `void db.insert(…)` in an event handler is the usual way to meet this. It is Drizzle's, not Mofu's.
+`db.insert(…)` builds a query but does not run it. Without `await` or `.then()`, nothing is written, nothing syncs, and
+there is no error. `void db.insert(…)` in an event handler is the usual way to hit this. This is how Drizzle works, not
+something Mofu adds.
 </Callout>
 
-Reading is the app's own too: a query that runs again when the table changes, whoever changed it.
+Reads are plain queries too. This one re-runs whenever the table changes, whether the change was local or synced.
 
 ```tsx title="quickstart/src/main.tsx"
   const { data } = useReactiveQuery(client, db.select().from(todos).orderBy(desc(todos.createdAt)))
 ```
 
-`list` in the browser's files is generated: `mofu generate` writes what a device needs of the server's definition into
-`src/sync.gen.ts`, and that file is committed.
+`list` in the browser's files is generated: `mofu generate` writes the part of the server's definition a device needs
+to `src/sync.gen.ts`, and that file is committed.
 
-## What it leaves out
+## What the quickstart skips
 
-- **Sign-in.** Everybody is `guest` and shares one list. An app reads who is asking from its own session, in the Worker
-  ([Invite teammates](/docs/build/invite-teammates)).
-- **Two people changing one todo.** Here the write that arrives last is kept, column by column. A table says otherwise where
-  it matters ([Edit one task together](/docs/build/edit-together)).
-- **Cloudflare itself.** Everything here runs on your machine. Deploying is not part of the quickstart, and this app was not deployed.
+- **Sign-in.** Everyone is `guest` and shares one list. A real app reads who is asking from its own session, in the
+  Worker ([Invite teammates](/docs/build/invite-teammates)).
+- **Conflicts.** When two people change the same todo, the last write to arrive wins, column by column. A table can
+  declare a different rule where it matters ([Edit a task together](/docs/build/edit-together)).
+- **Deployment.** Everything here runs on your machine. Deploying is not part of the quickstart, and this app has not been deployed to Cloudflare.
 
-## Next
+## Next steps
 
-- [Build Mofu Workspace](/docs/build) makes a larger app a chapter at a time: workspaces, channels, files, search.
-- [How it works](/docs/how-it-works) says what was between the two tabs.
+- [Build Mofu Workspace](/docs/build) builds a larger app one chapter at a time: workspaces, channels, files, search.
+- [How it works](/docs/how-it-works) explains what happened between the two tabs.

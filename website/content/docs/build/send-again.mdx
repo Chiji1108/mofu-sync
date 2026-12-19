@@ -1,35 +1,35 @@
 ---
-title: "13. Show what is being sent"
-description: "What waits is sent by itself. What was refused is the person's to send again."
+title: "13. Show messages being sent"
+description: "Mofu sends waiting writes on its own. A refused write is the user's to send again."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and
+the parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-A message is on the screen the moment it is written. Beneath it the app says what has become of it: it waits for a
-connection, it is being sent, or the server did not take it. In the last case the words are still there, to be changed and
-sent again.
+A message is on screen the moment it is written. Below it, the app shows its status: it is waiting for a
+connection, it is being sent, or the server refused it. In the last case the text is still there, so the user can change it and
+send it again.
 
-Two things go wrong when sending, and they are not alike:
+Sending can fail in two ways, and they are different:
 
 | | What happened | Who sends it again |
 | --- | --- | --- |
-| **It did not arrive** | no network, or the connection broke | Mofu, until it is answered |
-| **It was refused** | the server read it and said no | the person, if they want to |
+| **It did not arrive** | no network, or the connection dropped | Mofu, until it gets an answer |
+| **It was refused** | the server read it and said no | the user, if they want to |
 
-A button to try again beside the first would do nothing. The second without one loses what somebody wrote.
+A retry button next to the first would do nothing. Without one, the second loses what somebody wrote.
 
 ## Build
 
 <Steps>
 <Step>
 
-**What is known of each message** comes with it, from the query of [chapter 7](/docs/build/channels-and-messages):
+**The status of each message** comes with it, from the query in [chapter 7](/docs/build/channels-and-messages):
 
 ```tsx title="web/src/Channel.tsx"
 .select({ ...getTableColumns(messages), arrival: arrived.as('arrival'), pending: isPending(messages, messages.workspace).as('pending') })
@@ -37,16 +37,16 @@ A button to try again beside the first would do nothing. The second without one 
 
 | `pending` | `arrival` | The message |
 | --- | --- | --- |
-| true | null | was written here, and the server does not have it yet |
-| true | a number | is on the server, and an edit of it is not yet |
-| false | a number | is as the server has it |
+| true | null | was written on this device, and the server doesn't have it yet |
+| true | a number | is on the server, but an edit to it isn't yet |
+| false | a number | matches what the server has |
 
-There is no column for this, and nothing for the app to set or to clear.
+There is no column for this, and nothing for your app to set or clear.
 
 </Step>
 <Step>
 
-**In words.** Whether it is on its way or waits is how the device stands with the workspace, its `connection` of
+**Put the status in words.** Whether the message is on its way or waiting depends on the device's connection to the workspace, the `connection` from
 [chapter 3](/docs/build/work-offline):
 
 ```tsx title="web/src/Sending.tsx"
@@ -61,8 +61,8 @@ export function Sending({ pending, arrival, connection }: { pending: boolean; ar
 </Step>
 <Step>
 
-**What was refused needs a place of its own.** Its row is gone from `messages`: the table shows what the server has, and the
-server has no such message. So the app keeps the words in a table that no definition names, and that is never sent:
+**A refused message needs a place of its own.** Its row is gone from `messages`: the table shows what the server has, and the
+server has no such message. So the app keeps the text in a table that no definition names and that is never sent:
 
 ```ts title="web/src/schema.ts"
 // What this person wrote and the server did not take, kept until they send it again or drop it. No definition names it.
@@ -78,7 +78,7 @@ export const unsaved = sqliteTable('unsaved', {
 </Step>
 <Step>
 
-**They come from `onFailedChange`**, which carries what was written:
+**The text comes from `onFailedChange`**, which carries what was written:
 
 ```ts title="web/src/unsaved.ts"
 export async function keep(op: FailedChange<typeof schema>, tx: Transaction) {
@@ -98,7 +98,7 @@ export async function keep(op: FailedChange<typeof schema>, tx: Transaction) {
 ```
 
 A message written and then edited offline is two changes. If the first is refused, the second finds no row and fails
-too. The person wrote one message, so there is one copy, with the words as they last were.
+too. The user wrote one message, so there is one copy, with the text as it last was.
 
 </Step>
 <Step>
@@ -113,8 +113,8 @@ export const listen = () =>
     if (await keep(failed, tx)) return
 ```
 
-So the copy is made exactly once. If the app is killed before the listener has ended, nothing of it was written, and the
-change is told again at the next start. If the listener has ended, the copy is there and the change is not told again.
+So the copy is made exactly once. If the app is killed before the listener has finished, nothing was written, and the
+listener is called again at the next start. If the listener has finished, the copy is there and the listener is not called again.
 
 Two things follow from the transaction. Inside the listener, read and write the database only through `tx`: any other
 query, a read included, waits for the transaction to end, so a listener that waits for one never ends. And what the
@@ -123,7 +123,7 @@ listener does outside the database, such as showing a notice, may happen twice.
 </Step>
 <Step>
 
-**Sending it again is writing it again**, with the copy taken away in the same transaction:
+**Sending again means writing again**, and deleting the copy in the same transaction:
 
 ```ts title="web/src/unsaved.ts"
 /** Write it again, as the person has it now. The copy goes in the same transaction. */
@@ -138,13 +138,13 @@ export async function sendAgain(copy: Unsaved, body: string) {
 }
 ```
 
-From here it is a message like any other: it waits, it is sent, and it may be refused again. It keeps its id, so if the first
-did arrive after all, the second is no second message.
+From here on, it is a message like any other: it waits, it is sent, and it may be refused again. It keeps its id, so if the first
+attempt did arrive after all, the second doesn't create a second message.
 
 </Step>
 <Step>
 
-**The copy is shown where the message was written**, with why, and three ways on:
+**Show the copy where the message was written**, with the reason and three options:
 
 ```tsx title="web/src/Unsaved.tsx"
 <Button variant="outline" size="sm" onClick={() => void sendAgain(copy, copy.body)}>
@@ -163,24 +163,24 @@ did arrive after all, the second is no second message.
 
 ## What happens under the hood
 
-Alice writes a message that is too long for the server, and closes the laptop:
+Alice writes a message that is too long for the server, then closes her laptop:
 
 | | `messages` | `unsaved` | Mofu's tables |
 | --- | --- | --- | --- |
 | She writes it | the message | | the change, in the outbox |
-| The server refuses it | | | the failed change, with the words, in the transaction that took it out of the outbox |
-| She opens the laptop the next day | | the words, and the reason | the failed change, until `keep` has ended |
-| She makes it shorter, and sends it | the message | | the change |
+| The server refuses it | | | the failed change, with the text, written in the transaction that removed it from the outbox |
+| She opens the laptop the next day | | the text and the reason | the failed change, until `keep` has finished |
+| She shortens it and sends it | the message | | the change |
 | The server answers | the message, with its `arrival` | | |
 
-At no moment are the words in none of the three. Mofu sees to the first two lines, and the app to the rest.
+At no moment is the text missing from all three. Mofu handles the first two rows of the table, and your app handles the rest.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
-<Accordion title="The connection breaks after the server took the message, and before the answer came.">
+<Accordion title="The connection drops after the server took the message, and before the answer arrived.">
 
-It stays *pending*. On reconnecting Mofu sends the batch again, and the server, which has seen it, answers and does not apply it twice.
+The message stays *pending*. On reconnect, Mofu sends the batch again. The server has already seen it, so it answers without applying it twice.
 
 </Accordion>
 <Accordion title="She presses Try again with no network.">
@@ -190,20 +190,20 @@ The message is written and waits, as a new one would.
 </Accordion>
 <Accordion title="An edit is refused.">
 
-The message is there, and shows what the server has. What she wrote is beneath it. The copy has no channel, which is how the app
-tells the two apart.
+The message is still there, and shows what the server has. What she wrote is below it. The copy has no channel, which is how the app
+tells the two cases apart.
 
 </Accordion>
 <Accordion title="She signs in on another device.">
 
-The copy is not there. It is in a table of this device, as a draft is. An app that wants it everywhere makes it a table of the
-person's own sync actor ([chapter 18](/docs/build/my-tasks)).
+The copy isn't there. It lives in a table on this device, like a draft. An app that wants it everywhere makes it a table in the
+user's own sync actor ([chapter 18](/docs/build/my-tasks)).
 
 </Accordion>
-<Accordion title="What is refused is not a message.">
+<Accordion title="The refused write is not a message.">
 
-A task's title is shorter, and easily written again: the app says what happened, as in
-[chapter 4](/docs/build/edit-together), and keeps nothing. What is worth keeping is the app's to say.
+A task's title is shorter and easy to write again: the app says what happened, as in
+[chapter 4](/docs/build/edit-together), and keeps nothing. Your app decides what is worth keeping.
 
 </Accordion>
 </Accordions>
@@ -212,10 +212,10 @@ A task's title is shorter, and easily written again: the app says what happened,
 
 <Quiz
   questions={[
-    {"question": "Alice is on a train with no network. Should her message have a button to send it again?", "options": ["Yes, or it may never be sent.", "No. It is in the outbox, and is sent as soon as there is a connection.", "Only after a minute."], "correct": 1, "explanation": "Mofu sends what was not answered for as long as it takes. A button is for what was answered, with a no."},
-    {"question": "A message has an `arrival` and is `pending`. What is it waiting for?", "options": ["For the server to take the message.", "For the server to answer an edit of it.", "For others to have read it."], "correct": 1, "explanation": "The arrival is the server's number, so the server has the message. What it has not answered was written after that.", "related": "/docs/architecture/device#what-the-server-has-not-answered"},
-    {"question": "Why does Mofu not send a refused message again by itself?", "options": ["It would be refused again: the server read it and said no.", "It no longer has the words.", "To save requests."], "correct": 0, "explanation": "The same words meet the same check. Only the person can change them, or decide that they no longer matter."},
-    {"question": "The app is killed after `keep` has written the copy, and before the listener has ended. What happens at the next start?", "options": ["The copy is there twice.", "It is told again, and the copy is written then: the first write was undone with its transaction.", "It is not told again, and the copy stays."], "correct": 1, "explanation": "The copy and the forgetting of the failed change are one transaction. Killed before its end, neither has happened."},
+    {"question": "Alice is on a train with no network. Should her message have a button to send it again?", "options": ["Yes, or it may never be sent.", "No. It is in the outbox, and is sent as soon as there is a connection.", "Only after a minute."], "correct": 1, "explanation": "Mofu keeps sending anything that hasn't been answered, for as long as it takes. A button is for something that was answered with a no."},
+    {"question": "A message has an `arrival` and is `pending`. What is it waiting for?", "options": ["For the server to accept the message.", "For the server to answer an edit to it.", "For others to have read it."], "correct": 1, "explanation": "The arrival is the server's number, so the server has the message. What it hasn't answered was written after that.", "related": "/docs/architecture/device#what-the-server-has-not-answered"},
+    {"question": "Why doesn't Mofu send a refused message again on its own?", "options": ["It would be refused again: the server read it and said no.", "It no longer has the text.", "To save requests."], "correct": 0, "explanation": "The same text would fail the same check. Only the user can change it, or decide that it no longer matters."},
+    {"question": "The app is killed after `keep` has written the copy, and before the listener has finished. What happens at the next start?", "options": ["The copy is there twice.", "The listener is called again, and the copy is written then: the first write was undone with its transaction.", "The listener is not called again, and the copy stays."], "correct": 1, "explanation": "Writing the copy and forgetting the failed change are one transaction. If the app is killed before it ends, neither has happened."},
   ]}
 />
 

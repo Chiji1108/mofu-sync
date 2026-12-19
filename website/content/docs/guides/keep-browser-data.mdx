@@ -2,23 +2,20 @@
 title: Keep a browser from clearing the database
 ---
 
-For an app in a browser. A browser may clear a site's storage when it is
-short of space, and with the database go the changes not yet sent.
-Nothing can say so afterwards: the database comes back empty and takes
-its sync actors whole, as a new device does.
+This guide is for browser apps. A browser may clear a site's storage when it runs low on space, and any changes not yet
+sent are lost along with the database. Nothing can report this afterwards. The database comes back empty and downloads
+its sync actors in full, the way a new device does.
 
 <Steps>
 <Step>
 
-**Ask the browser to keep it**, with its own
-`navigator.storage.persist()`. A browser may grant it silently, ask
-the person, or refuse. Where it has promised already, it says yes again.
+**Ask the browser to persist the storage** with its own `navigator.storage.persist()`. A browser may grant the request
+silently, prompt the person, or refuse. If it has already granted persistence, it grants it again.
 
 </Step>
 <Step>
 
-**If it will not, tell the person**, where they would otherwise trust
-that work done offline is safe.
+**If the browser refuses, tell the person**, wherever they would otherwise assume that work done offline is safe.
 
 </Step>
 </Steps>
@@ -28,16 +25,14 @@ that work done offline is safe.
 void navigator.storage.persist().then((kept) => kept || say('Changes made offline may be lost if the browser clears this site'))
 ```
 
-Mofu has no part in this, and does not ask by itself. The promise is for the whole site: the database and the files kept beside it.
+Mofu plays no part in this and does not make the request on its own. Persistence applies to the whole site: the
+database and the files stored beside it.
 
 ## What to watch for
 
-- **Ask at a moment that makes sense to the person**, such as their
-  first edit. Some browsers decide by how much the site is used. The example asks as it starts.
-- **A private window keeps nothing** once it is closed, whatever is
-  promised.
-- **Whether Mofu can tell that a database was cleared** is an
-  [open question](/docs/project/open-questions).
+- **Ask at a moment that makes sense to the person**, such as their first edit. Some browsers decide based on how much
+  the site is used. The example asks at startup.
+- **A private window keeps nothing** once it is closed, whatever the browser granted.
+- **Whether Mofu can detect that a database was cleared** is an [open question](/docs/project/open-questions).
 
-More on a browser as a device:
-[In a browser](/docs/architecture/device#in-a-browser).
+For more on a browser as a device, see [In a browser](/docs/architecture/device#in-a-browser).

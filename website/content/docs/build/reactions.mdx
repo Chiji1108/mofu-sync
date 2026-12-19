@@ -4,22 +4,22 @@ description: "A composite primary key, and rows that follow another row."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and
+the parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-People react to messages. A reaction is a row of its own, and it should
-be wherever its message is: sent with it, held with it, gone with it.
+Users react to messages. Each reaction is its own row, and it should
+be wherever its message is: sent with it, held with it, and gone with it.
 
 ## Build
 
 <Steps>
 <Step>
 
-**The table has no id.** A reaction is the message, the person and the
+**The table has no id column.** A reaction is a message, a user and an
 emoji, and those three columns are its key:
 
 ```ts title="server/schema.ts"
@@ -29,28 +29,28 @@ export const reactions = synced(
 )
 ```
 
-So the same reaction made on a phone and on a laptop, both offline, is
-one row and not two.
+So when the same reaction is made on a phone and on a laptop, both offline, the result is
+one row, not two.
 
 </Step>
 <Step>
 
-**It follows its message.** `parent` names the table of the row each
-reaction follows, and the column that holds that row's key.
+**A reaction follows its message.** `parent` names the table of the row each
+reaction follows, and the column that stores that row's key.
 
 A reaction has no partition of its own. Following a message means three
 things:
 
-- it is held where its message is held: in the same channel, on the same
+- a device holds the reaction wherever it holds the message: in the same channel, on the same
   page;
-- it excludes whoever its message excludes;
-- it is deleted when its message is.
+- the reaction excludes whoever its message excludes;
+- the reaction is deleted when its message is deleted.
 
 </Step>
 <Step>
 
-**A reaction is your own.** The check looks at whose it is:
-no one removes another's, and no one writes one under another's name.
+**A reaction belongs to the user who made it.** The check looks at whose reaction it is:
+nobody can remove someone else's reaction, and nobody can write one under someone else's name.
 
 ```ts title="server/workspace.ts"
 reactions: ({ identity, before, after }) => {
@@ -61,7 +61,7 @@ reactions: ({ identity, before, after }) => {
 </Step>
 <Step>
 
-**Reacting is a write**, and taking it back is a delete:
+**Reacting is a write**, and removing a reaction is a delete:
 
 ```ts title="web/src/messages.ts"
 export async function react(workspace: string, messageId: string, emoji: string) {
@@ -79,7 +79,7 @@ export async function unreact(workspace: string, messageId: string, emoji: strin
 </Step>
 <Step>
 
-**One button does both**, by whether the person's own reaction is in the table:
+**One button does both**, depending on whether the user's own reaction is in the table:
 
 ```tsx title="web/src/Channel.tsx"
 const liked = new Set(marks.filter((mark) => mark.userId === me && mark.emoji === '👍').map((mark) => mark.messageId))
@@ -98,9 +98,9 @@ const liked = new Set(marks.filter((mark) => mark.userId === me && mark.emoji ==
 
 <SyncSteps scene="reactions" />
 
-- **A device keeps a reaction if it has the message**, and passes over it if
-  not. It keeps nothing more to know this.
-- **A page of messages carries their reactions.**
+- **A device keeps a reaction if it has the message**, and ignores it
+  otherwise. It stores nothing extra to decide this.
+- **A page of messages includes their reactions.**
 - **When a message leaves a device, its reactions leave with it.** Nothing is deleted: the server still has
   them, and they come back with the message.
 
@@ -110,37 +110,37 @@ const liked = new Set(marks.filter((mark) => mark.userId === me && mark.emoji ==
 <Accordion title="The message is deleted while someone reacts to it offline.">
 
 The
-reaction does nothing, and the app is told that the message was deleted. Deleting a message
-deletes its reactions everywhere, without a delete being sent for
-each.
+reaction has no effect, and the app is told that the message was deleted. Deleting a message
+deletes its reactions everywhere, without sending a delete for
+each one.
 
 </Accordion>
 <Accordion title="The same reaction is made twice, on two devices.">
 
 The second
-insert meets the first's row. There is one row.
+insert finds the row from the first. There is one row.
 
 </Accordion>
-<Accordion title="Someone reacts under another person's name.">
+<Accordion title="Someone reacts under another user's name.">
 
 The check refuses it.
 
 </Accordion>
 <Accordion title="The message leaves the device before a reaction to it was sent.">
 
-The reaction is sent all the same. The device does not keep the row, since it does not hold the
+The reaction is still sent. The device doesn't keep the row, because it doesn't hold the
 message.
 
 </Accordion>
 <Accordion title="The server refuses to delete the message.">
 
-The message is back on the screen with its reactions, those that came meanwhile too.
+The message is back on screen with its reactions, including any that arrived in the meantime.
 
 </Accordion>
-<Accordion title="A message gets very many reactions.">
+<Accordion title="A message gets a very large number of reactions.">
 
-They come with it in one message, all of them. Thousands are no trouble. For what may
-grow without end, such as the comments on a post, use a partition instead
+All of them arrive with it, in one message. Thousands are no problem. For rows that can
+grow without limit, such as the comments on a post, use a partition instead
 ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one)).
 
 </Accordion>
@@ -150,10 +150,10 @@ grow without end, such as the comments on a post, use a partition instead
 
 <Quiz
   questions={[
-    {"question": "Why does a reaction have a key of three columns and not an id made at random, like a task?", "options": ["Three columns take less room than an id.", "The same reaction made on two offline devices is then the same row, and not two.", "So that reactions sort by emoji."], "correct": 1, "explanation": "With the three columns as the key, the second insert finds the first's row.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
-    {"question": "Bob holds only the newest page of a channel. Alice reacts to an old message. What comes to be in Bob's tables?", "options": ["The reaction, which waits on his device for its message.", "The reaction and its message.", "Nothing of the reaction. When he scrolls up, the message arrives with its reactions."], "correct": 2, "explanation": "A row that follows another is held where that row is held. The third and fourth steps of the figure.", "related": "/docs/architecture/placement#rows-that-follow-a-row"},
-    {"question": "A message with two hundred reactions is deleted. How many deletes are sent to each device?", "options": ["One.", "Two hundred and one.", "None: the rows are left out when read."], "correct": 0, "explanation": "A row that follows another ends with it, on the server and on every device."},
-    {"question": "What does a row for each reaction give that a counter on the message would not?", "options": ["It is cheaper to send.", "It says who reacted, lets them take it back, and lets a person react only once.", "It never conflicts, and a counter can."], "correct": 1, "explanation": "For a number alone, a counter would do and would be cheaper."},
+    {"question": "Why does a reaction have a three-column key and not a random id, like a task?", "options": ["Three columns take less space than an id.", "The same reaction made on two offline devices is then the same row, not two.", "So that reactions sort by emoji."], "correct": 1, "explanation": "With the three columns as the key, the second insert finds the row from the first.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
+    {"question": "Bob holds only the newest page of a channel. Alice reacts to an old message. What ends up in Bob's tables?", "options": ["The reaction, which waits on his device for its message.", "The reaction and its message.", "Nothing of the reaction. When he scrolls up, the message arrives with its reactions."], "correct": 2, "explanation": "A device holds a row that follows another wherever it holds that other row. See the third and fourth steps of the figure.", "related": "/docs/architecture/placement#rows-that-follow-a-row"},
+    {"question": "A message with two hundred reactions is deleted. How many deletes are sent to each device?", "options": ["One.", "Two hundred and one.", "None: the rows are filtered out when read."], "correct": 0, "explanation": "A row that follows another is deleted with it, on the server and on every device."},
+    {"question": "What does a row per reaction give you that a counter on the message would not?", "options": ["It is cheaper to send.", "It says who reacted, lets them remove the reaction, and lets each user react only once.", "It never conflicts, and a counter can."], "correct": 1, "explanation": "If you only need a number, a counter is enough and is cheaper."},
   ]}
 />
 
@@ -165,6 +165,6 @@ grow without end, such as the comments on a post, use a partition instead
   <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
   </Card>
   <Card title="Conflicts" href="/docs/concepts/conflicts">
-    Rows made twice
+    Rows created twice
   </Card>
 </Cards>

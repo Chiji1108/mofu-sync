@@ -1,32 +1,32 @@
 ---
 title: Add Mofu to a new app
-description: Every file a browser app and its Worker need to sync one table, and what each is for.
+description: Every file a browser app and its Worker need to sync one table, and what each one does.
 ---
 
-You have an idea for an app, and want its data on every device. This guide goes through each file of the smallest app that
-syncs, a list of todos, in the order you would write them. The [quickstart](/docs/quickstart) runs the same app; here it
-is taken apart.
+You're building an app and want its data on every device. This guide walks through every file in the smallest app that
+syncs, a todo list, in the order you would write them. The [quickstart](/docs/quickstart) runs the same app; this guide
+takes it apart.
 
 <Callout title="Not released" type="warn">
-Nothing is on npm yet, so the packages are those of the repository's workspace. The app is `examples/quickstart`.
+Nothing is published to npm yet, so the packages come from the repository's workspace. The app is `examples/quickstart`.
 </Callout>
 
-## What you will have
+## What you'll build
 
-| File | What it is |
+| File | Purpose |
 | --- | --- |
-| `columns.ts` | the columns, which the server and the browser share |
-| `server/schema.ts`, `server/sync.ts` | the server's table, and the kind of sync actor |
-| `server/list.ts`, `server/worker.ts` | the sync actor, and the Worker in front of it |
-| `src/schema.ts`, `src/db.ts`, `src/sync.ts` | the browser's table, its database, and Mofu |
-| `mofu.config.ts`, `cloudflare.config.ts`, `vite.config.ts` | what is generated, what is deployed, how it is served |
+| `columns.ts` | Columns shared by the server and the browser |
+| `server/schema.ts`, `server/sync.ts` | The server's table and the kind of sync actor |
+| `server/list.ts`, `server/worker.ts` | The sync actor and the Worker in front of it |
+| `src/schema.ts`, `src/db.ts`, `src/sync.ts` | The browser's table, its database, and Mofu |
+| `mofu.config.ts`, `cloudflare.config.ts`, `vite.config.ts` | What is generated, what is deployed, and how the app is served |
 
 <Steps>
 <Step>
 
-### Say what is synced
+### Define what is synced
 
-The columns are written once, and used on both sides:
+Write the columns once and use them on both sides:
 
 ```ts title="quickstart/columns.ts"
 export const todo = {
@@ -37,7 +37,7 @@ export const todo = {
 }
 ```
 
-The server's table is given to `synced`, and the tables of one kind of sync actor to `define`:
+Pass the server's table to `synced`, and pass the tables of one kind of sync actor to `define`:
 
 ```ts title="quickstart/server/schema.ts"
 export const todos = synced(sqliteTable('todos', todo))
@@ -47,7 +47,7 @@ export const todos = synced(sqliteTable('todos', todo))
 export const list = define('list', schema)
 ```
 
-The browser's table has one column more, for the sync actor a row belongs to
+The browser's table has one extra column, which stores the sync actor a row belongs to
 ([Synced tables](/docs/concepts/synced-tables#the-same-table-on-a-device)):
 
 ```ts title="quickstart/src/schema.ts"
@@ -59,7 +59,7 @@ export const todos = sqliteTable('todos', { list: text(), ...todo })
 
 ### Generate the definition and the migrations
 
-`mofu.config.ts` says which definitions there are and where the client's copy is written:
+`mofu.config.ts` lists your definitions and says where to write the client's copy:
 
 ```ts title="quickstart/mofu.config.ts"
 export default config({ definitions: [list], manifests: './sync', generate: { typescript: './src/sync.gen.ts' }, migrations: ['./drizzle'] })
@@ -69,16 +69,17 @@ export default config({ definitions: [list], manifests: './sync', generate: { ty
 pnpm mofu generate
 ```
 
-The migrations are Drizzle Kit's, one set for each side. Both are committed, with what `mofu generate` wrote.
-`mofu generate --watch` writes again as the tables change, and `mofu generate --check && mofu check` in CI fails when
-something committed is behind.
+Drizzle Kit generates the migrations, one set for each side. Commit both sets, along with the output of `mofu generate`.
+`mofu generate --watch` regenerates as the tables change, and `mofu generate --check && mofu check` in CI fails when
+a committed file is out of date.
 
 </Step>
 <Step>
 
 ### Write the sync actor
 
-A Durable Object that extends `SyncActor`. It is given the definition, its own migrations, and who may do what:
+Create a Durable Object that extends `SyncActor`. Give it the definition, its own migrations, and the rules for who may
+do what:
 
 ```ts title="quickstart/server/list.ts"
 export class ListActor extends SyncActor {
@@ -92,14 +93,14 @@ export class ListActor extends SyncActor {
 }
 ```
 
-An app with people in it answers `connect` and `write` from its own rows ([Access control](/docs/concepts/access-control)).
+An app with users answers `connect` and `write` from its own rows ([Access control](/docs/concepts/access-control)).
 
 </Step>
 <Step>
 
 ### Put a Worker in front
 
-The Worker says who is asking, and `routeSync` takes the request to the right actor:
+The Worker says who is asking, and `routeSync` routes the request to the right actor:
 
 ```ts title="quickstart/server/worker.ts"
 export default {
@@ -107,7 +108,8 @@ export default {
 } satisfies ExportedHandler<{ LISTS: DurableObjectNamespace<ListActor> }>
 ```
 
-The actor is a Durable Object with SQLite storage, and what begins with `/sync` reaches the Worker before the page does:
+The actor is a Durable Object with SQLite storage, and any request whose path begins with `/sync` reaches the Worker
+before the page does:
 
 ```ts title="quickstart/cloudflare.config.ts"
 assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/sync/*'] },
@@ -118,9 +120,10 @@ env: { LISTS: bindings.durableObject({ worker: name, exportName: 'ListActor' }) 
 </Step>
 <Step>
 
-### Open the database, and hand it to Mofu
+### Open the database and hand it to Mofu
 
-The browser's database is the app's own, opened as any app opens it. `reactive: true` is how Mofu hears of a write:
+The browser's database belongs to your app, and you open it the way any app would. `reactive: true` is how Mofu learns
+about a write:
 
 ```ts title="quickstart/src/db.ts"
 export const client = new SQLocalDrizzle({ databasePath: `quickstart-${device}.sqlite3`, reactive: true })
@@ -146,34 +149,34 @@ export const everyone = sync.actor(list, 'everyone')
 everyone.hold()
 ```
 
-From here the app writes and reads `todos` with Drizzle, and that is all.
+From here on, your app reads and writes `todos` with Drizzle. Nothing else is needed.
 
 </Step>
 <Step>
 
-### Serve it cross-origin isolated
+### Serve the page cross-origin isolated
 
-SQLite in a browser keeps a database only on a page that is cross-origin isolated. In development SQLocal's Vite plugin
-sees to it:
+SQLite in a browser keeps a database only on a page that is cross-origin isolated. In development, SQLocal's Vite plugin
+takes care of this:
 
 ```ts title="quickstart/vite.config.ts"
 export default defineConfig({ plugins: [react(), sqlocal(), cloudflare()] })
 ```
 
-Deployed, the page needs the two headers itself ([Deploy to Cloudflare](/docs/guides/deploy#the-page-is-cross-origin-isolated)).
+Once deployed, the page has to send the two headers itself ([Deploy to Cloudflare](/docs/guides/deploy#the-page-is-cross-origin-isolated)).
 
 </Step>
 </Steps>
 
 ## What to watch for
 
-- **A Drizzle write runs when it is awaited.** `void db.insert(…)` writes nothing, and says nothing.
-- **The key is made on the device**: `crypto.randomUUID()`, never a number counted up.
-- **What `mofu generate` writes is committed.** `mofu breaking` reads it from an older commit to say whether an app built
-  then can still sync.
+- **A Drizzle write runs only when you await it.** `void db.insert(…)` writes nothing and reports nothing.
+- **Generate keys on the device.** Use `crypto.randomUUID()`, never an incrementing number.
+- **Commit the output of `mofu generate`.** `mofu breaking` reads it from an older commit to tell you whether an app built
+  at that commit can still sync.
 
-## Next
+## Next steps
 
-- [Sign people in](/docs/guides/sign-in), and say who may do what
-- [Show what is synced, and what was not saved](/docs/guides/show-sync-status)
+- [Sign users in](/docs/guides/sign-in) and set who may do what
+- [Show sync status and failed writes](/docs/guides/show-sync-status)
 - Concepts: [Sync actors](/docs/concepts/sync-actors), [Synced tables](/docs/concepts/synced-tables)

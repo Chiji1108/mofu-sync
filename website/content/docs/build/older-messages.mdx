@@ -1,39 +1,39 @@
 ---
 title: "8. Load older messages"
-description: "A partition arrives newest first, a page at a time."
+description: "A device loads a partition newest first, one page at a time."
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and
+the parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-A channel with a year of messages opens at once. The newest arrive
-first, and the rest when the person scrolls up.
+A channel with a year of messages opens right away. The newest messages
+arrive first, and older ones load when the user scrolls up.
 
 ## Build
 
 <Steps>
 <Step>
 
-**On the table, one word**, `paged`: messages are held by the page.
+**Add one option to the table**, `paged`. Devices then hold messages a page at a time.
 
 ```ts title="server/schema.ts"
 export const messages = synced(sqliteTable('messages', columns.message), (t) => ({ partitionBy: t.channelId, paged: true }))
 ```
 
-A page is 50 messages. It is the server that says so, and it is not in the
+A page is 50 messages. The server sets that size, and it isn't part of the
 definition: nothing a device does depends on it.
 
 </Step>
 <Step>
 
-**And a button.** Both come from `usePartition`: `hasOlder` says whether
-there is anything older than what is held, and `loadOlder` takes the page
-before it.
+**Add a button.** `usePartition` gives you both pieces: `hasOlder` tells you
+whether there are messages older than the ones the device holds, and `loadOlder` loads the page
+before them.
 
 ```tsx title="web/src/Channel.tsx"
 {hasOlder && (
@@ -50,11 +50,11 @@ export function unlessStopped(error: unknown) {
 }
 ```
 
-`loadOlder` ends once the messages are in the table, and waits for as long as Mofu
-goes on trying. It fails only where Mofu has stopped: the person is no longer a member, say.
+`loadOlder` resolves once the messages are in the table, and it waits for as long as Mofu
+keeps trying. It fails only when Mofu has stopped trying: for example, when the user is no longer a member.
 
-That is all. The list on screen is still a query of the app's table,
-and it grows because the table does.
+That's all. The list on screen is still a query on your app's table,
+and it grows because the table grows.
 
 </Step>
 </Steps>
@@ -63,52 +63,52 @@ and it grows because the table does.
 
 <SyncSteps scene="pages" />
 
-In the model a page is two messages, so that it can be seen.
+In the model, a page is two messages, so that you can see the pages.
 
-- **Pages are in the order the server received the messages**, which is
-  the same for everyone, and not by a time written on a device.
-- **What a device holds of a channel is a range of that order**, from
-  some message to the newest. Only the device knows the range: the server
-  neither keeps it nor is told it.
-- **The newest end is open.** Whatever is written after arrives without
-  asking.
+- **Pages follow the order in which the server received the messages**,
+  not a time written on a device. That order is the same for everyone.
+- **For each channel, a device holds a range of that order**, from
+  some message up to the newest. Only the device knows the range: the server
+  doesn't store it and is never told it.
+- **The newest end is open.** Anything written later arrives without the
+  device requesting it.
 
 ## What if something goes wrong?
 
 <Accordions multiple>
-<Accordion title="The person scrolls up with no network.">
+<Accordion title="The user scrolls up with no network.">
 
-`loadOlder` waits. What is
-already in the table is still there to read.
-
-</Accordion>
-<Accordion title="A message in an old page is edited by someone else.">
-
-The device is
-sent the change, as everyone is, and passes over it if it does not hold that message. It
-gets the edited message when it asks for that page.
+`loadOlder` waits. The rows
+already in the table are still there to read.
 
 </Accordion>
-<Accordion title="A message is deleted between two pages.">
+<Accordion title="Someone else edits a message in an old page.">
 
-A page is made when it is
-asked for, as the channel stands then, and starts from the oldest
-message the device holds. Nothing is counted from the top, so nothing
+The server sends the change to this device, as it does to every device.
+The device ignores the change if it doesn't hold that message. It
+gets the edited message when it requests that page.
+
+</Accordion>
+<Accordion title="A message is deleted between two page loads.">
+
+The server builds a page when a device requests it, from the channel as it
+is at that moment, starting from the oldest
+message the device holds. Nothing is counted from the top, so no message
 is skipped or sent twice.
 
 </Accordion>
-<Accordion title="A device that held a long way back reconnects.">
+<Accordion title="A device that held a long range reconnects.">
 
-It is sent every
-change since it was last here, writes those to messages it holds, and has every new message. It asks for
-nothing again.
+The server sends it every
+change since it was last connected. The device applies those changes to the messages it holds, and it receives every new message. It doesn't
+request anything again.
 
 </Accordion>
 <Accordion title="A search finds a message from last year.">
 
-The app asks for it by
-its key, with `loadRows`: the row arrives alone, and the channel around
-it does not.
+Your app requests the message by
+its key with `loadRows`. The row arrives on its own, without the channel around
+it.
 
 </Accordion>
 </Accordions>
@@ -117,10 +117,10 @@ it does not.
 
 <Quiz
   questions={[
-    {"question": "Bob holds the newest two messages of a channel. Someone edits the fifth-newest. Is Bob sent the edit?", "options": ["Yes, and his device keeps it for later.", "It reaches his device, which passes over it. When he scrolls up he is given the message as it stands.", "Yes, which brings the message into his table."], "correct": 1, "explanation": "The server does not know what he holds, so it sends everyone every change. His device writes only those to messages it has."},
-    {"question": "Why are pages in the order the server received messages, and not by the time on each message?", "options": ["A device's clock can be wrong, and a message written offline arrives late.", "Times are not stored.", "Sorting by time is slower."], "correct": 0, "explanation": "The order of arrival is decided by the server and no device can change it, so 'everything older than this' means the same to everyone.", "related": "/docs/architecture/partial-sync"},
-    {"question": "Does the server keep, for each device, how far back it has scrolled?", "options": ["Yes, so that it can send changes to old messages.", "Yes, for a week.", "No. Only the device knows what it holds."], "correct": 2, "explanation": "A server that kept it would keep something for every device that ever opened a channel.", "related": "/docs/architecture/cost"},
-    {"question": "Alice opens a channel she last had open a month ago. What does she get?", "options": ["Its newest page, as on a first visit.", "The month she missed, in order.", "Nothing until she scrolls."], "correct": 0, "explanation": "Its messages left her device after seven days in which nobody opened it. Before that they would have been there at once, and up to date."},
+    {"question": "Bob holds the newest two messages of a channel. Someone edits the fifth-newest. Does Bob receive the edit?", "options": ["Yes, and his device keeps it for later.", "It reaches his device, which ignores it. When he scrolls up, he gets the message as it is then.", "Yes, and it adds the message to his table."], "correct": 1, "explanation": "The server doesn't know what he holds, so it sends every change to everyone. His device applies only the changes to messages it has."},
+    {"question": "Why do pages follow the order in which the server received messages, and not the time on each message?", "options": ["A device's clock can be wrong, and a message written offline arrives late.", "Times are not stored.", "Sorting by time is slower."], "correct": 0, "explanation": "The server decides the arrival order and no device can change it, so 'everything older than this' means the same to everyone.", "related": "/docs/architecture/partial-sync"},
+    {"question": "Does the server store how far back each device has scrolled?", "options": ["Yes, so that it can send changes to old messages.", "Yes, for a week.", "No. Only the device knows what it holds."], "correct": 2, "explanation": "A server that stored it would store something for every device that ever opened a channel.", "related": "/docs/architecture/cost"},
+    {"question": "Alice opens a channel she last had open a month ago. What does she get?", "options": ["Its newest page, as on a first visit.", "The month she missed, in order.", "Nothing until she scrolls."], "correct": 0, "explanation": "Its messages left her device after seven days in which nobody opened it. Before that, they would have been there right away, and up to date."},
   ]}
 />
 
@@ -130,7 +130,7 @@ it does not.
   <Card title="Partial sync" href="/docs/concepts/partial-sync">
   </Card>
   <Card title="Receiving" href="/docs/spec/receiving">
-    Asking for a page
+    Requesting a page
   </Card>
   <Card title="Cost" href="/docs/architecture/cost">
   </Card>

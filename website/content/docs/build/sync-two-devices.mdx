@@ -1,31 +1,32 @@
 ---
 title: "2. Sync tasks between two devices"
-description: A sync actor on the server, and the app's database handed to Mofu.
+description: Add a sync actor on the server, and give Mofu the app's database.
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and the
+parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
 A task added on one device appears on another. The table, the writes
-and the screen of chapter 1 stay as they are: what is added is a server,
-and one file in the app.
+and the screen from chapter 1 stay as they are. You add a server, and
+one file in the app.
 
-A second device is a second tab with `?device=b` in its address, which
-gives it a database file of its own.
+The second device is a second tab with `?device=b` in its URL, which
+gives it its own database file.
 
 ## Build
 
 <Steps>
 <Step>
 
-**On the server, the same table**, from the same columns. The workspace
-is not one of them here: the whole database belongs to one workspace.
-`synced` around it says that Mofu keeps it the same everywhere.
+**Declare the same table on the server**, from the same columns. The
+workspace is not one of them here, because the whole database belongs to
+one workspace. Wrapping the table in `synced` tells Mofu to keep it in
+sync everywhere.
 
 ```ts title="server/schema.ts"
 export const tasks = synced(sqliteTable('tasks', columns.task), {
@@ -33,16 +34,16 @@ export const tasks = synced(sqliteTable('tasks', columns.task), {
 })
 ```
 
-What is left out there is how two edits of one task come out (chapter 4).
+The part omitted here sets how two edits to one task resolve (chapter 4).
 For this chapter, read it as `synced(sqliteTable('tasks', columns.task))`:
-every column takes the value that arrives last.
+in every column, the last write to arrive wins.
 
 </Step>
 <Step>
 
-**What both sides must agree on** is made from those tables, and is
-called the sync definition. `workspace` is the kind of sync actor they
-are in:
+**The sync definition** is what both sides must agree on, and it is
+built from those tables. `workspace` is the kind of sync actor the
+tables are in:
 
 ```ts title="server/sync.ts"
 export const workspace = define('workspace', schema)
@@ -51,9 +52,9 @@ export const workspace = define('workspace', schema)
 </Step>
 <Step>
 
-**The browser is given it as a generated file.** One command writes the
-definition out for every client the app has, and what it writes is
-committed:
+**The browser gets the definition as a generated file.** One command
+writes the definition out for every client the app has, and you commit
+the output:
 
 ```bash
 pnpm mofu generate
@@ -68,15 +69,15 @@ export const workspace = {
     tables: [
 ```
 
-The file is data: nothing of the server's is in the browser's bundle.
-Run the command again whenever the server's tables change, or leave `mofu generate --watch` running, which does; CI fails with
-`mofu generate --check` if it was forgotten.
+The file is data: none of the server's code ends up in the browser's bundle.
+Run the command again whenever the server's tables change, or leave `mofu generate --watch` running to do it for you. In CI,
+`mofu generate --check` fails if you forgot.
 
 </Step>
 <Step>
 
 **A sync actor** is a Durable Object that holds those tables. Its class
-extends Mofu's, which takes the sockets and the alarm:
+extends Mofu's, which handles the sockets and the alarm:
 
 ```ts title="server/workspace.ts"
 export class WorkspaceActor extends SyncActor<Env> {
@@ -89,26 +90,26 @@ export class WorkspaceActor extends SyncActor<Env> {
 }
 ```
 
-`migrations` is what `drizzle-kit` writes for a Durable Object from
+`migrations` is what `drizzle-kit` generates for a Durable Object from
 `server/schema.ts`, and `migrate` is Drizzle's own.
 
-That is the whole of the server's side: a Durable Object and the SQLite in it. No other database is needed.
+That is the entire server side: a Durable Object and the SQLite inside it. You need no other database.
 
-<Callout title="Do not set its storage back in time" type="warn">
-Cloudflare lets a Durable Object go back to an earlier moment (point-in-time recovery). A sync actor must not: its devices would
-not learn of it, and would differ from it for good ([why, and what to do instead](/docs/architecture/actors#do-not-set-one-back-in-time)).
+<Callout title="Do not roll its storage back in time" type="warn">
+Cloudflare lets you roll a Durable Object back to an earlier point in time (point-in-time recovery). Do not do this to a sync
+actor: its devices would not find out, and would stay out of sync with it permanently ([why, and what to do instead](/docs/architecture/actors#do-not-set-one-back-in-time)).
 </Callout>
 
-What is left out there is said in later chapters: who may connect and
-who may write (chapter 6), and more. For this chapter, read it as
+The options omitted here come in later chapters: who can connect and
+who can write (chapter 6), and more. For this chapter, read them as
 `connect: () => 'write'` and `write: { tasks: 'anyone' }`.
 
 </Step>
 <Step>
 
-**A Worker in front of it** says who is asking and which workspace they
-want. It is a [Hono](https://hono.dev) app, as the rest of the app's
-server is:
+**A Worker in front of it** identifies who is asking and which workspace
+they want. It is a [Hono](https://hono.dev) app, like the rest of the
+app's server:
 
 ```ts title="server/worker.ts"
 // Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
@@ -127,16 +128,16 @@ app.all('/sync/*', (c) =>
 )
 ```
 
-`routeSync` is Mofu's: it sends the request to the Durable Object the
-address names, with who is asking. Where nobody is signed in, it tells
-the device so. `person` is for chapter 18, and what is left out is where
-files are kept (chapter 11). Until chapter 6, read the identity as the
-same name for everyone.
+`routeSync` is Mofu's: it forwards the request to the Durable Object
+named in the URL, along with who is asking. When nobody is signed in, it
+tells the device so. `person` is for chapter 18, and the omitted option
+sets where files are stored (chapter 11). Until chapter 6, read the
+identity as the same name for everyone.
 
 </Step>
 <Step>
 
-**In the app, one new file.** It gives Mofu the database that is already
+**In the app, add one file.** It gives Mofu the database that is already
 open, its migrations, its tables and the generated definition:
 
 ```ts title="web/src/sync.ts"
@@ -152,24 +153,24 @@ export const sync = await mofu({
 ```
 
 `mofu` runs `migrate` itself, with its triggers off, so `main.tsx` no
-longer does. `identity` says whose the database is: for anyone else it
-does not open. Until chapter 6, read `me` as that same name, and until
+longer does. `identity` says who owns the database: it does not open for
+anyone else. Until chapter 6, read `me` as that same name, and until
 chapter 18 read `definitions` as `[workspace]`.
 
-The definition is of a `workspace`, so each of this browser's tables has
-a column of that name beside the server's: which workspace a row belongs
-to. Chapter 1 gave it one.
+The definition is for a `workspace`, so each of the browser's tables has
+a column of that name in addition to the server's columns. It says which
+workspace a row belongs to. Chapter 1 already added it.
 
-Nothing is said twice. When a later chapter adds a rule to a table, it is
-added on the server, and the browser has it once the file is generated
-again.
+Nothing is declared twice. When a later chapter adds a rule to a table,
+you add it on the server, and the browser picks it up when you
+regenerate the file.
 
 </Step>
 <Step>
 
-**And the device stays connected to the workspace** while it is on the
-screen. The route of chapter 1 gave a screen the workspace's `id`; it now
-gives the sync actor, which has one:
+**Keep the device connected to the workspace** while it is on screen. In
+chapter 1 the route gave a screen the workspace's `id`. It now gives the
+sync actor, which has an id too:
 
 ```diff title="web/src/routes/workspaces.$id.tsx"
 -  loader: ({ params }) => ({ id: params.id }),
@@ -184,19 +185,19 @@ function Workspace() {
   useActor(workspace)
 ```
 
-Naming a sync actor does nothing yet. `useActor` holds it: the device
-connects, and lets it go when the screen is left. The rows stay.
+Naming a sync actor does nothing by itself. `useActor` holds it: the
+device connects, and releases the actor when the user leaves the screen.
+The rows stay.
 
 </Step>
 <Step>
 
 **Try it.** Open the app in two tabs, one with `?device=a` and one with
-`?device=b`. Add a task in the first: it appears in the second. Tick it
-in the second: it is ticked in the first. `Tasks.tsx` and `tasks.ts`
-were not touched.
+`?device=b`. Add a task in the first: it appears in the second. Check it
+off in the second: it is checked in the first. You did not touch
+`Tasks.tsx` or `tasks.ts`.
 
-What `useWorkspace()` gives is now the sync actor. The next chapters ask
-it for things.
+`useWorkspace()` now returns the sync actor. The next chapters use it.
 
 </Step>
 </Steps>
@@ -220,20 +221,20 @@ sequenceDiagram
     Note over M: drops the change from its outbox
 ```
 
-What each side holds, step by step. A device keeps, in Mofu's own
-tables beside the app's, what the server has confirmed and an outbox of what
-the app has changed since.
+Here is what each side holds, step by step. In Mofu's own tables next to
+the app's, a device stores what the server has confirmed and an outbox
+of what the app has changed since.
 
 <SyncSteps scene="first-sync" />
 
-Step through it. **App** is what each person sees, **Sync** draws what
-is sent between each device and the server, and **Internals** puts what
-each side holds side by side. Then press **Try it yourself**: from there
-the task can be pressed as each person would press it, and a device
-taken offline and back.
+Step through it. **App** shows what each person sees, **Sync** shows
+what is sent between each device and the server, and **Internals** shows
+what each side holds, side by side. Then press **Try it yourself**: from
+there you can click the task as each person would, and take a device
+offline and back online.
 
-Throughout, the app's `tasks` table held the row Alice wrote. What
-changed is only what Mofu knew about it.
+Throughout, the app's `tasks` table held the row Alice wrote. Only what
+Mofu knew about it changed.
 
 ## What if something goes wrong?
 
@@ -241,20 +242,20 @@ changed is only what Mofu knew about it.
 <Accordion title="The socket drops while the batch is on its way.">
 
 The device cannot
-tell whether it arrived, so it sends it again. The server applies a
-batch once however often it is sent.
+tell whether the batch arrived, so it sends it again. The server applies
+a batch once, no matter how many times it is sent.
 
 </Accordion>
 <Accordion title="The server cannot be reached.">
 
 The change stays in the outbox and the
-app goes on. That is the next chapter.
+app keeps working. The next chapter covers this.
 
 </Accordion>
 <Accordion title={<>Two tabs are open without <code>?device=</code>.</>}>
 
 They have the same file open. They are one
-device seen twice, and only one of them talks to the server.
+device shown twice, and only one of them talks to the server.
 
 </Accordion>
 </Accordions>
@@ -263,10 +264,10 @@ device seen twice, and only one of them talks to the server.
 
 <Quiz
   questions={[
-    {"question": "Alice adds a task. Before the server has answered, where is the row?", "options": ["Only in the outbox, until the server confirms it.", "In her app's table and, as an insert, in the outbox. Not among the confirmed rows.", "In her app's table and among the confirmed rows."], "correct": 1, "explanation": "The app's table has it at once. Mofu knows it as a change not yet confirmed. Step 2 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
-    {"question": "Alice closes the tab the moment she has added the task, before anything is sent. Is the task lost?", "options": ["No. The outbox entry was written in the same transaction as the row, and is sent the next time the app runs.", "Yes. What was not sent is in memory only.", "No. The browser finishes sending in the background."], "correct": 0, "explanation": "The trigger wrote the outbox entry with the row, in the app's database.", "related": "/docs/architecture/device#capturing-the-apps-changes"},
-    {"question": "The server applies Alice's insert, and the answer never reaches her. Her device sends it again. How many tasks are there?", "options": ["Two, until the app removes the copy.", "One. The sync actor knows the last batch it applied for each client, and does not apply it again.", "One. The second insert is refused because the id is taken."], "correct": 1, "explanation": "A batch that was already applied is answered and not applied. The model's tests read pushes a second time at random and check that nothing is applied twice.", "related": "/docs/spec/sending"},
-    {"question": "Why does Alice's device keep the insert in its outbox after sending it?", "options": ["So that she can undo it.", "Sending is not being answered: until the change comes back down, it may have to be sent again.", "The outbox is the app's history, and nothing leaves it."], "correct": 1, "explanation": "Until it is answered, the device cannot tell an applied change from a lost one."},
+    {"question": "Alice adds a task. Before the server answers, where is the row?", "options": ["Only in the outbox, until the server confirms it.", "In her app's table and, as an insert, in the outbox. Not among the confirmed rows.", "In her app's table and among the confirmed rows."], "correct": 1, "explanation": "The app's table has it immediately. To Mofu it is a change that is not yet confirmed. See step 2 of the figure.", "related": "/docs/architecture/confirmed-and-pending"},
+    {"question": "Alice closes the tab right after adding the task, before anything is sent. Is the task lost?", "options": ["No. The outbox entry was written in the same transaction as the row, and is sent the next time the app runs.", "Yes. Unsent changes are only in memory.", "No. The browser finishes sending in the background."], "correct": 0, "explanation": "The trigger wrote the outbox entry together with the row, in the app's database.", "related": "/docs/architecture/device#capturing-the-apps-changes"},
+    {"question": "The server applies Alice's insert, but the answer never reaches her. Her device sends it again. How many tasks are there?", "options": ["Two, until the app removes the duplicate.", "One. The sync actor knows the last batch it applied for each client, and does not apply it again.", "One. The second insert is refused because the id is taken."], "correct": 1, "explanation": "The sync actor answers a batch it has already applied, and does not apply it again. The model's tests read pushes a second time at random and check that nothing is applied twice.", "related": "/docs/spec/sending"},
+    {"question": "Why does Alice's device keep the insert in its outbox after sending it?", "options": ["So that she can undo it.", "Sending a change is not the same as getting an answer: until the change comes back down, the device may have to send it again.", "The outbox is the app's history, and nothing ever leaves it."], "correct": 1, "explanation": "Until the server answers, the device cannot tell an applied change from a lost one."},
   ]}
 />
 
@@ -276,10 +277,10 @@ device seen twice, and only one of them talks to the server.
   <Card title="Sync actors" href="/docs/concepts/sync-actors">
   </Card>
   <Card title="Capturing the app's changes" href="/docs/architecture/device#capturing-the-apps-changes">
-    How a write is noticed
+    How Mofu detects a write
   </Card>
   <Card title="Sending" href="/docs/architecture/device#sending">
-    How it is sent
+    How the write is sent
   </Card>
   <Card title="On the server" href="/docs/architecture/server">
     What the Durable Object does

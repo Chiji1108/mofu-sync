@@ -1,55 +1,55 @@
 ---
-title: The client
-description: The API of the client in TypeScript, read from its types.
+title: Client API
+description: The TypeScript client's API, generated from its types.
 ---
 
 <Callout title="Not released" type="warn">
-These tables are made from the types of `@mofu-sync/client`, and may change before the first release.
+These tables are generated from the types of `@mofu-sync/client` and may change before the first release.
 </Callout>
 
-How it is used is in
-[On the device](/docs/architecture/device); this page lists what there is.
+This page lists the API. For how to use it, see [On the device](/docs/architecture/device).
 
 ## Functions
 
-| Function | From | Gives |
+| Function | Package | Returns |
 | --- | --- | --- |
-| `mofu(options)` | `@mofu-sync/client` | the client, once the app's database is open |
-| `sqlocal(client)` | `@mofu-sync/sqlocal` | the `database` option, from a SQLocal client |
-| `migrations(client, files)` | `@mofu-sync/sqlocal` | a `migrate` for an app with none of its own: Drizzle Kit's SQL files, run once each in order, counted in SQLite's `user_version` |
-| `opfs(options)` | `@mofu-sync/opfs` | the `attachments` option: a directory in the browser's own file system |
-| `yjs()` | `@mofu-sync/yjs` | for the `formats` option: the library for columns that merge as Yjs documents |
-| `arrival(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
-| `isPending(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: whether the server has yet to answer a write of the row ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)) |
-| `usePartition`, `useActor`, `useLive` | `@mofu-sync/react` | [for a React screen](#in-react) |
-| The same three | `@mofu-sync/vue`, `@mofu-sync/svelte`, `@mofu-sync/solid` | [for a screen in Vue, Svelte or Solid](#in-vue-svelte-and-solid) |
+| `mofu(options)` | `@mofu-sync/client` | The client, once the app's database is open |
+| `sqlocal(client)` | `@mofu-sync/sqlocal` | The `database` option, from a SQLocal client |
+| `migrations(client, files)` | `@mofu-sync/sqlocal` | A `migrate` for an app that has none of its own. Runs Drizzle Kit's SQL files once each, in order, and counts them in SQLite's `user_version` |
+| `opfs(options)` | `@mofu-sync/opfs` | The `attachments` option: a directory in the browser's own file system |
+| `yjs()` | `@mofu-sync/yjs` | For the `formats` option: the library for columns that merge as Yjs documents |
+| `arrival(table, actor)` | `@mofu-sync/drizzle` | An expression for the app's own queries: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
+| `isPending(table, actor)` | `@mofu-sync/drizzle` | An expression for the app's own queries: whether the server has yet to answer a write to the row ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)) |
+| `usePartition`, `useActor`, `useLive` | `@mofu-sync/react` | [For a React screen](#in-react) |
+| The same three | `@mofu-sync/vue`, `@mofu-sync/svelte`, `@mofu-sync/solid` | [For a screen in Vue, Svelte or Solid](#in-vue-svelte-and-solid) |
 
 ## `mofu(options)`
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Options" />
 
-It gives back:
+It returns:
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Mofu" />
 
-## A value that changes
+## Live values
 
-`status`, `connection`, `ranges`, `pending` and whatever else changes by itself is a `Live`:
+`status`, `connection`, `ranges`, `pending` and every other value that changes on its own is a `Live`:
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Live" />
 
 ## A sync actor
 
-What `actor(definition, id)` gives. Naming one connects to nothing
+The return value of `actor(definition, id)`. Naming an actor does not connect to anything
 ([Holding many, connected to some](/docs/architecture/device#holding-many-connected-to-some)).
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Actor" />
 
 ### Writes applied all or none
 
-`atomic(body)` is one transaction of the app's, on its own database. What `body` writes in it to the rows of this sync actor
-is applied by the actor all or none: where one write is not applied, none is, and each comes through `onFailedChange`.
-`body` is given the transaction as the package for the app's SQLite has it, and writes through that:
+`atomic(body)` runs one transaction of your app, on its own database. The actor applies the writes that `body` makes to
+this sync actor's rows all or none: if one write is not applied, none is, and each one is reported through
+`onFailedChange`. `body` receives the transaction in the form the package for the app's SQLite provides, and writes
+through it:
 
 ```ts
 await workspace.atomic(async (tx) => {
@@ -58,130 +58,131 @@ await workspace.atomic(async (tx) => {
 })
 ```
 
-- With `@mofu-sync/sqlocal`, `tx` is SQLocal's transaction: `tx.query` runs a statement Drizzle built, `tx.sql` one written out.
-- A write that could not be kept with the others fails, and the transaction with it:
-  - one to a row of another sync actor;
-  - one of a document (a merging column), and a row made with a document that is not empty;
-  - one that takes its operations over 1,000,000 bytes together.
-- It is not called inside another. A transaction inside another waits for the outer one, as with the app's SQLite itself, and Mofu cannot tell that from two made at the same time.
-- Without it, each row a transaction wrote is judged on its own, as before.
+- With `@mofu-sync/sqlocal`, `tx` is SQLocal's transaction: `tx.query` runs a statement built with Drizzle, and `tx.sql` runs one written by hand.
+- A write that cannot be kept together with the others fails, and the transaction fails with it:
+  - a write to a row of another sync actor;
+  - a write to a document (a merging column), or an insert of a row whose document is not empty;
+  - a write that takes the transaction's operations over 1,000,000 bytes in total.
+- Do not call it inside another `atomic`. A nested transaction waits for the outer one, as it does in the app's SQLite itself, and Mofu cannot tell that apart from two transactions started at the same time.
+- Without `atomic`, each row a transaction wrote is handled on its own, as before.
 
 ### `connection`
 
-How this device stands with the actor.
+The state of this device's connection to the actor.
 
-| | Meaning | Mofu tries by itself |
+| Value | Meaning | Mofu retries on its own |
 | --- | --- | --- |
-| `connecting` | not tried yet, or being tried | yes |
-| `offline` | not connected; changes are kept and sent later | yes |
-| `syncing` | connected, with changes still to send or to receive | |
-| `synced` | nothing to send, and everything received | |
-| `incompatible` | the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept | yes |
-| `unauthenticated` | nobody is signed in at the server, or another than this database's | no |
-| `noAccess` | the person may not connect to this sync actor | no |
-| `deleted` | the sync actor is no more | no |
-| `removed` | the app took it off this device, in this tab or another | no |
+| `connecting` | Not tried yet, or in progress | Yes |
+| `offline` | Not connected. Changes are kept and sent later | Yes |
+| `syncing` | Connected, with changes still to send or receive | |
+| `synced` | Nothing to send, and everything received | |
+| `incompatible` | The server does not accept this app's sync contract: the app must be updated, or the server is mid-deploy. Changes are kept | Yes |
+| `unauthenticated` | No one is signed in at the server, or the signed-in identity is not this database's | No |
+| `noAccess` | The user may not connect to this sync actor | No |
+| `deleted` | The sync actor no longer exists | No |
+| `removed` | The app removed it from this device, in this tab or another | No |
 
-Where Mofu does not try by itself, nothing happens until the app calls `retry()`. At `removed` nothing is left here. At the other three the rows, the
-changes and the files are kept ([What stays on the device](/docs/architecture/access#what-stays-on-the-device)).
+Where Mofu does not retry on its own, nothing happens until the app calls `retry()`. At `removed`, nothing is left on
+the device. At the other three, the rows, the changes and the files are kept
+([What stays on the device](/docs/architecture/access#what-stays-on-the-device)).
 
 ### `status`
 
-Whether what is asked of is on this device. An actor has one for the tables it holds whole, and each partition has its own.
+Whether the requested data is on this device. An actor has one `status` for the tables it holds whole, and each partition has its own.
 
-| | Meaning |
+| Value | Meaning |
 | --- | --- |
-| `ready` | it is, whatever the connection, and no rows means that there are none |
-| `loading` | it is not yet, and is coming |
-| `unavailable` | it is not, and cannot come now; `connection` says why |
+| `ready` | The data is here, whatever the connection. No rows means there are none |
+| `loading` | Not here yet, and on its way |
+| `unavailable` | Not here, and cannot arrive now. `connection` says why |
 
 ### A partition
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Partition" />
 
-`ranges` tells of what is here:
+`ranges` describes what is on the device:
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="HeldRange" />
 
-### What waits for the actor
+### Calls that wait for the actor
 
-One rule holds for `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`, `loadRows`, `waitForPendingWrites` and `attachments.download`:
+One rule applies to `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`, `loadRows`, `waitForPendingWrites` and `attachments.download`:
 
-| When | It |
+| When | Result |
 | --- | --- |
-| what it asks for is here already | ends at once, connected or not |
-| `connecting`, `offline`, `incompatible` | waits, until the app ends the wait with `signal` |
-| `unauthenticated`, `noAccess`, `deleted`, `removed`, then or while it waits | rejects with `UnavailableError`, whose `reason` is that word |
+| The requested data is already here | Resolves immediately, connected or not |
+| `connecting`, `offline`, `incompatible` | Waits until the app ends the wait with `signal` |
+| `unauthenticated`, `noAccess`, `deleted`, `removed`, at the time of the call or while it waits | Rejects with `UnavailableError`, whose `reason` is that value |
 
-So it fails exactly where Mofu has stopped trying. What was brought in before it failed stays.
+So a call fails exactly where Mofu has stopped retrying. Whatever was loaded before the failure stays.
 
-What happens to a page that is larger than the actor can send is [not settled](/docs/architecture/placement#how-many-rows-may-follow-one).
+What happens to a page that is larger than the actor can send is [not decided yet](/docs/architecture/placement#how-many-rows-may-follow-one).
 
-### Removing one from the device
+### Removing an actor from the device
 
-`removeFromDevice()` fails with this, and changes nothing, where something is only on this device:
+`removeFromDevice()` fails with this error, and changes nothing, when something exists only on this device:
 
 <auto-type-table path="../../../../packages/client/src/mofu.ts" name="PendingChangesError" />
 
 ### Presence and broadcast
 
-`presence<P>()` gives `set(value)`, and `others`, a `Live` of everyone else connected, each with their `identity` and `value`.
-`broadcast<E>()` gives `send(event)`, and `subscribe(listener)`, whose listener is told the event and who sent it. Neither is stored, and neither is promised to arrive
+`presence<P>()` returns `set(value)` and `others`, a `Live` of everyone else connected, each with their `identity` and `value`.
+`broadcast<E>()` returns `send(event)` and `subscribe(listener)`, whose listener receives the event and who sent it. Neither is stored, and delivery is not guaranteed for either
 ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 
 ### Attachments
 
-Bytes kept outside the rows ([Attachments](/docs/architecture/attachments#in-the-app)).
+Bytes stored outside the rows ([Attachments](/docs/architecture/attachments#in-the-app)).
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Attachments" />
 
-`create` gives a reference, which is what an attachment column holds:
+`create` returns a reference, which is the value an attachment column holds:
 
 <auto-type-table path="../../../../packages/definition/src/index.ts" name="Reference" />
 
-`location` says where the bytes are, and again when that changes or the device is back online:
+`location` reports where the bytes are, and reports again when that changes or the device comes back online:
 
 | `at` | With | Meaning |
 | --- | --- | --- |
-| `device` | `file` | here, and whole |
-| `server` | `url` | on the server, at a URL that does not change. Each request to it says who is asking ([Who is asking](/docs/architecture/attachments#who-is-asking)) |
-| `pending` | | the device that made it has not sent its bytes yet |
-| `unavailable` | | released, or not this person's to read |
+| `device` | `file` | On this device, complete |
+| `server` | `url` | On the server, at a URL that does not change. Each request to it says who is asking ([Who is asking](/docs/architecture/attachments#who-is-asking)) |
+| `pending` | | The device that created it has not sent its bytes yet |
+| `unavailable` | | Released, or this user may not read it |
 
-`uploads` lists the attachments this device made that are on their way:
+`uploads` lists the attachments this device created that are still being sent:
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Upload" />
 
 ## A change that was not applied
 
-What a listener given to `onFailedChange` receives, with a transaction as its second argument. The row is already as the
-server has it.
+The value a listener passed to `onFailedChange` receives, with a transaction as its second argument. By then the row already
+matches the server's.
 
-The listener runs in that transaction, and the failed change is forgotten in it too. What the listener writes through `tx`
-is kept if and only if the change is not told again: if it throws, or the app is closed before it has ended, nothing is
-written and the change is told again. Inside the listener, read and write the database only through `tx`. Any other
-query, a read included, waits for the listener to end, so keep the listener short. What the listener does outside the
-database may happen twice.
+The listener runs in that transaction, and Mofu forgets the failed change in it too. What the listener writes through `tx`
+is kept if and only if the listener is not called for that change again: if it throws, or the app is closed before it has
+finished, nothing is written and it is called again. Inside the listener, read and write the database only through `tx`.
+Any other query, a read included, waits for the listener to finish, so keep the listener short. What the listener does
+outside the database may happen twice.
 
-A listener, or the body of `atomic()`, that has not ended after 5 seconds is reported once with `console.warn`. The usual
+A listener, or the body of `atomic()`, that has not finished after 5 seconds is reported once with `console.warn`. The usual
 cause is a query made without `tx`: it waits for the transaction, and the transaction waits for it.
 
-| | |
+| Field | Description |
 | --- | --- |
-| `id` | of this database alone, and never given again |
+| `id` | Unique within this database, and never reused |
 | `actor` | `{ kind, id }` |
-| `table` | which of the app's tables, by its name in the schema |
-| `key` | the row's key |
+| `table` | The app's table, by its name in the schema |
+| `key` | The row's key |
 | `change` | `insert`, `update` or `delete` |
-| `values` | what was written: the whole row, or the columns that were set. Of a counter, what was added. Null for a delete |
-| `failure` | why |
+| `values` | What was written: the whole row, or the columns that were set. For a counter, the amount added. Null for a delete |
+| `failure` | The reason |
 
 | `failure.kind` | Meaning |
 | --- | --- |
-| `rejected` | refused by the app's check on the server, or a column's resolution. `reason` is what it said |
-| `rowDeleted` | the row was deleted, or made again, before the change arrived |
-| `unknown` | no answer will come: it may have been applied |
-| `notSent` | it was not applied, and will not be: the actor was removed from this device, the person was let in anew, or the app's sync contract changed what it means |
+| `rejected` | Refused by the app's check on the server, or by a column's resolution. `reason` is the message it gave |
+| `rowDeleted` | The row was deleted, or created again, before the change arrived |
+| `unknown` | No answer will come. The change may have been applied |
+| `notSent` | Not applied, and never will be: the actor was removed from this device, the user was let in anew, or the app's sync contract changed what the change means |
 
 ## In React
 
@@ -190,14 +191,14 @@ cause is a query made without `tx`: it waits for the transaction, and the transa
 const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
 ```
 
-| | Holds, while the component is shown | Gives |
+| Hook | Holds while the component is shown | Returns |
 | --- | --- | --- |
-| `usePartition(actor, table, value)` | the partition, and its actor with it | `status`, `ranges`, `hasOlder`; `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`; and the `partition` itself |
-| `useActor(actor)` | the actor | `status`, `connection` |
-| `useLive(live)` | nothing | what a `Live` is now |
+| `usePartition(actor, table, value)` | The partition, and its actor with it | `status`, `ranges`, `hasOlder`; `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`; and the `partition` itself |
+| `useActor(actor)` | The actor | `status`, `connection` |
+| `useLive(live)` | Nothing | The current value of a `Live` |
 
-The functions are the partition's own, and may be taken off it. What they reject with is the app's to catch, and an event is not an argument of theirs, so a
-button calls one in a function of its own:
+The functions are the partition's own and can be destructured from it. Catching their rejections is up to the app, and
+they do not take an event as an argument, so a button calls one from a handler of its own:
 
 ```tsx title="web/src/Channel.tsx"
 <Button variant="outline" size="sm" className="self-start" onClick={() => void loadOlder().catch(unlessStopped)}>
@@ -212,14 +213,14 @@ export function unlessStopped(error: unknown) {
 
 ## In Vue, Svelte and Solid
 
-The same three functions, holding the same and giving the same. What differs is how each framework reads a value that
-changes.
+The same three functions hold the same things and return the same values. The difference is how each framework reads
+a value that changes.
 
-| Package | For | A value is | Read as |
+| Package | Framework | A value is | Read as |
 | --- | --- | --- | --- |
-| `@mofu-sync/vue` | Vue 3.5 | a ref | `connection` in a template, `connection.value` in a script |
-| `@mofu-sync/svelte` | Svelte 5 | a property | `workspace.connection`, and `.current` of what `useLive` gives |
-| `@mofu-sync/solid` | Solid 2 | an accessor | `connection()` |
+| `@mofu-sync/vue` | Vue 3.5 | A ref | `connection` in a template, `connection.value` in a script |
+| `@mofu-sync/svelte` | Svelte 5 | A property | `workspace.connection`, and `.current` on what `useLive` returns |
+| `@mofu-sync/solid` | Solid 2 | An accessor | `connection()` |
 
 ```vue
 <script setup lang="ts">
@@ -266,17 +267,17 @@ function Channel() {
 }
 ```
 
-In React the partition held follows the arguments from one render to the next. In these three a component's script runs
-once, so the partition is the one named then: a component that is to show another channel is made again, by a `key` in Vue,
-a `{#key}` block in Svelte, or a keyed `<Show>` in Solid.
+In React, the held partition follows the arguments from one render to the next. In these three frameworks a
+component's script runs once, so the partition is the one named at that point. To show another channel, create the
+component again: with a `key` in Vue, a `{#key}` block in Svelte, or a keyed `<Show>` in Solid.
 
-## For a package that sits inside another SQLite
+## Interfaces for another SQLite
 
-What the core needs of the SQLite an app runs on. `sqlocal()` gives one;
-a package for another SQLite gives the same.
+What the core needs from the SQLite an app runs on. `sqlocal()` provides one, and a package for another SQLite
+provides the same.
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Database" />
 
-And of where the bytes of attachments are kept, as `opfs()` gives it:
+And what it needs from the place where attachment bytes are stored, as `opfs()` provides it:
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Files" />

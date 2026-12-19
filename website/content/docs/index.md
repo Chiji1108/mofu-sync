@@ -1,39 +1,40 @@
 ---
 title: Documentation
-description: Sync between an app's own SQLite and Cloudflare Durable Objects.
+description: Local-first sync between your app's SQLite and Cloudflare Durable Objects.
 ---
 
-Mofu Sync carries changes between the SQLite database an app already keeps on a device and the SQLite of a Durable Object,
-inside the data library the app already uses.
+Mofu Sync keeps the SQLite database on a device in sync with the SQLite of a Durable Object, from inside the data
+library your app already uses.
 
-**Nothing is released yet.** The server on Durable Objects and the client for a browser are built and tested; the clients
-for iOS, Android and desktop are designed and not built ([Project status](/docs/project/status)).
+**Nothing is released yet.** The Durable Objects server and the browser client are built and tested. The iOS, Android
+and desktop clients are designed but not built ([Project status](/docs/project/status)).
 
-## Where to go
+## Where to start
 
-| For | Read |
+| If you want to | Read |
 | --- | --- |
-| What it is, and whether it fits | [Introduction](/docs/introduction) |
-| Seeing it sync, on your own machine | [Quickstart](/docs/quickstart) |
-| What is between two devices | [How it works](/docs/how-it-works) |
-| Learning it by making an app | [Build Mofu Workspace](/docs/build), in 22 chapters |
-| Getting one thing done | Guides, from [Add Mofu to a new app](/docs/guides/set-up) |
-| What a part of it is, and what it promises | Concepts, from [Sync actors](/docs/concepts/sync-actors) |
-| What each call takes and gives | API reference: [Packages](/docs/reference/packages), [The client](/docs/reference/client), [The server](/docs/reference/server), [The command](/docs/reference/cli), [Limits](/docs/reference/limits) |
-| How it is designed, and what is sent | Internals: Architecture, from [Sync actors and identities](/docs/architecture/concepts), and [the protocol specification](/docs/spec) |
-| Where the project stands | [Roadmap](/docs/project/roadmap), [Decisions](/docs/project/decisions), [Open questions](/docs/project/open-questions) |
+| Learn what Mofu is and whether it fits | [Introduction](/docs/introduction) |
+| See it sync on your machine | [Quickstart](/docs/quickstart) |
+| Understand what happens between two devices | [How it works](/docs/how-it-works) |
+| Learn by building an app | [Build Mofu Workspace](/docs/build), in 22 chapters |
+| Get one task done | Guides, starting with [Add Mofu to a new app](/docs/guides/set-up) |
+| Understand one part of Mofu and what it guarantees | Concepts, starting with [Sync actors](/docs/concepts/sync-actors) |
+| Look up an API | API reference: [Packages](/docs/reference/packages), [Client API](/docs/reference/client), [Server API](/docs/reference/server), [CLI](/docs/reference/cli), [Limits](/docs/reference/limits) |
+| See how Mofu is designed and what goes over the wire | Internals: Architecture, starting with [Sync actors and identities](/docs/architecture/concepts), and [the protocol specification](/docs/spec) |
+| Check where the project stands | [Roadmap](/docs/project/roadmap), [Decisions](/docs/project/decisions), [Open questions](/docs/project/open-questions) |
 
-## How these pages are partitioned
+## How the docs are organized
 
-Each part answers one kind of question, and a subject such as partial sync appears in more than one of them without being
-said twice.
+Each section answers one kind of question. A topic such as partial sync appears in several sections, each time from a
+different angle.
 
-- **Getting started** is three pages to read in order: why, a thing that runs, and how.
-- **Build Mofu Workspace** teaches, by making one app step by step: open a channel and take its newest messages.
-- **Guides** each get one thing done: set a project up, sign people in, deploy.
-- **Concepts** each explain one part of Mofu to someone who uses it, from an app's point of view: what a conflict is, and
-  what the app chooses about it.
-- **The API reference** is looked things up in: what `mofu()` takes. It is made from the packages' own types, so it changes
-  when they do.
-- **Internals** are for someone who works on Mofu or writes a client: how a device takes in what arrives, what is sent
-  exactly, and what is decided and what is not.
+- **Getting started** is three pages to read in order: why Mofu, a running example, and how it works.
+- **Build Mofu Workspace** is a tutorial. You build one app step by step, for example opening a channel and loading its
+  newest messages.
+- **Guides** each cover one task: set up a project, sign people in, deploy.
+- **Concepts** each explain one part of Mofu from an app developer's point of view: what a conflict is, and what your
+  app decides about it.
+- **API reference** is for lookups, such as the options `mofu()` takes. It is generated from the packages' own types,
+  so it changes when they do.
+- **Internals** is for people who work on Mofu or write a client: how a device applies incoming changes, the exact wire
+  format, and what is decided and what is still open.

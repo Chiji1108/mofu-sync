@@ -2,47 +2,47 @@
 title: Conflict resolution
 ---
 
-The server decides, column by column, in the order it took the changes.
+The server resolves conflicts column by column, in the order it accepted the changes.
 
-- **Per column, the change the server took later stays**, unless the app
-  has said otherwise for that column ([Column strategies](/docs/architecture/conflicts#column-strategies)). The device's clock is
+- **Per column, the change the server accepted last wins**, unless the app
+  sets another strategy for that column ([Column strategies](/docs/architecture/conflicts#column-strategies)). The device's clock is
   not used unless the app asks for it. A change made offline at 10:00 and delivered at 12:00 wins over
-  one made and delivered at 11:00. That is the rule, not an accident of it.
-- **Columns are independent.** Two devices changing different columns of one
-  row both keep their change.
-- **A delete stays.** The app deletes a row with an ordinary `DELETE`. Mofu
-  remembers that the key was deleted, in its own table. Changes made
-  without knowing of the delete are dropped, and the device that sent
-  them is told the row is gone.
-- **A row made again is another row.** The key says which row the app
-  means; a **generation**, a few random bytes Mofu makes with each insert
-  and keeps for the app, says which life of it. An insert made by a
-  device that knew of the delete starts a new life under the same key.
-  An update or a delete names the life it was made on, so an edit to the
-  old one never lands on the new one. The device makes the generation,
-  not the server: a row made offline can be edited, deleted and made
-  again before the server has heard of it.
-- **An update never makes a row.** Inserting and updating are different
-  changes. An update to a row the server does not have is answered "gone",
-  so nothing half-made appears whatever tombstones have expired.
+  one made and delivered at 11:00. That is the rule, not a side effect of it.
+- **Columns are independent.** When two devices change different columns of
+  the same row, both changes are kept.
+- **A delete wins.** The app deletes a row with an ordinary `DELETE`. Mofu
+  records a tombstone for the key in its own table. The server drops
+  changes made without knowledge of the delete, and tells the device that
+  sent them that the row is gone.
+- **A re-created row is a different row.** The key identifies which row the
+  app means. A **generation**, a few random bytes that Mofu generates on
+  each insert and stores on the app's behalf, identifies which life of that
+  row. An insert from a device that knew of the delete starts a new life
+  under the same key. An update or a delete names the life it was made on,
+  so an edit to the old life never lands on the new one. The device
+  generates the generation, not the server: a row created offline can be
+  edited, deleted and re-created before the server has heard of it.
+- **An update never creates a row.** Inserts and updates are different
+  changes. The server answers an update to a row it does not have with
+  "gone", so no partial row appears, whichever tombstones have expired.
 
-**Deletes are remembered for 90 days.** A tombstone expires when it is older
-than that.
+**The server remembers deletes for 90 days.** A tombstone expires once it is
+older than that.
 
-- The promise to the app: nothing younger than 90 days brings a deleted
-  row back. An insert older than that, never sent until now or restored
-  from an old copy of the database, makes the row again, because the server
-  can no longer tell it from a new row.
+- The guarantee to the app: nothing younger than 90 days brings a deleted
+  row back. An insert older than that, whether it was never sent until now
+  or was restored from an old copy of the database, re-creates the row,
+  because the server can no longer tell it apart from a new row.
 
-**A device that was away for longer than that takes the whole sync actor again**, since it might hold a row it would
-not be told is gone. Its own unsent changes are kept.
+**A device that has been away longer than that does a full resync of the sync actor**, because it might hold a row whose
+delete it would never be told about. Its own unsent changes are kept.
 
-The rules are in [the protocol](/docs/spec), [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry).
+The rules are in [the protocol](/docs/spec), under [Tombstone expiry](/docs/spec/actor-state#tombstone-expiry).
 
 ## Column strategies
 
-Each synced column has a **strategy**: how it is synced. With nothing
-said, a column is a value that the last write to arrive replaces. The others are said where the table is, under `columnStrategies`:
+Each synced column has a **strategy** that determines how it syncs. By
+default, a column is a value that the last write to arrive replaces. Any other strategy is set on the table, under `columnStrategies`:
 
 ```ts title="server/schema.ts"
 export const tasks = synced(sqliteTable('tasks', columns.task), {
@@ -55,96 +55,97 @@ export const tasks = synced(sqliteTable('tasks', columns.task), {
 })
 ```
 
-Mofu has a server that every change passes through, in one order. So a
-strategy does not have to be a CRDT, and most are far less. Each needs
-only what the server cannot give it. They come in three kinds, by what a
-device sends:
+Every change passes through one server, in one order. So a strategy does
+not have to be a CRDT, and most are far simpler. Each needs only what the
+server cannot provide. Strategies fall into three kinds, by what a device
+sends:
 
-| Kind | A device sends | Strategies | What every client needs |
+| Kind | Device sends | Strategies | What every client needs |
 | --- | --- | --- | --- |
-| **Value** | the value written, the version it was written on, and when | none said, or `resolve`: `.rejectConflict()`, `.latestEdit()`, `.first()`, `.max()`, `.min()`, `.any()`, `.all()`, or a function of the app's | nothing of the strategy: a value is a value |
-| **Operation** | what the write did | `counter()`, `set()`, `map()` | Mofu's own code for it, which every client has |
-| **Payload** | a part of a document, in a library's format | `yjs()`, a format of the app's own (`custom()`) | the library, in its language |
+| **Value** | the written value, the version it was written on, and the time of the write | the default, or `resolve`: `.rejectConflict()`, `.latestEdit()`, `.first()`, `.max()`, `.min()`, `.any()`, `.all()`, or a function the app supplies | nothing specific to the strategy: a value is a value |
+| **Operation** | what the write did | `counter()`, `set()`, `map()` | Mofu's own code for the strategy, which every client includes |
+| **Payload** | part of a document, in a library's format | `yjs()`, or the app's own format (`custom()`) | the library, in the client's language |
 
-A strategy has three parts, and they have different owners:
+A strategy has three parts, each with a different owner:
 
-- **Representation**: what a device records of a write and sends. Device
-  and server must agree on it, so it is in the sync contract
+- **Representation**: what a device records for a write and sends. The
+  device and the server must agree on it, so it is part of the sync contract
   ([The sync definition](/docs/architecture/definition)).
-- **Compaction**: how a device joins writes before sending them. It
+- **Compaction**: how a device combines writes before sending them. It
   follows from the representation and never loses anything: amounts add
-  up, a document's edits are one payload, and **values are not joined at
-  all**. Every write of a value is sent, in order.
-- **Resolution**: what the server makes of a value that arrives. It is
-  the server's alone. No device is told it, and it can change without a
-  client being released.
+  up, a document's edits become one payload, and **values are not combined
+  at all**. Every write of a value is sent, in order.
+- **Resolution**: what the server does with an arriving value. It belongs
+  to the server alone. No device is told the resolution, and it can change
+  without a client release.
 
-That last split is what a server in the middle buys. A device does not
-have to know that a column keeps the greater of two values. It sends
-70, then 30; the server keeps 70; the confirmed row says so.
+This last split is what a central server makes possible. A device does not
+need to know that a column keeps the greater of two values. It sends
+70, then 30; the server keeps 70; the confirmed row shows 70.
 
 ### Values, and how they are resolved
 
-Mofu can tell when two changes really met. Both sides keep a version for
-every column of every row: the server's count at the change that last set
-it. With each value a device sends, it says which version its edit was made
-on. If the server's version of the column is newer, someone else changed it
-in between, and the two edits were made without sight of each other. That is
-a **conflict**.
+Mofu can tell when two changes actually conflict. Both sides keep a version
+for every column of every row: the server's counter at the change that last
+set the column. With each value a device sends, it states which version its
+edit was made on. If the server's version of the column is newer, someone
+else changed the column in between, and neither edit was made with knowledge
+of the other. That is a **conflict**.
 
-| Strategy | The server writes | For |
+| Strategy | The server writes | Use case |
 | --- | --- | --- |
-| none said | the arriving value | most columns |
-| `resolve.rejectConflict()` | the arriving value, unless there is a conflict: then the value held stays, and the device is told | who a task is assigned to; a slot being booked |
-| `resolve.latestEdit()` | the arriving value, unless there is a conflict and the value held was edited later: then that stays, and the device is told | what several people, or one person's devices, set while offline, where the last to touch it should stand |
-| `resolve.first()` | the arriving value, only where the column holds null | who took a request; when an invitation was accepted; who a message is from |
-| `resolve.max()`, `resolve.min()` | the greater, or the lesser, of the value held and the value arriving | how far someone has read; the earliest time seen |
-| `resolve.any()`, `resolve.all()` | true if either is; true only if both are | done, once done; allowed, while no one objects |
-| `resolve(function)` | what the app's function returns, unless it refuses | anything else the app can say as a function of two values |
+| default | the arriving value | most columns |
+| `resolve.rejectConflict()` | the arriving value, unless there is a conflict: then the current value stays, and the device is notified | who a task is assigned to; booking a slot |
+| `resolve.latestEdit()` | the arriving value, unless there is a conflict and the current value was edited later: then the current value stays, and the device is notified | values that several people, or one person's devices, set while offline, where the most recent edit should win |
+| `resolve.first()` | the arriving value, only if the column is null | who took a request; when an invitation was accepted; who a message is from |
+| `resolve.max()`, `resolve.min()` | the greater, or the lesser, of the current value and the arriving value | how far someone has read; the earliest time seen |
+| `resolve.any()`, `resolve.all()` | true if either is; true only if both are | done, once done; allowed, as long as no one objects |
+| `resolve(function)` | what the app's function returns, unless it rejects the write | anything else the app can express as a function of two values |
 
-They are one thing: **a function of the value held, the value arriving and whether they are in conflict, which returns the value to hold
-or refuses the write.** `resolve` takes one of the app's own, and those named on it are ready made. `latestEdit` is the
-exception: it needs the time of each edit, which the server keeps for the columns that ask for it.
+All of these are the same thing: **a function of the current value, the arriving value and whether they conflict, which returns the value to store
+or rejects the write.** `resolve` takes a function the app supplies, and the named ones on it are built in. `latestEdit` is the
+exception: it needs the time of each edit, which the server stores for the columns that ask for it.
 
-- **A resolution runs on every write, in conflict or not.** 30 written
-  over a 50 the device had seen is no conflict, and under `max()` the
-  column still holds 50.
-- **Applied does not mean changed.** That write is answered *applied*:
-  the server resolved it. Nothing was written, so no version is taken,
-  no one is told of a change, and no other device hears of it. The
-  device that sent it is still answered, and shows 50 again.
+- **A resolution runs on every write, conflict or not.** Writing 30 over a
+  50 the device had seen is not a conflict, and under `max()` the column
+  still holds 50.
+- **Applied does not mean changed.** The server answers that write
+  *applied*: it resolved the write. Nothing was written, so the column
+  gets no new version, no one is notified of a change, and no other device
+  hears of it. The device that sent the write still gets an answer, and
+  shows 50 again.
 - **A device shows what its app wrote until the server answers.** It
-  does not know the resolution, and does not guess. For a moment it
+  does not know the resolution and does not guess. For a moment it
   shows 30.
 - **The server's own writes are not resolved.** Code in the sync actor
   that sets a `max()` column to 0 sets it to 0. That is an update like
-  any other, and does not undo writes still on their way: a device that
-  wrote 40 while offline will raise it again. To begin again, restart the
-  column ([Restarting a column](#restarting-a-column)).
-- **A function of the app's own is written where the column is named**, with the other strategies. It is
-  the server's alone all the same: what is generated for devices has none of it.
+  any other, and it does not undo writes still in transit: a device that
+  wrote 40 while offline will raise the column again. To start over,
+  restart the column ([Restarting a column](#restarting-a-column)).
+- **An app-supplied function is written where the column is named**, alongside the other strategies. It still
+  belongs to the server alone: the code generated for devices contains none of it.
 
   ```ts
   columnStrategies: { priority: resolve(({ current, incoming, conflict }) => (conflict ? Math.max(current, incoming) : incoming)) }
   ```
 
-  It is given values only, and must give the same answer for the same
-  ones. Who is writing, and what else the database holds, is the check's
-  to ask ([Access control](/docs/architecture/access)): the check is of
-  a row, and this is of a column.
-- **The device keeps the versions; that is Mofu's work, not the app's.**
-  They sit in Mofu's own table beside the app's and are written with every
-  value received. They are the server's numbers, so no device clock is
-  involved in saying whether there is a conflict, and they make the test exact whenever the edit was made, even
-  halfway through catching up.
+  The function receives only values, and must return the same result for
+  the same inputs. Who is writing, and what else the database contains,
+  are questions for the check ([Access control](/docs/architecture/access)): the check applies to
+  a row, and a resolution applies to a column.
+- **The device stores the versions; that is Mofu's job, not the app's.**
+  They live in Mofu's own table alongside the app's tables and are written
+  with every value received. They are the server's numbers, so no device
+  clock is involved in detecting a conflict, and they make the test exact no matter when the edit was made, even
+  partway through catching up.
 - **Mofu does not implement a text CRDT.** A column can hold one that a
   library implements ([Columns that merge](#columns-that-merge)).
-- **A rule about what the row holds is a check**, not one of these: "no more
-  than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/architecture/access)) reads the tables and rejects. These are only about one column's values.
+- **A rule about what the row contains is a check**, not a resolution: "no more
+  than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/architecture/access)) reads the tables and rejects. Resolutions concern only one column's values.
 
 ### The value given first
 
-Under `first()` a column is filled once. What the devices write after that changes nothing.
+Under `first()`, a column is filled once. Later writes from devices change nothing.
 
 ```ts
 // In `requests`: null until someone takes it.
@@ -153,71 +154,72 @@ columnStrategies: { takenBy: resolve.first() }
 columnStrategies: { author: resolve.first() }
 ```
 
-- **First is first to reach the server**, as *last* is where nothing is said. For the
-  earliest by a clock, `min()` of a time.
-- **Null is no value.** It is what the column holds until it is filled, and a device that writes null
-  to a filled column empties nothing. Any other value is one, 0 and the empty text too.
-- **So a column that is never null is as its row was made.** No device changes it, and there is no strategy
-  of another name for that.
-- **It is not `rejectConflict`.** That refuses a write made without sight of the one held, and takes one
-  made knowing of it. `first()` takes neither.
+- **First means first to reach the server**, just as *last* does by default. For the
+  earliest by a clock, use `min()` on a time.
+- **Null is not a value.** It is what the column holds until it is filled, and a device that writes null
+  to a filled column does not clear it. Every other value counts, including 0 and the empty string.
+- **So a column that is never null keeps the value its row was created with.** No device changes it, and no
+  separately named strategy exists for that.
+- **It is not `rejectConflict`.** `rejectConflict` refuses a write made without knowledge of the current value, and
+  accepts one made with knowledge of it. `first()` accepts neither.
 - **The device that came second is answered *applied***, as under `max()`, and shows the value
-  that stands. Where the app must be told that the write was refused, the rule is a check for the row, or
+  that won. If the app must be told that the write was refused, use a check for the row, or
   `resolve` for the column:
 
   ```ts
   columnStrategies: { takenBy: resolve(({ current, incoming }) => (current === null ? incoming : reject('someone has taken it'))) }
   ```
-- **The server may still change it**, as it may any column: a request is given back by a write of the
-  server's, or the column restarted.
+- **The server can still change the column**, as it can any column: a server write hands a request back, or
+  the column is restarted.
 
 ### The edit made last
 
-By default the change that arrives last stands. `latestEdit` asks for the one
-*made* last, for a column where people work offline for long.
+By default, the last change to arrive wins. `latestEdit` picks the change
+that was *made* last, for a column where people work offline for long periods.
 
-- **The clock is looked at only in a conflict.** An edit made knowing of the
-  one held stands, whatever its device's clock says. Between two made
-  without sight of each other, nothing but a clock can say which was later.
-- **It does not promise the true order.** A device whose clock is behind
+- **The clock is consulted only in a conflict.** An edit made with knowledge
+  of the current value wins, whatever its device's clock says. Between two
+  edits made without knowledge of each other, only a clock can say which was
+  later.
+- **It does not guarantee the true order.** A device whose clock is behind
   loses conflicts it should have won, and one whose clock is ahead wins some
-  it should have lost. Where that must not be, `rejectConflict` asks the person.
-- **No edit is of the future.** The server takes none to be later than the
+  it should have lost. Where that is unacceptable, `rejectConflict` asks the person.
+- **No edit is in the future.** The server treats no edit as later than the
   moment it arrives. So an edit from a clock that is far ahead counts, at
   worst, as it would by default: as made when it arrived.
-- **The same value written again counts.** Bob sets the shift to *day* at 12,
-  not knowing that Alice did at 10. The value is as it was and the
-  edit is later, so Dave's *night* of 11 does not stand.
+- **Writing the same value again counts.** Bob sets the shift to *day* at 12,
+  not knowing that Alice did so at 10. The value is unchanged and the
+  edit is later, so Dave's *night* at 11 loses.
   A device that already shows *day* and writes *day* has changed nothing,
   and nothing is sent.
 - **The time goes to the server and no further.** Every write of a value is
-  sent with its time, whatever the column's strategy, so a column can be
-  given this one with no client released. The server keeps it only for
-  columns that ask for it, and sends it to no device.
-- **It is not a hybrid logical clock.** Those let devices with no server
+  sent with its time, whatever the column's strategy, so a column can
+  switch to this strategy without a client release. The server stores the
+  time only for columns that ask for it, and sends it to no device.
+- **It is not a hybrid logical clock.** Those let devices without a server
   order what they have seen of each other. The versions above
-  already say that, exactly.
+  already provide that, exactly.
 
 ### Sets and maps
 
-A set is a column that holds a JSON array, and a map one that holds a
-JSON object. The app writes the column whole, as it writes anything.
+A set is a column that holds a JSON array, and a map is a column that holds
+a JSON object. The app writes the whole column, as it writes any other.
 
-- **What is sent is what the write did**: the elements it put in and
-  took out, the keys it set and removed. Two people who each add a tag
-  have added two; neither write is the other's undoing.
-- **The server applies them in the order they arrive.** One person takes
-  a tag out, another puts it in: whichever reaches the server last
-  stands. No element carries a mark of its own, and nothing grows with
-  the edits made.
-- **Rows are often the better set.** Where an element means something on
-  its own, or is asked for by a query, it is a row
+- **The device sends what the write did**: the elements it added and
+  removed, the keys it set and removed. Two people who each add a tag
+  have added two tags; neither write undoes the other.
+- **The server applies them in the order they arrive.** If one person
+  removes a tag and another adds it, whichever reaches the server last
+  wins. Elements carry no metadata of their own, and nothing grows with
+  the number of edits.
+- **Rows are often the better set.** When an element is meaningful on
+  its own, or a query asks for it, make it a row
   ([Counters](#counters) says the same of counts).
 
 ## Restarting a column
 
 An update changes a column within its generation. Restarting a column
-begins a new generation of it.
+starts a new generation of it.
 
 ```ts title="server/workspace.ts"
 // Votes begin again at 0: a vote cast before this, on a device still offline, is not counted.
@@ -226,108 +228,109 @@ restartVoting(taskId: string) {
 }
 ```
 
-A high score set back for a new season, votes begun again, a document
-replaced by a template: in each, what was written before must not come
-back. An update cannot say that. Written to 0, a counter still takes the
-+1 a phone made on the train, and a `max()` column still takes the 40.
+Resetting a high score for a new season, starting a vote over, replacing a
+document with a template: in each case, writes made earlier must not come
+back. An update cannot express that. After an update to 0, a counter still
+accepts the +1 a phone made on the train, and a `max()` column still accepts
+the 40.
 
 - **Only code in the sync actor restarts a column.** A device updates.
-- **It is the same for every strategy.** Before any strategy is asked,
-  the server looks at which generation of the column a write was made
-  on. A write made on one that has ended is left out, whether it is a
-  value, an amount, an element or a merge payload. No strategy has a
-  rule of its own for it.
+- **It works the same for every strategy.** Before consulting any
+  strategy, the server checks which generation of the column a write was
+  made on. A write made on a generation that has ended is skipped, whether
+  it is a value, an amount, an element or a merge payload. No strategy has
+  its own rule for this.
 - **Such a write is answered `reset`**, not `rejected`: nothing was wrong
-  with it. The app is told that it was `notSent`, and decides whether to make it again. Other columns
-  of the same write are applied as ever.
-- **A device stops showing the write when it hears the column was
-  restarted**, and
-  takes nothing out of its outbox: the server answers each write, sent
-  or not, and only then does it leave.
-- **A restarted document is a new document.** The app's `Y.Doc` is begun
+  with it. The app is told that the write was `notSent`, and decides whether to make it again. Other columns
+  of the same write are applied as usual.
+- **A device stops showing the write when it hears that the column was
+  restarted**, but
+  removes nothing from its outbox: the server answers each write, sent
+  or not, and only then does the write leave the outbox.
+- **A restarted document is a new document.** The app's `Y.Doc` starts
   again from what the server put there. What a device typed into the old
-  one is not merged into the new.
-- **A column restarted with the value it held is still restarted.** Every
-  device is told, since writes made before must stop counting.
-- **A column never restarted costs nothing.** No generation is kept for
-  it or sent with it.
+  document is not merged into the new one.
+- **A column restarted with its current value is still restarted.** Every
+  device is told, because writes made earlier must stop counting.
+- **A column that is never restarted costs nothing.** No generation is
+  stored for it or sent with it.
 
-It is the third of three, one inside the next:
+A column's generation is the innermost of three nested scopes:
 
-| | Named by | Ended by | A write made before is |
+| Scope | Identified by | Ended by | A write made earlier is |
 | --- | --- | --- | --- |
-| The sync actor's history | actor id | the actor is another, a contract the device no longer meets | handed back to the app at a reset |
+| The sync actor's history | actor id | the actor being a different one, or a contract the device no longer meets | handed back to the app at a reset |
 | A row's life | row generation | delete | `gone` |
-| A column's value | column generation | restart | `reset` |
+| A column's value | column generation | column restart | `reset` |
 
-What was made on one generation does not reach another.
+A write made on one generation never reaches another.
 
 ## Counters
 
-A counter is a column that is added to. Two devices that each add one have
-added two.
+A counter is a column that is added to. When two devices each add one, the
+counter goes up by two.
 
 - **The app writes an ordinary update** (`SET likes = likes + 1`). The
   trigger sees the value before and after and records the difference. The
   device sends the sum of the differences and the server adds it. Counters
   do not conflict.
-- **Both sides must know the column is a counter**, because what is sent
-  changes. It is said once, on the server, and is in the definition every device is given
+- **Both sides must know the column is a counter**, because it changes what
+  is sent. The app declares it once, on the server, and it is part of the definition every device receives
   ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)).
 - **Every change a device makes to a counter is an addition.** Setting it
-  to 0 sends "minus what it was"; if someone added one meanwhile, one is
-  left. Only the server, writing through Mofu ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)), can set a
-  counter to a value, and only restarting it keeps out what was added before
+  to 0 sends "minus its previous value"; if someone added one in the
+  meantime, one remains. Only the server, writing through Mofu ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)), can set a
+  counter to a value, and only restarting the counter shuts out additions made earlier
   ([Restarting a column](#restarting-a-column)).
-- **What the screen shows** is the server's value plus what this device has
-  added and not yet had confirmed. Mofu keeps the column at that.
+- **The screen shows** the server's value plus what this device has
+  added and not yet had confirmed. Mofu keeps the column at that value.
 
-**Rows are often the better counter.** Where each thing counted means
-something on its own, a row for each is simpler and says more: one row per
-person and post for a like, one row per device and day for usage. Each row
-has one writer, nothing conflicts, and the count is a `SUM`. A counter
-column is for a number with no such rows behind it.
+**Rows are often the better counter.** When each counted thing is
+meaningful on its own, a row for each is simpler and carries more
+information: one row per person and post for a like, one row per device and
+day for usage. Each row has one writer, nothing conflicts, and the count is
+a `SUM`. A counter column is for a number with no such rows behind it.
 
 ## Columns that merge
 
-A counter is the simplest case of something wider: a column whose changes
-merge instead of conflicting. A document that two people type into is the
-other case that matters. Mofu does not know how to merge a document, and
-does not need to. It needs two functions, from a library that does:
+A counter is the simplest case of something more general: a column whose
+changes merge instead of conflicting. A document that two people type into
+is the other case that matters. Mofu does not know how to merge a document,
+and does not need to. It needs two functions from a library that does:
 
 | | A counter | A Yjs document |
 | --- | --- | --- |
 | The column holds | a number | the document's state, as bytes |
-| **merge**: what is held, with what arrives | add | Yjs's merge |
-| **diff**: what a device sends | how much it added | what it has that the confirmed state has not |
+| **merge**: the current value with what arrives | add | Yjs's merge |
+| **diff**: what a device sends | how much it added | what it has that the confirmed state lacks |
 
-- **Merging must not care about order, nor about the same thing arriving
-  twice.** Then nothing conflicts, and nothing is resolved: the server
-  merges what arrives into what it holds, and gives the column a version
+- **Merging must not depend on order, or on whether the same thing arrives
+  twice.** Then nothing conflicts and nothing is resolved: the server
+  merges what arrives into what it has, and gives the column a version
   as for any change.
-- **The app writes the whole document to the column**, an ordinary write.
+- **The app writes the whole document to the column**, as an ordinary write.
   The trigger records that the column changed, not by how much: a
-  trigger cannot work out a document's difference. When Mofu sends, it
-  works out what the document has that the confirmed state has not, and
-  sends that. Without a `diff` the whole is sent, which is right and
-  larger.
-- **A device merges too.** What the screen shows is the confirmed
-  document with the device's own unanswered edits merged in, by the same
-  function ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
-  So every client of an app must have the library in its language. A
-  client that does not leaves the column out of its table: it neither
-  writes it nor keeps it. It never treats the column as a value: that
-  would write one document over another.
+  trigger cannot compute a document's diff. When Mofu sends, it
+  computes what the document has that the confirmed state lacks, and
+  sends that. Without a `diff`, Mofu sends the whole document, which is
+  correct but larger.
+- **A device merges too.** The screen shows the confirmed document with
+  the device's own unanswered edits merged in, by the same function
+  ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
+  So every client of an app needs the library in its language. A
+  client without it leaves the column out of its table: it neither
+  writes the column nor stores it. It never treats the column as a value,
+  because that would overwrite one document with another.
 - **Mofu is still not a CRDT.** The sync actor orders every change as
-  before. One column's contents are merged by a library; nothing else
+  before. A library merges one column's contents; nothing else
   changes.
-- **The format is the app's choice.** `@mofu-sync/yjs` is the one that is built, since
-  the browser is built first and Yjs is at home there. Anything that
-  gives the two functions will do, Automerge among them
+- **The app chooses the format.** `@mofu-sync/yjs` is the one that is built, because
+  the browser is built first and Yjs is native there. Any library that
+  provides the two functions works, including Automerge
   ([Integrations](/docs/reference/integrations)).
 
-In [the example app](/docs/build) a task's notes are a Yjs
-document. In the schema it is one word beside the counter. Alice's browser gives Mofu the same library (`formats: [yjs()]`), and the
+In [the example app](/docs/build), a task's notes are a Yjs
+document. In the schema, that takes one word next to the counter. Alice's browser gives Mofu the same library (`formats: [yjs()]`), and the
 app binds an editor to the column:
 
 ```ts title="web/src/notes.ts"
@@ -362,39 +365,39 @@ doc.on('update', (_update: Uint8Array, origin: unknown) => {
 })
 ```
 
-What this costs, and does not cover:
+Costs and limits:
 
 - **The column grows with the edits made to it.** Yjs keeps a trace of
-  what was deleted. This is the one place where something of the app's
-  grows with edits and not with rows, and it is the app's choice
+  what was deleted. This is the one place where app data grows with edits
+  rather than with rows, and it is the app's choice
   ([What stays](/docs/architecture/invariants#what-stays)). A row is 2 MB
   at most ([Limits](/docs/architecture/tables#limits)), and the document
-  is part of its row. One that has grown near that is begun again by
+  is part of its row. A document that has grown close to that is started over by
   [restarting the column](#restarting-a-column).
-- **Each save is a row written**, and the server reads the whole
-  document to merge into it. An app saves a document a moment after
-  typing stops, not at every key: two seconds, and at least every ten,
-  in the example.
-- **A refused edit can go again.** One document cannot be told apart
-  into what each save added. If the server's check refuses a save while
-  a later save of the same notes waits, the later one carries both
+- **Each save writes a row**, and the server reads the whole
+  document to merge into it. An app saves a document shortly after
+  typing stops, not on every keystroke: in the example, two seconds after
+  typing stops, and at least every ten.
+- **A rejected edit can be sent again.** A document cannot be split into
+  what each save added. If the server's check rejects a save while
+  a later save of the same notes is waiting, the later save carries both
   ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
-- **Cursors and who is present are not this.** They are relayed and not
+- **Cursors and who is present are separate from this.** They are relayed and not
   stored ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 
-## What is left room for
+## Room for extension
 
-The protocol keeps room for two things that are hard to add once old apps
+The protocol leaves room for two things that are hard to add once old apps
 are in use:
 
-- **More kinds of change.** A counter's addition is one kind beside "set
+- **More kinds of change.** A counter's addition is one kind alongside "set
   this value", and what a merging column sends is another
   ([Columns that merge](#columns-that-merge)).
 - **Messages that are relayed and not stored.** Cursors, "typing",
   presence ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
 
-Lists are ordered by an ordinary column holding a sortable position, and
-nested data is rows. Neither needs anything from Mofu. Text typed into
-by several people, and lists reordered by several, are a document's work
-([Columns that merge](#columns-that-merge)); a strategy of Mofu's own
+Lists are ordered by an ordinary column that holds a sortable position, and
+nested data is rows. Neither needs anything from Mofu. Text that several
+people type into, and lists that several people reorder, are jobs for a
+document ([Columns that merge](#columns-that-merge)); a built-in Mofu strategy
 for either is not planned for the first release.

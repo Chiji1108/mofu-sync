@@ -1,33 +1,35 @@
 ---
 title: Mofu in SwiftUI
-description: Hold a channel while its view is on screen, and show what is here and why something is not.
+description: Hold a channel while its view is on screen, and show what is on the device and why something is missing.
 ---
 
-There is no package for SwiftUI. `MofuSQLiteData` gives what a view needs: a `hold()` that lasts as long as the task it is in, and
-values a view observes. This page is how the two meet.
+There is no SwiftUI package. `MofuSQLiteData` provides what a view needs: a `hold()` that lasts as long as the task it
+runs in, and values a view can observe. This page shows how to combine the two.
 
-The code is the [example app's](/docs/build/native-apps), and compiles against
-[declarations](/docs/reference/packages#the-proposed-api). The client behind it is not built, so nothing here has been run.
+The code comes from the [example app](/docs/build/native-apps) and compiles against
+[declarations](/docs/reference/packages#the-proposed-api). The client behind it is not built, so nothing here has been
+run.
 
-## Hold it while it is on screen
+## Hold a channel while its view is on screen
 
-`.task` begins when the view appears and is cancelled when it goes. That is the whole of it:
+`.task` starts when the view appears and is cancelled when the view goes away. That is all you need:
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
 // For as long as the view is there.
 .task { await channel.hold() }
 ```
 
-There is nothing to call as the view goes. The rows stay on the iPhone for seven days after the last view let go of them, so going back
-shows them at once.
+You do not call anything when the view goes away. The rows stay on the iPhone for seven days after the last view stopped
+holding them, so they show immediately when the person comes back.
 
-Where a view stays and its channel changes, say what the task belongs to: `.task(id: channelID) { … }`.
+If a view stays on screen while its channel changes, tie the task to the channel: `.task(id: channelID) { … }`.
 
-A screen that shows only tables held whole, such as a list of tasks, holds the actor in the same way: `await workspace.hold()`.
+A screen that only shows tables held whole, such as a list of tasks, holds the actor in the same way:
+`await workspace.hold()`.
 
 ## Read the rows
 
-Through SQLiteData, as in any app. A row Mofu writes reaches `@FetchAll` as any write does:
+Read through SQLiteData, as in any app. A row that Mofu writes reaches `@FetchAll` like any other write:
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
 _messages = FetchAll(
@@ -37,10 +39,10 @@ _messages = FetchAll(
 )
 ```
 
-## Say why nothing is there
+## Explain an empty list
 
-An empty list has three reasons, and `status` tells them apart. Show the rows whenever there are any, and look at `status` only
-where there are none:
+A list can be empty for three reasons, and `status` tells them apart. Show the rows whenever there are any, and check
+`status` only when there are none:
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
 if messages.isEmpty, $messages.loadError == nil, !$messages.isLoading {
@@ -52,11 +54,12 @@ if messages.isEmpty, $messages.loadError == nil, !$messages.isLoading {
 }
 ```
 
-`current` is observed: a view that reads it is drawn again when it changes.
+`current` is observed: a view that reads it redraws when it changes.
 
-## Say how the connection is
+## Show the connection state
 
-`connection` is about the server, and `status` about this iPhone. Offline with the rows here is `.offline` and `.ready`.
+`connection` describes the server, and `status` describes this iPhone. When the device is offline and the rows are
+local, the two are `.offline` and `.ready`.
 
 ```swift title="ios/Sources/Workspace/ChannelView.swift"
 struct ConnectionLine: View {
@@ -80,7 +83,7 @@ struct ConnectionLine: View {
 }
 ```
 
-In the last four Mofu has stopped trying, and goes on at `workspace.retry()`
+In the last four states, Mofu has stopped trying. It resumes when you call `workspace.retry()`
 ([Is it here, and are we connected](/docs/architecture/device#is-it-here-and-are-we-connected)).
 
 ## Load older rows
@@ -92,10 +95,11 @@ if channel.ranges.current.first?.hasOlder == true {
 }
 ```
 
-Offline, a load waits for the connection. It ends early when its task is cancelled; the one above is of the button, not of the view,
-so it goes on after the view has gone. For a load that is to end with the view, begin it in `.task`.
+When the device is offline, a load waits for the connection. A load ends early when its task is cancelled. The task
+above belongs to the button, not the view, so the load continues after the view has gone. To end a load with the view,
+start it in `.task`.
 
-## Where to make the channel
+## Where to create the channel
 
-Make it once, in the view's `init` or in a model, and keep it. Naming a partition connects to nothing and stores nothing, so it costs
-nothing to do so before the view is shown.
+Create the channel once, in the view's `init` or in a model, and keep it. Naming a partition connects to nothing and
+stores nothing, so creating it before the view is shown costs nothing.

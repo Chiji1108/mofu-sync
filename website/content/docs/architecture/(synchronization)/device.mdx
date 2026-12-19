@@ -2,25 +2,26 @@
 title: On the device
 ---
 
-Mofu is given the database the app already has open. It creates its own
-tables, prefixed `mofu_`, in it.
+The app hands Mofu the database it already has open. Mofu creates its own
+tables in it, prefixed `mofu_`.
 
 ## Setting it up
 
 <Callout title="Not released" type="warn">
-The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
-for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
+This code comes from [the example app](/docs/build) and may change before the first release. The TypeScript client is built,
+except for [what is listed as missing](/docs/reference/packages#not-there-yet). Nothing is built in Swift, Kotlin or Rust.
 </Callout>
 
-The app opens its database as before, then gives Mofu its tables, its
-migrations where Mofu is to run them, and the sync definition the server has
-([The sync definition](/docs/architecture/definition)). The definition is a file
-`mofu generate` wrote for the platform, from the one the server has; the
-app does not write it, and says nothing of a table that the definition
-already says. Each table the definition names has one column more on the
-device, named as the kind of actor is (`workspace`): the id of the sync
-actor the row belongs to. When Mofu starts it reads the app's tables as SQLite
-reports them, and stops with what differs from the definition.
+The app opens its database as before, then passes Mofu its tables, its
+migrations (where Mofu is to run them), and the sync definition the server
+has ([The sync definition](/docs/architecture/definition)). The definition is
+a file that `mofu generate` wrote for the platform from the server's
+definition. The app does not write it, and does not repeat anything about a
+table that the definition already states. On the device, each table the
+definition names has one extra column, named after the kind of actor
+(`workspace`): the id of the sync actor the row belongs to. When Mofu starts,
+it reads the app's tables as SQLite reports them. If they differ from the
+definition, it stops and reports the differences.
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -101,17 +102,18 @@ async fn start(db: DatabaseConnection, me: &str) -> Result<Mofu, mofu_seaorm::Er
 </Tab>
 </Tabs>
 
-- **The tables are the library's own**: Drizzle tables, SQLiteData tables,
-  Room entities, SeaORM entities. In the browser a table whose columns are not
-  the definition's does not compile; elsewhere it is found as Mofu starts.
-- **A client is three parts**: a core, a part for the SQLite the app
+- **The tables are the data library's own**: Drizzle tables, SQLiteData
+  tables, Room entities, SeaORM entities. In the browser, a table whose
+  columns do not match the definition's does not compile. On the other
+  platforms, Mofu finds the mismatch when it starts.
+- **A client has three parts**: a core, a part for the SQLite the app
   runs on, and a part for the library its tables are declared in
   ([Packages](/docs/reference/packages#the-three-parts-of-a-client)).
-  In the browser they are three packages, since Drizzle's tables run on
-  more than one SQLite. In Swift, Kotlin and Rust one package holds all
+  In the browser they are three packages, because Drizzle's tables run on
+  more than one SQLite. In Swift, Kotlin and Rust, one package contains all
   three for now.
-- **Nothing is called to write.** The app writes through its library, and
-  the trigger records it.
+- **The app calls nothing to write.** It writes through its library, and
+  the trigger records the write.
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -181,84 +183,86 @@ message::ActiveModel {
 
 ## Capturing the app's changes
 
-For each synced table Mofu creates triggers. When the app writes a row in the
-ordinary way, the trigger records it in the same transaction. The app's write
-and the record commit together or not at all, whichever library made the
-write.
+Mofu creates triggers for each synced table. When the app writes a row in
+the ordinary way, the trigger records the write in the same transaction. The
+app's write and the record commit together or not at all, whichever library
+made the write.
 
 **The device keeps an outbox of what it has yet to send.**
 
-- A trigger records one operation for each row written: that it was
-  inserted, with its values; that these columns were updated, with their
-  new values; or that it was deleted. For a counter it records how much
-  was added ([Counters](/docs/architecture/conflicts#counters)).
-- Every operation has a number of its own, which it keeps for good. The
+- A trigger records one operation for each row written: an insert, with the
+  row's values; an update, with the changed columns and their new values; or
+  a delete. For a counter, it records the amount added
+  ([Counters](/docs/architecture/conflicts#counters)).
+- Every operation has its own number, which it keeps permanently. The
   server remembers the last number it has applied from each device. That
-  is how a change is applied once, even after the app is closed mid-send
+  is how a change is applied once, even if the app is closed mid-send
   ([Seq](/docs/spec/device-state#seq)).
 - **The key of a synced row does not change, and a row is not replaced.** An
-  update of a key column or of the actor's column fails, and so does
-  `INSERT OR REPLACE` over a row that is there: SQLite deletes that row and tells no trigger. An upsert
-  (`ON CONFLICT DO UPDATE`) is an update like any other. What is not caught is a replace that removes
-  *another* row, through a unique index of the app's: synced tables are not written with `REPLACE`.
+  update to a key column or to the actor's column fails. So does
+  `INSERT OR REPLACE` over an existing row, because SQLite deletes that row without firing any trigger. An upsert
+  (`ON CONFLICT DO UPDATE`) is an update like any other. Mofu does not catch a replace that removes
+  *another* row through one of the app's unique indexes, so the app must not write synced tables with `REPLACE`.
 - Recording and sending are separate. Three edits to one title are three
-  operations on the device, and may be one value sent
+  operations on the device, and may be sent as one value
   ([How operations combine](/docs/spec/device-state#how-operations-combine)).
-- An operation leaves the outbox when the server says its batch was applied.
-  Until then each is kept as it was recorded, so a device offline for
-  weeks holds one for each write.
-- Beside the outbox Mofu keeps what the server has confirmed. For a row the
-  app has not touched, that is the row in the app's table. For a row the
-  outbox names, Mofu keeps the confirmed row apart, with the version of
+- An operation leaves the outbox when the server reports that its batch was
+  applied. Until then, each operation is kept as it was recorded, so a device
+  that is offline for weeks holds one operation per write.
+- Alongside the outbox, Mofu keeps what the server has confirmed. For a row
+  the app has not touched, that is the row in the app's table. For a row the
+  outbox names, Mofu stores the confirmed row separately, with the version of
   every column
   ([Column strategies](/docs/architecture/conflicts#column-strategies)).
-- What the app reads is the confirmed rows with the outbox applied on top,
-  by the rule the server applies changes by, but for how it resolves a
-  value, which a device does not know
+- The app reads the confirmed rows with the outbox applied on top. The
+  device applies the outbox by the same rule the server uses to apply
+  changes, except for how the server resolves a value, which a device does
+  not know
   ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
 
-The device writes more this way than it would by only noting which columns
-changed, and holds an edited row twice. That is its own SQLite, on the
-person's own machine. What is paid for is the server, and the device's
-outbox adds nothing there. The server holds the latest state and its versions
+This way the device writes more than it would by only noting which columns
+changed, and it stores an edited row twice. That cost falls on the device's
+own SQLite, on the person's own machine. The server is what costs money, and
+the device's outbox adds nothing there. The server holds the latest state and
+its versions
 ([What Mofu does there](/docs/architecture/server#what-mofu-does-there),
 [Cost](/docs/architecture/cost)).
 
-When Mofu itself writes (applying what the server sent), a flag in its own
-table tells the triggers to record nothing. The flag is set and cleared
-inside Mofu's write transaction. SQLite lets one transaction write at a
-time and shows no other connection what is uncommitted, so no write of the
-app's can run under the flag.
+When Mofu itself writes (to apply what the server sent), a flag in one of
+its own tables tells the triggers to record nothing. Mofu sets and clears the
+flag inside its write transaction. SQLite allows one write transaction at a
+time and hides uncommitted changes from other connections, so no write by
+the app can run while the flag is set.
 
 ## Sending
 
 - A batch is the outbox up to some operation, and that operation's number is
-  the batch's. The server remembers the last number it applied for each
-  client.
-- One batch is in flight per sync actor at a time. Nothing is sent back
-  for it alone. What the batch did comes down with everyone else's
-  changes, in the server's order, marked as the device's own and saying,
-  for each change, whether it was applied, rejected or found gone.
-- On reading that, the device drops the batch from its outbox and works its
-  rows out again. A change the server corrected or refused shows as the
+  the batch's number. The server remembers the last number it applied for
+  each client.
+- Each sync actor has one in-flight batch at a time. The server sends no
+  reply for the batch alone. The batch's results arrive with everyone
+  else's changes, in the server's order, marked as the device's own. For
+  each change, they say whether it was applied, rejected or found gone.
+- When the device reads that message, it drops the batch from its outbox and
+  recomputes its rows. A change the server corrected or refused shows as the
   confirmed row, with nothing to undo.
-- If that message is lost, the device hears the same on reconnecting,
-  from the last message of catch-up.
+- If that message is lost, the device receives the same information on
+  reconnect, in the last message of catch-up.
 - The outbox survives the app being closed. A change is lost only if the
-  database is.
-- Where the sync actor is another than before, or the app was updated to a
-  contract under which its unsent changes would mean something else, the
+  database is lost.
+- If the sync actor is a different one than before, or the app was updated
+  to a contract under which its unsent changes would mean something else, the
   device is **reset** for that actor: the changes leave the outbox and
   are handed to the app, which may write them again
   ([Reset](/docs/spec/connecting#reset)).
-- The database must only move forward: set back from a backup, or copied
-  to a second device, it is outside what Mofu promises
+- The database must only move forward. A database set back from a backup, or
+  copied to a second device, is outside what Mofu guarantees
   ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
-  A device notices the commonest ways it happens, and stops
+  A device detects the most common ways this happens, and stops
   ([A database that came from elsewhere](#a-database-that-came-from-elsewhere)).
 
-A change that was not applied is handed to the app, with what it wrote, for telling the person or for writing it again.
-There is nothing to undo: the row is already as the server has it. `onFailedChange` gives it, with one of four failures: the server
+Mofu hands a change that was not applied back to the app, along with what the app wrote, so the app can tell the person or write it again.
+There is nothing to undo: the row already matches the server's. `onFailedChange` delivers the change with one of four failures: the server
 refused it (`rejected`), its row was deleted first (`rowDeleted`), it may or may not have been applied (`unknown`), or it was not
 applied and will not be (`notSent`).
 
@@ -324,42 +328,43 @@ while let Ok(change) = failed.next().await {
 </Tab>
 </Tabs>
 
-- **It is kept until the app has dealt with it.** The outcome is written in the transaction that takes the change out of
-  the outbox, and goes once the listener has ended. An app that is killed in between, or opened a week later, is told then.
-- **What the listener writes is written once.** The listener runs in a transaction and writes through the `tx` it is given.
-  The outcome is deleted in that same transaction. Killed before its end, the app has written nothing and is told again;
-  after it, the write is there and the outcome is gone. The app needs no rule of its own for a change told twice.
-- **The listener holds the database while it runs.** A query made otherwise than through `tx`, a read as a write, waits
-  for it to end. So a listener that waits for such a query never ends, and one that takes long keeps the app's screens
-  waiting. What it does outside the database, such as showing a notice, may be done twice.
-- **A listener that fails is not told again at once.** The outcome stays, and is told to one who listens anew, or when the app is
-  next opened.
-- **Mofu writes nothing again by itself.** A change the server never heard is sent until it is answered, however often the
-  connection is lost. One the server refused would be refused again, so whether to write it again, and how, is the person's to say.
+- **Mofu keeps the outcome until the app has handled it.** Mofu writes the outcome in the transaction that removes the change from
+  the outbox, and deletes it once the listener has finished. An app that is killed in between, or opened a week later, is told then.
+- **What the listener writes is written exactly once.** The listener runs in a transaction and writes through the `tx` it is given.
+  Mofu deletes the outcome in that same transaction. If the app is killed before the transaction ends, nothing was written and the
+  listener is called again. After it ends, the write is there and the outcome is gone. The app needs no rule of its own for a
+  change reported twice.
+- **The listener holds the database while it runs.** Any query made without `tx`, a read included, waits for the listener to
+  finish. So a listener that waits for such a query never finishes, and a slow listener keeps the app's screens waiting. What
+  the listener does outside the database, such as showing a notice, may happen twice.
+- **A listener that fails is not called again right away.** The outcome stays, and is delivered to a new listener, or the next time
+  the app is opened.
+- **Mofu never writes a change again by itself.** A change the server never received is resent until it is answered, however often the
+  connection is lost. A change the server refused would be refused again, so whether and how to write it again is for the person to decide.
 
 ## Receiving
 
-- The device keeps, per sync actor, how far it has received (a cursor). On
-  connecting it sends the cursor and gets everything after it: the changes
-  the sync actor has kept since, or the whole of it if the device was away
-  for longer than they are kept.
-- Received changes, the new cursor and the rows worked out again are
-  written in one transaction.
-- Nothing received is weighed against what the app has edited. It is
-  written to the confirmed rows; a row the app has edited then shows the
-  new confirmed row with the app's edits on top, a counter the confirmed
-  value plus what this device has added.
-- Columns of the device's table that are not synced are never touched, except
-  that a row deleted elsewhere is deleted whole.
-- If the server is not the one the device last spoke to, the device takes the
-  whole sync actor again.
-- For a table that is partitioned or paged ([Partial sync](/docs/architecture/partial-sync)) the device also keeps
-  which stretches of it are whole. A received change to a row it does not hold is passed over.
+- For each sync actor, the device stores how far it has received (a cursor).
+  On connecting, it sends the cursor and receives everything after it: the
+  changes the sync actor has kept since then, or the whole actor if the
+  device was away for longer than changes are kept.
+- The device writes the received changes, the new cursor and the recomputed
+  rows in one transaction.
+- The device never weighs a received change against what the app has
+  edited. It writes the change to the confirmed rows. A row the app has
+  edited then shows the new confirmed row with the app's edits on top, and a
+  counter shows the confirmed value plus what this device has added.
+- Mofu never touches the unsynced columns of the device's table, with one
+  exception: a row deleted elsewhere is deleted whole.
+- If the server is not the one the device last talked to, the device fetches
+  the whole sync actor again.
+- For a partitioned or paged table ([Partial sync](/docs/architecture/partial-sync)), the device also tracks
+  which ranges of it are complete. It skips a received change to a row it does not hold.
 
 ## The order rows arrived in
 
-A chat is shown in the order its messages reached the server, not by a time
-some device wrote on them. `arrival` gives a query of the app's that order, as it does
+A chat shows its messages in the order they reached the server, not by a
+timestamp some device wrote on them. `arrival` gives the app's queries that order, as it does
 [on the server](/docs/architecture/server#the-order-rows-arrived-in):
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
@@ -397,9 +402,9 @@ _messages = FetchAll(
 fun inChannel(channel: String): Flow<List<MessageEntity>>
 ```
 
-`MessagesSync` is generated with the definition: what a query says to read the order, as text, since Room takes nothing else.
-Room checks a query against the tables it knows, so the app names Mofu's
-table among its own, and Room makes it:
+`MessagesSync` is generated with the definition. It contains the SQL text a query uses to read the order, because Room accepts only text.
+Room checks each query against the tables it knows, so the app lists Mofu's
+table among its own, and Room creates it:
 
 ```kotlin title="android/src/main/kotlin/Entities.kt"
 @Database(
@@ -423,55 +428,55 @@ let _messages = message::Entity::find()
 </Tab>
 </Tabs>
 
-- **A row the server has not confirmed has none.** It is null, and the app
-  says where such rows go: last, in a chat. Several of them are in no order
-  of Mofu's, so an app that minds adds one of its own, such as the time of
-  writing. Once confirmed, a row takes its place, which may be above rows
-  that others sent meanwhile.
-- **A row made again is another row.** Deleted and made again under one key,
-  it has no arrival until the server confirms the new one.
-- **The screen follows**, though nothing in the app's row changed: the query
-  reads a table of Mofu's as well, and the app's library watches both.
+- **A row the server has not confirmed has no arrival.** The value is null,
+  and the app decides where such rows go: last, in a chat. Mofu gives several
+  unconfirmed rows no order among themselves, so an app that needs one adds
+  its own, such as the time of writing. Once confirmed, a row takes its
+  place, which may be above rows that others sent in the meantime.
+- **A row created again is a different row.** A row deleted and created again
+  under the same key has no arrival until the server confirms the new one.
+- **The screen updates**, even though nothing in the app's row changed: the
+  query also reads a Mofu table, and the app's library watches both.
 - **Every synced table has it**, whether a device holds the table whole or in part.
-- **The actor's column must be the one Mofu was told of.** Given another column
-  of the table, `arrival` finds nothing and is null for every row.
-- **During a full resync the order may be mixed**, and is right once
-  the device has caught up. Where the actor is another than before, numbers of before and
+- **The actor's column must be the one Mofu was given.** Given a different
+  column of the table, `arrival` finds nothing and is null for every row.
+- **During a full resync the order may be mixed up.** It is correct once
+  the device has caught up. If the actor is a different one than before, numbers from before and
   after are not comparable.
-- **It costs a lookup for each row ordered.** All the rows a device holds of
-  the channel are looked up, even to show the newest few. With Room on a Mac,
-  1,000 rows took 3.5 ms where 2.4 ms went without the order, and 50,000 about 45 ms.
-- **The query runs again more often than the order changes.** Room and SQLocal
-  watch whole tables, and Mofu's holds the records of all the app's synced
-  tables, so a member's new role runs the channel's query too, and so does a write of the app's own. What Mofu writes of one
-  message from the server is one transaction, and runs it once, however many rows it
-  holds (counted with Room). An app that draws only when the result differs
-  (`distinctUntilChanged`) is spared the drawing, not the query. To be measured on
+- **It costs one lookup per ordered row.** Every row of the channel that the
+  device holds is looked up, even to show only the newest few. With Room on a
+  Mac, 1,000 rows took 3.5 ms, against 2.4 ms without the ordering, and 50,000 rows took about 45 ms.
+- **The query reruns more often than the order changes.** Room and SQLocal
+  watch whole tables, and Mofu's table holds the records for all of the app's
+  synced tables. So a member's new role reruns the channel's query, and so does one of the app's own writes. What Mofu writes for one
+  message from the server is one transaction and reruns the query once, however many rows the message
+  contains (counted with Room). An app that redraws only when the result differs
+  (`distinctUntilChanged`) saves the redraw, not the query. This is to be measured on
   a phone before the first release
   ([Open questions](/docs/project/open-questions)).
 
-It is kept in the record Mofu has of each row it has confirmed or the app has written, in one table,
+Mofu stores the arrival in the record it keeps for each row it has confirmed or the app has written. The records are in one table,
 `mofu_rows`: the actor, the table, the key, the arrival, whether the row is
-[pending](#what-the-server-has-not-answered), and one column with the rest, which is
-Mofu's own. Of Mofu's tables it is the only one an app may read, all but that last
-column, and none is the app's to write. In Room the shape is promised, since the
-app's own migrations make the table, and what may change later is inside Mofu's
-column. In the other three only `arrival` and `isPending` are promised, and a query that has it
-runs once Mofu has started, which makes the table.
-A key is kept as SQLite's `quote` writes it, which takes text, numbers and
-blobs (a UUID, say); of several columns, each is quoted and joined with a comma, without
-the actor's column, which is beside it.
+[pending](#what-the-server-has-not-answered), and one column for everything else, which is
+Mofu's own. `mofu_rows` is the only Mofu table an app may read, and only its columns other than that last
+one. The app may not write to any Mofu table. In Room the table's shape is guaranteed, because the
+app's own migrations create the table; what may change later is inside Mofu's
+column. On the other three platforms only `arrival` and `isPending` are guaranteed, and a query that uses them
+runs only after Mofu has started, because starting creates the table.
+A key is stored as SQLite's `quote` writes it, which handles text, numbers and
+blobs (a UUID, for example). For a key of several columns, each value is quoted and the values are joined with commas. The
+actor's column is left out, because it is stored alongside.
 
 ## One database, one account
 
-`identity` says whose the database is: the person signed in, by the name the Worker gives for them.
-The first one it is opened for has it for good, and for anyone else `mofu()` fails before it has read a row.
-So what Alice wrote offline is never sent as Bob, and Bob is not told of it.
+`identity` says who owns the database: the signed-in person, under the name the Worker gives for them.
+The first identity a database is opened for owns it permanently. For anyone else, `mofu()` fails before it has read a row.
+So what Alice wrote offline is never sent as Bob, and Bob is never told about it.
 
-- **Each account has a file of its own.** The app puts the account in the file's
-  name, and in the directory of its attachments. Signing in again opens the same file, with what had not been sent.
-- **That is not a lock.** Whoever can read the device's storage can read both. An app whose device is shared removes the
-  file as someone signs out, and first asks `pending` whether something would be lost:
+- **Each account has its own file.** The app puts the account in the file's
+  name and in the name of its attachments directory. Signing in again opens the same file, including what had not been sent.
+- **That is not a lock.** Anyone who can read the device's storage can read both files. An app on a shared device deletes the
+  file when someone signs out, after first checking `pending` to see whether anything would be lost:
 
 ```ts title="web/src/sign-out.ts"
 await navigator.locks.request(open, async () => {
@@ -481,31 +486,31 @@ await navigator.locks.request(open, async () => {
 })
 ```
 
-  The lock is the app's, and each of its tabs holds it while it has the file open: the file goes when the last of them has left, and
-  not when they were told to ([chapter 6](/docs/build/invite-teammates)).
+  The lock belongs to the app, and each of its tabs holds it while it has the file open. The file is deleted when the last tab has left,
+  not when the tabs were told to leave ([chapter 6](/docs/build/invite-teammates)).
 
-- **What the app copied elsewhere is the app's to remove**: an image cache, a notification, a widget's own file.
+- **Anything the app copied elsewhere is the app's to remove**: an image cache, a notification, a widget's own file.
 
-**Before anyone signs in** there is nobody to sync for, and nothing to give as `identity`. The app uses its database
-without Mofu, with the actor's column of each row empty. As the person signs in, or turns sync on, the app calls `mofu()`, and then gives the rows
-to an actor by an ordinary update, in which each is recorded as a new row:
+**Before anyone signs in**, there is nobody to sync for and nothing to pass as `identity`. The app uses its database
+without Mofu, and leaves the actor's column of each row empty. When the person signs in, or turns sync on, the app calls `mofu()` and then
+assigns the rows to an actor with an ordinary update. Mofu records each updated row as a new row:
 
 ```sql
 UPDATE tasks SET workspace = 'design-team' WHERE workspace IS NULL;
 ```
 
-The order matters: rows that already name an actor when `mofu()` is first called are refused, since nothing recorded
-them. The file they are in is that person's from then on, so the app keeps
-which file is whose rather than work it out from the name.
+The order matters. Mofu refuses rows that already name an actor when `mofu()` is first called, because nothing recorded
+them. From then on, the file those rows are in belongs to that person, so the app stores
+which file belongs to whom instead of deriving it from the name.
 
-An account whose name changes (an anonymous one that becomes a registered one under another id) is another account. The app waits until
-everything is sent, and opens a new database.
+An account whose name changes (an anonymous account that becomes a registered one under another id) is a different account. The app waits until
+everything is sent, then opens a new database.
 
 ## What the server has not answered
 
-A row shows the person's edit at once. Some apps say which of what is shown the
-server has not answered yet. `isPending` is true of a row
-from the app's write of it until the result arrives, whether it has been sent or not:
+A row shows the person's edit immediately. Some apps mark which of the rows on screen the
+server has not answered yet. `isPending` is true for a row
+from the moment the app writes it until the result arrives, whether or not the write has been sent:
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -549,20 +554,20 @@ message::Entity::find()
 </Tab>
 </Tabs>
 
-- **Answered is not accepted.** A change that was refused is not pending either: the
-  row is as the server has it, and the app was told through `onFailedChange`.
-- **It is of the row, not of a column or a value.** What the server last said of
-  the row is not offered beside it.
-- **The bytes of a file are apart.** A row with a photo is answered before
-  the photo has been sent; `uploads` says how far that is.
-- **It is in the record `arrival` is in**, and a query pays for it in the same way.
+- **Answered does not mean accepted.** A refused change is not pending either: the
+  row matches the server's, and the app was told through `onFailedChange`.
+- **It applies to the row, not to a column or a value.** What the server last said about
+  the row is not offered alongside it.
+- **A file's bytes are separate.** A row with a photo is answered before
+  the photo has been sent; `uploads` reports how far the upload is.
+- **It is stored in the same record as `arrival`**, and costs a query the same.
   The trigger that records a write puts the operation's number there, and the answer
-  to that operation takes it away: an answer to an earlier one does not.
+  to that operation clears it. An answer to an earlier operation does not.
 
-**A row that was deleted cannot be asked**, nor one whose partition has left the device: it
-is not in the app's table. So Mofu also gives the sync actors that
-may not have everything of this device's, held or not: a change they have not answered, or a file not known to be stored. They are those
-[`removeFromDevice()`](#taking-an-actor-off-the-device) would fail for. The app needs it before someone signs out:
+**A deleted row cannot be queried**, and neither can a row whose partition has left the device: it
+is not in the app's table. So Mofu also lists the sync actors, held or not, that
+may not have everything from this device: a change they have not answered, or a file not known to be stored. These are the actors
+[`removeFromDevice()`](#taking-an-actor-off-the-device) would fail for. The app needs the list before someone signs out:
 
 ```ts title="web/src/sign-out.ts"
 if (sync.pending.current.length > 0 && !discard) {
@@ -571,11 +576,11 @@ if (sync.pending.current.length > 0 && !discard) {
 }
 ```
 
-The connection cannot say it: a device that is `offline` may have changes to send or none. To send them the app does nothing: Mofu
-connects to an actor that has something to be sent, whether anyone holds it or not.
+The connection state cannot answer this: a device that is `offline` may or may not have changes to send. The app does nothing to send them.
+Mofu connects to any actor that has something to send, whether or not anything holds it.
 
-**To wait for the answers, `waitForPendingWrites()`.** It ends once the server has answered everything
-written on the device up to the call. Before a person signs out, say, or before an actor is taken off the device:
+**To wait for the answers, call `waitForPendingWrites()`.** It finishes once the server has answered everything
+written on the device up to the call. Use it before a person signs out, for example, or before an actor is taken off the device:
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -612,25 +617,25 @@ family.remove_from_device().await?;
 </Tab>
 </Tabs>
 
-- **What is written after the call is not waited for.** Waiting for `synced`, or
-  for `pending` to be empty, may never end while someone goes on typing. This ends.
-- **It waits, and does nothing else.** Mofu sends as soon as it can without being asked. Offline the call goes on waiting, so the
-  app says how long. Where Mofu has stopped trying it fails, as [whatever waits for the actor](#what-waits-and-what-fails) does.
+- **Writes made after the call are not waited for.** Waiting for `synced`, or
+  for `pending` to be empty, may never finish while someone keeps typing. This call finishes.
+- **It waits and does nothing else.** Mofu sends as soon as it can without being asked. Offline, the call keeps waiting, so the
+  app sets how long to wait. Once Mofu has stopped trying, the call fails, as does [everything else that waits for the actor](#what-waits-and-what-fails).
   Ending the wait changes nothing: the changes are kept and sent as before.
-- **It ends whatever the answers were.** What was refused came through `onFailedChange`. It
-  ends too where the changes were handed back instead of sent, at a reset.
-- **It does not outlive the app.** Where the app is closed, the changes are still in the
-  outbox and the wait is gone. Started again, the app asks `pending`, or waits again.
-- **The bytes of files are not waited for**: `uploads` says when none is left. `removeFromDevice` then
-  [looks for both](#taking-an-actor-off-the-device), and fails where something came in between.
+- **It finishes whatever the answers were.** Refused changes came through `onFailedChange`. It
+  also finishes when a reset handed the changes back instead of sending them.
+- **It does not outlive the app.** If the app is closed, the changes are still in the
+  outbox and the wait is gone. When the app starts again, it checks `pending` or waits again.
+- **File bytes are not waited for**: `uploads` reports when none are left. `removeFromDevice` then
+  [checks both](#taking-an-actor-off-the-device), and fails if something arrived in between.
 
-It needs nothing kept for it. Each operation has a number; Mofu takes the last one at the call,
-and waits until no operation of that actor up to it is in the outbox.
+The call needs no stored state. Each operation has a number. Mofu takes the last number at the time of the call,
+and waits until the outbox contains no operation of that actor up to that number.
 
 ## Holding many, connected to some
 
 A device may have many sync actors and be connected to few: every group
-a person is in, and the one on the screen. A screen says what it shows, for as long as it shows it, and that is **holding**:
+a person is in, and the one on screen. A screen declares what it shows, for as long as it shows it. That is **holding**:
 
 <Tabs groupId="device" persist items={['Browser', 'iPhone', 'Android', 'Desktop']}>
 <Tab value="Browser">
@@ -676,125 +681,125 @@ family.remove_from_device().await?;
 </Tab>
 </Tabs>
 
-| | Connected | Rows on the device | Changes not yet sent |
+| | Connected | Rows on the device | Unsent changes |
 | --- | --- | --- | --- |
-| An actor, or a partition of it, is held | yes, and again after a connection is lost | there, and kept up to date | sent |
-| Nothing of it is held | only while there is something to send | there, as they were last; a partition [for a while](#how-long-rows-stay) | sent |
-| `removeFromDevice()` | no | removed | where there are any, it fails and nothing changes |
+| An actor, or one of its partitions, is held | yes, and again after a connection is lost | present, and kept up to date | sent |
+| Nothing of it is held | only while there is something to send | present, as they last were; a partition's rows [for a while](#how-long-rows-stay) | sent |
+| `removeFromDevice()` | no | removed | if there are any, the call fails and nothing changes |
 | `removeFromDevice({ discardChanges: true })` | no | removed | not sent, and handed to the app |
 
-- **`actor()` does nothing but name one.** So what is on the device can be
-  used with no connection: where a photo of a group not on the screen is, say.
-- **Holding a partition holds its actor's connection too.** A screen that shows a channel holds the channel, and nothing else. `actor.hold()` is
+- **`actor()` only names an actor.** So the app can use what is on the device
+  without a connection: to find where a photo from a group that is not on screen is, for example.
+- **Holding a partition also holds its actor's connection.** A screen that shows a channel holds the channel and nothing else. `actor.hold()` is
   for a screen that shows only tables held whole.
-- **Held twice, it is held until both are released.** Two parts of a screen, or two tabs, need not know of each other.
+- **Held twice, it stays held until both are released.** Two parts of a screen, or two tabs, do not need to know about each other.
 - **Holding does not wait.** Whether the rows are here is the [status](#is-it-here-and-are-we-connected).
-- **Who holds what is not stored.** It is the open app's, or each open tab's, to say. So one that is killed leaves nothing held.
-- **Connected again, it goes on from where it was**: the server sends what the
-  rows have come to since, or the whole where the device was away for too long.
+- **Mofu does not store who holds what.** The open app, or each open tab, declares it. So an app that is killed leaves nothing held.
+- **On reconnect, sync resumes where it stopped**: the server sends the current state of
+  the rows that changed since, or the whole actor if the device was away for too long.
 
-The holding rules, those of waiting and of removal below among them, were tried in a trial of the browser's client, with random histories of
+The holding rules, including the waiting and removal rules below, were tried in a trial of the browser client, with random histories of
 up to three tabs. The native clients have types only.
 
 ### How long rows stay
 
-A partition that is released is not removed. Opened again a minute later, its rows are on the screen at once. They are removed once nothing
+Releasing a partition does not remove it. If it is opened again a minute later, its rows are on screen immediately. Mofu removes them once nothing
 has held the partition for seven days (`keepDays`).
 
-- **Until then they are kept up to date whenever the device is connected.** The server sends every change of the actor anyway.
-- **They are removed only while the actor is `synced`**: never offline, never with a change still to send, never where Mofu has
-  [stopped trying](#after-access-is-revoked). What could not be had again is not given up.
-- **A full resync brings back what is held**, and not a partition nobody does.
+- **Until then, they are kept up to date whenever the device is connected.** The server sends every change of the actor anyway.
+- **They are removed only while the actor is `synced`**: never offline, never with a change still to send, never after Mofu has
+  [stopped trying](#after-access-is-revoked). Mofu does not give up what it could not get back.
+- **A full resync brings back what is held**, but not a partition that nothing holds.
 - **Tables held whole stay** until the actor is taken off the device.
 
 ### Is it here, and are we connected
 
-They are two questions, and a screen needs both. A channel that is here is shown with no network; one that is not cannot be.
+These are two separate questions, and a screen needs both answers. A channel that is here can be shown without a network; one that is not here cannot.
 
-**`status`**, of a partition, or of an actor's tables held whole:
+**`status`**, for a partition or for an actor's tables held whole:
 
-| | |
+| Status | Meaning |
 | --- | --- |
 | `ready` | it is on this device, whatever the connection. No rows means that there are none |
-| `loading` | it is not yet, and is coming |
-| `unavailable` | it is not, and cannot come now. The connection says why |
+| `loading` | it is not here yet, and is on its way |
+| `unavailable` | it is not here, and cannot arrive now. The connection says why |
 
-**`connection`**, of an actor:
+**`connection`**, for an actor:
 
-| | | Mofu tries again by itself |
+| Connection | Meaning | Mofu retries by itself |
 | --- | --- | --- |
 | `connecting` | not tried yet, or being tried | yes |
 | `offline` | not connected. Changes are kept and sent later | yes |
 | `syncing` | connected, with changes still to send or to receive | |
 | `synced` | nothing to send, and everything received | |
-| `incompatible` | the server does not take this app's sync contract: the app must be updated, or the server is mid-deploy | yes |
-| `unauthenticated` | nobody is signed in at the server, or another than this database's | no |
+| `incompatible` | the server does not accept this app's sync contract: the app must be updated, or the server is mid-deploy | yes |
+| `unauthenticated` | nobody is signed in at the server, or someone other than this database's identity is | no |
 | `noAccess` | the person may not connect to this actor | no |
-| `deleted` | the actor is no more | no |
-| `removed` | the app took it off this device, here or in another tab | no |
+| `deleted` | the actor no longer exists | no |
+| `removed` | the app took it off this device, in this tab or another | no |
 
-The last four are where Mofu has **stopped**: nothing is tried until the app calls `retry()`. One that was removed comes back as well when it is
-held again after everything had let go of it; a screen that follows another at once does not bring it back. A server that does not answer is meant to count as `offline` after ten seconds. That is not tried. `deleted` is tried in two halves and not as one: an actor that is ended tells
-whoever is connected, and a client told so shows `deleted`.
+In the last four, Mofu has **stopped**: it tries nothing until the app calls `retry()`. A removed actor also comes back when it is
+held again after everything had released it; a screen that immediately follows another does not bring it back. A server that does not answer is meant to count as `offline` after ten seconds. That has not been tried. `deleted` has been tried in two halves, not as one: an ended actor tells
+every connected client, and a client told so shows `deleted`.
 
-**`incompatible` may last until the person updates the app**, and nothing else ends it then. So the app offers the update wherever it says the word
-([Work offline](/docs/build/work-offline) has it for a browser), and not a wait. What was written meanwhile is sent after the update if the new contract only adds to the old
-([Contracts that differ](/docs/spec/connecting#contracts-that-differ)), and else is handed back as `notSent`.
+**`incompatible` may last until the person updates the app**, and in that case nothing else ends it. So wherever the app shows this state, it offers the update,
+not a wait ([Work offline](/docs/build/work-offline) shows this for a browser). What was written in the meantime is sent after the update if the new contract only adds to the old one
+([Contracts that differ](/docs/spec/connecting#contracts-that-differ)). Otherwise it is handed back as `notSent`.
 
 ### What waits, and what fails
 
-`loadNewest`, `loadOlder`, `loadNewer`, `loadAround`, `loadRows`, `waitForPendingWrites` and the `download` of a file wait for the actor. One rule
-says what becomes of them: **they wait for as long as Mofu goes on trying by itself, and fail when it has stopped.**
+`loadNewest`, `loadOlder`, `loadNewer`, `loadAround`, `loadRows`, `waitForPendingWrites` and a file's `download` wait for the actor. One rule
+covers them all: **they wait as long as Mofu keeps trying by itself, and fail once it has stopped.**
 
-| | What a `load` does |
+| State | What a `load` does |
 | --- | --- |
-| What it asks for is here already | ends at once, whatever the connection |
+| What it asks for is already here | finishes immediately, whatever the connection |
 | `connecting`, `offline`, `incompatible` | waits |
-| `syncing`, `synced` | ends when the rows are in the app's table |
-| `unauthenticated`, `noAccess`, `deleted`, `removed` | fails with `UnavailableError`, whose `reason` is that word. It does so too where that comes while it waits |
+| `syncing`, `synced` | finishes when the rows are in the app's table |
+| `unauthenticated`, `noAccess`, `deleted`, `removed` | fails with `UnavailableError`, whose `reason` is that word. It also fails this way if that state arrives while it waits |
 
-- **The app may end the wait** with a `signal` (in Swift and Kotlin by cancelling, in Rust by dropping the future). That ends the wait and nothing
-  else: rows on their way may still arrive.
-- **What was brought in before it failed stays.**
-- **It holds the partition until it ends**, so it may be called with nothing held, to have a channel ready before it is opened.
-- **One that failed is not begun again by `retry()`.** A screen that holds the channel is brought its newest page again; anything else the app asks for again.
+- **The app may end the wait** with a `signal` (by cancelling in Swift and Kotlin, by dropping the future in Rust). That ends the wait and nothing
+  else: rows already on their way may still arrive.
+- **Rows fetched before the failure stay.**
+- **It holds the partition until it finishes**, so the app can call it with nothing held, to have a channel ready before it is opened.
+- **`retry()` does not start a failed call again.** A screen that holds the channel gets its newest page again. The app must request anything else again.
 
-It is `UnavailableException` in Kotlin and `Error::Unavailable` in Rust.
+The error is `UnavailableException` in Kotlin and `Error::Unavailable` in Rust.
 
-**One row too large to send is not settled.** A row is sent together with all the rows that follow it, in one message. Where those are more than the actor
-has memory for, it has no answer to give today: it may be stopped, and the device asks again. That the actor refuses, and the `load` fails with
-it, is what is planned; it is neither built nor tried ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one),
-[Open questions](/docs/spec/open)). An app bounds the rows that follow a row in its own check.
+**A single row too large to send is not settled.** A row is sent together with all the rows that follow it, in one message. If those are more than the actor
+has memory for, the actor has no answer to give today: it may be stopped, and the device asks again. The plan is that the actor refuses and the `load` fails
+with that refusal. This is neither built nor tried ([How many rows may follow one](/docs/architecture/placement#how-many-rows-may-follow-one),
+[Open questions](/docs/spec/open)). An app limits the rows that follow a row in its own check.
 
 ### After access is revoked
 
-A person is removed from a workspace, or signed out at the server. Their device is told when it is connected, or when it next connects:
+A person is removed from a workspace, or signed out at the server. Their device is told while it is connected, or the next time it connects:
 
 | | |
 | --- | --- |
 | The rows on the device | stay, and can be read and written as before |
-| Changes not yet sent, and those made after | are kept, and not sent |
-| What was waiting | fails with `UnavailableError` |
-| Removing partitions nobody holds | stops |
-| Connecting again | is not tried until the app calls `retry()` |
+| Unsent changes, and changes made afterwards | are kept, and not sent |
+| Calls that were waiting | fail with `UnavailableError` |
+| Removal of partitions that nothing holds | stops |
+| Reconnecting | is not tried until the app calls `retry()` |
 
-- **Nothing is removed by itself.** The answer may be a mistake put right in a minute, and the changes may be the person's only copy. The app decides:
-  `retry()`, or [`removeFromDevice()`](#taking-an-actor-off-the-device), with `discardChanges` where the person has chosen.
-- **Where access is given back and the app calls `retry()`**, the device goes on from where it was, and sends what it kept. Let in as another member
-  than before, the device takes the rows whole, and what it had not sent is handed to the app as `notSent`
+- **Mofu removes nothing by itself.** The server's answer may be a mistake that is corrected a minute later, and the changes may be the person's only copy. The app decides:
+  `retry()`, or [`removeFromDevice()`](#taking-an-actor-off-the-device), with `discardChanges` if the person has chosen that.
+- **If access is given back and the app calls `retry()`**, the device resumes where it stopped and sends what it kept. If the person is let in as a different member
+  than before, the device fetches the rows whole, and what it had not sent is handed to the app as `notSent`
   ([Let in again](/docs/architecture/access#let-in-again)).
-- **Mofu does not erase what a device has.** One that is offline hears nothing, and what it holds can be read on it. An app that must not leave
-  rows behind asks for their removal when it is told `noAccess`, and cannot count on that for a device that never connects again.
+- **Mofu does not erase what a device has.** An offline device is told nothing, and the rows it holds can still be read on it. An app that must not leave
+  rows behind requests their removal when it is told `noAccess`, and cannot rely on that for a device that never connects again.
 
 ### Taking an actor off the device
 
-`removeFromDevice()` removes an actor's rows and files from this device, and nothing from the server. **It loses nothing by itself.** Where this
-device has something the server may not, it fails, says so with an error of its own, and changes nothing. Two things count:
+`removeFromDevice()` removes an actor's rows and files from this device, and nothing from the server. **By itself it loses nothing.** If this
+device has something the server may not have, the call fails with a dedicated error and changes nothing. Two things count:
 
 | | What it is | What the app can do |
 | --- | --- | --- |
-| `writes` | a change the server has not answered: not sent, or sent and waiting. Sent is not enough, since it may not have arrived | wait, with `waitForPendingWrites()` |
-| `uploads` | a file this device made and has not been told is stored: on its way, or refused as too large | wait, if it is on its way. A refused one never goes, and may be the person's only copy: the app offers to save it elsewhere |
+| `writes` | a change the server has not answered: not sent, or sent and awaiting an answer. Being sent is not enough, because it may not have arrived | wait, with `waitForPendingWrites()` |
+| `uploads` | a file this device created and has not been told is stored: on its way, or refused as too large | wait, if it is on its way. A refused file is never uploaded, and may be the person's only copy: the app offers to save it elsewhere |
 
 ```ts title="web/src/leave.ts"
 export async function leave(workspace: Workspace, discardChanges = false) {
@@ -810,191 +815,191 @@ export async function leave(workspace: Workspace, discardChanges = false) {
 }
 ```
 
-It is `PendingChangesException` in Kotlin, a thrown `PendingChangesError` in Swift, and
+The error is `PendingChangesException` in Kotlin, a thrown `PendingChangesError` in Swift, and
 `Error::PendingChanges` in Rust, where discarding is `remove_from_device_discarding_changes()`.
 
-- **The check and the removal are one transaction.** To wait and then remove leaves a moment between,
-  in which a widget may write. SQLite lets one transaction write at a time, so a write is either
-  before the check, and stops it, or after the removal. One after it is recorded like any write, and `pending`
+- **The check and the removal are one transaction.** Waiting and then removing leaves a gap
+  in which a widget may write. SQLite allows one write transaction at a time, so a write either comes
+  before the check, and stops it, or comes after the removal. A write after the removal is recorded like any other, and `pending`
   names the actor again.
-- **`discardChanges` is for when the person has chosen**, or nothing could be sent any more: they were
-  removed from the group, say. The changes are handed back through `onFailedChange`
-  ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)):
-  as `notSent` what was never sent, which the app may write again elsewhere, and as
-  `unknown` what was sent and not answered, which the server may have applied.
-  Files are not handed back: the app saves what it wants to keep first.
-- **It is of the device, so of every tab.** Whichever tab asks, the one that is connected stops, and all of them see `removed`. What another tab
-  still holds does not bring the rows back: the app does, by holding the actor anew once everything has let go of it, or with `retry()`.
+- **`discardChanges` is for when the person has chosen it**, or when nothing could be sent any more: they were
+  removed from the group, for example. The changes are handed back through `onFailedChange`
+  ([Letting go of an actor](/docs/spec/connecting#letting-go-of-an-actor)).
+  What was never sent comes back as `notSent`, and the app may write it again elsewhere. What was sent and not answered comes back as
+  `unknown`, because the server may have applied it.
+  Files are not handed back: the app first saves what it wants to keep.
+- **It applies to the device, and so to every tab.** Whichever tab makes the call, the connected tab stops, and all tabs see `removed`. What another tab
+  still holds does not bring the rows back. The app brings them back, by holding the actor again once everything has released it, or with `retry()`.
 
-A partition that leaves the device is not the same: the actor is still there, so what the
-app wrote to its rows stays in the outbox and is sent. With the whole actor, the
-outbox goes as well: nothing is left that would send it.
+A partition that leaves the device is different: the actor is still there, so what the
+app wrote to the partition's rows stays in the outbox and is sent. When the whole actor is removed, its
+outbox is removed too: nothing is left that would send it.
 
 ## Turning sync on where there is already data
 
-An app may gain sync after its users have data (an update that adds it), or a
+An app may add sync after its users already have data (in an update), or a
 person may sign in on a second device that already has some.
 
-A row of a synced table says which sync actor it belongs to. **Where that column is null the row is the device's alone**: it is not recorded, not sent and
-not touched. Setting it is recorded as an insert of the row as it then is. Two things follow:
+A row of a synced table says which sync actor it belongs to. **If that column is null, the row belongs to the device alone**: it is not recorded, not sent and
+not touched. Setting the column is recorded as an insert of the row as it is at that moment. Two things follow:
 
-- **Rows from before** get the column by a migration, null, and are given to their actor by an `UPDATE` once Mofu has started. They are then ordinary writes: recorded, sent,
-  and merged with what the sync actor has ([Conflict resolution](/docs/architecture/conflicts)).
-- **An app that can be used without signing in** writes null until someone does, and then does the same.
+- **Existing rows** get the column through a migration, as null. Once Mofu has started, the app assigns them to their actor with an `UPDATE`. From then on they are
+  ordinary writes: recorded, sent, and merged with what the sync actor has ([Conflict resolution](/docs/architecture/conflicts)).
+- **An app that can be used without signing in** writes null until someone signs in, and then does the same.
 
-Rows that name an actor before Mofu knew the table would be shown and never sent. Mofu does not open such a database, and says which table it is. A row does not go back to null,
-nor to another actor.
+Rows that named an actor before Mofu knew the table would be shown and never sent. Mofu does not open such a database, and reports which table it is. A row cannot go back to null,
+or move to another actor.
 
-The steps, and what was tried, are in [Turn sync on where there is already data](/docs/guides/existing-data#where-the-app-had-no-sync).
+The steps, and what was tried, are in [Add sync to an app with existing data](/docs/guides/existing-data#where-the-app-had-no-sync).
 
 ## In a browser
 
-The browser client sits inside [SQLocal](https://sqlocal.dev): SQLite
-kept in the browser's own file system, with Drizzle on top. It is a
-device like the others, with some things of its own.
+The browser client runs inside [SQLocal](https://sqlocal.dev): SQLite
+stored in the browser's own file system, with Drizzle on top. It is a
+device like the others, with a few differences.
 
 - **One file is one device.** Tabs that open the same file are one
-  device seen several times: each writes, each sees what arrives, and
+  device seen several times: each tab writes, each sees what arrives, and
   one of them, whichever holds a lock, sends and receives for all. An actor is
-  connected while any tab holds it, and each tab says what it holds to the one that is connected. A tab that is closed or killed holds
-  nothing any more, and where it was the connected one another takes over. A tab given
-  another file is another device, which is how two tabs show sync in a
+  connected while any tab holds it, and each tab tells the connected tab what it holds. A tab that is closed or killed no longer holds
+  anything, and if it was the connected tab, another takes over. A tab given
+  a different file is a different device, which is how two tabs show sync in a
   demo.
-- **SQLocal is opened with `reactive: true`.** That is how a commit is heard of, in
-  this tab or another. SQLite tells of no write to a table made `WITHOUT ROWID`, so a query of such a
-  table does not run again by itself.
-- **The browser may clear the database**, and with it changes not yet
-  sent. The app asks the browser to keep it, with the browser's own `navigator.storage.persist()`
+- **SQLocal is opened with `reactive: true`.** That is how a tab learns of a commit, made in
+  this tab or another. SQLite reports no write to a `WITHOUT ROWID` table, so a query on such a
+  table does not rerun by itself.
+- **The browser may clear the database**, and unsent changes with it. The
+  app asks the browser to keep the database, with the browser's own `navigator.storage.persist()`
   ([Keep a browser from clearing the database](/docs/guides/keep-browser-data)).
-- **A database that was cleared comes back empty** and takes its sync
+- **A cleared database comes back empty** and fetches its sync
   actors whole, as a new device does. What it had not sent is lost, and
-  nothing can say so afterwards.
+  nothing can report that afterwards.
 
 ## A database that came from elsewhere
 
-Mofu takes for granted that a device's database only moves forward
+Mofu assumes that a device's database only moves forward
 ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 A phone set up from a backup, or from another phone, breaks that
-without anyone meaning to: the database arrives as it was some time
-ago, with a client id another database has gone on using. Two things
-notice.
+assumption without anyone intending it: the database arrives as it was some
+time ago, with a client id that another database has kept using. Two
+mechanisms detect this.
 
 **The server's number**, on every platform. The server never forgets the
-number of the last batch it applied from a client, and says it in the
-welcome. A device keeps the number of the last one it sent. If the
-server's is greater, this database did not send it: it was set back, or it is
-not the only one with its client id
+number of the last batch it applied from a client, and states it in the
+welcome. A device stores the number of the last batch it sent. If the
+server's number is greater, this database did not send that batch: it was
+set back, or it is not the only database with its client id
 ([A database set back](/docs/spec/connecting#a-database-set-back)).
 
 **A client marker**, on the native clients: the database's client id,
-written a second time in a place the platform does not copy with the
-database. It notices before anything is sent, with no connection, and where
-the other database has sent nothing yet.
+written a second time in a place the platform does not copy along with the
+database. It detects the problem before anything is sent, without a
+connection, and even where the other database has sent nothing yet.
 
-| Platform | Where the marker is kept |
+| Platform | Where the marker is stored |
 | --- | --- |
 | iOS | the keychain, as an item for this device only |
 | Android | the directory of files left out of backup (`getNoBackupFilesDir()`) |
-| Desktop | a file beside the database. It catches little: a folder copied or restored takes the file with it |
-| Browser | none. A browser has nowhere that outlives the database |
+| Desktop | a file next to the database. It catches little: a copied or restored folder takes the file with it |
+| Browser | none. A browser has no storage that outlives the database |
 
-The marker is looked at when Mofu starts, before anything is sent or
+Mofu checks the marker when it starts, before anything is sent or
 received, and before a device is reset because the app's contract changed:
 
 | Client id in the database | Marker | What Mofu does |
 | --- | --- | --- |
-| none | none, or any | a new client: a client id is made, written to the marker, then to the database |
-| there | the same | starts |
-| there | another, or none | goes on as a new client, before anything is sent or received |
-| there | cannot be read | sends and receives nothing, and reads it again later |
+| none | none, or any | a new client: Mofu creates a client id and writes it to the marker, then to the database |
+| present | the same | starts |
+| present | different, or none | continues as a new client, before anything is sent or received |
+| present | cannot be read | sends and receives nothing, and reads the marker again later |
 
-The marker is written first, always. Stopped between the two writes,
-Mofu finds a marker and no client id, and begins again as new.
+The marker is always written first. If Mofu is stopped between the two
+writes, it finds a marker and no client id, and starts over as a new client.
 
-A marker that cannot be read is not a marker that is missing. On iOS
-the keychain is closed from the time the phone is switched on until
-it is first unlocked, and an app woken in that time must wait, not conclude.
+A marker that cannot be read is not a missing marker. On iOS
+the keychain is locked from the time the phone is switched on until
+it is first unlocked, and an app woken during that time must wait, not draw a conclusion.
 
-Mofu does not ask why. A restore, a copy and a marker
-lost look the same, and need the same thing: the client id cannot be
-trusted to be this database's alone.
+Mofu does not ask why. A restore, a copy and a lost marker look the same
+and need the same response: the client id cannot be
+trusted to belong to this database alone.
 
-**Going on.** Whichever of the two notices, Mofu begins as a new client by itself. There is nothing for the app to choose:
+**Going on.** Whichever of the two detects it, Mofu starts as a new client by itself. The app has nothing to choose:
 
-1. A new client id is written to the marker, where there is one.
+1. Mofu writes a new client id to the marker, where there is one.
 2. In one transaction, the database takes that client id and every sync
    actor it has is reset ([Reset](/docs/spec/connecting#reset)). What
    was not confirmed leaves the outbox and is handed to the app as
-   `unknown`, since the database it came from may have sent it: sent
-   again under a new client id, a counter would be added to twice.
-3. Each actor is taken whole.
+   `unknown`, because the database it came from may have sent it: sent
+   again under a new client id, a counter's amount would be added twice.
+3. The device fetches each actor whole.
 
 Rows are kept, and so is every table and column that is not synced.
-Stopped after the first step, Mofu finds a marker that differs and
-begins again.
+If Mofu is stopped after the first step, it finds a marker that differs and
+starts over.
 
-This is a safeguard, not a promise. One database set back on the same device,
-where the marker still agrees, is caught by the server's number. If the app
-was also updated to a contract that cannot read the outbox, that is after the
-app was told its changes were never sent. What neither catches is a database copied together with its marker, or with none, as
-on a desktop, where both send before either has heard of the other's batch:
-changes of one can be taken for the other's and dropped.
+This is a safeguard, not a guarantee. A database set back on the same device,
+where the marker still matches, is caught by the server's number. If the app
+was also updated to a contract that cannot read the outbox, the server's number catches it only after the
+app has been told that its changes were never sent. Neither mechanism catches a database copied together with its marker, or with none, as
+on a desktop, when both copies send before either has heard of the other's batch:
+one copy's changes can be taken for the other's and dropped.
 
-On iOS a keychain item also outlives the app being deleted. Installed
-again, the app finds a marker and no database, and begins as new.
+On iOS a keychain item also outlives the deletion of the app. When the app is
+installed again, it finds a marker and no database, and starts as a new client.
 
 ## Noticing
 
-Triggers make sure nothing is missed. They do not tell anyone.
+Triggers make sure no write is missed. They do not notify anyone.
 
 - **The screen.** Mofu writes through the app's own database, so the app's
-  library notices as it would any write. With SQLiteData that database is the
-  GRDB writer `@FetchAll` already watches. With Room (3.0 and later, which is all Mofu supports) Mofu writes through
-  `useWriterConnection`, and a `Flow` that reads the tables written runs again
+  library notices as it would any write. With SQLiteData, that database is the
+  GRDB writer `@FetchAll` already watches. With Room (3.0 and later, the only versions Mofu supports), Mofu writes through
+  `useWriterConnection`, and a `Flow` that reads the written tables reruns
   (tried with Room 3.0.3 on a Mac, not yet on a phone).
 - **Mofu itself.** A commit on the app's connection wakes the sender. How
-  that hooks into a connection the app owns differs by library and is part of
-  each client's work: GRDB and sqlx can tell of every commit; Room cannot,
-  and there Mofu watches the app's synced tables through Room's
-  `InvalidationTracker`, and then looks in its outbox. The outbox itself cannot be
-  watched: the tracker refuses a table that is no entity of the database.
+  Mofu hooks into a connection the app owns differs by library and is part of
+  each client's work. GRDB and sqlx can report every commit. Room cannot,
+  so there Mofu watches the app's synced tables through Room's
+  `InvalidationTracker`, and then checks its outbox. The outbox itself cannot be
+  watched: the tracker refuses a table that is not an entity of the database.
 - **Other processes** (a widget, an app extension) write through their own
-  connection, which Mofu does not hear. Their operations are in the outbox all the
-  same; Mofu sends them when it next looks (on coming to the front, on a
-  platform notification). Late, never lost.
+  connection, which Mofu does not observe. Their operations are in the outbox all the
+  same, and Mofu sends them the next time it checks (when the app comes to the front, or on a
+  platform notification). They are sent late, never lost.
 
 ## Old and new versions of the app
 
-- What a device says in hello is which sync definition its app was built
+- In hello, a device states which sync definition its app was built
   with ([How agreement is known](/docs/architecture/definition#how-agreement-is-known)).
 - A device does not write columns it does not know, so an old app cannot wipe
   a new column.
 - A device that receives a column it does not know drops it. When the app is
-  updated and its definition is another, Mofu takes every sync actor again from
+  updated and its definition is a different one, Mofu fetches every sync actor again from
   the start, so the dropped values arrive.
-- The server names the older definitions it still takes; an app on any
-  other is told to update.
+- The server lists the older definitions it still accepts. An app on any
+  other definition is told to update.
 
 ## When the app changes its tables
 
 The app changes its tables with its own migrations, as before. Mofu follows.
 
-- **Each start, Mofu makes its triggers match the tables.** It
-  reads each one's shape from SQLite and makes its
-  triggers again where they differ. The app writes to them only after.
-- **In the browser and in Rust the app gives its migrations to Mofu** (`migrate`), which runs them before anything else with its triggers off.
-  The triggers name the columns they watch, and SQLite does not mend a
-  trigger when its column goes: on 3.50 the column is dropped and every
+- **On every start, Mofu makes its triggers match the tables.** It
+  reads each table's shape from SQLite and recreates its
+  triggers where they differ. The app writes to the tables only after that.
+- **In the browser and in Rust, the app passes its migrations to Mofu** (`migrate`), which runs them before anything else, with its triggers removed.
+  The triggers name the columns they watch, and SQLite does not repair a
+  trigger when its column is dropped: on 3.50 the column is dropped and every
   later write to the table fails. So a migration that drops a column,
-  or rebuilds or drops a synced table, runs where Mofu has taken its triggers off.
-  Swift's `migrate` is the same. With Room the app migrates first, and how Mofu's triggers are off for such a migration there is not settled.
-- **Mofu takes its triggers off only where the app's tables are others than at the last start.** One thing is not caught then: a tab still
-  on the old build that writes in that moment. What it writes is in the app's table, and is not recorded.
-- **What a migration writes there is not sent.** Every device
-  runs the same migration; each sending its result would be the same edit
-  many times over, some of them over newer values. Values that must change
+  or rebuilds or drops a synced table, runs while Mofu's triggers are removed.
+  Swift's `migrate` works the same way. With Room the app migrates first, and how Mofu's triggers are removed for such a migration there is not settled.
+- **Mofu removes its triggers only when the app's tables differ from what they were at the last start.** One case is not caught then: a tab still
+  on the old build that writes at that moment. Its write is in the app's table, and is not recorded.
+- **What a migration writes while the triggers are removed is not sent.** Every device
+  runs the same migration. If each sent its result, the same edit would arrive
+  many times over, sometimes over newer values. Values that must change
   for everyone are changed once, on the server ([Changing the tables later](/docs/architecture/tables#changing-the-tables-later)).
-- **What the outbox holds for what is gone is dropped**: a removed column's
+- **What the outbox holds for things that are gone is dropped**: a removed column's
   values, a removed table's operations.
-- **A table the app no longer gives to Mofu** loses its triggers and its operations in the outbox. The table
-  and its rows are the app's, and stay.
+- **A table the app no longer passes to Mofu** loses its triggers and its operations in the outbox. The table
+  and its rows belong to the app, and stay.

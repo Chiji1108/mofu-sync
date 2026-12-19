@@ -1,22 +1,22 @@
 ---
 title: Partial sync
-description: Holding a part of a table on a device, by partition, by page, or not at all.
+description: Sync only part of a table to a device, by partition, by page, or not at all.
 ---
 
-A workspace has a few hundred tasks and a million messages. A phone can hold every task. It cannot hold every message, and
-it does not need to: the person is looking at one channel, and at its newest messages. Partial sync is saying, table by
-table, how much of it a device holds.
+A workspace has a few hundred tasks and a million messages. A phone can store every task. It can't store every message,
+and it doesn't need to: the person is looking at one channel and its newest messages. With partial sync, you choose
+table by table how much of each table a device holds.
 
 ## Four ways to hold a table
 
-| | A device holds | For |
+| Mode | What a device holds | Use case |
 | --- | --- | --- |
-| **Whole** (nothing said) | every row, from the moment the actor is held | tasks, channels, members |
-| **Partitioned** (`partitionBy`) | the rows of the partitions it asked for | messages, by channel |
-| **Paged** (`paged`) | the newest rows, and older ones as it asks | anything that only grows |
-| **Following a parent** (`parent`) | the rows whose parent row it holds | a message's reactions and files |
+| **Whole** (the default) | Every row, from the moment the actor is held | Tasks, channels, members |
+| **Partitioned** (`partitionBy`) | The rows of the partitions it requested | Messages, by channel |
+| **Paged** (`paged`) | The newest rows, plus older ones when it requests them | Any table that only grows |
+| **Following a parent** (`parent`) | The rows whose parent row it holds | A message's reactions and files |
 
-They are said beside the table, on the server. A table can be both partitioned and paged:
+You set the mode next to the table, on the server. A table can be both partitioned and paged:
 
 ```ts title="server/schema.ts"
 export const messages = synced(sqliteTable('messages', columns.message), (t) => ({ partitionBy: t.channelId, paged: true }))
@@ -26,44 +26,44 @@ export const reactions = synced(
 )
 ```
 
-## A screen says what it shows
+## Holding a partition from a screen
 
-A device holds a partition for as long as something asks for it. In React, the screen that shows a channel holds that
-channel, and is given what it needs to load more:
+A device holds a partition for as long as something requests it. In React, the screen that displays a channel holds that
+channel's partition and gets what it needs to load more:
 
 ```tsx title="web/src/Channel.tsx"
 // While the channel is on screen the device keeps its newest page, and every new message.
 const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
 ```
 
-The rows land in the app's own table, and the app reads them with its own queries. `status` says whether what was asked
-for is here: `ready`, `loading`, or `unavailable`.
+The rows land in your app's own table, and your app reads them with its own queries. `status` tells you whether the
+requested data is on the device: `ready`, `loading`, or `unavailable`.
 
 ## Pages
 
-A paged table is cut in the order its rows reached the actor. A device takes the newest page first, receives every new row
-from then on, and takes older pages when the app asks. A page is 50 rows.
+Mofu splits a paged table into pages in the order its rows reached the actor. A device loads the newest page first,
+receives every new row from then on, and loads older pages when your app requests them. A page is 50 rows.
 
 <SyncSteps scene="pages" />
 
-The app sorts and shows the rows by any column it likes. Only where the pages are cut is fixed. The number a row arrived
-at can be read in a query, with `arrival(table, actor)`, to order by it or to keep "read up to here".
+Your app can sort and display the rows by any column. Only the page boundaries are fixed. You can read a row's arrival
+number in a query with `arrival(table, actor)`, to sort by it or to track a "read up to here" position.
 
 ## Rows a device does not hold
 
-- **The app cannot query what is not there.** A search over every message is asked of the server, which answers with keys;
-  `loadRows` then brings those rows in, and from then on they are held like any others.
-- **A row can be one that some people are never sent.** Whom a row is sent to is said when it is made
-  ([Access control](/docs/concepts/access-control)).
+- **Your app can't query rows that aren't on the device.** To search every message, ask the server, which responds with
+  keys. `loadRows` then loads those rows, and from then on the device holds them like any other rows.
+- **Some rows are never sent to some people.** You specify who a row is sent to when the row is created. See
+  [Access control](/docs/concepts/access-control).
 
 ## What it does not do
 
-- **No sync by a condition.** "The rows where `assignee` is me" is not a thing a device can hold. Rows that some people see
-  and others do not are a partition, a visibility, or a sync actor of their own.
-- **Pages are cut one way**, by arrival: not "next month's events".
-- **Mofu runs no query on the server for the app.** What is asked of the server is the app's own route.
+- **No sync by condition.** A device can't hold "the rows where `assignee` is me". For rows that some people see and
+  others don't, use a partition, a visibility, or a separate sync actor.
+- **Pages are split only one way**, by arrival. You can't page by something else, such as "next month's events".
+- **Mofu runs no queries on the server for your app.** Anything you ask the server goes through your app's own route.
 
-## Go on
+## Next steps
 
 - Tutorial: [Add channels and messages](/docs/build/channels-and-messages), [Load older messages](/docs/build/older-messages)
 - Guide: [Write on the device, or ask the server](/docs/guides/write-or-ask)

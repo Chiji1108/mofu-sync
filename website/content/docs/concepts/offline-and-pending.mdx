@@ -1,14 +1,14 @@
 ---
 title: Offline and pending
-description: What the app sees of a write the server has not answered, and what it is told when one is not applied.
+description: What your app sees while a write waits for the server, and how it learns that a write was not applied.
 ---
 
-Alice renames a task on a train with no signal. The new title is on her screen at once. Ten minutes later she has a
-connection, and the title is on Bob's screen too. Nothing in her app's code knew whether she was online.
+Alice renames a task on a train with no signal. The new title appears on her screen immediately. Ten minutes later she
+reconnects, and the title appears on Bob's screen too. Her app's code never checked whether she was online.
 
-## A write never waits
+## Writes never wait
 
-The app writes to its own SQLite, with its own data library:
+Your app writes to its own SQLite database with its own data library:
 
 ```ts title="web/src/tasks.ts"
 export async function rename(id: string, title: string) {
@@ -16,36 +16,37 @@ export async function rename(id: string, title: string) {
 }
 ```
 
-That is the whole of it. Mofu notes the change in the same transaction, in its **outbox**, and sends it when the actor can
-be reached. Until the actor answers, the change is **pending**. The outbox is in the database file, so a pending change
-outlives the tab and the app being closed.
+That's all the code you write. In the same transaction, Mofu records the change in its **outbox**, then sends it once
+the actor is reachable. Until the actor responds, the change is **pending**. The outbox lives in the database file, so a
+pending change survives closing the tab or the app.
 
-## What the app reads meanwhile
+## What your app reads in the meantime
 
-A device keeps apart what the actor has **confirmed** and what is pending. The rows the app reads are the confirmed rows
-with the pending changes on top, so the app always sees its own writes, and what others wrote arrives underneath them.
+A device stores what the actor has **confirmed** separately from what is pending. The rows your app reads are the
+confirmed rows with the pending changes applied on top. Your app always sees its own writes, and changes from other
+people arrive underneath them.
 
-Step through it: Alice edits offline, Bob changes the same task meanwhile, and she comes back.
+Step through an example: Alice edits offline, Bob changes the same task in the meantime, and Alice reconnects.
 
 <SyncSteps scene="offline-edit" />
 
-What she sees before the answer is a forecast. The actor decides, and it may decide otherwise.
+What Alice sees before the actor responds is a prediction. The actor makes the decision, and it may decide differently.
 
-## Showing that something is not synced yet
+## Showing unsynced changes
 
-The app can ask which rows have a write the server has not answered, in a query of its own:
+Your app can find the rows that have a write the server hasn't responded to yet, using an ordinary query:
 
 ```tsx title="web/src/Waiting.tsx"
 db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, id), isPending(tasks, tasks.workspace))),
 ```
 
-And how the device stands with an actor is a value that changes, `connection`: `offline`, `syncing`, `synced` among
-others. `sync.pending` lists the sync actors that have changes still to send.
+The device's connection state with an actor is a reactive value, `connection`: `offline`, `syncing` and `synced`, among
+others. `sync.pending` lists the sync actors that still have changes to send.
 
 ## When a change is not applied
 
-The actor answers every change: applied, or not. One that is not applied is taken back on the device, so the row is as the
-server has it, and the app is told, with what was written:
+The actor responds to every change: applied, or not applied. When a change is not applied, the device reverts it so the
+row matches the server, and Mofu notifies your app along with the values that were written:
 
 ```ts title="web/src/outcomes.ts"
 const { table, failure } = failed
@@ -61,17 +62,18 @@ switch (failure.kind) {
 }
 ```
 
-A change is never dropped without this. What the person typed is in `values`, for an app that would rather keep their
-words and let them try again than only say that it failed.
+Mofu never drops a change without this notification. The values the person entered are in `values`, so your app can
+keep their input and let them retry instead of only reporting the failure.
 
 ## What it does not promise
 
-- **That an offline write is accepted.** A check of the app's on the server, or a column's rule, may refuse it.
-- **That the device holds the latest.** It is as fresh as its last message.
-- **That rows of one transaction are judged together.** Each row is judged on its own, unless the app writes them in
-  `atomic`, and then all are applied or none.
+- **An offline write is not guaranteed to be accepted.** A server-side check in your app, or a column strategy, may
+  reject it.
+- **The device is not guaranteed to have the latest data.** Its data is only as fresh as the last message it received.
+- **Rows written in one transaction are not evaluated together.** The actor evaluates each row on its own, unless your
+  app writes them in `atomic`. In that case the actor applies all of them or none.
 
-## Go on
+## Next steps
 
 - Guide: [Write on the device, or ask the server](/docs/guides/write-or-ask)
 - Reference: [`connection`](/docs/reference/client#connection), [A change that was not applied](/docs/reference/client#a-change-that-was-not-applied), [Writes applied all or none](/docs/reference/client#writes-applied-all-or-none)

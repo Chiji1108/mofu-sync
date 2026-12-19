@@ -97,16 +97,20 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
 const writes = ['insert', 'set', 'add', 'merge', 'delete']
 
+/** An event, and how many of the steps were done when it had happened: what everyone held then is what `inspect` says of that many. */
+export type Happened = Event & { after: number }
+
 /**
  * What an observer saw happen, in order, in the steps after the first
  * `since` of them: the messages read at the other end of a socket, and
  * what was done where no message is. Nothing here is the protocol's: it
  * watches the model while it runs.
  */
-export function events(steps: Step[], since: number): Event[] {
+export function events(steps: Step[], since: number): Happened[] {
   const w = run(steps.slice(0, since))
-  const out: Event[] = []
-  for (const s of steps.slice(since)) {
+  const all: Happened[] = []
+  for (const [i, s] of steps.slice(since).entries()) {
+    const out: Event[] = []
     const before = names.map((name) => {
       const dev = w.devices[d(name)]!
       return { open: w.socks[d(name)]!.open, logged: dev.logged().length, told: dev.told.length }
@@ -150,8 +154,9 @@ export function events(steps: Step[], since: number): Event[] {
       if (name === who && writes.includes(s.do) && dev.logged().length > was.logged) out.push({ kind: 'wrote', device: name, text: words(dev.logged().at(-1)!) })
       for (const [, t] of dev.told.slice(was.told)) for (const n of notice(t)) out.push({ kind: 'told', device: name, ...n })
     })
+    for (const e of out) all.push({ ...e, after: since + i + 1 })
   }
-  return out
+  return all
 }
 
 /** What an observer sees held, after the steps. */
@@ -290,19 +295,19 @@ export const scenes: Scene[] = [
     .offline('Bob')
     .note('Alice', 2)
     .note('Bob', 3)
-    .frame('Both write, apart', 'Each has written a line into the notes. Each sees the confirmed notes with their own line on top, and the line waits in the outbox.')
+    .frame('Both write, apart', 'Each adds a line to the notes. Each sees the confirmed notes with their own line on top, and that line waits in the outbox.')
     .online('Bob')
     .receive('Bob')
     .send('Bob')
     .receive('Bob')
-    .frame('Bob reconnects', 'What he sends is his line, not the notes whole. The server merges it in.')
+    .frame('Bob reconnects', 'He sends only his line, not the whole notes. The server merges it in.')
     .online('Alice')
     .receive('Alice')
-    .frame('Alice reconnects', 'She is sent Bob\'s line and merges it into the confirmed notes. Her own line is still on top: nothing was set over anything.')
+    .frame('Alice reconnects', 'She is sent Bob\'s line and merges it into the confirmed notes. Her own line stays on top: nothing is overwritten.')
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('Sent', 'The server merges her line in and sends it to Bob. Both hold all three. Nothing was in conflict, so no one is told anything.')
+    .frame('Sent', 'The server merges her line and sends it to Bob. Both hold all three lines. Nothing conflicted, so no one is notified.')
     .end('notes', 'notes'),
 
   new Telling()
@@ -311,10 +316,10 @@ export const scenes: Scene[] = [
     .add('Alice', 1)
     .frame('Alice adds a task', 'Her table has the row at once. The outbox holds the insert: the server has not seen it.')
     .send('Alice')
-    .frame('Sent', 'The server has applied it and given it a version. Alice has not heard yet, so the insert is still in her outbox.')
+    .frame('Sent', 'The server has applied it and given it a version. Alice has not heard back yet, so the insert is still in her outbox.')
     .receive('Alice')
     .receive('Bob')
-    .frame('Down the line', 'The change comes down to both. Alice drops the insert from her outbox; Bob writes the row into his table.')
+    .frame('Sent to both', 'The change is sent to both. Alice drops the insert from her outbox; Bob writes the row into his table.')
     .end('first-sync'),
 
   new Telling()
@@ -326,14 +331,14 @@ export const scenes: Scene[] = [
     .assign('Bob', 'Bob')
     .send('Bob')
     .receive('Bob')
-    .frame('Meanwhile, Bob', 'Bob, online, assigns the task to himself. The server has it. Alice knows nothing of it.')
+    .frame('Meanwhile, Bob', 'Bob, online, assigns the task to himself. The server has it. Alice does not know yet.')
     .online('Alice')
     .receive('Alice')
-    .frame('Alice reconnects', 'She takes what she missed into the confirmed row, and her table is worked out again: Bob\'s assignment and her title, together.')
+    .frame('Alice reconnects', 'She applies what she missed to the confirmed row, and her table is recomputed: Bob\'s assignment and her title, together.')
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('Confirmed', 'Her edit is sent, applied, and comes back down. The outbox is empty, and everyone holds the same task.')
+    .frame('Confirmed', 'Her edit is sent, applied, and confirmed back. The outbox is empty, and everyone holds the same task.')
     .end('offline-edit'),
 
   new Telling()
@@ -350,14 +355,14 @@ export const scenes: Scene[] = [
     .receive('Alice')
     .send('Alice')
     .receive('Alice')
-    .frame('Alice arrives first', 'No one had changed the assignee since she saw it, so hers is written. Her vote is added.')
+    .frame('Alice arrives first', 'No one had changed the assignee since she saw it, so hers is applied. Her vote is added.')
     .online('Bob')
     .receive('Bob')
-    .frame('Bob reconnects', 'He takes what he missed into his confirmed row. His table still shows himself: his device does not know how the server resolves the column, so it shows what he wrote. His vote is still his to send.')
+    .frame('Bob reconnects', 'He applies what he missed to his confirmed row. His table still shows himself: his device does not know how the server resolves the column, so it shows what he wrote. His vote is still waiting to be sent.')
     .send('Bob')
     .receive('Bob')
     .receive('Alice')
-    .frame('Bob is told', 'The column rejects on a conflict, and the assignee changed since he saw it: the server refuses his assignment and adds his vote. He is told the assignment was not saved, and his table shows Alice; the votes are two.')
+    .frame('Bob is told', 'The column rejects conflicts, and the assignee changed since he saw it: the server refuses his assignment and adds his vote. He is told the assignment was not saved, his table shows Alice, and there are two votes.')
     .end('edit-together'),
 
   new Telling()
@@ -371,10 +376,10 @@ export const scenes: Scene[] = [
     .frame('Bob deletes it', 'Bob, online, deletes the task. The server has no such row now.')
     .online('Alice')
     .receive('Alice')
-    .frame('Alice reconnects', 'The delete arrives in her confirmed rows. Her edit names a row that is gone, so it does nothing: the task leaves her table. The edit is still in the outbox, to be answered.')
+    .frame('Alice reconnects', 'The delete arrives in her confirmed rows. Her edit targets a row that is gone, so it has no effect: the task leaves her table. The edit stays in the outbox until the server answers.')
     .send('Alice')
     .receive('Alice')
-    .frame('Alice is told', 'The server says the row was gone. The edit leaves the outbox, and the app is told.')
+    .frame('Alice is told', 'The server says the row was gone. The edit leaves the outbox, and the app is notified.')
     .end('edit-deleted'),
 
   new Telling()
@@ -386,11 +391,11 @@ export const scenes: Scene[] = [
     .say('Alice', 'design', 1)
     .frame('A message in #design', 'Both hold #design, so both have it.')
     .say('Alice', 'random', 2)
-    .frame('A message in #random', 'The server has it. Bob does not hold #random, so his device keeps nothing of it.')
+    .frame('A message in #random', 'The server has it. Bob does not hold #random, so his device does not store it.')
     .open('Bob', 'random')
-    .frame('Bob opens #random', 'His device asks for the channel and is given its newest page. From here on he has what is written there.')
+    .frame('Bob opens #random', 'His device asks for the channel and gets its newest page. From now on he receives what is written there.')
     .leave('Bob', 'design')
-    .frame('#design leaves Bob\'s device', 'He has not opened it for a while, so its rows go. Nothing is said to the server, and nothing is deleted there.')
+    .frame('#design leaves Bob\'s device', 'He has not opened it for a while, so its rows are removed from his device. The server is not told, and nothing is deleted there.')
     .end('channels', 'chat'),
 
   new Telling()
@@ -398,14 +403,14 @@ export const scenes: Scene[] = [
     .both()
     .frame('Before', 'Five messages are in #design. Bob has not opened it, and holds none.')
     .open('Bob', 'design')
-    .frame('Bob opens it', 'He is given the newest page. In this model a page is two messages; the example app asks for fifty.')
+    .frame('Bob opens it', 'He gets the newest page. In this model a page is two messages; the example app asks for fifty.')
     .older('Bob', 'design')
     .frame('He scrolls up', 'The page before the oldest he holds.')
     .older('Bob', 'design')
-    .frame('And again', 'The last message arrives, and with it the word that this is the first: there is nothing older to ask for.')
+    .frame('And again', 'The last message arrives, marked as the first in the channel: there is nothing older to ask for.')
     .open('Alice', 'design')
     .say('Alice', 'design', 6)
-    .frame('A new message', 'What is written from here on comes down by itself. Alice, who had just opened the channel, holds its newest page and the message written since.')
+    .frame('A new message', 'New messages now arrive on their own. Alice, who had just opened the channel, holds its newest page and the message written since.')
     .end('pages', 'chat'),
 
   new Telling()
@@ -418,7 +423,7 @@ export const scenes: Scene[] = [
     .react('Alice', 'm3')
     .frame('A reaction to message 3', 'Bob holds message 3, so he has the reaction that follows it.')
     .react('Alice', 'm1')
-    .frame('A reaction to message 1', 'Bob does not hold message 1, so his device keeps nothing of the reaction.')
+    .frame('A reaction to message 1', 'Bob does not hold message 1, so his device does not store the reaction.')
     .older('Bob', 'design')
     .frame('Bob scrolls up', 'Message 1 arrives, and its reaction with it.')
     .end('reactions', 'chat'),
@@ -429,12 +434,12 @@ export const scenes: Scene[] = [
     .open('Bob', 'design')
     .frame('Before', 'Both have #design open. Alice has blocked Bob.')
     .say('Alice', 'design', 1, ['Bob'])
-    .frame('Alice writes', 'The server holds the message and whom it excludes. It is not sent down Bob\'s line.')
+    .frame('Alice writes', 'The server stores the message and who it excludes. It is not sent to Bob.')
     .say('Bob', 'design', 2)
-    .frame('Bob writes', 'Alice blocked Bob, and not the other way: his message reaches her.')
+    .frame('Bob writes', 'Alice blocked Bob, not the reverse: his message reaches her.')
     .leave('Bob', 'design')
     .open('Bob', 'design')
-    .frame('Bob opens the channel again', 'A page is made for whoever asks. Message 1 is not in his.')
+    .frame('Bob opens the channel again', 'A page is built for whoever asks. His does not include message 1.')
     .end('blocked', 'blocking'),
 
   new Telling()
@@ -444,24 +449,24 @@ export const scenes: Scene[] = [
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
-    .frame('A task is added', 'The actor committed it and told the devices. Nothing downstream has heard: delivery comes after, and nothing waits for it.')
+    .frame('A task is added', 'The actor committed it and sent it to the devices. Nothing downstream has it yet: delivery happens afterwards, and nothing waits for it.')
     .deliverDownstream()
-    .frame('Delivered downstream', 'The task as it is, and that this was all there was when the actor began to tell.')
+    .frame('Delivered downstream', 'The task as it is now, and a record that this was everything when delivery began.')
     .read()
-    .frame('The projection reads', 'It holds the task, and the version it was told at.')
+    .frame('The projection reads', 'It stores the task and the version it was delivered at.')
     .rename('Bob', 2)
     .send('Bob')
     .receive('Bob')
     .receive('Alice')
     .deliverDownstream(false)
-    .frame('The answer is lost', 'The renamed task is stored in the stream, and the actor never hears so.')
+    .frame('The answer is lost', 'The renamed task is stored in the stream, but the actor never hears that it was.')
     .vote('Alice')
     .send('Alice')
     .receive('Alice')
     .receive('Bob')
     .deliverDownstream()
-    .frame('Delivered again', 'Alice has voted meanwhile. Not knowing what was stored, the actor tells of every row changed since it last knew: the task once more, as it is now.')
+    .frame('Delivered again', 'Alice has voted meanwhile. Not knowing what was stored, the actor delivers every row changed since the last delivery it knows of: the task again, as it is now.')
     .read(false)
-    .frame('Read out of order', 'The newer one was read first, and the older one after it. It is of an earlier version than the row held, so it changes nothing.')
+    .frame('Read out of order', 'The newer record was read first, then the older one. The older one has a lower version than the stored row, so it changes nothing.')
     .end('delivered-downstream', 'downstream'),
 ]

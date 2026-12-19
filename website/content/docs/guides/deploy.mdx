@@ -1,34 +1,34 @@
 ---
 title: Deploy to Cloudflare
-description: What must be true of the Worker and the page in production, and what was found the first time.
+description: What the Worker and the page need in production, and what the first deployment turned up.
 ---
 
-The app syncs on your machine, and you want it at an address. A Mofu app deploys as any Worker does. This guide is the
-short list of what is particular to it, with the two things that worked in development and failed in production the one
-time the example app was deployed.
+Your app syncs on your machine, and now you want it at a public address. A Mofu app deploys like any other Worker. This
+guide covers only what is specific to Mofu, plus the two things that worked in development and failed in production the
+one time the example app was deployed.
 
 <Callout title="How far this was tried" type="warn">
 The example app was deployed to Cloudflare once, by hand, in December 2026, with one workspace and one person. Sync,
 files in R2, and the stream to D1 worked. Nothing was measured under load.
 </Callout>
 
-## What a Mofu app is, deployed
+## What a deployed Mofu app consists of
 
-| Part | Needed | Is |
+| Part | Required | Details |
 | --- | --- | --- |
-| The app's Worker | always | `routeSync`, and the app's own routes |
-| A Durable Object class for each kind of sync actor | always | with SQLite storage |
-| The page | for a browser app | static assets of the same Worker |
-| An R2 bucket | for [attachments](/docs/concepts/attachments) | |
-| A K2 stream, a second Worker, a D1 database | for [downstream](/docs/concepts/downstream) | |
-| A database for accounts | by the app's own sign-in | the app's, not Mofu's |
+| The app's Worker | Always | `routeSync`, and the app's own routes |
+| A Durable Object class for each kind of sync actor | Always | With SQLite storage |
+| The page | For a browser app | Static assets of the same Worker |
+| An R2 bucket | For [attachments](/docs/concepts/attachments) | |
+| A K2 stream, a second Worker, a D1 database | For [downstream](/docs/concepts/downstream) | |
+| A database for accounts | For the app's own sign-in | The app's, not Mofu's |
 
-A sync actor's own tables need no step: the actor runs its migrations when it starts.
+A sync actor's own tables need no deployment step. The actor runs its migrations when it starts.
 
-## Sync requests reach the Worker first
+## Route sync requests to the Worker first
 
-With a single-page app as assets, a request the Worker should answer may be answered with the page. Say which are the
-Worker's:
+When a single-page app is served as assets, Cloudflare may answer a request with the page when the Worker should have
+answered it. Declare which paths belong to the Worker:
 
 ```ts title="quickstart/cloudflare.config.ts"
 assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/sync/*'] },
@@ -36,8 +36,9 @@ assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/sync/*
 
 ## The page is cross-origin isolated
 
-SQLite in a browser keeps its database only on a page that is cross-origin isolated. In development SQLocal's Vite plugin
-adds the headers, so nothing shows that they are missing until the page is deployed. The example adds them to its assets:
+SQLite in a browser persists its database only on a cross-origin isolated page. In development, SQLocal's Vite plugin
+adds the required headers, so you do not notice they are missing until the page is deployed. The example adds them to
+its assets:
 
 ```text
 /*
@@ -45,19 +46,19 @@ adds the headers, so nothing shows that they are missing until the page is deplo
   Cross-Origin-Embedder-Policy: require-corp
 ```
 
-That is the file `public/_headers`. With `require-corp`, anything the page loads from another origin must allow it.
+This is the file `public/_headers`. With `require-corp`, anything the page loads from another origin must allow it.
 
-## Deploy the server before the app that needs it
+## Deploy the server before the app
 
-A device says which sync definition it has, and an actor that does not know it does not sync with it. So when a synced
-table changes, the server goes first, and keeps taking the apps already in people's hands
-([Change a synced table](/docs/guides/change-tables)). Before deploying, ask what an older app could not live with:
+A device reports which sync definition it has, and an actor does not sync with a device whose sync definition it does
+not know. So when a synced table changes, deploy the server first, and have it keep accepting the apps people already
+have ([Change a synced table](/docs/guides/change-tables)). Before you deploy, check what an older app could not handle:
 
 ```bash
 pnpm mofu breaking --against <the commit the released app was built at>
 ```
 
-## Check, then deploy
+## Dry run, then deploy
 
 ```bash
 pnpm cf deploy --dry-run
@@ -67,18 +68,18 @@ pnpm cf deploy --dry-run
 pnpm cf deploy
 ```
 
-The first builds and resolves the bindings, and sends nothing.
+The first command builds and resolves the bindings without sending anything.
 
 ## What to watch for
 
-- **A sign-up page that is deployed is open to anyone**, and with attachments so is your bucket, up to `maxBytes` a file.
-- **Do not set a sync actor's storage back in time.** Cloudflare can restore a Durable Object to an earlier moment, and
-  version 1 of Mofu does not support it.
-- **K2 was in public beta** when this was tried, and needed the Workers Paid plan.
-- **Limits are Cloudflare's.** The largest transaction tried took 12.8 seconds for 200,000 small rows, during which
-  everyone else on that actor waited ([Cost](/docs/architecture/cost)).
+- **A deployed sign-up page is open to anyone.** With attachments, so is your bucket, up to `maxBytes` per file.
+- **Do not roll a sync actor's storage back to an earlier point in time.** Cloudflare can restore a Durable Object to an
+  earlier moment, and version 1 of Mofu does not support it.
+- **K2 was in public beta** when this was tried, and required the Workers Paid plan.
+- **The limits are Cloudflare's.** The largest transaction tried took 12.8 seconds for 200,000 small rows, and everyone
+  else on that actor waited during that time ([Cost](/docs/architecture/cost)).
 
-## Next
+## Next steps
 
 - [Reach every sync actor, and end one](/docs/guides/reach-every-actor)
 - Internals: [The app's sync actors](/docs/architecture/actors), [Cost](/docs/architecture/cost)

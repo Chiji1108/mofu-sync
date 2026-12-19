@@ -3,65 +3,65 @@ title: The sync definition
 ---
 
 <Callout title="Not released" type="warn">
-The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
-for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
+The code comes from [the example app](/docs/build) and may change before the first release. The TypeScript packages are built, except
+for [what is listed as missing](/docs/reference/packages#not-there-yet). Nothing is built in Swift, Kotlin or Rust.
 </Callout>
 
-An app that syncs says three things, and each has one owner.
+An app that syncs defines three things, and each has one owner.
 
-| | What it is | Whose it is | Where it is |
+| | What it is | Owner | Where it lives |
 | --- | --- | --- | --- |
-| **The tables** | columns, keys, defaults | the app's, in each library it uses: Drizzle, SQLiteData, Room, SeaORM | on every platform, in that platform's own words |
-| **The sync definition** | which tables are synced and how: partitions, what follows what, a strategy for each column | Mofu's shape, the app's content | written once, on the server's tables; the part a device needs is generated for every device |
-| **The policy** | who may connect, what each may write | the server's alone | in the sync actor, as code |
+| **The tables** | columns, keys, defaults | the app, in each library it uses: Drizzle, SQLiteData, Room, SeaORM | on every platform, in that platform's own terms |
+| **The sync definition** | which tables are synced and how: partitions, which rows follow which, a strategy for each column | Mofu defines the shape, the app supplies the content | written once, on the server's tables; the part a device needs is generated for every device |
+| **The policy** | who may connect, what each may write | the server alone | in the sync actor, as code |
 
-They are kept apart on purpose. The tables stay the app's: nothing is
-generated into them. The policy stays on the server: no device can read
+The three are separate on purpose. The tables remain the app's: nothing is
+generated into them. The policy remains on the server: no device can read
 it, and none needs to. What is left is small, and it is the part where a
-server and a device that disagree go wrong quietly. So it is written
-once, and every platform is given it as generated code.
+server and a device that disagree fail silently. So it is written
+once, and every platform receives it as generated code.
 
-## What it holds
+## What it contains
 
-For each kind of sync actor (a workspace, a person), the tables that are
-synced, and of each:
+For each kind of sync actor (a workspace, a person), the synced tables,
+and for each table:
 
 - its name, its key, and its columns with what SQLite stores in each;
 - the **partition** column, and whether the table is **paged**
   ([Where a row belongs](/docs/architecture/placement));
 - the row its rows **follow**, their `parent`. A row that follows another is held where
-  that one is held, by partition and by page; excludes whoever that
-  one excludes; and is deleted with it;
+  that row is held, by partition and by page; excludes whoever that
+  row excludes; and is deleted with it;
 - for each column, its **strategy**: how a write to it is represented
-  (a value, a **counter**'s amount, what was put in and taken out of a
-  **set** or a **map**, a payload of a named **merge format**), and for
-  a value how the server resolves it
+  (a value, a **counter**'s amount, what was added to and removed from a
+  **set** or a **map**, a payload in a named **merge format**), and for
+  a value, how the server resolves it
   ([Column strategies](/docs/architecture/conflicts#column-strategies)).
 
-**Not all of it is agreed.** A device needs to know how a write is
-represented: that is what it records, sends, and shows over what is
-confirmed. It does not need to know how the server resolves a value, so
+**Only part of it is agreed on.** A device needs to know how a write is
+represented: that is what it records, sends, and shows on top of the
+confirmed state. It does not need to know how the server resolves a value, so
 it is not told. What a device and a sync actor agree on is the **sync
-contract**: the definition less its resolutions. That is what
-`mofu generate` writes, and what the digest is taken of. Changing
-a column from a plain value to `resolve.max()` changes no generated file, and needs
-no client released.
+contract**: the definition minus its resolutions. That is what
+`mofu generate` writes, and what the digest is computed from. Changing
+a column from a plain value to `resolve.max()` changes no generated file and needs
+no client release.
 
-What it does not hold:
+What it does not contain:
 
 - **The app's checks, and who may connect.** Those are the policy. A function that resolves a value
-  (`resolve`) is written with the column, and is no part of the contract: no generated file has it.
-- **How large a page is.** The server says it; nothing a device does
+  (`resolve`) is written with the column but is not part of the contract: no generated file contains it.
+- **The page size.** The server sets it; nothing a device does
   depends on it.
-- **The column a device keeps a row's sync actor in**, and columns only
-  a device has. Those are the device's
+- **The column in which a device stores a row's sync actor**, and device-only
+  columns. Those belong to the device
   ([One device, many sync actors](/docs/architecture/tables#one-device-many-sync-actors)).
 
 ## Writing it
 
-It is written once, in TypeScript, on the server's Drizzle tables. A table given to `synced` is synced, and
-what the table itself does not say is said there: where its rows belong, and the strategy of a column that is not
-a plain value. [The example app](/docs/build)'s:
+The definition is written once, in TypeScript, on the server's Drizzle tables. A table passed to `synced` is synced, and
+`synced` also takes what the table itself does not express: where its rows belong, and the strategy of any column that is not
+a plain value. From [the example app](/docs/build):
 
 ```ts title="server/schema.ts"
 export const tasks = synced(sqliteTable('tasks', columns.task), {
@@ -87,10 +87,10 @@ export const reads = synced(sqliteTable('reads', columns.read, (t) => [primaryKe
 })
 ```
 
-`synced` gives back the very table it was given, so Drizzle and Drizzle Kit see no difference. A table that is not given to it
-is the actor's alone.
+`synced` returns the same table it was given, so Drizzle and Drizzle Kit see no difference. A table that is not passed to it
+belongs to the actor alone.
 
-`define` makes a definition of everything a schema file exports, for one kind of sync actor:
+`define` builds a definition from everything a schema file exports, for one kind of sync actor:
 
 ```ts title="server/sync.ts"
 // The two kinds of sync actor. `mofu generate` writes them out for every client.
@@ -99,8 +99,8 @@ export const person = define('person', personSchema)
 ```
 
 The server is always TypeScript (a Durable Object), so every app has a
-place for this whatever its clients are written in. The server is
-given the definition beside its policy:
+place for the definition, whatever language its clients are written in. The
+server receives the definition alongside its policy:
 
 ```ts title="server/workspace.ts"
 mofu = mofu(this.ctx, {
@@ -114,17 +114,17 @@ mofu = mofu(this.ctx, {
     tasks: 'anyone',
 ```
 
-Which of the two a thing is said in:
+What goes where:
 
 | In `synced()` | In `mofu()` |
 | --- | --- |
 | what a table is, wherever it is used: its partition, its parent, whether it is paged, its columns' strategies | what this actor does with it: who may connect and write, whom a row is hidden from, what happens after a change |
-| every device is told it, but for how a value is resolved | no device is told it |
+| every device is told it, except how a value is resolved | no device is told it |
 
 ## Generating it
 
 No client imports that file. `mofu generate` writes the definition out,
-and each client is given what was written:
+and each client receives the output:
 
 ```ts title="server/mofu.config.ts"
 export default config({
@@ -141,10 +141,10 @@ export default config({
 ```
 
 - **A manifest for each kind of sync actor**: the definition as data,
-  with nothing of Drizzle or TypeScript in it. It is what is read in
-  review, and what one build's definition is compared with another's.
-- **A file of code for each platform**: the same data as a value in that
-  language, with its digest worked out. It depends on Mofu's client
+  with nothing specific to Drizzle or TypeScript in it. It is what
+  reviewers read, and what is compared between one build's definition and another's.
+- **A code file for each platform**: the same data as a value in that
+  language, with its digest computed. It depends on Mofu's client
   for that platform and on nothing else: not on Drizzle, and not on the
   server's tables.
 
@@ -236,75 +236,76 @@ ColumnDefinition { name: "votes", kind: ColumnType::Integer, nullable: false, re
 
 What is generated, and what is not:
 
-- **Only the sync definition.** Not the app's tables, not its
-  migrations, not its types. Those stay the app's, in the library it
+- **Only the sync definition.** Not the app's tables, its
+  migrations or its types. Those remain the app's, in the library it
   chose. An app still names a table to Mofu by its own type for it
-  (`Message.self`, `message::Entity`; in TypeScript, the whole schema), so a table taken out of the
-  definition and still asked for is found when Mofu starts.
-- **The same definitions give the same files**, byte for byte, with no
-  network.
+  (`Message.self`, `message::Entity`; in TypeScript, the whole schema), so a table that was removed from the
+  definition but is still requested is caught when Mofu starts.
+- **The same definitions produce the same files**, byte for byte, with no
+  network access.
 - **The files are committed.** An iPhone or Android build needs neither
-  Node nor the command. `mofu generate --check` fails in CI when what is
-  committed is not what would be written, and `mofu generate --watch` writes them again whenever the configuration or a file it imports changes.
-- **No one installs `buf`, or reads a `.proto`.** The manifest's shape is
+  Node nor the `mofu` command. `mofu generate --check` fails in CI when the
+  committed files differ from what would be written, and `mofu generate --watch` rewrites them whenever the configuration or a file it imports changes.
+- **No one installs `buf` or reads a `.proto`.** The manifest's shape is
   a protobuf message, like the protocol's own messages, and the file is
-  that message as JSON. That is Mofu's concern and not the app's.
-- **The generated value says its form** (`format: 1`). A client refuses
-  one written for another form, and says to run the command again.
+  that message as JSON. That is Mofu's concern, not the app's.
+- **The generated value states its format** (`format: 1`). A client refuses
+  a value written for another format, and says to run the command again.
 
 `define` and `mofu generate` are built (`packages/drizzle`,
 `packages/cli`), as is `synced`, and the example's manifests and four files are what the
 command writes: the example's check runs `mofu generate --check`. They
 compile with the proposed clients in TypeScript, Swift, Kotlin and Rust.
-`define` refuses, when the file is loaded, what cannot be synced: a table
-with no key, a counter that is not an integer, a strategy on a key's column,
-a parent that is not synced. Of these the types refuse what they can see: text as a counter, a column of another table. `mofu check` and `mofu breaking` are built.
+When the file is loaded, `define` rejects what cannot be synced: a table
+with no key, a counter that is not an integer, a strategy on a key column,
+a parent that is not synced. Of these, the types reject what they can see: text as a counter, a column of another table. `mofu check` and `mofu breaking` are built.
 
 ## How agreement is known
 
-In three places, the earliest first.
+Agreement is checked in three places, earliest first.
 
-- **In CI.** `mofu check` runs the migrations of each device's database, the SQL files in `migrations`, on an empty one. It reads the shape of
-  the synced tables as SQLite reports it, and compares that with the manifest. On the way it finds a migration that copies a column
-  the old table lacks, which SQLite would otherwise take for text
-  ([an example](/docs/guides/existing-data#where-the-app-had-no-sync)). The database has no rows: what a migration does to those that are there, such as one that refuses a null
-  some row holds, is not found. Room and SQLiteData's migrations are code and not files, and are not read. `mofu breaking --against <commit>` compares the
-  definitions with the manifests committed at another commit of git, and says what an app still on
-  the older ones could not live with: a sync actor, table or column that is gone or is another thing, and a new column that may not be null. Every manifest of that commit is
-  compared, and one it cannot read, or a commit with none, is an error and not an answer (it ends with 2; with 1 where something is found). It reads
-  manifests alone, so it does not know that the server's table gives such a column a default, with which the actor takes the older app.
-- **When the database is opened.** A client does the first of those
-  itself: it must read its tables to make its triggers, and it stops
-  with what differs. Differences that are allowed: columns only the
-  device has, the column for the sync actor's name, and a column of the
-  manifest the device's table lacks, which it neither sends nor keeps.
-- **When a device connects.** Hello carries the digest in the device's
-  generated definition ([hello](/docs/spec/connecting#hello)). The sync actor takes
-  its own, and those of earlier builds the app lists for it (`alsoAccept`). A device on
-  any other is refused and told to update. This takes the place of a
-  schema number the app raised by hand.
+- **In CI.** `mofu check` runs the migrations of each device's database, the SQL files in `migrations`, on an empty database. It reads the shape of
+  the synced tables as SQLite reports it, and compares that with the manifest. Along the way it catches a migration that copies a column
+  the old table lacks, which SQLite would otherwise treat as text
+  ([an example](/docs/guides/existing-data#where-the-app-had-no-sync)). The database has no rows, so the check does not catch what a migration does to existing rows, such as a migration that rejects a null
+  some row holds. Room's and SQLiteData's migrations are code, not files, and are not read. `mofu breaking --against <commit>` compares the
+  definitions with the manifests committed at another git commit, and reports what an app still on
+  the older manifests could not tolerate: a sync actor, table or column that is gone or has become something else, and a new column that may not be null. Every manifest of that commit is
+  compared. A manifest it cannot read, or a commit with none, is an error and not a result (exit code 2; exit code 1 when something is found). It reads
+  manifests only, so it does not know when the server's table gives such a column a default, with which the actor accepts the older app.
+- **When the database is opened.** A client runs the first of those checks
+  itself: it must read its tables to create its triggers, and it stops
+  and reports what differs. These differences are allowed: device-only
+  columns, the column for the sync actor's name, and a manifest column
+  that the device's table lacks, which the device neither sends nor stores.
+- **When a device connects.** Hello carries the digest from the device's
+  generated definition ([hello](/docs/spec/connecting#hello)). The sync actor accepts
+  its own digest, and those of earlier builds the app lists for it (`alsoAccept`). A device with
+  any other digest is refused and told to update. This replaces a
+  schema number that the app would raise by hand.
 
 ## What may change between two manifests
 
 Some devices always run an older build
 ([Changing the tables later](/docs/architecture/tables#changing-the-tables-later)).
-A device on an older manifest can go on if the newer one only:
+A device on an older manifest can keep working if the newer manifest only:
 
 - adds a table;
 - adds a column that is nullable or has a default, under any strategy;
-- removes a column or a table, once the server has stopped taking the
+- removes a column or a table, once the server has stopped accepting the
   manifests that had it.
 
-It cannot go on if the newer one changes a key, a partition column, what
-a table follows or whether it is paged, a column's type, or makes a
-column a counter, a set, a map or a merging column, or stops it being
-one. For those a new table or column is added and the old one removed.
+It cannot keep working if the newer manifest changes a key, a partition
+column, what a table follows or whether it is paged, or a column's type, or
+if it makes a column a counter, a set, a map or a merging column, or stops
+it being one. For those changes, a new table or column is added and the old
+one removed.
 
 How the server resolves a value column is not in a manifest at all, so
-it is not on either list: a plain value can become `resolve.max()`, or a function,
-and no manifest changes. A device that has writes still to send sends
-them as it made them, and the server resolves them as it now does.
+it is on neither list: a plain value can become `resolve.max()`, or a function,
+and no manifest changes. A device with writes still to send sends
+them as it made them, and the server resolves them as it does now.
 
-This list has been read and not run: the
-[model](/docs/architecture/confirmed-and-pending#how-it-is-checked) has
+This list has been reviewed but not run: the
+[model](/docs/architecture/confirmed-and-pending#how-it-is-checked) uses
 one definition throughout.

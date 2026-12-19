@@ -1,129 +1,130 @@
 ---
 title: Where a row belongs
-description: A row's placement is fixed when it is made. Partitions, rows that follow a row, and rows that exclude someone all follow from that.
+description: A row's placement is fixed when the row is made. Partitions, rows that follow a row, and rows that exclude someone all build on that rule.
 ---
 
-Three things an app wants look alike once they are set side by side:
+Apps ask for three things that turn out to be the same problem:
 
-- a device holds some of a table and not the rest (the events of two
+- a device holds part of a table and not the rest (the events of two
   calendars out of forty);
 - some rows follow another row (the reactions to a line) and should be
   held wherever that row is held;
 - a row must not reach someone (a line from a person they had blocked).
 
-Each asks "which rows go to whom". Asked of rows as they change, that is
-the question Mofu refuses: the server would have to work out, with every
-change, which rows came into view and which left it
-([Partial sync](/docs/architecture/partial-sync)). Asked once, when the
-row is made, it costs nothing afterwards. So there is one rule:
+Each one asks "which rows go to whom". Answering that as rows change is
+what Mofu refuses to do: on every change, the server would have to compute
+which rows entered a view and which left it
+([Partial sync](/docs/architecture/partial-sync)). Answering it once, when
+the row is made, costs nothing afterwards. So there is one rule:
 
 **Where a row belongs is fixed when the row is made, and never changes.**
 
-This page gives the reasons. The rules are in [the protocol](/docs/spec):
+This page explains the reasoning. The rules are in [the protocol](/docs/spec):
 [Terms](/docs/spec/terms) for a row's placement,
 [Taking up a partition](/docs/spec/receiving#taking-up-a-partition) and
 [Rows that exclude an identity](/docs/spec/receiving#rows-that-exclude-an-identity).
 
 ## Row placement
 
-Every synced row has a placement, of three parts:
+Every synced row has a placement with three parts:
 
-| Part | Where it comes from | What it decides |
+| Part | Source | Decides |
 | --- | --- | --- |
-| Partition | a column of the row that is never changed, named by the app. A table with none is one partition | which devices hold the row: those that hold its partition |
-| Arrival | the sync actor's version when it inserted the row | which page the row is in, for a device that holds its partition in part |
-| Visibility | the app's check, when the row is inserted. Usually everyone | which identities the sync actor sends the row to: all, all but some, or some only |
+| Partition | a column of the row that never changes, named by the app. A table without one is a single partition | which devices hold the row: the ones that hold its partition |
+| Arrival | the sync actor's version when it inserted the row | which page the row is in, for a device that holds only part of its partition |
+| Visibility | the app's check, when the row is inserted. Usually everyone | which identities the sync actor sends the row to: all, all but some, or only some |
 
 A fourth declaration gives a row no placement of its own: **it follows
-another row**, named by columns that are never changed, and has that row's
+another row**, named by columns that never change, and takes that row's
 placement.
 
-The parts are used by different sides, and that is the whole division of
-work:
+Each side uses different parts, and that is the entire division of work:
 
-- **The device chooses what it holds**, by partition and by range. It is a
-  matter of room and of what the person is looking at. The sync actor
-  need not know what a device holds.
-- **The sync actor decides what excludes whom.** It is a matter of what
-  may be seen, so it cannot be left to a device
+- **The device chooses what it holds**, by partition and by range. That
+  depends on storage space and on what the user is looking at. The sync
+  actor does not need to know what a device holds.
+- **The sync actor decides which rows exclude whom.** That is a question of
+  what may be seen, so it cannot be left to a device
   ([Access control](/docs/architecture/access)).
 
-## What follows for every part
+## Rules for every part
 
-- **A column that places a row is never changed.** A partition column, and
-  the columns that name the row another follows. An update to one is
-  rejected, and the device is given the value back. A column of the key
-  is such a column already.
-- **Moving a row is a delete and an insert** under a new key, as it is
-  between sync actors ([Tables](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
-- **Both sides declare the same**, and the check compares them
+- **A column that places a row never changes.** That covers a partition
+  column and the columns that name the row another row follows. An update
+  to one is rejected, and the device gets the current value back. Key
+  columns already behave this way.
+- **Moving a row is a delete and an insert** under a new key, the same as
+  moving it between sync actors ([Tables](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
+- **Both sides declare the same placement**, and the check compares them
   ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)): which column
-  is a table's partition, and which row a table's rows follow. Whom a row
-  excludes lives on the server only, as a column's resolution does.
+  is a table's partition, and which row a table's rows follow. Which
+  identities a row excludes is defined on the server only, like a column's
+  resolution.
 - **An insert that meets an existing row** (two devices made the same key)
-  is taken as an update, so it must name the same partition and the same
+  is treated as an update, so it must name the same partition and the same
   row to follow, or it is rejected.
 
 ## Partitions
 
 The app names one column of a table as its partition: an event's calendar,
-a line's channel. Its rows with one value there are one partition.
+a line's channel. The rows that share one value in that column form one
+partition.
 
-- **A device holds the partitions the app holds** (`hold()`, for as long as a screen shows one). Once nothing does, its rows
-  stay a while, and then leave the device. Which there are is the app's to know, usually from a full table
+- **A device holds the partitions the app holds** (`hold()`, for as long as a screen shows one). Once nothing holds a partition, its rows
+  stay for a while and then leave the device. Knowing which partitions exist is the app's job, usually from a full table
   that lists them (the calendars, the channels).
-- **Whole or in pages is a separate choice.** A range is always a range of
+- **Whole or paged is a separate choice.** A range is always a range of
   one partition. A full table is one partition held from the start; a
-  paged table is one partition held in part; a table can be partitioned and
-  paged at once, and nothing new is needed for it.
-- **Taking a partition up is asking for a page of it**: its newest page,
-  and for a full table the older ones after it until none is left. It is answered in its place among the sync actor's other
-  messages, as a page is, so what comes after it is newer.
-- **Changes are sent to every device, and a device passes over what it does
-  not hold.** An insert carries the row, so the device reads its partition
-  from it. That keeps the sync actor from having to remember what each
-  socket holds, which a sleeping actor would have to write down.
-- **Starting over, the sync actor sends nothing of a table that is
-  partitioned or paged.** It does not know which partitions a device held. The device asks again, once it has caught
-  up, for those the app is holding.
-- **It is not a read rule.** An identity that may connect may ask for any
-  partition.
+  paged table is one partition held in part; a table can be both
+  partitioned and paged, and that needs nothing new.
+- **Taking up a partition means asking for a page of it**: its newest page,
+  and for a full table the older pages after it until none is left. The sync actor answers in order with its other
+  messages, as it does for any page, so whatever arrives after the answer is newer.
+- **Changes go to every device, and a device skips what it does not
+  hold.** An insert carries the row, so the device reads the partition
+  from it. The sync actor then does not have to remember what each
+  socket holds, which a sleeping actor would have to write to storage.
+- **On a full resync, the sync actor sends nothing of a table that is
+  partitioned or paged.** It does not know which partitions the device held. Once the device has caught
+  up, it asks again for the partitions the app is holding.
+- **A partition is not a read rule.** Any identity that may connect may
+  ask for any partition.
 
 ## Rows that follow a row
 
 A table names the row each of its rows follows, its `parent`: a reaction names its
 line, by the columns that hold the line's key.
 
-- **Such a row is held where its row is held.** A device keeps a row that
-  arrives if it has the row it follows, and passes over it if not. It
-  keeps nothing more to know this.
-- **It is sent with its row.** A page of lines carries the reactions to
-  them. A device that lets a range go lets go of the rows that followed
-  its rows.
-- **It ends with its row.** Deleting a row deletes the rows that follow
-  it, on the sync actor and on every device, without a delete being sent
+- **A following row is held where its parent is held.** A device keeps an
+  arriving row if it has the row it follows, and skips it if not. The
+  device stores nothing extra to decide this.
+- **It is sent with its parent.** A page of lines carries the reactions to
+  them. A device that lets go of a range also lets go of the rows that
+  followed the rows in it.
+- **It ends with its parent.** Deleting a row deletes the rows that follow
+  it, on the sync actor and on every device, without sending a delete
   for each. If the sync actor refuses the delete, the device shows them all again. An insert that names a row the sync actor does not have is
-  answered *gone*, so no tombstone need be remembered for it.
+  answered *gone*, so the actor does not need to keep a tombstone for it.
 - **A row may follow a row that follows another.** Its placement is found
-  by following them.
-- **A row whose parent a device does not have is not held**, and is not
-  fetched for its own sake. A change the device made to it is still sent:
-  a change needs no row on the device.
-- **It excludes whomever its row excludes**, and whomever its
+  by following the chain.
+- **A device does not hold a row whose parent it does not have**, and does
+  not fetch it for its own sake. A change the device made to such a row is
+  still sent: sending a change does not require the row on the device.
+- **It excludes every identity its parent excludes**, plus any that its
   own check adds.
 
-**Deleting a row and letting it go are not the same.**
+**Deleting a row and letting it go are different.**
 
 | | The row is deleted | The device lets it go |
 | --- | --- | --- |
-| On this device | it goes, with what followed it | it goes, with what followed it |
-| On the sync actor and other devices | the same | nothing happens: they are told nothing |
-| Changes to the rows that followed it, not yet sent | are sent, and answered *gone* | are sent, and applied |
-| A row made again under its key | is another row: nothing that followed the first is seen with it | |
-| Taken up again | | it comes back with all that follows it |
+| On this device | the row is removed, with the rows that followed it | the row is removed, with the rows that followed it |
+| On the sync actor and other devices | the same | nothing happens: they are not notified |
+| Unsent changes to the rows that followed it | are sent, and answered *gone* | are sent, and applied |
+| A row made again under its key | is a different row: nothing that followed the first appears with it | |
+| Taken up again | | the row comes back with everything that follows it |
 
-This is what a foreign key with "on delete cascade" says, and the app
-declares it as its library does. Mofu does not ask SQLite to enforce it:
+This is what a foreign key with "on delete cascade" expresses, and the app
+declares it the way its library does. Mofu does not ask SQLite to enforce it:
 rows still arrive one at a time
 ([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
 
@@ -132,98 +133,99 @@ rows still arrive one at a time
 A page carries each of its rows with everything that follows it, in one message. So what follows one row is bounded: **2,000,000 bytes, as
 the actor sends them**. The row itself is not counted.
 
-- **It is counted as it is sent**: each row that follows, and those that follow them, as the JSON a page carries it in. So a page is never more than a row and
+- **The size is counted as sent**: each row that follows, and the rows that follow those, as the JSON a page carries it in. So a page is never more than a row and
   2,000,000 bytes after it, whatever the rows hold.
-- **The write that would pass it is rejected**, like one the app's check refuses, and changes nothing: an insert, or an update that makes a row
-  larger. A device learns it when it syncs, so one that was offline may have its write handed back.
-- **The row they follow is written as freely as before.** A message with its reactions full is still edited.
-- **What may grow without end is a partition of its own**: the replies to a line, not its reactions.
+- **The actor rejects a write that would exceed the bound**, the same way it rejects one the app's check refuses, and the write changes nothing. This applies to an insert, and to an update that makes a row
+  larger. A device learns of the rejection when it syncs, so a device that was offline may have its write handed back.
+- **Writes to the parent row are as unrestricted as before.** A message whose reactions are at the bound can still be edited.
+- **Anything that can grow without bound should be a partition of its own**: the replies to a line, not its reactions.
 
-The actor keeps the count with each row that others follow, and adds to it at every write of one that follows: it does not read them to
-know. That is no write of the row itself. Its version stands and nobody is sent it. Measured in workerd on a laptop, with one line and small rows that follow it:
+The actor keeps the count on each row that others follow, and adds to it on every write of a following row, so it never reads those rows to
+know the total. Updating the count is not a write of the parent row: its version stays the same and no one is sent it. Measured in workerd on a laptop, with one line and small rows that follow it:
 
-| Rows that follow the line | The page | The actor: reading and sending it | One more row | Deleting the line, on the actor |
+| Rows that follow the line | Page size | Actor: reading and sending the page | Adding one row | Deleting the line, on the actor |
 | --- | --- | --- | --- | --- |
 | 10 | under 0.1 MB | 2 ms | reads 10 rows, writes 4 | 2 ms |
 | 1,000 | 0.1 MB | 11 ms | reads 10 rows, writes 4 | 3 ms |
 | 5,000 | 0.6 MB | 27 ms | reads 10 rows, writes 4 | 3 ms |
 
-- **One more row costs the same however many there are.** Without the count it read 8 rows and wrote 3.
-- **A page, and a delete of the line, read every one of them.** The delete writes each of them too, and is billed for it.
-- **On the device the app's table needs an index that begins with the columns that name the parent**, as for any foreign key. A reaction's key
-  begins with its message, so it has one. Without one, each delete of a message looks through the whole table.
-- **A row is counted as it was when it was last written.** Where a new definition gives its table a column, a row written before is sent with that column and
-  was counted without it, until it is written again. A row that was there before its table had a parent is not counted until then. What is kept still agrees with itself, and what is deleted takes away what it added.
-  So a page may then be more than the bound, by what the column adds to each row. Tried with the smallest rows there are, 18,756 of them to the bound: one column with a default of
-  20 bytes made their page 2.6 MB, and five made it 5.0 MB. A host takes a message of 32 MiB, which they would pass with 1,700 bytes more in each row. Nothing counts them again
-  at a new definition: that reads every row that has a parent, in an actor that is starting.
+- **Adding a row costs the same however many there are.** Without the count it read 8 rows and wrote 3.
+- **A page, and a delete of the line, read every following row.** The delete also writes each of them, and is billed for it.
+- **On the device, the app's table needs an index that begins with the columns that name the parent**, as any foreign key does. A reaction's key
+  begins with its message, so it has one. Without one, each delete of a message scans the whole table.
+- **A row is counted at the size it had when it was last written.** When a new definition adds a column to its table, a row written earlier is sent with that column but
+  was counted without it, until it is written again. A row that existed before its table had a parent is not counted until then. The stored count stays consistent with itself: a deleted row subtracts exactly what it added.
+  So a page may then exceed the bound, by what the column adds to each row. Tested with the smallest possible rows, 18,756 of them to reach the bound: one column with a 20-byte default
+  made their page 2.6 MB, and five such columns made it 5.0 MB. A host accepts a message of 32 MiB, which those rows would exceed with 1,700 more bytes in each. Nothing recounts rows
+  when a new definition arrives: that would read every row that has a parent, in an actor that is starting.
 
 ## Rows that exclude someone
 
-When a row is inserted, the app's check may say its visibility: the
-identities that are never sent it (`hiddenFrom`), or the only identities
+When a row is inserted, the app's check may set its visibility: the
+identities that are never sent the row (`hiddenFrom`), or the only identities
 that are (`visibleTo`). A row excludes everyone it is not sent to,
-whichever way it was said, and all that follows holds for both.
+whichever way that was expressed, and everything below applies to both.
 
-| | Sent to | For |
+| | Sent to | Use case |
 | --- | --- | --- |
-| nothing said | everyone connected to the sync actor | nearly every row |
-| `hiddenFrom` | everyone but those named | someone blocked |
-| `visibleTo` | those named, and no one who comes later | what was made for a few people who will not change: a block, a note to two colleagues |
+| nothing set | everyone connected to the sync actor | nearly every row |
+| `hiddenFrom` | everyone except the identities named | someone blocked |
+| `visibleTo` | the identities named, and no one who comes later | rows made for a few people who will not change: a block, a note to two colleagues |
 
-A sync actor is the boundary that moves: who may connect is asked each
-time. A row's visibility is a boundary that does not.
+A sync actor is the boundary that moves: who may connect is checked every
+time. A row's visibility is a boundary that does not move.
 
-- **It is said once, by the server, and stored by Mofu** with the row's
+- **The server sets it once, and Mofu stores it** with the row's
   versions. It is not a column the app declares: such a column is synced,
-  and would travel to the row's writer and tell them.
-- **Nothing later changes it.** Unblocking someone does not deliver what
-  was kept while they were blocked. That is what "fixed when it is made"
-  means here, and it is what makes it cheap.
+  so it would reach the row's writer and reveal the visibility to them.
+- **Nothing changes it later.** Unblocking someone does not deliver the
+  rows withheld while they were blocked. That is what "fixed when it is
+  made" means here, and it is what makes visibility cheap.
 - **Everything the sync actor sends goes through one filter**: changes as
-  they happen, what a device missed, the whole on starting over,
-  pages, and rows asked for by key (which are answered *gone*). There is
-  one place in the core where a row is handed to a socket, and the filter
-  is there. A row that excludes someone that slips past is a leak, so each of
+  they happen, what a device missed, the full state on a full resync,
+  pages, and rows requested by key (which are answered *gone*). The core
+  has one place where a row is given to a socket, and the filter
+  is there. A row that slips past to someone it excludes is a leak, so each of
   those paths has a vector.
-- **A message may arrive empty.** A device still hears that the version
-  moved, so it never takes a kept row for a message it missed.
-- **The writer is told nothing.** Their row was applied, and they are
-  told so. Their other devices receive it.
-- **The writer always sees their row.** A check that leaves the writer
-  out is refused, and reported on the server. Mofu does not add them:
+- **A message may arrive empty.** The device still learns that the version
+  moved, so it never mistakes a withheld row for a message it missed.
+- **The writer learns nothing about it.** Their row was applied, and they
+  are told so. Their other devices receive it.
+- **The writer always sees their own row.** A check that leaves the writer
+  out is refused, and reported on the server. Mofu does not add the writer:
   it never widens what a check said. The server's own writes have no
-  writer, and may be for anyone.
-- **Two inserts of one key are one row only if they are for the same
-  identities.** Otherwise the second is refused: coalescing them would
-  send what one writer wrote to those the other chose.
+  writer, and may be visible to anyone.
+- **Two inserts of one key are one row only if they are visible to the
+  same identities.** Otherwise the second is refused: coalescing them would
+  send what one writer wrote to the identities the other writer chose.
 - **A page costs what the actor reads, not what it sends.** There is no
   index by identity. The actor reads the next rows of the partition,
-  sends those the reader may see, and says how far it looked; a page
-  may be empty and the reader asks on.
+  sends the ones the reader may see, and reports how far it looked; a page
+  may be empty, and the reader keeps asking.
 - **Not offered**: changing a row's visibility later, visibility by
-  role or by another table, visibility of single columns, and taking
-  back what was sent.
-- **To the identity it excludes, the row is not there.** A change to
-  its key from that identity is answered as a change to a missing row.
-- **It costs only where it is used.** A change is sent to every socket as
-  one message unless one of its rows excludes someone; only then is it
-  made again for that identity.
-- **A database is one identity's at a time.** It says on connecting whose
-  rows it holds, and one that connects as someone else takes the sync
-  actor whole again: what it held was sent to another reader.
-- **It is for the exception.** Readers who should see different rows as a
-  rule belong in different sync actors. Such rows are a few among many,
-  and where they are many a reader's pages come back thin.
+  role or by another table, visibility of single columns, and retracting
+  what was already sent.
+- **To an identity it excludes, the row does not exist.** A change to
+  its key from that identity is answered like a change to a missing row.
+- **It costs only where it is used.** A change goes to every socket as
+  one message unless one of its rows excludes someone; only then is the
+  message built again for that identity.
+- **A database belongs to one identity at a time.** On connecting, it
+  states whose rows it holds, and a database that connects as someone else
+  gets a full resync of the sync actor: what it held was sent to a
+  different reader.
+- **It is for exceptions.** Readers who normally see different rows
+  belong in different sync actors. Excluded rows should be a few among
+  many; where they are many, a reader's pages come back thin.
 
-## A chat, as an example
+## Example: a chat
 
 <Callout title="Not released" type="warn">
-The code is taken from [the example app](/docs/build), and may change before the first release. In TypeScript it is built, but
-for [what is listed as missing](/docs/reference/packages#not-there-yet). In Swift, Kotlin and Rust nothing is.
+The code comes from [the example app](/docs/build) and may change before the first release. The TypeScript version is built, except
+for [what is listed as missing](/docs/reference/packages#not-there-yet). Nothing is built in Swift, Kotlin or Rust.
 </Callout>
 
-Where a row belongs is said with its table, and is in the sync definition, which the server and
+A table declares where its rows belong. The declaration is part of the sync definition, which the server and
 every device share ([The sync definition](/docs/architecture/definition)):
 
 ```ts title="server/schema.ts"
@@ -234,7 +236,7 @@ export const reactions = synced(
 )
 ```
 
-Whom a row excludes is the server's alone to say, in its check:
+Only the server says which identities a row excludes, in its check:
 
 ```ts title="server/workspace.ts"
 messages: ({ identity, before, after }, db) => {
@@ -247,17 +249,17 @@ messages: ({ identity, before, after }, db) => {
 },
 ```
 
-A device holds `channels` and `tasks` whole, the messages of the channels
-it has open by the newest page, and the reactions to the messages it has.
+A device holds `channels` and `tasks` whole, the newest page of messages
+for each channel it has open, and the reactions to the messages it has.
 A message from someone a member had blocked never reaches that member,
-nor do the reactions to it.
+and neither do the reactions to it.
 
 ## What is not settled
 
-- What it costs to catch up a device that was away for long. It is sent
-  every row changed since, for partitions it does not hold too,
-  or it starts over. The sync actor does not skip ahead to the newest
-  page of a busy partition: that took a rule of its own, and was left out.
-- Rows that have a parent and a partition of their own: hidden and deleted as their parent is, and held apart from it, for what follows one row without end. A definition that says both is refused today, so that it can be given a meaning later.
+- What it costs to catch up a device that was away for a long time. It is
+  sent every row changed since, including rows of partitions it does not
+  hold, or it gets a full resync. The sync actor does not skip ahead to the
+  newest page of a busy partition: that needed a rule of its own, and was left out.
+- Rows that have both a parent and a partition of their own: hidden and deleted with their parent, but held separately from it, for cases where what follows one row grows without bound. A definition that declares both is refused today, so that it can be given a meaning later.
 - Whether deleting a row should be able to leave the rows that follow it
   (a line taken back whose reactions are kept). This page says no.

@@ -1,36 +1,34 @@
 ---
-title: Turn sync on where there is already data
+title: Add sync to an app with existing data
 ---
 
-For an app that gains sync after its users have data, or a person who
-signs in on a second device that already has some.
+Use this guide when your app adds sync after its users already have data, or when a person signs in on a second device
+that already has some.
 
 <Callout title="Not released" type="warn">
-Nothing is released. The steps on the server were run as a trial, described below; those [on a device that had no sync](#where-the-app-had-no-sync) were run on what is built.
-The code is taken from the example apps and may change before the first release ([Packages](/docs/reference/packages#the-proposed-api)).
+Nothing is released. The server steps were run as a trial, described below. The steps [for a device that had no sync](#where-the-app-had-no-sync) were run against the code that is built.
+The code comes from the example apps and may change before the first release ([Packages](/docs/reference/packages#the-proposed-api)).
 </Callout>
 
-The server comes first, if it had the data. Then the devices.
+Start with the server, if it had the data. Then move on to the devices.
 
 ## On the server
 
-A Durable Object that has rows already copies them into the synced tables when it next
-starts.
+A Durable Object that already has rows copies them into the synced tables the next time it starts.
 
 <Steps>
 <Step>
 
-**Give the synced tables names of their own.** They begin empty, and have the shape Mofu
-asks for ([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)):
-keys a device can make, and none of the columns the old sync kept for itself, such as its clocks and its
-cursors. A table whose shape is right already is renamed by a migration, and a new one made
-under its name.
+**Give the synced tables their own names.** They start empty and have the shape Mofu requires
+([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)):
+keys a device can generate, and none of the columns the old sync kept for its own use, such as its clocks and its
+cursors. If a table already has the right shape, rename it in a migration and create the new table under its old name.
 
 </Step>
 <Step>
 
-**Write the copy.** It goes in the order the rows are to have, and says whom each row is for. It takes a
-thousand rows at a time, and deletes them in the same transaction: what is left is what is still to do.
+**Write the copy.** Copy the rows in the order they should have, and say who each row is for. Take a thousand rows at a
+time and delete them from the old table in the same transaction, so whatever remains is what is still left to copy.
 
 ```ts title="server/old-chat.ts"
 // The next lines, oldest first, in one transaction. False when none is left.
@@ -55,8 +53,8 @@ export async function takeOldChat(ctx: DurableObjectState, mofu: WorkspaceActor[
 </Step>
 <Step>
 
-**Run it as the actor starts**, after Mofu, which has run the app's migrations (`migrate`) by then. Each waits for the one before, and
-the first request for them all. Where one throws, nothing is answered.
+**Run it when the actor starts**, after Mofu, which has already run the app's migrations (`migrate`) by then. Each step
+waits for the one before it, and the first request waits for all of them. If one throws, no request is answered.
 
 ```ts
 export class WorkspaceActor extends SyncActor<Env> {
@@ -72,62 +70,63 @@ export class WorkspaceActor extends SyncActor<Env> {
 </Step>
 <Step>
 
-**Leave the old table in the app's schema**, outside `synced`. An actor copies when it next wakes, and that may be in a year.
-Migrations run before the copy, so a release that drops the table loses the rows of every actor that
-has slept since. Empty, it costs nothing. To be rid of it, the app first wakes every actor it has.
+**Keep the old table in the app's schema**, outside `synced`. An actor copies the next time it wakes, and that may be a
+year from now. Migrations run before the copy, so a release that drops the table loses the rows of every actor that has
+been asleep since. An empty table costs nothing. To remove it, first wake every actor the app has.
 
 </Step>
 </Steps>
 
-<Callout title="From here on, do not set the Durable Object back in time" type="warn">
+<Callout title="From here on, never roll the Durable Object back in time" type="warn">
 An app that has used Cloudflare's point-in-time recovery (`ctx.storage.onNextSessionRestoreBookmark`) must not use it on a Durable Object that
-syncs. Its versions go back with its rows, the devices are not told, and they differ from it for good. Nothing shows as an error.
-Version 1 of Mofu has no way to do it safely.
+syncs. The actor's versions roll back along with its rows, the devices are not notified, and they stay out of step with it for good. No error appears anywhere.
+Version 1 of Mofu has no safe way to do this.
 
-- **Before**: look for `onNextSessionRestoreBookmark` in the app's code, and in what its operators run, and take it out.
-- **If the copy itself went wrong**, before any device has connected, going back is still safe. After one has, it is not.
-- **Instead**: mend the rows with `mofu.update`, `mofu.insert` and `mofu.delete`, which every device follows; and keep an export of the tables
-  if the app must be able to look at yesterday.
+- **Before you start**: search the app's code, and whatever its operators run, for `onNextSessionRestoreBookmark`, and remove it.
+- **If the copy itself went wrong** before any device has connected, rolling back is still safe. Once a device has connected, it is not.
+- **Instead**: fix the rows with `mofu.update`, `mofu.insert` and `mofu.delete`, which every device follows, and keep an export of the tables
+  if the app must be able to look at yesterday's data.
 
-More is on [The app's sync actors](/docs/architecture/actors#do-not-set-one-back-in-time).
+Read more in [The app's sync actors](/docs/architecture/actors#do-not-set-one-back-in-time).
 </Callout>
 
-What refers to a row, and what stood for its place:
+The old sync referred to rows, and to positions in a list, in its own ways. Here is what to write for each:
 
-| The old sync had | What is written |
+| The old sync had | What to write |
 | --- | --- |
-| the id a device gave to what it sent, to know it again | the row's key. What a device still has waiting then meets its own row, and is not a second one |
-| a reaction, a vote, a reply by the number of a line | the key of that line |
-| how far someone has read, as the number of a line | the [arrival](/docs/architecture/server#the-order-rows-arrived-in) of that line, asked in the same transaction: an inserted row has it at once |
-| the order of reactions, votes or pins, as a number | nothing: they are inserted in that order |
-| a chat only two people see | `visibleTo`, with the two |
+| The ID a device attached to what it sent, so it could recognize it later | The row's key. Anything the device still has waiting then matches its own row instead of creating a second one |
+| A reaction, a vote or a reply that refers to a line by its number | The key of that line |
+| How far someone has read, as a line number | The [arrival](/docs/architecture/server#the-order-rows-arrived-in) of that line, read in the same transaction: an inserted row has it immediately |
+| The order of reactions, votes or pins, as a number | Nothing: insert them in that order |
+| A chat only two people can see | `visibleTo`, with the two |
 
-Where lines are looked up by what refers to them, they are deleted last: the copy then goes on from the newest
-line already copied, and not from the oldest left.
+If lines are looked up by what refers to them, delete the lines last. The copy then continues from the newest line
+already copied, not from the oldest one left.
 
 What to watch for:
 
-- **Do not ask whether the new table is empty.** Someone may have deleted every row, and the old ones would come back.
-- **A part is small for the memory it takes.** 100,000 messages at once took 193 MB, and a Durable Object has 128. A thousand
+- **Do not check whether the new table is empty.** Someone may have deleted every row, and the old rows would come back.
+- **Keep each chunk small, because of the memory it takes.** Copying 100,000 messages at once took 193 MB, and a Durable Object has 128. A thousand
   at a time took 33.
-- **All the parts together have 30 seconds**, which is what a Durable Object has to start. Past that it is reset. Whether it then goes on from the
-  parts already stored has [not been tried on Cloudflare](/docs/project/open-questions).
-- **Old messages are not news.** `onChange` is told of every row copied. Where it notifies people, it first asks
-  `ctx.storage.kv.get('oldChatCopied')`, and notifies no one until that is there. Nothing but the copy can change the
-  actor before then, since no request is answered, so no news is lost.
-- **That it is done is stored, not kept in a field.** What `onChange` threw on is told it again later, after a stop too. A field that begins true at every start would silence that too, long after the copy.
-- **What was taken back is not brought back.** Where a device may still send such a row again, the server
-  keeps its id, in a table of its own or as a row that says so, and the check refuses it.
-- **Old files stay where they are.** A column of attachments names only files Mofu has stored.
-  The app keeps the old names in a text column beside it, and serves those files as it did.
-- **Apps not yet updated speak the old protocol.** Either they are told to update, or the old
-  handlers stay for a time, and read the new tables and write them through Mofu's `insert`, `update` and `delete`. Where
-  they judge by clocks of their own, they keep those in a table that is not synced.
+- **All the chunks together get 30 seconds**, which is how long a Durable Object has to start. After that it is reset. Whether it then continues from the
+  chunks already stored has [not been tried on Cloudflare](/docs/project/open-questions).
+- **Old messages are not news.** `onChange` receives every copied row. If it notifies people, have it read
+  `ctx.storage.kv.get('oldChatCopied')` first and notify no one until that value is set. Nothing but the copy can change the
+  actor before then, because no request is answered, so no news is lost.
+- **Store the fact that the copy is done. Do not keep it in a field.** `onChange` is called again later with anything it threw on, even after the actor has stopped and started. A field that starts out true at every start would silence those calls too, long after the copy.
+- **Rows that were taken back do not come back.** If a device may still send such a row again, the server
+  keeps its ID, in a separate table or as a row that says so, and the check refuses it.
+- **Old files stay where they are.** An attachment column can name only files that Mofu has stored.
+  Keep the old names in a text column next to it, and serve those files the way the app did before.
+- **Apps that have not updated yet speak the old protocol.** Either tell them to update, or keep the old
+  handlers for a while and have them read the new tables and write to them through Mofu's `insert`, `update` and `delete`. If
+  the handlers decide by clocks of their own, keep those clocks in a table that is not synced.
 
-The chat of a real app was copied by this table, in Cloudflare's runtime on a laptop, with made-up lines and, as it was before
-Mofu's `insert` was built, a stand-in for it: its own 56 migrations, then up to 2,000 lines with reactions, votes, replies, pins and read marks. What each
-person saw, in what order and how much of it unread was the same before and after.
-That was all at once. Going a part at a time, stopped twice and started again, was tried with one plain table.
+The chat of a real app was copied using this table, in Cloudflare's runtime on a laptop, with made-up lines. Mofu's
+`insert` was not built yet, so a stand-in took its place. The trial ran the app's own 56 migrations, then copied up to
+2,000 lines with reactions, votes, replies, pins and read marks. What each person saw, in what order, and how much of it
+was unread were the same before and after.
+That trial copied everything at once. Copying one chunk at a time, stopped twice and started again, was tried with one plain table.
 
 Why it works this way: [What Mofu does there](/docs/architecture/server#what-mofu-does-there).
 
@@ -135,29 +134,29 @@ Why it works this way: [What Mofu does there](/docs/architecture/server#what-mof
 
 ### Where the app had a sync of its own
 
-The device has rows, and may have changes the old sync has not sent. Both are kept until Mofu has the actor's rows:
+The device has rows, and may have changes the old sync has not sent yet. Keep both until Mofu has the actor's rows:
 
-1. The synced tables are new ones, with names of their own. They begin empty, and Mofu asks nothing.
-2. The app goes on with its old tables and its old sync, as if nothing had changed. Started offline, it shows what it did, and
-   what is written waits where it did.
-3. Online, the old sync sends all it has, to the old handlers. Then the app holds Mofu's actor and waits for `synced`.
-4. In one transaction, the app looks whether the old sync has anything waiting and, if not, notes that it has moved. From then on it shows the new
-   tables and writes to them. If something was written meanwhile, it goes back to 3.
+1. Create the synced tables as new tables with their own names. They start empty, and Mofu asks for nothing.
+2. The app keeps using its old tables and its old sync, as if nothing had changed. If it starts offline, it shows what it
+   showed before, and writes wait where they waited before.
+3. Once online, the old sync sends everything it has to the old handlers. Then the app holds Mofu's actor and waits for `synced`.
+4. In one transaction, the app checks whether the old sync has anything waiting and, if not, records that it has moved. From then on it shows the new
+   tables and writes to them. If something was written in the meantime, it goes back to step 3.
 
-The old changes are not written again into the new tables: they would count as made now, and win over what another device wrote since.
+Do not write the old changes into the new tables again. They would count as made now, and would win over anything another device wrote since.
 
 ### Where the app had no sync
 
-The rows stay in the tables they are in. A synced table on a device has a column that says which sync actor a row belongs to. Where it is null,
-the row is this device's alone and Mofu leaves it be. **Setting it is what makes the row synced**, and takes one `UPDATE`.
+The rows stay in the tables they are in. On a device, a synced table has a column that says which sync actor a row belongs to. While that column is null,
+the row belongs to this device alone and Mofu leaves it alone. **Setting the column is what makes the row synced**, and it takes one `UPDATE`.
 
-The code is a small app of todos, [`examples/todos`](https://github.com/Chiji1108/mofu-sync/tree/main/examples/todos), that kept them in the browser and
-gains sync. Its tests open databases from before in it. [What was tried](#what-was-tried) is below.
+The code comes from a small todo app, [`examples/todos`](https://github.com/Chiji1108/mofu-sync/tree/main/examples/todos), that kept its todos in the browser and
+then adds sync. Its tests open databases from before the change in it. See [What was tried](#what-was-tried) below.
 
 <Steps>
 <Step>
 
-**Add the column, and leave it null.** It is named as the kind of sync actor is, here `person`:
+**Add the column and leave it null.** Name it after the kind of sync actor, here `person`:
 
 ```ts title="todos/web/schema.ts"
 const person = text()
@@ -166,13 +165,13 @@ export const lists = sqliteTable('lists', { person, ...columns.list })
 export const todos = sqliteTable('todos', { person, ...columns.todo })
 ```
 
-Where the rows have random ids already, the migration is one `ALTER TABLE … ADD` for each table, and the next step is not needed.
+If the rows already have random IDs, the migration is one `ALTER TABLE … ADD` for each table, and you can skip the next step.
 
 </Step>
 <Step>
 
-**Where the ids are numbers, make them the device's own.** Every device counted from 1, so the first todo of a phone and the first of a
-laptop would be taken for one. In the same migration each id, and each column that names one, gets something before it that no other device has:
+**If the IDs are numbers, make them unique to the device.** Every device counted from 1, so a phone's first todo and a
+laptop's first todo would be mistaken for the same row. In the same migration, prefix each ID, and each column that refers to one, with a value no other device has:
 
 ```sql title="todos/web/drizzle/0001_sync.sql"
 CREATE TABLE `before_sync` AS SELECT lower(hex(randomblob(16))) AS `device`;
@@ -181,17 +180,17 @@ INSERT INTO `__new_todos`("person", "id", "listId", "title", "done", "createdAt"
   SELECT null, `device` || '-' || "id", `device` || '-' || "listId", "title", "done", "createdAt" FROM `todos`, `before_sync`;
 ```
 
-<Callout title="Read what Drizzle Kit writes" type="warn">
-Where a table is made anew, Drizzle Kit 0.31 copies the new column too: `SELECT "person", "id", …`. The old table has none, and SQLite then
-takes `"person"` for the word and not a column: every row is said to belong to a sync actor called `person`. Write `null` in its place.
-**`mofu check` finds it**, before a release: it runs the migrations in an SQLite that never takes a name for a word
-([In CI](/docs/architecture/definition#how-agreement-is-known)). And Mofu does not open such a database, and says so.
+<Callout title="Review the migration Drizzle Kit writes" type="warn">
+When it recreates a table, Drizzle Kit 0.31 copies the new column too: `SELECT "person", "id", …`. The old table has no such column, so SQLite
+reads `"person"` as a string and not as a column, and every row claims to belong to a sync actor called `person`. Write `null` in its place.
+**`mofu check` catches this** before a release: it runs the migrations in an SQLite that never reads a name as a string
+([In CI](/docs/architecture/definition#how-agreement-is-known)). Mofu also refuses to open such a database, and says so.
 </Callout>
 
 </Step>
 <Step>
 
-**Declare the tables as synced on the server**, with the same columns but that one
+**Declare the tables as synced on the server**, with the same columns except that one
 ([Tables](/docs/architecture/tables)):
 
 ```ts title="todos/server/schema.ts"
@@ -202,7 +201,7 @@ export const todos = synced(sqliteTable('todos', columns.todo), { columnStrategi
 </Step>
 <Step>
 
-**Once somebody has signed in, open Mofu, and then give the rows to their sync actor:**
+**Once someone has signed in, open Mofu, then assign the rows to their sync actor:**
 
 ```ts title="todos/web/sync.ts"
   // What was on this device alone is now the person's, and so is sent. At the next start there is nothing left to give.
@@ -212,13 +211,13 @@ export const todos = synced(sqliteTable('todos', columns.todo), { columnStrategi
   ])
 ```
 
-Each row is recorded as an insert and sent as any other. It is safe to run at every start, and nothing has to be noted as done: what was given is no longer
-null. A row that follows another ([Where a row belongs](/docs/architecture/placement)) is given after the one it follows.
+Mofu records each row as an insert and sends it like any other. Running this at every start is safe, and you do not need to record that it is done: a row that was
+assigned is no longer null. Assign a row that follows another ([Where a row belongs](/docs/architecture/placement)) after the row it follows.
 
 </Step>
 <Step>
 
-**Until then the app works as it did.** With nobody signed in, what is written has null there, and is given with the rest when someone does:
+**Until then, the app works as it did.** With nobody signed in, new rows have null in that column, and they are assigned with the rest when someone signs in:
 
 ```ts title="todos/web/todos.ts"
 export const add = (listId: string, title: string) =>
@@ -230,27 +229,27 @@ export const add = (listId: string, title: string) =>
 
 What to watch for:
 
-- **After `mofu()`, not in a migration.** What a migration writes is not recorded. One that fills the column would leave rows that are shown and never sent, so
-  Mofu does not open a database where a table it has not synced before is like that.
-- **Where the rows are a copy of what the server has**, delete them in the migration, and the server's arrive. Given to the actor they
-  would be new writes, and older than what they meet.
-- **The order of the rows.** An app that sorted by its number sorts by a column of its own, such as `createdAt`.
-- **Whose rows they are.** The file the app had becomes that of the first person who signs in. Mofu does not open it for another, who gets
+- **Assign the rows after `mofu()`, not in a migration.** Mofu does not record what a migration writes. A migration that fills the column would leave rows that are shown and never sent, so
+  Mofu refuses to open a database where a table it has not synced before is in that state.
+- **If the rows are a copy of what the server has**, delete them in the migration and let the server's rows arrive. Assigned to the actor, they
+  would be new writes, and older than the rows they meet.
+- **Row order.** An app that sorted by its numeric ID now sorts by a column of its own, such as `createdAt`.
+- **Who owns the rows.** The file the app had becomes the file of the first person who signs in. Mofu does not open it for anyone else, who gets
   [a file of their own](/docs/build/invite-teammates).
-- **The same thing made on two devices**, a list called Home on each, is two lists. Nothing knows that they were meant as one.
-- **Foreign keys between synced tables go**, as rows arrive one by one ([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
+- **The same thing created on two devices**, such as a list called Home on each, becomes two lists. Nothing knows that they were meant to be one.
+- **Drop foreign keys between synced tables**, because rows arrive one at a time ([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
 
 ### What was tried
 
-In a Chrome, with the example's migrations and its own code, over the client and the server that are built:
+These ran in Chrome, with the example's migrations and its own code, on the client and the server that are built:
 
-- Lists and todos under numbers, shown before anyone signed in, written to, then given: the server had all of them, each in its list.
-- A second device with numbers of its own: both then showed what either had, and an edit of an old row on one came to the other.
-- Opened three times, and by two tabs at once: each row was sent once.
-- Killed at ten moments in the first 200 ms, with 500 todos: after the next start nothing was missing and nothing was there twice.
-- 20,000 todos in one go: about half a second for the `UPDATE` and the start, and 2.5 seconds until the server had them, on a laptop and with no network between.
+- Lists and todos with numeric IDs, shown before anyone signed in, written to, then assigned: the server had all of them, each in its list.
+- A second device with numeric IDs of its own: both devices then showed what either had, and an edit to an old row on one reached the other.
+- Opened three times, and in two tabs at once: each row was sent once.
+- Killed at ten points in the first 200 ms, with 500 todos: after the next start, nothing was missing and nothing was duplicated.
+- 20,000 todos at once: about half a second for the `UPDATE` and the start, and 2.5 seconds until the server had them, on a laptop with no network in between.
 
-Not tried: the native clients, which are not built, and Cloudflare itself: the server ran in its runtime on the same laptop.
+Not tried: the native clients, which are not built, and Cloudflare itself. The server ran in Cloudflare's runtime on the same laptop.
 
 Why it works this way:
 [Turning sync on where there is already data](/docs/architecture/device#turning-sync-on-where-there-is-already-data).

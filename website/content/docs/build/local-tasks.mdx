@@ -1,28 +1,28 @@
 ---
 title: "1. Store tasks on the device"
-description: A list of tasks in the browser's own SQLite, with no server and nothing of Mofu's.
+description: A task list in the browser's own SQLite, with no server and no Mofu.
 ---
 
 <Callout title="Not released" type="warn">
-Nothing is released, and the API may change before the first release. The code is taken from [the app](/docs/build), and what
-this chapter uses of Mofu is built ([Packages](/docs/reference/packages#built)). What of the app was run, and where:
+Nothing is released yet, and the API may change before the first release. The code comes from [the app](/docs/build), and the
+parts of Mofu this chapter uses are built ([Packages](/docs/reference/packages#built)). For what was run of the app, and where, see
 [Scope and limitations](/docs/build#scope-and-limitations).
 </Callout>
 
 ## Goal
 
-A list of tasks that a person can add to, tick off, vote on and delete.
-It is kept in the browser's own SQLite and survives a reload. There is
-no server yet, and nothing of Mofu's: this chapter is an ordinary app,
-and the chapters after it do not change the code written here.
+A task list that a user can add to, check off, vote on and delete from.
+It is stored in the browser's own SQLite and survives a reload. There is
+no server yet, and no Mofu: this chapter builds an ordinary app, and
+later chapters do not change the code you write here.
 
 ## Build
 
-**The project** is a React app made with Vite: TanStack Router for its
-screens, Tailwind CSS and shadcn/ui for how they look, and `drizzle-orm`
-and `sqlocal` for its data ([what it is built with](/docs/build#technology-stack)).
-SQLocal needs the page to be cross-origin isolated, and its Vite plugin
-sets the two headers while developing.
+**The project** is a React app built with Vite. It uses TanStack Router
+for its screens, Tailwind CSS and shadcn/ui for styling, and `drizzle-orm`
+and `sqlocal` for data ([technology stack](/docs/build#technology-stack)).
+SQLocal requires the page to be cross-origin isolated, and its Vite plugin
+sets the two required headers during development.
 
 <Files>
   <Folder name="shared" defaultOpen>
@@ -57,8 +57,8 @@ sets the two headers while developing.
 <Steps>
 <Step>
 
-**The routes are the files of `src/routes`.** One of them is the tasks
-of a workspace. Until chapter 5 there is one workspace, at
+**Routes are the files in `src/routes`.** One of them shows a
+workspace's tasks. Until chapter 5 there is a single workspace, at
 `/workspaces/design-team`:
 
 ```tsx title="web/src/routes/workspaces.$id.tsx"
@@ -68,14 +68,14 @@ export const Route = createFileRoute('/workspaces/$id')({
 })
 ```
 
-A screen in it asks which workspace it is in with `useWorkspace()`, and
-is given its `id`, `design-team`.
+A screen inside it calls `useWorkspace()` to find out which workspace it
+is in, and gets its `id`, `design-team`.
 
 </Step>
 <Step>
 
-**The table**, declared in Drizzle. Its columns are in a folder beside
-`web`, as the server will have the same ones:
+**Declare the table** in Drizzle. Its columns live in a folder next to
+`web`, because the server will use the same ones:
 
 ```ts title="shared/columns.ts"
 export const task = {
@@ -94,21 +94,21 @@ const workspace = text().notNull()
 export const tasks = sqliteTable('tasks', { workspace, ...columns.task })
 ```
 
-`bytes` is a column of the app's own, as Drizzle's `blob()` makes a Node `Buffer` of what it reads, which a browser does not have:
+`bytes` is a custom column type. Drizzle's `blob()` returns what it reads as a Node `Buffer`, which a browser does not have:
 
 ```ts title="shared/columns.ts"
 const bytes = customType<{ data: Uint8Array; driverData: ArrayBuffer | Uint8Array }>({ dataType: () => 'blob', fromDriver: (held) => new Uint8Array(held) })
 ```
 
-The key is text made on the device, at random, so that a task can be
-made with no network. Each task names the workspace it belongs to; that
-is used from the next chapter on. `assignee`, `notes` and `votes` are
+The key is random text generated on the device, so a task can be
+created without a network. Each task names the workspace it belongs to;
+the next chapter starts using that. `assignee`, `notes` and `votes` are
 for later chapters.
 
 </Step>
 <Step>
 
-**The database**, opened as any app does it. `me` is who is signed in, which is for chapter 6: until then, read it as any name.
+**Open the database** the way any app does. `me` is the signed-in user, which chapter 6 covers. Until then, read it as any name.
 
 ```ts title="web/src/db.ts"
 const device = new URLSearchParams(location.search).get('device') ?? 'a'
@@ -121,32 +121,33 @@ export const db = drizzle(client.driver, client.batchDriver, { schema })
 </Step>
 <Step>
 
-**Its migrations** are Drizzle's. `drizzle-kit` writes the SQL from the
-schema, a file for each change, and the files are committed:
+**Migrations are Drizzle's.** `drizzle-kit` generates the SQL from the
+schema, one file per change, and you commit the files:
 
 ```bash
 pnpm drizzle-kit generate
 ```
 
-The app runs those this database has not had:
+The app runs the ones this database has not run yet:
 
 ```ts title="web/src/db.ts"
 const files = Object.values(import.meta.glob<string>('../drizzle/*.sql', { query: '?raw', import: 'default', eager: true }))
 export const migrate = migrations(client, files)
 ```
 
-`migrations` is from `@mofu-sync/sqlocal`, and is a few lines: it runs each file once, in the order of their names, and keeps
-how many this database has had in SQLite's own `user_version`. Reading that and running the rest is one transaction: of two
-tabs opened at once, the second finds it done. It is there for an app with no way of its own. An app that already runs its
-migrations some other way keeps that, and hands it to Mofu as it is: Mofu only calls it, before it touches a table.
+`migrations` comes from `@mofu-sync/sqlocal` and is a few lines long. It runs each file once, in file-name order, and tracks
+how many this database has run in SQLite's own `user_version`. Reading that count and running the rest happen in one transaction,
+so when two tabs open at once, the second finds the work done. It exists for apps that have no migration runner of their own. An
+app that already runs its migrations another way keeps that and gives it to Mofu unchanged: Mofu only calls it, before it
+touches a table.
 
-For this chapter, read `main.tsx` as awaiting `migrate()` before it draws
+For this chapter, assume `main.tsx` awaits `migrate()` before it renders
 anything.
 
 </Step>
 <Step>
 
-**The writes**, each an ordinary write through Drizzle:
+**Write tasks** with ordinary Drizzle writes:
 
 ```ts title="web/src/tasks.ts"
 export async function addTask(workspace: string, title: string) {
@@ -163,19 +164,19 @@ export async function remove(id: string) {
 }
 ```
 
-Each task is written with the id of the workspace it is in.
+Each task is written with the id of its workspace.
 
-<Callout title="A Drizzle write runs when it is awaited" type="warn">
-`db.insert(…)` builds a query and does not run it. Without `await`, or `.then()`, nothing is written, nothing is synced, and
-no error says so. `void db.insert(…)` in an event handler is the usual way to meet this. It is Drizzle's, not Mofu's.
+<Callout title="A Drizzle write runs only when awaited" type="warn">
+`db.insert(…)` builds a query without running it. Without `await`, or `.then()`, nothing is written, nothing is synced, and
+no error tells you. The usual way to run into this is `void db.insert(…)` in an event handler. This is Drizzle's behavior, not Mofu's.
 </Callout>
 
 </Step>
 <Step>
 
-**The screen** reads with SQLocal's reactive query, which runs again
-whenever the table changes. `Input`, `Checkbox` and `Button` are
-shadcn/ui's:
+**The screen reads** with SQLocal's reactive query, which reruns
+whenever the table changes. `Input`, `Checkbox` and `Button` come from
+shadcn/ui:
 
 ```tsx title="web/src/Tasks.tsx"
 export function Tasks() {
@@ -223,16 +224,16 @@ export function Tasks() {
 <Step>
 
 **Try it.** Add a few tasks and reload: they are still there. Open the
-same address in a second tab: it shows the same tasks, and a task added
-in one appears in the other, because both tabs have the same file open.
+same URL in a second tab: it shows the same tasks, and a task added in
+one tab appears in the other, because both tabs have the same file open.
 
 </Step>
 </Steps>
 
 ## What happens under the hood
 
-One SQLite file in the browser's private file system, holding one table
-with the rows the app wrote. Nothing else:
+One SQLite file in the browser's private file system, with one table
+that holds the rows the app wrote. Nothing else:
 
 | id | workspace | title | done | votes |
 | --- | --- | --- | --- | --- |
@@ -245,13 +246,13 @@ with the rows the app wrote. Nothing else:
 <Accordion title="Another browser, or a phone, shows nothing.">
 
 The tasks are in this
-browser's file and nowhere else. That is the next chapter.
+browser's file and nowhere else. The next chapter covers this.
 
 </Accordion>
 <Accordion title="The browser clears the site's storage.">
 
-The tasks follow it.
-Chapter 3 asks the browser not to
+The tasks are cleared with it.
+Chapter 3 asks the browser not to clear it
 ([Keep a browser from clearing the database](/docs/guides/keep-browser-data)).
 
 </Accordion>
@@ -261,8 +262,8 @@ Chapter 3 asks the browser not to
 
 <Quiz
   questions={[
-    {"question": "Why is a task's id made by the app, and not counted up by the database?", "options": ["A random id makes SQLite's queries faster.", "Two devices that are both offline would each give their next task the same number.", "SQLite cannot count up an id by itself."], "correct": 1, "explanation": "An id made on the device, at random, is the same row everywhere and needs no one's leave.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
-    {"question": "The browser clears the site's storage. What is left of the tasks in this chapter?", "options": ["They come back from the server.", "They are still in SQLite.", "Nothing: the browser holds the only copy."], "correct": 2, "explanation": "This app has one copy, in the browser. Chapter 2 adds a second, and chapter 3 asks the browser not to clear the first.", "related": "/docs/guides/keep-browser-data"},
+    {"question": "Why does the app generate a task's id, instead of letting the database count up?", "options": ["A random id makes SQLite's queries faster.", "Two offline devices would each give their next task the same number.", "SQLite cannot count up an id by itself."], "correct": 1, "explanation": "A random id generated on the device identifies the same row everywhere, and needs no one's permission.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
+    {"question": "The browser clears the site's storage. What is left of this chapter's tasks?", "options": ["They come back from the server.", "They are still in SQLite.", "Nothing: the browser holds the only copy."], "correct": 2, "explanation": "This app has one copy, in the browser. Chapter 2 adds a second, and chapter 3 asks the browser not to clear the first.", "related": "/docs/guides/keep-browser-data"},
   ]}
 />
 
@@ -270,9 +271,9 @@ Chapter 3 asks the browser not to
 
 <Cards>
   <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
-    What a table must hold to if it is to be synced later: a key made on the device, and the rest
+    The requirements for a table that will be synced later: a key generated on the device, and the rest
   </Card>
   <Card title="What it is not" href="/docs/architecture/local-first#what-it-is-not">
-    Why Mofu has no way of reading rows of its own
+    Why Mofu has no API of its own for reading rows
   </Card>
 </Cards>

@@ -295,8 +295,8 @@ What an actor keeps besides the app's rows
   takes the next number.
 - **Tombstone**: what an actor keeps of one life of a row that was deleted: its table, key,
   generations, arrival version and visibility, and the version of the delete.
-- **Tombstone expiry**: an actor drops a tombstone after a period the app
-  sets (`tombstoneRetention`), counted from when the row was deleted, by
+- **Tombstone expiry**: an actor drops a tombstone after a period its host
+  sets (`tombstoneRetention`; `@mofu-sync/durable-objects` fixes it at 90 days), counted from when the row was deleted, by
   the actor's clock; or never. After the same period it may drop a batch
   result, which is when an operation can be told *removed*.
 - **Expired through**: the greatest version of a tombstone that has expired. A device whose cursor is before it

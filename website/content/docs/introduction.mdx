@@ -1,10 +1,10 @@
 ---
 title: Introduction
-description: Sync for the SQLite an app already has, on Cloudflare Durable Objects.
+description: Local-first sync for the SQLite database your app already has, on Cloudflare Durable Objects.
 ---
 
-Mofu Sync makes an app's own SQLite database sync: between a person's devices, and between people. The app keeps the data
-library it chose and goes on writing as it did. This is a write that syncs:
+Mofu Sync keeps your SQLite data in sync across devices and users. You keep your data library and write the way you
+always have. This write syncs:
 
 ```ts
 await db.insert(todos).values({
@@ -15,51 +15,51 @@ await db.insert(todos).values({
 })
 ```
 
-It is ordinary Drizzle, to the app's own table. It is on the screen at once, with or without a network, and on every other
-device that holds the list when the server has it.
+That is plain Drizzle, writing to your app's own table. The row shows up immediately, online or offline, and reaches
+every other device that holds the list once the server has it.
 
 <Callout title="Not released" type="warn">
-Nothing is on npm yet. The server on Durable Objects and the client for a browser are built and tested; the clients for
-iOS, Android and desktop are designed and not built ([Project status](/docs/project/status)). The [quickstart](/docs/quickstart)
+Nothing is on npm yet. The Durable Objects server and the browser client are built and tested. The iOS, Android and
+desktop clients are designed but not built ([Project status](/docs/project/status)). The [quickstart](/docs/quickstart)
 runs from the repository.
 </Callout>
 
-## Why choose it
+## Why Mofu
 
-**You keep your data layer.** Mofu is not a database and not a data library. It sits inside the one the app has: Drizzle
-in a browser today, and SQLiteData, Room and SeaORM by design. Your tables, your queries and your transactions stay. On a
-device a synced table has one column more, which says the sync actor a row belongs to. Everything Mofu keeps for itself is in
-tables of its own.
+**Keep your data layer.** Mofu is not a database or an ORM. It plugs into the one you use: Drizzle in the browser today,
+with SQLiteData, Room and SeaORM designed. Your tables, queries and transactions stay the same. On a device, each synced
+table gets one extra column that names the sync actor a row belongs to. Everything else Mofu stores goes in its own
+tables.
 
-**It works offline without your doing anything.** Reads and writes are the device's SQLite. What is written with no
-network is kept and sent later, and what others wrote meanwhile is put together with it by a rule you chose for each column.
+**Your app works offline out of the box.** Reads and writes hit the device's SQLite. Mofu keeps offline writes and sends
+them later, then merges them with other people's changes using the rule you chose for each column.
 
-**The server decides, so the rules are yours.** Each unit of data, a workspace or a person, is a sync actor: a Durable
-Object that puts its changes in order. It is where you say who may connect and who may write, in code, and a change can be
-refused with a reason. No CRDT is needed for devices to end the same.
+**The server decides, so the rules are yours.** Each unit of data, such as a workspace or a person, is a sync actor: a
+Durable Object that orders its changes. That is where you write, in code, who can connect and who can write, and where
+you can refuse a change with a reason. Devices converge without a CRDT.
 
-**Only what a device needs is on it.** A table can be held whole, by partition, or a page at a time, and a row can be kept
-from someone altogether.
+**Devices store only what they need.** A device can hold a whole table, one partition, or one page at a time. You can
+also hide a row from a person entirely.
 
-**The server sleeps.** A sync actor is asleep whenever nothing is said to it, its open sockets with it, and each holds a
-small SQLite of its own. There is no database to run.
+**The server sleeps.** A sync actor sleeps whenever it has no messages, even with sockets open. Each one has its own
+small SQLite, so there is no database to run.
 
-**The protocol is written down.** Every client is checked against the same specification and the same test vectors, so
-one in another language is not a port of the first.
+**The protocol is specified.** Every client is tested against the same specification and test vectors, so a client in
+another language is an implementation of the spec, not a port of the first client.
 
-## When something else fits better
+## When Mofu is not a fit
 
-- **You need end-to-end encryption, or devices that sync with no server.** The server reads the data, and devices talk to
-  the server only.
-- **Your server is not made of actors.** Mofu needs something shaped like a Durable Object: it does not run on one shared
+- **You need end-to-end encryption or peer-to-peer sync.** The server reads the data, and devices talk only to the
+  server.
+- **Your server is not built from actors.** Mofu needs something like a Durable Object. It does not run on one shared
   database behind stateless handlers.
-- **Your app is on SwiftData or Core Data**, or another library that Mofu has no client for.
+- **Your app uses SwiftData or Core Data**, or another library Mofu has no client for.
 - **You need it in production now.** Nothing is released.
 
-[Non-goals](/docs/project/non-goals) says what it will not try to do.
+See [Non-goals](/docs/project/non-goals) for what Mofu will not try to do.
 
-## Where to go
+## Next steps
 
-- [Quickstart](/docs/quickstart): a list that syncs between two tabs, on your own machine.
-- [How it works](/docs/how-it-works): what is between the two databases, with a figure to step through.
-- [Build Mofu Workspace](/docs/build): a whole app, a chapter at a time.
+- [Quickstart](/docs/quickstart): sync a todo list between two tabs on your machine.
+- [How it works](/docs/how-it-works): what happens between the two databases, with a figure you can step through.
+- [Build Mofu Workspace](/docs/build): build a full app, one chapter at a time.

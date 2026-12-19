@@ -1,30 +1,31 @@
 ---
 title: Downstream
-description: Following every sync actor's rows from outside, to search or count across them.
+description: Follow every sync actor's rows from outside, to search or count across them.
 ---
 
-A person is in six workspaces and searches for "invoice". Each workspace is a sync actor with a database of its own, and
-no query runs across six databases. **Downstream** is how an app gets one database to ask: each actor tells a stream what
-its rows have come to, and a reader keeps a copy of them in D1.
+A user belongs to six workspaces and searches for "invoice". Each workspace is a sync actor with its own database, and no
+query runs across six databases. **Downstream** gives your app one database to query: each actor sends the current state
+of its rows to a stream, and a reader keeps a copy of them in D1.
 
-No app needs it to sync. It is one option, and without the option there is no stream, no D1, and nothing more to deploy.
+Sync does not need it. Downstream is a single option, and without that option there is no stream, no D1, and nothing
+extra to deploy.
 
-## The actor tells a stream
+## The actor writes to a stream
 
 ```ts title="server/workspace.ts"
 // For the search across workspaces. The sync needs none of it.
 downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true } },
 ```
 
-The stream is Cloudflare K2. What is told is **what rows have come to**, not each change: a row that changed ten times
-since the last telling is told once, as it is now, and a deleted row is told as deleted.
+The stream is Cloudflare K2. The actor sends **the current state of rows**, not each change: a row that changed ten times
+since the last send appears once, in its current state, and a deleted row appears as deleted.
 
 <SyncSteps scene="delivered-downstream" />
 
 ## A reader keeps tables in D1
 
-`@mofu-sync/d1` is a Worker of its own, on a timer. It reads the stream and keeps the latest rows of every actor as tables
-in D1, with a column for the actor each row is from:
+`@mofu-sync/d1` is a separate Worker that runs on a timer. It reads the stream and keeps the latest rows from every actor
+as tables in D1, with a column that identifies the actor each row came from:
 
 ```ts title="server/reader.ts"
 export default projection<Env>((env) => ({
@@ -36,26 +37,26 @@ export default projection<Env>((env) => ({
 }))
 ```
 
-The app then queries D1 with SQL of its own, from a route of its own.
+Your app then queries D1 with its own SQL, from its own route.
 
-## What to know before relying on it
+## Before you rely on it
 
-- **It is behind.** A row is in D1 some time after it is in the actor: the reader runs on a timer. A device never waits for
-  it, and nothing in sync depends on it.
-- **It is not a history.** Who changed what, and what a row was before, is not there. An app that must act on each change
-  does so in the actor, with `onChange`.
-- **Whom a row is hidden from comes with it**, as columns. The app's query must leave out what the asker is not sent:
-  Mofu does not answer the query, so it cannot.
-- **Nobody writes it but the reader.** A change is made in a sync actor, and comes down.
-- **It can be built again.** A reader that is new, or has missed something, asks every actor to tell everything again.
+- **It lags.** A row reaches D1 some time after it reaches the actor, because the reader runs on a timer. A device never
+  waits for it, and nothing in sync depends on it.
+- **It is not a history.** It does not record who changed what, or what a row was before. An app that must act on each
+  change does so in the actor, with `onChange`.
+- **Each row carries who it is hidden from**, as columns. Your query must leave out rows the asker would not be sent:
+  Mofu does not run the query, so it cannot do this for you.
+- **Only the reader writes to it.** Changes are made in a sync actor and flow down from there.
+- **It can be rebuilt.** A reader that is new, or has missed something, asks every actor to send everything again.
 
-## How far it has been tried
+## What has been tried
 
-On Cloudflare itself this was run once, by hand, in December 2026: one workspace and one person, with rows reaching D1
+On Cloudflare itself, this was run once, by hand, in December 2026: one workspace and one user, with rows reaching D1
 within a minute. Nothing was measured under load, and K2 was in public beta.
 
-## Go on
+## Next steps
 
-- Tutorial: [Tell a stream of every workspace](/docs/build/stream-changes-downstream), [Search across workspaces](/docs/build/search-across-workspaces), [Search by meaning](/docs/build/search-by-meaning)
+- Tutorial: [Send every workspace's rows to a stream](/docs/build/stream-changes-downstream), [Search across workspaces](/docs/build/search-across-workspaces), [Search by meaning](/docs/build/search-by-meaning)
 - Reference: [`projection(options)`](/docs/reference/server#functions)
 - Internals: [Downstream](/docs/architecture/downstream)

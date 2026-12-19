@@ -1,26 +1,26 @@
 ---
 title: Conflicts
-description: What two edits of one row come to, said column by column.
+description: How Mofu resolves two edits to the same row, column by column.
 ---
 
-Alice and Bob have the same task open. She renames it while he marks it done. Both edits hold: they changed different
-columns. Then both assign it, to different people, and only one of those can hold. Which, and whether the other is told, is
-a rule the app chooses for that column.
+Alice and Bob have the same task open. She renames it while he marks it done. Both edits are kept, because they changed
+different columns. Then both of them assign the task, to different people, and only one assignment can win. Your app
+chooses a strategy for that column that decides which one wins and whether the other writer is notified.
 
-## One place decides
+## One actor decides
 
-A sync actor applies changes one after another, in the order they reach it. So two edits never happen "at once" for the
-actor: one came first. A **conflict** is a narrower thing: a write to a column that someone else changed since the writer
-last heard from the actor.
+A sync actor applies changes one at a time, in the order they reach it. From the actor's point of view, two edits never
+happen "at the same time": one arrived first. A **conflict** is something narrower: a write to a column that someone
+else changed after the writer last heard from the actor.
 
-A row is resolved column by column. Edits to different columns of one row are never in conflict.
+Mofu resolves a row column by column. Edits to different columns of the same row never conflict.
 
 <SyncSteps scene="edit-together" />
 
-## A rule for each column
+## Conflict strategies per column
 
-A column that nothing is said of takes the value that arrives: the last to reach the actor holds. For the rest, the rule
-is said beside the table:
+By default, a column with no strategy takes the last write to arrive at the actor. For other columns, you set a strategy
+next to the table:
 
 ```ts title="server/schema.ts"
 export const tasks = synced(sqliteTable('tasks', columns.task), {
@@ -33,50 +33,52 @@ export const tasks = synced(sqliteTable('tasks', columns.task), {
 })
 ```
 
-| Rule | What holds | For |
+| Strategy | Behavior | Use case |
 | --- | --- | --- |
-| none said | the value that arrives | most columns |
-| `resolve.rejectConflict()` | the value held, where there is a conflict. The writer is told | who a task is assigned to; a slot being booked |
-| `resolve.latestEdit()` | where there is a conflict, whichever was edited later by the devices' clocks. The writer is told if theirs was not | a field one person edits on two devices |
-| `resolve.first()` | the first value, once the column is not null | who took a request |
-| `resolve.max()`, `resolve.min()` | the greater, or the lesser | how far someone has read |
-| `resolve.any()`, `resolve.all()` | true if either is; true only if both are | done, once done |
-| `resolve(function)` | what the app's function gives, unless it refuses | anything else |
-| `counter()` | every addition, added | votes, a number in stock |
-| `set()`, `map()` | each element or key, put or taken out on its own | tags; settings by name |
-| `yjs()` | both people's text, merged | notes written together |
+| none | The last write to arrive wins | Most columns |
+| `resolve.rejectConflict()` | On a conflict, the actor keeps its current value and notifies the writer | A task's assignee; booking a slot |
+| `resolve.latestEdit()` | On a conflict, the edit made later according to the devices' clocks wins. The writer is notified if their edit lost | A field that one person edits on two devices |
+| `resolve.first()` | The first value wins, once the column is not null | Who claimed a request |
+| `resolve.max()`, `resolve.min()` | The greater value, or the lesser | How far someone has read |
+| `resolve.any()`, `resolve.all()` | True if either value is true; true only if both are | A flag such as done, which stays set once set |
+| `resolve(function)` | Whatever your function returns, unless it rejects the write | Anything else |
+| `counter()` | Every addition is applied | Votes; a stock count |
+| `set()`, `map()` | Each element or key is added or removed independently | Tags; named settings |
+| `yjs()` | Both people's text, merged | Collaborative notes |
 
-A counter is written as the app would write it, `votes + 1`, and what is sent is "one more", not the new total. So two
-people's votes are both counted.
+You write a counter the way you normally would, `votes + 1`. Mofu sends "add one" instead of the new total, so votes
+from two people are both counted.
 
-## A row that was deleted
+## Deleted rows
 
-An edit of a row that someone deleted meanwhile is not applied, and the writer is told (`rowDeleted`). A row deleted and
-made again under the same key is a new row: an old edit of the first does not land on the second.
+If someone deletes a row before your edit to it arrives, the edit is not applied and the writer is notified
+(`rowDeleted`). A row that is deleted and then created again with the same key is a new row. An old edit to the first
+row does not apply to the second.
 
 <SyncSteps scene="edit-deleted" />
 
 ## What the writer sees
 
-Until the actor answers, a device shows what its app wrote. If the rule gives another value, the row becomes what the
-actor holds. If the write was refused, the app is told through `onFailedChange`, with what was written
-([Offline and pending](/docs/concepts/offline-and-pending)).
+Until the actor responds, a device shows what its app wrote. If the strategy produces a different value, the row updates
+to the actor's value. If the write was rejected, Mofu notifies your app through `onFailedChange` with the values that
+were written. See [Offline and pending](/docs/concepts/offline-and-pending).
 
-How a value is resolved, the `resolve` rules, is the server's alone. A device does not know them, so one can be changed by
-deploying the server, with no app updated. What kind a column is (a counter, a set, a document) both sides know: it is part
-of the [sync definition](/docs/concepts/synced-tables#one-definition-for-both-sides).
+How a value is resolved (the `resolve` strategies) is known only to the server. Devices don't know these strategies, so
+you can change one by deploying the server, without updating any app. Both sides do know what kind of column it is (a
+counter, a set, a document), because that is part of the
+[sync definition](/docs/concepts/synced-tables#one-definition-for-both-sides).
 
 ## What it does not do
 
-- **It is not a CRDT.** Devices do not merge among themselves. The actor decides, and every device ends with what it
-  holds.
-- **`latestEdit` does not promise the true order.** The clock is looked at only in a conflict, and a device whose clock is
-  wrong may win or lose there.
-- **Nothing is resolved across rows.** "No two bookings of one room overlap" is a check of the app's on the server, not a
-  column's rule ([Access control](/docs/concepts/access-control)).
+- **Mofu is not a CRDT.** Devices do not merge changes among themselves. The actor decides, and every device ends up
+  with the actor's value.
+- **`latestEdit` does not guarantee the true order.** Mofu checks the clock only when there is a conflict, and a device
+  with a wrong clock may win or lose that conflict.
+- **Mofu resolves nothing across rows.** A rule such as "no two bookings of one room overlap" is a server-side check in
+  your app, not a column strategy. See [Access control](/docs/concepts/access-control).
 
-## Go on
+## Next steps
 
-- Tutorial: [Edit one task together](/docs/build/edit-together), [Write notes together](/docs/build/notes-together)
+- Tutorial: [Edit a task together](/docs/build/edit-together), [Write notes together](/docs/build/notes-together)
 - Reference: [Functions of `@mofu-sync/drizzle`](/docs/reference/server#functions)
 - Internals: [Conflict resolution](/docs/architecture/conflicts)

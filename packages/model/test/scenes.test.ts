@@ -162,5 +162,24 @@ test('events: an app is told of a change that was not applied, after the message
   const last = events(frames.at(-1)!.steps, frames.at(-2)!.steps.length)
   const refused = last.findIndex((e) => e.kind === 'message' && e.what === 'refused')
   assert.ok(refused >= 0)
-  assert.deepEqual(last[refused + 1], { kind: 'told', device: 'Bob', outcome: 'rejected', text: 'not saved: someone else assigned it first' })
+  assert.deepEqual(last[refused + 1], { kind: 'told', device: 'Bob', outcome: 'rejected', text: 'not saved: someone else assigned it first', after: last[refused]!.after })
+})
+
+test('events: what is held when one has happened is what the steps up to it give, and a message changes nothing before it is read', () => {
+  for (const { id, frames } of scenes) {
+    for (let f = 1; f < frames.length; f++) {
+      const steps = frames[f]!.steps
+      const since = frames[f - 1]!.steps.length
+      const moved = events(steps, since)
+      let last = since
+      for (const e of moved) {
+        // In order, and within the move.
+        assert.ok(e.after >= last && e.after <= steps.length, `${id} frame ${f}`)
+        // A message is the first thing of its step: until then the one it goes to holds what it held.
+        if (e.kind === 'message') assert.ok(e.after > last || e === moved[0] || moved[moved.indexOf(e) - 1]!.after < e.after, `${id} frame ${f}`)
+        if (e.kind === 'applied') assert.equal(inspect(steps.slice(0, e.after)).actors[0]!.version, e.version, `${id} frame ${f}`)
+        last = e.after
+      }
+    }
+  }
 })

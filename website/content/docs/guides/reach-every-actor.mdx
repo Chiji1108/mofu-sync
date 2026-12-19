@@ -2,22 +2,24 @@
 title: Reach every sync actor, and end one
 ---
 
-For whoever operates the app: every workspace is to be asked for something, or one is closed for good.
+This guide is for whoever operates the app. It covers two jobs: asking every workspace to do something, and closing one
+workspace for good.
 
 <Callout title="Not released" type="warn">
-The code is taken from [the example app](/docs/build), and may change before the first release. These steps as a whole were
-not tried ([what is built](/docs/reference/packages#built)).
+The code comes from [the example app](/docs/build) and may change before the first release. These steps have not been
+tried as a whole ([what is built](/docs/reference/packages#built)).
 </Callout>
 
-Neither Cloudflare nor Mofu has a list of an app's sync actors
-([The app's sync actors](/docs/architecture/actors)). An app that syncs and does nothing more can stop reading here.
+Neither Cloudflare nor Mofu keeps a list of your app's sync actors
+([The app's sync actors](/docs/architecture/actors)). If your app only syncs and does nothing more, you can stop reading
+here.
 
-## Keep the list
+## Keep a list of actors
 
 <Steps>
 <Step>
 
-**A table of the app's, with a row for each.**
+**Create a table in your app with one row per actor.**
 
 ```ts title="server/workspaces.ts"
 export const workspaces = sqliteTable('workspaces', {
@@ -29,7 +31,7 @@ export const workspaces = sqliteTable('workspaces', {
 </Step>
 <Step>
 
-**Write the id down before the actor is made.** Make actors in one place, so that none is forgotten.
+**Record the id before you create the actor.** Create actors in one place, so that you never miss one.
 
 ```ts title="server/workspaces.ts"
 // Listed first: an id with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
@@ -44,29 +46,31 @@ export async function makeWorkspace(env: Env, owner: string) {
 </Step>
 <Step>
 
-**If the app has actors already**, fill the list from what it knows: its table of groups, its users, what it routes by. An actor that is missing
-syncs as ever, and is not reached by what follows.
+**If your app already has actors**, fill the list from what the app knows: its table of groups, its users, whatever it
+routes by. An actor missing from the list still syncs as usual, but nothing below reaches it.
 
 </Step>
 </Steps>
 
-## Ask something of all of them
+## Ask every actor for something
 
-A [projection](/docs/architecture/downstream#a-projection) does it by itself. Where it is new, or was away for too long, it asks every workspace to tell
-of its rows again, and needs only the list:
+A [projection](/docs/architecture/downstream#a-projection) does this on its own. When it is new, or has been away for
+too long, it asks every workspace to send its rows again. It only needs the list:
 
 ```ts title="server/reader.ts"
 // Whom to ask for everything again, where it is new or has missed some.
 actors: { namespace: env.WORKSPACES, ids: () => liveWorkspaces(env) },
 ```
 
-**A projection that was lost or set back in time does not notice.** Then the app calls `republish()` on each actor itself.
+**A projection that was lost or rolled back to an earlier point in time does not notice.** In that case, your app calls
+`republish()` on each actor itself.
 
-For whatever else the app asks of all its actors, a thousand are more than one call of a Worker can reach. Note in the list what is still to be asked of each,
-let a timer ask some at a time, and take the note off once the actor has answered. Stopped anywhere, it asks one of them twice, so what is asked
-must do no harm the second time.
+For anything else your app asks of all its actors, a thousand actors are more than a single Worker invocation can reach.
+Record in the list what each actor still has to be asked, have a timer ask a few at a time, and clear the record once
+the actor has answered. If the run stops partway, it asks one actor twice, so the request must be harmless the second
+time.
 
-## End one
+## End an actor
 
 ```ts title="server/workspaces.ts"
 // Asked again, it comes to the same: where it fails halfway, it is asked again.
@@ -76,13 +80,15 @@ export async function endWorkspace(env: Env, id: string) {
 }
 ```
 
-`destroy()` returns once the actor has noted that it has ended, and the rest is its own alarm's work. Every device is told `deleted`, whatever is downstream is
-told that nothing is left, and what the
-workspace stored is deleted but for that mark. It cannot be undone, and the id is not used again.
+`destroy()` returns once the actor has recorded that it has ended. The actor's own alarm does the rest: every device is
+told `deleted`, downstream is told that nothing is left, and everything the workspace stored is deleted except that
+record. You cannot undo this, and the id is not used again.
 
 ## What to watch for
 
-- **Do not use Cloudflare's point-in-time recovery on a sync actor.** It is not supported in version 1, and nothing says that it went wrong
-  ([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)).
-- **A projection is full only when the last actor has told everything.** Until then a search finds less. A new database, filled first and then switched to, avoids that.
-- **All at once is too much.** A stream of K2 takes 30 MB a second. A projection asks some at a time.
+- **Do not use Cloudflare's point-in-time recovery on a sync actor.** Version 1 does not support it, and nothing reports
+  that it went wrong ([Do not set one back in time](/docs/architecture/actors#do-not-set-one-back-in-time)).
+- **A projection is complete only once the last actor has sent everything.** Until then, a search finds fewer results.
+  To avoid that, fill a new database first and then switch to it.
+- **Asking all actors at once is too much.** A K2 stream accepts 30 MB per second. A projection asks a few actors at a
+  time.
