@@ -27,36 +27,36 @@ export const Route = createFileRoute('/')({
 });
 
 const strategies: { rule: string; holds: string; use: string }[] = [
-  { rule: 'none said', holds: 'the value that arrives', use: 'most columns' },
-  { rule: 'resolve.rejectConflict()', holds: 'the value held; the writer is told', use: 'who a task is assigned to' },
-  { rule: 'resolve.latestEdit()', holds: 'whichever was edited later', use: 'a field one person edits on two devices' },
-  { rule: 'resolve.max()', holds: 'the greater', use: 'how far someone has read' },
-  { rule: 'resolve.any()', holds: 'true if either is', use: 'done, once done' },
-  { rule: 'counter()', holds: 'every addition, added', use: 'votes, a number in stock' },
-  { rule: 'set(), map()', holds: 'each element or key on its own', use: 'tags, settings by name' },
-  { rule: 'yjs()', holds: 'both people’s text, merged', use: 'notes written together' },
+  { rule: 'Default', holds: 'the last write to arrive wins', use: 'most columns' },
+  { rule: 'resolve.rejectConflict()', holds: 'keeps the current value and tells the writer', use: 'a task’s assignee' },
+  { rule: 'resolve.latestEdit()', holds: 'the later edit wins', use: 'a field one person edits on two devices' },
+  { rule: 'resolve.max()', holds: 'the larger value wins', use: 'read position' },
+  { rule: 'resolve.any()', holds: 'true if either side is true', use: 'a “done” flag' },
+  { rule: 'counter()', holds: 'increments add up', use: 'votes, stock counts' },
+  { rule: 'set(), map()', holds: 'each element or key merges on its own', use: 'tags, named settings' },
+  { rule: 'yjs()', holds: 'both people’s text edits merge', use: 'shared notes' },
 ];
 
 const why: { icon: LucideIcon; title: string; body: string }[] = [
   {
     icon: Cloud,
     title: 'In your own account.',
-    body: 'The server is a Durable Object class in your Worker. The rows are in your Cloudflare account, beside the rest of your app.',
+    body: 'The server is a Durable Object class in your Worker. Your data stays in your Cloudflare account, next to the rest of your app.',
   },
   {
     icon: Database,
-    title: 'One SQLite for each workspace.',
-    body: 'A workspace, a document or a person is a sync actor: one Durable Object with a SQLite of its own, which your server code reads and writes as it does any other.',
+    title: 'One SQLite per workspace.',
+    body: 'A workspace, a document or a person is a sync actor: one Durable Object with its own SQLite, which your server code reads and writes like any other.',
   },
   {
     icon: Moon,
-    title: 'Asleep when nothing is said.',
-    body: 'An actor sleeps with its sockets open, and wakes to a message or to an alarm it set for its own upkeep. It is not kept running between them.',
+    title: 'Sleeps when idle.',
+    body: 'An actor sleeps with its sockets open, and wakes for a message or for an alarm it set for its own maintenance. It does not run in between.',
   },
   {
     icon: ServerOff,
     title: 'No sync service to run.',
-    body: 'No database to host and none to replicate from. Deploying your Worker deploys sync.',
+    body: 'No database to host or replicate. Deploying your Worker deploys sync.',
   },
 ];
 
@@ -143,15 +143,15 @@ function Home() {
     <HomeLayout {...baseOptions()} links={homeLinks}>
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-24 px-6 py-16 md:py-24">
         <section className="flex flex-col items-center gap-6 text-center">
-          <p className="text-sm text-fd-muted-foreground">Open source · Not released yet · The web client is built; Swift, Kotlin and Rust are next</p>
+          <p className="text-sm text-fd-muted-foreground">Open source · Pre-release · Web client built; Swift, Kotlin and Rust planned</p>
           <h1 className="text-5xl font-semibold tracking-tight text-balance md:text-7xl">
             Local-first sync for SQLite.
             <br />
             <span className="text-[#e8913a]">Powered by Durable Objects.</span>
           </h1>
           <p className="max-w-2xl text-lg text-fd-muted-foreground text-balance">
-            Your app reads and writes the SQLite on the device, with the ORM it already uses.
-            Mofu keeps it in sync with the SQLite in your own Durable Objects.
+            Your app reads and writes local SQLite with the ORM it already uses. Mofu syncs it
+            with SQLite in your own Durable Objects.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
@@ -172,16 +172,15 @@ function Home() {
 
         <section className="flex flex-col gap-12">
           <Heading title="Your ORM for data. Mofu for sync.">
-            Rows are read and written with the library your app already has. Mofu is called for
-            what only a sync engine knows: what is connected, what is still to send, and what a
-            device keeps.
+            Keep your ORM for reads and writes. Call Mofu only for sync: connection status,
+            pending changes, and what each device stores.
           </Heading>
 
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
             <Step n={1} title="Read and write with your ORM.">
-              Mofu brings no ORM and no query language of its own. Keep reading and writing SQLite
-              the way you already do: a write to a synced table is sent, and what others wrote
-              arrives in the same table.
+              Mofu adds no ORM and no query language. Read and write SQLite as you already do:
+              writes to a synced table are sent automatically, and other people’s changes arrive
+              in the same table.
             </Step>
             <Tabs defaultValue="TypeScript">
               <TabsList>
@@ -200,7 +199,7 @@ function Home() {
                     <span
                       className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${planned ? 'bg-fd-muted text-fd-muted-foreground' : 'bg-green-500/10 text-green-600 dark:text-green-400'}`}
                     >
-                      {planned ? 'Planned: the client is not built' : 'Built'}
+                      {planned ? 'Planned · not built yet' : 'Built'}
                     </span>
                   </div>
                   <p className="mb-1 text-sm font-medium text-fd-muted-foreground">Read</p>
@@ -214,18 +213,18 @@ function Home() {
               ))}
             </Tabs>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              This is the example app’s own code. A read runs again when its table changes, whoever
-              changed it, by the library’s own means. The native reads order their rows by a column
-              helper of Mofu’s: the order they reached the server. Swift, Kotlin and Rust are
-              designed, and their code here compiles against each ORM as it is today.
+              Code from the example app. Reads re-run when the table changes, using each
+              library’s own reactive queries. The native reads sort with a Mofu column helper:
+              the order rows reached the server. The Swift, Kotlin and Rust clients are designed
+              but not built; this code compiles against each ORM today.
             </p>
           </div>
 
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
             <Step n={2} title="Use Mofu for sync.">
-              The same three things in each framework: hold a sync actor while a screen shows it,
-              hold a part of a table, and read a value that changes, such as the connection or what
-              is still to send.
+              Three things, the same in every framework: hold a sync actor while a screen shows
+              it, hold part of a table, and read live values such as connection status and
+              pending changes.
             </Step>
             <Tabs defaultValue="React">
               <TabsList>
@@ -241,7 +240,7 @@ function Home() {
                     <span className={planned ? 'text-sm' : 'font-mono text-sm'}>{pkg}</span>
                     {planned && (
                       <span className="rounded-full bg-fd-muted px-2.5 py-0.5 text-xs font-medium text-fd-muted-foreground">
-                        Planned: the client is not built
+                        Planned · not built yet
                       </span>
                     )}
                   </div>
@@ -250,17 +249,17 @@ function Home() {
               ))}
             </Tabs>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              Each web package is a few lines over the client. In SwiftUI and Jetpack Compose the
-              screen’s own means do the same, and the code is the example apps’:{' '}
+              Each web package is a thin wrapper over the client. SwiftUI and Jetpack Compose
+              need no package; their code is from the example apps:{' '}
               <Docs to="guides/swiftui">SwiftUI</Docs>, <Docs to="guides/compose">Compose</Docs>.
             </p>
           </div>
         </section>
 
         <section className="flex flex-col gap-8">
-          <Heading title="Settle conflicts a column at a time.">
-            Two people change one row while apart. What becomes of it is said beside the table,
-            in a line for each column that needs one, and the server applies it.
+          <Heading title="Conflict rules per column.">
+            When two people edit the same row while offline, each column resolves by its own
+            rule. Declare the rule next to the table, and the server applies it.
           </Heading>
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
             <DynamicCodeBlock lang="ts" code={definition.code} codeblock={{ title: definition.file }} />
@@ -268,15 +267,15 @@ function Home() {
               <table className="w-full text-left text-sm">
                 <thead className="bg-fd-muted text-fd-muted-foreground">
                   <tr>
-                    <th className="px-4 py-2 font-medium">Said of a column</th>
-                    <th className="px-4 py-2 font-medium">What holds</th>
-                    <th className="px-4 py-2 font-medium">For</th>
+                    <th className="px-4 py-2 font-medium">Strategy</th>
+                    <th className="px-4 py-2 font-medium">Behavior</th>
+                    <th className="px-4 py-2 font-medium">Use case</th>
                   </tr>
                 </thead>
                 <tbody>
                   {strategies.map(({ rule, holds, use }) => (
                     <tr key={rule} className="border-t">
-                      <td className="px-4 py-2 font-mono text-xs whitespace-nowrap">{rule}</td>
+                      <td className={rule.includes('(') ? 'px-4 py-2 font-mono text-xs whitespace-nowrap' : 'px-4 py-2 font-medium'}>{rule}</td>
                       <td className="px-4 py-2">{holds}</td>
                       <td className="px-4 py-2 text-fd-muted-foreground">{use}</td>
                     </tr>
@@ -287,16 +286,15 @@ function Home() {
           </div>
           <SyncSteps scene="edit-together" view="sync" />
           <p className="text-center text-sm text-fd-muted-foreground text-balance">
-            Step through two edits of one row, or press Try it yourself. What runs here is the
-            model the protocol is checked with. <Docs to="concepts/conflicts">Conflicts</Docs>
+            Step through two edits to one row, or press Try it yourself. This runs the same
+            model the protocol is tested against. <Docs to="concepts/conflicts">Conflicts</Docs>
           </p>
         </section>
 
         <section className="flex flex-col gap-8">
           <Heading title="Define once. Generate for every client.">
-            What is synced, and how, is written once beside the server’s tables. One command
-            writes it out for each client, and nothing else is generated: your tables stay in the
-            library you chose.
+            Declare what syncs, and how, once, next to your server tables. One command generates
+            the definitions for every client. Your tables stay in the library you chose.
           </Heading>
           <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-3">
             <div className="flex w-full items-center justify-center gap-2 rounded-xl border bg-fd-muted px-4 py-3 font-mono text-sm">
@@ -315,16 +313,16 @@ function Home() {
               ))}
             </div>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              The command is built, and writes all four. <code>mofu breaking</code> says whether an
-              app already released could go on with a change. <Docs to="reference/cli">The command</Docs>
+              The command is built and generates all four. <code>mofu breaking</code> checks
+              whether a released app still works after a change. <Docs to="reference/cli">CLI reference</Docs>
             </p>
           </div>
         </section>
 
         <section className="flex flex-col gap-8">
           <Heading title="Why Durable Objects.">
-            A sync engine needs one place where the writes to a thing are put in order. A Durable
-            Object is that place, with a database in it.
+            A sync engine needs one place that orders the writes to each thing. A Durable Object
+            is that place, with a database built in.
           </Heading>
           <div className="grid gap-4 sm:grid-cols-2">
             {why.map(({ icon: Icon, title, body }) => (
@@ -338,17 +336,17 @@ function Home() {
         </section>
 
         <section className="flex flex-col gap-8">
-          <Heading title="Where it runs.">
-            The server and the web client are built and tested. The native clients are designed,
-            and come next.
+          <Heading title="Platforms.">
+            The server and the web client are built and tested. Native clients are designed and
+            come next.
           </Heading>
           <div className="mx-auto w-full max-w-3xl overflow-x-auto rounded-xl border">
             <table className="w-full text-left text-sm">
               <thead className="bg-fd-muted text-fd-muted-foreground">
                 <tr>
-                  <th className="px-4 py-2 font-medium">Where</th>
-                  <th className="px-4 py-2 font-medium">SQLite through</th>
-                  <th className="px-4 py-2 font-medium">Screens in</th>
+                  <th className="px-4 py-2 font-medium">Platform</th>
+                  <th className="px-4 py-2 font-medium">ORM</th>
+                  <th className="px-4 py-2 font-medium">UI</th>
                   <th className="px-4 py-2 font-medium" />
                 </tr>
               </thead>
@@ -384,8 +382,8 @@ function Home() {
           </div>
           <div className="flex flex-col items-center gap-4 text-center">
             <p className="max-w-2xl text-fd-muted-foreground text-balance">
-              The protocol is written down, and the server and the client are checked against a model
-              of it on random histories. <Docs to="spec">The specification</Docs>
+              The protocol is specified, and the server and client are tested against a model of
+              it with random histories. <Docs to="spec">Read the specification</Docs>
             </p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link
