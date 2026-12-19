@@ -56,7 +56,7 @@ model of the protocol, not Mofu Sync.
 | 1 | [Store tasks on the device](/docs/build/local-tasks) | SQLite, the app's own tables |
 | 2 | [Sync tasks between two devices](/docs/build/sync-two-devices) | a sync actor, the sync definition and `mofu generate`, the outbox |
 | 3 | [Work offline](/docs/build/work-offline) | confirmed state and pending operations |
-| 4 | [Edit one task together](/docs/build/edit-together) | conflicts, column strategies, counters, changes that fail |
+| 4 | [Edit a task together](/docs/build/edit-together) | conflicts, column strategies, counters, changes that fail |
 
 **Part II: A workspace**
 
@@ -69,8 +69,8 @@ model of the protocol, not Mofu Sync.
 | 9 | [Add reactions](/docs/build/reactions) | a composite primary key, rows that follow a parent |
 | 10 | [Block a user](/docs/build/block-someone) | a row's visibility |
 | 11 | [Send photos and files](/docs/build/photos-and-files) | attachments: bytes stored outside the rows |
-| 12 | [Show what is unread](/docs/build/read-and-unread) | a position in arrival order, what is held and what is missing |
-| 13 | [Show what is being sent](/docs/build/send-again) | writes the server has not answered, writes it refused, and writing them again |
+| 12 | [Show unread messages](/docs/build/read-and-unread) | a position in arrival order, what is held and what is missing |
+| 13 | [Show messages being sent](/docs/build/send-again) | writes the server has not answered, writes it refused, and writing them again |
 | 14 | [Edit and unsend](/docs/build/edit-and-unsend) | a delete that conflicts with an edit, and the copies a delete does not reach |
 | 15 | [Search a workspace](/docs/build/search) | results requested from the server and not stored, and a page around one message |
 
@@ -93,7 +93,7 @@ model of the protocol, not Mofu Sync.
 
 | | Chapter | What it teaches |
 | --- | --- | --- |
-| 21 | [Tell a stream of every workspace](/docs/build/stream-changes-downstream) | the latest rows sent to K2, and sending everything again |
+| 21 | [Send every workspace's rows to a stream](/docs/build/stream-changes-downstream) | the latest rows sent to K2, and sending everything again |
 | 22 | [Search across workspaces](/docs/build/search-across-workspaces) | a projection in D1 |
 | 23 | [Search by meaning](/docs/build/search-by-meaning) | embeddings on Workers AI, an index in Vectorize, and what each one follows |
 
