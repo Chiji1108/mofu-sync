@@ -15,7 +15,7 @@ a language spells one in its own way (`full_resync` on the wire,
 
 - **Sync actor**, or **actor**: one stateful actor on the server, the
   tables in it and the order of the changes made to them
-  ([Sync actors and identities](/docs/architecture/concepts)).
+  ([Sync actors](/docs/concepts/sync-actors)).
 - **Actor id**: 16 random bytes that name an actor's database, made when
   its tables are first created. An actor whose database was set back in time is
   another actor, and must have another id.

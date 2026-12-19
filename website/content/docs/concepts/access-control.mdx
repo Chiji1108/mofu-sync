@@ -41,6 +41,9 @@ write: {
 row in a members table can connect, for as long as the row exists. Delete the row and Mofu disconnects that person's
 devices.
 
+Mofu calls `connect` when a device connects, again each time the device sends something, and when the actor starts. So
+someone who was removed writes nothing more and loads no more rows.
+
 A browser on your app's own domain is identified by its cookie. Any other client passes a `token` function to `mofu()`,
 and the Worker reads the value it returns with `credentials(request)`.
 
@@ -57,6 +60,9 @@ A check runs in the actor, inside the change's transaction, so it can read any o
 a change, Mofu reverts it on the device that made it and the user is told the reason
 ([Offline and pending](/docs/concepts/offline-and-pending)).
 
+`connect` and the checks are synchronous functions. They cannot `await`, and Mofu refuses an async function. Whatever a
+rule needs must already be in the actor's tables.
+
 ## Who receives a row
 
 When a row is created, a check can also restrict who receives it: `hiddenFrom` names identities that are never sent the
@@ -71,11 +77,62 @@ The device knows none of these rules. It writes immediately, online or offline, 
 should not offer actions the server will reject: if the UI needs a rule, such as "only the author sees Edit", implement
 it in the UI as well. The server's rule is the one that counts.
 
+Because the device does not have these rules, you can change `connect` or a check by deploying the server alone.
+
+## When access changes
+
+**With `memberOf`, there is nothing to do.** When a member's row is deleted, Mofu closes that person's connections as
+the transaction commits, before it sends them anything more.
+
+**With a function, your app must tell Mofu** that an identity's access has changed:
+
+```ts
+this.mofu.recheckAccess(identity)
+```
+
+Mofu then calls `connect` again for each of that identity's connections. A connection that can no longer stay is told
+so and closed.
+
+- **Call it in the transaction that makes the change.** The recheck then runs as the transaction commits, before Mofu
+  sends anything from it. If the transaction fails, the recheck does not run.
+- **If you leave it out, a removed person's device can keep receiving other people's changes.** Mofu does not call
+  `connect` for each change it sends, and it does not recheck on a timer. It calls `connect` again only at the moments
+  listed under [Connecting](#connecting).
+- **Changing someone from `'write'` to `'read'` needs no recheck.** They stay connected, and Mofu rejects their writes
+  from then on.
+
+## Invited again
+
+Someone is removed and later invited again. One of their devices was offline the whole time and has changes it never
+sent. Those changes were written under the old membership.
+
+With `memberOf`, a row that is deleted and created again is a new **membership**. A device that connects under a
+different membership than before does a full resync of the actor. Mofu does not send the changes the device never sent.
+It gives them to your app through `onFailedChange` as `notSent`
+([Offline and pending](/docs/concepts/offline-and-pending#when-a-change-is-not-applied)). Updating the member's row,
+for example to change a role, keeps the membership.
+
+A function names no membership. Once the person can connect again, the device sends its unsent changes.
+
 ## When access ends
 
-When someone is removed, Mofu stops sending them data and notifies their device (`noAccess`). **Mofu removes nothing from
-the device**: the data there may be the user's only copy of what they wrote. Your app decides whether to remove it, with
-`removeFromDevice()`.
+When someone is removed, Mofu stops sending them data and notifies their device. On the device, the actor's
+`connection` becomes `noAccess`, and Mofu stops retrying.
+
+**Mofu removes nothing from the device**: the data there may be the user's only copy of what they wrote.
+
+- The rows stay in your app's tables. Your app can still read and write them, and nothing more arrives.
+- Changes are kept and not sent.
+- This lasts until your app calls `retry()`, which tries to connect again, or `removeFromDevice()`, which removes the
+  actor's rows, changes and files from this device. `removeFromDevice()` fails while the device has changes the server
+  has not answered, unless your app passes `discardChanges`.
+
+The same applies to `unauthenticated` (no one is signed in, or the signed-in identity is not the one the database
+belongs to) and `deleted` (the actor no longer exists). A call that waits for the actor, such as loading a page or
+`waitForPendingWrites`, fails with `UnavailableError` in these states.
+
+A connection that merely fails never means `noAccess`. A lost network, a proxy's error and a Worker that throws are all
+`offline`, and Mofu keeps retrying. Only the actor's own answer stops it.
 
 ## What it does not do
 
@@ -88,4 +145,3 @@ the device**: the data there may be the user's only copy of what they wrote. You
 
 - Tutorial: [Invite teammates](/docs/build/invite-teammates), [Block a user](/docs/build/block-someone)
 - Reference: [Who may connect](/docs/reference/server#who-may-connect), [A check](/docs/reference/server#a-check), [`connection`](/docs/reference/client#connection)
-- Internals: [Access control](/docs/architecture/access)

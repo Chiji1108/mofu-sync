@@ -2,8 +2,7 @@
 title: Catch-up, compared
 ---
 
-How an actor knows what a device missed, and how it sends a large amount of it, was reviewed again after it turned out that sending in parts could go on without end
-([Open](/docs/spec/open)). Four approaches were built on one core and run in workerd. This page records the results.
+How an actor knows what a device missed, and how it sends a large amount of it, was reviewed again after it turned out that sending in parts could go on without end. Four approaches were built on one core and run in workerd. This page records the results.
 *Still* was chosen, and is [built](/docs/architecture/server#what-mofu-does-there). It replaced *rows* as it was at the time.
 
 | | What the actor keeps | How much is sent |
@@ -20,9 +19,9 @@ A log of every change did four jobs at once, and only one of them needed it:
 | Job | What the job needs | Now |
 | --- | --- | --- |
 | knowing which rows changed | a version in each row says it | the rows and tombstones |
-| telling `changed` again after it threw | what it was not told | the event log, written only then |
+| telling `onChange` again after it threw | what it was not told | the event log, written only then |
 | telling downstream | what the rows have become | the rows and tombstones, as for a device |
-| catching up in bounded memory, and finishing | one moment that stays fixed while it is sent | open |
+| catching up in bounded memory, and finishing | one moment that stays fixed while it is sent | *still*: a copy of each row that is overwritten before a device was sent it |
 
 It did not do the last job either. Catch-up read the values from the rows and sent all of it in one turn, which finished only by holding
 everything in memory. So bringing back that log as it was would not fix what was found.
@@ -99,8 +98,8 @@ raises the same question again, for what changed since the copy.
 
 Still to be done for *still*:
 
-- Rows that follow others have not been tried.
-- Memory and time on Cloudflare.
+- Rows that follow others are not in the test of parts (`packages/server/test/parts.test.ts`).
+- Slow devices, and a database larger than 14 MB, on Cloudflare ([On Cloudflare](#on-cloudflare)).
 
 ## As built, with several devices
 
@@ -123,7 +122,7 @@ second. One run of each (`pnpm measure several` in `packages/durable-objects`).
 - A copy is one row written and, when it is dropped, one more. That is the most a change can cost beyond the 2 it always costs.
 - Nothing was left in any run once the devices were done or closed.
 - The process used 91 to 213 MB more, the most with 20 devices. That is all of workerd, including what had not yet been collected, and not what Cloudflare counts against the 128 MB a
-  Durable Object has. It is the first thing to measure on Cloudflare.
+  Durable Object has. What Cloudflare itself counted is [below](#on-cloudflare).
 
 ## On Cloudflare
 

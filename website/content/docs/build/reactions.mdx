@@ -150,7 +150,7 @@ grow without limit, such as the comments on a post, use a partition instead
 
 <Quiz
   questions={[
-    {"question": "Why does a reaction have a three-column key and not a random id, like a task?", "options": ["Three columns take less space than an id.", "The same reaction made on two offline devices is then the same row, not two.", "So that reactions sort by emoji."], "correct": 1, "explanation": "With the three columns as the key, the second insert finds the row from the first.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
+    {"question": "Why does a reaction have a three-column key and not a random id, like a task?", "options": ["Three columns take less space than an id.", "The same reaction made on two offline devices is then the same row, not two.", "So that reactions sort by emoji."], "correct": 1, "explanation": "With the three columns as the key, the second insert finds the row from the first.", "related": "/docs/concepts/synced-tables#rules-for-synced-tables"},
     {"question": "Bob holds only the newest page of a channel. Alice reacts to an old message. What ends up in Bob's tables?", "options": ["The reaction, which waits on his device for its message.", "The reaction and its message.", "Nothing of the reaction. When he scrolls up, the message arrives with its reactions."], "correct": 2, "explanation": "A device holds a row that follows another wherever it holds that other row. See the third and fourth steps of the figure.", "related": "/docs/architecture/placement#rows-that-follow-a-row"},
     {"question": "A message with two hundred reactions is deleted. How many deletes are sent to each device?", "options": ["One.", "Two hundred and one.", "None: the rows are filtered out when read."], "correct": 0, "explanation": "A row that follows another is deleted with it, on the server and on every device."},
     {"question": "What does a row per reaction give you that a counter on the message would not?", "options": ["It is cheaper to send.", "It says who reacted, lets them remove the reaction, and lets each user react only once.", "It never conflicts, and a counter can."], "correct": 1, "explanation": "If you only need a number, a counter is enough and is cheaper."},
@@ -162,7 +162,7 @@ grow without limit, such as the comments on a post, use a partition instead
 <Cards>
   <Card title="Rows that follow a row" href="/docs/architecture/placement#rows-that-follow-a-row">
   </Card>
-  <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
+  <Card title="What a synced table must hold to" href="/docs/concepts/synced-tables#rules-for-synced-tables">
   </Card>
   <Card title="Conflicts" href="/docs/concepts/conflicts">
     Rows created twice

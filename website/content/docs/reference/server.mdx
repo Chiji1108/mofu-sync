@@ -7,7 +7,10 @@ description: The API on Cloudflare, generated from its types.
 These tables are generated from the packages' types and may change before the first release.
 </Callout>
 
-This page lists the API. For how to use it, see [On the server](/docs/architecture/server).
+This page lists the API. For how to use it, see [Add Mofu to a new app](/docs/guides/set-up),
+[Sign users in](/docs/guides/sign-in), [Sync actors](/docs/concepts/sync-actors) and
+[Access control](/docs/concepts/access-control). Why the server is built this way is in
+[On the server](/docs/architecture/server).
 
 ## Functions
 
@@ -72,9 +75,13 @@ It returns:
 A page is 50 rows of a paged table, and 1,000 rows of any other. Neither is an option, and neither is how long a delete
 is remembered.
 
+`mofu.db` reads any table, and writes only the tables that are not synced. A synced table is written with `mofu.insert`,
+`update`, `reset` and `delete`, or no device would hear of the write. Mofu asks no check of these writes. A function given
+to `mofu.transaction` is synchronous, like a check, `connect` and `onChange`: an asynchronous one is refused.
+
 ### Who may connect
 
-`connect` is `memberOf(column)`, or a function that returns `'write'`, `'read'` or null for an identity ([Access control](/docs/architecture/access)).
+`connect` is `memberOf(column)`, or a function that returns `'write'`, `'read'` or null for an identity ([Access control](/docs/concepts/access-control)).
 
 ## A check
 
@@ -120,6 +127,41 @@ method of the app.
 Versions belong to one actor and say nothing about another's. For the app's own writes to other actors, see
 [From one sync actor to another](/docs/architecture/actor-to-actor).
 
+### When `onChange` is called
+
+- **In the transaction that made the change, as its last step**, after the checks and the writes and before the commit.
+  A transaction that changed more than 1 MB calls it several times, the first of them before all its writes are made.
+- **What it writes to the actor's database is kept with the change, or not at all.**
+- **If it throws, the change stands.** What `onChange` wrote is undone, and Mofu logs the error. `onChange` is called
+  again later with the same change and `late: true`: after the next transaction, at the next alarm, and when the actor
+  next starts. No later change is told before it. To skip a change it cannot handle, `onChange` catches the error itself.
+- **For a late change, read the rows.** They are as they are now, with later changes included.
+- **A delete is told for the row itself**, and not for the rows that followed it, which are deleted with it.
+- **What it writes to synced tables is told in another call**, in the same transaction. An `onChange` that always writes
+  never ends.
+- **Devices are sent the change after the commit.**
+- **Mofu does not retry work outside the actor**, such as a push notification or a call to another actor. Record the
+  work in a row of a table that is not synced, do it from the row, and delete the row when it is done.
+- **It is not called for changes made before it was set.**
+
+The reasoning is in [When `onChange` is called](/docs/architecture/server#when-changed-is-called) and
+[Work outside the actor](/docs/architecture/server#work-outside-the-actor).
+
+## In the app's queries
+
+`arrival(table)` and `isVisibleTo(table, identity)` are Drizzle expressions for the actor's own queries on a synced
+table. They can be selected, ordered by and compared like a column.
+
+- **`arrival`** is a number each row is given when it is inserted. It is greater than that of every row inserted before
+  it in the same actor, and it never changes. The numbers are not consecutive, so count rows and do not subtract. A row
+  that is deleted and inserted again gets a new number.
+- **`isVisibleTo`** is true for the rows the actor sends to that identity. It never changes for a row. It does not say
+  whether the identity may connect, and it does not say whether a device holds the row. No index helps it, so narrow the
+  rows by other conditions first.
+
+The reasoning is in [The order rows arrived in](/docs/architecture/server#the-order-rows-arrived-in) and
+[Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to).
+
 ## `SyncActor`
 
 The class forwards the calls Cloudflare makes to Mofu. It also has two methods that the app's Worker can call:
@@ -137,3 +179,12 @@ override async alarm() {
   await this.sendReminders() // the app's own
 }
 ```
+
+Mofu and the app share the Durable Object's one alarm, so the app keeps three rules
+([The one alarm](/docs/architecture/server#the-one-alarm)):
+
+- **Move the alarm only to an earlier time.** Read `getAlarm()` first, and call `setAlarm()` only when no alarm is set
+  or the new time is sooner.
+- **Never delete the alarm.** Mofu's own work would wait until the actor next starts.
+- **Check what is due at each wake.** The alarm also fires for Mofu's work, so the app records in its own storage when
+  each of its things is due.

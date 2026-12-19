@@ -131,7 +131,7 @@ exception: it needs the time of each edit, which the server stores for the colum
 
   The function receives only values, and must return the same result for
   the same inputs. Who is writing, and what else the database contains,
-  are questions for the check ([Access control](/docs/architecture/access)): the check applies to
+  are questions for the check ([Access control](/docs/concepts/access-control)): the check applies to
   a row, and a resolution applies to a column.
 - **The device stores the versions; that is Mofu's job, not the app's.**
   They live in Mofu's own table alongside the app's tables and are written
@@ -141,7 +141,7 @@ exception: it needs the time of each edit, which the server stores for the colum
 - **Mofu does not implement a text CRDT.** A column can hold one that a
   library implements ([Columns that merge](#columns-that-merge)).
 - **A rule about what the row contains is a check**, not a resolution: "no more
-  than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/architecture/access)) reads the tables and rejects. Resolutions concern only one column's values.
+  than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/concepts/access-control)) reads the tables and rejects. Resolutions concern only one column's values.
 
 ### The value given first
 
@@ -276,11 +276,11 @@ counter goes up by two.
   do not conflict.
 - **Both sides must know the column is a counter**, because it changes what
   is sent. The app declares it once, on the server, and it is part of the definition every device receives
-  ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)).
+  ([The sync definition](/docs/architecture/definition)).
 - **Every change a device makes to a counter is an addition.** Setting it
   to 0 sends "minus its previous value"; if someone added one in the
-  meantime, one remains. Only the server, writing through Mofu ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)), can set a
-  counter to a value, and only restarting the counter shuts out additions made earlier
+  meantime, one remains. The server's own writes add to a counter too (`add()`). Only restarting the counter
+  sets it to a value, and shuts out additions made earlier
   ([Restarting a column](#restarting-a-column)).
 - **The screen shows** the server's value plus what this device has
   added and not yet had confirmed. Mofu keeps the column at that value.
@@ -317,9 +317,8 @@ and does not need to. It needs two functions from a library that does:
 - **A device merges too.** The screen shows the confirmed document with
   the device's own unanswered edits merged in, by the same function
   ([Confirmed and pending](/docs/architecture/confirmed-and-pending)).
-  So every client of an app needs the library in its language. A
-  client without it leaves the column out of its table: it neither
-  writes the column nor stores it. It never treats the column as a value,
+  So every client of an app needs the library in its language. The
+  TypeScript client does not start without it. A client never treats the column as a value,
   because that would overwrite one document with another.
 - **Mofu is still not a CRDT.** The sync actor orders every change as
   before. A library merges one column's contents; nothing else
@@ -371,7 +370,7 @@ Costs and limits:
   what was deleted. This is the one place where app data grows with edits
   rather than with rows, and it is the app's choice
   ([What stays](/docs/architecture/invariants#what-stays)). A row is 2 MB
-  at most ([Limits](/docs/architecture/tables#limits)), and the document
+  at most ([Limits](/docs/reference/limits)), and the document
   is part of its row. A document that has grown close to that is started over by
   [restarting the column](#restarting-a-column).
 - **Each save writes a row**, and the server reads the whole
@@ -383,21 +382,4 @@ Costs and limits:
   a later save of the same notes is waiting, the later save carries both
   ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 - **Cursors and who is present are separate from this.** They are relayed and not
-  stored ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
-
-## Room for extension
-
-The protocol leaves room for two things that are hard to add once old apps
-are in use:
-
-- **More kinds of change.** A counter's addition is one kind alongside "set
-  this value", and what a merging column sends is another
-  ([Columns that merge](#columns-that-merge)).
-- **Messages that are relayed and not stored.** Cursors, "typing",
-  presence ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
-
-Lists are ordered by an ordinary column that holds a sortable position, and
-nested data is rows. Neither needs anything from Mofu. Text that several
-people type into, and lists that several people reorder, are jobs for a
-document ([Columns that merge](#columns-that-merge)); a built-in Mofu strategy
-for either is not planned for the first release.
+  stored ([Presence and broadcast](/docs/concepts/presence-and-broadcast)).

@@ -68,8 +68,9 @@ does more than store what it is sent:
   differs from the device's default.
 
 In each case the app sees its own value until the confirmed row arrives,
-and then the server's. The check in [Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)
-exists so that the last two do not happen by accident.
+and then the server's. `mofu check` compares the columns of the two tables, their types, whether each may be null, and
+the key ([How agreement is known](/docs/architecture/definition#how-agreement-is-known)). It does not compare defaults
+or other constraints, so the last two are the app's to avoid.
 
 ## On each side
 
@@ -102,8 +103,7 @@ the cost of applying a batch twice if it returns, is an
 
 ## Outside the actor
 
-These invariants cover [downstream](/docs/architecture/downstream), which
-is designed and not built. The model checks 21 to 23 at the end, with
+These invariants cover [downstream](/docs/architecture/downstream). The model checks 21 to 23 at the end, with
 records lost, repeated, late and out of order, and a projection that is
 asked to refill at any moment.
 
@@ -126,7 +126,7 @@ asked to refill at any moment.
   There, the order is as accurate as the clocks.
 - **Anything about relayed messages**: whether a presence or a broadcast
   arrives, in what order, or how soon
-  ([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
+  ([Presence and broadcast](/docs/concepts/presence-and-broadcast)).
   Only a row must not be lost.
 - **A history**, in the core. Overwritten values are kept only as long as
   sync needs them. An app that wants a history adds one with
@@ -135,12 +135,12 @@ asked to refill at any moment.
   rows from different actors are not from the same instant.
 - **A delete older than the period.** An insert that old, never sent until
   now, may create the row again.
-- **An app transaction arriving whole.** Each row change is judged alone,
-  and rejecting one does not undo the others
-  ([Open questions](/docs/spec/open)).
+- **An app transaction arriving whole, unless the app asks for it.** Each row change is judged alone,
+  and rejecting one does not undo the others. Only the writes an app makes in `atomic()`, to one sync actor,
+  are applied all or none ([Writes applied all or none](/docs/reference/client#writes-applied-all-or-none)).
 - **Guarantees across rows.** A row can arrive before the row it points to
-  ([Rules for a synced table](/docs/architecture/tables)).
+  ([Rules for synced tables](/docs/concepts/synced-tables#rules-for-synced-tables)).
 - **Secrecy inside a sync actor**, beyond rows that exclude an identity. A
-  device that may connect reads everything else ([Access](/docs/architecture/access)).
+  device that may connect reads everything else ([Access control](/docs/concepts/access-control)).
 - **Anything against a server that lies**, or against a device that lies
   within what the app's checks allow ([What can go wrong](/docs/architecture/failure-model)).

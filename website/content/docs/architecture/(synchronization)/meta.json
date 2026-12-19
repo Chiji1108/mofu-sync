@@ -2,9 +2,7 @@
   "title": "Synchronization",
   "defaultOpen": true,
   "pages": [
-    "partial-sync",
     "conflicts",
-    "presence-and-broadcast",
     "attachments",
     "confirmed-and-pending",
     "device",

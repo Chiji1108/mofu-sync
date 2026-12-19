@@ -20,7 +20,7 @@ A Durable Object that already has rows copies them into the synced tables the ne
 <Step>
 
 **Give the synced tables their own names.** They start empty and have the shape Mofu requires
-([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)):
+([What a synced table must hold to](/docs/concepts/synced-tables#rules-for-synced-tables)):
 keys a device can generate, and none of the columns the old sync kept for its own use, such as its clocks and its
 cursors. If a table already has the right shape, rename it in a migration and create the new table under its old name.
 
@@ -191,7 +191,7 @@ reads `"person"` as a string and not as a column, and every row claims to belong
 <Step>
 
 **Declare the tables as synced on the server**, with the same columns except that one
-([Tables](/docs/architecture/tables)):
+([Tables](/docs/concepts/synced-tables)):
 
 ```ts title="todos/server/schema.ts"
 export const lists = synced(sqliteTable('lists', columns.list))
@@ -237,7 +237,7 @@ What to watch for:
 - **Who owns the rows.** The file the app had becomes the file of the first person who signs in. Mofu does not open it for anyone else, who gets
   [a file of their own](/docs/build/invite-teammates).
 - **The same thing created on two devices**, such as a list called Home on each, becomes two lists. Nothing knows that they were meant to be one.
-- **Drop foreign keys between synced tables**, because rows arrive one at a time ([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
+- **Drop foreign keys between synced tables**, because rows arrive one at a time ([What a synced table must hold to](/docs/concepts/synced-tables#rules-for-synced-tables)).
 
 ### What was tried
 

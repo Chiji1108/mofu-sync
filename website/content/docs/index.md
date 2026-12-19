@@ -20,7 +20,7 @@ and desktop clients are designed but not built ([Project status](/docs/project/s
 | Get one task done | Guides, starting with [Add Mofu to a new app](/docs/guides/set-up) |
 | Understand one part of Mofu and what it guarantees | Concepts, starting with [Sync actors](/docs/concepts/sync-actors) |
 | Look up an API | API reference: [Packages](/docs/reference/packages), [Client API](/docs/reference/client), [Server API](/docs/reference/server), [CLI](/docs/reference/cli), [Limits](/docs/reference/limits) |
-| See how Mofu is designed and what goes over the wire | Internals: Architecture, starting with [Sync actors and identities](/docs/architecture/concepts), and [the protocol specification](/docs/spec) |
+| See how Mofu is designed and what goes over the wire | Internals: Architecture, starting with [The sync definition](/docs/architecture/definition), and [the protocol specification](/docs/spec) |
 | Check where the project stands | [Roadmap](/docs/project/roadmap), [Decisions](/docs/project/decisions), [Open questions](/docs/project/open-questions) |
 
 ## How the docs are organized

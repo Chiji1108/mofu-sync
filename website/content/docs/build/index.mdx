@@ -223,11 +223,11 @@ without her app being told
 
 | Page | What the app gains | Written for |
 | --- | --- | --- |
-| [Tables](/docs/architecture/tables) | its tables, and which ones are synced | the server and the four devices |
-| [Partial sync](/docs/architecture/partial-sync) | opening a channel, requesting older messages | the four devices |
+| [Tables](/docs/concepts/synced-tables) | its tables, and which ones are synced | the server and the four devices |
+| [Partial sync](/docs/concepts/partial-sync) | opening a channel, requesting older messages | the four devices |
 | [Where a row belongs](/docs/architecture/placement) | messages by channel, reactions with their message, a message that excludes a blocked user | the server |
-| [Access control](/docs/architecture/access) | members-only access; only the server changes the members | the server |
-| [Presence and broadcast](/docs/architecture/presence-and-broadcast) | who is typing in a channel; a finished task celebrated on every screen | the server and the browser |
+| [Access control](/docs/concepts/access-control) | members-only access; only the server changes the members | the server |
+| [Presence and broadcast](/docs/concepts/presence-and-broadcast) | who is typing in a channel; a finished task celebrated on every screen | the server and the browser |
 | [Conflict resolution](/docs/architecture/conflicts) | two people edit one task; votes are counted; notes typed by two people merge | the server and the browser |
 | [On the device](/docs/architecture/device) | setting up the four apps, writing a message, a change that was not applied | the four devices |
 | [On the server](/docs/architecture/server) | the workspace's actor, and the Worker in front of it | the server |

@@ -14,7 +14,7 @@ Apps ask for three things that turn out to be the same problem:
 Each one asks "which rows go to whom". Answering that as rows change is
 what Mofu refuses to do: on every change, the server would have to compute
 which rows entered a view and which left it
-([Partial sync](/docs/architecture/partial-sync)). Answering it once, when
+([Partial sync](/docs/concepts/partial-sync)). Answering it once, when
 the row is made, costs nothing afterwards. So there is one rule:
 
 **Where a row belongs is fixed when the row is made, and never changes.**
@@ -45,7 +45,7 @@ Each side uses different parts, and that is the entire division of work:
   actor does not need to know what a device holds.
 - **The sync actor decides which rows exclude whom.** That is a question of
   what may be seen, so it cannot be left to a device
-  ([Access control](/docs/architecture/access)).
+  ([Access control](/docs/concepts/access-control)).
 
 ## Rules for every part
 
@@ -54,10 +54,10 @@ Each side uses different parts, and that is the entire division of work:
   to one is rejected, and the device gets the current value back. Key
   columns already behave this way.
 - **Moving a row is a delete and an insert** under a new key, the same as
-  moving it between sync actors ([Tables](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
-- **Both sides declare the same placement**, and the check compares them
-  ([Telling Mofu, and the check](/docs/architecture/tables#telling-mofu-and-the-check)): which column
-  is a table's partition, and which row a table's rows follow. Which
+  moving it between sync actors.
+- **Both sides have the same placement**: which column
+  is a table's partition, and which row a table's rows follow, are part of the sync definition
+  ([The sync definition](/docs/architecture/definition)). Which
   identities a row excludes is defined on the server only, like a column's
   resolution.
 - **An insert that meets an existing row** (two devices made the same key)
@@ -70,8 +70,7 @@ The app names one column of a table as its partition: an event's calendar,
 a line's channel. The rows that share one value in that column form one
 partition.
 
-- **A device holds the partitions the app holds** (`hold()`, for as long as a screen shows one). Once nothing holds a partition, its rows
-  stay for a while and then leave the device. Knowing which partitions exist is the app's job, usually from a full table
+- **A device holds the partitions the app holds** ([Partial sync](/docs/concepts/partial-sync)). Knowing which partitions exist is the app's job, usually from a full table
   that lists them (the calendars, the channels).
 - **Whole or paged is a separate choice.** A range is always a range of
   one partition. A full table is one partition held from the start; a
@@ -126,14 +125,15 @@ line, by the columns that hold the line's key.
 This is what a foreign key with "on delete cascade" expresses, and the app
 declares it the way its library does. Mofu does not ask SQLite to enforce it:
 rows still arrive one at a time
-([What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)).
+([Rules for synced tables](/docs/concepts/synced-tables#rules-for-synced-tables)).
 
 ### How many rows may follow one
 
 A page carries each of its rows with everything that follows it, in one message. So what follows one row is bounded: **2,000,000 bytes, as
-the actor sends them**. The row itself is not counted.
+the actor counts them**. The row itself is not counted.
 
-- **The size is counted as sent**: each row that follows, and the rows that follow those, as the JSON a page carries it in. So a page is never more than a row and
+- **The size is counted as JSON**: each row that follows, and the rows that follow those, as the bytes of the row written as JSON, with its
+  versions and generations. A message on the socket is Protobuf, and is fewer bytes than this count. So a page is never more than a row and
   2,000,000 bytes after it, whatever the rows hold.
 - **The actor rejects a write that would exceed the bound**, the same way it rejects one the app's check refuses, and the write changes nothing. This applies to an insert, and to an update that makes a row
   larger. A device learns of the rejection when it syncs, so a device that was offline may have its write handed back.
@@ -143,7 +143,7 @@ the actor sends them**. The row itself is not counted.
 The actor keeps the count on each row that others follow, and adds to it on every write of a following row, so it never reads those rows to
 know the total. Updating the count is not a write of the parent row: its version stays the same and no one is sent it. Measured in workerd on a laptop, with one line and small rows that follow it:
 
-| Rows that follow the line | Page size | Actor: reading and sending the page | Adding one row | Deleting the line, on the actor |
+| Rows that follow the line | Page size, as JSON | Actor: reading and sending the page | Adding one row | Deleting the line, on the actor |
 | --- | --- | --- | --- | --- |
 | 10 | under 0.1 MB | 2 ms | reads 10 rows, writes 4 | 2 ms |
 | 1,000 | 0.1 MB | 11 ms | reads 10 rows, writes 4 | 3 ms |
@@ -156,7 +156,7 @@ know the total. Updating the count is not a write of the parent row: its version
 - **A row is counted at the size it had when it was last written.** When a new definition adds a column to its table, a row written earlier is sent with that column but
   was counted without it, until it is written again. A row that existed before its table had a parent is not counted until then. The stored count stays consistent with itself: a deleted row subtracts exactly what it added.
   So a page may then exceed the bound, by what the column adds to each row. Tested with the smallest possible rows, 18,756 of them to reach the bound: one column with a 20-byte default
-  made their page 2.6 MB, and five such columns made it 5.0 MB. A host accepts a message of 32 MiB, which those rows would exceed with 1,700 more bytes in each. Nothing recounts rows
+  made their page 2.6 MB by the same count, and five such columns made it 5.0 MB. A host accepts a message of 32 MiB, which those rows would exceed with 1,700 more bytes in each. Nothing recounts rows
   when a new definition arrives: that would read every row that has a parent, in an actor that is starting.
 
 ## Rows that exclude someone
@@ -181,12 +181,11 @@ time. A row's visibility is a boundary that does not move.
 - **Nothing changes it later.** Unblocking someone does not deliver the
   rows withheld while they were blocked. That is what "fixed when it is
   made" means here, and it is what makes visibility cheap.
-- **Everything the sync actor sends goes through one filter**: changes as
+- **Everything the sync actor sends goes through one test**: changes as
   they happen, what a device missed, the full state on a full resync,
-  pages, and rows requested by key (which are answered *gone*). The core
-  has one place where a row is given to a socket, and the filter
-  is there. A row that slips past to someone it excludes is a leak, so each of
-  those paths has a vector.
+  pages, and rows requested by key (which are answered *gone*). A row that
+  slips past to someone it excludes is a leak, so the model checks this at every step
+  ([What always holds](/docs/architecture/invariants)).
 - **A message may arrive empty.** The device still learns that the version
   moved, so it never mistakes a withheld row for a message it missed.
 - **The writer learns nothing about it.** Their row was applied, and they
@@ -217,42 +216,6 @@ time. A row's visibility is a boundary that does not move.
 - **It is for exceptions.** Readers who normally see different rows
   belong in different sync actors. Excluded rows should be a few among
   many; where they are many, a reader's pages come back thin.
-
-## Example: a chat
-
-<Callout title="Not released" type="warn">
-The code comes from [the example app](/docs/build) and may change before the first release. The TypeScript version is built, except
-for [what is listed as missing](/docs/reference/packages#not-there-yet). Nothing is built in Swift, Kotlin or Rust.
-</Callout>
-
-A table declares where its rows belong. The declaration is part of the sync definition, which the server and
-every device share ([The sync definition](/docs/architecture/definition)):
-
-```ts title="server/schema.ts"
-export const messages = synced(sqliteTable('messages', columns.message), (t) => ({ partitionBy: t.channelId, paged: true }))
-export const reactions = synced(
-  sqliteTable('reactions', columns.reaction, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })]),
-  (t) => ({ parent: { table: messages, by: t.messageId } }),
-)
-```
-
-Only the server says which identities a row excludes, in its check:
-
-```ts title="server/workspace.ts"
-messages: ({ identity, before, after }, db) => {
-  if (before && before.author !== identity) return reject('a message is its author\'s')
-  if (!after) return
-  if (after.author !== identity) return reject('a message is written under your own name')
-  if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
-  // Whom it is hidden from is said where the row is made: those the author blocked never get it.
-  return { values: { body: after.body.trim() }, hiddenFrom: before ? undefined : blockedBy(db, identity) }
-},
-```
-
-A device holds `channels` and `tasks` whole, the newest page of messages
-for each channel it has open, and the reactions to the messages it has.
-A message from someone a member had blocked never reaches that member,
-and neither do the reactions to it.
 
 ## What is not settled
 

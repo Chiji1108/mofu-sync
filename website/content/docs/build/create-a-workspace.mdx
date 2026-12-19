@@ -178,7 +178,7 @@ what keeps a workspace private.
 <Quiz
   questions={[
     {"question": "Why does the server write the first member, instead of the device inserting it like any other row?", "options": ["The members table is not synced.", "Only the server knows who is asking, and a device that is not yet a member cannot connect to say so.", "It is faster."], "correct": 1, "explanation": "A device could write anyone's name, and until there is a member, no one is let in."},
-    {"question": "The server's tasks table has no workspace column, but the device's does. Why?", "options": ["The server gets the workspace from the task's id.", "A device holds every workspace the user is in, in one set of tables; on the server, a database is one workspace.", "The column is only used for sorting on the device."], "correct": 1, "explanation": "On a device, the column says which sync actor a row belongs to.", "related": "/docs/architecture/tables#one-device-many-sync-actors"},
+    {"question": "The server's tasks table has no workspace column, but the device's does. Why?", "options": ["The server gets the workspace from the task's id.", "A device holds every workspace the user is in, in one set of tables; on the server, a database is one workspace.", "The column is only used for sorting on the device."], "correct": 1, "explanation": "On a device, the column says which sync actor a row belongs to.", "related": "/docs/concepts/synced-tables#the-same-table-on-a-device"},
     {"question": "A user is in forty workspaces. How many connections does their device hold?", "options": ["One, shared by all forty.", "Forty, at all times.", "One for each workspace it has open."], "correct": 2, "explanation": "A sync actor is a Durable Object, and each has its own socket. A workspace that is not open costs nothing.", "related": "/docs/architecture/cost"},
   ]}
 />
@@ -188,7 +188,7 @@ what keeps a workspace private.
 <Cards>
   <Card title="Sync actors" href="/docs/concepts/sync-actors">
   </Card>
-  <Card title="One device, many sync actors" href="/docs/architecture/tables#one-device-many-sync-actors">
+  <Card title="One device, many sync actors" href="/docs/concepts/synced-tables#the-same-table-on-a-device">
   </Card>
   <Card title="On the server" href="/docs/architecture/server">
     The app's own writes

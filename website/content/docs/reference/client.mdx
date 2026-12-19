@@ -7,7 +7,10 @@ description: The TypeScript client's API, generated from its types.
 These tables are generated from the types of `@mofu-sync/client` and may change before the first release.
 </Callout>
 
-This page lists the API. For how to use it, see [On the device](/docs/architecture/device).
+This page lists the API. To use it, start with [Add Mofu to a new app](/docs/guides/set-up),
+[Sign users in](/docs/guides/sign-in) and [Show sync status and failed writes](/docs/guides/show-sync-status). What the
+app sees while a write waits is in [Offline and pending](/docs/concepts/offline-and-pending), and what a screen holds in
+[Partial sync](/docs/concepts/partial-sync). How the client works inside is in [On the device](/docs/architecture/device).
 
 ## Functions
 
@@ -84,7 +87,7 @@ The state of this device's connection to the actor.
 
 Where Mofu does not retry on its own, nothing happens until the app calls `retry()`. At `removed`, nothing is left on
 the device. At the other three, the rows, the changes and the files are kept
-([What stays on the device](/docs/architecture/access#what-stays-on-the-device)).
+([After access is revoked](/docs/architecture/device#after-access-is-revoked)).
 
 ### `status`
 
@@ -112,9 +115,11 @@ One rule applies to `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`, `loadR
 | --- | --- |
 | The requested data is already here | Resolves immediately, connected or not |
 | `connecting`, `offline`, `incompatible` | Waits until the app ends the wait with `signal` |
+| `syncing`, `synced` | Resolves once the rows are in the app's table, or the answers have arrived |
 | `unauthenticated`, `noAccess`, `deleted`, `removed`, at the time of the call or while it waits | Rejects with `UnavailableError`, whose `reason` is that value |
 
-So a call fails exactly where Mofu has stopped retrying. Whatever was loaded before the failure stays.
+So a call fails exactly where Mofu has stopped retrying. Whatever was loaded before the failure stays. `retry()` does not
+start a failed call again: the app calls it again.
 
 What happens to a page that is larger than the actor can send is [not decided yet](/docs/architecture/placement#how-many-rows-may-follow-one).
 
@@ -128,11 +133,11 @@ What happens to a page that is larger than the actor can send is [not decided ye
 
 `presence<P>()` returns `set(value)` and `others`, a `Live` of everyone else connected, each with their `identity` and `value`.
 `broadcast<E>()` returns `send(event)` and `subscribe(listener)`, whose listener receives the event and who sent it. Neither is stored, and delivery is not guaranteed for either
-([Presence and broadcast](/docs/architecture/presence-and-broadcast)).
+([Presence and broadcast](/docs/concepts/presence-and-broadcast)).
 
 ### Attachments
 
-Bytes stored outside the rows ([Attachments](/docs/architecture/attachments#in-the-app)).
+Bytes stored outside the rows ([Attachments](/docs/concepts/attachments)).
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Attachments" />
 
@@ -163,6 +168,9 @@ is kept if and only if the listener is not called for that change again: if it t
 finished, nothing is written and it is called again. Inside the listener, read and write the database only through `tx`.
 Any other query, a read included, waits for the listener to finish, so keep the listener short. What the listener does
 outside the database may happen twice.
+
+A listener that throws is not called again right away. The failed change is kept, and is delivered when a listener is next
+added or the app is next opened. Of several tabs that have the database open, one is told.
 
 A listener, or the body of `atomic()`, that has not finished after 5 seconds is reported once with `console.warn`. The usual
 cause is a query made without `tx`: it waits for the transaction, and the transaction waits for it.

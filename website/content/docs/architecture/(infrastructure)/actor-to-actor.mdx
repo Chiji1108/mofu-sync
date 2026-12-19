@@ -61,8 +61,11 @@ connect is sent no rows: so the copy of someone who left a workspace loses its r
 
 **A copy whose declaration changes is sent to everyone again**: different columns, or a different table.
 
-It was run in workerd with tasks assigned, reassigned and deleted, members who left and came back, a row hidden from its assignee, and sends that failed.
-It was not run with actors stopped at each step, or where the actor that takes a copy refuses a row of it. What happens to the rows of a workspace that has ended is not built.
+**An actor that ends takes its copies with it.** Everyone its rows name is sent that nothing is theirs, before what the actor stored is deleted
+([Ending one](/docs/architecture/actors#ending-one)).
+
+It was run in workerd with tasks assigned, reassigned and deleted, members who left and came back, a row hidden from its assignee, sends that failed, and a workspace that ended.
+It was not run with actors stopped at each step, or where the actor that takes a copy refuses a row of it.
 
 ## What it costs
 
@@ -77,7 +80,7 @@ after" answer for such a case was designed and left out of version 1
 
 `copy` knows one condition: rows in which a column names an actor. A copy defined as
 "these rows, for as long as that is shared" is a different condition, and such conditions
-are the app's to implement ([Partial sync](/docs/architecture/partial-sync)): it writes them with `onChange` and its own calls between actors.
+are the app's to implement ([Partial sync](/docs/concepts/partial-sync)): it writes them with `onChange` and its own calls between actors.
 
 Where the device can do the work, doing it there may be simpler. A device is connected
 to both the person's sync actor and the workspace's, so the app can write the
