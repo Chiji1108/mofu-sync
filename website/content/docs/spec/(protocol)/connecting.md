@@ -157,7 +157,7 @@ actor holds one part however much there is, and does its other work in between.
   in parts of its own. Nothing else is sent on the socket in between but
   what the device asks for ([A page that comes between parts](/docs/spec/receiving#a-page-that-comes-between-parts)). So each difference has an end, however much is written
   meanwhile, and the device then shows what was so when it began.
-- **`caught up` is on the last message of each difference**: of the first, though the actor may be further by then, and of each that follows it. From the first the device pushes. What it
+- **`caught up` is on the last part of the first difference**, though the actor may be further by then. From there the device pushes, and stays caught up while the socket is open. The flag is also on the last message of a difference the actor reads for one device after a difference in parts; it is not on what the actor sends the devices as a batch is applied, and a device does not wait for it there. What it
   writes is judged by the versions it names, as from any device that has not heard of everything yet.
 - **A batch is named once what it wrote has been sent**: by the last message of a difference that reaches the batch's versions, and not by one that
   ends before them.

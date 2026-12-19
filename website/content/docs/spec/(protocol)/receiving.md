@@ -14,7 +14,7 @@ batches did. A device that was away is brought up to date by what its rows have 
 | changes | row changes, each with its row's generation and the values the actor holds, each value column that was written since the row arrived with its version. A merging column comes as the document the actor holds |
 | after | the actor's version before these were applied; the same in every part. Not in a message of a full resync |
 | version | the actor's version once these are applied |
-| caught up | set on the last message of a difference the actor read for this device: of catch-up, and of each that follows it ([In parts](/docs/spec/connecting#in-parts)) |
+| caught up | set on the last message of catch-up, and of a difference the actor reads for this device alone to bring it on from one sent in parts ([In parts](/docs/spec/connecting#in-parts)). Not on a difference sent to the devices as a batch is applied. A device that has seen it once on a socket is caught up for as long as the socket is open, and tells the end of a difference by a message without `more` |
 | more | set on a part that is not the last ([In parts](/docs/spec/connecting#in-parts)). The device answers it with *next* |
 | batch | where the message names a batch of this client's: its number, and the actor's version before it and after it |
 | results | with `batch`, where the actor still keeps it: the change result of each row change of that batch ([Batch result](/docs/spec/sending#batch-result)) |
