@@ -1,0 +1,26 @@
+{
+  "name": "@mofu-sync/solid",
+  "private": true,
+  "type": "module",
+  "description": "The client's values and holds as Solid primitives",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test --test-timeout=120000 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@mofu-sync/client": "workspace:*",
+    "@mofu-sync/definition": "workspace:*"
+  },
+  "peerDependencies": {
+    "solid-js": "^2.0.0"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.5",
+    "@types/node": "^26.6.12",
+    "solid-js": "^2.0.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}
