@@ -31,7 +31,7 @@ export type Internals = {
   timing?: Partial<Timing>
 }
 /** How long a connection is kept after the last who held it, how often it is looked what is still held, and the clock. */
-type Timing = { linger: number; look: number; now(): number }
+type Timing = { linger: number; look: number; now(): number; slow: number }
 
 const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed'])
 /** What was waited for does not come by waiting. Nothing on the device was changed by it. */
@@ -77,7 +77,7 @@ class Watched<T> {
 export async function mofu<S, const D extends readonly Definition[], X = unknown>(options: Options<S, D, X>, internals: Internals = {}): Promise<Api.Mofu<S, D, X>> {
   const { database, definitions, formats, identity, migrate } = options
   const tables = new Tables(options.schema as object, definitions)
-  const device = new Device(database, { identity, definitions, formats, now: internals.timing?.now })
+  const device = new Device(database, { identity, definitions, formats, now: internals.timing?.now, slow: internals.timing?.slow })
   await device.prepare(tables.form)
   await migrate?.()
   await device.start(crypto.randomUUID(), { tables: tables.form })
@@ -118,7 +118,7 @@ export class Mofu {
     this.internals = internals
     this.stop.push(options.database.committed(() => ((this.shown = true), this.look())))
     this.tabs = options.database.tabs ?? alone()
-    this.timing = { linger: 5000, look: 15_000, now: Date.now, ...internals.timing }
+    this.timing = { linger: 5000, look: 15_000, now: Date.now, slow: 5000, ...internals.timing }
     this.stop.push(this.tabs.listen((m) => this.hear(m)))
     // Of a tab that was killed nobody is told.
     const every = setInterval(() => this.look(), this.timing.look)

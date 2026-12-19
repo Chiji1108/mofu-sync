@@ -367,6 +367,28 @@ test('one who stops listening while the telling waits for another transaction le
   assert.deepEqual(heard, [{ state: 'doing' }])
 })
 
+test('the app\'s part of a transaction that is long is said once, and one that ends in time is not', async () => {
+  const b = await refused()
+  b.slow = 30
+  await b.open(manifest, true)
+  await b.one.connect()
+  await b.one.waitForPendingWrites()
+  const said = console.warn
+  const warned: string[] = []
+  console.warn = (what: string) => void warned.push(what)
+  try {
+    await b.actor.atomic(async () => {})
+    await b.actor.atomic(() => new Promise((done) => setTimeout(done, 80)))
+    assert.deepEqual(warned.map((w) => w.slice(0, 20)), ['mofu: atomic() has h'])
+    b.sync.onFailedChange(() => new Promise((done) => setTimeout(done, 80)))
+    await until('it is dealt with', () => b.kept === 0)
+    assert.match(warned[1]!, /^mofu: A listener of onFailedChange has held the database for 0\.03 s/)
+    assert.equal(warned.length, 2)
+  } finally {
+    console.warn = said
+  }
+})
+
 test('an operation is in the outbox or its outcome is kept: never both, and never neither', async () => {
   const b = await refused()
   b.db.exec(`create trigger cut before insert on mofu_outcomes begin select raise(abort, 'the power is cut'); end`)

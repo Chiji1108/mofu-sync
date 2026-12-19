@@ -163,6 +163,9 @@ written and the change is told again. Inside the listener, read and write the da
 query, a read included, waits for the listener to end, so keep the listener short. What the listener does outside the
 database may happen twice.
 
+A listener, or the body of `atomic()`, that has not ended after 5 seconds is reported once with `console.warn`. The usual
+cause is a query made without `tx`: it waits for the transaction, and the transaction waits for it.
+
 | | |
 | --- | --- |
 | `id` | of this database alone, and never given again |
