@@ -6,7 +6,7 @@ import { drizzle } from 'drizzle-orm/sqlite-proxy'
 import { SQLocalDrizzle } from 'sqlocal/drizzle'
 import { manifest } from '../../durable-objects/test/manifest.ts'
 import { lines, schema } from '../../client/test/tables.ts'
-import { sqlocal } from '../src/index.ts'
+import { migrations, sqlocal } from '../src/index.ts'
 
 // What only a browser has: SQLite in a worker, several tabs of one file, locks, and queries that run again by themselves.
 // `pnpm test`, or `pnpm open` to look at it in a browser. Each visit is of new files; the server is one for as long as it runs.
@@ -247,6 +247,23 @@ const tests: Record<string, () => Promise<string | void>> = {
     is(mine((await tell('state')).rows), [r, s], 'what the actor holds')
     await until('the other has them', async () => mine(await a.rows()).length === 2)
     for (const x of [a, b]) close(x.sync), await x.client.destroy()
+  },
+  async 'migrations: each file is run once, in order, and one added later is run alone'() {
+    const client = new SQLocalDrizzle({ databasePath: `${visit}-migrations.sqlite3` })
+    // As Drizzle Kit writes them: statements of one file apart by a mark, and the last with nothing after it.
+    const first = 'CREATE TABLE `notes` (`id` text PRIMARY KEY NOT NULL);\n--> statement-breakpoint\nINSERT INTO `notes` VALUES (\'one\');\n--> statement-breakpoint\n'
+    const second = 'ALTER TABLE `notes` ADD `body` text;'
+    await migrations(client, [first])()
+    // Again, and from another tab's point of view: nothing is run, where the insert would fail on its key.
+    await migrations(client, [first])()
+    await migrations(client, [first, second])()
+    is(await client.sql`select * from notes`, [{ id: 'one', body: null }], 'the table after both')
+    is(await client.sql`PRAGMA user_version`, [{ user_version: 2 }], 'how many it has had')
+    // One that fails leaves the database as it was before it, and is tried again the next time.
+    const failed = await migrations(client, [first, second, 'ALTER TABLE `notes` ADD `title` text;\n--> statement-breakpoint\nINSERT INTO `nowhere` VALUES (1);'])().then(() => null, (e: Error) => e.message)
+    is(/nowhere/.test(failed ?? ''), true, `what the failing file said: ${failed}`)
+    is(await client.sql`select * from notes`, [{ id: 'one', body: null }], 'the table after one that failed')
+    await client.destroy()
   },
   async 'a first view of many rows, written to while it comes'() {
     const have = (await tell('state')).rows.length

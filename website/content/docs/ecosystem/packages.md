@@ -77,7 +77,7 @@ In `packages/`, with tests. None is published.
 | `durable-objects` | `mofu()`, `SyncActor` and `routeSync` over the core: its storage, hibernating sockets, the alarm, the app's own writes through Drizzle |
 | `client` | `mofu()`: several definitions, and tables named as the app's schema has them; the app's migrations with Mofu's triggers off; the outbox, confirmed rows, catch-up and parts; `hold`, `status` and `connection`, partitions and pages; documents, presence and broadcast for every tab of a device; failed changes kept until the app has dealt with them, `pending`, and taking an actor off the device; a database of one identity |
 | `react` | `useLive`, `useActor`, `usePartition` |
-| `sqlocal` | `database` for SQLocal: one of the tabs of a file connects, for what any of them holds, and the others write and see what arrives |
+| `sqlocal` | `database` for SQLocal: one of the tabs of a file connects, for what any of them holds, and the others write and see what arrives. `migrations`, for an app with no way of its own to run Drizzle Kit's files |
 
 ### Trials
 

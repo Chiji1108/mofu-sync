@@ -25,6 +25,23 @@ export function sqlocal(client: SQLocal): Database<Transaction> {
   }
 }
 
+/**
+ * For an app with no way of its own to run its migrations: the SQL files Drizzle Kit wrote, in the order of their names, run
+ * once each. It is what `mofu()` takes as `migrate`, and nothing of Mofu's is in it: an app that runs its migrations another
+ * way hands that over as it is.
+ *
+ * How many files this database has had is SQLite's own `user_version`, so the app is not to use that number for anything
+ * else, and files are added at the end and not changed. Of two tabs, the second finds them run.
+ */
+export const migrations = (client: SQLocal, files: readonly string[]) => (): Promise<void> =>
+  client.transaction(async (tx) => {
+    const [held] = await tx.sql<{ user_version: number }>('PRAGMA user_version')
+    for (let i = held!.user_version; i < files.length; i++) {
+      for (const statement of files[i]!.split('--> statement-breakpoint')) if (statement.trim()) await tx.sql(statement)
+      await tx.sql(`PRAGMA user_version = ${i + 1}`)
+    }
+  })
+
 /** A name is held by a lock the browser gives back when the tab is gone, however it went; and tabs are told by a channel. */
 function tabs(client: SQLocal): Tabs {
   const own = new Set<(what: any) => void>()

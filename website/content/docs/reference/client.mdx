@@ -16,6 +16,7 @@ How it is used is in
 | --- | --- | --- |
 | `mofu(options)` | `@mofu-sync/client` | the client, once the app's database is open |
 | `sqlocal(client)` | `@mofu-sync/sqlocal` | the `database` option, from a SQLocal client |
+| `migrations(client, files)` | `@mofu-sync/sqlocal` | a `migrate` for an app with none of its own: Drizzle Kit's SQL files, run once each in order, counted in SQLite's `user_version` |
 | `opfs(options)` | `@mofu-sync/opfs` | the `attachments` option: a directory in the browser's own file system |
 | `yjs()` | `@mofu-sync/yjs` | for the `formats` option: the library for columns that merge as Yjs documents |
 | `arrival(table, actor)` | `@mofu-sync/drizzle` | an expression for the app's own query: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
