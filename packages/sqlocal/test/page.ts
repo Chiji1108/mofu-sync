@@ -13,6 +13,8 @@ import { migrations, sqlocal } from '../src/index.ts'
 
 /** The table as the app's queries name it. */
 const tasks = sqliteTable('tasks', { id: text().primaryKey(), title: text().notNull(), workspace: text() })
+/** The app's own, and not synced: what it keeps of a change that failed. */
+const kept = sqliteTable('kept', { id: text().primaryKey(), state: text() })
 const workspace: Definition = { format: 1, digest: digest(manifest), manifest }
 const out = document.querySelector('#out')!
 const say = (line: string) => (out.textContent += `\n${line}`)
@@ -36,6 +38,7 @@ async function tab(file: string, as: string, token?: () => Promise<string | null
   await client.sql`create table if not exists tasks (id text primary key not null, title text not null, state text not null default 'open', votes integer not null default 0, workspace text)`
   await client.sql`create table if not exists lines (id text primary key not null, room text not null, body text not null, workspace text)`
   await client.sql`create table if not exists marks (line text not null, who text not null, workspace text, primary key (line, who))`
+  await client.sql`create table if not exists kept (id text primary key not null, state text)`
   let ws: WebSocket | undefined
   let away = false
   const sync = await mofu({
@@ -191,9 +194,14 @@ const tests: Record<string, () => Promise<string | void>> = {
     await b.client.destroy()
     const again = await tab('g', 'bob')
     const told: unknown[] = []
-    again.sync.onFailedChange((f) => told.push([(f.key as { id: string }).id, f.change, f.values, f.failure.kind]))
+    // What the listener writes is in the transaction that forgets the change, through Drizzle as the app writes.
+    again.sync.onFailedChange(async (f, tx) => {
+      told.push([(f.key as { id: string }).id, f.change, f.values, f.failure.kind])
+      await tx.query(again.db.insert(kept).values({ id, state: (f.values as { state: string }).state }))
+    })
     await until('it is dealt with', async () => told.length > 0 && (await again.client.sql`select 1 from mofu_outcomes`).length === 0)
     is(told, [[id, 'update', { state: 'doing' }, 'rejected']], 'what is told')
+    is(await again.client.sql`select state from kept where id = ${id}`, [{ state: 'doing' }], 'what the listener wrote')
     for (const x of [a, again]) close(x.sync), await x.client.destroy()
   },
   async 'where nothing is kept, each tab is connected for itself'() {
@@ -222,10 +230,16 @@ const tests: Record<string, () => Promise<string | void>> = {
     b.network(false)
     await a.db.delete(tasks).where(eq(tasks.id, p))
     await a.one.waitForPendingWrites()
+    // A query made otherwise than through `tx` waits for the transaction, a read as a write does.
+    let read = false
     await b.one.atomic(async (tx) => {
       await tx.query(b.db.insert(tasks).values({ id: q, title: 'x', workspace: 'one' }))
       await tx.query(b.db.update(tasks).set({ title: 'y' }).where(eq(tasks.id, p)))
+      void b.client.sql`select 1`.then(() => (read = true))
+      await new Promise((done) => setTimeout(done, 300))
+      is(read, false, 'a read made outside the transaction')
     })
+    await until('the read is made once the transaction has ended', () => read)
     is(mine(await b.rows()), [p, q], 'what the device shows before the actor has answered')
     b.network(true)
     await b.one.waitForPendingWrites()

@@ -31,7 +31,7 @@ export type Internals = {
   timing?: Partial<Timing>
 }
 /** How long a connection is kept after the last who held it, how often it is looked what is still held, and the clock. */
-type Timing = { linger: number; look: number; now(): number }
+type Timing = { linger: number; look: number; now(): number; slow: number }
 
 const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed'])
 /** What was waited for does not come by waiting. Nothing on the device was changed by it. */
@@ -77,7 +77,7 @@ class Watched<T> {
 export async function mofu<S, const D extends readonly Definition[], X = unknown>(options: Options<S, D, X>, internals: Internals = {}): Promise<Api.Mofu<S, D, X>> {
   const { database, definitions, formats, identity, migrate } = options
   const tables = new Tables(options.schema as object, definitions)
-  const device = new Device(database, { identity, definitions, formats, now: internals.timing?.now })
+  const device = new Device(database, { identity, definitions, formats, now: internals.timing?.now, slow: internals.timing?.slow })
   await device.prepare(tables.form)
   await migrate?.()
   await device.start(crypto.randomUUID(), { tables: tables.form })
@@ -98,7 +98,7 @@ export class Mofu {
   private waits = new Watched<{ kind: string; id: string }[]>([])
   /** The sync actors this device has something for that they may not have: those not connected too. */
   readonly pending = this.waits.live
-  private listeners = new Set<(failed: object) => unknown>()
+  private listeners = new Set<(failed: object, tx: unknown) => unknown>()
   private telling = false
   private tellAgain = false
   /** Those a listener failed on. They are told again to one that listens anew, or when the app is next opened. */
@@ -118,7 +118,7 @@ export class Mofu {
     this.internals = internals
     this.stop.push(options.database.committed(() => ((this.shown = true), this.look())))
     this.tabs = options.database.tabs ?? alone()
-    this.timing = { linger: 5000, look: 15_000, now: Date.now, ...internals.timing }
+    this.timing = { linger: 5000, look: 15_000, now: Date.now, slow: 5000, ...internals.timing }
     this.stop.push(this.tabs.listen((m) => this.hear(m)))
     // Of a tab that was killed nobody is told.
     const every = setInterval(() => this.look(), this.timing.look)
@@ -160,11 +160,12 @@ export class Mofu {
   }
 
   /**
-   * The changes the server did not apply, one at a time. Each is kept in the database until the listener has returned,
-   * or the promise it gave has ended: closed before, the app is told again. Of several tabs, the one that sends is told.
+   * The changes the server did not apply, one at a time. The listener runs in a transaction that also forgets the change:
+   * what it writes through `tx` is kept if and only if the app is not told of that change again. Of several tabs, the one
+   * that sends is told.
    */
-  onFailedChange(listener: (failed: object) => unknown): () => void {
-    const own = (failed: object) => listener(failed)
+  onFailedChange(listener: (failed: object, tx: unknown) => unknown): () => void {
+    const own = (failed: object, tx: unknown) => listener(failed, tx)
     this.listeners.add(own)
     this.failed.clear()
     void this.tell()
@@ -201,8 +202,13 @@ export class Mofu {
         this.tellAgain = true
         try {
           const failed = this.say(next)
-          await Promise.all([...this.listeners].map(async (l) => l(failed)))
-          await this.device.dealtWith(next.id)
+          await this.device.deal(next.id, async (tx) => {
+            // The transaction may have waited for another, and those who listened may have left meanwhile.
+            const listeners = [...this.listeners]
+            if (!this.sends || listeners.length === 0) return false
+            await Promise.all(listeners.map(async (l) => l(failed, tx)))
+            return true
+          })
         } catch (e) {
           this.failed.add(next.id)
           report(e)

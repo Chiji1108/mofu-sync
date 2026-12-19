@@ -276,7 +276,8 @@ export type Actor<D extends Definition, X = unknown> = {
   /**
    * One transaction of the app's whose writes to this sync actor are applied all or none: where the actor does not apply one of
    * them, it applies none, and each comes through `onFailedChange`. `tx` is the transaction as the package for the app's SQLite
-   * gives it, and the app writes through it: what is written to this database otherwise waits until `body` has ended. A write
+   * gives it, and the app reads and writes through it: a query made of this database otherwise, a read as a write, waits until
+   * `body` has ended, so a `body` that waits for one never ends. A write
    * that could not be kept with the others fails, and the transaction with it: one to a row of another sync actor, one of a
    * document (a merging column), and one that takes its operations over 1,000,000 bytes together. Where `body` throws, nothing is
    * written. Not to be called inside another: a transaction inside another waits for it, as with the app's SQLite itself.
@@ -342,11 +343,14 @@ export type Mofu<S, D extends readonly Definition[], X = unknown> = {
   /** The sync actor of this kind and this id. */
   actor<K extends D[number]>(definition: K, id: string): Actor<K, X>
   /**
-   * The changes the server did not apply, one at a time. Each is
-   * kept in the database until the listener has returned, or the promise it returned has ended well: where the app is closed before, it
-   * is told again. So what the listener writes should be the same written twice. Of several tabs, one is told.
+   * The changes the server did not apply, one at a time. The listener runs in one transaction with the forgetting of the
+   * change, and writes through `tx`, the transaction as the package for the app's SQLite gives it: what it writes is kept
+   * if and only if the app is not told of that change again. Where it throws, or the app is closed before it has ended,
+   * nothing of it is written and the change is told again. A query made of this database otherwise, a read as a write,
+   * waits until the listener has ended, so a listener that waits for one never ends. What it does outside the database,
+   * such as showing a notice, may be done twice. Of several tabs, one is told.
    */
-  onFailedChange(listener: (failed: FailedChange<S>) => unknown): () => void
+  onFailedChange(listener: (failed: FailedChange<S>, tx: X) => unknown): () => void
   /**
    * The sync actors this device has something for that they may not have: a change they
    * have not answered, or a file not known to be stored. Empty, nothing is lost by signing out.

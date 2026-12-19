@@ -341,7 +341,8 @@ const tests: Record<string, () => Promise<void>> = {
     await alice.press('Edit', 'short')
     await alice.write(long, '[aria-label="The message"]')
     await until('the edit is refused', () => alert()?.includes('The edit was not saved'))
-    is(alice.line('alice short') !== undefined, true, 'the message as it was')
+    // The copy and the messages are two queries, and nothing says which is on the screen first.
+    await until('the message is as it was', () => alice.line('alice short'))
     await alice.press('Change')
     await alice.write('shorter', '[aria-label="The message"]')
     await until('Bob has the edit', () => bob.line('shorter'))

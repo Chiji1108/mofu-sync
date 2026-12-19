@@ -37,6 +37,8 @@ export type Failed = FailedChange<typeof schema>
 export class App {
   db = new DatabaseSync(':memory:')
   sync!: Mofu
+  /** How long the app's part of a transaction may take before the client says so. */
+  slow = 5000
   status: Connection[] = []
   failed: Failed[] = []
   sockets = 0
@@ -77,7 +79,7 @@ export class App {
       database: { ...this.told(nodeDatabase(() => this.db)), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
       schema, definitions: [definitionOf(of.tables)], server: 'ws://mofu', ...(this.token && { token: this.token }), ...next,
     }, {
-      timing: { linger: 0, look: 100 },
+      timing: { linger: 0, look: 100, slow: this.slow },
       socket: (_, protocols) => {
         if (this.away) throw new Error('no network')
         this.sockets++
