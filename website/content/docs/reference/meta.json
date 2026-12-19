@@ -4,6 +4,8 @@
     "packages",
     "client",
     "server",
+    "cli",
+    "limits",
     "integrations"
   ]
 }

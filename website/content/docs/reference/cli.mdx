@@ -1,0 +1,78 @@
+---
+title: The command
+description: "`mofu generate`, `mofu check` and `mofu breaking`: what each does, its options, and how it ends."
+---
+
+<Callout title="Not released" type="warn">
+`mofu` is the command of `@mofu-sync/cli`, and may change before the first release.
+</Callout>
+
+The three commands read one file, `mofu.config.ts`, from the directory they are run in.
+
+| Command | Does |
+| --- | --- |
+| `mofu generate` | writes each definition's manifest, and the file each client reads |
+| `mofu generate --check` | writes nothing, and fails if what is committed is not what would be written |
+| `mofu generate --watch` | writes them again whenever the configuration, or a file it imports, changes |
+| `mofu check` | runs the devices' migrations, and compares the tables they make with the definitions |
+| `mofu breaking --against <commit>` | says what an app built at that commit could not live with now |
+
+| Option | |
+| --- | --- |
+| `--config <file>` | the configuration. `mofu.config.ts` where it is left out. Paths in it are from that file |
+
+## How a command ends
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | nothing was found |
+| 1 | something was found: a file that is behind, a table that differs, a change an older app cannot live with |
+| 2 | it could not look: no configuration, a commit that is not there, a manifest that cannot be read, a wrong argument |
+
+So a script may tell "the answer is no" from "there was no answer". In a terminal the lines have colour; in a pipe, in CI
+and with `NO_COLOR` they are the same text without it.
+
+## The configuration
+
+```ts title="quickstart/mofu.config.ts"
+export default config({ definitions: [list], manifests: './sync', generate: { typescript: './src/sync.gen.ts' }, migrations: ['./drizzle'] })
+```
+
+<auto-type-table path="../../../../packages/cli/src/index.ts" name="Config" />
+
+## `mofu generate`
+
+Writes one `<actor>.json` for each definition into `manifests`, and one file for each platform named in `generate`. A file
+that already holds what would be written is left as it is. All of it is committed: a client is built from its file, and
+`mofu breaking` reads the manifests of older commits.
+
+`--watch` goes on until it is stopped. It is not used with `--check`.
+
+## `mofu check`
+
+Runs the `.sql` files of each directory in `migrations`, in the order of their names, on an empty database, and compares
+the tables that come of it with the definitions, and says each difference. It is for a device's migrations. A sync actor's are run by the actor.
+
+## `mofu breaking`
+
+```bash
+mofu breaking --against v1.4.0
+```
+
+Reads every manifest that was committed at that commit, and compares each with the definition of the same sync actor now.
+It says each thing an app built then could not live with, and ends with 1 if there is any.
+
+| Not breaking | Breaking |
+| --- | --- |
+| a table added | a table or a column removed |
+| a nullable column added | a column added that may not be null |
+| | a column's type, nullability or kind changed |
+| | a key, a partition, a paging or a parent changed |
+| | a sync actor removed or renamed |
+
+- **It reads manifests only.** How a value is resolved is not in one, so a changed `resolve` rule is not seen.
+- **A column that may not be null is reported though the server's table has a default**, which a manifest does not say.
+- **A commit with no manifest is an error**, not "nothing to compare".
+
+The rule is the one a sync actor goes by for `alsoAccept`, the older manifests it still takes
+([Change a synced table](/docs/guides/change-tables)).

@@ -1,0 +1,95 @@
+---
+title: Sign people in
+description: Tell Mofu who is asking, with the sign-in the app already has.
+---
+
+Your app has accounts, by any library: Better Auth, a provider's SDK, your own. Mofu has no sign-in of its own and wants
+none. It wants one thing from yours: a string that says who is asking, the **identity**. This guide puts that string in
+the three places it is needed.
+
+## On the Worker: read it for each request
+
+Whatever proves a session to your Worker proves it for sync too. The example reads the session with Better Auth, and gives
+`routeSync` the user's id, or null where nobody is signed in:
+
+```ts title="server/worker.ts"
+// Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
+app.use(async (c, next) => {
+  c.set('identity', (await auth(c.env).api.getSession({ headers: credentials(c.req.raw) }))?.user.id ?? null)
+  await next()
+})
+
+// A device's socket, and its files: /sync/workspace/3f9c… is the workspace 3f9c….
+app.all('/sync/*', (c) =>
+  routeSync(c.req.raw, {
+    actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
+    identity: c.get('identity'),
+    bucket: c.env.FILES,
+  }),
+)
+```
+
+`credentials(request)` gives the request's headers as your sign-in expects them: a browser's cookie, or the token a client
+sent.
+
+## In the sync actor: say what the identity may do
+
+```ts title="server/workspace.ts"
+// Whoever has a row in `members`, for as long as it is there.
+connect: memberOf(members.userId),
+```
+
+`connect` and `write` are given the identity and nothing else of the session
+([Access control](/docs/concepts/access-control)).
+
+## On the device: say whose database this is
+
+One database on a device is one person's. `mofu()` is told who that is, and it is what the server must agree with:
+
+```ts title="web/src/sync.ts"
+export const sync = await mofu({
+  database: sqlocal(client),
+  migrate,
+  identity: me,
+```
+
+- **A browser on the app's own address** sends its cookies with the socket, and needs nothing more.
+- **Any other client** gives `mofu()` a `token` function. It is asked before each connection, and null means nobody is
+  signed in.
+
+The example names the database file after the person, so two people on one browser never open each other's.
+
+## What the person sees when it goes wrong
+
+| `connection` | Meaning | What the app does |
+| --- | --- | --- |
+| `unauthenticated` | nobody is signed in at the server, or another than this database's | sends the person to sign in, then calls `retry()` |
+| `noAccess` | signed in, and not let in to this sync actor | says so. The rows stay until the app removes them |
+
+In both, what the person wrote and has not sent is kept.
+
+## Signing out
+
+Signing out is the app's to do, and the order matters. The example asks first whether anything is still unsent, signs out
+at the server, and only then deletes the database file and the files kept beside it:
+
+```ts title="web/src/sign-out.ts"
+if (sync.pending.current.length > 0 && !discard) {
+  say('Some changes or files have not reached the server yet')
+  return false
+}
+```
+
+Deleting the database deletes what was never sent. Nothing else can bring it back.
+
+## What to watch for
+
+- **The identity is trusted as given.** Mofu does not check a session: a Worker that reads it carelessly lets anyone in.
+- **An identity does not change.** Use the account's id, not an email address or a name.
+- **A database is not handed from one person to the next.** Give each person a file of their own.
+
+## Next
+
+- Tutorial: [Invite teammates](/docs/build/invite-teammates)
+- Reference: [`routeSync`, `credentials`, `memberOf`](/docs/reference/server#functions), [`connection`](/docs/reference/client#connection)
+- Internals: [Access control](/docs/architecture/access)

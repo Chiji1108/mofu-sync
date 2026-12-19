@@ -1,0 +1,84 @@
+---
+title: Deploy to Cloudflare
+description: What must be true of the Worker and the page in production, and what was found the first time.
+---
+
+The app syncs on your machine, and you want it at an address. A Mofu app deploys as any Worker does. This guide is the
+short list of what is particular to it, with the two things that worked in development and failed in production the one
+time the example app was deployed.
+
+<Callout title="How far this was tried" type="warn">
+The example app was deployed to Cloudflare once, by hand, in December 2026, with one workspace and one person. Sync,
+files in R2, and the stream to D1 worked. Nothing was measured under load.
+</Callout>
+
+## What a Mofu app is, deployed
+
+| Part | Needed | Is |
+| --- | --- | --- |
+| The app's Worker | always | `routeSync`, and the app's own routes |
+| A Durable Object class for each kind of sync actor | always | with SQLite storage |
+| The page | for a browser app | static assets of the same Worker |
+| An R2 bucket | for [attachments](/docs/concepts/attachments) | |
+| A K2 stream, a second Worker, a D1 database | for [downstream](/docs/concepts/downstream) | |
+| A database for accounts | by the app's own sign-in | the app's, not Mofu's |
+
+A sync actor's own tables need no step: the actor runs its migrations when it starts.
+
+## Sync requests reach the Worker first
+
+With a single-page app as assets, a request the Worker should answer may be answered with the page. Say which are the
+Worker's:
+
+```ts title="quickstart/cloudflare.config.ts"
+assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/sync/*'] },
+```
+
+## The page is cross-origin isolated
+
+SQLite in a browser keeps its database only on a page that is cross-origin isolated. In development SQLocal's Vite plugin
+adds the headers, so nothing shows that they are missing until the page is deployed. The example adds them to its assets:
+
+```text
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+```
+
+That is the file `public/_headers`. With `require-corp`, anything the page loads from another origin must allow it.
+
+## Deploy the server before the app that needs it
+
+A device says which sync definition it has, and an actor that does not know it does not sync with it. So when a synced
+table changes, the server goes first, and keeps taking the apps already in people's hands
+([Change a synced table](/docs/guides/change-tables)). Before deploying, ask what an older app could not live with:
+
+```bash
+pnpm mofu breaking --against <the commit the released app was built at>
+```
+
+## Check, then deploy
+
+```bash
+pnpm cf deploy --dry-run
+```
+
+```bash
+pnpm cf deploy
+```
+
+The first builds and resolves the bindings, and sends nothing.
+
+## What to watch for
+
+- **A sign-up page that is deployed is open to anyone**, and with attachments so is your bucket, up to `maxBytes` a file.
+- **Do not set a sync actor's storage back in time.** Cloudflare can restore a Durable Object to an earlier moment, and
+  version 1 of Mofu does not support it.
+- **K2 was in public beta** when this was tried, and needed the Workers Paid plan.
+- **Limits are Cloudflare's.** The largest transaction tried took 12.8 seconds for 200,000 small rows, during which
+  everyone else on that actor waited ([Cost](/docs/architecture/cost)).
+
+## Next
+
+- [Reach every sync actor, and end one](/docs/guides/reach-every-actor)
+- Internals: [The app's sync actors](/docs/architecture/actors), [Cost](/docs/architecture/cost)
