@@ -48,8 +48,8 @@ copies were removed:
 | **Large data** | 5 MB per call, and devices are answered in between | The server's core on Node's SQLite: 200,000 rows of 1 KB, a tenth of them changed in the meantime, 5.2 seconds of work in 48 calls |
 | **More than 10 GB of projection** | Fewer columns, or several databases, chosen by the app | Not tried: it is D1's limit |
 
-None of this has run on Cloudflare: K2, D1, Vectorize and Workers AI were
-read about, and not used together.
+None of the rows above has run on Cloudflare. What ran there was smaller: once, by hand, one workspace's rows were
+delivered to K2 and read into D1, and the search across workspaces and the search by meaning each found a message.
 
 ## Order of work
 

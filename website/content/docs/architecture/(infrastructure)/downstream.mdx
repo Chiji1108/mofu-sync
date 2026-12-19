@@ -240,7 +240,7 @@ Read from Cloudflare's documentation, not tested.
 
 ## Not yet known
 
-- How K2, D1, Vectorize and Workers AI behave together. None of this has run on Cloudflare.
+- How K2, D1, Vectorize and Workers AI behave together beyond one small run: they ran together on Cloudflare once, with one workspace and one person, and nothing was measured.
 - What the stream costs for a busy app, once K2 is billed.
 - Whether what K2 answers to a reader, and what D1 accepts in one batch, match their documentation. The reader asks for 100 records
   at a time: with rows near 1 MB that is more than a Worker's memory, and K2's documentation names no maximum for the bytes of one answer.

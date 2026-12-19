@@ -115,4 +115,4 @@ Read from Cloudflare's documentation, not tested.
 
 - How best to delete everything but the mark: `deleteAll` removes everything, and writing the mark again afterwards
   leaves a moment with no mark.
-- None of `destroy()` is built. A client was tried against an actor that answers as an ended one would.
+- How `destroy()` behaves on Cloudflare. It is built, and its tests end actors in workerd on a local machine; it has not been run on Cloudflare.
