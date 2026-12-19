@@ -348,6 +348,25 @@ test('what was refused is kept with what was written until the app has dealt wit
   assert.deepEqual(b.failed, [])
 })
 
+test('one who stops listening while the telling waits for another transaction leaves the change to the next', async () => {
+  const b = await refused()
+  await b.one.connect()
+  await b.one.waitForPendingWrites()
+  assert.equal(b.kept, 1)
+  // The telling reads what is kept, and its transaction then waits behind the app's own, in which the listener leaves.
+  const heard: unknown[] = []
+  const stop = b.sync.onFailedChange((o: any) => heard.push(o.values))
+  await b.actor.atomic(async () => {
+    await new Promise((done) => setTimeout(done, 20))
+    stop()
+  })
+  await new Promise((done) => setTimeout(done, 20))
+  assert.deepEqual([b.kept, heard], [1, []])
+  b.sync.onFailedChange((o: any) => heard.push(o.values))
+  await until('it is dealt with', () => b.kept === 0)
+  assert.deepEqual(heard, [{ state: 'doing' }])
+})
+
 test('an operation is in the outbox or its outcome is kept: never both, and never neither', async () => {
   const b = await refused()
   b.db.exec(`create trigger cut before insert on mofu_outcomes begin select raise(abort, 'the power is cut'); end`)

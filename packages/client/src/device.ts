@@ -784,12 +784,11 @@ export class Device {
   }
   /**
    * The app deals with it in `body`, and it is forgotten, in one transaction: what the app writes through `tx` is there
-   * if and only if it is not told of this one again.
+   * if and only if it is not told of this one again. Where `body` gives false nobody was told, and it is kept.
    */
-  async deal(id: number, body: (tx: any) => Promise<unknown> = async () => {}): Promise<void> {
+  async deal(id: number, body: (tx: any) => Promise<boolean> = async () => true): Promise<void> {
     await this.db.transaction(async (sql, tx) => {
-      await body(tx)
-      await sql('delete from mofu_outcomes where id = ?', [id])
+      if (await body(tx)) await sql('delete from mofu_outcomes where id = ?', [id])
     })
   }
 

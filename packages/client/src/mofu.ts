@@ -202,7 +202,13 @@ export class Mofu {
         this.tellAgain = true
         try {
           const failed = this.say(next)
-          await this.device.deal(next.id, (tx) => Promise.all([...this.listeners].map(async (l) => l(failed, tx))))
+          await this.device.deal(next.id, async (tx) => {
+            // The transaction may have waited for another, and those who listened may have left meanwhile.
+            const listeners = [...this.listeners]
+            if (!this.sends || listeners.length === 0) return false
+            await Promise.all(listeners.map(async (l) => l(failed, tx)))
+            return true
+          })
         } catch (e) {
           this.failed.add(next.id)
           report(e)
