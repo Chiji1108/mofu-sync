@@ -2,7 +2,7 @@
   "name": "@mofu-sync/example-workspace-web",
   "private": true,
   "type": "module",
-  "description": "The example app in a browser: Alice's. A Vite app. One test runs its screens in Chrome, and another its own Worker from signing up to a file",
+  "description": "The example app in a browser: Alice's. A Vite app. One test runs its screens in Chrome, another the app as it is from its sign-in page, and another its own Worker from signing up to a file",
   "scripts": {
     "dev": "cf d1 migrations apply 00000000-0000-4000-8000-000000000001 --local --mode development --dir ../server/drizzle/app && vite",
     "migrations": "drizzle-kit generate",

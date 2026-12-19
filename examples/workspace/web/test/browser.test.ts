@@ -12,7 +12,7 @@ import { worker } from './worker.ts'
 
 // The example app in a Chrome, several devices of it side by side, and its actors in workerd, with the R2 that Miniflare runs.
 // Its screens, queries and checks are the example's own files, on Mofu's own packages. `instead` has who is signed in and where
-// the server is: many people in one browser, which a cookie cannot say. Signing in itself is in `server.test.ts`.
+// the server is: many people in one browser, which a cookie cannot say. Signing in is in `server.test.ts`, and its page in `signed-in.test.ts`.
 // With `OPEN=1` it is only served, to be looked at: the last address it prints runs the tests, and the others are the app.
 
 const here = import.meta.dirname
