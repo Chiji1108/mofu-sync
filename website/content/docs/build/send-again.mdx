@@ -92,7 +92,11 @@ export async function keep(op: FailedChange<typeof schema>) {
     // Someone deleted the message, and there is nothing left to edit.
     if (op.failure.kind === 'rowDeleted') return false
   }
-  await db.insert(unsaved).values({ id, workspace: op.actor.id, channelId, body, reason: reasonOf(op) }).onConflictDoNothing()
+  await db.batch([
+    db.insert(unsaved).values({ id, workspace: op.actor.id, channelId, body, reason: reasonOf(op) }).onConflictDoNothing(),
+    // Told again after it was sent again: the message is in the table, and its words with it.
+    db.delete(unsaved).where(and(eq(unsaved.id, id), isNotNull(unsaved.channelId), inArray(unsaved.id, db.select({ id: messages.id }).from(messages)))),
+  ])
   return true
 }
 ```
@@ -114,6 +118,10 @@ export const listen = () =>
 ```
 
 It may then be told of the same one twice. The copy has the message's own id, so kept twice it is kept once.
+
+The second telling can come late: after a reload, say, while the person is already sending the message again. A copy made
+then would stay, hidden behind the message, and an edit that is refused later would change that copy and show nothing.
+So the copy of a message that is in the table is deleted in the same transaction that makes it.
 
 </Step>
 <Step>

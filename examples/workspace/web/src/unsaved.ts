@@ -1,5 +1,5 @@
 import type { FailedChange } from '@mofu-sync/client'
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull } from 'drizzle-orm'
 import { db } from './db.ts'
 import type * as schema from './schema.ts'
 import { messages, unsaved } from './schema.ts'
@@ -36,7 +36,11 @@ export async function keep(op: FailedChange<typeof schema>) {
     // Someone deleted the message, and there is nothing left to edit.
     if (op.failure.kind === 'rowDeleted') return false
   }
-  await db.insert(unsaved).values({ id, workspace: op.actor.id, channelId, body, reason: reasonOf(op) }).onConflictDoNothing()
+  await db.batch([
+    db.insert(unsaved).values({ id, workspace: op.actor.id, channelId, body, reason: reasonOf(op) }).onConflictDoNothing(),
+    // Told again after it was sent again: the message is in the table, and its words with it.
+    db.delete(unsaved).where(and(eq(unsaved.id, id), isNotNull(unsaved.channelId), inArray(unsaved.id, db.select({ id: messages.id }).from(messages)))),
+  ])
   return true
 }
 
