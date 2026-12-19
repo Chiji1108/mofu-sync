@@ -124,7 +124,8 @@ test('`mofu generate --watch` writes the files again when a file the configurati
   const first = statSync(`${folder}/sync/room.json`).mtimeMs
   // The file the configuration imports, and not the configuration itself.
   tables('marks')
-  await until('the second writing', () => held() === 'marks')
+  // The file is written before the run has said so: what is counted below is counted after both runs have spoken.
+  await until('the second writing', () => held() === 'marks' && said.split('✓ wrote').length === 3)
   // Touched and the same: it runs again, and the manifest is left as it is.
   const second = statSync(`${folder}/sync/room.json`).mtimeMs
   assert.ok(second > first)
