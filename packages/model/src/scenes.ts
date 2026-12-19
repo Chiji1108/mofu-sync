@@ -97,16 +97,20 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
 
 const writes = ['insert', 'set', 'add', 'merge', 'delete']
 
+/** An event, and how many of the steps were done when it had happened: what everyone held then is what `inspect` says of that many. */
+export type Happened = Event & { after: number }
+
 /**
  * What an observer saw happen, in order, in the steps after the first
  * `since` of them: the messages read at the other end of a socket, and
  * what was done where no message is. Nothing here is the protocol's: it
  * watches the model while it runs.
  */
-export function events(steps: Step[], since: number): Event[] {
+export function events(steps: Step[], since: number): Happened[] {
   const w = run(steps.slice(0, since))
-  const out: Event[] = []
-  for (const s of steps.slice(since)) {
+  const all: Happened[] = []
+  for (const [i, s] of steps.slice(since).entries()) {
+    const out: Event[] = []
     const before = names.map((name) => {
       const dev = w.devices[d(name)]!
       return { open: w.socks[d(name)]!.open, logged: dev.logged().length, told: dev.told.length }
@@ -150,8 +154,9 @@ export function events(steps: Step[], since: number): Event[] {
       if (name === who && writes.includes(s.do) && dev.logged().length > was.logged) out.push({ kind: 'wrote', device: name, text: words(dev.logged().at(-1)!) })
       for (const [, t] of dev.told.slice(was.told)) for (const n of notice(t)) out.push({ kind: 'told', device: name, ...n })
     })
+    for (const e of out) all.push({ ...e, after: since + i + 1 })
   }
-  return out
+  return all
 }
 
 /** What an observer sees held, after the steps. */
