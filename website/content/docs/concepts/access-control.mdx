@@ -1,21 +1,22 @@
 ---
 title: Access control
-description: Who may connect to a sync actor, who may write what, and whom a row is sent to.
+description: Who can connect to a sync actor, who can write what, and who receives each row.
 ---
 
-In a workspace, only members may read anything. Any member may add a task, a message may be edited by its author alone,
-and only the server adds or removes a member. A message from someone you blocked should never reach your device. Each of
-those is a few lines in the sync actor, in the app's own code.
+In a workspace, only members can read anything. Any member can add a task, only the author can edit a message, and only
+the server adds or removes members. A message from someone you blocked should never reach your device. Each of these rules
+is a few lines in the sync actor, in your app's own code.
 
-## Three questions, asked on the server
+## Three questions, answered on the server
 
-| Question | Where it is answered | When |
+| Question | Answered by | When |
 | --- | --- | --- |
-| Who is this? | the app's Worker, from its own sign-in | each request |
-| May they connect to this actor? | `connect` | when a device connects |
-| May they make this change? | `write`, for each table | each change |
+| Who is this? | your app's Worker, from its own sign-in | on each request |
+| Can they connect to this actor? | `connect` | when a device connects |
+| Can they make this change? | `write`, for each table | on each change |
 
-Mofu has no users and no roles. It is given an **identity**, a string, and the app's functions decide what it means.
+Mofu has no users and no roles. Your app gives it an **identity**, a string, and your app's functions decide what that
+identity means.
 
 ```ts title="server/workspace.ts"
 // Whoever has a row in `members`, for as long as it is there.
@@ -36,51 +37,54 @@ write: {
 
 ## Connecting
 
-`connect` answers `'write'`, `'read'` or nothing for an identity. `memberOf(column)` is the common answer: whoever has a
-row in a table of members, for as long as the row is there. Delete the row and that person's devices are disconnected.
+`connect` returns `'write'`, `'read'` or nothing for an identity. The common choice is `memberOf(column)`: anyone with a
+row in a members table can connect, for as long as the row exists. Delete the row and Mofu disconnects that person's
+devices.
 
-A browser on the app's own address is known by its cookie. Any other client gives `mofu()` a `token` function, and the
-Worker reads what it returns with `credentials(request)`.
+A browser on your app's own domain is identified by its cookie. Any other client passes a `token` function to `mofu()`,
+and the Worker reads the value it returns with `credentials(request)`.
 
 ## Writing
 
-Each synced table is one of:
+Each synced table has one of three write rules:
 
-- `'anyone'`: whoever is connected and may write.
-- `'server'`: no device. Only the actor's own code writes it.
-- **a check**: a function given the change as it would be written, the row `before` and `after`. It accepts by returning
-  nothing, refuses with `reject(reason)`, or corrects the values that are written.
+- `'anyone'`: any connected identity that can write.
+- `'server'`: no device can write. Only the actor's own code writes to the table.
+- **a check**: a function that receives the change as it would be written, with the row `before` and `after`. It accepts
+  the change by returning nothing, rejects it with `reject(reason)`, or corrects the values that are written.
 
-A check runs in the actor, in the transaction of the change, so it can read any other row to decide. A change it refuses is
-taken back on the device that made it, and the person is told the reason
+A check runs in the actor, inside the change's transaction, so it can read any other row to decide. When a check rejects
+a change, Mofu reverts it on the device that made it and the user is told the reason
 ([Offline and pending](/docs/concepts/offline-and-pending)).
 
-## Whom a row is sent to
+## Who receives a row
 
-A check may also say, when a row is made, that some identities are never sent it (`hiddenFrom`), or that only some are
-(`visibleTo`). The row is then simply not on those devices: there is nothing for the app to filter.
+When a row is created, a check can also restrict who receives it: `hiddenFrom` names identities that are never sent the
+row, and `visibleTo` names the only identities that are. The row is simply not on the other devices, so your app has
+nothing to filter.
 
 <SyncSteps scene="blocked" />
 
 ## What the device knows
 
-Nothing of these rules. A device writes at once, offline or not, and learns the answer later. So an app should not offer
-what the server will refuse: a rule that the screen needs, such as "only the author sees Edit", the app also writes on the
-screen. The server's is the one that holds.
+The device knows none of these rules. It writes immediately, online or offline, and learns the answer later. So your app
+should not offer actions the server will reject: if the UI needs a rule, such as "only the author sees Edit", implement
+it in the UI as well. The server's rule is the one that counts.
 
 ## When access ends
 
-Someone removed is sent nothing more, and their device is told (`noAccess`). **Nothing is removed from the device**: what is
-there may be the person's only copy of what they wrote. The app decides, with `removeFromDevice()`.
+When someone is removed, Mofu stops sending them data and notifies their device (`noAccess`). **Mofu removes nothing from
+the device**: the data there may be the user's only copy of what they wrote. Your app decides whether to remove it, with
+`removeFromDevice()`.
 
 ## What it does not do
 
-- **No policy language.** A rule is a function of the app's.
-- **Nobody can take back what a device already holds.** A device that never connects again keeps it.
-- **The server reads the data.** That is how it checks. There is no end-to-end encryption.
-- **A check sees one row's change.** Rows written in one transaction are each checked on their own.
+- **No policy language.** A rule is a function in your app.
+- **No one can take back data a device already has.** A device that never connects again keeps it.
+- **The server reads the data.** That is how it runs checks. There is no end-to-end encryption.
+- **A check sees one row's change.** Mofu checks each row written in a transaction separately.
 
-## Go on
+## Next steps
 
 - Tutorial: [Invite teammates](/docs/build/invite-teammates), [Block a user](/docs/build/block-someone)
 - Reference: [Who may connect](/docs/reference/server#who-may-connect), [A check](/docs/reference/server#a-check), [`connection`](/docs/reference/client#connection)

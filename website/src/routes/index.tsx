@@ -61,7 +61,7 @@ const why: { icon: LucideIcon; title: string; body: string }[] = [
 ];
 
 const support: { where: string; language: string; orm: string; ui: string[]; built: boolean }[] = [
-  { where: 'Web', language: 'TypeScript', orm: 'Drizzle on SQLocal', ui: ['React', 'Vue', 'Svelte', 'Solid'], built: true },
+  { where: 'Web', language: 'TypeScript', orm: 'Drizzle ORM + SQLocal', ui: ['React', 'Vue', 'Svelte', 'Solid'], built: true },
   { where: 'iOS, macOS', language: 'Swift', orm: 'SQLiteData', ui: ['SwiftUI'], built: false },
   { where: 'Android', language: 'Kotlin', orm: 'Room', ui: ['Jetpack Compose'], built: false },
   { where: 'Desktop', language: 'Rust', orm: 'SeaORM', ui: ['any'], built: false },
@@ -79,8 +79,7 @@ const marks: Record<string, SimpleIcon> = {
   Solid: siSolid,
   SwiftUI: siSwift,
   'Jetpack Compose': siJetpackcompose,
-  'Drizzle ORM': siDrizzle,
-  'Drizzle on SQLocal': siDrizzle,
+  'Drizzle ORM + SQLocal': siDrizzle,
 };
 
 /** How light a colour is, from 0 to 1. */

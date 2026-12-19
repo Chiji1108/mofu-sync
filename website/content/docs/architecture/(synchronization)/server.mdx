@@ -325,7 +325,7 @@ into it from the table they were in, by the app's own `insert`, as the actor sta
 - **A synced table that has rows when Mofu first sets it up stops the actor**, with the
   table's name. Taken as they are, rows meant to exclude someone would be sent to everyone.
 
-The steps are in [Turn sync on where there is already data](/docs/guides/existing-data#on-the-server).
+The steps are in [Add sync to an app with existing data](/docs/guides/existing-data#on-the-server).
 
 **The app's own writes go through Mofu.** A scheduled job, or a call from
 another actor, changes a synced table by calling a function of Mofu's, which

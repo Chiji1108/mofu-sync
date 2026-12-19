@@ -1,15 +1,15 @@
 ---
-title: Show what is synced, and what was not saved
-description: The three things a screen says about sync, each from a value Mofu keeps current.
+title: Show sync status and failed writes
+description: The three things a screen tells the user about sync, each from a value Mofu keeps up to date.
 ---
 
 An app that works offline owes its user three answers: am I connected, has what I wrote been saved, and did anything I
-wrote fail. Each is a few lines, and none of them is in the way of the app's own screens.
+wrote fail? Each takes a few lines of code, and none of them gets in the way of your app's own screens.
 
 ## Am I connected?
 
-Each sync actor has a `connection`, a value that changes by itself. In React `useLive` reads it. The example has words
-for each state:
+Each sync actor has a `connection`, a value that updates on its own. In React, read it with `useLive`. The example maps
+each state to a message:
 
 ```tsx title="web/src/SyncStatus.tsx"
 const words: Record<Connection, string> = {
@@ -29,8 +29,8 @@ const words: Record<Connection, string> = {
 const connection = useLive(workspace.connection)
 ```
 
-Mofu tries again by itself while `connecting`, `offline` or `incompatible`. At `unauthenticated`, `noAccess` and `deleted`
-it has stopped, and nothing happens until the app calls `retry()`. So those want a button:
+Mofu retries on its own while the state is `connecting`, `offline` or `incompatible`. At `unauthenticated`, `noAccess`
+and `deleted` it has stopped, and nothing happens until the app calls `retry()`. Give those states a button:
 
 ```tsx title="web/src/SyncStatus.tsx"
 {stopped && (
@@ -42,18 +42,20 @@ it has stopped, and nothing happens until the app calls `retry()`. So those want
 
 ## Has what I wrote been saved?
 
-`isPending` is an expression for the app's own query: whether the server has yet to answer a write of the row.
+`isPending` is an expression you use in your app's own query. It tells you whether the server has yet to answer a write
+to the row.
 
 ```tsx title="web/src/Waiting.tsx"
 db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, id), isPending(tasks, tasks.workspace))),
 ```
 
-Selected as a column, it marks each row in a list: a clock beside a message that is still on its way.
-`sync.pending` says the same for the whole device, which is what to ask before signing out.
+Selected as a column, it marks each row in a list, for example with a clock next to a message that is still on its way.
+`sync.pending` answers the same question for the whole device, which is what to check before signing out.
 
 ## Did anything I wrote fail?
 
-One listener, for the whole app. It is told each change the server did not apply, with what was written and why:
+Register one listener for the whole app. It receives each change the server did not apply, along with what was written
+and why:
 
 ```ts title="web/src/outcomes.ts"
 export const listen = () =>
@@ -66,26 +68,27 @@ export const listen = () =>
         return say(`${table} was not saved: ${failure.reason}`)
 ```
 
-By then the row is already as the server has it, so the listener's work is telling the person. What a person typed at
-length is worth more than a notice: the example keeps a failed message's words in a table of its own, not synced, and shows
-them where they were written, to send again or drop.
+By then the row already matches the server, so the listener's job is to tell the user. Text that a user typed at length
+deserves more than a notice: the example stores a failed message's text in a separate table that is not synced, and
+shows it where it was written, so the user can send it again or discard it.
 
-A change that failed while the app was closed is told when it is next opened.
+If a change failed while the app was closed, the listener receives it the next time the app opens.
 
 ## Is what I asked for here?
 
-A screen that shows a part of a table has one more thing to say. `status` is `ready`, `loading` or `unavailable`, for an
-actor's whole tables and for each partition. With `ready` and no rows, there are none; with `unavailable`, `connection`
+A screen that shows part of a table has one more thing to report. `status` is `ready`, `loading` or `unavailable`, for an
+actor's whole tables and for each partition. `ready` with no rows means there are none. With `unavailable`, `connection`
 says why.
 
 ## What to watch for
 
-- **Show what is on the device whatever the connection.** Rows that are here are readable offline, and hiding them behind
-  a spinner throws that away.
-- **`synced` is about this device and this actor**, at its last message. It does not say that nobody else has written since.
-- **`unknown` is a real answer.** A change whose answer will never come may have been applied.
+- **Show what is on the device, whatever the connection.** Rows on the device are readable offline, and hiding them
+  behind a spinner throws that away.
+- **`synced` describes this device and this actor**, as of its last message. It does not mean that nobody else has
+  written since.
+- **`unknown` is a real answer.** A change whose answer will never arrive may have been applied.
 
-## Next
+## Next steps
 
 - Concept: [Offline and pending](/docs/concepts/offline-and-pending)
 - Reference: [`connection`](/docs/reference/client#connection), [`status`](/docs/reference/client#status), [A change that was not applied](/docs/reference/client#a-change-that-was-not-applied)

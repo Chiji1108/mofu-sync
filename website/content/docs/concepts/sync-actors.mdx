@@ -1,33 +1,33 @@
 ---
 title: Sync actors
-description: The unit of data that syncs together, and the first thing an app decides.
+description: A sync actor is the unit of data that syncs together. Choosing it is the first design decision in your app.
 ---
 
-A team's chat app has workspaces. Everyone in a workspace sees the same channels, messages and tasks, and nobody outside it
-sees any. In Mofu that workspace is a **sync actor**: a small server of its own, with its own SQLite, that holds the
-workspace's rows and keeps every connected device in step with them.
+Take a team chat app with workspaces. Everyone in a workspace sees the same channels, messages and tasks, and nobody
+outside it sees any of them. In Mofu, that workspace is a **sync actor**: a small server with its own SQLite database
+that stores the workspace's rows and keeps every connected device in sync with them.
 
-On Cloudflare a sync actor is a Durable Object. An app has as many as it has workspaces, and one that nobody is connected
-to is asleep.
+On Cloudflare, a sync actor is a Durable Object. Your app has one per workspace, and an actor with no connected devices
+sleeps.
 
-## A kind, and an id
+## Kinds and ids
 
-An app declares each *kind* of sync actor once, from the tables it holds. The example app has two: a workspace, and a
-person's own data.
+You declare each *kind* of sync actor once, from the tables it contains. The example app has two kinds: a workspace, and
+a person's own data.
 
 ```ts title="server/sync.ts"
 export const workspace = define('workspace', schema)
 export const person = define('person', personSchema)
 ```
 
-One actor is a kind and an id: the workspace `3f9c…`. The id is the app's to choose, and the actor is there from the first
+A single actor is a kind plus an id: the workspace `3f9c…`. Your app chooses the id, and the actor exists from the first
 time it is named.
 
-## What a device does with one
+## How a device uses an actor
 
-A device names the actors it wants, and **holds** them while it shows them. Holding is what connects: Mofu opens a socket
-to an actor that is held, and brings its rows into the app's own tables. Released, the rows stay on the device, and
-`removeFromDevice()` takes them off it.
+A device names the actors it wants and **holds** them while it displays them. Holding an actor is what connects to it:
+Mofu opens a socket to each held actor and writes its rows into your app's own tables. When you release an actor, its
+rows stay on the device. To remove them, call `removeFromDevice()`.
 
 ```tsx
 const workspace = sync.actor(definition, id) // names it, and connects to nothing
@@ -35,13 +35,14 @@ const release = workspace.hold() // on the screen: connected, and its rows kept 
 release() // off it: the rows stay
 ```
 
-In React, `useActor(workspace)` holds it for as long as the component is shown. One device holds many actors at once: every
-workspace the person is in, and their own.
+In React, `useActor(workspace)` holds the actor for as long as the component is mounted. A device can hold many actors
+at once: every workspace the person belongs to, plus their own data.
 
-## Who is connecting
+## Identity
 
-Mofu has no users, groups or roles. It knows an **identity**: a string the app's own sign-in gives for whoever is asking.
-The app's Worker says it for each request, and sends the request on to the right actor:
+Mofu has no users, groups or roles. It knows only an **identity**: a string that your app's own sign-in provides for
+whoever is making the request. Your Worker supplies the identity with each request and routes the request to the right
+actor:
 
 ```ts title="server/worker.ts"
 app.all('/sync/*', (c) =>
@@ -53,32 +54,32 @@ app.all('/sync/*', (c) =>
 )
 ```
 
-What that identity may do is the actor's to say ([Access control](/docs/concepts/access-control)).
+The actor decides what that identity is allowed to do. See [Access control](/docs/concepts/access-control).
 
-## Where to draw the edge
+## Choosing actor boundaries
 
-This is the choice that is hard to change later. An actor is the edge of three things at once:
+This decision is hard to change later. An actor is the boundary for three things at once:
 
-| Inside one sync actor | Across two |
+| Within one sync actor | Across two sync actors |
 | --- | --- |
-| Every device sees the changes in one order | No order is shared |
-| A transaction is applied all or none (`atomic`) | A change to both is two changes, one after the other |
-| One answer to "who may connect" | Each answers for itself |
+| Every device sees changes in the same order | There is no shared order |
+| A transaction is applied all or none (`atomic`) | A change to both is two separate changes, one after the other |
+| One answer to "who may connect" | Each actor answers for itself |
 
-So rows that must change together, or that the same people see, belong in one actor. A workspace, a document, a project
-or a person's own settings are each a good one. "Everything in the app" is not: every device that connects would be in
-step with every row.
+Put rows that must change together, or that the same people see, in one actor. A workspace, a document, a project and a
+person's own settings each make a good actor. "Everything in the app" does not: every connected device would have to
+stay in sync with every row.
 
-A row does not move from one actor to another. Moving it is a delete in one and an insert in the other.
+A row can't move from one actor to another. To move it, delete it from one actor and insert it into the other.
 
 ## What it does not do
 
-- **Two actors do not talk through Mofu by themselves.** Where a person's tasks from every workspace are wanted in one
-  place, the app says which rows are copied to which actor, and they arrive after a while.
-- **Nothing is searched across actors.** A search across every workspace reads a copy of their rows kept elsewhere
-  ([Downstream](/docs/concepts/downstream)).
+- **Two actors do not talk to each other through Mofu on their own.** If you want a person's tasks from every workspace
+  in one place, your app specifies which rows are copied to which actor, and the copies arrive after a delay.
+- **Mofu does not search across actors.** To search every workspace, query a copy of their rows that you keep elsewhere.
+  See [Downstream](/docs/concepts/downstream).
 
-## Go on
+## Next steps
 
 - Guide: [Reach every sync actor, and end one](/docs/guides/reach-every-actor)
 - Reference: [`mofu(ctx, options)`](/docs/reference/server#mofuctx-options), [a sync actor on a device](/docs/reference/client#a-sync-actor)

@@ -204,7 +204,7 @@ title: Open questions
   app should be told of it: it is also how long a device may be away and still continue, and how long a
   batch result is kept, so it decides when an operation can come back
   *removed*.
-- **Data from before Mofu** ([Turn sync on where there is already data](/docs/guides/existing-data)).
+- **Data from before Mofu** ([Add sync to an app with existing data](/docs/guides/existing-data)).
   - The 30 seconds an actor has to start are for the whole copy, however small its parts. To be tried on
     Cloudflare: how many rows fit, and whether the parts stored before it was stopped are kept, so that the
     next start goes on from them. It was tried only in its runtime on a laptop.

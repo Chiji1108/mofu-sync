@@ -1,15 +1,16 @@
 ---
 title: Synced tables
-description: Which tables sync, the few rules they keep, and how the server and every client come to agree on them.
+description: Which tables sync, the rules they follow, and how the server and every client agree on their shape.
 ---
 
-A task app has a `tasks` table. With Mofu it has that table twice: once in the sync actor's SQLite on the server, and once
-in the app's own SQLite on each device. Both are ordinary tables, declared with the app's own data library, and the app
-reads and writes the one on the device as it would any other.
+Take a task app with a `tasks` table. With Mofu, that table exists in two places: in the sync actor's SQLite database on
+the server, and in your app's own SQLite database on each device. Both are ordinary tables that you declare with your
+own data library. Your app reads and writes the table on the device like any other table.
 
-## Saying that a table syncs
+## Marking a table as synced
 
-The server's tables are where it is said. A table given to `synced` is synced, and any other is the actor's alone:
+You mark tables as synced in the server schema. A table wrapped in `synced` is a synced table. Any other table stays
+private to the actor:
 
 ```ts title="server/schema.ts"
 export const channels = synced(sqliteTable('channels', columns.channel))
@@ -23,13 +24,14 @@ export const tasks = synced(sqliteTable('tasks', columns.task), {
 })
 ```
 
-What is said beside a table is how it syncs: what two edits of a column come to ([Conflicts](/docs/concepts/conflicts)),
-and how much of it a device holds ([Partial sync](/docs/concepts/partial-sync)).
+The options next to a table control how it syncs: how two edits to the same column are resolved
+([Conflicts](/docs/concepts/conflicts)), and how much of the table a device stores
+([Partial sync](/docs/concepts/partial-sync)).
 
 ## The same table on a device
 
-A device's table has the same columns, and one more: the sync actor a row belongs to. One device holds many workspaces in
-one `tasks` table, and that column tells their rows apart.
+The table on a device has the same columns plus one extra: the sync actor that each row belongs to. A device stores many
+workspaces in a single `tasks` table, and that column tells their rows apart.
 
 ```ts title="web/src/schema.ts"
 const workspace = text().notNull()
@@ -37,39 +39,45 @@ const workspace = text().notNull()
 export const tasks = sqliteTable('tasks', { workspace, ...columns.task })
 ```
 
-Mofu adds no column of its own there. What it keeps is in tables of its own, whose names begin `mofu_`. Tables that are not
-synced sit beside the synced ones, join with them, and are written in the same transaction.
+Mofu adds no columns of its own to your tables. It stores its bookkeeping in separate tables whose names start with
+`mofu_`. Tables that aren't synced live next to the synced ones. You can join them with synced tables and write to both
+in the same transaction.
 
-## The rules a synced table keeps
+## Rules for synced tables
 
-Rows are made on devices that cannot see each other, so a synced table keeps a few rules. Mofu's check enforces the ones
-it can see.
+Devices create rows without seeing each other, so a synced table follows a few rules. Mofu's check enforces the ones it
+can detect.
 
-- **The key is made on the device.** A random id (`crypto.randomUUID()`), not a number counted up: two devices offline
-  would give the same number to different rows.
-- **The key may be several columns**, and none of them is null.
-- **A column added later is nullable or has a default.** An older app, still in use, makes rows without it.
-- **Synced tables do not enforce foreign keys against each other.** Rows arrive one at a time, and one can arrive before the
-  row it points to.
-- **A rule of uniqueness, other than the key, refuses one of two honest devices.** Make what must be unique the key.
-- **A row is 2 MB at most**, and an integer is one a JavaScript number holds exactly. A change beyond either is refused,
-  never cut down. Larger bytes are an [attachment](/docs/concepts/attachments).
+- **Generate the key on the device.** Use a random id (`crypto.randomUUID()`), not an auto-incrementing number. Two
+  offline devices would assign the same number to different rows.
+- **The key can span several columns**, and none of them can be null.
+- **A column you add later must be nullable or have a default.** Older versions of your app that are still in use create
+  rows without it.
+- **Synced tables do not enforce foreign keys against each other.** Rows arrive one at a time, and a row can arrive
+  before the row it references.
+- **A unique constraint other than the key rejects one of two devices that both wrote in good faith.** Make whatever
+  must be unique the key.
+- **A row can be at most 2 MB**, and an integer must be one that a JavaScript number represents exactly. Mofu rejects a
+  change that exceeds either limit and never truncates it. Store larger binary data as an
+  [attachment](/docs/concepts/attachments).
 
 ## One definition for both sides
 
-From the server's tables Mofu makes a **sync definition** for each kind of actor: its synced tables, their keys, and how a
-change to each column is written down. `mofu generate` writes it out as code for each client, and the file is committed:
+From the server's tables, Mofu builds a **sync definition** for each kind of actor: its synced tables, their keys, and
+how a change to each column is represented. `mofu generate` writes the definition out as code for each client, and you
+commit the generated file:
 
 ```bash
 pnpm mofu generate
 ```
 
-A device says which definition it has when it connects. If the actor does not know it, the device does not sync until the
-app is updated, and what it wrote is kept meanwhile. So a change to a synced table is made in an order that keeps apps
-already in people's hands working, and `mofu breaking` says whether one would not.
+When a device connects, it tells the actor which definition it has. If the actor doesn't recognize that definition, the
+device stops syncing until the app is updated, and Mofu keeps the device's writes in the meantime. So you roll out a
+change to a synced table in an order that keeps already-installed apps working. `mofu breaking` tells you whether a
+change would break them.
 
-## Go on
+## Next steps
 
-- Guides: [Change a synced table](/docs/guides/change-tables), [Turn sync on where there is already data](/docs/guides/existing-data)
+- Guides: [Change a synced table](/docs/guides/change-tables), [Add sync to an app with existing data](/docs/guides/existing-data)
 - Reference: [The sync definition](/docs/reference/server#the-sync-definition), [Packages](/docs/reference/packages)
 - Internals: [Tables](/docs/architecture/tables), [The sync definition](/docs/architecture/definition)

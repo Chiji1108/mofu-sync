@@ -1,16 +1,17 @@
 ---
 title: Attachments
-description: Photos, videos and documents, kept outside the rows and sent beside them.
+description: Photos, videos and documents, stored outside your rows and synced alongside them.
 ---
 
-Dana posts a photo in a channel from her phone, in a tunnel. The message appears at once, with the photo. When she is back
-online the others get the message in a moment, and the photo when its bytes have followed. Nobody's app handled an upload.
+Dana posts a photo in a channel from her phone while she is in a tunnel. The message appears immediately, with the photo.
+When she is back online, the others get the message right away, and the photo once its bytes have followed. No one's app
+had to handle an upload.
 
-A row is small, and a file is not. An **attachment** is some bytes kept outside SQLite: in R2 on the server, and in a
-directory of the app's on a device. What a row holds is a **reference** to it: its id, size, media type, a name to show,
-and whatever the app adds.
+Rows are small and files are not. An **attachment** is a set of bytes stored outside SQLite: in R2 on the server, and in
+one of your app's directories on a device. A row stores a **reference** to it: its id, size, media type, a display name,
+and whatever your app adds.
 
-## Saying that a column holds one
+## Declare an attachment column
 
 ```ts title="server/schema.ts"
 export const files = synced(sqliteTable('files', columns.file), (t) => ({
@@ -19,9 +20,9 @@ export const files = synced(sqliteTable('files', columns.file), (t) => ({
 }))
 ```
 
-A column holds one reference. A message with five photos is five rows of a table that follows messages.
+A column stores one reference. A message with five photos is five rows in a table whose parent is `messages`.
 
-The actor is given a bucket, and the largest file it takes. A device is given a place to keep bytes:
+The actor gets a bucket and a maximum file size. A device gets a place to store bytes:
 
 ```ts title="server/workspace.ts"
 // Photos, videos and documents: the Worker passes the bytes to R2 and from it.
@@ -32,10 +33,10 @@ attachments: { bucket: this.env.FILES, maxBytes: 2 * 1024 ** 3 },
 attachments: opfs({ directory: `files-${me}`, maxBytes: 1024 ** 3 }),
 ```
 
-## Sending one
+## Send an attachment
 
-The app makes the attachment, which copies the bytes into the device's store and gives a reference, and writes that
-reference in a row as it writes any value:
+Your app creates the attachment, which copies the bytes into the device's store and returns a reference. It then writes
+that reference to a row like any other value:
 
 ```ts title="web/src/files.ts"
 // Copied into this browser's store. Nothing waits for the server.
@@ -49,39 +50,40 @@ await db.batch([
 ])
 ```
 
-The rows sync as rows do. The bytes follow, in parts of 8 MiB, and a part that failed is sent again alone.
-`attachments.uploads` lists what is on its way.
+The rows sync like any other rows. The bytes follow in 8 MiB parts, and if a part fails, only that part is sent again.
+`attachments.uploads` lists the uploads that are still on their way.
 
-## Showing one
+## Show an attachment
 
-A device asks where an attachment's bytes are, and is told again when that changes:
+A device asks where an attachment's bytes are, and Mofu notifies it whenever that changes:
 
-| Where | Meaning |
+| Location | Meaning |
 | --- | --- |
-| on the device | here, and whole: a file to show |
-| on the server | at a URL that does not change, to give to an `<img>` or a `<video>`. A request for a part of the file is answered with that part |
-| pending | the device that made it has not sent its bytes yet |
-| unavailable | released, or not this person's to read |
+| on the device | the complete file is local and ready to show |
+| on the server | at a stable URL you can give to an `<img>` or a `<video>`. A request for part of the file returns just that part |
+| pending | the device that created it has not sent its bytes yet |
+| unavailable | released, or this user is not allowed to read it |
 
-What a screen needs before the bytes arrive (a picture's width and height, a small preview) goes in the reference's `meta`.
+Put anything the UI needs before the bytes arrive (an image's width and height, a small preview) in the reference's
+`meta`.
 
-## Who may read one
+## Who can read an attachment
 
-Whoever is sent a row that references it. An id alone opens nothing: each request for the bytes says who is asking, and
-the actor is asked first.
+Anyone who is sent a row that references it. An id alone grants nothing: every request for the bytes identifies who is
+asking, and the actor is asked first.
 
-## What is promised
+## Guarantees
 
 > Bytes nobody needs may stay. Bytes somebody needs are not deleted.
 
-- An attachment's bytes never change. To change a file is to make another and point at that.
+- An attachment's bytes never change. To change a file, create a new attachment and reference that one instead.
 - Once stored, the bytes of a referenced attachment stay.
-- An attachment no row references is released after an hour, and its bytes are deleted 30 days after that.
-- **Not promised: that the bytes arrive.** The device that made the attachment may never send them, and the row is there all
-  the same.
-- **Not done: anything to the file.** No thumbnails, no resizing, no transcoding. Those are the app's.
+- An attachment that no row references is released after an hour, and its bytes are deleted 30 days after that.
+- **Not guaranteed: that the bytes arrive.** The device that created the attachment may never send them, and the row
+  exists regardless.
+- **Not included: file processing.** No thumbnails, no resizing, no transcoding. Those are up to your app.
 
-## Go on
+## Next steps
 
 - Tutorial: [Send photos and files](/docs/build/photos-and-files)
 - Reference: [Attachments](/docs/reference/client#attachments)

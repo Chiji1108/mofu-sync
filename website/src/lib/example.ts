@@ -47,7 +47,7 @@ export const writes = [
     language: 'TypeScript',
     planned: false,
     lang: 'ts',
-    orm: 'Drizzle ORM',
+    orm: 'Drizzle ORM + SQLocal',
     file: 'web/src/tasks.ts',
     code: cut('web/src/tasks.ts', tasksTs, 'export async function addTask', '}'),
     read: { file: 'web/src/Tasks.tsx', lang: 'tsx', code: line('web/src/Tasks.tsx', tasksTsx, 'useReactiveQuery(client, db.select().from(tasks)') },

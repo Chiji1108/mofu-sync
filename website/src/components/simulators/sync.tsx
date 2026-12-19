@@ -755,13 +755,13 @@ const said = (e: Happened): { who: string; what: string; colour: string } => {
     case 'wrote':
       return { who: e.device, what: `wrote: ${e.text}`, colour: '#f59e0b' };
     case 'applied':
-      return { who: e.actor, what: `applied it: version ${e.version}`, colour: '#94a3b8' };
+      return { who: e.actor, what: `applied · version ${e.version}`, colour: '#94a3b8' };
     case 'connected':
       return { who: e.device, what: 'connected', colour: '#94a3b8' };
     case 'disconnected':
       return { who: e.device, what: 'disconnected', colour: '#94a3b8' };
     case 'told':
-      return { who: e.device, what: `the app is told (${e.outcome}): ${e.text}`, colour: e.outcome === 'removed' ? '#9ca3af' : '#ef4444' };
+      return { who: e.device, what: `app notified (${e.outcome}): ${e.text}`, colour: e.outcome === 'removed' ? '#9ca3af' : '#ef4444' };
   }
 };
 
@@ -931,7 +931,7 @@ function Played() {
 
       <div className="rounded-lg border bg-fd-card p-3">
         <div className="mb-1 flex items-center justify-between">
-          <p className="text-xs text-fd-muted-foreground">What happened in this step, in order</p>
+          <p className="text-xs text-fd-muted-foreground">Events in this step</p>
           <button type="button" className={cn(button, 'inline-flex items-center gap-1')} disabled={moved.length === 0} onClick={replay}>
             <RotateCcw className="size-3" /> Replay
           </button>
@@ -1207,7 +1207,7 @@ function Figure() {
         </div>
         {/* Room for two lines, so that a longer note does not move what is under it. */}
         <p className="min-h-15 text-sm text-fd-muted-foreground sm:min-h-10">
-          {driving ? 'Press anything. After each thing you do, everything that can be delivered is.' : frame.note}
+          {driving ? 'Press any control. After each action, every message that can be delivered is delivered.' : frame.note}
         </p>
       </div>
 
@@ -1299,8 +1299,8 @@ function Figure() {
         ))}
       </div>
       <p className="text-xs text-fd-muted-foreground">
-        The protocol’s model, running in this page: the one the server and the client are tested beside.{' '}
-        {now.problems.length === 0 ? "The model's checks hold." : `The model's checks found: ${now.problems.join('; ')}`}
+        This runs the protocol’s model in the page, the same one the server and client are tested against.{' '}
+        {now.problems.length === 0 ? 'All model checks pass.' : `Model checks found: ${now.problems.join('; ')}`}
       </p>
     </div>
   );
