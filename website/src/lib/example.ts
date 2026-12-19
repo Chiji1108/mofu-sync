@@ -25,6 +25,7 @@ function cut(file: string, source: string, start: string, end: string): string {
 export const writes = [
   {
     language: 'TypeScript',
+    planned: false,
     lang: 'ts',
     orm: 'Drizzle ORM',
     file: 'web/src/tasks.ts',
@@ -32,6 +33,7 @@ export const writes = [
   },
   {
     language: 'Swift',
+    planned: true,
     lang: 'swift',
     orm: 'SQLiteData',
     file: 'ios/Sources/Workspace/ChannelView.swift',
@@ -39,6 +41,7 @@ export const writes = [
   },
   {
     language: 'Kotlin',
+    planned: true,
     lang: 'kotlin',
     orm: 'Room',
     file: 'android/src/main/kotlin/Sync.kt',
@@ -46,6 +49,7 @@ export const writes = [
   },
   {
     language: 'Rust',
+    planned: true,
     lang: 'rust',
     orm: 'SeaORM',
     file: 'desktop/src/main.rs',
@@ -63,4 +67,96 @@ export const generated = [
   { language: 'Swift', library: 'SQLiteData', file: 'Sync.gen.swift' },
   { language: 'Kotlin', library: 'Room', file: 'SyncGen.kt' },
   { language: 'Rust', library: 'SeaORM', file: 'sync_gen.rs' },
+];
+
+// How a screen shows what Mofu knows, in each framework. The three functions are the same in all four, and each package is
+// tried in a browser with a component like these (`packages/*/test`). These are written for this page, and not cut from a file.
+export const screens = [
+  {
+    framework: 'React',
+    lang: 'tsx',
+    pkg: '@mofu-sync/react',
+    file: 'SyncStatus.tsx',
+    code: `import { useActor, useLive } from '@mofu-sync/react'
+import { sync, workspace } from './sync'
+
+export function SyncStatus() {
+  // The workspace is held, and kept up to date, while this is on screen.
+  const { connection } = useActor(workspace)
+  // Every sync actor that has changes this device has not sent yet.
+  const unsent = useLive(sync.pending)
+
+  return (
+    <p>
+      {connection}
+      {unsent.length > 0 && ' · unsent changes on this device'}
+    </p>
+  )
+}`,
+  },
+  {
+    framework: 'Vue',
+    lang: 'vue',
+    pkg: '@mofu-sync/vue',
+    file: 'SyncStatus.vue',
+    code: `<script setup lang="ts">
+import { useActor, useLive } from '@mofu-sync/vue'
+import { sync, workspace } from './sync'
+
+// The workspace is held, and kept up to date, while this is on screen.
+const { connection } = useActor(workspace)
+// Every sync actor that has changes this device has not sent yet.
+const unsent = useLive(sync.pending)
+</script>
+
+<template>
+  <p>
+    {{ connection }}
+    <template v-if="unsent.length > 0"> · unsent changes on this device</template>
+  </p>
+</template>`,
+  },
+  {
+    framework: 'Svelte',
+    lang: 'svelte',
+    pkg: '@mofu-sync/svelte',
+    file: 'SyncStatus.svelte',
+    code: `<script lang="ts">
+  import { useActor, useLive } from '@mofu-sync/svelte'
+  import { sync, workspace } from './sync'
+
+  // The workspace is held, and kept up to date, while this is on screen.
+  const actor = useActor(workspace)
+  // Every sync actor that has changes this device has not sent yet.
+  const unsent = useLive(sync.pending)
+</script>
+
+<p>
+  {actor.connection}
+  {#if unsent.current.length > 0} · unsent changes on this device{/if}
+</p>`,
+  },
+  {
+    framework: 'Solid',
+    lang: 'tsx',
+    pkg: '@mofu-sync/solid',
+    file: 'SyncStatus.tsx',
+    code: `import { useActor, useLive } from '@mofu-sync/solid'
+import { Show } from 'solid-js'
+import { sync, workspace } from './sync'
+
+export function SyncStatus() {
+  // The workspace is held, and kept up to date, while this is on screen.
+  const { connection } = useActor(workspace)
+  // Every sync actor that has changes this device has not sent yet.
+  const unsent = useLive(sync.pending)
+
+  return (
+    <p>
+      {connection()}
+      <Show when={unsent().length > 0}> · unsent changes on this device</Show>
+    </p>
+  )
+}`,
+  },
 ];
