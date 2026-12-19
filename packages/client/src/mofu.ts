@@ -30,8 +30,8 @@ export type Internals = {
   fetch?(url: string, init: RequestInit): Promise<Response>
   timing?: Partial<Timing>
 }
-/** How long a connection is kept after the last who held it, how often it is looked what is still held, and the clock. */
-type Timing = { linger: number; look: number; now(): number; slow: number }
+/** How long a connection is kept after the last who held it, how often it is looked what is still held, how often a connection is asked whether it is there, the clock, and how long the app's part of a transaction may take before it is said. */
+type Timing = { linger: number; look: number; beat: number; now(): number; slow: number }
 
 const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed'])
 /** What was waited for does not come by waiting. Nothing on the device was changed by it. */
@@ -118,7 +118,7 @@ export class Mofu {
     this.internals = internals
     this.stop.push(options.database.committed(() => ((this.shown = true), this.look())))
     this.tabs = options.database.tabs ?? alone()
-    this.timing = { linger: 5000, look: 15_000, now: Date.now, slow: 5000, ...internals.timing }
+    this.timing = { linger: 5000, look: 15_000, beat: 30_000, now: Date.now, slow: 5000, ...internals.timing }
     this.stop.push(this.tabs.listen((m) => this.hear(m)))
     // Of a tab that was killed nobody is told.
     const every = setInterval(() => this.look(), this.timing.look)
@@ -393,6 +393,9 @@ export class Actor {
   private tries = 0
   private timer?: ReturnType<typeof setTimeout>
   private linger?: ReturnType<typeof setTimeout>
+  /** Asks the connection whether it is there, and how many times it has asked since anything was heard. */
+  private beat?: ReturnType<typeof setInterval>
+  private unheard = 0
   /** The server said no, or it was removed from the device: not tried until it is held anew, or the app says so. */
   private stopped = false
   private state = new Watched<Connection>('connecting')
@@ -680,8 +683,20 @@ export class Actor {
       const greet = () => this.ws === ws && ws.send(this.wire.fromDevice(hello))
       if (ws.readyState === ws.OPEN) greet()
       else ws.addEventListener('open', greet)
-      ws.addEventListener('message', (e) => void this.turn(() => this.read(ws, e.data as ArrayBuffer)).catch((e) => this.failed(ws, e)))
+      ws.addEventListener('message', (e) => {
+        if (this.ws !== ws) return
+        this.unheard = 0
+        // A frame of text is the answer to `ping`, and says no more than that the connection is there.
+        if (typeof e.data !== 'string') void this.turn(() => this.read(ws, e.data as ArrayBuffer)).catch((e) => this.failed(ws, e))
+      })
       ws.addEventListener('close', () => this.ws === ws && this.lost('offline'))
+      // A connection that has gone without a word is not told of by a browser for minutes. Nothing heard in two beats, and it is lost.
+      this.unheard = 0
+      this.beat = setInterval(() => {
+        if (this.unheard++ === 2) return this.lost('offline')
+        if (ws.readyState === ws.OPEN) ws.send('ping')
+      }, this.mofu.timing.beat)
+      ;(this.beat as { unref?(): void }).unref?.()
     }).catch((e) => {
       this.opening = false
       report(e)
@@ -768,7 +783,8 @@ export class Actor {
   /** @internal */
   drop(status: Connection = 'offline') {
     clearTimeout(this.timer)
-    this.timer = undefined
+    clearInterval(this.beat)
+    this.timer = this.beat = undefined
     const { ws } = this
     this.ws = this.session = undefined
     this.attachments.lost()

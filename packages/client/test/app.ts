@@ -47,6 +47,8 @@ export class App {
   lost = false
   /** There is no network. */
   away = false
+  /** How often it asks whether the connection is there, where that is not the client's own half minute. */
+  beat?: number
   ws?: WebSocket
   private holding?: () => void
   private heard = new Set<() => void>()
@@ -79,7 +81,7 @@ export class App {
       database: { ...this.told(nodeDatabase(() => this.db)), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
       schema, definitions: [definitionOf(of.tables)], server: 'ws://mofu', ...(this.token && { token: this.token }), ...next,
     }, {
-      timing: { linger: 0, look: 100, slow: this.slow },
+      timing: { linger: 0, look: 100, slow: this.slow, ...(this.beat && { beat: this.beat }) },
       socket: (_, protocols) => {
         if (this.away) throw new Error('no network')
         this.sockets++

@@ -29,6 +29,7 @@ Text counts as its UTF-8 length, a blob as its byte length, a number as 8 bytes,
 | A page of a paged table | 50 rows |
 | A page of any other table | 1,000 rows |
 | How long a sync actor remembers a delete | 90 days. A device whose last message is older than a delete the actor has dropped is sent everything again |
+| A silent connection | Asked every 30 seconds whether it is there, and closed after two questions without an answer |
 
 None of these is an option.
 
