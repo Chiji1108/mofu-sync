@@ -190,7 +190,6 @@ test('a connection that is there is asked and answers, and one gone without a wo
   // The network swallows what is said, and says nothing of it.
   a.lost = true
   await until('it is given up, and tried again', () => a.sockets > 1)
-  a.lost = false
   await a.synced()
   a.make('t1')
   await a.one.waitForPendingWrites()

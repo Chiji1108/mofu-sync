@@ -43,7 +43,7 @@ export class App {
   failed: Failed[] = []
   sockets = 0
   messages = 0
-  /** What it says from now on does not arrive: the connection is gone, and the device does not know yet. */
+  /** What it says from now on does not arrive: the connection is gone, and the device does not know yet. A connection made after that is another, and is heard. */
   lost = false
   /** There is no network. */
   away = false
@@ -85,6 +85,7 @@ export class App {
       socket: (_, protocols) => {
         if (this.away) throw new Error('no network')
         this.sockets++
+        this.lost = false
         // With a token the address says nobody: who asks is what the token says.
         const ws = this.ws = new WebSocket(`ws://${this.host.at}/?as=${protocols ? '' : this.as}`, protocols)
         ws.addEventListener('message', () => this.messages++)
