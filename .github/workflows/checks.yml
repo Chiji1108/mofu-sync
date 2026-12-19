@@ -3,6 +3,7 @@ name: Checks
 # The model's tests, the packages', and the example apps, on
 # every pull request. The code blocks on the site are checked against the
 # example here too. The Swift, Rust and Kotlin ones are compiled in native.yml.
+# Four jobs side by side, none needing another: the wait is the longest of them.
 on:
   pull_request:
 
@@ -14,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  checks:
+  model:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +26,13 @@ jobs:
       - name: The model
         working-directory: packages/model
         run: pnpm check && pnpm test
+
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: pnpm install --frozen-lockfile
       - name: What can be observed, as types
         working-directory: packages/inspection
         run: pnpm check
@@ -38,6 +46,13 @@ jobs:
           for package in server durable-objects; do
             (cd packages/$package && pnpm check && pnpm test)
           done
+
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: pnpm install --frozen-lockfile
       - name: The client, beside the model, against the server, and in a browser
         run: |
           for package in client sqlocal; do
@@ -48,6 +63,13 @@ jobs:
           for package in react vue svelte solid; do
             (cd packages/$package && pnpm check && pnpm test)
           done
+
+  examples:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: pnpm install --frozen-lockfile
       - name: The proposed API, and the site's code blocks
         working-directory: packages/api
         run: pnpm check
