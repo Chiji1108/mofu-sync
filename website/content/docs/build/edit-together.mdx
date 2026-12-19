@@ -78,7 +78,7 @@ here handles the text of a message, in chapter 13.)
 
 ```ts title="web/src/outcomes.ts"
 export const listen = () =>
-  sync.onFailedChange(async (failed) => {
+  sync.onFailedChange(async (failed, tx) => {
     // ...
     const { table, failure } = failed
     switch (failure.kind) {

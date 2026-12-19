@@ -316,16 +316,21 @@ test('what was refused is kept with what was written until the app has dealt wit
   const heard: unknown[] = []
   let begun = () => {}
   const waits = new Promise<void>((done) => (begun = done))
-  b.sync.onFailedChange((o: any) => (heard.push(o.values), begun(), new Promise(() => {})))
-  await waits
-  assert.equal(b.kept, 1)
-  await b.open(manifest, true)
-  // One that fails is not told again by itself, and another who listens is.
+  // What it writes is in the transaction that forgets the change: closed before the end, neither has happened.
+  let close = (_: Error) => {}
   const said = console.error
   let errors = 0
   console.error = () => errors++
-  const stop = b.sync.onFailedChange((o: any) => (heard.push(o.values), Promise.reject(new Error('the disk is full'))))
+  b.sync.onFailedChange((o: any, tx: any) => (heard.push(o.values), tx.exec(`update tasks set draft = 7`), begun(), new Promise((_, no) => (close = no))))
+  await waits
+  const opened = b.open(manifest, true)
+  close(new Error('the tab is closed'))
+  await opened
   await until('it failed', () => errors === 1)
+  assert.deepEqual([b.kept, b.db.prepare('select draft from tasks').get()!.draft], [1, null])
+  // One that fails is not told again by itself, and another who listens is.
+  const stop = b.sync.onFailedChange((o: any) => (heard.push(o.values), Promise.reject(new Error('the disk is full'))))
+  await until('it failed', () => errors === 2)
   b.write(`update tasks set draft = 1`)
   await new Promise((r) => setTimeout(r, 20))
   console.error = said
@@ -335,12 +340,53 @@ test('what was refused is kept with what was written until the app has dealt wit
   b.sync.onFailedChange((o: any) => heard.push(o.values))()
   await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual([b.kept, heard.length], [1, 2])
-  b.sync.onFailedChange((o: any) => heard.push(o.values))
+  b.sync.onFailedChange((o: any, tx: any) => (heard.push(o.values), tx.exec(`update tasks set draft = 8`)))
   await until('it is dealt with', () => b.kept === 0)
-  assert.deepEqual(heard, Array(3).fill({ state: 'doing' }))
+  assert.deepEqual([heard, b.db.prepare('select draft from tasks').get()!.draft], [Array(3).fill({ state: 'doing' }), 8])
   await b.open()
   await new Promise((r) => setTimeout(r, 20))
   assert.deepEqual(b.failed, [])
+})
+
+test('one who stops listening while the telling waits for another transaction leaves the change to the next', async () => {
+  const b = await refused()
+  await b.one.connect()
+  await b.one.waitForPendingWrites()
+  assert.equal(b.kept, 1)
+  // The telling reads what is kept, and its transaction then waits behind the app's own, in which the listener leaves.
+  const heard: unknown[] = []
+  const stop = b.sync.onFailedChange((o: any) => heard.push(o.values))
+  await b.actor.atomic(async () => {
+    await new Promise((done) => setTimeout(done, 20))
+    stop()
+  })
+  await new Promise((done) => setTimeout(done, 20))
+  assert.deepEqual([b.kept, heard], [1, []])
+  b.sync.onFailedChange((o: any) => heard.push(o.values))
+  await until('it is dealt with', () => b.kept === 0)
+  assert.deepEqual(heard, [{ state: 'doing' }])
+})
+
+test('the app\'s part of a transaction that is long is said once, and one that ends in time is not', async () => {
+  const b = await refused()
+  b.slow = 30
+  await b.open(manifest, true)
+  await b.one.connect()
+  await b.one.waitForPendingWrites()
+  const said = console.warn
+  const warned: string[] = []
+  console.warn = (what: string) => void warned.push(what)
+  try {
+    await b.actor.atomic(async () => {})
+    await b.actor.atomic(() => new Promise((done) => setTimeout(done, 80)))
+    assert.deepEqual(warned.map((w) => w.slice(0, 20)), ['mofu: atomic() has h'])
+    b.sync.onFailedChange(() => new Promise((done) => setTimeout(done, 80)))
+    await until('it is dealt with', () => b.kept === 0)
+    assert.match(warned[1]!, /^mofu: A listener of onFailedChange has held the database for 0\.03 s/)
+    assert.equal(warned.length, 2)
+  } finally {
+    console.warn = said
+  }
 })
 
 test('an operation is in the outbox or its outcome is kept: never both, and never neither', async () => {

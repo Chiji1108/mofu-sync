@@ -155,7 +155,17 @@ Bytes stored outside the rows ([Attachments](/docs/architecture/attachments#in-t
 
 ## A change that was not applied
 
-The value a listener passed to `onFailedChange` receives. By then the row already matches the server's.
+The value a listener passed to `onFailedChange` receives, with a transaction as its second argument. By then the row already
+matches the server's.
+
+The listener runs in that transaction, and Mofu forgets the failed change in it too. What the listener writes through `tx`
+is kept if and only if the listener is not called for that change again: if it throws, or the app is closed before it has
+finished, nothing is written and it is called again. Inside the listener, read and write the database only through `tx`.
+Any other query, a read included, waits for the listener to finish, so keep the listener short. What the listener does
+outside the database may happen twice.
+
+A listener, or the body of `atomic()`, that has not finished after 5 seconds is reported once with `console.warn`. The usual
+cause is a query made without `tx`: it waits for the transaction, and the transaction waits for it.
 
 | Field | Description |
 | --- | --- |
