@@ -209,9 +209,10 @@ brought back, and nothing was dropped without her app hearing of it
   invited the other, and a photo one sent was read by the other from the server. Of K2, Workers AI and Vectorize there is nothing
   on one's own machine: what the actors tell is taken and not kept (`server/local.ts`), so the search across workspaces finds
   nothing there, and the search by meaning is left out.
-- **Its test is another thing**: it opens several devices of the browser app side by side in a
-  Chrome, against the app's own actors in workerd (`examples/workspace/web/test`), with attachments and the stream left out. Who is
-  signed in, and the Worker in front, are the test's. To look at it there: `pnpm open`.
+- **Its tests are two** (`examples/workspace/web/test`). One opens several devices of the browser app side by side in a
+  Chrome, against the app's own actors in workerd, with files in the R2 that Miniflare runs. Who is
+  signed in, and the Worker in front, are the test's there: many people are in one browser. To look at it: `pnpm open`. The other runs the app's own Worker
+  with no screen: people sign up, a workspace is made, one invites another, and a file one sends is read by the other. The page where a person signs in is in neither.
 - **On Cloudflare it was run once, by hand, in December 2026, with one workspace and one person**: sign-in, sync, files, and both searches. Nothing was measured there.
 - **A channel only some members may read.** Everyone who may connect to
   a workspace is sent every channel. A private channel is a sync actor

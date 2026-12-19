@@ -7,12 +7,12 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import sqlocal from 'sqlocal/vite'
 import { createServer, type Plugin } from 'vite'
-import { Host } from '../../../../packages/durable-objects/test/host.ts'
 import { inChrome } from '../../../../packages/sqlocal/test/chrome.ts'
+import { worker } from './worker.ts'
 
-// The example app in a Chrome, several devices of it side by side, and its actors in workerd. Its screens, queries and checks
-// are the example's own files, on Mofu's own packages. `instead` has who is signed in and where the server is, and the same
-// `mofu()` without attachments, which are not built; `unbuilt.ts` leaves out the same of the server.
+// The example app in a Chrome, several devices of it side by side, and its actors in workerd, with the R2 that Miniflare runs.
+// Its screens, queries and checks are the example's own files, on Mofu's own packages. `instead` has who is signed in and where
+// the server is: many people in one browser, which a cookie cannot say. Signing in itself is in `server.test.ts`.
 // With `OPEN=1` it is only served, to be looked at: the last address it prints runs the tests, and the others are the app.
 
 const here = import.meta.dirname
@@ -28,14 +28,11 @@ const instead: Plugin = {
 }
 
 const folder = mkdtempSync(`${tmpdir()}/mofu-workspace-`)
-const host = await new Host(mkdtempSync(`${folder}/h-`), {
-  entry: `${here}/actor.ts`, alias: { '@mofu-sync/durable-objects': `${here}/unbuilt.ts` },
-  actors: { WORKSPACES: 'TestWorkspace', PEOPLE: 'PersonActor' },
-}).start()
+const host = await worker(`${here}/actor.ts`, { WORKSPACES: 'TestWorkspace', PEOPLE: 'PersonActor' })
 const server = await createServer({
   configFile: false, root: resolve(here, '..'), logLevel: 'error', cacheDir: `${folder}/vite`,
   plugins: [instead, react(), tailwindcss(), sqlocal()],
-  resolve: { alias: { '@': src } },
+  resolve: { alias: { '@': src, '@mofu-sync/opfs': resolve(here, '../../../../packages/opfs/src/index.ts') } },
   optimizeDeps: { entries: ['src/main.tsx', 'test/page.ts'] },
   server: { port: 5198, fs: { allow: [resolve(here, '../../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
 })

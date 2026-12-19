@@ -4,6 +4,7 @@ import { channels, members, messages, reactions, reads } from '../../server/sche
 import type { PersonActor } from '../../server/person.ts'
 import { WorkspaceActor } from '../../server/workspace.ts'
 
+export { LocalStream } from '../../server/local.ts'
 export { PersonActor } from '../../server/person.ts'
 
 // The example's actors in workerd. The Worker before them has no sign-in: who asks is in the address.
@@ -32,14 +33,14 @@ export class TestWorkspace extends WorkspaceActor {
   }
 }
 
-type Env = { WORKSPACES: DurableObjectNamespace<TestWorkspace>; PEOPLE: DurableObjectNamespace<PersonActor> }
+type Env = { WORKSPACES: DurableObjectNamespace<TestWorkspace>; PEOPLE: DurableObjectNamespace<PersonActor>; FILES: R2Bucket }
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     if (url.pathname === '/up') return new Response('yes')
     const identity = url.searchParams.get('as')!
     // As `server/worker.ts` has them.
-    if (url.pathname.startsWith('/sync/')) return routeSync(request, { actors: { workspace: env.WORKSPACES, person: env.PEOPLE }, identity })
+    if (url.pathname.startsWith('/sync/')) return routeSync(request, { actors: { workspace: env.WORKSPACES, person: env.PEOPLE }, identity, bucket: env.FILES })
     const [, what, id, more] = /^(.*)\/workspaces\/([^/]+)\/(.*)$/.exec(url.pathname)!
     const actor = env.WORKSPACES.getByName(id!)
     if (what === '') {

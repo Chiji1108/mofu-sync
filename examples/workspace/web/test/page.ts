@@ -258,6 +258,24 @@ const tests: Record<string, () => Promise<void>> = {
     is(phone.unread, 1, 'what is unread')
     for (const d of [laptop, phone, bob]) await d.close()
   },
+  async 'a file: sent with a message, shown at once by the device that has it, and by another from the server'() {
+    const w = await workspace()
+    const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
+    // A picture, as one picked: the app is given it as its own button gives it.
+    const canvas = new OffscreenCanvas(40, 30)
+    canvas.getContext('2d')!.fillRect(0, 0, 40, 30)
+    const picture = new File([await canvas.convertToBlob({ type: 'image/png' })], 'p.png', { type: 'image/png' })
+    const { sendFile } = await alice.module<{ sendFile(workspace: unknown, channelId: string, picked: File): Promise<void> }>('files.ts')
+    await sendFile(alice.actor, w.channelId, picture)
+    const shown = (d: Device) => d.doc.querySelector<HTMLImageElement>('img[alt="p.png"]')
+    await until('she shows it', () => shown(alice))
+    // He has none of its bytes until his device has read them from the server, and then shows the same.
+    await until('he shows it', () => shown(bob))
+    const held = async (d: Device) => new Uint8Array(await (await (d.app as unknown as typeof globalThis).fetch(shown(d)!.src)).arrayBuffer())
+    is([...(await held(bob))], [...new Uint8Array(await picture.arrayBuffer())], 'the bytes he shows')
+    is([shown(bob)!.getAttribute('width'), shown(bob)!.getAttribute('height')], ['40', '30'], 'its size, as the row says it')
+    for (const d of [alice, bob]) await d.close()
+  },
   async 'sending: a message waits, is sent by itself, and an edit of it is another thing to wait for'() {
     const w = await workspace()
     await w.say(0, 3)

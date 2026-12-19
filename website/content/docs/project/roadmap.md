@@ -62,8 +62,7 @@ On Cloudflare none of it has run: K2, D1, Vectorize and Workers AI were read abo
    is one function used on both sides, the model is run against the real
    thing, and a change of design is tried in a day. The example app in a
    browser is its first user, and is to be the demo on this site.
-   **The example runs on these packages and nothing in their place** ([How it is checked](/docs/ecosystem/packages#built)), with attachments and the stream left
-   out of its test. On one's own machine it runs whole but for the stream and the search by meaning, with its own sign-in and files
+   **The example runs on these packages and nothing in their place** ([How it is checked](/docs/ecosystem/packages#built)), and its tests run its own Worker with the D1 and R2 that Miniflare runs: one from signing up to a file read by another person, one its screens in a Chrome with a file among them. On one's own machine it runs whole but for the stream and the search by meaning, with its own sign-in and files
    ([Scope and limitations](/docs/build#scope-and-limitations)). On Cloudflare itself it was run once, by hand, in December 2026, with one workspace and one person; nothing was measured there.
 4. Downstream: the actor's telling of a stream, then `@mofu-sync/d1` and its reader, then the example's search by meaning. **The actor's telling and the reader are built**, the telling beside the model and in workerd, the reader beside actors of the server's core with something that stands for K2 and the D1 that Miniflare runs; and on Cloudflare a stream of K2 was told and read once, by one small workspace. The search by meaning is still the example's code alone, and found one message there. It comes before the
    native clients because what it needs of the actor is small and is best found out while the server is still being written.

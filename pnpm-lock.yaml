@@ -389,6 +389,9 @@ importers:
       esbuild:
         specifier: ^0.28.0
         version: 0.28.2
+      miniflare:
+        specifier: ^5.20261208.0
+        version: 5.20261208.0(@types/node@26.6.12)
       react:
         specifier: ^19.0.0
         version: 19.3.1
