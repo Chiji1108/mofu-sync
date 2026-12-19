@@ -5,6 +5,8 @@ import tasksTs from '../../../examples/workspace/web/src/tasks.ts?raw';
 import tasksTsx from '../../../examples/workspace/web/src/Tasks.tsx?raw';
 import channelSwift from '../../../examples/workspace/ios/Sources/Workspace/ChannelView.swift?raw';
 import syncKt from '../../../examples/workspace/android/src/main/kotlin/Sync.kt?raw';
+import entitiesKt from '../../../examples/workspace/android/src/main/kotlin/Entities.kt?raw';
+import screenKt from '../../../examples/workspace/android/src/main/kotlin/ChannelScreen.kt?raw';
 import mainRs from '../../../examples/workspace/desktop/src/main.rs?raw';
 import schemaTs from '../../../examples/workspace/server/schema.ts?raw';
 
@@ -30,12 +32,15 @@ function line(file: string, source: string, has: string): string {
   return found[0]!.trim();
 }
 
-// A read in the app's own library, where the client is built. The native examples order their reads by a helper of Mofu's,
-// and so are not shown under "No Mofu API calls".
-export const read = {
-  file: 'web/src/Tasks.tsx',
-  code: line('web/src/Tasks.tsx', tasksTsx, 'useReactiveQuery(client, db.select().from(tasks)'),
-};
+/** From the first line that has `start` to the next line that is `end` whatever its indent, without the first line's indent. */
+function through(file: string, source: string, start: string, end: string): string {
+  const lines = source.split('\n');
+  const from = lines.findIndex((l) => l.includes(start));
+  const to = lines.findIndex((l, i) => i > from && l.trim() === end);
+  if (from < 0 || to < 0) throw new Error(`${file} has no "${start}" followed by "${end}"`);
+  const indent = lines[from]!.length - lines[from]!.trimStart().length;
+  return lines.slice(from, to + 1).map((l) => l.slice(indent)).join('\n');
+}
 
 export const writes = [
   {
@@ -45,6 +50,7 @@ export const writes = [
     orm: 'Drizzle ORM',
     file: 'web/src/tasks.ts',
     code: cut('web/src/tasks.ts', tasksTs, 'export async function addTask', '}'),
+    read: { file: 'web/src/Tasks.tsx', lang: 'tsx', code: line('web/src/Tasks.tsx', tasksTsx, 'useReactiveQuery(client, db.select().from(tasks)') },
   },
   {
     language: 'Swift',
@@ -53,6 +59,7 @@ export const writes = [
     orm: 'SQLiteData',
     file: 'ios/Sources/Workspace/ChannelView.swift',
     code: cut('ios/ChannelView.swift', channelSwift, 'func send(', '}'),
+    read: { file: 'ios/Sources/Workspace/ChannelView.swift', lang: 'swift', code: cut('ios/ChannelView.swift', channelSwift, '_messages = FetchAll(', ')') },
   },
   {
     language: 'Kotlin',
@@ -61,6 +68,11 @@ export const writes = [
     orm: 'Room',
     file: 'android/src/main/kotlin/Sync.kt',
     code: cut('android/src/main/kotlin/Sync.kt', syncKt, 'suspend fun send(', '}'),
+    read: {
+      file: 'android/src/main/kotlin/Entities.kt',
+      lang: 'kotlin',
+      code: cut('android/Entities.kt', entitiesKt, '@Query("SELECT * FROM messages WHERE channelId = :channel ORDER BY', 'fun inChannel(channel: String): Flow<List<MessageEntity>>'),
+    },
   },
   {
     language: 'Rust',
@@ -69,6 +81,7 @@ export const writes = [
     orm: 'SeaORM',
     file: 'desktop/src/main.rs',
     code: cut('desktop/src/main.rs', mainRs, 'async fn write_offline', '}'),
+    read: { file: 'desktop/src/main.rs', lang: 'rust', code: through('desktop/src/main.rs', mainRs, 'let _messages = message::Entity::find()', '.await?;') },
   },
 ];
 
@@ -89,6 +102,7 @@ export const generated = [
 export const screens = [
   {
     framework: 'React',
+    planned: false,
     lang: 'tsx',
     pkg: '@mofu-sync/react',
     file: 'SyncStatus.tsx',
@@ -111,6 +125,7 @@ export function SyncStatus() {
   },
   {
     framework: 'Vue',
+    planned: false,
     lang: 'vue',
     pkg: '@mofu-sync/vue',
     file: 'SyncStatus.vue',
@@ -133,6 +148,7 @@ const unsent = useLive(sync.pending)
   },
   {
     framework: 'Svelte',
+    planned: false,
     lang: 'svelte',
     pkg: '@mofu-sync/svelte',
     file: 'SyncStatus.svelte',
@@ -153,6 +169,7 @@ const unsent = useLive(sync.pending)
   },
   {
     framework: 'Solid',
+    planned: false,
     lang: 'tsx',
     pkg: '@mofu-sync/solid',
     file: 'SyncStatus.tsx',
@@ -173,5 +190,23 @@ export function SyncStatus() {
     </p>
   )
 }`,
+  },
+  // The native clients need no package for this: the screen's own means hold a part and watch a value. Both are cut from
+  // the example apps: the line that holds, and the view that shows the connection.
+  {
+    framework: 'SwiftUI',
+    planned: true,
+    lang: 'swift',
+    pkg: 'No package: a view watches the client as it is',
+    file: 'ios/Sources/Workspace/ChannelView.swift',
+    code: `${line('ios/ChannelView.swift', channelSwift, '.task { await channel.hold() }')}\n\n${cut('ios/ChannelView.swift', channelSwift, 'struct ConnectionLine: View {', '}')}`,
+  },
+  {
+    framework: 'Jetpack Compose',
+    planned: true,
+    lang: 'kotlin',
+    pkg: 'No package: the client gives flows',
+    file: 'android/src/main/kotlin/ChannelScreen.kt',
+    code: `${line('android/ChannelScreen.kt', screenKt, 'LaunchedEffect(channel) { channel.hold() }')}\n\n@Composable\n${cut('android/ChannelScreen.kt', screenKt, 'fun ConnectionLine(', '}')}`,
   },
 ];

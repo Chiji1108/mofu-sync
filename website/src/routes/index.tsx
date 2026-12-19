@@ -18,7 +18,7 @@ import {
   type SimpleIcon,
 } from 'simple-icons';
 import { SyncSteps } from '@/components/simulators/sync';
-import { definition, generated, read, screens, writes } from '@/lib/example';
+import { definition, generated, screens, writes } from '@/lib/example';
 import { baseOptions, homeLinks } from '@/lib/layout.shared';
 import { gitConfig } from '@/lib/shared';
 
@@ -179,8 +179,9 @@ function Home() {
 
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
             <Step n={1} title="Read and write with your ORM.">
-              Keep using your ORM to read and write SQLite. A write to a synced table is sent, and
-              what others wrote arrives in the same table.
+              Mofu brings no ORM and no query language of its own. Keep reading and writing SQLite
+              the way you already do: a write to a synced table is sent, and what others wrote
+              arrives in the same table.
             </Step>
             <Tabs defaultValue="TypeScript">
               <TabsList>
@@ -190,7 +191,7 @@ function Home() {
                   </TabsTrigger>
                 ))}
               </TabsList>
-              {writes.map(({ language, planned, lang, orm, file, code }) => (
+              {writes.map(({ language, planned, lang, orm, file, code, read }) => (
                 <TabsContent key={language} value={language}>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold">
@@ -202,51 +203,56 @@ function Home() {
                       {planned ? 'Planned: the client is not built' : 'Built'}
                     </span>
                   </div>
-                  {!planned && (
-                    <>
-                      <p className="mb-1 text-sm font-medium text-fd-muted-foreground">Read</p>
-                      <DynamicCodeBlock lang="tsx" code={read.code} codeblock={{ title: read.file }} />
-                      <p className="mt-3 mb-1 text-sm font-medium text-fd-muted-foreground">Write</p>
-                    </>
-                  )}
+                  <p className="mb-1 text-sm font-medium text-fd-muted-foreground">Read</p>
+                  <DynamicCodeBlock lang={read.lang} code={read.code} codeblock={{ title: read.file }} />
+                  <p className="mt-3 mb-1 text-sm font-medium text-fd-muted-foreground">Write</p>
                   <DynamicCodeBlock lang={lang} code={code} codeblock={{ title: file }} />
                   <p className="mt-2 flex items-center gap-2 text-sm font-medium">
-                    <CircleCheck className="size-4 text-green-500" aria-hidden /> No Mofu API calls.
+                    <CircleCheck className="size-4 text-green-500" aria-hidden /> No new ORM. No query language to learn.
                   </p>
                 </TabsContent>
               ))}
             </Tabs>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              This is the example app’s own code. The read is a query of SQLocal’s that runs again
-              when its table changes, whoever changed it. Swift, Kotlin and Rust are designed, and
-              their code here compiles against each ORM as it is today.
+              This is the example app’s own code. A read runs again when its table changes, whoever
+              changed it, by the library’s own means. The native reads order their rows by a column
+              helper of Mofu’s: the order they reached the server. Swift, Kotlin and Rust are
+              designed, and their code here compiles against each ORM as it is today.
             </p>
           </div>
 
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
             <Step n={2} title="Use Mofu for sync.">
-              Three functions, the same in each framework: hold a sync actor while a screen shows
-              it, hold a part of a table, and read a value that changes, such as the connection or
-              what is still to send.
+              The same three things in each framework: hold a sync actor while a screen shows it,
+              hold a part of a table, and read a value that changes, such as the connection or what
+              is still to send.
             </Step>
             <Tabs defaultValue="React">
               <TabsList>
-                {screens.map(({ framework }) => (
+                {screens.map(({ framework, planned }) => (
                   <TabsTrigger key={framework} value={framework}>
-                    <Named name={framework} />
+                    <Named name={framework}>{planned ? `${framework} · Planned` : framework}</Named>
                   </TabsTrigger>
                 ))}
               </TabsList>
-              {screens.map(({ framework, lang, pkg, file, code }) => (
+              {screens.map(({ framework, planned, lang, pkg, file, code }) => (
                 <TabsContent key={framework} value={framework}>
-                  <p className="mb-2 font-mono text-sm">{pkg}</p>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <span className={planned ? 'text-sm' : 'font-mono text-sm'}>{pkg}</span>
+                    {planned && (
+                      <span className="rounded-full bg-fd-muted px-2.5 py-0.5 text-xs font-medium text-fd-muted-foreground">
+                        Planned: the client is not built
+                      </span>
+                    )}
+                  </div>
                   <DynamicCodeBlock lang={lang} code={code} codeblock={{ title: file }} />
                 </TabsContent>
               ))}
             </Tabs>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              Each package is a few lines over the client. SwiftUI and Jetpack Compose are to need
-              none: <Docs to="guides/swiftui">SwiftUI</Docs>, <Docs to="guides/compose">Compose</Docs>.
+              Each web package is a few lines over the client. In SwiftUI and Jetpack Compose the
+              screen’s own means do the same, and the code is the example apps’:{' '}
+              <Docs to="guides/swiftui">SwiftUI</Docs>, <Docs to="guides/compose">Compose</Docs>.
             </p>
           </div>
         </section>
