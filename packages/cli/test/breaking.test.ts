@@ -35,26 +35,33 @@ test('what an app built at another commit could not live with is said, and where
   // A table and a column that may be null are only added.
   write([column('id'), column('body'), column('note', true)], [{ name: 'marks', key: ['id'], paged: false, columns: [column('id')] }])
   const fine = mofu('breaking', '--against', 'HEAD')
+  // In a pipe, as here, it is the words alone: nothing that colours them.
   assert.deepEqual([fine.status, fine.said.split('\n')], [0, [
-    'person: new since HEAD',
-    'An app built at HEAD can go on: the server takes it where its manifests are in `alsoAccept`.',
+    '✓ room',
+    '+ person: new since HEAD',
+    '',
+    'An app built at HEAD can go on.',
+    'The server takes it where its manifests are in `alsoAccept`.',
   ]])
 
   // A column that is gone, and one that must be there, are not. Nothing in the folder is changed by asking.
   write([column('id'), column('title')])
   const not = mofu('breaking', '--against', 'HEAD')
   assert.equal(not.status, 1)
-  assert.deepEqual(not.said.split('\n').slice(0, 3), [
-    'person: new since HEAD',
-    'room: "lines"."body" is synced no more',
-    'room: "lines"."title" is new and may not be null: an older app makes rows without it',
+  assert.deepEqual(not.said.split('\n').slice(0, 6), [
+    '✗ room',
+    '    "lines"."body" is synced no more',
+    '    "lines"."title" is new and may not be null: an older app makes rows without it',
+    '+ person: new since HEAD',
+    '',
+    'An app built at HEAD could not go on with these definitions.',
   ])
   assert.equal(git('status', '--short').trim(), 'M mofu.config.ts')
 
   // A sync actor that is gone, or has another name, was some app's: its manifest is at the older commit, and is asked about.
   writeFileSync(`${folder}/mofu.config.ts`, config([column('id'), column('body')]).replaceAll("'room'", "'hall'"))
   const renamed = mofu('breaking', '--against', 'HEAD')
-  assert.deepEqual([renamed.status, renamed.said.split('\n').slice(0, 3)], [1, ['hall: new since HEAD', 'person: new since HEAD', 'room: there is no sync actor "room" any more']])
+  assert.deepEqual([renamed.status, renamed.said.split('\n').slice(0, 3)], [1, ['✗ room', '    there is no such sync actor any more', '+ hall: new since HEAD']])
 
   // What cannot be read is not taken for nothing having been there: a manifest that is not JSON, one that is not a manifest,
   // a commit with no manifest at all, and one git does not know. Each ends with 2, as a question asked wrongly does.
@@ -63,7 +70,7 @@ test('what an app built at another commit could not live with is said, and where
   git('commit', '-q', '-am', 'torn')
   const torn = mofu('breaking', '--against', 'HEAD')
   assert.equal(torn.status, 2)
-  assert.match(torn.said, /^sync\/room\.json at HEAD: Unexpected end of JSON input/)
+  assert.match(torn.said, /^✗ sync\/room\.json at HEAD: Unexpected end of JSON input/)
   // One that lacks what a manifest must say is not compared as if it said it: a column with no `nullable` would be taken for one that may not be null.
   const whole = { actor: 'room', tables: [{ name: 'lines', key: ['id'], paged: false, columns: [column('id'), column('body')] }] }
   const lines = whole.tables[0]!
@@ -77,12 +84,18 @@ test('what an app built at another commit could not live with is said, and where
   ] as const) {
     writeFileSync(`${folder}/sync/room.json`, JSON.stringify(held))
     git('commit', '-q', '-am', 'other')
-    assert.deepEqual(mofu('breaking', '--against', 'HEAD'), { status: 2, said: `sync/room.json at HEAD: not a manifest: ${why}` })
+    assert.deepEqual(mofu('breaking', '--against', 'HEAD'), { status: 2, said: `✗ sync/room.json at HEAD: not a manifest: ${why}` })
   }
   git('rm', '-q', '-r', 'sync')
   git('commit', '-q', '-m', 'none')
-  assert.deepEqual(mofu('breaking', '--against', 'HEAD'), { status: 2, said: 'there is no manifest in sync at HEAD: nothing is compared' })
+  assert.deepEqual(mofu('breaking', '--against', 'HEAD'), { status: 2, said: '✗ there is no manifest in sync at HEAD: nothing is compared' })
   assert.equal(mofu('breaking', '--against', one).status, 0)
   assert.equal(mofu('breaking').status, 2)
-  assert.deepEqual(mofu('breaking', '--against', 'nowhere'), { status: 2, said: 'git knows no commit "nowhere"' })
+
+  // A configuration that is not there is said in a line, and not as an error thrown.
+  const { status, stderr } = spawnSync(process.execPath, [bin, 'generate', '--config', 'none.ts'], { cwd: folder, encoding: 'utf8' })
+  assert.equal(status, 2)
+  assert.match(stderr, /^✗ none\.ts: /)
+  assert.equal(stderr.trim().split('\n').length, 1)
+  assert.deepEqual(mofu('breaking', '--against', 'nowhere'), { status: 2, said: '✗ git knows no commit "nowhere"' })
 })
