@@ -43,10 +43,12 @@ export class App {
   failed: Failed[] = []
   sockets = 0
   messages = 0
-  /** What it says from now on does not arrive: the connection is gone, and the device does not know yet. */
+  /** What it says from now on does not arrive: the connection is gone, and the device does not know yet. A connection made after that is another, and is heard. */
   lost = false
   /** There is no network. */
   away = false
+  /** How often it asks whether the connection is there, where that is not the client's own half minute. */
+  beat?: number
   ws?: WebSocket
   private holding?: () => void
   private heard = new Set<() => void>()
@@ -79,10 +81,11 @@ export class App {
       database: { ...this.told(nodeDatabase(() => this.db)), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
       schema, definitions: [definitionOf(of.tables)], server: 'ws://mofu', ...(this.token && { token: this.token }), ...next,
     }, {
-      timing: { linger: 0, look: 100, slow: this.slow },
+      timing: { linger: 0, look: 100, slow: this.slow, ...(this.beat && { beat: this.beat }) },
       socket: (_, protocols) => {
         if (this.away) throw new Error('no network')
         this.sockets++
+        this.lost = false
         // With a token the address says nobody: who asks is what the token says.
         const ws = this.ws = new WebSocket(`ws://${this.host.at}/?as=${protocols ? '' : this.as}`, protocols)
         ws.addEventListener('message', () => this.messages++)
