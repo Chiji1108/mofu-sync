@@ -79,7 +79,7 @@ const KEYS = 500
 /** How large a batch is let grow, as text. */
 const BATCH = 1_000_000
 
-/** The database is another person's. Nothing was read or changed. */
+/** The database is another person's. Nothing of it was changed, and the app's migrations were not run on it. */
 export class AnotherIdentityError extends Error {}
 
 const utf8 = new TextEncoder()
@@ -132,7 +132,9 @@ export class Device {
   prepare(tables: string): Promise<void> {
     return this.db.transaction(async (sql) => {
       if ((await sql(`select 1 from sqlite_master where name = 'mofu_client'`)).length === 0) return
-      const [here] = await sql('select tables from mofu_client')
+      const [here] = await sql('select account, tables from mofu_client')
+      // Nothing of one person's is sent, or shown through Mofu, as another's: and nothing is done to it for another.
+      if (here && here.account !== this.identity) throw new AnotherIdentityError('this database is of another identity: open one of its own for each')
       if (here && here.tables !== tables) for (const { name } of await triggers(sql)) await sql(`drop trigger "${name.replaceAll('"', '""')}"`)
     })
   }
@@ -167,7 +169,7 @@ export class Device {
       const manifests = Object.fromEntries([...this.definitions].map(([kind, d]) => [kind, d.manifest]))
       await sql('insert into mofu_client select 1, ?, ?, 0, 0, ?, ? where not exists (select 1 from mofu_client)', [newClient, this.identity, JSON.stringify(manifests), tables])
       const [here] = (await sql('select account, manifests from mofu_client')) as [{ account: string; manifests: string }]
-      // Nothing of one person's is sent, or shown through Mofu, as another's.
+      // `prepare` has refused the database of another. This is for one who calls `start` alone.
       if (here.account !== this.identity) throw new AnotherIdentityError('this database is of another identity: open one of its own for each')
       const there = new Map((await triggers(sql)).map((r) => [r.name, r.sql]))
       for (const t of this.tables.values()) {
@@ -827,9 +829,9 @@ export class Device {
       (await sql(`select id, size, type, state, upload, marks from mofu_files where actor = ? and made = 1 and state <> 'stored' order by rowid`, [actor])).map((f) => ({ ...f, marks: JSON.parse(f.marks as string) }) as Sending),
     )
   }
-  /** The actors with an attachment that is still to be sent. */
-  filesWaiting(): Promise<string[]> {
-    return this.db.transaction(async (sql) => (await sql(`select distinct actor from mofu_files where made = 1 and state = 'unsent'`)).map((f) => f.actor as string))
+  /** The actors with an attachment made here that the server is not known to have, and whether one of them is still to be sent. */
+  filesWaiting(): Promise<Map<string, boolean>> {
+    return this.db.transaction(async (sql) => new Map((await sql(`select actor, max(state = 'unsent') as unsent from mofu_files where made = 1 and state <> 'stored' group by actor`)).map((f) => [f.actor as string, f.unsent === 1])))
   }
   /** What the actor answered. Told of another upload than the one it has, the device has no marks: they are of that one. */
   async fileAttached(actor: string, id: string, answer: { stored: true } | { upload: string } | { refused: 'too large' | 'taken' }): Promise<void> {

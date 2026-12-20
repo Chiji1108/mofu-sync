@@ -113,6 +113,7 @@ export class AppActor extends SyncActor {
     if (what === 'leave') return this.mofu.delete(members, { userId: a.who })
     if (what === 'insert') return this.mofu.insert(tasks, { ...(a.id ? { id: a.id } : {}), title: a.title, due: new Date(1000) }, a.visibility)
     if (what === 'update') return this.mofu.update(tasks, { id: a.id }, { done: true, votes: add(2), labels: ['b', 'a'] })
+    if (what === 'votes') return this.mofu.update(tasks, { id: a.id }, { votes: a.votes })
     if (what === 'tag') return this.mofu.update(tasks, { id: a.id }, { tags: a.tags })
     if (what === 'fields') return this.mofu.update(tasks, { id: a.id }, { fields: a.fields })
     if (what === 'reset') return this.mofu.reset(tasks, { id: a.id }, { votes: 0 })

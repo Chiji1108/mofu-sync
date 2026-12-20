@@ -269,8 +269,10 @@ On its own, from time to time, the actor:
 3. takes from that list each name, of a released attachment or of an
    upload given up, that has been on it for longer than
    30 days. An actor that was set back in time counts from then
-   ([An actor set back](/docs/spec/actor-state#an-actor-set-back)). It removes the name in
-   a transaction, and only then deletes the object.
+   ([An actor set back](/docs/spec/actor-state#an-actor-set-back)). It deletes the object,
+   and removes the name only once storage has answered: an actor that stops between the two
+   still has the name, and deletes again. Removed first, a name would leave an object nobody
+   knows of.
 
 Nothing brings a released object back. An actor set back to a time when
 an attachment was stored has it as stored again, and step 3 has kept

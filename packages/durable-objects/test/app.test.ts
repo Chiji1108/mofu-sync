@@ -171,6 +171,8 @@ test('a set takes what each write put in and took out, whoever wrote it, and the
   assert.deepEqual(await a.push({ kind: 'update', key: ['t'], gen: hex('t'), values: { tags: { value: '["x"]', base: 0 } } }), ['rejected', 'not a value of this column'])
   assert.deepEqual(await a.insert('u', { title: 'x', tags: '["a","a"]' }), ['rejected', 'not values of this table'])
   assert.match((await w.tell('tag', { id: 't', tags: ['a', 'a'] })).error, /is a set/)
+  // A counter is added to, and not set: the server is told so, by the column's name.
+  assert.match((await w.tell('votes', { id: 't', votes: 5 })).error, /"votes" is a counter/)
 })
 
 test('a map takes the keys each write set and removed, whoever wrote it, and the app writes it whole', async () => {

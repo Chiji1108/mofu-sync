@@ -282,7 +282,9 @@ export class Mofu {
       while (this.again) {
         this.again = false
         const pending = await this.device.pending()
-        this.waits.set([...pending.keys()].map(refOf))
+        // A file the server is not known to have is on this device alone, as a change it has not answered is.
+        const files = await this.device.filesWaiting()
+        this.waits.set([...new Set([...pending.keys(), ...files.keys()])].map(refOf))
         this.held = await this.tabs.held()
         if (this.closed) return
         // Connected are those that are held, and those with something to send.
@@ -291,7 +293,7 @@ export class Mofu {
           const names = [...this.held].flatMap((n) => (n.startsWith('tab:') ? [] : [JSON.parse(n) as [string, string?, Value?]]))
           const parts = names.flatMap(([actor, table, partition]) => (table ? [{ actor, table, partition: partition! }] : []))
           // Connected too are those with a file still to be sent.
-          const sending = this.options.attachments ? await this.device.filesWaiting() : []
+          const sending = [...files].flatMap(([actor, unsent]) => (unsent ? [actor] : []))
           const wanted = new Set([...names.map(([actor]) => actor), ...pending.keys(), ...sending])
           for (const name of new Set([...wanted, ...this.actors.keys()])) this.named(name).want(wanted.has(name))
           for (const [name, a] of this.actors) a.look(pending.has(name), parts.filter((p) => p.actor === name))

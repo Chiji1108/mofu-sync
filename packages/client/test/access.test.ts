@@ -130,8 +130,10 @@ test('a database opens for the account it was first opened for and no other, and
   await a.one.connect()
   await until('it is refused', () => a.kept === 1)
   a.as = a.identity = 'bob'
-  await assert.rejects(a.open(), AnotherIdentityError)
-  assert.deepEqual([a.kept, a.failed], [1, []])
+  // Nothing is done to it for another: the app's migrations are not run on it.
+  let migrated = false
+  await assert.rejects(a.open(undefined, false, { migrate: async () => void (migrated = true) }), AnotherIdentityError)
+  assert.deepEqual([a.kept, a.failed, migrated], [1, [], false])
   a.as = a.identity = 'alice'
   await a.open()
   await until('alice is told', () => a.failed.length === 1)

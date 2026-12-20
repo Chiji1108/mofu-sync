@@ -623,3 +623,22 @@ test('a document that would grow past what a row may hold is refused, and an eve
   assert.deepEqual(b.sent.map((m) => JSON.parse(m).event.length), [3_990])
   assert.equal(failed.length, 1)
 })
+
+test('a row written in a column the definition no longer has is still sent, without that column', () => {
+  const { core, sql } = make()
+  const a = connect(core, 'a')
+  a.read()
+  core.push(a.line, { type: 'push', batch: 1, ops: [insert(1, 't', { title: 'One' })] })
+  core.push(a.line, { type: 'push', batch: 2, ops: [{ seq: 2, table: 'tasks', key: ['t'], gen: 'g1', kind: 'update', values: { state: { value: 'done', base: 1 } } }] })
+  // The app's next build syncs the column no more. It is still in the table, and the row still says when it was written.
+  const [tasks] = definition.tables
+  const without = { ...definition, tables: [{ ...tasks!, columns: tasks!.columns.filter((c) => c.name !== 'state') }] }
+  const next = new Core({ sql, manifest: without, newActorId: () => 'actor', now: () => 0 })
+  next.start()
+  const b = connect(next, 'b')
+  const [m] = b.read()
+  assert.deepEqual(m!.changes.map((c) => [c.key[0], (c as { values: object }).values, (c as { versions?: object }).versions]), [['t', { id: 't', title: 'One', votes: 0 }, undefined]])
+  // And a later write of another column is told as that column alone.
+  const c = connect(next, 'c', 1)
+  assert.deepEqual(c.read()[0]!.changes.map((x) => (x as { values: object }).values), [{}])
+})
