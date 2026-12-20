@@ -22,8 +22,8 @@ made ([A column that merges](/docs/spec/device-state#a-column-that-merges)).
 The message is not kept. Sent again, it is made again from the batch's
 operations and the own versions, neither of which changes while it is in flight; it says the
 same, less any operation that has left the outbox meanwhile. The merge payload of a
-merging column may hold more than it did, where the app has written the
-column since: merged, that comes to the same as sending the two apart.
+merging column is kept with its operation as it was first sent, and is sent again as it was:
+what the app has written to the column since is another operation's.
 
 If the app changes something the batch names while it is in flight, that is
 a later operation and goes out with the next batch.
@@ -231,10 +231,8 @@ For each row change of a batch, in the order of the push, the actor
 keeps:
 
 - the seq it carried;
-- **applied**, **rejected** (with a short reason) or **gone**;
-- the **conflicts**: the value columns found in conflict, whatever their
-  rule then did;
-- for a coalesced insert, that it was.
+- **applied**, **rejected** (with a short reason), **gone** or **reset**
+  ([Terms](/docs/spec/terms)).
 
 It keeps this for the client until its next batch, and sends it with the
 batch's number in every changes message that names that batch as the

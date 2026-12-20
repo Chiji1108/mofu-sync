@@ -18,8 +18,9 @@ how large a row is and how large a value relayed is, each case with the bytes it
 The files there are a first set and not every case below. They are in the
 model's terms: a step says that a message was read, not what its bytes
 were, and a file holds the state at the end of a history only
-(for attachments, also what each device was answered). Vectors of
-encoded messages come with the first implementation.
+(for attachments, also what each device was answered). There are no
+vectors of encoded messages yet: the encoding is tried by round trips in
+`packages/definition/test/wire.test.ts`.
 
 When two changes meet:
 
@@ -77,8 +78,7 @@ Column strategies:
 - a value corrected by the app's check, edited again while in flight;
 - an edit rejected by the app's check, then made again, is not in conflict;
 - an insert that meets an existing row, under each rule;
-- a device that is the only one writing ends with what its app saw;
-- the conflicts reach the app.
+- a device that is the only one writing ends with what its app saw.
 
 Counters:
 
