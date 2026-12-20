@@ -33,7 +33,7 @@ Sync needs `@mofu-sync/durable-objects` on the server, and `@mofu-sync/drizzle` 
 
 There is no package for R2, K2 or sign-in. A bucket and a stream are bindings the app already has, and you pass them to
 `mofu()` as they are. Who is asking is one string, which the app's Worker gets from whatever sign-in it uses and passes
-to `routeSync` ([Sync actors and identities](/docs/architecture/concepts)): with Better Auth it is one line.
+to `routeSync` ([Sync actors](/docs/concepts/sync-actors)): with Better Auth it is one line.
 
 `@mofu-sync/react`, `@mofu-sync/vue`, `@mofu-sync/svelte` and `@mofu-sync/solid` are each a few lines on top of the
 client, and provide the same three functions. SwiftUI and Compose need no package, because the platform's own ways to
@@ -182,7 +182,7 @@ tables through its own library.
 | A sync actor's life | Staying connected while it is held, keeping its rows afterwards, removing them from the device when told to, a reset |
 | Telling the app | Whether the requested data is here, the state of the connection to each actor, and the outcome of every change that was not applied |
 | Changing tables | Runs a migration that rebuilds a synced table without recording what it writes |
-| Presence and broadcast | Sends what is to be relayed and gives the app what arrives. This is not sync, and none of it is guaranteed ([Presence and broadcast](/docs/architecture/presence-and-broadcast)) |
+| Presence and broadcast | Sends what is to be relayed and gives the app what arrives. This is not sync, and none of it is guaranteed ([Presence and broadcast](/docs/concepts/presence-and-broadcast)) |
 
 How a value is resolved is not on the list: only the server does that
 ([Column strategies](/docs/architecture/conflicts#column-strategies)).
@@ -231,7 +231,7 @@ From the library the tables are declared in:
 
 - **Tables the app declares.** Ordinary SQLite tables whose names, columns
   and key the app chooses, so that the server can hold the same table and
-  the rules of [What a synced table must hold to](/docs/architecture/tables#what-a-synced-table-must-hold-to)
+  the rules of [What a synced table must hold to](/docs/concepts/synced-tables#rules-for-synced-tables)
   can be kept.
 - **Migrations the app runs.** A migration that removes or rebuilds a
   synced table runs inside a call to Mofu

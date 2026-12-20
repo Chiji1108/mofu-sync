@@ -208,10 +208,10 @@ receives. Sync is not affected.
 
 <Quiz
   questions={[
-    {"question": "Alice is typing, and her laptop loses the network. What do the others see?", "options": ["Alice typing, until she reconnects and sets a new presence.", "Her socket closes and her presence is gone: she no longer appears as typing.", "Nothing changes until the actor next wakes up."], "correct": 1, "explanation": "A presence belongs to a connection and is gone when the connection closes.", "related": "/docs/architecture/presence-and-broadcast"},
+    {"question": "Alice is typing, and her laptop loses the network. What do the others see?", "options": ["Alice typing, until she reconnects and sets a new presence.", "Her socket closes and her presence is gone: she no longer appears as typing.", "Nothing changes until the actor next wakes up."], "correct": 1, "explanation": "A presence belongs to a connection and is gone when the connection closes.", "related": "/docs/concepts/presence-and-broadcast"},
     {"question": "Why does the server send the celebration, and not the device that checked off the task?", "options": ["A device cannot broadcast.", "The server knows the task was finished: it broadcasts after the commit. A device could celebrate a task that is not done.", "So that it is stored for people who are offline."], "correct": 1, "explanation": "A broadcast from the app's server has no sender, and the app decides what it contains."},
     {"question": "Bob was offline when the task was finished. What does he get when he reconnects?", "options": ["The celebration, late.", "The task marked done, and no celebration.", "Neither, until he opens the task."], "correct": 1, "explanation": "The task is a row, and a device catches up on rows. A broadcast is stored nowhere."},
-    {"question": "Does someone typing advance the workspace's version?", "options": ["No. Nothing is written, so there is nothing to order.", "Yes, by one for each presence.", "Only when the app checks the presence."], "correct": 0, "explanation": "The version counts changes to rows.", "related": "/docs/architecture/presence-and-broadcast"},
+    {"question": "Does someone typing advance the workspace's version?", "options": ["No. Nothing is written, so there is nothing to order.", "Yes, by one for each presence.", "Only when the app checks the presence."], "correct": 0, "explanation": "The version counts changes to rows.", "related": "/docs/concepts/presence-and-broadcast"},
   ]}
 />
 

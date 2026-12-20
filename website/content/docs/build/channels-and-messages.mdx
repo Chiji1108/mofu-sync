@@ -192,7 +192,7 @@ another.
 <Quiz
   questions={[
     {"question": "Bob has only ever opened #design, and Alice writes in #random. What ends up in Bob's tables?", "options": ["The message, which his app leaves out.", "Nothing. His device skips it, and records the version it has reached.", "Nothing, and his device asks for it later."], "correct": 1, "explanation": "The server does not know what he holds. The version advances anyway, so that he never mistakes a message he skipped for one he missed."},
-    {"question": "Bob leaves #design, and a week later its messages are removed from his device. What happens to them on the server?", "options": ["Nothing. Leaving is something a device does to itself.", "They are deleted once every member has left.", "They are marked as read by Bob."], "correct": 0, "explanation": "The rows leave his tables, and nothing is deleted on the server.", "related": "/docs/architecture/partial-sync"},
+    {"question": "Bob leaves #design, and a week later its messages are removed from his device. What happens to them on the server?", "options": ["Nothing. Leaving is something a device does to itself.", "They are deleted once every member has left.", "They are marked as read by Bob."], "correct": 0, "explanation": "The rows leave his tables, and nothing is deleted on the server.", "related": "/docs/concepts/partial-sync"},
     {"question": "Why must a message's channel never change?", "options": ["Because an id contains the channel.", "A row's channel determines which devices hold it; a row that moved would have to be removed from some devices and given to others.", "To keep the messages in order."], "correct": 1, "explanation": "Where a row belongs is fixed when the row is created.", "related": "/docs/architecture/placement#partitions"},
     {"question": "Why are channels partitions and not a sync actor each?", "options": ["A Durable Object cannot hold more than one table.", "Sync actors cost more than partitions.", "They share their readers and are read together. A private channel, with its own readers, would be another sync actor."], "correct": 2, "explanation": "A sync actor is one order of changes and one set of readers.", "related": "/docs/architecture/placement"},
   ]}
@@ -205,7 +205,7 @@ another.
   </Card>
   <Card title="Partial sync" href="/docs/concepts/partial-sync">
   </Card>
-  <Card title="What a device holds of a table" href="/docs/architecture/partial-sync#what-a-device-holds-of-a-table">
+  <Card title="What a device holds of a table" href="/docs/concepts/partial-sync#four-ways-to-hold-a-table">
   </Card>
   <Card title="Receiving" href="/docs/spec/receiving">
     The messages

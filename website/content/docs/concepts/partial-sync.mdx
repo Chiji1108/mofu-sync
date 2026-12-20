@@ -26,6 +26,15 @@ export const reactions = synced(
 )
 ```
 
+- **A partition column is never null and never changes.** Neither do the columns that name a row's parent. A row stays
+  in the partition it was created in.
+- **A table with a parent is neither partitioned nor paged itself.** Its rows are held wherever their parent row is
+  held, and are deleted with it.
+- **The rows that follow one row are at most 2,000,000 bytes combined** ([Limits](/docs/reference/limits)). If a
+  collection can grow without end, make it a partition of its own.
+- **Partitions suit many small groups of rows on one device.** Each sync actor a device connects to has its own
+  socket. The partitions of one actor share one.
+
 ## Holding a partition from a screen
 
 A device holds a partition for as long as something requests it. In React, the screen that displays a channel holds that
@@ -39,6 +48,14 @@ const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = u
 The rows land in your app's own table, and your app reads them with its own queries. `status` tells you whether the
 requested data is on the device: `ready`, `loading`, or `unavailable`.
 
+- **A `load…` call resolves when its rows are in your app's table.** Offline, it waits. It fails once Mofu has stopped
+  trying, for example after access is revoked
+  ([Calls that wait for the actor](/docs/reference/client#calls-that-wait-for-the-actor)).
+- **Rows stay after the screen goes away.** If the person opens the channel again, its rows are already there. Mofu
+  removes a partition's rows once nothing has held it for seven days (`keepDays`), and only while the actor is synced.
+- **What a device holds is stored on the device, not on the server.** In a browser, what one tab loads is there for
+  every tab that uses the same database.
+
 ## Pages
 
 Mofu splits a paged table into pages in the order its rows reached the actor. A device loads the newest page first,
@@ -47,19 +64,42 @@ receives every new row from then on, and loads older pages when your app request
 <SyncSteps scene="pages" />
 
 Your app can sort and display the rows by any column. Only the page boundaries are fixed. You can read a row's arrival
-number in a query with `arrival(table, actor)`, to sort by it or to track a "read up to here" position.
+number in a query with `arrival(table, actor)`, to sort by it or to track a "read up to here" position. It is null for a
+row the actor has not confirmed yet.
+
+`hasOlder` is false once the rows on the device reach back to the first row of the partition. Your app can then show
+the start of the channel instead of a button.
+
+A device that was away for too long is sent everything again. It then holds only the newest page of each partition
+that a screen holds. `ranges` changes to say so, and your app requests the older pages again if it still displays them.
+
+## Reading from another position
+
+A chat that opens where the person stopped reading, a thousand messages back, needs rows far from the newest.
+`loadAround(arrival)` loads a page on each side of an arrival number, and the newest page. The device then holds two
+ranges of the partition, and `ranges` lists them, the oldest first.
+
+- **Within a range, no row is missing. Between two ranges, rows may be.** A list that shows both must show the gap, or
+  show one range only.
+- **A range has an `after` and a `through`**, both arrival numbers. They work as a condition in your own query: an
+  arrival greater than `after`, and no greater than `through`.
+- **`loadOlder({ range })` and `loadNewer(range)` extend a range** by one page. Two ranges that meet become one.
+- **The position is a number, not a row.** The row that was there may have been deleted. 0 is the beginning.
 
 ## Rows a device does not hold
 
 - **Your app can't query rows that aren't on the device.** To search every message, ask the server, which responds with
-  keys. `loadRows` then loads those rows, and from then on the device holds them like any other rows.
+  keys. `loadRows` then loads those rows, and from then on the device holds them like any other rows. A row loaded by
+  its key stands alone: `loadOlder()` still continues back from the newest rows.
 - **Some rows are never sent to some people.** You specify who a row is sent to when the row is created. See
   [Access control](/docs/concepts/access-control).
 
 ## What it does not do
 
-- **No sync by condition.** A device can't hold "the rows where `assignee` is me". For rows that some people see and
-  others don't, use a partition, a visibility, or a separate sync actor.
+- **No sync by condition.** A device can't hold "the rows where `assignee` is me". A partition is not a condition: its
+  column never changes, so a row never moves between partitions.
+- **A partition hides nothing.** Anyone who may connect to the actor may request any of its partitions. For rows that
+  some people see and others don't, use a visibility or a separate sync actor.
 - **Pages are split only one way**, by arrival. You can't page by something else, such as "next month's events".
 - **Mofu runs no queries on the server for your app.** Anything you ask the server goes through your app's own route.
 
@@ -68,4 +108,4 @@ number in a query with `arrival(table, actor)`, to sort by it or to track a "rea
 - Tutorial: [Add channels and messages](/docs/build/channels-and-messages), [Load older messages](/docs/build/older-messages)
 - Guide: [Write on the device, or ask the server](/docs/guides/write-or-ask)
 - Reference: [A partition](/docs/reference/client#a-partition), [In React](/docs/reference/client#in-react)
-- Internals: [Partial sync](/docs/architecture/partial-sync), [Where a row belongs](/docs/architecture/placement)
+- Internals: [Where a row belongs](/docs/architecture/placement)

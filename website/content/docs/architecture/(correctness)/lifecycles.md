@@ -29,8 +29,8 @@ begins and ends has no name yet.
 | What a device holds | cursor, and the ranges it holds | the actor's tombstones no longer reach back to it | the device does a full resync, and keeps its outbox |
 | What a screen holds | the app, or the tab, that holds it | it is released, or the tab is closed or killed | the rows stay, and are removed later ([How long rows stay](/docs/architecture/device#how-long-rows-stay)) |
 | A connection | the socket, in the order hellos were read | the same client says hello again | the socket is closed, and nothing read from it is applied |
-| An attachment (a design: [Attachments](/docs/architecture/attachments)) | attachment id; in storage, a name the actor creates for each upload | it is released: no row has referenced it for a while | a delete targets a name that is never written again |
-| An upload | the grant, and storage's upload id | it is finished, or its URLs expire | starts over; parts sent for a grant that ended are aborted |
+| An attachment ([Attachments](/docs/architecture/attachments)) | attachment id; in storage, a name the actor creates for each upload | it is released: no row has referenced it for a while | a delete targets a name that is never written again |
+| An upload | the grant, and storage's upload id | it is finished, or it ends: no row references it and nothing was sent for an hour, or storage ended it | starts over; parts sent for a grant that ended are aborted |
 
 The first six are generations in the narrow sense of
 [Terms](/docs/spec/terms#data-model): each is nested inside the next, and
@@ -89,7 +89,7 @@ generates at random, unless the row says otherwise.
 
 ## What has no name yet
 
-- **An app transaction on a device.** Its writes are operations in the
-  outbox, and a batch may hold more or less than one transaction.
-
-It is listed on [Open questions](/docs/project/open-questions).
+- **An app transaction on a device, unless the app opens it with `atomic()`.** Its writes are operations in the
+  outbox, and a batch may hold more or less than one transaction. In `atomic()` the operations carry a number of the
+  device's: they are sent in one batch, and the actor applies all of them or none
+  ([Writes applied all or none](/docs/reference/client#writes-applied-all-or-none)).

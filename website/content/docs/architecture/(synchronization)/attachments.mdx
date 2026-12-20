@@ -3,17 +3,24 @@ title: Attachments
 ---
 
 Photos, videos, PDFs and voice notes are too large to be a value in a
-row. A row is limited to 2 MB ([Limits](/docs/architecture/tables#limits)),
+row. A row is limited to 2 MB ([Limits](/docs/reference/limits#rows-and-values)),
 and Mofu sends each row whole to every device that holds it. So the bytes
 live in object storage, and the row contains a small value that points to
 them.
 
-This page describes the design. The messages a device and an actor
-exchange are in the specification ([Attachments](/docs/spec/attachments)),
-and a separate model checks the rules
-([How it is checked](#how-it-is-checked)). [In the app](#in-the-app)
-shows how it reads in an app. The server and the browser client are built; the native clients are not
-([what was run, and where](#in-the-app)).
+This page describes the design: what is stored where, why, and what is
+guaranteed. How an app uses attachments is in
+[Attachments](/docs/concepts/attachments) and in the tutorial
+([Send photos and files](/docs/build/photos-and-files)). The messages a
+device and an actor exchange are in the specification
+([Attachments](/docs/spec/attachments)), and a separate model checks the
+rules ([How it is checked](#how-it-is-checked)).
+
+<Callout title="Built for the browser, tried once on Cloudflare" type="warn">
+The server and the browser client are built, and have been tried against the R2 that Miniflare runs. On Cloudflare, the example app sent files to R2
+once, by hand, in December 2026, with one workspace and one user: two images, and 20 MiB in three parts, read back whole and in ranges from Chrome. The native clients are declarations. All of it may change before the first release
+([Packages](/docs/reference/packages#built)).
+</Callout>
 
 ## What an attachment is
 
@@ -33,6 +40,8 @@ shows how it reads in an app. The server and the browser client are built; the n
   | media type | as the app gave it; nothing checks it against the bytes |
   | name | a file name to display, if any |
   | meta | anything the app puts there. Mofu does not read it |
+
+  As JSON, a reference is at most 4,096 bytes.
 
   Put whatever a screen needs before the bytes arrive (an image's width
   and height, a ThumbHash, a video's duration) in *meta*. In separate
@@ -91,7 +100,8 @@ different name.
 
 With the state, the actor records the size the device declared, the
 identity the attachment was granted to, the upload in object storage, and
-when the attachment entered the state. It also records which rows
+a time: when it was granted, was last sent a part, was stored, or lost
+its last reference. It also records which rows
 reference which attachment, in the same transaction that writes the row.
 
 Because this is in the actor's SQLite, the actor decides whether a row
@@ -121,30 +131,19 @@ only ever targets a name that nothing will write to again.
 A device creates an attachment from a file, online or offline: it copies
 the bytes into its own store and generates the id, and the app writes the
 reference into a row. The row waits in the outbox like any other write.
-Before the client sends a batch, it makes sure the actor has been told
-about every attachment the batch references. That is steps 1 and 2:
 
-1. The device asks to upload, sending the id, size and media type.
-2. The actor refuses a size over the app's limit (`maxBytes`), and an id
-   it already has for someone else. Otherwise it begins a multipart
-   upload in storage, records the attachment as *granted*, and replies
-   with the upload id. The batch can now be sent.
-3. The device sends each part to the app's Worker. The Worker asks the
-   actor whether this user may upload, forwards the bytes to object
-   storage, and replies with the ETag that storage returned for the part.
-   The device records the ETag.
-4. Once it has an ETag for every part, the device tells the actor. The
-   actor has storage complete the upload from those parts, checks that
-   the result has the declared length, and marks the attachment *stored*.
+Before the client sends a batch, it asks the actor about every attachment
+it made that is not yet stored, and waits for the answers. It does not
+wait for the bytes. The actor refuses a size over the app's limit
+(`maxBytes`), and an id it already has for someone else or with another
+size. Otherwise it begins a multipart upload in storage and records the
+attachment as *granted*. The device then sends the parts through the
+app's Worker, and the actor completes the upload. Each message and
+request is in the specification ([Attachments](/docs/spec/attachments)).
 
-When a device asks again, the actor answers from its own state: a
-*stored* attachment needs nothing more; for a *granted* one, it returns
-the upload id; and it grants an id it does not have, whether the id is
-new or was released.
-
-A grant expires when no row references it and nothing is being sent for
-it: the actor aborts its upload, and the id no longer means anything. A
-grant that a row references does not expire.
+A grant expires when no row references it and no part has been sent for
+it for an hour: the actor aborts its upload, and the id no longer means
+anything. A grant that a row references does not expire.
 
 ### Responsibilities
 
@@ -226,11 +225,12 @@ on each request, not for some minutes in advance. Someone who can no
 longer see a row gets no more of its files. Their device keeps what it
 already has, as with the row itself.
 
-The client downloads to a location of its own, in ranges so that it can
-resume after an interruption, checks the size, and only then moves the
-file into its store. A player gets the URL itself and requests the ranges
-it wants, so a video plays while online without ever being stored on the
-device.
+To keep a file, the browser client fetches it whole in one request,
+checks that it is as long as the reference says, and only then writes it
+to its store. It does not resume a download that was interrupted: it
+fetches the file again. A player gets the URL itself and requests the
+ranges it wants, so a video plays while online without ever being stored
+on the device.
 
 ### Who is asking
 
@@ -238,14 +238,14 @@ device.
 
 The Worker turns a request into an identity using whatever sign-in the
 app has, for a file as for a socket
-([Access control](/docs/architecture/access)). Mofu issues no token of
+([Access control](/docs/concepts/access-control)). Mofu issues no token of
 its own. Platforms differ in what they can attach to a request:
 
 | Platform | How a request says who is asking | Displayed directly from the URL |
 | --- | --- | --- |
 | A browser, with the app and its Worker on one site | the session cookie, which the browser sends automatically | yes |
 | A browser that signs in with a token | a header, which an `<img>` cannot send | no: `download` fetches the file first |
-| Native | a header, which `location` returns with the URL | where the loader or player accepts headers |
+| Native (declared, not built) | a header, which `location` returns with the URL | where the loader or player accepts headers |
 
 An app in the second row that must play long videos can put a short token
 of its own in the URL and read it in its Worker. Mofu does not do this
@@ -269,7 +269,7 @@ A row can arrive before its file. A device that asks is told *not yet*,
 and does not need to ask again: when the attachment is stored, the actor
 says so, once, on the socket of everyone who may read it.
 
-The message is a hint, like [a presence](/docs/architecture/presence-and-broadcast):
+The message is a hint, like [a presence](/docs/concepts/presence-and-broadcast):
 it is not stored and has no version. A device that was away asks about
 whatever it is still waiting for when it returns. The actor's answer is
 always the source of truth; the hint only says when to ask.
@@ -284,10 +284,12 @@ copied just as its first row is deleted, and an upload whose batch has
 not arrived yet. A change that references an attachment after it was
 released is *rejected*.
 
-An object that has been released for 30 days is deleted: first the actor
-removes its entry from the list, in a transaction, and then it deletes
-the object. An actor that stops between the two steps leaves an object
-that nothing names. It never leaves a row that names deleted bytes.
+An object that has been released for 30 days is deleted: the actor
+deletes the object, and removes its name from the list once storage has
+answered. If storage does not answer, the name stays, and the actor tries
+again in an hour. An actor that stops between the two steps deletes the
+object again, which changes nothing. The list names only what the actor
+has released, so no row names deleted bytes.
 
 **Why 30 days, and why released is final.** An actor whose storage was
 set back in time may have rows again that were deleted since, and
@@ -311,14 +313,15 @@ attachment is never stored again on request.
 | The bytes are those of the file the user picked | not checked: an app that must know stores a checksum |
 | A connected device waiting for a file finds it once it is there | guaranteed: the actor tells it, or it asks when it connects |
 | A delete never removes an upload made since | guaranteed |
-| No object is ever left that nothing names | not guaranteed |
+| Nothing is ever left in storage that nothing names | not guaranteed |
 | A file deleted from object storage by anything other than Mofu | not recovered: outside Mofu's guarantees |
 | Copying a reference to another row uploads nothing | guaranteed |
 | The same bytes, uploaded twice, are stored once | not offered |
 
-Objects are left behind when an actor stops between the two steps of a
-delete. No data is lost that way. Version 1 has no sweep that lists the
-bucket to find them.
+An upload that nothing names is left when an actor stops between
+beginning it in storage and recording its name. It is an unfinished
+upload, which R2 aborts after 7 days. No data is lost that way. Version 1
+has no sweep that lists the bucket.
 
 Where each guarantee comes from:
 
@@ -371,23 +374,27 @@ and a browser has none.
 
 State in SQLite, not a file's location, decides what may be removed:
 
-- **never removed**: an attachment not yet stored on the server, and one
-  that a change in the outbox references;
-- **kept while there is room**: everything else, removed oldest first
-  once the store exceeds the size the app set.
+- **never removed**: an attachment the device made that the server is not
+  known to have stored, and one that a change in the outbox references;
+- **kept while there is room**: everything else. When the store exceeds
+  the size the app set, the client removes the least recently read first.
+  It checks after a file is created, downloaded or stored on the server.
 
-On iOS the store is in Application Support, which the system does not
-clear, and not in Caches. A browser may clear its storage whenever it
-chooses. An attachment lost before it was uploaded cannot be sent: Mofu
-returns its change to the app, as with anything else that happens to a
-device's storage outside Mofu
+In a browser, when a file was last read is known only for the tab that is
+open; for any other file it is when the file was written.
+
+On iOS the store is to be in Application Support, which the system does
+not clear, and not in Caches. A browser may clear its storage whenever it
+chooses, unless it has promised to keep the site's
+(`navigator.storage.persist()`). An attachment lost before it was
+uploaded cannot be sent. The client logs that once and does nothing more:
+the row is sent like any other, and its bytes never arrive. This is
+storage lost outside Mofu
 ([What can go wrong](/docs/architecture/failure-model#taken-for-granted)).
 
-The app asks where an attachment is and keeps receiving updates: it is on
-the device (a file, or a URL to it); it is on the server (its URL); it is
-not there yet; it is unavailable. A row can arrive long before its bytes,
-and in the meantime the screen shows what the reference's *meta*
-contains.
+A row can arrive long before its bytes. In the meantime the screen shows
+what the reference's *meta* contains
+([Show an attachment](/docs/concepts/attachments#show-an-attachment)).
 
 ### Working with an image loader
 
@@ -400,7 +407,7 @@ add another. The client gives the library what it needs and no more:
   attachment never changes, so whatever a loader has under its key stays
   valid forever.
 - **A source**: the file in the store when it is there, and otherwise the
-  URL with the headers that say who is asking.
+  URL, on a native client with the headers that say who is asking.
 
 The two caches then sit side by side, each responsible for something
 different:
@@ -413,304 +420,10 @@ different:
 An image that is only ever shown small never needs to enter Mofu's
 store: the loader fetches it by URL and keeps its own result.
 
-At a [reset](/docs/spec/connecting#reset), Mofu gives the app its
-changes, and the bytes they reference are still in the store. Writing the
-rows again uploads the bytes again, as new grants.
-
-## In the app
-
-<Callout title="Built for the browser, tried once on Cloudflare" type="warn">
-The server and the browser client are built, and have been tried against the R2 that Miniflare runs. On Cloudflare, the example app sent files to R2
-once, by hand, in December 2026, with one workspace and one user: two images, and 20 MiB in three parts, read back whole and in ranges from Chrome. The native clients are declarations. All of it may change before the first release
-([Packages](/docs/reference/packages#built)).
-</Callout>
-
-In [the example app](/docs/build/photos-and-files), a message can have
-files: a photo, a video, a recording, a document. Each file is a separate
-row that [follows](/docs/architecture/partial-sync) its message, so it is
-held wherever the message is, sent to whoever the message is sent to, and
-deleted with it. The row has two attachment columns: the file, and a
-small image to show first.
-
-```ts title="server/schema.ts"
-export const files = synced(sqliteTable('files', columns.file), (t) => ({
-  parent: { table: messages, by: t.messageId },
-  columnStrategies: { file: attachment(), poster: attachment() },
-}))
-```
-
-The browser has the same columns:
-
-```ts title="shared/columns.ts"
-export type Media = { width?: number; height?: number; seconds?: number }
-// ...
-export const file = {
-  id: text().primaryKey(),
-  messageId: text().notNull(),
-  kind: text({ enum: ['image', 'video', 'audio', 'file'] }).notNull(),
-  file: text({ mode: 'json' }).$type<Reference<Media>>().notNull(),
-  poster: text({ mode: 'json' }).$type<Reference>(), // a small image to show first
-}
-```
-
-`attachment()` is a [column strategy](/docs/architecture/conflicts#column-strategies):
-a value in a text column, where the last write to arrive wins.
-
-### On the server
-
-The actor is configured with where the bytes are stored and the largest
-file it accepts. Without this option it accepts no attachments.
-
-```ts title="server/workspace.ts"
-// Photos, videos and documents: the Worker passes the bytes to R2 and from it.
-attachments: { bucket: this.env.FILES, maxBytes: 2 * 1024 ** 3 },
-```
-
-The Worker gets the same bucket:
-
-```ts title="server/worker.ts"
-// A device's socket, and its files: /sync/workspace/3f9c… is the workspace 3f9c….
-app.all('/sync/*', (c) =>
-  routeSync(c.req.raw, {
-    actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
-    identity: c.get('identity'),
-    bucket: c.env.FILES,
-  }),
-)
-```
-
-- **The bucket is private and needs no settings.** Mofu uses it through
-  its binding: no API token, no CORS rules, no public address.
-- **Nothing here decides who may attach.** Anyone who may write can be
-  granted an upload, and [the three rules](#three-rules) decide what a
-  row may reference. The app's own check is the check on the row, as for
-  any column:
-
-```ts title="server/workspace.ts"
-files: ({ identity, before, after }, db) => {
-  const message = db.select().from(messages).where(eq(messages.id, (after ?? before)!.messageId)).get()
-  if (message?.author !== identity) return reject('a file is its message\'s author\'s')
-},
-```
-
-### On a device
-
-The client is configured with where the device stores the bytes. A
-browser has a package for this; a native client stores them in a
-directory.
-
-<Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
-<Tab value="Browser">
-
-```ts title="web/src/sync.ts"
-attachments: opfs({ directory: `files-${me}`, maxBytes: 1024 ** 3 }),
-```
-
-</Tab>
-<Tab value="iPhone">
-
-```swift title="ios/Sources/Workspace/App.swift"
-// Where this device keeps the bytes of photos, videos and documents.
-attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files-\(me)"))
-```
-
-</Tab>
-<Tab value="Android">
-
-```kotlin title="android/src/main/kotlin/Sync.kt"
-// Where this device keeps the bytes of photos, videos and documents.
-attachments = AttachmentFiles(File(context.filesDir, "files-$me")),
-```
-
-</Tab>
-<Tab value="Desktop">
-
-```rust title="desktop/src/main.rs"
-// Where this machine keeps the bytes of photos, videos and documents.
-.attachments("files", None)
-```
-
-</Tab>
-</Tabs>
-
-Sending a file takes one Mofu call followed by ordinary writes. `create`
-copies the file into the store and returns a reference; it does not wait for the server. It fails if
-the file is empty or the device has no room for it. The app writes the reference like any other
-value. The rows are sent in their turn, and the bytes alongside them
-([A row and its file are independent](#a-row-and-its-file-are-independent)).
-
-<Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
-<Tab value="Browser">
-
-```ts title="web/src/files.ts"
-export async function sendFile(workspace: Workspace, channelId: string, picked: File) {
-  if (picked.size === 0 || picked.size > largest) return say('A file is sent up to 2 GB, and not empty')
-  const { kind, media, poster } = await describe(picked)
-  // Copied into this browser's store. Nothing waits for the server.
-  const file = await workspace.attachments.create(picked, { meta: media })
-  const small = poster && (await workspace.attachments.create(poster))
-  const messageId = crypto.randomUUID()
-  // The message and its file, as one transaction.
-  await db.batch([
-    db.insert(messages).values({ id: messageId, workspace: workspace.id, channelId, author: me, body: '' }),
-    db.insert(files).values({ id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small }),
-  ])
-}
-```
-
-`describe` belongs to the app, and to the browser: a canvas and a
-`<video>` give the dimensions, the duration, and the first frame as the
-poster.
-
-</Tab>
-<Tab value="iPhone">
-
-```swift title="ios/Sources/Workspace/FileView.swift"
-let workspace = mofu.actor(Sync.workspace, "design-team")
-// Copied into this device's store. Nothing waits for the server.
-let file = try await workspace.attachments.create(
-  from: photo,
-  type: "image/jpeg",
-  name: photo.lastPathComponent,
-  meta: Media(width: Int(size.width), height: Int(size.height))
-)
-let messageID = UUID().uuidString
-try await database.write { db in
-  try Message.insert {
-    Message(id: messageID, workspace: "design-team", channelID: "development", author: "bob", body: "")
-  }
-  .execute(db)
-  try File.insert {
-    File(id: UUID().uuidString, workspace: "design-team", messageID: messageID, kind: "image", file: file)
-  }
-  .execute(db)
-}
-```
-
-The column is declared with SQLiteData's own JSON representation:
-
-```swift title="ios/Sources/Workspace/Tables.swift"
-@Column(as: Reference.JSONRepresentation.self) var file: Reference
-@Column(as: Reference.JSONRepresentation?.self) var poster: Reference?
-```
-
-</Tab>
-<Tab value="Android">
-
-```kotlin title="android/src/main/kotlin/Sync.kt"
-suspend fun sendPhoto(db: AppDatabase, mofu: Mofu, photo: File) {
-    val workspace = mofu.actor(Sync.workspace, "design-team")
-    // Copied into this device's store. Nothing waits for the server.
-    val file = workspace.attachments.create(photo, type = "image/jpeg", name = photo.name)
-    val messageId = UUID.randomUUID().toString()
-    db.files().insert(
-        MessageEntity(id = messageId, workspace = "design-team", channelId = "development", author = "charlie", body = ""),
-        FileEntity(id = UUID.randomUUID().toString(), workspace = "design-team", messageId = messageId, kind = "image", file = file.json),
-    )
-}
-```
-
-The entity's column is text and contains the reference as JSON.
-
-</Tab>
-<Tab value="Desktop">
-
-```rust title="desktop/src/main.rs"
-let workspace = sync.actor(&sync_gen::WORKSPACE, "design-team");
-// Copied into this machine's store. Nothing waits for the server.
-let about = About { name: document.file_name().and_then(|name| name.to_str()), ..Default::default() };
-let reference = workspace.attachments().create(document, "application/pdf", about).await?;
-```
-
-The entity's column is text and contains the reference as JSON.
-
-</Tab>
-</Tabs>
-
-Displaying a file is the platform's job. The app asks where the bytes are
-with `location`, and is told again whenever that changes: a file on this
-device, a URL on the server, that the device which created the file has
-not sent the bytes yet, or that the file is unavailable. It is also told
-again when the device comes back online, so a failed download is retried.
-The app gives the first two to whatever displays images and plays video.
-Nothing in the app asks twice.
-
-<Tabs items={['Browser', 'iPhone', 'Android', 'Desktop']}>
-<Tab value="Browser">
-
-```tsx title="web/src/FileOf.tsx"
-// The row is here before its bytes may be: on the device that sent it
-// they are in its store; another waits for them to reach the server.
-if (!source) {
-  return poster ? <img src={poster} alt="" className="max-w-xs rounded opacity-60" /> : <p className="text-muted-foreground">A file on its way…</p>
-}
-if (row.kind === 'image') return <img src={source} alt={row.file.name ?? ''} width={width} height={height} className="max-w-xs rounded" />
-// The browser plays from the URL as it reads it, a range at a time.
-if (row.kind === 'video') return <video src={source} poster={poster ?? undefined} controls className="max-w-xs rounded" />
-if (row.kind === 'audio') return <audio src={source} controls />
-```
-
-`source` comes from `location`, which changes when the bytes reach the server. Nothing here asks twice:
-
-```tsx title="web/src/FileOf.tsx"
-// An attachment never changes: its id says all of it.
-const location = useLive(useMemo(() => (reference ? workspace.attachments.location(reference) : nowhere), [workspace, reference?.id]))
-```
-
-</Tab>
-<Tab value="iPhone">
-
-```swift title="ios/Sources/Workspace/FileView.swift"
-// Goes on until the view is gone: the bytes may reach the server while it is on screen.
-for await location in workspace.attachments.location(row.file) {
-  switch location {
-  case .device(let url): source = url
-  // `AsyncImage` takes a URL and no headers, so the file is brought here. `location` says when it is.
-  // Where that fails, `location` says again where it is once the device is back online.
-  case .server: _ = try? await workspace.attachments.download(row.file)
-  case .pending, .unavailable, nil: source = nil
-  }
-}
-```
-
-A loader that accepts a `URLRequest` gets the one that comes with
-`.server`.
-
-</Tab>
-<Tab value="Android">
-
-```kotlin title="android/src/main/kotlin/Sync.kt"
-suspend fun source(mofu: Mofu, row: FileEntity): Flow<AttachmentLocation?> {
-    val reference = Reference.parse(row.file)
-    return mofu.actor(Sync.workspace, row.workspace).attachments.location(reference).map { location ->
-        when (location) {
-            is AttachmentLocation.OnDevice, is AttachmentLocation.OnServer -> location
-            AttachmentLocation.Pending, AttachmentLocation.Unavailable, null -> null
-        }
-    }
-}
-```
-
-</Tab>
-<Tab value="Desktop">
-
-```rust title="desktop/src/main.rs"
-let mut location = workspace.attachments().location(&reference);
-let location = location.wait_for(Option::is_some).await?.clone();
-Ok(match location {
-    Some(AttachmentLocation::Device(path)) => Some(path),
-    Some(AttachmentLocation::Server { .. }) => Some(workspace.attachments().download(&reference).await?),
-    // The row is here before its bytes are.
-    _ => None,
-})
-```
-
-</Tab>
-</Tabs>
-
-`download` fetches the bytes to the device, and waits and fails as [a `load`](/docs/architecture/device#what-waits-and-what-fails) does; `uploads` reports how far each file being sent has got, for a progress bar. The
-full API is in the reference
-([Client API](/docs/reference/client#attachments)).
+At a [reset](/docs/spec/connecting#reset), the device takes every
+attachment it made as not stored, and Mofu gives the app its changes.
+Writing the rows again uploads the bytes that are still in the store, as
+new grants.
 
 ## Three layers
 
@@ -726,7 +439,7 @@ with what its platform provides (a canvas and `<video>`, ImageIO and
 AVFoundation, the Bitmap API and MediaMetadataRetriever), and displays
 and plays them with the libraries the platform's apps already use (Nuke
 and AVPlayer, Coil and Media3). [The example app](/docs/build) generates
-them in a browser ([In the app](#in-the-app)). A thumbnail or a poster is
+them in a browser ([Send photos and files](/docs/build/photos-and-files)). A thumbnail or a poster is
 an attachment like any other: in the example, a message's file is a row
 with two reference columns, the file and its poster.
 
@@ -807,9 +520,9 @@ request without its token:
 - Whether the iPhone client should ship with a resource loader for
   AVPlayer. The iPhone example downloads a video to the device before it
   plays it.
-- How the actor finds out whether a visible row references an attachment
-  without reading many rows, and what its table of references adds to the
-  cost of a row written.
+- What the actor's table of references adds to the cost of a row written,
+  and what a read costs for an attachment that many rows reference: the
+  actor reads those rows until it finds one the reader is sent.
 - Whether the actor should ever expire a grant that a row references, and
   what the reference is then.
 - Nuke and Coil are each said to accept headers with a URL. Not tried.
@@ -850,9 +563,9 @@ After every step:
 And at the end of every history, each attachment that a row is waiting
 for can still be stored by the identity it was granted to.
 
-Each rule is also broken on purpose, in sixteen ways, and the tests catch
-every one. Random histories alone find twelve in 20,000 runs. The other
-four are each found by a history written for it: rule 3 counted without
+Each rule is also broken on purpose, in sixteen ways, and the tests must
+catch every one, with histories written for the purpose and 20,000 random
+ones. Among the sixteen: rule 3 counted without
 the restore; an upload begun again without looking for its object; a
 report that an upload is gone believed about the upload begun since; and
 a name given up and never deleted.

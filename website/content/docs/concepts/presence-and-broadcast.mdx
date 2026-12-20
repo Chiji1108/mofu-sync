@@ -27,6 +27,15 @@ export const momentsOf = (workspace: Workspace) => workspace.broadcast<{ kind: '
 A presence has `set(value)` and `others`: everyone else who is connected, each with their identity. A broadcast has
 `send(event)` and `subscribe(listener)`.
 
+- **The actor says who the sender is.** It attaches the identity it established when the device connected, so a device
+  cannot speak as someone else.
+- **`others` are other connections, not other people.** A person's phone is among the `others` of their laptop. In a
+  browser, each tab has its own presence, and another tab on the same database is not among the `others`.
+- **Mofu does not look inside a value.** The types are for your code only. A device on an older version of your app may
+  send an older shape, so read what arrives with that in mind.
+- **The actor relays to every other connection.** It does not route by channel or by task. A presence says where it is,
+  and your app shows the ones that matter.
+
 ## Rows or relayed messages
 
 | | Row | Relayed message |
@@ -38,6 +47,16 @@ A presence has `set(value)` and `others`: everyone else who is connected, each w
 
 So anything that must not be lost belongs in a row, however small. Relay is for things the UI can show a moment late, or
 never.
+
+A broadcast sent while the device is disconnected is dropped. A presence is sent again when the device reconnects.
+
+## Size and rate
+
+- **A value is at most 4,000 bytes as JSON.** `set` and `send` throw when given more. The presences of one connection,
+  which in a browser means those of every tab, share that limit, and the actor skips a presence that does not fit.
+- **The client sends a presence at most four times a second**, and always the latest value.
+- **Every relayed message is sent to each other connection.** A hundred people who each update a presence four times a
+  second make the actor send about forty thousand messages a second. For anything faster or larger, use something else.
 
 ## Checks on the server
 
@@ -53,20 +72,27 @@ relay: {
 },
 ```
 
+Without a check, anyone who may connect may say anything to everyone else. Someone who may only read can still be
+present, unless your check refuses it.
+
 The actor's own code can also broadcast. Here it does so when a change marks a task done:
 
 ```ts title="server/workspace.ts"
 this.mofu.broadcast({ kind: 'celebrate', taskId: c.row.id })
 ```
 
+A broadcast from the actor arrives with no sender: the listener's `from` is null. One from a device always carries its
+sender's identity.
+
 ## What it does not do
 
 - **No delivery guarantee.** There is no retry and no response.
 - **Nothing is stored for someone who is offline.**
 - **Relay reaches one actor's connections.** There is no presence across all workspaces.
+- **No Yjs awareness yet.** A cursor in a shared document is a presence your app sets itself.
 
 ## Next steps
 
 - Tutorial: [Show who is typing](/docs/build/who-is-typing)
 - Reference: [Presence and broadcast](/docs/reference/client#presence-and-broadcast)
-- Internals: [Presence and broadcast](/docs/architecture/presence-and-broadcast)
+- Specification: [Presence and broadcast](/docs/spec/presence-and-broadcast)

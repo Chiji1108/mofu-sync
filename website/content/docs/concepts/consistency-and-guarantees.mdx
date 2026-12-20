@@ -9,6 +9,9 @@ phone is offline for a week, the server rejects a write. This page lists it all 
 Mofu is **local-first by design, server-authoritative by choice**. A device owns the data it has and the writes it has
 yet to send. A sync actor owns the shared rows and decides how each change is applied to them.
 
+A device is not a cache. Its outbox is the only record of the writes the server has not received, so Mofu keeps it as
+carefully as the server keeps its rows.
+
 ## Within one sync actor
 
 | Your app can rely on | Meaning |
@@ -45,6 +48,24 @@ So where you draw an actor's boundary is your app's most important decision ([Sy
 | **The server reads the data.** There is no end-to-end encryption | it checks and resolves what is written |
 | **No history.** Every device is brought to the latest state, not through each change along the way | an app that shows history keeps it in its own table |
 
+## How local-first Mofu is
+
+Your app's data is on the device, in your app's own SQLite tables. Your app reads and writes it there, with or without
+a connection. The term local-first comes with a list of ideals, and Mofu does not meet all of them:
+
+| Ideal | Mofu |
+| --- | --- |
+| Fast: no waiting on a network | Yes. Every read and write goes to the device's SQLite |
+| Multiple devices | Yes |
+| Offline | Yes, for reading and writing. Shared data syncs again when the server is reachable |
+| Collaboration | Yes, through a sync actor |
+| Longevity: the data outlives the service | In part. Each device keeps its data in its own SQLite database, and your app keeps working on it. Sync stops |
+| Privacy | No. The server reads the data, to check and resolve what is written |
+| User control | As far as your app allows. The data is in your app's own tables, where your app can read and export it |
+
+Local-first describes how Mofu is designed. It is not a promise that Mofu handles every failure
+([Non-goals](/docs/project/non-goals)).
+
 ## Limits to plan for
 
 - A device that has been away for a long time may be sent everything again, rather than just what it missed. The actor
@@ -63,5 +84,5 @@ measured under load ([Project status](/docs/project/status)).
 
 ## Next steps
 
-- Internals: [Consistency model](/docs/architecture/consistency), [What always holds](/docs/architecture/invariants), [What can go wrong](/docs/architecture/failure-model)
-- Project: [Non-goals](/docs/project/non-goals), [Local-first, and what Mofu is not](/docs/architecture/local-first)
+- Internals: [What always holds](/docs/architecture/invariants), [What can go wrong](/docs/architecture/failure-model)
+- Project: [Non-goals](/docs/project/non-goals)

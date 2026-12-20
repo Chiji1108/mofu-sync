@@ -262,7 +262,7 @@ Chapter 3 asks the browser not to clear it
 
 <Quiz
   questions={[
-    {"question": "Why does the app generate a task's id, instead of letting the database count up?", "options": ["A random id makes SQLite's queries faster.", "Two offline devices would each give their next task the same number.", "SQLite cannot count up an id by itself."], "correct": 1, "explanation": "A random id generated on the device identifies the same row everywhere, and needs no one's permission.", "related": "/docs/architecture/tables#what-a-synced-table-must-hold-to"},
+    {"question": "Why does the app generate a task's id, instead of letting the database count up?", "options": ["A random id makes SQLite's queries faster.", "Two offline devices would each give their next task the same number.", "SQLite cannot count up an id by itself."], "correct": 1, "explanation": "A random id generated on the device identifies the same row everywhere, and needs no one's permission.", "related": "/docs/concepts/synced-tables#rules-for-synced-tables"},
     {"question": "The browser clears the site's storage. What is left of this chapter's tasks?", "options": ["They come back from the server.", "They are still in SQLite.", "Nothing: the browser holds the only copy."], "correct": 2, "explanation": "This app has one copy, in the browser. Chapter 2 adds a second, and chapter 3 asks the browser not to clear the first.", "related": "/docs/guides/keep-browser-data"},
   ]}
 />
@@ -270,10 +270,10 @@ Chapter 3 asks the browser not to clear it
 ## Go deeper
 
 <Cards>
-  <Card title="What a synced table must hold to" href="/docs/architecture/tables#what-a-synced-table-must-hold-to">
+  <Card title="What a synced table must hold to" href="/docs/concepts/synced-tables#rules-for-synced-tables">
     The requirements for a table that will be synced later: a key generated on the device, and the rest
   </Card>
-  <Card title="What it is not" href="/docs/architecture/local-first#what-it-is-not">
+  <Card title="What it is not" href="/docs/introduction#when-mofu-is-not-a-fit">
     Why Mofu has no API of its own for reading rows
   </Card>
 </Cards>

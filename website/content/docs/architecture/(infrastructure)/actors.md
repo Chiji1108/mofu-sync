@@ -20,26 +20,10 @@ An app that does neither needs no list. Mofu keeps none and reads none: the
 list usually exists already, as the table of the app's groups or workspaces, and the app knows
 better than Mofu what belongs in it.
 
-In [the example app](/docs/build) it is a table next to the sign-in tables:
-
-```ts title="server/workspaces.ts"
-export const workspaces = sqliteTable('workspaces', {
-  id: text().primaryKey(),
-  live: integer({ mode: 'boolean' }).notNull().default(true),
-})
-
-// Listed first: an id with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
-export async function makeWorkspace(env: Env, owner: string) {
-  const id = crypto.randomUUID()
-  await drizzle(env.DB).insert(workspaces).values({ id })
-  await env.WORKSPACES.getByName(id).create(owner)
-  return id
-}
-```
-
-The code follows one rule, and the rule applies to any such list: **the id is written before the actor is made.** The two are in different places and cannot share one
+The list follows one rule: **the id is written before the actor is made**
+([Reach every sync actor, and end one](/docs/guides/reach-every-actor)). The two are in different places and cannot share one
 transaction. If the process stops in between, the list has one id too many, and an actor that holds nothing answers that
-it has nothing to deliver.
+it has nothing to deliver. The other order could leave an actor that no one has listed, and it is not found again.
 
 The actor can also be the one to record its id, when it is first set up. Where the list is
 also what a person is shown, as a list of their workspaces, a synced table in each person's own actor is
@@ -50,9 +34,14 @@ the better place for that ([From one sync actor to another](/docs/architecture/a
 `destroy()` ends the actor it is called on, permanently.
 
 1. The actor stores a mark that it has ended, and the call returns. From then on every device is told `deleted`, and stops; the app
-   decides what happens to the rows on the device ([What stays on the device](/docs/architecture/access#what-stays-on-the-device)).
+   decides what happens to the rows on the device ([Access control](/docs/concepts/access-control)).
 2. If the actor has a downstream, the alarm delivers the news that nothing is left of this actor.
-3. Then everything the actor stored is deleted, except the mark.
+3. If the actor sends copies of its rows to other actors, each of those is sent that nothing is theirs
+   ([From one sync actor to another](/docs/architecture/actor-to-actor)).
+4. The objects of its attachments are deleted from the bucket.
+5. Then everything the actor stored is deleted, except the mark: its tables are dropped, in one transaction.
+
+A step that fails is tried again by the alarm, and the steps after it wait.
 
 The mark stays because a deleted Durable Object that is reached again is simply made again,
 empty. A device that came back after a year would find an empty actor, and take it for the one it knew. The
@@ -60,8 +49,9 @@ mark is a few bytes.
 
 **An id that has ended is never used again.** Whatever replaces it gets its own id.
 
-Attachments of an ended actor are deleted with it, after the same wait as any released attachment
-([Attachments](/docs/architecture/attachments#deleting)).
+Attachments of an ended actor do not wait as a released attachment does. Once the actor's storage is gone nothing names
+their objects, so they are deleted first, those already released among them
+([Attachments](/docs/architecture/attachments)).
 
 ## Do not set one back in time
 
@@ -109,10 +99,7 @@ Read from Cloudflare's documentation, not tested.
 | It covers the entire SQLite database, and the key-value data in it. The object is given no sign of it | The actor cannot know |
 | It does not work in local development | An app that does it first sees the effect on Cloudflare |
 | An object knows the name it was reached by, including when an alarm wakes it; not when it was reached by an id alone, or when the name is longer than 1,024 bytes | Actors are reached by name |
-| Deleting everything deletes the alarm too, from a compatibility date of 2026-02-24 | Ending an actor needs that date, or deletes the alarm itself |
 
 ## Not yet known
 
-- How best to delete everything but the mark: `deleteAll` removes everything, and writing the mark again afterwards
-  leaves a moment with no mark.
 - How `destroy()` behaves on Cloudflare. It is built, and its tests end actors in workerd on a local machine; it has not been run on Cloudflare.

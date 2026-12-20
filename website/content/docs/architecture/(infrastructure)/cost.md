@@ -16,9 +16,9 @@ In practice:
   ([What Mofu does there](/docs/architecture/server#what-mofu-does-there)): a change writes the app's row
   and an index on its version. It does not write a record beside the row,
   one record per column, or a log.
-- **Changes sent together.** A device collects what the app wrote over a
-  short interval into one batch, so many edits wake the sync actor once and
-  write one record for the batch.
+- **Changes sent together.** A device has one in-flight batch at a time. What
+  the app writes while that batch is unanswered goes into the next one, so many
+  edits wake the sync actor once and write one record for the batch.
 - **Asleep whenever nothing is sent.** Sockets hibernate, and keepalives
   are answered without waking the sync actor.
 - **Nothing stored permanently that grows with edits.** The actor stores
@@ -30,7 +30,7 @@ In practice:
 - **A reconnect reads what changed.** Catch-up finds the rows that changed
   through an index on their versions, and does not scan the tables.
 - **Not everything is sent to everyone.** A paged table sends a page, not the
-  table ([Partial sync](/docs/architecture/partial-sync)).
+  table ([Partial sync](/docs/concepts/partial-sync)).
 
 Mofu does not trade away the speed of the app's own writes on the device, or
 the guarantee that every device ends in the same state.

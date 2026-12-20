@@ -18,10 +18,19 @@ A change that exceeds a limit is refused, never truncated.
 | The rows that follow one row, as its `parent` | 2,000,000 bytes combined | The change is refused |
 | The columns of a synced table | 96. One fewer where rows of another table follow its rows, and one fewer where its rows follow another's | The definition is refused when it is built |
 | An integer | −(2^53 − 1) to 2^53 − 1: the range a JavaScript number holds exactly | The change is refused |
+| A real | A finite number: not NaN, not an infinity | The change is refused |
 | The writes of one `atomic` transaction | 1,000,000 bytes, and one sync actor | The write fails, and the transaction with it |
-| One relayed value: a presence, or a broadcast | 4,000 bytes, as JSON | It is not relayed |
+| A broadcast, and the presences of one connection together (one for each tab) | 4,000 bytes, as JSON | It is not relayed |
 
 Text counts as its UTF-8 length, a blob as its byte length, a number as 8 bytes, and null as 0.
+
+Each limit comes from the narrowest place a value passes through. The server is JavaScript, which holds no larger
+integer exactly. D1 accepts a row of 2 MB, and a row must fit a [projection](/docs/concepts/downstream) there. SQLite on
+the server accepts 100 columns in a table, and Mofu adds columns of its own. To store an id that needs all 64 bits, use
+text or a blob.
+
+A device applies the row limit itself: a write that makes a synced row larger than 2,000,000 bytes fails as the app
+makes it, and is never sent. The server checks again, because another device may have written to the same row.
 
 ## Pages and time
 

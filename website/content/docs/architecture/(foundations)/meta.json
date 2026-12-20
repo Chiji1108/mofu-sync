@@ -2,12 +2,7 @@
   "title": "Foundations",
   "defaultOpen": true,
   "pages": [
-    "concepts",
-    "consistency",
-    "tables",
     "definition",
-    "placement",
-    "access",
-    "local-first"
+    "placement"
   ]
 }

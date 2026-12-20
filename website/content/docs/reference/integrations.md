@@ -105,7 +105,7 @@ What only Mofu knows is small, and each core exposes it the way its
 language observes things:
 
 - who else is connected and what each says about themselves, and what is
-  broadcast ([Presence and broadcast](/docs/architecture/presence-and-broadcast));
+  broadcast ([Presence and broadcast](/docs/concepts/presence-and-broadcast));
 - whether what a screen shows is here, is on its way or cannot arrive now (`status`);
 - the state of the device's connection to a sync actor: offline, syncing, synced, not let in, or in need of
   an update (`connection`);

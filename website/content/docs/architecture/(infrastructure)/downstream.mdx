@@ -104,7 +104,7 @@ should see never leaves the actor. An actor that starts with a different selecti
 A record is JSON, encoded as UTF-8, in the `content` of a K2 record.
 
 **A row that does not fit.** A K2 record is at most 1 MB and a synced row may be 2 MB
-([Limits](/docs/architecture/tables#limits)). The count is of the bytes that are sent, including the actor's name. A row whose record would be over 900,000 bytes is delivered as *large*, and the projection holds
+([Limits](/docs/reference/limits)). The count is of the bytes that are sent, including the actor's name. A row whose record would be over 900,000 bytes is delivered as *large*, and the projection holds
 no row for it, not even an old one. Leaving out the column that makes it large lets it be delivered.
 
 Whatever reads the stream is the app's own server code, and is trusted as the actor is: the stream contains rows that
@@ -199,7 +199,7 @@ seconds, and all of them together for 5.2.
 
 | | Limit |
 | --- | --- |
-| One actor | 5 MB per call, and one call at a time, so that devices are answered in between |
+| One actor | K2 accepts 5 MB in a call, and the actor sends 4 MB at most; one call at a time, so that devices are answered in between |
 | All actors at once | A K2 stream accepts 30 MB a second. The projection asks 50 actors in each run, and does not wait for them to finish |
 | The projection | A D1 database holds 10 GB, and cannot be made larger. An app with more delivers fewer columns or keeps several databases, by workspace for instance. Mofu does not split it |
 | A row | 1 MB in a K2 record, 2 MB in D1 |
