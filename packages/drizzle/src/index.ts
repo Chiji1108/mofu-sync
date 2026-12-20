@@ -163,7 +163,7 @@ export type Defined<S extends Schema, K extends keyof S = keyof S> = Definition 
 
 const sqliteTypes = ['integer', 'real', 'text', 'blob'] as const
 
-/** The most columns a synced table may have. */
+/** The most columns a synced table may have. One fewer where rows of another table follow its rows, and one fewer where its rows follow another's. */
 export const maxColumns = 96
 
 /**
@@ -195,8 +195,6 @@ export function define<S extends Record<string, unknown>>(actor: string, exporte
     /** A column's name, once it is known to be this table's. */
     const own = (column: SQLiteColumn, as: string) => (column.table === table ? column.name : no(`${as} is "${column.name}", a column of another table`))
 
-    // SQLite on the server takes 100 columns in a table, and four of them are Mofu's.
-    if (config.columns.length > maxColumns) no(`a synced table has at most ${maxColumns} columns, and this one has ${config.columns.length}`)
     const key = keyOf(table).map((c) => c.name)
     if (key.length === 0) no('a synced table has a primary key')
     keys.set(table, key)
@@ -213,6 +211,8 @@ export function define<S extends Record<string, unknown>>(actor: string, exporte
     const columns = config.columns.map((c): ColumnDefinition => {
       const type = sqliteTypes.find((t) => t === c.getSQLType())
       if (!type) return no(`"${c.name}" is stored as ${c.getSQLType()}, which is not integer, real, text or blob`)
+      // The server keeps columns of its own on a synced table, and tells them by their names.
+      if (c.name.startsWith('_mofu_')) no(`"${c.name}" begins with _mofu_, which are the names of Mofu's own columns`)
       const at = { name: c.name, type, nullable: !c.notNull }
       const strategy = strategies.get(c.name)
       if (!strategy) return { ...at, representation: 'value' }
@@ -268,6 +268,13 @@ export function define<S extends Record<string, unknown>>(actor: string, exporte
       if (seen.has(of)) throw new Error(`${name}: it is its own parent, or its parent's`)
       seen.add(of)
     }
+  }
+
+  // SQLite on the server takes 100 columns in a table. Four of them are Mofu's on every synced table. Where rows follow a
+  // table's rows it counts them in one more, and where a table follows another it keeps each row's size in one more.
+  for (const t of tables) {
+    const most = maxColumns - (t.parent ? 1 : 0) - (tables.some((other) => other.parent?.table === t.name) ? 1 : 0)
+    if (t.columns.length > most) throw new Error(`${t.name}: it has ${t.columns.length} columns, and here a synced table has at most ${most}`)
   }
 
   const manifest = { actor, tables }
