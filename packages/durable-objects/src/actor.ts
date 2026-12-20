@@ -163,6 +163,8 @@ export class SyncActor {
     this.ctx = ctx
     this.options = options
     this.wire = encoder(options.manifest)
+    // A device asks whether the connection is there, and is answered without this actor being woken.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
     if (options.downstream && ctx.id.name === undefined) throw new Error('an actor that tells downstream has a name: it is reached by `getByName`')
     const sql = storageSql(ctx.storage)
     const { changed, within } = options
@@ -212,7 +214,7 @@ export class SyncActor {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     try {
-      // A frame of text is no message of Mofu's.
+      // A frame of text is no message of Mofu's. `ping` is answered before it comes here.
       if (typeof message === 'string') throw new Error('a message is bytes')
       const m = fromDevice(new Uint8Array(message))
       if (m.type === 'hello') {

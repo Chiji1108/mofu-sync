@@ -155,8 +155,19 @@ test('what cannot be synced is refused when the definition is made, and most of 
   bad({ t: synced(sqliteTable('no_key', { a: text() })) }, /primary key/)
   bad({ t: synced(sqliteTable('odd', { id: text().primaryKey(), n: numeric() })) }, /stored as numeric/)
   const wide = (n: number) => synced(sqliteTable('wide', { id: text().primaryKey(), ...Object.fromEntries(Array.from({ length: n - 1 }, (_, i) => [`c${i}`, text()])) }))
-  bad({ t: wide(97) }, /at most 96 columns, and this one has 97/)
+  bad({ t: wide(97) }, /it has 97 columns, and here a synced table has at most 96/)
   define('a', { t: wide(96) })
+  // The server's own columns are counted with the app's: one more on a table whose rows are followed, and on one that follows.
+  const followed = (n: number) => sqliteTable('followed', { id: text().primaryKey(), ...Object.fromEntries(Array.from({ length: n - 1 }, (_, i) => [`c${i}`, text()])) })
+  const follows = (n: number) => sqliteTable('follows', { id: text().primaryKey(), of: text().notNull(), ...Object.fromEntries(Array.from({ length: n - 2 }, (_, i) => [`c${i}`, text()])) })
+  const pair = (many: number, few: number) => {
+    const top = synced(followed(many))
+    return { top, under: synced(follows(few), (t) => ({ parent: { table: top, by: t.of } })) }
+  }
+  define('a', pair(95, 95))
+  bad(pair(96, 3), /followed: it has 96 columns, and here a synced table has at most 95/)
+  bad(pair(3, 96), /follows: it has 96 columns, and here a synced table has at most 95/)
+  bad({ t: synced(sqliteTable('named', { id: text().primaryKey(), _mofu_version: integer() })) }, /"_mofu_version" begins with _mofu_/)
 
   // A device names a row by its key as JSON, which holds no bytes: so it could not write the row.
   bad({ t: synced(sqliteTable('named', { id: blob().primaryKey(), n: integer() })) }, /"id" is bytes/)

@@ -16,11 +16,11 @@ a language spells one in its own way (`full_resync` on the wire,
 - **Sync actor**, or **actor**: one stateful actor on the server, the
   tables in it and the order of the changes made to them
   ([Sync actors and identities](/docs/architecture/concepts)).
-- **Actor id**: 16 random bytes that name an actor's database, made when
+- **Actor id**: a text made at random that names an actor's database (a UUID, in the host that is built), made when
   its tables are first created. An actor whose database was set back in time is
   another actor, and must have another id.
 - **Device**: one SQLite database of the app, on one machine.
-- **Client id**: 16 random bytes that name a device, made when Mofu's
+- **Client id**: a text made at random that names a device (a UUID, in the client that is built), made when Mofu's
   tables are first created in it, and made anew only where the app has the
   device go on as a new client
   ([A database set back](/docs/spec/connecting#a-database-set-back)).
@@ -32,7 +32,7 @@ a language spells one in its own way (`full_resync` on the wire,
 
 - **Value**: what SQLite stores: null, an integer, a 64-bit float, text
   (UTF-8) or a blob. A synced integer is from −(2^53 − 1) to 2^53 − 1,
-  and a synced float is not NaN.
+  and a synced float is finite: neither NaN nor an infinity.
 - **Row size**: the bytes of the values of a row's synced columns together: a text as its UTF-8, a blob as itself, an integer or a float
   as 8, a null as nothing. A synced row is 2 MB at most (2,000,000 bytes). A device and an actor count it alike, each of the row it holds; a device counts it in SQL, in a
   database whose encoding is UTF-8, as `length(cast(value as blob))` for a text or a blob, so that a device in any language counts it alike.
@@ -206,7 +206,7 @@ through it, and says what an insert recorded meanwhile knew of.
     column comes with its value and a base version, a counter with an
     **amount** to add, and a merging column with a merge payload. Sent by the
     actor, a value column comes with its value and its version, a counter
-    with its value, a merging column with the merge payload the actor merged in,
+    with its value, a merging column with the document the actor holds,
     and an update made of a coalesced insert with that insert's generation.
     Sent by a device, each column also names the column generation it was
     made on, where the device holds one. Sent by the actor, a column that
@@ -262,8 +262,7 @@ through it, and says what an insert recorded meanwhile knew of.
   - **reset**: every column of the change was made on a column generation
     the actor has since ended. Nothing was wrong with the write, and
     writing it again is the app's to decide.
-- **Batch result**: the change results of a batch's row changes, with the
-  conflicts found, which the actor keeps for the client until its next
+- **Batch result**: the change results of a batch's row changes, which the actor keeps for the client until its next
   batch.
 - **Operation outcome**: what an app is told of an operation that has left
   the outbox: a change result, or
@@ -282,7 +281,7 @@ through it, and says what an insert recorded meanwhile knew of.
   not take. The device keeps its outbox, sends nothing and tries again
   ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)).
 
-A change result is the actor's, and there are three. An outcome is what reaches
+A change result is the actor's, and there are four. An outcome is what reaches
 the app, and there are five. *Removed* and *reset* are not failures, so the outcomes
 other than *applied* have no one word: this specification names them.
 

@@ -16,6 +16,7 @@ A change that exceeds a limit is refused, never truncated.
 | --- | --- | --- |
 | A row | 2,000,000 bytes: the values of its synced columns combined | The change is refused |
 | The rows that follow one row, as its `parent` | 2,000,000 bytes combined | The change is refused |
+| The columns of a synced table | 96. One fewer where rows of another table follow its rows, and one fewer where its rows follow another's | The definition is refused when it is built |
 | An integer | −(2^53 − 1) to 2^53 − 1: the range a JavaScript number holds exactly | The change is refused |
 | The writes of one `atomic` transaction | 1,000,000 bytes, and one sync actor | The write fails, and the transaction with it |
 | One relayed value: a presence, or a broadcast | 4,000 bytes, as JSON | It is not relayed |
@@ -29,6 +30,7 @@ Text counts as its UTF-8 length, a blob as its byte length, a number as 8 bytes,
 | A page of a paged table | 50 rows |
 | A page of any other table | 1,000 rows |
 | How long a sync actor remembers a delete | 90 days. A device whose last message is older than a delete the actor has dropped is sent everything again |
+| A silent connection | Asked every 30 seconds whether it is there, and closed after two questions without an answer |
 
 None of these is an option.
 
