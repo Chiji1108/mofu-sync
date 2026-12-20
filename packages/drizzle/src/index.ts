@@ -240,6 +240,9 @@ export function define<S extends Record<string, unknown>>(actor: string, exporte
     if (partitionBy && strategies.has(partitionBy)) no(`"${partitionBy}" says which partition a row is in, which never changes, so it takes no strategy`)
     if (options.parent && (partitionBy || options.paged)) no('a table that has a parent is held where its parent is, so it is neither partitioned nor paged itself')
     const by = [options.parent?.by ?? []].flat()
+    // A device names a row, its partition and the row it follows by these, as JSON, which holds no bytes.
+    const names = new Set([...key, ...(partitionBy ? [partitionBy] : []), ...by.map((c) => c.name)])
+    for (const c of columns) if (c.type === 'blob' && names.has(c.name)) no(`"${c.name}" is bytes, and the key, the partition column and a column that holds the parent's key are not`)
 
     tables.push({
       name: config.name,

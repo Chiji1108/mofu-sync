@@ -277,7 +277,11 @@ test('an upload goes on after a break from the part it had reached, and a batch 
   // The row did not wait for the bytes.
   await ann.room.waitForPendingWrites()
   assert.deepEqual(ann.uploads.current, [{ id: reference.id, size, sent: 8 * MiB }])
+  // Its bytes are on this device alone, so it is not yet safe to sign out.
+  await until('the room is among those with something to send', () => ann.sync.pending.current.length === 1)
+  assert.deepEqual(ann.sync.pending.current, [{ kind: 'room', id: 'one' }])
   await until('it is stored', () => ann.uploads.current.length === 0, 20_000)
+  await until('nothing is left to send', () => ann.sync.pending.current.length === 0)
   assert.deepEqual(ann.asked.filter((a) => a !== 'HEAD'), ['PUT 1', 'PUT 2', 'PUT 2', 'PUT 3', 'POST'])
   assert.deepEqual(await s.run('attachments').then((all: any[]) => all.map((a) => a.state)), ['stored'])
 })

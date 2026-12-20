@@ -158,6 +158,8 @@ test('what cannot be synced is refused when the definition is made, and most of 
   bad({ t: wide(97) }, /at most 96 columns, and this one has 97/)
   define('a', { t: wide(96) })
 
+  // A device names a row by its key as JSON, which holds no bytes: so it could not write the row.
+  bad({ t: synced(sqliteTable('named', { id: blob().primaryKey(), n: integer() })) }, /"id" is bytes/)
   // @ts-expect-error a column of another table
   bad({ t: synced(messages(), { partitionBy: tasks().id }) }, /a column of another table/)
   bad({ t: synced(tasks(), (t) => ({ partitionBy: t.assignee })) }, /never null/)

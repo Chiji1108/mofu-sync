@@ -555,6 +555,8 @@ export class Core {
     const all = Object.entries(values)
     const of = ([c]: [string, Value]) => this.table(table).columns.get(c)?.representation
     const document = (x: [string, Value]) => of(x) === 'payload'
+    // A counter has no value to set that a device's adding would not be lost under: it is added to, or begun again.
+    for (const x of all) if (of(x) === 'counter') throw new Error(`"${x[0]}" is a counter: an update adds to it, and it is set by beginning it again`)
     /** A set is written whole: what it has that the row has not is put in, and what the row has that it has not is taken out. */
     const written = (c: string, value: Value) => {
       const [now, was] = [elementsOf(value), elementsOf(row.values[c]) ?? []]

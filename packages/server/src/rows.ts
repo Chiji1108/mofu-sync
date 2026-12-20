@@ -215,6 +215,8 @@ export class Table {
   }
   private read(row: Record<string, Value>): Row {
     const m = JSON.parse(row._mofu_metadata as string) as Metadata
+    // What is kept of a column the definition no longer has is of no column now. It is left out here, and gone as the row is next written.
+    const known = <T>(of: Record<string, T> = {}) => Object.fromEntries(Object.entries(of).filter(([c]) => this.columns.has(c)))
     const values: Values = {}
     for (const [c, { type }] of this.columns) values[c] = type === 'blob' && row[c] !== null ? toBase64(row[c] as unknown as Uint8Array | ArrayBuffer) : row[c]!
     return {
@@ -225,9 +227,9 @@ export class Table {
       visibility: row._mofu_visibility === null ? null : (JSON.parse(row._mofu_visibility as string) as Visibility),
       gens: m.g,
       joined: m.j ?? [],
-      wrote: m.v ?? {},
-      restarted: m.r ?? {},
-      edited: m.e ?? {},
+      wrote: known(m.v),
+      restarted: known(m.r),
+      edited: known(m.e),
       bytes: (row._mofu_bytes as number | null | undefined) ?? undefined,
       following: (row._mofu_following as number | null | undefined) ?? 0,
     }
