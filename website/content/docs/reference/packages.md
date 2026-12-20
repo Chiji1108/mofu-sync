@@ -101,7 +101,6 @@ When an app asks for a part of these that is missing, it is refused at startup, 
 
 These are not refused, but are missing:
 
-- **Keepalive.** No device sends `ping`, and no host answers it ([Staying connected](/docs/spec/keepalive)).
 - **Drizzle's `casing` option**, on a device. A column is written under the name it has in SQLite.
 
 How it is tested:

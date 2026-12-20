@@ -175,6 +175,27 @@ test('a wait can be given up, and an app opened again goes on with what it had n
 })
 
 /** What the device says it has of the room a, the newest last. */
+test('a connection that is there is asked and answers, and one gone without a word is given up after two beats and made again', async () => {
+  const h = await host()
+  const a = new App(h, 'alice')
+  a.beat = 25
+  await a.open()
+  await a.one.connect()
+  await a.synced()
+  // Many beats, each answered by the host: it is the same connection, and nothing but the answers was heard on it.
+  const heard = a.messages
+  await new Promise((r) => setTimeout(r, 400))
+  assert.deepEqual([a.sockets, a.now], [1, 'synced'])
+  assert.ok(a.messages - heard >= 8, `${a.messages - heard} answers`)
+  // The network swallows what is said, and says nothing of it.
+  a.lost = true
+  await until('it is given up, and tried again', () => a.sockets > 1)
+  await a.synced()
+  a.make('t1')
+  await a.one.waitForPendingWrites()
+  assert.equal((await h.tell('state')).rows.length, 1)
+})
+
 const held = (a: App) => a.sync.device.ranges({ actor: 'workspace/one', table: 'lines', partition: 'a' })
 const numbered = (room: string, from: number, to: number) => Array.from({ length: to - from }, (_, i) => `${room}${from + i}`)
 

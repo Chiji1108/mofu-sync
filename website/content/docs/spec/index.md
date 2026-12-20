@@ -36,6 +36,10 @@ An integer has 64 bits on the wire, and a synced integer has fewer
 integer outside that range, whatever the integer is of, and applies the
 others of its batch. Any other message that says one is no message.
 
+A number is sent as an integer where it is a whole number in that range, and as a 64-bit float otherwise, whatever
+the type of its column: 3.0 in a column of floats arrives as the integer 3. A reader takes either for a column of
+floats.
+
 The bytes of an attachment are the one thing that does not cross it:
 they go to the server and come from it by HTTP, at a URL beside the
 socket's ([Attachments](/docs/spec/attachments)).

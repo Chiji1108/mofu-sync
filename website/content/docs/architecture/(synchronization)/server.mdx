@@ -179,8 +179,8 @@ writes the app's row and one index next to it.
 - **Every synced table has the first four**, and the index on the version. The index on the arrival is created where a table is
   partitioned or paged. A table whose rows follow others has an index on the columns that name the parent, unless its key
   begins with them. Mofu adds them when it sets the table up; the app
-  does not declare them. The app must not use a name that begins with
-  `_mofu_` on a synced table: Mofu would take the column for its own.
+  does not declare them. A name that begins with
+  `_mofu_` is not the app's to use on a synced table, and `define()` refuses one: Mofu would take the column for its own.
 - **They exist only on the server.** No device is sent them, no contract
   names them, and the protocol does not say how an actor stores its
   state ([Actor state](/docs/spec/actor-state)). What is packed, and
