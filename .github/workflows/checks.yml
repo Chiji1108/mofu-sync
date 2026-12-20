@@ -82,3 +82,6 @@ jobs:
       - name: The example that gains sync, with databases from before it
         working-directory: examples/todos
         run: pnpm check && pnpm test
+      - name: The quickstart, done in a browser as its page says
+        working-directory: examples/quickstart
+        run: pnpm check && pnpm test

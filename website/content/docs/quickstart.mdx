@@ -57,8 +57,9 @@ tab does not have it.
 </Step>
 <Step>
 
-**Start the server again** with the same command. Do not reload: each tab reconnects on its own, the todo is sent to
-the server, and the other tab shows it.
+**Start the server again** with the same command. Do not reload: Vite loads each tab again when its server is back,
+the todo is sent to the server, and the other tab shows it. Without Vite, in a deployed app, a tab reconnects without
+loading again.
 
 </Step>
 </Steps>
