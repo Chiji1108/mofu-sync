@@ -85,3 +85,23 @@ impl Database {
         })
     }
 }
+
+/// Bind a checked IN list with a single parameter, including an empty list.
+#[doc(hidden)]
+pub fn sql_list<T: crate::ValueCodec>(values: &[T]) -> Result<SqlValue> {
+    let mut items = Vec::with_capacity(values.len());
+    for value in values {
+        let item = match value.sql_value()? {
+            SqlValue::Integer(n) => serde_json::Value::from(n),
+            SqlValue::Real(n) if n.is_finite() => serde_json::Value::from(n),
+            SqlValue::Text(s) if !s.contains('\0') => serde_json::Value::String(s),
+            _ => {
+                return Err(Error::Value(
+                    "expected a number or text without NUL in an IN list".into(),
+                ));
+            }
+        };
+        items.push(item);
+    }
+    Ok(SqlValue::Text(serde_json::to_string(&items)?))
+}

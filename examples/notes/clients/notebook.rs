@@ -110,6 +110,10 @@ async fn checked_sql() -> Result<()> {
             .all()?
             .is_empty()
     );
+    let selected = queries::picked_notes(&home, &["tea".into(), "cake".into()], 0, 5);
+    assert_eq!(selected.all()?[0].title, "Tea");
+    assert!(queries::picked_notes(&home, &[], 0, 5).all()?.is_empty());
+
     let buckets = queries::view_buckets(&home, 2).all()?;
     assert_eq!(
         buckets.iter().map(|b| b.total).collect::<Vec<_>>(),

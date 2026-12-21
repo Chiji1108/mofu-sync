@@ -54,7 +54,7 @@ export const queries = {
   byTitle: mofuSql.scoped(notebook, 1, {
     sql: "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;",
     tables: ["notes"],
-    bind: (input: { "term": string | null }) => [mofuSql.bind(mofuSql.text, input["term"], true), mofuSql.bind(mofuSql.text, input["term"], true)],
+    bind: (_input: { "term": string | null }) => [mofuSql.bind(mofuSql.text, _input["term"], true), mofuSql.bind(mofuSql.text, _input["term"], true)],
     row: row => ({
       "id": mofuSql.decode(notes.c["id"], row["id"], false),
       "title": mofuSql.decode(notes.c["title"], row["title"], false),
@@ -64,22 +64,33 @@ export const queries = {
   noteStats: mofuSql.scoped(notebook, 2, {
     sql: "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;",
     tables: ["comments","notes"],
-    bind: (input: { "minimum": number; "limit": number }) => [mofuSql.bind(notes.c["views"], input["minimum"], false), mofuSql.bind(mofuSql.integer, input["limit"], false)],
+    bind: (_input: { "minimum": number; "limit": number }) => [mofuSql.bind(notes.c["views"], _input["minimum"], false), mofuSql.bind(mofuSql.integer, _input["limit"], false)],
     row: row => ({
       "id": mofuSql.decode(notes.c["id"], row["id"], false),
       "title": mofuSql.decode(notes.c["title"], row["title"], false),
       "replies": mofuSql.decode(mofuSql.integer, row["replies"], false),
     }),
   }),
+  pickedNotes: mofuSql.scoped(notebook, 1, {
+    sql: "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, views, preview FROM notes\nWHERE id IN (SELECT value FROM json_each(?)) AND views BETWEEN ? AND ?\nORDER BY id;",
+    tables: ["notes"],
+    bind: (_input: { "ids": readonly string[]; "minimum": number; "maximum": number }) => [mofuSql.bindList(notes.c["id"], _input["ids"]), mofuSql.bind(notes.c["views"], _input["minimum"], false), mofuSql.bind(notes.c["views"], _input["maximum"], false)],
+    row: row => ({
+      "id": mofuSql.decode(notes.c["id"], row["id"], false),
+      "title": mofuSql.decode(notes.c["title"], row["title"], false),
+      "views": mofuSql.decode(notes.c["views"], row["views"], false),
+      "preview": mofuSql.decode(notes.c["preview"], row["preview"], true),
+    }),
+  }),
   removePreference: mofuSql.mutation({
     sql: "DELETE FROM preferences WHERE id = ?;",
-    bind: (input: { "id": number }) => [mofuSql.bind(preferences.c["id"], input["id"], false)],
+    bind: (_input: { "id": number }) => [mofuSql.bind(preferences.c["id"], _input["id"], false)],
     result: () => undefined,
   }),
   savePreference: mofuSql.mutation({
     sql: "INSERT INTO preferences (id, value)\nVALUES (?, ?)\nON CONFLICT (id) DO UPDATE SET value = excluded.value\nRETURNING id, value;",
-    bind: (input: { "id": number; "value": string }) => [mofuSql.bind(preferences.c["id"], input["id"], false), mofuSql.bind(preferences.c["value"], input["value"], false)],
-    result: rows => rows.map(row => ({
+    bind: (_input: { "id": number; "value": string }) => [mofuSql.bind(preferences.c["id"], _input["id"], false), mofuSql.bind(preferences.c["value"], _input["value"], false)],
+    result: _rows => _rows.map(row => ({
       "id": mofuSql.decode(preferences.c["id"], row["id"], false),
       "value": mofuSql.decode(preferences.c["value"], row["value"], false),
     })),
@@ -96,7 +107,7 @@ export const queries = {
   viewBuckets: mofuSql.scoped(notebook, 1, {
     sql: "WITH RECURSIVE \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), series(bucket) AS (\n  SELECT 0\n  UNION ALL\n  SELECT bucket + 1 FROM series WHERE bucket < ?\n)\nSELECT series.bucket, count(n.id) AS total\nFROM series\nLEFT JOIN notes AS n ON n.views = series.bucket\nGROUP BY series.bucket\nORDER BY series.bucket;",
     tables: ["notes"],
-    bind: (input: { "through": number }) => [mofuSql.bind(mofuSql.integer, input["through"], false)],
+    bind: (_input: { "through": number }) => [mofuSql.bind(mofuSql.integer, _input["through"], false)],
     row: row => ({
       "bucket": mofuSql.decode(mofuSql.integer, row["bucket"], false),
       "total": mofuSql.decode(mofuSql.integer, row["total"], false),

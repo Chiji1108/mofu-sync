@@ -98,7 +98,7 @@ export const queries = {
   agenda: mofuSql.scoped(account, 1, {
     sql: "WITH \"days\" AS (SELECT * FROM main.\"days\" WHERE \"account\" COLLATE BINARY IS ?) SELECT d.id, d.date, d.pattern, d.reminder\nFROM days AS d\nWHERE d.date >= ? AND d.date <= ?\nORDER BY d.date, d.id;",
     tables: ["days"],
-    bind: (input: { "start": DateOnly; "end": DateOnly }) => [mofuSql.bind(days.c["date"], input["start"], false), mofuSql.bind(days.c["date"], input["end"], false)],
+    bind: (_input: { "start": DateOnly; "end": DateOnly }) => [mofuSql.bind(days.c["date"], _input["start"], false), mofuSql.bind(days.c["date"], _input["end"], false)],
     row: row => ({
       "id": mofuSql.decode(days.c["id"], row["id"], false),
       "date": mofuSql.decode(days.c["date"], row["date"], false),

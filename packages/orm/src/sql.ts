@@ -25,6 +25,17 @@ export function bind<T>(column: Column<any, T>, value: T | null, nullable: boole
   return encoded instanceof Uint8Array ? new Uint8Array(encoded) : encoded
 }
 
+/** Named IN lists bind one JSON array of encoded SQLite scalars. */
+export function bindList<T>(column: Column<any, T>, values: readonly NonNullable<T>[]): string {
+  if (!Array.isArray(values)) throw new TypeError('Expected an array for an IN parameter')
+  return JSON.stringify(Array.from(values, value => {
+    const item = bind(column, value, false)
+    if (typeof item === 'string' && !item.includes('\0') && item.isWellFormed()) return item
+    if (typeof item === 'number' && Number.isFinite(item)) return item
+    throw new TypeError('Expected a number or Unicode text without NUL in an IN list')
+  }))
+}
+
 export function decode<T>(column: Column<any, T>, value: unknown, nullable: false): NonNullable<T>
 export function decode<T>(column: Column<any, T>, value: unknown, nullable: true): NonNullable<T> | null
 export function decode<T>(column: Column<any, T>, value: unknown, nullable: boolean) {

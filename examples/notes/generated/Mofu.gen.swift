@@ -324,6 +324,35 @@ public enum Queries {
       }
     }
   }
+  public struct PickedNotes: MofuRequest {
+    public struct Row: Equatable, Sendable {
+      public let id: String
+      public let title: String
+      public let views: Int64
+      public let preview: Data?
+    }
+    public let ids: [String]
+    public let minimum: Int64
+    public let maximum: Int64
+    public init(ids: [String], minimum: Int64, maximum: Int64) {
+      self.ids = ids
+      self.minimum = minimum
+      self.maximum = maximum
+    }
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.ids.map(SQLValue.text) == rhs.ids.map(SQLValue.text) && lhs.minimum == rhs.minimum && lhs.maximum == rhs.maximum
+    }
+    public func fetch(_ reader: MofuReader) throws -> [Row] {
+      try reader.querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, views, preview FROM notes\nWHERE id IN (SELECT value FROM json_each(?)) AND views BETWEEN ? AND ?\nORDER BY id;", [SQLValue.list(self.ids), self.minimum.sqlValue(), self.maximum.sqlValue()], actor: "notebook", bindings: 1, tables: ["notes"]).map { row in
+        Row(
+          id: try row.decode(0),
+          title: try row.decode(1),
+          views: try row.decode(2),
+          preview: try row.decode(3)
+        )
+      }
+    }
+  }
   public struct RemovePreference: MofuMutation {
     public let id: Int64
     public init(id: Int64) {

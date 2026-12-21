@@ -6,12 +6,13 @@ import { type History, verifyDatabase } from './migrations.ts'
 import { distinct, member, modelType, rustMember, top } from './names.ts'
 
 export type SqlField = { name: string; type: ColumnIR; table?: string }
+export type SqlParameter = SqlField & { list?: true }
 export type QueryIR = {
   name: string
   sql: string
   actor?: string
   write: boolean
-  parameters: SqlField[]
+  parameters: SqlParameter[]
   bindings: string[]
   result: SqlField[]
   reads: string[]
@@ -94,7 +95,7 @@ function hintsFor(schema: SchemaIR, hints: string[][]) {
   let actor: string | undefined
   let database = false
   const reads = new Set<string>()
-  const param = new Map<string, Omit<SqlField, 'name'>>()
+  const param = new Map<string, Omit<SqlParameter, 'name'>>()
   const result = new Map<string, Omit<SqlField, 'name'>>()
   for (const [key, name, type, ...extra] of hints) {
     if (key === 'database' && !name && !actor && !database) database = true
@@ -109,7 +110,11 @@ function hintsFor(schema: SchemaIR, hints: string[][]) {
     } else if ((key === 'param' || key === 'result') && name && type && !extra.length && identifier.test(name)) {
       const map = key === 'param' ? param : result
       if (map.has(name)) throw new Error('Duplicate @' + key + ' ' + name)
-      map.set(name, declared(schema, type))
+      if (key === 'param' && type.endsWith('[]')) {
+        const item = declared(schema, type.slice(0, -2))
+        if (type.endsWith('?[]')) throw new Error('A list cannot contain NULL. Use a separate IS NULL predicate.')
+        param.set(name, { ...item, type: { ...item.type, nullable: false }, list: true })
+      } else map.set(name, declared(schema, type))
     } else throw new Error('Invalid or repeated @' + key + '. Use @param, @result, @reads, @actor or @database')
   }
   return { actor, database, reads, param, result }
@@ -131,7 +136,8 @@ function inScope(sql: string, tokens: Token[], tables: TableIR[], actor: string)
   return sql.slice(0, first.start) + injected + ', ' + sql.slice(first.start)
 }
 
-function bind(sql: string) {
+function bind(sql: string, parameters: SqlParameter[]) {
+  const lists = new Set(parameters.filter(p => p.list).map(p => p.name))
   const { tokens } = lex(sql)
   const bindings: string[] = []
   let at = 0
@@ -139,7 +145,9 @@ function bind(sql: string) {
   for (const token of tokens) {
     if (!token.param) continue
     bindings.push(token.param)
-    text += sql.slice(at, token.start) + '?'
+    // Each collection takes one SQLite binding, independent of its length.
+    // json_each returns no rows for [], including in a NOT IN predicate.
+    text += sql.slice(at, token.start) + (lists.has(token.param) ? 'SELECT value FROM json_each(?)' : '?')
     at = token.start + token.raw.length
   }
   return { sql: text + sql.slice(at), bindings }
@@ -195,33 +203,64 @@ function insertTypes(tokens: Token[], tables: TableIR[]) {
   return positions
 }
 
-function inputTypes(tokens: Token[], tables: TableIR[], hints: Map<string, Typed>): SqlField[] {
+function inputTypes(tokens: Token[], tables: TableIR[], hints: Map<string, Omit<SqlParameter, 'name'>>): SqlParameter[] {
   const aliases = tableAliases(tokens, tables)
   const insert = insertTypes(tokens, tables)
-  const names = new Map<string, Typed[]>()
+  const names = new Map<string, { options: Typed[]; lists: number; uses: number }>()
   const comparison = new Set(['=', '==', '<', '>', '<=', '>=', '<>', '!=', 'IS', 'LIKE', 'GLOB'])
+  const column = (at: number) => {
+    if (tokens[at + 1]?.raw === '.') at += 2
+    const name = tokens[at]?.name
+    if (name) return columnOf(tables, aliases, name, tokens[at - 1]?.raw === '.' ? tokens[at - 2]?.name : undefined)
+  }
+  const ranges = new Map<number, Typed>()
+  const lists = new Set<number>()
+  for (const [i, token] of tokens.entries()) {
+    if (token.upper !== 'BETWEEN' && token.upper !== 'IN') continue
+    const field = column(i - (tokens[i - 1]?.upper === 'NOT' ? 2 : 1))
+    if (token.upper === 'BETWEEN') {
+      // Only direct bounds. Expressions and subqueries need annotations.
+      if (field && tokens[i + 2]?.upper === 'AND') {
+        ranges.set(i + 1, field)
+        ranges.set(i + 3, field)
+      }
+      continue
+    }
+    if (tokens[i + 1]?.raw !== '(') continue
+    if (tokens[i + 2]?.param && tokens[i + 3]?.raw === ')') lists.add(i + 2)
+    if (!field) continue
+    for (let at = i + 2; tokens[at]?.param; at += 2) {
+      const separator = tokens[at + 1]?.raw
+      if (separator !== ',' && separator !== ')') break
+      ranges.set(at, field)
+      if (separator === ')') break
+    }
+  }
   for (const [i, token] of tokens.entries()) {
     const name = token.param
     if (!name) continue
     if (/^(__mofu_|__proto__$|prototype$|constructor$)/i.test(name)) throw new Error('Reserved parameter :' + name)
-    const options = names.get(name) ?? []
-    names.set(name, options)
+    const entry = names.get(name) ?? { options: [], uses: 0, lists: 0 }
+    names.set(name, entry)
+    entry.uses++
+    if (lists.has(i)) entry.lists++
     const previous = tokens[i - 1]?.upper ?? ''
-    if (insert.has(i)) options.push(insert.get(i)!)
-    else if (['LIMIT', 'OFFSET'].includes(previous)) options.push({ type: scalar('integer') })
-    else {
-      const col = previous === 'NOT' && tokens[i - 2]?.upper === 'IS' ? i - 3 :
-        comparison.has(previous) ? i - 2 : comparison.has(tokens[i + 1]?.upper ?? '') ? i + 2 : undefined
-      const at = col !== undefined && tokens[col + 1]?.raw === '.' ? col + 2 : col
-      if (at !== undefined && tokens[at]?.name) {
-        const inferred = columnOf(tables, aliases, tokens[at]!.name!, tokens[at - 1]?.raw === '.' ? tokens[at - 2]?.name : undefined)
-        if (inferred) options.push(inferred)
-      }
-    }
+    const next = tokens[i + 1]?.upper
+    let inferred = insert.get(i) ?? ranges.get(i)
+    if (['LIMIT', 'OFFSET'].includes(previous) || (previous === ',' && tokens[i - 3]?.upper === 'LIMIT'))
+      inferred = { type: scalar('integer') }
+    else if (previous === 'NOT' && tokens[i - 2]?.upper === 'IS') inferred = column(i - 3)
+    else if (comparison.has(previous)) inferred = column(i - 2)
+    else if (next === 'IS' && tokens[i + 2]?.upper === 'NOT') inferred = column(i + 3)
+    else if (comparison.has(next ?? '')) inferred = column(i + 2)
+    if (inferred) entry.options.push(inferred)
   }
-  const parameters = [...names].map(([name, options]) => {
+  const parameters = [...names].map(([name, { options, uses, lists }]): SqlParameter => {
     const explicit = hints.get(name)
     hints.delete(name)
+    const list = explicit ? !!explicit.list : lists > 0
+    if (list && uses !== lists)
+      throw new Error('Use :' + name + ' only as the sole parameter of IN (:' + name + ') or declare a separate scalar')
     const inferred = explicit ?? options[0] ?? columnOf(tables, aliases, name)
     if (!inferred) throw new Error('Cannot infer :' + name + '. Add -- @param ' + name + ' <type>')
     const type = inferred.type
@@ -233,6 +272,11 @@ function inputTypes(tokens: Token[], tables: TableIR[], hints: Map<string, Typed
     }
     if (!explicit && options.some(o => JSON.stringify(o.type.logical) !== JSON.stringify(type.logical)))
       throw new Error('Ambiguous domains for :' + name + '. Use separate parameters or -- @param')
+    if (list) {
+      if (type.kind === 'bytes')
+        throw new Error('Cannot bind a list of BLOBs for :' + name + '. Compare one BLOB with = or declare a scalar')
+      return { name, ...inferred, type: { ...type, nullable: false }, list: true }
+    }
     return { name, ...inferred }
   })
   for (const name of hints.keys()) throw new Error('Unused @param ' + name)
@@ -298,7 +342,7 @@ export function compileQuery(db: DatabaseSync, schema: SchemaIR, name: string, s
   if (actor && (!shared.length || shared.some(t => t.sync?.actor !== actor)))
     throw new Error('Query must read a shared table and stay inside the ' + actor + ' actor')
   const parameters = inputTypes(tokens, tables, param)
-  const prepared = bind(actor ? inScope(raw, tokens, shared, actor) : raw)
+  const prepared = bind(actor ? inScope(raw, tokens, shared, actor) : raw, parameters)
   const checked = inspect(db, prepared.sql)
   if (prepared.bindings.filter(b => b === '__mofu_actor').length !== (actor ? shared.length : 0))
     throw new Error('Invalid actor parameter')

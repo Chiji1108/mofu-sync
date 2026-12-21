@@ -114,6 +114,12 @@ class CheckedSqlTest {
 
             assertEquals(1, home.fetch(Queries.byTitle(term = null)).size)
             assertEquals(0, home.fetch(Queries.byTitle(term = "Coffee")).size)
+            val ids = mutableListOf("tea", "cake")
+            val selected = Queries.pickedNotes(ids, minimum = 0, maximum = 5)
+            ids.clear()
+            assertEquals(listOf("Tea"), home.fetch(selected).map { it.title })
+            assertEquals(0, home.fetch(Queries.pickedNotes(ids, 0, 5)).size)
+
             val buckets = home.fetch(Queries.viewBuckets(through = 2))
             assertEquals(listOf(1L, 0L, 0L), buckets.map { it.total })
             assertFailsWith<IllegalArgumentException> { db.fetch(request) }

@@ -195,3 +195,35 @@ test('generate --watch handles adding, fixing and deleting a .sql file without r
     await closed
   }
 })
+
+test('a single IN argument binds a typed list, while separate bounds, tuples and explicit scalars stay scalar', t => {
+  const { db, compile } = fixture(t)
+  const plan = compile(`-- @actor group
+    SELECT t.id, day FROM tasks t
+    WHERE t.id IN (:ids) AND t.day BETWEEN :start AND :end
+      AND estimate NOT IN (:exclude) AND t.id IN (:ids)
+    ORDER BY day LIMIT :offset,:size`)
+  assert.deepEqual(plan.parameters.map(p => [p.name, p.type.logical?.type ?? p.type.kind, !!p.list, p.type.nullable]), [
+    ['ids', 'text', true, false], ['start', 'date', false, false], ['end', 'date', false, false],
+    ['exclude', 'real', true, false], ['offset', 'integer', false, false], ['size', 'integer', false, false],
+  ])
+  assert.deepEqual(plan.bindings, ['__mofu_actor', 'ids', 'start', 'end', 'exclude', 'ids', 'offset', 'size'])
+  assert.deepEqual(plan.reads, ['tasks'])
+  const run = (include: string[], exclude: number[] = []) =>
+    db.prepare(plan.sql).all('home', JSON.stringify(include), '2025-01-01', '2025-01-31',
+      JSON.stringify(exclude), JSON.stringify(include), 0, 3).map(r => r.id)
+  assert.deepEqual(run(['a', 'a', 'b']), ['a'])
+  assert.deepEqual(run(['a'], [2.5]), [])
+  assert.deepEqual(run([]), [])
+  const fixed = compile('SELECT id FROM recent WHERE id IN (:left, :right)')
+  assert.deepEqual(fixed.parameters.map(p => [p.type.kind, p.list]), [['integer', undefined], ['integer', undefined]])
+  const one = compile('-- @param x integer\nSELECT title FROM recent WHERE id IN (:x) OR id = :x')
+  assert.doesNotMatch(one.sql, /json_each/)
+  const expression = compile('-- @param names text[]\nSELECT id FROM recent WHERE lower(title) IN (:names)')
+  assert.equal(expression.parameters[0]!.list, true)
+  assert.throws(() => compile('SELECT title FROM recent WHERE id IN (:x) OR id = :x'), /sole parameter/)
+  assert.throws(() => compile('-- @param ids integer[]\nSELECT title FROM recent WHERE id = :ids'), /sole parameter/)
+  assert.throws(() => compile('-- @param ids integer?[]\nSELECT id FROM recent WHERE id IN (:ids)'), /cannot contain NULL/)
+  assert.throws(() => compile('-- @param ids bytes[]\nSELECT 1 AS one WHERE randomblob(1) IN (:ids)'), /list of BLOBs/)
+  assert.throws(() => compile('SELECT id FROM recent WHERE id IN (:ids) OR title IN (:ids)'), /Conflicting types/)
+})

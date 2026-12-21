@@ -1,5 +1,5 @@
 import '../../../../packages/browser/test/report.ts'
-import { comments, open } from '../../generated/mofu.ts'
+import { comments, open, queries } from '../../generated/mofu.ts'
 
 const out = document.querySelector('#out')!
 const frameworks = ['React', 'Vue', 'Svelte', 'Solid']
@@ -65,6 +65,8 @@ async function run() {
     const home = db.notebook('home')
     await db.sql`INSERT INTO notes(id, title, notebook) VALUES (${'1'}, ${'Apple'}, ${home.id})`
     await home.insert(comments, { id: 'c1', note: '1', body: 'Good' })
+    const selections = queries.pickedNotes(home, { ids: ['1', ...Array<string>(50_000).fill('other')], minimum: 0, maximum: 5 })
+    if ((await selections.all()).map(row => row.title).join() !== 'Apple') throw Error('IN list binding failed')
     all.unshift('Apple 0')
     await until('raw SQL and a second table', () => pages.every(page => page.matches(all, 1)))
     for (const page of pages) page.search('ppl')

@@ -1,7 +1,11 @@
 import { codec, type as languageType } from './codecs.ts'
 import { kt, member, modelType, q, rustMember, sw, top } from './names.ts'
-import type { QueryIR, SqlField } from './sql.ts'
+import type { QueryIR, SqlField, SqlParameter } from './sql.ts'
 
+function inputType(parameter: SqlParameter, language: 0 | 1 | 2 | 3) {
+  const t = languageType(parameter.type, language)
+  return parameter.list ? [`readonly ${t}[]`, `[${t}]`, `List<${t}>`, `&[${t}]`][language] : t
+}
 function argumentsOf(plan: QueryIR) {
   return plan.bindings.filter(key => key !== '__mofu_actor').map(key => plan.parameters.find(p => p.name === key)!)
 }
@@ -16,16 +20,17 @@ export function typescriptSQL(plans: QueryIR[], definition: (actor: string) => s
     '',
     'export const queries = {',
     ...plans.flatMap(plan => {
-      const input = plan.parameters.length ? '{ ' + plan.parameters.map(p => q(p.name) + ': ' + languageType(p.type, 0)).join('; ') + ' }' : 'void'
-      const args = argumentsOf(plan).map(p => 'mofuSql.bind(' + tsCodec(p) + ', input[' + q(p.name) + '], ' + p.type.nullable + ')')
+      const input = plan.parameters.length ? '{ ' + plan.parameters.map(p => q(p.name) + ': ' + inputType(p, 0)).join('; ') + ' }' : 'void'
+      const args = argumentsOf(plan).map(p => (p.list ? 'mofuSql.bindList(' : 'mofuSql.bind(') +
+        tsCodec(p) + ', _input[' + q(p.name) + ']' + (p.list ? '' : ', ' + p.type.nullable) + ')')
       const factory = plan.write ? 'mutation(' : plan.actor ? 'scoped(' + definition(plan.actor) + ', ' + actors(plan) + ', ' : 'query('
       return [
         '  ' + top(plan.name) + ': mofuSql.' + factory + '{',
         '    sql: ' + q(plan.sql) + ',',
         ...(!plan.write ? ['    tables: ' + q(plan.reads) + ','] : []),
-        '    bind: (' + (plan.parameters.length ? 'input' : '_') + ': ' + input + ') => [' + args.join(', ') + '],',
+        '    bind: (' + (plan.parameters.length ? '_input' : '_') + ': ' + input + ') => [' + args.join(', ') + '],',
         ...(plan.result.length ? [
-          plan.write ? '    result: rows => rows.map(row => ({' : '    row: row => ({',
+          plan.write ? '    result: _rows => _rows.map(row => ({' : '    row: row => ({',
           ...plan.result.map(p =>
             '      ' + q(p.name) + ': mofuSql.decode(' + tsCodec(p) + ', row[' + q(p.name) + '], ' + p.type.nullable + '),'),
           plan.write ? '    })),' : '    }),',
@@ -44,7 +49,8 @@ export function swiftSQL(plans: QueryIR[]) {
     'public enum Queries {',
     ...plans.flatMap(plan => {
       const result = plan.result.length ? '[Row]' : 'Void'
-      const args = argumentsOf(plan).map(p => 'self.' + member(p.name) + '.sqlValue()')
+      const args = argumentsOf(plan).map(p => p.list ? 'SQLValue.list(self.' + member(p.name) + ')' :
+        'self.' + member(p.name) + '.sqlValue()')
       const call = (plan.write ? 'transaction.databaseSQL(' : 'reader.querySQL(') + sw(plan.sql) + ', [' + args.join(', ') +
         ']' + (plan.write ? '' : ', actor: ' + (plan.actor ? sw(plan.actor) : 'nil') + ', bindings: ' + actors(plan) + ', tables: [' + plan.reads.map(sw).join(', ') + ']') + ')'
       return [
@@ -54,8 +60,8 @@ export function swiftSQL(plans: QueryIR[]) {
           ...plan.result.map(p => '      public let ' + member(p.name) + ': ' + languageType(p.type, 1)),
           '    }',
         ] : []),
-        ...plan.parameters.map(p => '    public let ' + member(p.name) + ': ' + languageType(p.type, 1)),
-        '    public init(' + plan.parameters.map(p => member(p.name) + ': ' + languageType(p.type, 1)).join(', ') + ') {',
+        ...plan.parameters.map(p => '    public let ' + member(p.name) + ': ' + inputType(p, 1)),
+        '    public init(' + plan.parameters.map(p => member(p.name) + ': ' + inputType(p, 1)).join(', ') + ') {',
         ...plan.parameters.map(p => '      self.' + member(p.name) + ' = ' + member(p.name)),
         '    }',
         ...(!plan.write && plan.parameters.some(p => !p.type.logical && p.type.kind === 'text') ? [
@@ -63,7 +69,7 @@ export function swiftSQL(plans: QueryIR[]) {
           '      ' + plan.parameters.map(p => {
             const prop = member(p.name)
             const key = (side: string) => !p.type.logical && p.type.kind === 'text'
-              ? (p.type.nullable ? side + '.' + prop + '.map(SQLValue.text)' : 'SQLValue.text(' + side + '.' + prop + ')')
+              ? (p.type.nullable || p.list ? side + '.' + prop + '.map(SQLValue.text)' : 'SQLValue.text(' + side + '.' + prop + ')')
               : side + '.' + prop
             return key('lhs') + ' == ' + key('rhs')
           }).join(' && '),
@@ -94,12 +100,15 @@ export function kotlinSQL(plans: QueryIR[]) {
     ...plans.flatMap(plan => {
       const row = modelType(plan.name) + 'Row'
       const result = plan.result.length ? 'List<' + row + '>' : 'Unit'
-      const args = argumentsOf(plan).map(p => codec(p.type) + '.toSql(' + member(p.name) + ')')
-      const params = plan.parameters.map(p => member(p.name) + ': ' + languageType(p.type, 2))
+      const args = argumentsOf(plan).map(p => {
+        const copy = p.type.kind === 'bytes' ? (p.type.nullable ? '?.copyOf()' : '.copyOf()') : ''
+        return codec(p.type) + (p.list ? '.bindList(' : '.toSql(') + member(p.name) + copy + ')'
+      })
+      const params = plan.parameters.map(p => member(p.name) + ': ' + inputType(p, 2))
       // JVM constant-pool strings cannot exceed 65,535 bytes.
       const sql = plan.sql.length < 8000 ? kt(plan.sql) :
         'listOf(' + plan.sql.match(/.{1,8000}/gsu)!.map(kt).join(', ') + ').joinToString("")'
-      const call = (plan.write ? 'databaseSQL(' : 'querySQL(') + sql + ', listOf(' + args.join(', ') + ')' +
+      const call = (plan.write ? 'databaseSQL(' : 'querySQL(') + sql + ', ' + (args.length ? '_args' : 'emptyList()') +
         (plan.write ? '' : ', ' + (plan.actor ? kt(plan.actor) : 'null') + ', ' + actors(plan) +
           ', listOf(' + plan.reads.map(kt).join(', ') + ')') + ')'
       return [
@@ -109,14 +118,19 @@ export function kotlinSQL(plans: QueryIR[]) {
           '    )',
         ] : []),
         '    fun ' + member(plan.name) + '(' + params.join(', ') + '): ' +
-          (plan.write ? 'MofuTransaction.() -> ' + result : 'MofuRequest<' + result + '>') + ' = {',
+          (plan.write ? 'MofuTransaction.() -> ' + result : 'MofuRequest<' + result + '>') + ' {',
+        // Capture encoded parameters before entering the receiver lambda.
+        // This also freezes a caller's mutable list at construction time.
+        ...(args.length ? ['        val _args = listOf<Any?>(' + args.join(', ') + ')'] : []),
+        '        return {',
         ...(plan.result.length ? [
-          '        ' + call + '.map { row ->',
-          '            ' + row + '(',
-          ...plan.result.map((p, i) => '                ' + codec(p.type) + '.fromSql(row.values[' + i + ']),'),
-          '            )',
-          '        }',
-        ] : ['        ' + call]),
+          '            ' + call + '.map { row ->',
+          '                ' + row + '(',
+          ...plan.result.map((p, i) => '                    ' + codec(p.type) + '.fromSql(row.values[' + i + ']),'),
+          '                )',
+          '            }',
+        ] : ['            ' + call]),
+        '        }',
         '    }',
       ]
     }),
@@ -129,16 +143,16 @@ export function rustSQL(plans: QueryIR[]) {
   return [
     '',
     'pub mod queries {',
-    '    use mofu_sync::{Result, SqlValue' + (plans.some(p => p.parameters.length) ? ', ValueCodec' : '') + '};',
+    '    use mofu_sync::{Result, SqlValue' + (plans.some(p => p.parameters.some(field => !field.list)) ? ', ValueCodec' : '') + '};',
     ...plans.flatMap(plan => {
       const row = modelType(plan.name) + 'Row'
       const params = plan.parameters.map(p => {
-        const t = languageType(p.type, 3)
+        const t = inputType(p, 3)
         return rustMember(p.name) + ': ' + (t === 'String' ? 'impl Into<String>' : t)
       })
-      const convert = plan.parameters.filter(p => languageType(p.type, 3) === 'String').map(p =>
+      const convert = plan.parameters.filter(p => inputType(p, 3) === 'String').map(p =>
         '        let ' + rustMember(p.name) + ': String = ' + rustMember(p.name) + '.into();')
-      const args = argumentsOf(plan).map(p => rustMember(p.name) + '.sql_value()')
+      const args = argumentsOf(plan).map(p => p.list ? 'mofu_sync::sql_list(' + rustMember(p.name) + ')' : rustMember(p.name) + '.sql_value()')
       const bound = args.length ? '[' + args.join(', ') + '].into_iter().collect::<Result<Vec<SqlValue>>>()' : 'Result::<Vec<SqlValue>>::Ok(Vec::new())'
       const session = plan.actor ? '_mofu_db: &mofu_sync::Scope' : '_mofu_db: &mofu_sync::Database'
       const result = plan.write ? (plan.result.length ? 'Result<Vec<' + row + '>>' : 'Result<()>') : 'mofu_sync::SqlQuery<' + row + '>'

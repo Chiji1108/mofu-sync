@@ -69,6 +69,27 @@ class Codec<T> constructor(internal val encode: (T) -> Any?, internal val decode
 
     fun fromSql(value: Any?): T = decode(value)
 
+    /** Bind a checked IN list as one array of SQLite scalar values. */
+    fun bindList(values: List<T>): String =
+        buildJsonArray {
+                for (value in values) {
+                    when (val item = encode(value)) {
+                        is Long -> add(item)
+                        is Double -> {
+                            require(item.isFinite())
+                            add(item)
+                        }
+                        is String -> {
+                            require('\u0000' !in item)
+                            item.encodeToByteArray(throwOnInvalidSequence = true)
+                            add(item)
+                        }
+                        else -> error("Expected a numeric or text IN parameter")
+                    }
+                }
+            }
+            .toString()
+
     fun nullable() = Codec<T?>({ v -> v?.let(encode) }, { v -> v?.let(decode) })
 }
 

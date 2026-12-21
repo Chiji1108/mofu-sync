@@ -27,7 +27,7 @@ mod replica;
 pub use replica::ReplicaOptions;
 mod scope;
 mod statement;
-pub use statement::SqlQuery;
+pub use statement::{SqlQuery, sql_list};
 mod store;
 pub use scope::{Scope, Scoped};
 mod sync;

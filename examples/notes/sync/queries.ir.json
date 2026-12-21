@@ -139,6 +139,102 @@
       ]
     },
     {
+      "name": "pickedNotes",
+      "sql": "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, views, preview FROM notes\nWHERE id IN (SELECT value FROM json_each(?)) AND views BETWEEN ? AND ?\nORDER BY id;",
+      "bindings": [
+        "__mofu_actor",
+        "ids",
+        "minimum",
+        "maximum"
+      ],
+      "actor": "notebook",
+      "write": false,
+      "parameters": [
+        {
+          "name": "ids",
+          "type": {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          "table": "notes",
+          "list": true
+        },
+        {
+          "name": "minimum",
+          "type": {
+            "name": "views",
+            "kind": "counter",
+            "nullable": false,
+            "local": false,
+            "default": 0
+          },
+          "table": "notes"
+        },
+        {
+          "name": "maximum",
+          "type": {
+            "name": "views",
+            "kind": "counter",
+            "nullable": false,
+            "local": false,
+            "default": 0
+          },
+          "table": "notes"
+        }
+      ],
+      "result": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          "table": "notes"
+        },
+        {
+          "name": "title",
+          "type": {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "constraints": {
+              "maxLength": 200
+            }
+          },
+          "table": "notes"
+        },
+        {
+          "name": "views",
+          "type": {
+            "name": "views",
+            "kind": "counter",
+            "nullable": false,
+            "local": false,
+            "default": 0
+          },
+          "table": "notes"
+        },
+        {
+          "name": "preview",
+          "type": {
+            "name": "preview",
+            "kind": "bytes",
+            "nullable": true,
+            "local": false
+          },
+          "table": "notes"
+        }
+      ],
+      "reads": [
+        "notes"
+      ]
+    },
+    {
       "name": "removePreference",
       "sql": "DELETE FROM preferences WHERE id = ?;",
       "bindings": [

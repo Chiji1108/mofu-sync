@@ -141,3 +141,32 @@ test('inferred ids, references, optional fields and dates use the original colum
     const wrongDate: number = (await scheduling.agenda(home, { start, end }).first())!.date
   }
 })
+
+test('SQL collections keep one binding, copy mutable inputs and observe only the selected actor', async t => {
+  const db = await open(':memory:')
+  t.after(() => db.close())
+  const home = db.notebook('home')
+  const other = db.notebook('other')
+  const special = `tea" 🍵 ') OR 1 --`
+  await home.insertMany(notes, [{ id: special, title: 'Tea' }, { id: 'missing', title: 'Coffee' }])
+  await other.insert(notes, { id: 'other', title: 'Café' })
+  const ids = [special, 'other', ...Array<string>(50_000).fill('later')]
+  const selection = queries.pickedNotes(home, { ids, minimum: 0, maximum: 3 })
+  ids[0] = 'missing'
+  assert.deepEqual((await selection.all()).map(r => r.title), ['Tea'])
+  const trace = await home.profile(reader => queries.pickedNotes.read(reader, { ids, minimum: 0, maximum: 3 }))
+  assert.equal(trace.statements[0]!.parameterCount, 4)
+  assert.deepEqual(trace.value.map(r => r.title), ['Coffee'])
+  const live = selection.watch()
+  t.after(live.subscribe(() => {}))
+  await waitFor(live, rows => rows.length === 1)
+  await home.insert(notes, { id: 'later', title: 'Jasmine', views: 4 })
+  await home.byKey(notes, 'later').update({ views: 3 })
+  assert.deepEqual((await waitFor(live, rows => rows.length === 2)).map(r => r.title), ['Jasmine', 'Tea'])
+  assert.throws(() => queries.pickedNotes(home, { ids: ['a\0b'], minimum: 0, maximum: 1 }), /NUL/)
+  assert.throws(() => queries.pickedNotes(home, { ids: ['\ud800'], minimum: 0, maximum: 1 }), /Unicode/)
+  // @ts-expect-error IN takes a list, not a single id
+  assert.throws(() => queries.pickedNotes(home, { ids: 'a', minimum: 0, maximum: 1 }), /array/)
+  // @ts-expect-error ids are strings
+  assert.throws(() => queries.pickedNotes(home, { ids: [1], minimum: 0, maximum: 1 }), /text/)
+})

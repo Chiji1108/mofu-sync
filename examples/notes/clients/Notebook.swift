@@ -96,6 +96,10 @@ func notebookWalkthrough() async throws {
   #expect(try await home.fetch(Queries.ByTitle(term: nil)).count == 1)
   #expect(try await home.fetch(Queries.ByTitle(term: "Coffee")).isEmpty)
   #expect(Queries.ByTitle(term: "é") != Queries.ByTitle(term: "e\u{301}"))
+  let selected = Queries.PickedNotes(ids: ["tea", "cake"], minimum: 0, maximum: 5)
+  #expect(try await home.fetch(selected).map(\.title) == ["Tea"])
+  #expect(try await home.fetch(Queries.PickedNotes(ids: [], minimum: 0, maximum: 5)).isEmpty)
+
   let buckets = try await home.fetch(Queries.ViewBuckets(through: 2))
   #expect(buckets.map(\.total) == [1, 0, 0])
   await #expect(throws: MofuError.self) { try await db.fetch(request) }

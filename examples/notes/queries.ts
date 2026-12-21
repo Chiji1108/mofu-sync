@@ -18,6 +18,10 @@ const stats = await request.all()
 assert.equal(stats[0]?.replies, 1)
 stop()
 
+const selected = queries.pickedNotes(home, { ids: ['tea', 'cake'], minimum: 0, maximum: 5 })
+assert.deepEqual((await selected.all()).map(note => note.title), ['Tea'])
+assert.deepEqual(await queries.pickedNotes(home, { ids: [], minimum: 0, maximum: 5 }).all(), [])
+
 const buckets = await queries.viewBuckets(home, { through: 2 }).all()
 assert.deepEqual(buckets.map(b => b.total), [1, 0, 0])
 await queries.savePreference(db, { id: 1, value: 'light' })

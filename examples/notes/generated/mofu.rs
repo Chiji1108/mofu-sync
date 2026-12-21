@@ -328,6 +328,25 @@ pub mod queries {
             })
         })
     }
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct PickedNotesRow {
+        pub id: String,
+        pub title: String,
+        pub views: i64,
+        pub preview: Option<Vec<u8>>,
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn picked_notes(_mofu_db: &mofu_sync::Scope, ids: &[String], minimum: i64, maximum: i64) -> mofu_sync::SqlQuery<PickedNotesRow> {
+        let _mofu_args = [mofu_sync::sql_list(ids), minimum.sql_value(), maximum.sql_value()].into_iter().collect::<Result<Vec<SqlValue>>>();
+        mofu_sync::SqlQuery::scoped(_mofu_db, "notebook", 1, "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, views, preview FROM notes\nWHERE id IN (SELECT value FROM json_each(?)) AND views BETWEEN ? AND ?\nORDER BY id;", _mofu_args, &["notes"], |_mofu_row| {
+            Ok(PickedNotesRow {
+                id: _mofu_row.decode(0)?,
+                title: _mofu_row.decode(1)?,
+                views: _mofu_row.decode(2)?,
+                preview: _mofu_row.decode(3)?,
+            })
+        })
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn remove_preference(_mofu_db: &mofu_sync::Database, id: i64) -> Result<()> {
         let _mofu_args = [id.sql_value()].into_iter().collect::<Result<Vec<SqlValue>>>()?;

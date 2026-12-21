@@ -219,13 +219,16 @@ object Queries {
         val title: String,
         val rating: Double?,
     )
-    fun byTitle(term: String?): MofuRequest<List<ByTitleRow>> = {
-        querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;", listOf(Codecs.text.nullable().toSql(term), Codecs.text.nullable().toSql(term)), "notebook", 1, listOf("notes")).map { row ->
-            ByTitleRow(
-                Codecs.text.fromSql(row.values[0]),
-                Codecs.text.fromSql(row.values[1]),
-                Codecs.real.nullable().fromSql(row.values[2]),
-            )
+    fun byTitle(term: String?): MofuRequest<List<ByTitleRow>> {
+        val _args = listOf<Any?>(Codecs.text.nullable().toSql(term), Codecs.text.nullable().toSql(term))
+        return {
+            querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;", _args, "notebook", 1, listOf("notes")).map { row ->
+                ByTitleRow(
+                    Codecs.text.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                    Codecs.real.nullable().fromSql(row.values[2]),
+                )
+            }
         }
     }
     data class NoteStatsRow(
@@ -233,52 +236,85 @@ object Queries {
         val title: String,
         val replies: Long,
     )
-    fun noteStats(minimum: Long, limit: Long): MofuRequest<List<NoteStatsRow>> = {
-        querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;", listOf(Codecs.counter.toSql(minimum), Codecs.integer.toSql(limit)), "notebook", 2, listOf("comments", "notes")).map { row ->
-            NoteStatsRow(
-                Codecs.text.fromSql(row.values[0]),
-                Codecs.text.fromSql(row.values[1]),
-                Codecs.integer.fromSql(row.values[2]),
-            )
+    fun noteStats(minimum: Long, limit: Long): MofuRequest<List<NoteStatsRow>> {
+        val _args = listOf<Any?>(Codecs.counter.toSql(minimum), Codecs.integer.toSql(limit))
+        return {
+            querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;", _args, "notebook", 2, listOf("comments", "notes")).map { row ->
+                NoteStatsRow(
+                    Codecs.text.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                    Codecs.integer.fromSql(row.values[2]),
+                )
+            }
         }
     }
-    fun removePreference(id: Long): MofuTransaction.() -> Unit = {
-        databaseSQL("DELETE FROM preferences WHERE id = ?;", listOf(Codecs.integer.toSql(id)))
+    data class PickedNotesRow(
+        val id: String,
+        val title: String,
+        val views: Long,
+        val preview: ByteArray?,
+    )
+    fun pickedNotes(ids: List<String>, minimum: Long, maximum: Long): MofuRequest<List<PickedNotesRow>> {
+        val _args = listOf<Any?>(Codecs.text.bindList(ids), Codecs.counter.toSql(minimum), Codecs.counter.toSql(maximum))
+        return {
+            querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, views, preview FROM notes\nWHERE id IN (SELECT value FROM json_each(?)) AND views BETWEEN ? AND ?\nORDER BY id;", _args, "notebook", 1, listOf("notes")).map { row ->
+                PickedNotesRow(
+                    Codecs.text.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                    Codecs.counter.fromSql(row.values[2]),
+                    Codecs.bytes.nullable().fromSql(row.values[3]),
+                )
+            }
+        }
+    }
+    fun removePreference(id: Long): MofuTransaction.() -> Unit {
+        val _args = listOf<Any?>(Codecs.integer.toSql(id))
+        return {
+            databaseSQL("DELETE FROM preferences WHERE id = ?;", _args)
+        }
     }
     data class SavePreferenceRow(
         val id: Long,
         val value: String,
     )
-    fun savePreference(id: Long, value: String): MofuTransaction.() -> List<SavePreferenceRow> = {
-        databaseSQL("INSERT INTO preferences (id, value)\nVALUES (?, ?)\nON CONFLICT (id) DO UPDATE SET value = excluded.value\nRETURNING id, value;", listOf(Codecs.integer.toSql(id), Codecs.text.toSql(value))).map { row ->
-            SavePreferenceRow(
-                Codecs.integer.fromSql(row.values[0]),
-                Codecs.text.fromSql(row.values[1]),
-            )
+    fun savePreference(id: Long, value: String): MofuTransaction.() -> List<SavePreferenceRow> {
+        val _args = listOf<Any?>(Codecs.integer.toSql(id), Codecs.text.toSql(value))
+        return {
+            databaseSQL("INSERT INTO preferences (id, value)\nVALUES (?, ?)\nON CONFLICT (id) DO UPDATE SET value = excluded.value\nRETURNING id, value;", _args).map { row ->
+                SavePreferenceRow(
+                    Codecs.integer.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                )
+            }
         }
     }
     data class SettingsRow(
         val id: Long,
         val value: String,
     )
-    fun settings(): MofuRequest<List<SettingsRow>> = {
-        querySQL("SELECT id, value FROM preferences ORDER BY id;", listOf(), null, 0, listOf("preferences")).map { row ->
-            SettingsRow(
-                Codecs.integer.fromSql(row.values[0]),
-                Codecs.text.fromSql(row.values[1]),
-            )
+    fun settings(): MofuRequest<List<SettingsRow>> {
+        return {
+            querySQL("SELECT id, value FROM preferences ORDER BY id;", emptyList(), null, 0, listOf("preferences")).map { row ->
+                SettingsRow(
+                    Codecs.integer.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                )
+            }
         }
     }
     data class ViewBucketsRow(
         val bucket: Long,
         val total: Long,
     )
-    fun viewBuckets(through: Long): MofuRequest<List<ViewBucketsRow>> = {
-        querySQL("WITH RECURSIVE \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), series(bucket) AS (\n  SELECT 0\n  UNION ALL\n  SELECT bucket + 1 FROM series WHERE bucket < ?\n)\nSELECT series.bucket, count(n.id) AS total\nFROM series\nLEFT JOIN notes AS n ON n.views = series.bucket\nGROUP BY series.bucket\nORDER BY series.bucket;", listOf(Codecs.integer.toSql(through)), "notebook", 1, listOf("notes")).map { row ->
-            ViewBucketsRow(
-                Codecs.integer.fromSql(row.values[0]),
-                Codecs.integer.fromSql(row.values[1]),
-            )
+    fun viewBuckets(through: Long): MofuRequest<List<ViewBucketsRow>> {
+        val _args = listOf<Any?>(Codecs.integer.toSql(through))
+        return {
+            querySQL("WITH RECURSIVE \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), series(bucket) AS (\n  SELECT 0\n  UNION ALL\n  SELECT bucket + 1 FROM series WHERE bucket < ?\n)\nSELECT series.bucket, count(n.id) AS total\nFROM series\nLEFT JOIN notes AS n ON n.views = series.bucket\nGROUP BY series.bucket\nORDER BY series.bucket;", _args, "notebook", 1, listOf("notes")).map { row ->
+                ViewBucketsRow(
+                    Codecs.integer.fromSql(row.values[0]),
+                    Codecs.integer.fromSql(row.values[1]),
+                )
+            }
         }
     }
 }

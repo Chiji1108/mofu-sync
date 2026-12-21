@@ -121,6 +121,28 @@ The generated selection owns its arguments. Drop the subscription to stop observ
 </Tab>
 </Tabs>
 
+## Pass a collection and a range
+
+A single named parameter in `IN (:ids)` or `NOT IN (:ids)` takes a list. Mofu uses the column codec for each element. The bounds in a simple `BETWEEN` comparison use the same column type.
+
+```sql title="notes/queries/pickedNotes.sql"
+-- @actor notebook
+SELECT id, title, views, preview FROM notes
+WHERE id IN (:ids) AND views BETWEEN :minimum AND :maximum
+ORDER BY id;
+```
+
+| Platform | Build the selection |
+| --- | --- |
+| TypeScript | `queries.pickedNotes(home, { ids: ['tea', 'cake'], minimum: 0, maximum: 5 })` |
+| Swift | `Queries.PickedNotes(ids: ["tea", "cake"], minimum: 0, maximum: 5)` |
+| Kotlin | `Queries.pickedNotes(listOf("tea", "cake"), minimum = 0, maximum = 5)` |
+| Rust | `queries::picked_notes(&home, &["tea".into(), "cake".into()], 0, 5)` |
+
+Read or watch the selection like any other query. The SDK captures the values when you create it. An empty list matches no rows with `IN` and excludes no rows with `NOT IN`. Duplicates do not multiply rows. Each occurrence of the list uses one bound JSON array and SQLite's `json_each`, regardless of the number of ids. Text, numbers, booleans and their logical types are supported. Use a separate predicate for NULL and compare BLOBs individually.
+
+For an expression such as `lower(title) IN (:titles)`, add `-- @param titles text[]`. To use one scalar in `IN (:id)`, declare `-- @param id notes.id`. Several arguments like `IN (:a, :b)` remain separate scalars.
+
 ## Describe a computed result
 
 Use `:name` for values. Repeat the name to bind the same argument more than once. Use `AS` for every computed result and give each column a distinct name. Mofu can infer direct columns, common comparisons, insert positions, limits and simple aggregates. A column reference keeps its date, id, enum or other logical type. In the following recursive query SQLite has no source column for `bucket`.
@@ -145,7 +167,8 @@ Place annotations before the first SQL token.
 
 | Annotation | Meaning |
 | --- | --- |
-| `-- @param through integer` | Supply a parameter type. Use a scalar for parameters. |
+| `-- @param through integer` | Supply a scalar parameter type. |
+| `-- @param ids notes.id[]` | Use the schema column for the elements of a list. |
 | `-- @result start days.date` | Use the named schema column's codec. |
 | `-- @result average real?` | Allow SQL NULL. A nullable argument still needs an explicit value. |
 | `-- @result title notes.title!` | Require a non-null result, for example when a predicate rules out NULL. |
