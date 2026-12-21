@@ -17,12 +17,18 @@ data class Joined<R, Target, ID>(val row: R, val related: Related<Target, ID>)
 /** Created by the schema generator. */
 class MofuReference<R, Target, ID>(
     internal val sql: String,
-    private val column: Int,
-    private val key: Int,
+    internal val column: Int,
+    internal val key: Int,
     internal val source: MofuTable<R>,
     internal val target: MofuTable<Target>,
     internal val codec: Codec<ID>,
-) {
+) : ChildSet<Target, R> {
+    override val many: Many<Target, R>
+        get() = children(emptyList()) { rows, offset ->
+            val columns = source.columnsOfTable
+            rows.map { source.read(MofuRow(columns, it.values.subList(offset, offset + columns.size))) }
+        }
+
     internal fun read(source: MofuTable<R>, input: MofuRow): Joined<R, Target, ID> {
         val row = source.read(input)
         val width = source.columnsOfTable.size

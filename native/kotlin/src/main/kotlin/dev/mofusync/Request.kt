@@ -69,6 +69,10 @@ internal constructor(
 
     fun <R, T, I> all(query: JoinedQuery<R, T, I>): List<Joined<R, T, I>> = query.fetch(this)
 
+    fun <P, C> all(query: FamilyQuery<P, C>): List<Family<P, C>> = query.fetch(this)
+
+    fun <P, C> first(query: FamilyQuery<P, C>): Family<P, C>? = all(query.one()).firstOrNull()
+
     fun <R> first(query: Query<R>): R? = all(query.takeFirst()).firstOrNull()
 
     fun <R> count(query: Query<R>): Long =

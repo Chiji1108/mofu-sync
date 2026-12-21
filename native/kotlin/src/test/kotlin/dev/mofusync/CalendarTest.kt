@@ -16,6 +16,51 @@ class CalendarTest {
     private val day = DaysRow(DayID.random(), date, shift.id, Instant.ofEpochMilli(-123))
 
     @Test
+    fun nestedRelationsPageParentsAndWatchTheLastTable() = runBlocking {
+        withTimeout(10_000) {
+            MofuDatabase.open(Sync.schema).use { db ->
+                val home = db.account("mine")
+                val other = db.account("Mine")
+                val person = CoworkerID.random()
+                home.insert(Patterns, shift)
+                home.insert(Patterns, shift.copy(id = PatternID.random(), label = "Evening"))
+                home.insert(Days, day)
+                home.insert(Days, day.copy(id = DayID.random(), date = date.plusDays(1)))
+                home.insertAssignments(day.id, person, "Lead")
+                other.insertAssignments(day.id, person, "Private")
+                other.insertCoworkers(person, "Secret")
+
+                val crew = Assignments.dayRelation.including(Assignments.coworkerRelation)
+                val shifts = Days.patternRelation.includingMany(crew)
+                val query = home.from(Patterns).orderBy(Patterns.label.desc())
+                val page = query.limit(1).includeMany(shifts)
+                val first = assertNotNull(page.first())
+                assertEquals(shift.id, first.row.id)
+                assertEquals(2, first.children.size)
+                val entry = first.children.flatMap { it.children }.single()
+                assertEquals("Lead", entry.row.role)
+                assertEquals(Related.Unavailable(person), entry.related)
+                assertEquals(0, query.limit(1, 1).includeMany(shifts).first()?.children?.size)
+                assertNull(query.limit(0).includeMany(shifts).first())
+                val counts = query.includeMany(Days.patternRelation).all().map { it.children.size }
+                assertEquals(listOf(2, 0), counts)
+                assertEquals(listOf(first), home.fetch { all(page) })
+                assertFails { other.fetch { all(page) } }
+                val changes = page.watch().produceIn(this)
+                try {
+                    assertEquals(listOf(first), changes.receive())
+                    other.from(Coworkers).where(Coworkers.id eq person).delete()
+                    home.insertCoworkers(person, "Ada")
+                    val updated = changes.receive().single().children.flatMap { it.children }.single()
+                    assertEquals(Related.Loaded(home.from(Coworkers).first()!!), updated.related)
+                } finally {
+                    changes.cancel()
+                }
+            }
+        }
+    }
+
+    @Test
     fun observesOneSnapshotPerCommit() = runBlocking {
         val folder = createTempDirectory("mofu").toFile()
         try {

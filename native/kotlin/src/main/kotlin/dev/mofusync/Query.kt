@@ -180,6 +180,8 @@ internal constructor(
 
     fun <Target, ID> include(reference: MofuReference<R, Target, ID>) = JoinedQuery(this, reference)
 
+    fun <C> includeMany(path: ChildSet<R, C>) = FamilyQuery(this, path.many)
+
     internal fun target(): String {
         require(filter != null && limit == null && order.isEmpty()) {
             "Change rows with a filter without limit or orderBy. Use SQL explicitly for a whole table."

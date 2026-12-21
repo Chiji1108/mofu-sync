@@ -215,3 +215,90 @@ fn computed_updates_check_the_result() -> Result<()> {
     assert_eq!(row.first()?.unwrap().interval_days, 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn nested_relations_page_parents_and_observe_each_table() -> Result<()> {
+    use calendar::{CoworkerID, MofuInserts, MofuScopes, assignments, coworkers};
+    let db = Database::open(":memory:", SCHEMA, "demo")?;
+    let home = db.account("mine")?;
+    let other = db.account("Mine")?;
+    let pattern = PatternID::random();
+    let day = DayID::random();
+    let person = CoworkerID::random();
+    home.insert_patterns(pattern.clone(), "Morning", "07:30:00".parse()?)?;
+    home.insert_patterns(PatternID::random(), "Evening", "17:00:00".parse()?)?;
+    for id in [day.clone(), DayID::random()] {
+        let mut row = days::Row::new(id, "2028-01-03".parse()?, Instant::from_millis(123)?);
+        row.pattern = Some(pattern.clone());
+        home.insert(days::TABLE, &row)?;
+    }
+    home.insert_assignments(day.clone(), person.clone(), "Lead")?;
+    other.insert_assignments(day, person.clone(), "Private")?;
+    other.insert_coworkers(person.clone(), "Secret")?;
+
+    let crew = assignments::DAY_RELATION.including(assignments::COWORKER_RELATION);
+    let shifts = days::PATTERN_RELATION.including_many(crew);
+    let query = home.from(patterns::TABLE).order_by(patterns::LABEL.desc());
+    let page = query.clone().limit(1).include_many(shifts.clone());
+    let first = page.first()?.unwrap();
+    assert_eq!(first.row.id, pattern);
+    assert_eq!(first.children.len(), 2);
+    let children = first
+        .children
+        .iter()
+        .flat_map(|d| &d.children)
+        .collect::<Vec<_>>();
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0].row.role, "Lead");
+    assert_eq!(children[0].related, Related::Unavailable(person.clone()));
+    assert!(
+        query
+            .clone()
+            .limit(1)
+            .offset(1)
+            .include_many(shifts.clone())
+            .first()?
+            .unwrap()
+            .children
+            .is_empty()
+    );
+    assert!(
+        query
+            .clone()
+            .limit(0)
+            .include_many(shifts)
+            .first()?
+            .is_none()
+    );
+    let counts = query
+        .include_many(days::PATTERN_RELATION)
+        .all()?
+        .iter()
+        .map(|f| f.children.len())
+        .collect::<Vec<_>>();
+    assert_eq!(counts, [2, 0]);
+
+    let mut changes = page.watch_first();
+    assert_eq!(changes.next().await?, Some(first));
+    other
+        .from(coworkers::TABLE)
+        .filter(coworkers::ID.eq(person.clone()))
+        .delete()?;
+    home.insert_coworkers(person, "Ada")?;
+    let updated = tokio::time::timeout(Duration::from_secs(3), changes.next())
+        .await
+        .unwrap()?
+        .unwrap();
+    let ada = home.from(coworkers::TABLE).first()?.unwrap();
+    assert_eq!(
+        updated
+            .children
+            .iter()
+            .flat_map(|d| &d.children)
+            .next()
+            .unwrap()
+            .related,
+        Related::Loaded(ada)
+    );
+    Ok(())
+}

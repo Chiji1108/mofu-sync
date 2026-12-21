@@ -297,6 +297,27 @@ impl<R: Record> Query<R> {
     fn clause(&self) -> Result<(String, Vec<SqlValue>)> {
         self.statement(&quote(self.table.name))
     }
+    // Keep the root order and page independent of the number of joined children.
+    pub(crate) fn parent_page(&self, rank: &str) -> Result<(String, Vec<SqlValue>)> {
+        let mut page = self.clone();
+        page.order.extend(
+            self.table
+                .key
+                .iter()
+                .map(|key| format!("{} COLLATE BINARY", quote(key))),
+        );
+        let head = format!(
+            "SELECT row_number() OVER (ORDER BY {}) AS {},{} FROM {}",
+            page.order.join(","),
+            quote(rank),
+            self.table.fields(),
+            quote(self.table.name)
+        );
+        if page.limit.is_none() {
+            page.order.clear();
+        }
+        page.statement(&head)
+    }
     pub(crate) fn statement(&self, head: &str) -> Result<(String, Vec<SqlValue>)> {
         self.grouped_statement(head, &[])
     }

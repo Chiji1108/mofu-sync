@@ -11,6 +11,7 @@ export class Account extends SyncActor<Env> {
       patternOrder: 'anyone',
       days: 'anyone',
       coworkers: 'anyone',
+      assignments: 'anyone',
       repeats: ({ after }) => {
         if (after && after.intervalDays < 1) return reject('Repeat intervals must be positive')
       },

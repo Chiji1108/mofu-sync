@@ -1,0 +1,333 @@
+{
+  "schema": {
+    "version": 1,
+    "tables": [
+      {
+        "name": "patterns",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "id",
+              "name": "PatternID"
+            }
+          },
+          {
+            "name": "label",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "constraints": {
+              "minLength": 1,
+              "maxLength": 80
+            }
+          },
+          {
+            "name": "start",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "time"
+            }
+          },
+          {
+            "name": "kind",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "default": "work",
+            "logical": {
+              "type": "enum",
+              "name": "ShiftKind",
+              "values": [
+                "work",
+                "leave"
+              ]
+            }
+          },
+          {
+            "name": "account",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "account",
+          "paged": true
+        }
+      },
+      {
+        "name": "days",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "id",
+              "name": "DayID"
+            }
+          },
+          {
+            "name": "date",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "date"
+            }
+          },
+          {
+            "name": "pattern",
+            "kind": "text",
+            "nullable": true,
+            "local": false,
+            "logical": {
+              "type": "ref",
+              "table": "patterns",
+              "name": "PatternID"
+            }
+          },
+          {
+            "name": "updatedAt",
+            "kind": "integer",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "instant"
+            }
+          },
+          {
+            "name": "reminder",
+            "kind": "text",
+            "nullable": true,
+            "local": true,
+            "logical": {
+              "type": "time"
+            }
+          },
+          {
+            "name": "account",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [
+          {
+            "name": "days_by_date",
+            "columns": [
+              "account",
+              "date"
+            ]
+          },
+          {
+            "name": "days_by_pattern",
+            "columns": [
+              "account",
+              "pattern"
+            ]
+          }
+        ],
+        "sync": {
+          "actor": "account"
+        }
+      },
+      {
+        "name": "patternOrder",
+        "columns": [
+          {
+            "name": "pattern",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "ref",
+              "table": "patterns",
+              "name": "PatternID"
+            }
+          },
+          {
+            "name": "position",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "account",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "pattern"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "account"
+        }
+      },
+      {
+        "name": "repeats",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "id",
+              "name": "RepeatID"
+            }
+          },
+          {
+            "name": "pattern",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "ref",
+              "table": "patterns",
+              "name": "PatternID"
+            }
+          },
+          {
+            "name": "first",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "date"
+            }
+          },
+          {
+            "name": "intervalDays",
+            "kind": "integer",
+            "nullable": false,
+            "local": false,
+            "constraints": {
+              "exclusiveMinimum": 0
+            }
+          },
+          {
+            "name": "account",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "account"
+        }
+      },
+      {
+        "name": "assignments",
+        "columns": [
+          {
+            "name": "account",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "day",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "ref",
+              "table": "days",
+              "name": "DayID"
+            }
+          },
+          {
+            "name": "coworker",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "ref",
+              "table": "coworkers",
+              "name": "CoworkerID"
+            }
+          },
+          {
+            "name": "role",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "account",
+          "day",
+          "coworker"
+        ],
+        "indexes": [
+          {
+            "name": "by_coworker",
+            "columns": [
+              "account",
+              "coworker"
+            ]
+          }
+        ],
+        "sync": {
+          "actor": "account"
+        }
+      },
+      {
+        "name": "coworkers",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "id",
+              "name": "CoworkerID"
+            }
+          },
+          {
+            "name": "name",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "account",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "account"
+        }
+      }
+    ]
+  }
+}

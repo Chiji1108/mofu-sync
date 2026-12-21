@@ -1,4 +1,6 @@
+mod family;
 use crate::{Id, Query, Record, Result, SqlRow, SqlValue, Subscription, Table};
+pub use family::{Family, FamilyQuery, Many};
 use rusqlite::params_from_iter;
 use std::marker::PhantomData;
 
@@ -62,11 +64,11 @@ impl<R: Record> Query<R> {
         }
     }
 }
-impl<R: Record, T: Record, I: Id> JoinedQuery<R, T, I> {
+impl<R: Record, T: Record, I: Id> Reference<R, T, I> {
     fn read(&self, mut input: SqlRow) -> Result<Joined<R, T, I>> {
-        let relation = self.relation;
+        let relation = self;
         let row = R::read(&input)?;
-        let width = self.query.table.columns.len();
+        let width = self.source.columns.len();
         let related = match input.decode::<Option<I>>(relation.column)? {
             None => Related::None,
             Some(id) if input.values.get(width + relation.key) == Some(&SqlValue::Null) => {
@@ -88,13 +90,15 @@ impl<R: Record, T: Record, I: Id> JoinedQuery<R, T, I> {
         };
         Ok(Joined { row, related })
     }
+}
+impl<R: Record, T: Record, I: Id> JoinedQuery<R, T, I> {
     pub fn all(&self) -> Result<Vec<Joined<R, T, I>>> {
         let (sql, args) = self.query.statement(self.relation.sql)?;
         self.query
             .db
             .sql(&sql, params_from_iter(args))?
             .into_iter()
-            .map(|row| self.read(row))
+            .map(|row| self.relation.read(row))
             .collect()
     }
     pub fn first(&self) -> Result<Option<Joined<R, T, I>>> {

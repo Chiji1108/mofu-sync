@@ -37,7 +37,7 @@ export async function installRevisions(sql: Run, bundle: Bundle) {
   }
 }
 
-type ReadQuery<R extends object, O extends keyof R> = Pick<Query<R, O>, 'all' | 'first' | 'count' | 'select' | 'include'> & {
+type ReadQuery<R extends object, O extends keyof R> = Pick<Query<R, O>, 'all' | 'first' | 'count' | 'select' | 'include' | 'includeMany'> & {
   where(condition: Condition<R>): ReadQuery<R, O>
   orderBy(...orders: Order<R>[]): ReadQuery<R, O>
   limit(count: number, offset?: number): ReadQuery<R, O>

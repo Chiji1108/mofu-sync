@@ -132,6 +132,13 @@
             "account",
             "date"
           ]
+        },
+        {
+          "name": "days_by_pattern",
+          "columns": [
+            "account",
+            "pattern"
+          ]
         }
       ],
       "sync": {
@@ -226,6 +233,62 @@
         "id"
       ],
       "indexes": [],
+      "sync": {
+        "actor": "account"
+      }
+    },
+    {
+      "name": "assignments",
+      "columns": [
+        {
+          "name": "account",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "day",
+          "kind": "text",
+          "nullable": false,
+          "local": false,
+          "logical": {
+            "type": "ref",
+            "table": "days",
+            "name": "DayID"
+          }
+        },
+        {
+          "name": "coworker",
+          "kind": "text",
+          "nullable": false,
+          "local": false,
+          "logical": {
+            "type": "ref",
+            "table": "coworkers",
+            "name": "CoworkerID"
+          }
+        },
+        {
+          "name": "role",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        }
+      ],
+      "key": [
+        "account",
+        "day",
+        "coworker"
+      ],
+      "indexes": [
+        {
+          "name": "by_coworker",
+          "columns": [
+            "account",
+            "coworker"
+          ]
+        }
+      ],
       "sync": {
         "actor": "account"
       }

@@ -11,8 +11,8 @@ export type { Page, PageOptions } from './page.ts'
 export type { RecordKey, RecordStatus, DeliveryIssue } from './delivery.ts'
 export { ActorScope, ScopedSession } from './scope.ts'
 export { ReadRequest, type Reader } from './request.ts'
-import { JoinedQuery, type Reference } from './relations.ts'
-export { Reference, JoinedQuery, type Joined, type Related } from './relations.ts'
+import { JoinedQuery, FamilyQuery, type Reference, type ChildSet } from './relations.ts'
+export { Reference, JoinedQuery, FamilyQuery, type Family, type ChildSet, type Many, type Joined, type Related } from './relations.ts'
 import { Projection, type Selected } from './select.ts'
 import {
   installSchema,
@@ -184,6 +184,9 @@ export class Query<R extends object, D extends keyof R = never, A extends keyof 
   include<T extends object, ID>(reference: Reference<R, T, ID>) {
     if (reference.source.name !== this.table.name) throw new Error('The reference belongs to ' + reference.source.name)
     return new JoinedQuery(this.db, reference, this.selection())
+  }
+  includeMany<C>(path: ChildSet<R, C>) {
+    return new FamilyQuery(this.db, this.table, path, this.selection())
   }
   select<const F extends Selected<R>>(fields: F) {
     return new Selection(this.db, this.table.name, new Projection<R, F>(this.table.name, fields, this.selection()))

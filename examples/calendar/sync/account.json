@@ -135,6 +135,36 @@
       ]
     },
     {
+      "name": "assignments",
+      "key": [
+        "day",
+        "coworker"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "day",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/ref/DayID/days"
+        },
+        {
+          "name": "coworker",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/ref/CoworkerID/coworkers"
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
       "name": "coworkers",
       "key": [
         "id"

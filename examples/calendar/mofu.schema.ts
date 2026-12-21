@@ -18,12 +18,20 @@ export default schema({
       updatedAt: instant(),
       reminder: local(timeOnly({ nullable: true })),
     },
-    { key: 'id', sync: 'account', indexes: { days_by_date: ['account', 'date'] } },
+    { key: 'id', sync: 'account', indexes: { days_by_date: ['account', 'date'], days_by_pattern: ['account', 'pattern'] } },
   ),
   patternOrder: table({ pattern: ref('patterns'), position: integer() }, { key: 'pattern', sync: 'account' }),
   repeats: table(
     { id: id('RepeatID'), pattern: ref('patterns'), first: dateOnly(), intervalDays: integer().positive() },
     { key: 'id', sync: 'account' },
+  ),
+  assignments: table(
+    { account: text(), day: ref('days'), coworker: ref('coworkers'), role: text() },
+    {
+      key: ['account', 'day', 'coworker'],
+      sync: 'account',
+      indexes: { by_coworker: ['account', 'coworker'] },
+    },
   ),
   coworkers: table({ id: id('CoworkerID'), name: text() }, { key: 'id', sync: 'account' }),
 })

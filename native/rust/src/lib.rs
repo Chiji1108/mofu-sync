@@ -15,7 +15,7 @@ pub use logical::{DateOnly, Id, Instant, TimeOnly, new_id};
 mod observe;
 pub use observe::Subscription;
 mod relations;
-pub use relations::{Joined, JoinedQuery, Reference, Related};
+pub use relations::{Family, FamilyQuery, Joined, JoinedQuery, Many, Reference, Related};
 mod page;
 pub use page::{Coverage, Page};
 mod projection;

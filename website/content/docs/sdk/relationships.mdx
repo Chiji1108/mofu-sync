@@ -44,7 +44,7 @@ days: table(
     updatedAt: instant(),
     reminder: local(timeOnly({ nullable: true })),
   },
-  { key: 'id', sync: 'account', indexes: { days_by_date: ['account', 'date'] } },
+  { key: 'id', sync: 'account', indexes: { days_by_date: ['account', 'date'], days_by_pattern: ['account', 'pattern'] } },
 ```
 
 ## Join what is already on the device
@@ -66,6 +66,78 @@ A result has `row` and `related`. The three states let a screen tell an intentio
 | `loaded` | `.loaded(pattern)` | Both rows are in this SQLite snapshot. |
 
 Keep the id when a target is unavailable. A reference describes how to query the relationship. It does not impose a foreign key, cascade deletes or download a target automatically. For replicated parent and child lifetimes, see [table layout](/docs/concepts/synced-tables).
+
+## Load a collection
+
+Follow a reference in reverse with `includeMany`. A pattern has a `row` and a list of `children`. A pattern without any locally stored days still has an entry with an empty list.
+
+```ts title="calendar/relations.ts"
+const shifts = await home.from(patterns).includeMany(relations.days.pattern).all()
+assert.equal(shifts[0]?.children[0]?.id, day)
+```
+
+## Traverse a junction
+
+A day can have several coworkers and a coworker can have several days. Give the assignment its own table so that the role belongs to the pair. The primary key also indexes lookups by account and day. Add the opposite index to look up a coworker's days.
+
+```ts title="calendar/mofu.schema.ts"
+assignments: table(
+  { account: text(), day: ref('days'), coworker: ref('coworkers'), role: text() },
+  {
+    key: ['account', 'day', 'coworker'],
+    sync: 'account',
+    indexes: { by_coworker: ['account', 'coworker'] },
+  },
+),
+```
+
+`including` keeps the assignment and follows its coworker reference. `includingMany` nests this collection under each day. A missing coworker leaves the role and coworker id available.
+
+```ts title="calendar/relations.ts"
+const crew = relations.assignments.day.including(relations.assignments.coworker)
+const schedule = home.from(patterns).orderBy(patterns.c.start.asc()).limit(7)
+  .includeMany(relations.days.pattern.includingMany(crew))
+
+const live = schedule.watch()
+const stop = live.subscribe(() => {
+  if (live.current.state === 'ready') {
+    for (const pattern of live.current.value) {
+      for (const shift of pattern.children) {
+        for (const { row, related } of shift.children) {
+          console.log(shift.row.date, row.role, related.state === 'loaded' ? related.value.name : row.coworker)
+        }
+      }
+    }
+  }
+})
+```
+
+Call `stop()` when the screen closes. Run `pnpm --dir examples/calendar test` for the complete local example.
+
+```swift
+let crew = Assignments.dayRelation.including(Assignments.coworkerRelation)
+let shifts = Days.patternRelation.includingMany(crew)
+let page = home.from(Patterns.table).orderBy(Patterns.label.desc).limit(1).includeMany(shifts)
+let changes = page.watch()
+```
+
+```kotlin
+val crew = Assignments.dayRelation.including(Assignments.coworkerRelation)
+val shifts = Days.patternRelation.includingMany(crew)
+val page = home.from(Patterns).orderBy(Patterns.label.desc()).limit(1).includeMany(shifts)
+val changes = page.watch()
+```
+
+```rust
+let crew = assignments::DAY_RELATION.including(assignments::COWORKER_RELATION);
+let shifts = days::PATTERN_RELATION.including_many(crew);
+let page = home.from(patterns::TABLE).order_by(patterns::LABEL.desc()).limit(1).include_many(shifts);
+let mut changes = page.watch();
+```
+
+One SQLite statement selects the parent page, joins each level within the same actor and returns children in primary key order. `first`, `limit` and offsets apply to parents. A subscription follows changes to all the tables in the path. The query reads local data only. Empty collections do not establish [page coverage](/docs/sdk/delivery#pages).
+
+A long path can return a large number of joined rows. Use a [single snapshot request](/docs/sdk/requests) for independent collections or [typed SQL](/docs/sdk/sql) for custom child ordering, filtering and summaries.
 
 ## Fetch missing targets together
 
