@@ -1,4 +1,5 @@
 import type { Database, Run } from '@mofu-sync/client'
+import { backupBytes } from '@mofu-sync/client/backup'
 import { tabs } from './tabs.ts'
 import { directory, filename, type Job, type Reply } from './protocol.ts'
 
@@ -29,9 +30,9 @@ function connection() {
   function send(job: Job) {
     return new Promise<Success>((resolve, reject) => {
       if (failure) return reject(failure)
-      // Only transfer a private copy. importDatabase never detaches the
+      // Only transfer a private copy. Import and preview never detach the
       // caller's own backup, including after a failed import.
-      if (job.op === 'import') worker.postMessage(job, [job.bytes.buffer])
+      if (job.op === 'import' || job.op === 'snapshot') worker.postMessage(job, [job.bytes.buffer])
       else worker.postMessage(job)
       pending.push({ resolve, reject })
     })
@@ -55,8 +56,27 @@ function fileKey(file: string) {
 
 /** Persistent files never silently fall back to memory. */
 export function browser(file: string): BrowserDatabase {
+  return driver(file)
+}
+
+/** Open a writable copy without allocating OPFS storage or a tab lock. */
+export async function snapshot(backup: Uint8Array | Blob): Promise<BrowserDatabase> {
+  const length = backup instanceof Uint8Array ? backup.byteLength : backup.size
+  if (length > 0x7fffffff) throw new Error('This backup is too large for a WASM memory database')
+  const bytes = await backupBytes(backup)
+  const transport = connection()
+  try {
+    await transport.send({ op: 'snapshot', bytes })
+    return driver(':memory:', transport)
+  } catch (error) {
+    transport.terminate()
+    throw error
+  }
+}
+
+function driver(file: string, transport?: ReturnType<typeof connection>): BrowserDatabase {
   const key = file === ':memory:' ? undefined : fileKey(file)
-  const { send, terminate } = connection()
+  const { send, terminate } = transport ?? connection()
   const listeners = new Set<Watch>()
   const channel = key ? new BroadcastChannel(key + 'commits') : undefined
   const lifetime = Promise.withResolvers<void>()
@@ -177,18 +197,7 @@ export function browser(file: string): BrowserDatabase {
 
 /** Import a consistent, standalone SQLite backup. Never overwrite a store. */
 export async function importDatabase(file: string, backup: Uint8Array | Blob) {
-  const bytes = backup instanceof Uint8Array ? new Uint8Array(backup) : new Uint8Array(await backup.arrayBuffer())
-  if (bytes.length < 512 || new TextDecoder().decode(bytes.subarray(0, 16)) !== 'SQLite format 3\0')
-    throw new Error('Expected a complete SQLite backup')
-  // Reject truncated or padded files before allocating an OPFS pool. The
-  // header's page count is authoritative only when both counters agree.
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const pageSize = view.getUint16(16) === 1 ? 65536 : view.getUint16(16)
-  const pages = view.getUint32(28)
-  const current = view.getUint32(24) === view.getUint32(92)
-  if (pageSize < 512 || (pageSize & (pageSize - 1)) || bytes.length % pageSize ||
-      (current && pages && pages !== bytes.length / pageSize))
-    throw new Error('Expected a complete SQLite backup with matching page size and length')
+  const bytes = await backupBytes(backup)
   if (file === ':memory:') throw new Error('Import into a named persistent file')
   const key = fileKey(file)
   await navigator.locks.request(key + 'open', { ifAvailable: true }, async lock => {

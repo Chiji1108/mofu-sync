@@ -158,6 +158,31 @@ await connected.notebook('home').sync()
 
 Use a separate file for each account and close the previous store on account switch. The Worker [authenticates the request](/docs/guides/sign-in) and the actor authorizes access. Prefer the same origin for session cookies. Call `useActor` on a connected scope for regular refreshes while a screen is visible. WebSockets are optional. The [two-device tutorial](/docs/quickstart) exercises initial download, offline edits and retry.
 
+## Open a copy in memory
+
+[Generate a table viewer](/docs/sdk/sqlite#preview-in-a-browser) from any supported SQLite schema. Or use `open({ snapshot })` directly in Node and in a browser. Supply a trusted, standalone backup matching your schema or baseline. This example runs with the Notes schema.
+
+```ts title="notes/local.ts"
+import assert from 'node:assert/strict'
+// ...
+import { notes, open, preferences } from './generated/mofu.ts'
+
+await using db = await open(':memory:')
+const home = db.notebook('home')
+await home.insertMany(notes, [
+  { id: 'a', title: 'Coffee', draft: 'Buy filters' },
+  { id: 'b', title: 'Tea' },
+])
+// ...
+const snapshot = await db.export()
+await using preview = await open({ snapshot })
+await preview.notebook('home').byKey(notes, 'b').update({ title: 'Coffee' })
+assert.equal((await home.find(notes, 'b'))?.title, 'Tea')
+assert.equal((await preview.notebook('home').find(notes, 'b'))?.title, 'Coffee')
+```
+
+`snapshot` accepts a `Uint8Array`, `Blob` or a file from an input. Mofu verifies the database, applies pending migrations and runs ordinary queries and subscriptions on a writable copy. Supply `identity` for a copy bound to an account. This mode does not connect to a server or persist changes. Close to discard the copy, or call `preview.export()` to keep a new image. Allow memory for the full database and the copy. For a large file, try the [native preview](/docs/sdk/sqlite#preview-your-own-data) instead.
+
 ## Back up or adopt an existing file
 
 Named databases use browser storage private to this origin. Use HTTPS or localhost. Persistent files require OPFS, Web Locks and BroadcastChannel. Storage access can fail in embedded or private contexts. A failed open reports an error. Mofu never silently switches a named database to memory. [Request persistent storage](/docs/guides/keep-browser-data) where appropriate.

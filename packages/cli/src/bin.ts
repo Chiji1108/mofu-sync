@@ -15,6 +15,7 @@ import { parseRenames } from './rename.ts'
 import { init } from './init.ts'
 import { worker } from '../starter/worker.ts'
 import { addExtensions, missingExtension } from '../starter/extensions.ts'
+import { saveBackup } from './backup.ts'
 import { inspect, describe } from './inspect.ts'
 import { pull } from './pull.ts'
 import { preview } from './preview.ts'
@@ -28,6 +29,8 @@ mofu add <extensions...> [--dry-run]
                        link optional types in a starter (escrow, ordered-list, rich-text, spatial)
 mofu inspect --from <db> [--json]
                        show local tables, migrations and delivery counts, without loading a project
+mofu backup --from <db> --out <copy>
+                       save a standalone SQLite copy including committed WAL pages
 mofu pull --from <db>  read SQLite and write an editable schema and a baseline
 mofu migrate --name <change> [--device-sql <file>]
                        write a migration for the device and each actor and generate SDKs
@@ -60,6 +63,7 @@ const { values, positionals } = parseArgs({
     'dry-run': { type: 'boolean', default: false },
     rename: { type: 'string', multiple: true },
     from: { type: 'string' },
+    out: { type: 'string' },
     'preserve-data': { type: 'boolean' },
     name: { type: 'string' },
     check: { type: 'boolean', default: false },
@@ -83,10 +87,11 @@ if (
   (values['dry-run'] && !['migrate', 'add', 'worker'].includes(positionals[0]!)) ||
   (values.targets !== undefined && !['pull', 'init'].includes(positionals[0]!)) ||
   (values.json && positionals[0] !== 'inspect') ||
-  !['init', 'add', 'worker', 'pull', 'inspect', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
+  !['init', 'add', 'backup', 'worker', 'pull', 'inspect', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
   (positionals[0] === 'breaking') !== (values.against !== undefined) ||
-  (['pull', 'inspect'].includes(positionals[0]!) && !values.from) ||
-  (values.from !== undefined && (!values.from || !['pull', 'inspect', 'check', 'migrate'].includes(positionals[0]!))) ||
+  (positionals[0] === 'backup' ? !values.out : values.out !== undefined) ||
+  (['pull', 'inspect', 'backup'].includes(positionals[0]!) && !values.from) ||
+  (values.from !== undefined && (!values.from || !['pull', 'inspect', 'backup', 'check', 'migrate'].includes(positionals[0]!))) ||
   (values['preserve-data'] && (!['migrate', 'check'].includes(positionals[0]!) || !values.from)) ||
   (positionals[0] === 'migrate' && !values.name && !values['dry-run']) ||
   (values.check && positionals[0] !== 'generate') ||
@@ -107,6 +112,12 @@ function attempt<T>(run: () => T): T {
 }
 if (positionals[0] === 'add') {
   await addExtensions(dir, positionals.slice(1), values['dry-run']).catch((e: Error) => stop(e.message))
+  process.exit(0)
+}
+if (positionals[0] === 'backup') {
+  await saveBackup(resolve(values.from!), resolve(values.out!)).catch((e: Error) => stop(e.message))
+  ok('Created a standalone SQLite backup at ' + values.out)
+  note('Keep it private. A backup can contain credentials, local drafts and a device identity.')
   process.exit(0)
 }
 if (positionals[0] === 'inspect') {

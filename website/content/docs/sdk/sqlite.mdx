@@ -24,6 +24,23 @@ Omit `--native` for a TypeScript project. The [starter](/docs/guides/set-up#choo
 
 If the typed query fails on a legacy value, review the column's storage classes and [inferred type](#review-the-inferred-types) before opening a production file.
 
+## Preview in a browser
+
+To explore your tables before writing a screen, choose `react`, `vue`, `svelte` or `solid`. From the installed checkout, use a private folder alongside the new project for both SQLite files.
+
+```sh
+pnpm starter ../viewer --ui vue --from ../app.sqlite
+cd ../viewer
+pnpm exec mofu backup --from ../app.sqlite --out ../preview.sqlite
+pnpm dev
+```
+
+Select **Open a backup** and choose `preview.sqlite`. Change tables to see a count and up to 20 rows. `query.ts` uses one [reactive request](/docs/sdk/requests) per selection so both reads see the same state. Long text is truncated for display. Binary fields show their byte length. **Clear** closes the database and returns to an empty schema.
+
+The app contains your schema, migration SQL and generated queries. It reads rows from a file you choose in the browser. Keep the backup outside the project, especially outside `public/` or any directory served by a dev server. Review schema defaults and SQL literals for private values before sharing source code.
+
+`mofu backup` opens the source read-only and uses SQLite's [Online Backup API](https://www.sqlite.org/backup.html). The new file includes committed WAL pages, excludes unfinished transactions and passes `PRAGMA quick_check` before the CLI publishes it at the requested path. Choose a fresh destination. Existing files are never overwritten. A backup contains the entire database, including any application secrets or replica identity. Delete it when finished.
+
 ## Try a populated file
 
 Run this from the repository root with Node 26 and pnpm 12 after installing the workspace dependencies.
@@ -183,6 +200,8 @@ For an end-to-end example of changing integer ids with `--device-sql`, see [Upgr
 Native apps and widgets use the same file on their device. A watch has its own file and syncs to the same actor. The TypeScript client has a different private storage layout. It refuses to adopt a native Mofu file and vice versa. Use the original app baseline for import and sync data between platforms through the Worker.
 
 ## Back up a TypeScript database
+
+An app can also open a backup from a file picker or a test fixture. Pass a `File`, `Blob` or `Uint8Array` to the [generated snapshot API](/docs/sdk/browser#open-a-copy-in-memory) in Node or the browser.
 
 Node and [browser](/docs/sdk/browser) clients can export a consistent SQLite snapshot, including committed pages in the write-ahead log. Call `await db.export()` outside transaction callbacks. It waits for earlier writes and holds the full image in memory. In Node, try a restore in memory before writing the snapshot to a new file.
 

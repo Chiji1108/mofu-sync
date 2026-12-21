@@ -43,12 +43,13 @@ Run one command from the Mofu checkout. Each creates a **new directory**, instal
 | `pnpm starter ../board --ui svelte` | Svelte and `@mofu-sync/svelte` | `pnpm dev` |
 | `pnpm starter ../board --ui solid` | Solid and `@mofu-sync/solid` | `pnpm dev` |
 | `pnpm starter ../imported --from ../app.sqlite` | [Existing SQLite schema and a baseline](/docs/sdk/sqlite) | `pnpm start` |
+| `pnpm starter ../viewer --ui vue --from ../app.sqlite` | [Browse a private copy in memory](/docs/sdk/sqlite#preview-in-a-browser) | `pnpm dev` |
 
 Add `--native` to any command to [run Swift, Kotlin and Rust](#run-the-native-clients) from the same schema. Choose package names and output paths in `mofu.config.ts`. Relative paths resolve from that file.
 
-The [browser starters](/docs/sdk/browser) open a database by filename. Try adding a task, changing its checkbox and reloading the page. Look in `tasks.ts` for the insert and partial update. The component observes the ordered query with `useQuery`. Use `pnpm build` for a static build. Browser storage belongs to the origin. Applications on the same host and port should use different filenames if they have different schemas.
+The [task apps](/docs/sdk/browser) open a database by filename. Try adding a task, changing its checkbox and reloading the page. Look in `tasks.ts` for the insert and partial update. The component observes the ordered query with `useQuery`. Use `pnpm build` for a static build. Browser storage belongs to the origin. Applications on the same host and port should use different filenames if they have different schemas.
 
-`--from` reads the existing schema and runs `mofu check --from … --preserve-data` on a temporary copy. It creates a Node project whose entry point opens the imported schema in memory with no rows. Review the imported SQL, warnings and inferred types. Run `pnpm preview --from ../app.sqlite` inside the project to try its typed query on a temporary copy of your data.
+`--from` reads the existing schema and runs `mofu check --from … --preserve-data` on a temporary copy. The Node entry point opens the imported schema in memory with no rows. Add `--ui` with any of the four frameworks to generate a table viewer alongside the Node example. Review the imported SQL, warnings and inferred types. Run `pnpm preview --from ../app.sqlite` inside the project to try its typed query on a temporary copy of your data.
 
 Keep the checkout at the same relative path as the app. The `link:` dependencies in `package.json` refer to it. Use the same revision on other machines, or update the links and reinstall after moving a folder. To run the CLI in an existing TypeScript package, link `@mofu-sync/orm` from `packages/orm` and `@mofu-sync/cli` from `packages/cli`. Start with `pnpm exec mofu init --local` or [`mofu pull`](/docs/sdk/sqlite).
 

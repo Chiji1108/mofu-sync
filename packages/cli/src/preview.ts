@@ -3,7 +3,8 @@ import { constraintErrors } from './constraints.ts'
 import { constants, copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { backup, DatabaseSync } from 'node:sqlite'
+import { DatabaseSync } from 'node:sqlite'
+import { onlineCopy } from './backup.ts'
 import { adoptBaseline, existingDDL, type ColumnIR, type Migration, type SchemaIR } from '@mofu-sync/definition/schema'
 import { logicalCheck, verifyDatabase, type History } from './migrations.ts'
 
@@ -129,13 +130,7 @@ export async function preview(path: string, history: History, { preserveData = f
   const folder = mkdtempSync(join(tmpdir(), 'mofu-check-'))
   try {
     const file = join(folder, 'preview.sqlite')
-    const source = new DatabaseSync(path, { readOnly: true, allowExtension: false })
-    try {
-      source.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF')
-      await backup(source, file)
-    } finally {
-      source.close()
-    }
+    await onlineCopy(path, file)
     // Both sides must be the same committed snapshot, even with live writers.
     // Attach the original copy only after all migration statements have run.
     const original = join(folder, 'original.sqlite')

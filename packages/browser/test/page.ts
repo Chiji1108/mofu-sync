@@ -1,5 +1,5 @@
 import './report.ts'
-import { browser, databaseExists, deleteDatabase, importDatabase, importOPFS } from '../src/index.ts'
+import { browser, databaseExists, deleteDatabase, importDatabase, importOPFS, snapshot } from '../src/index.ts'
 
 const out = document.querySelector('#out')!
 const say = (value: string) => { out.textContent += value + '\n' }
@@ -43,6 +43,22 @@ async function run() {
   check(await databaseExists(file), 'open database missing')
   const backup = await a.export()
   const size = backup.byteLength
+  const wal = backup.slice()
+  wal[18] = wal[19] = 2
+  const preview = await snapshot(wal)
+  await preview.transaction(async sql => {
+    await sql('UPDATE counter SET n=99')
+    await sql('CREATE TABLE large AS SELECT randomblob(1048576) AS body')
+  })
+  check(wal[18] === 2 && wal.byteLength === size, 'snapshot altered or detached its input')
+  const resumed = await snapshot(new Blob([await preview.export()]))
+  check((await resumed.transaction(sql => sql('SELECT n FROM counter')))[0]?.n === 99, 'snapshot round trip')
+  check((await b.transaction(sql => sql('SELECT n FROM counter')))[0]?.n === 24, 'snapshot changed source')
+  await Promise.all([preview.close(), resumed.close()])
+  const broken = backup.slice()
+  broken[100] = 0
+  check(await snapshot(broken).then(() => false, () => true), 'opened a damaged in-memory copy')
+  say('writable memory snapshot, growth, recovery, isolation and export')
   check(await importDatabase(file, backup).then(() => false, () => true), 'imported over open file')
   await Promise.all([a.close(), b.close()])
   const crashed = browser(file)

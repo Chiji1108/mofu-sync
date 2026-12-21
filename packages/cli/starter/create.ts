@@ -4,15 +4,18 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
+import { top } from '../src/names.ts'
+import type { SchemaIR } from '@mofu-sync/definition/schema'
 import { samples } from './samples.ts'
 import { nativeFiles } from './native.ts'
 
-const help = `pnpm starter <new-directory> [--native] [--ui react|vue|svelte|solid | --from <db>]
+const help = `pnpm starter <new-directory> [--native] [--ui react|vue|svelte|solid] [--from <db>]
 
 Start a local TypeScript project with SQLite. Link this Mofu checkout,
 install dependencies with pnpm, and generate the SDK. The default app runs
 in Node. --ui starts a browser project. --native also generates Swift,
-Kotlin and Rust with runnable projects. --from imports schema only and checks a temporary copy.`
+Kotlin and Rust with runnable projects. --from imports schema only and checks
+a temporary copy. Combine --ui and --from to preview a backup in your browser.`
 const root = realpathSync(join(import.meta.dirname, '../../..'))
 const cli = join(root, 'packages/cli/src/bin.ts')
 const web = join(root, 'examples/notes/web')
@@ -48,14 +51,14 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
     name: 'local-app', private: true, type: 'module', packageManager: json(join(root, 'package.json')).packageManager,
     scripts: {
       ...(ui ? { dev: 'vite', build: 'vite build' } : { start: 'node main.ts' }),
-      ...(source && { preview: 'node preview.ts' }),
+      ...(source && { start: 'node main.ts', preview: 'node preview.ts' }),
       ...(native && { swift: 'swift run LocalApp', kotlin: 'gradle --quiet run', rust: 'cargo run --quiet' }),
       generate: 'mofu generate',
       check: 'mofu generate --check && mofu check && ' + check,
     },
     dependencies: {
       '@mofu-sync/orm': link('orm'),
-      ...(ui && { ['@mofu-sync/' + ui]: link(ui), ...versions(frameworks[ui].dependencies) }),
+      ...(ui && { '@mofu-sync/browser': link('browser'), ['@mofu-sync/' + ui]: link(ui), ...versions(frameworks[ui].dependencies) }),
     },
     devDependencies: {
       '@mofu-sync/cli': link('cli'),
@@ -78,7 +81,11 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
     + (native ? '.build/\n.swiftpm/\n.gradle/\n.kotlin/\nbuild/\ntarget/\n' : ''))
   // Don't install in a parent workspace, even when creating a nested project.
   write('pnpm-workspace.yaml', 'packages: []\n')
-  if (ui) {
+  if (ui && source) {
+    files('preview/web')
+    files('preview/' + ui)
+    cpSync(join(import.meta.dirname, ui, 'vite.config.ts'), join(dir, 'vite.config.ts'))
+  } else if (ui) {
     files('web')
     files(ui)
   } else if (!source) cpSync(join(import.meta.dirname, 'local.ts'), join(dir, 'main.ts'))
@@ -94,7 +101,13 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
     mofu('check', '--from', source, '--preserve-data')
     mofu('generate')
     cpSync(join(import.meta.dirname, 'preview.ts'), join(dir, 'preview.ts'))
-    for (const [path, lines] of Object.entries(samples(json(join(dir, 'sync/schema.ir.json'))))) {
+    const schema: SchemaIR = json(join(dir, 'sync/schema.ir.json'))
+    if (ui) {
+      const file = join(dir, 'query.ts')
+      const entries = schema.tables.map(t => '  preview(model.' + top(t.name) + '),')
+      writeFileSync(file, readFileSync(file, 'utf8').replace('  // sample', () => entries.join('\n')))
+    }
+    for (const [path, lines] of Object.entries(samples(schema))) {
       if (path !== 'main.ts' && !native) continue
       const input = path === 'main.ts' ? 'import.ts' : 'imported/' + path
       const template = readFileSync(join(import.meta.dirname, input), 'utf8')
@@ -114,7 +127,7 @@ function main() {
     },
   })
   if (values.help) return console.log(help)
-  if (positionals.length !== 1 || !positionals[0] || values.from === '' || (values.from && values.ui)
+  if (positionals.length !== 1 || !positionals[0] || values.from === ''
     || (values.ui !== undefined && !Object.hasOwn(frameworks, values.ui))) throw new Error(help)
   const target = resolve(positionals[0])
   const parent = realpathSync(dirname(target))
@@ -136,6 +149,7 @@ function main() {
   if (values.from) {
     console.log('The app opens an empty, in-memory database. Your source data was left in place.')
     console.log('To run the typed sample on a temporary copy, use pnpm preview --from <file> inside the app.')
+    if (values.ui) console.log('For the browser, prepare a private backup with pnpm exec mofu backup --from <file> --out <copy>.')
   }
 }
 

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { constants, DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type { Database, Run } from '@mofu-sync/client'
+import { backupBytes } from '@mofu-sync/client/backup'
 import { reentry, statement } from './statement.ts'
 
 // Never replace the host's authorizer on a caller-supplied connection.
@@ -25,7 +26,23 @@ function readTables(db: DatabaseSync, query: string): string[] {
 export function sqlite(
   source: string | DatabaseSync = ':memory:',
 ): Database<DatabaseSync> & AsyncDisposable & { close(): Promise<void>; notify(): void; export(): Promise<Uint8Array<ArrayBuffer>> } {
-  const db = typeof source === 'string' ? new DatabaseSync(source) : source
+  return typeof source === 'string' ? adapter(new DatabaseSync(source), true) : adapter(source, false)
+}
+
+export async function snapshot(backup: Uint8Array | Blob) {
+  const bytes = await backupBytes(backup)
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.deserialize(bytes)
+    if (db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new Error('Invalid SQLite backup')
+    return adapter(db, true)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+function adapter(db: DatabaseSync, owned: boolean): ReturnType<typeof sqlite> {
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON')
   const listeners = new Set<() => void>()
   // Distinguish reentry through await from a concurrent task that should
@@ -134,7 +151,7 @@ export function sqlite(
     closed = true
     await last
     callback.disable()
-    if (typeof source === 'string') db.close()
+    if (owned) db.close()
   }
   const close = () => inTransactionCallback() ? Promise.reject(reentry()) : (closing ??= drain())
   return {
@@ -149,7 +166,7 @@ export function sqlite(
       if (bytes[18] === 2 && bytes[19] === 2) bytes[18] = bytes[19] = 1
       return bytes
     }),
-    readTables: typeof source === 'string' ? async (_sql, query) => readTables(db, query) : undefined,
+    readTables: owned ? async (_sql, query) => readTables(db, query) : undefined,
     transaction: (body) => transaction('BEGIN IMMEDIATE', body),
     readTransaction: (body) => transaction('BEGIN DEFERRED', body),
     committed,

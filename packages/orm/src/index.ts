@@ -67,7 +67,7 @@ export { PendingChangesError, UnavailableError, AnotherIdentityError } from '@mo
 
 type Storage = { file: string; database?: never } | { database: Database; file?: never }
 type Remote = { server: string; identity: string }
-type Configuration = Storage & (Remote | { server?: never; identity?: string }) & {
+type Configuration = Storage & { snapshot?: never } & (Remote | { server?: never; identity?: string }) & {
   token?(): Promise<string | null>
   realtime?: boolean
   pollInterval?: number | false
@@ -75,7 +75,15 @@ type Configuration = Storage & (Remote | { server?: never; identity?: string }) 
   formats?: import('@mofu-sync/definition/merge').Merged[]
   keepDays?: number
 }
-export type OpenOptions = string | Configuration
+type FromBackup = {
+  /** A private, writable in-memory copy. Network sync is disabled. */
+  snapshot: Uint8Array | Blob
+  identity?: string
+  file?: never
+  database?: never
+  server?: never
+}
+export type OpenOptions = string | Configuration | FromBackup
 type Opened<S extends object, O> = Store<S> & (O extends Remote ? { readonly sync: NonNullable<Store<S>['sync']> } : {})
 type Shutdown = (options?: { force?: boolean }) => Promise<void>
 type Row = Record<string, unknown>
@@ -531,11 +539,20 @@ export class Store<S extends object> extends Session {
 
 export function openDatabase<S extends object, O extends OpenOptions>(bundle: Bundle, tables: S, options: O): Promise<Opened<S, O>>
 export async function openDatabase<S extends object>(bundle: Bundle, tables: S, options: OpenOptions): Promise<Store<S>> {
-  const config: Configuration = typeof options === 'string' ? { file: options } : options
-  if ((config.file === undefined) === (config.database === undefined))
-    throw new Error('Pass either a file name or an existing database adapter')
+  const source = typeof options === 'string' ? { file: options } : options
+  let config: Configuration
   let database: Database
   let shutdown: Shutdown | undefined
+  if (source.snapshot !== undefined) {
+    if (Object.keys(source).some(name => name !== 'snapshot' && name !== 'identity'))
+      throw new Error('A snapshot is a local memory copy. Only snapshot and identity are supported.')
+    const { snapshot } = await import('#sqlite')
+    const owned = await snapshot(source.snapshot)
+    shutdown = owned.close.bind(owned)
+    config = { database: owned, identity: source.identity }
+  } else config = source
+  if ((config.file === undefined) === (config.database === undefined))
+    throw new Error('Pass either a file name or an existing database adapter')
   if (config.file !== undefined) {
     if (!config.file || config.file.includes('\0')) throw new Error('Expected a database filename or :memory:')
     const { sqlite } = await import('#sqlite')

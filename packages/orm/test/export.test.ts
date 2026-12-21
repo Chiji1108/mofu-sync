@@ -135,3 +135,27 @@ test('calls from an independent task queue normally and a child can reenter afte
   assert.equal((await waiting)?.title, 'Now committed')
   assert.deepEqual(await later, await waiting)
 })
+
+test('a snapshot is an independent writable in-memory copy, even with a WAL header', async () => {
+  await using original = await open(':memory:')
+  await original.insert(notes, { id: '1', title: 'Before' })
+  const backup = await original.export()
+  backup[18] = backup[19] = 2
+  const buffer = Buffer.concat([Buffer.alloc(30), backup]).subarray(30)
+  const pristine = buffer.slice().toString('hex')
+  await using first = await open({ snapshot: buffer })
+  assert.equal((await first.find(notes, '1'))?.title, 'Before')
+  await first.byKey(notes, '1').update({ title: 'After', preview: new Uint8Array(1024 * 1024) })
+  await using second = await open({ snapshot: new Blob([await first.export()]) })
+  assert.equal((await second.find(notes, '1'))?.preview?.byteLength, 1024 * 1024)
+  assert.equal((await original.find(notes, '1'))?.title, 'Before')
+  assert.equal(buffer.toString('hex'), pristine)
+  await assert.rejects(open({ snapshot: backup.subarray(0, -1) }), /complete SQLite backup/)
+  // @ts-expect-error A backup copy cannot be used as a second syncing device.
+  await assert.rejects(open({ snapshot: backup, server: 'https://example.com', identity: 'x' }), /local memory copy/)
+  const broken = backup.slice()
+  broken[100] = 0
+  await assert.rejects(open({ snapshot: broken }), /backup|malformed|database/i)
+  await using again = await open({ snapshot: backup })
+  assert.equal((await again.find(notes, '1'))?.title, 'Before')
+})

@@ -81,3 +81,42 @@ test('missing paths and incompatible flags never create an empty database', t =>
     assert.equal(existsSync(path), false)
   }
 })
+
+test('backup publishes one standalone copy, with only committed WAL pages and no project code', t => {
+  const { path, cwd } = fixture(t)
+  using source = new DatabaseSync(path)
+  source.exec(`PRAGMA journal_mode=WAL; PRAGMA user_version=47; PRAGMA application_id=91;
+    CREATE TABLE things(id INTEGER PRIMARY KEY, name TEXT, data BLOB);
+    INSERT INTO things VALUES(1, 'private-row', X'0001ff');
+    BEGIN IMMEDIATE; INSERT INTO things VALUES(2, 'uncommitted', NULL)`)
+  const originals = [path, path + '-wal'].map(file => readFileSync(file))
+  const copy = join(cwd, 'go outside.sqlite')
+  const run = (output: string, input = path) =>
+    spawnSync(process.execPath, [bin, 'backup', '--from', input, '--out', output], { cwd, encoding: 'utf8' })
+  const result = run(copy)
+  assert.equal(result.status, 0, result.stderr)
+  assert.doesNotMatch(result.stdout, /private-row|uncommitted/)
+  for (const ext of ['-wal', '-shm', '-journal']) assert.ok(!existsSync(copy + ext))
+  const bytes = readFileSync(copy)
+  assert.equal(bytes[18], 1)
+  assert.equal(bytes[19], 1)
+  using restored = new DatabaseSync(':memory:')
+  restored.deserialize(bytes)
+  assert.equal(restored.prepare('PRAGMA user_version').get()?.user_version, 47)
+  assert.equal(restored.prepare('PRAGMA application_id').get()?.application_id, 91)
+  assert.deepEqual(restored.prepare('SELECT name, hex(data) AS h FROM things').all().map(r => [r.name, r.h]), [['private-row', '0001FF']])
+  assert.equal(run(copy).status, 2)
+  assert.deepEqual(readFileSync(copy), bytes)
+  assert.equal(run(path).status, 2)
+  assert.equal(run(path + '-journal').status, 2)
+  const conflict = join(cwd, 'another.sqlite')
+  writeFileSync(conflict + '-wal', 'keep')
+  assert.equal(run(conflict).status, 2)
+  assert.ok(!existsSync(conflict))
+  assert.equal(readFileSync(conflict + '-wal', 'utf8'), 'keep')
+  assert.equal(run(copy + '.missing', path + '.missing').status, 2)
+  assert.ok(!existsSync(copy + '.missing'))
+  assert.ok(!existsSync(path + '.missing'))
+  assert.deepEqual([path, path + '-wal'].map(file => readFileSync(file)), originals)
+  source.exec('ROLLBACK')
+})

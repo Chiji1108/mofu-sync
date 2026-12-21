@@ -176,8 +176,40 @@ async function transfer(api: Sqlite3Static, job: Extract<Job, { op: 'import' | '
   return []
 }
 
+function restore(api: Sqlite3Static, bytes: Uint8Array) {
+  if (connection || pool) throw new Error('Open a snapshot in a fresh worker')
+  const c = api.capi
+  const db = new api.oo1.DB(':memory:')
+  try {
+    // RESIZEABLE requires SQLite's allocator. FREEONCLOSE transfers
+    // ownership to SQLite even when sqlite3_deserialize returns an error.
+    const size = bytes.byteLength
+    const pointer = c.sqlite3_malloc(size)
+    if (!pointer) throw new Error('Not enough memory to open this SQLite backup')
+    try {
+      api.wasm.heap8u().set(bytes, pointer)
+    } catch (error) {
+      c.sqlite3_free(pointer)
+      throw error
+    }
+    const rc = c.sqlite3_deserialize(db, 'main', pointer, size, size,
+      c.SQLITE_DESERIALIZE_FREEONCLOSE | c.SQLITE_DESERIALIZE_RESIZEABLE)
+    if (rc !== c.SQLITE_OK || db.selectValue('PRAGMA quick_check') !== 'ok')
+      throw new Error('Invalid SQLite backup')
+    configure(api, db)
+    connection = db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
 async function handle(job: Job): Promise<Reply> {
   const api = await (sqlite ??= init())
+  if (job.op === 'snapshot') {
+    restore(api, job.bytes)
+    return { ok: true, rows: [] }
+  }
   if (job.op === 'export' || job.op === 'import' || job.op === 'exists') {
     try {
       return { ok: true, rows: await transfer(api, job) }

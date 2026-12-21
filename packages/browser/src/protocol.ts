@@ -4,6 +4,7 @@ export type Job =
   | { op: 'run'; query: string; args: unknown[] }
   | { op: 'reads'; query: string }
   | { op: 'commit' | 'rollback' }
+  | { op: 'snapshot'; bytes: Uint8Array<ArrayBuffer> }
   | { op: 'import'; file: string; bytes: Uint8Array<ArrayBuffer> }
   | { op: 'export'; file: string }
   | { op: 'exists'; file: string }

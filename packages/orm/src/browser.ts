@@ -1,1 +1,1 @@
-export { browser as sqlite } from '@mofu-sync/browser'
+export { browser as sqlite, snapshot } from '@mofu-sync/browser'
