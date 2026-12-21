@@ -502,7 +502,7 @@ export async function openDatabase<S extends object>(bundle: Bundle, tables: S, 
   }
 }
 export { copy, type Copy, type Bound } from './copy.ts'
-export { sql, countRows, type Expression } from './select.ts'
+export { sql, countRows, countValues, countDistinct, sum, avg, min, max, type Expression } from './select.ts'
 export { arrival, isPending } from './status.ts'
 
 export class Selection<R, F extends Selected<R>> {
@@ -517,6 +517,13 @@ export class Selection<R, F extends Selected<R>> {
   groupBy(...by: Column<R, any>[]) {
     return new Selection(this.db, this.table, this.query.grouped(by))
   }
+  /** Sort by a selected result, including a computed aggregate. */
+  orderBy(key: keyof F & string, direction: 'asc' | 'desc' = 'asc') {
+    return new Selection(this.db, this.table, this.query.ordered(key, direction))
+  }
+  limit(n: number, offset = 0) {
+    return new Selection(this.db, this.table, this.query.limited(n, offset))
+  }
   perGroup(n: number, ...by: Column<R, any>[]) {
     return new Selection(this.db, this.table, this.query.grouped(by, n))
   }
@@ -530,11 +537,11 @@ export class Selection<R, F extends Selected<R>> {
   }
   watchFirst() {
     const source = this.db.observeRows(this.query.tables, this.query.one())
-    return project(source, values => this.query.read(values)[0])
+    return project(source, values => this.query.read(values)[0], this.query.decoder(true))
   }
   watch() {
     const source = this.db.observeRows(this.query.tables, this.query.statement())
-    return project(source, values => this.query.read(values), this.query)
+    return project(source, values => this.query.read(values), this.query.decoder(false))
   }
 }
 

@@ -206,7 +206,7 @@ impl<R> std::ops::Not for Filter<R> {
         self
     }
 }
-pub struct Order<R>(String, PhantomData<R>);
+pub struct Order<R>(pub(crate) String, pub(crate) PhantomData<R>);
 pub struct Assignment<R>(&'static str, bool, Result<SqlValue>, PhantomData<R>);
 
 #[derive(Clone)]
@@ -298,6 +298,13 @@ impl<R: Record> Query<R> {
         self.statement(&quote(self.table.name))
     }
     pub(crate) fn statement(&self, head: &str) -> Result<(String, Vec<SqlValue>)> {
+        self.grouped_statement(head, &[])
+    }
+    pub(crate) fn grouped_statement(
+        &self,
+        head: &str,
+        groups: &[&str],
+    ) -> Result<(String, Vec<SqlValue>)> {
         let mut sql = head.to_string();
         let mut values = Vec::new();
         if let Some(scope) = &self.scope {
@@ -316,6 +323,14 @@ impl<R: Record> Query<R> {
             for v in &f.args {
                 values.push(v.clone().map_err(Error::Value)?);
             }
+        }
+        if !groups.is_empty() {
+            sql += " GROUP BY ";
+            sql += &groups
+                .iter()
+                .map(|c| quote(c))
+                .collect::<Vec<_>>()
+                .join(",");
         }
         if !self.order.is_empty() {
             sql += " ORDER BY ";

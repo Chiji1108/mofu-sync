@@ -32,7 +32,7 @@ export const camel = (s: string) => pascal(s).replace(/^./, (c) => c.toLowerCase
 export const builtins = new Set(
   (
     'Self Any AnyObject Never Unit Int Set String Data Date Instant TimeOnly DateOnly Int64 Double Bool Boolean Long ByteArray List Map ' +
-    'MofuDate MofuTime MofuID MofuEnum MofuRecord MofuTable MofuKey MofuColumn MofuActor MofuScope MofuSchema MofuRow MofuDatabase MofuClient MofuReference MofuInserts MofuScopes MofuSelection MofuFilter MofuValue MofuRequest MofuTransaction MofuReader MofuPage MofuRows MofuActor MofuOrder MofuUpload MofuError MofuFieldRule MofuMutation MofuInput MofuValidationIssue MofuValidationException MofuValidationError JSONValue MofuRecordStatus MofuRelated MofuIDTag ' +
+    'MofuDate MofuTime MofuID MofuEnum MofuRecord MofuTable MofuKey MofuColumn MofuActor MofuScope MofuSchema MofuRow MofuDatabase MofuClient MofuReference MofuInserts MofuScopes MofuSelectable MofuExpression MofuPair MofuTriple MofuProjection MofuProjectionFirst MofuProjectedRows MofuSelection MofuFilter MofuValue MofuRequest MofuTransaction MofuReader MofuPage MofuRows MofuActor MofuOrder MofuUpload MofuError MofuFieldRule MofuMutation MofuInput MofuValidationIssue MofuValidationException MofuValidationError JSONValue MofuRecordStatus MofuRelated MofuIDTag ' +
     'Queries Codec Codecs SQLValue Bundle OpenOptions Uint8Array Record Element Scalar Attachment MofuSet MofuMap MofuElement MofuScalar MofuAttachment ' +
     'Option None Some Ok Err Send Sync Result Clone Debug Eq PartialEq Ord PartialOrd Hash ValueCodec Row ReturnType'
   ).split(' '),

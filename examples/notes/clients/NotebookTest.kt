@@ -115,3 +115,36 @@ class CheckedSqlTest {
         }
     }
 }
+
+class ProjectionTest {
+    @Test
+    fun groupedNotes() = runBlocking<Unit> {
+        MofuDatabase.open(Sync.schema).use { db ->
+            val home = db.notebook("home")
+            val grouped = home.from(Notes)
+                .select(Notes.starred, Notes.views.sum(), Notes.rating.avg())
+                .groupBy(Notes.starred)
+                .orderBy(Notes.views.sum().desc())
+            val updates = grouped.watch().produceIn(this)
+            assertEquals(0, updates.receive().size)
+            val empty = home.from(Notes).select(countRows(), Notes.views.sum(), Notes.rating.max()).first()
+            assertEquals(Triple(0L, null, null), empty)
+            home.insertMany(listOf(
+                Notes.input("a", "Tea").set(Notes.views, 3).set(Notes.starred, true).set(Notes.rating, 2.0),
+                Notes.input("b", "Milk").set(Notes.views, 1),
+                Notes.input("c", "Tea").set(Notes.views, 5).set(Notes.starred, true).set(Notes.rating, 4.0),
+            ))
+            assertEquals(listOf(Triple(true, 8L, 3.0), Triple(false, 1L, null)), updates.receive())
+            updates.cancel()
+            val titles = home.from(Notes).orderBy(Notes.title.asc()).select(Notes.title).limit(2).all()
+            assertEquals(listOf("Milk", "Tea"), titles)
+            val stats = home.fetch {
+                first(from(Notes).select(Notes.title.countDistinct(), Notes.rating.count(), Notes.title.min()))
+            }
+            assertEquals(Triple(2L, 2L, "Milk"), stats)
+            assertFailsWith<IllegalArgumentException> {
+                home.from(Notes).select(Notes.title, Notes.views.sum()).all()
+            }
+        }
+    }
+}

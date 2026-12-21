@@ -18,6 +18,8 @@ mod relations;
 pub use relations::{Joined, JoinedQuery, Reference, Related};
 mod page;
 pub use page::{Coverage, Page};
+mod projection;
+pub use projection::{Aggregate, Projection, Select, count_rows};
 mod query;
 mod replica;
 pub use replica::ReplicaOptions;

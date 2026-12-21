@@ -243,7 +243,6 @@ object Queries {
     }
     fun removePreference(id: Long): MofuTransaction.() -> Unit = {
         databaseSQL("DELETE FROM preferences WHERE id = ?;", listOf(Codecs.integer.toSql(id)))
-        Unit
     }
     data class SavePreferenceRow(
         val id: Long,

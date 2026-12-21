@@ -37,7 +37,7 @@ Run `pnpm --dir examples/notes local` from the checkout. The script opens a temp
 
 ```ts title="notes/local.ts"
 import assert from 'node:assert/strict'
-import { add } from '@mofu-sync/orm'
+import { add, avg, sum } from '@mofu-sync/orm'
 import { notes, open } from './generated/mofu.ts'
 
 await using db = await open(':memory:')
@@ -137,6 +137,73 @@ Omission, null and a default are distinct. `Notes.input` and `notes::input` requ
 For a composite key, supply every component in the generated key factory or pass a named object in TypeScript. An actor scope fills in its own part. If the primary key is globally unique, an upsert in another actor fails. To reuse identifiers across actors, include the required actor column in the physical primary key.
 
 Use `updateReturning` and `deleteReturning` on Swift and Kotlin, `update_returning` and `delete_returning` on Rust, or `{ returning: true }` on TypeScript. Returned values describe the local statement, before later trigger edits or a server decision. A multi-row update has no guaranteed return order.
+
+## Select and aggregate
+
+Fetch only the fields a screen needs. For a breakdown by star status, sum the views and average the ratings in SQLite. Order the groups by total views. The same selection supports `.all()`, `.first()` and `.watch()`. Every example reads the current notebook, including offline edits.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/local.ts"
+import { add, avg, sum } from '@mofu-sync/orm'
+// ...
+const { starred, views, rating } = notes.c
+const grouped = home.from(notes)
+  .select({ starred, views: sum(views), rating: avg(rating) })
+  .groupBy(starred)
+  .orderBy('views', 'desc')
+```
+
+The result has named fields. `.orderBy` after `.select` accepts one of those names. Pass the selection to `useQuery` in a [web app](/docs/sdk/browser).
+
+</Tab>
+<Tab value="Swift">
+
+```swift title="notes/clients/Notebook.swift"
+let grouped = home.from(Notes.table)
+  .select(Notes.starred, Notes.views.sum(), Notes.rating.avg())
+  .groupBy(Notes.starred)
+  .orderBy(Notes.views.sum().desc)
+var updates = grouped.watch().makeAsyncIterator()
+```
+
+One column returns its value, two return `MofuPair` and three return `MofuTriple`. Use the `first`, `second` and `third` properties. For SwiftUI, build the same selection on `Notes.table.all` and pass it to `@MofuQuery` in a scoped environment.
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="notes/clients/NotebookTest.kt"
+val grouped = home.from(Notes)
+    .select(Notes.starred, Notes.views.sum(), Notes.rating.avg())
+    .groupBy(Notes.starred)
+    .orderBy(Notes.views.sum().desc())
+```
+
+Collect `grouped.watch()` as a Flow. One field returns a scalar. Destructure a `Pair` or `Triple` for two or three fields.
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="notes/clients/notebook.rs"
+use notes::{RATING, STARRED, TABLE, TITLE, VIEWS};
+// ...
+let grouped = home
+    .from(TABLE)
+    .select((STARRED, VIEWS.sum(), RATING.avg()))
+    .group_by(STARRED)
+    .order_by(VIEWS.sum().desc());
+let mut updates = grouped.watch();
+```
+
+Select a single column or a tuple of two to six fields. This query yields `(bool, Option<i64>, Option<f64>)` per group.
+
+</Tab>
+</Tabs>
+
+`countRows()` counts rows, `column.count()` counts non-null values and `column.countDistinct()` counts distinct non-null values. In TypeScript use `countValues(column)` and `countDistinct(column)`. Rust uses `count_rows()` and `count_distinct()`. `sum`, `avg`, `min` and `max` return a nullable value. For example, a notebook can have views and no ratings yet.
+
+Include each plain selected column in `groupBy` when aggregating. Repeat the grouping method for multiple keys in Swift or Rust. Mofu checks the built-in expressions when preparing the query. Use [typed SQL](/docs/sdk/sql) for wider named results, computed grouping keys or `HAVING`.
 
 ## Add sync later
 

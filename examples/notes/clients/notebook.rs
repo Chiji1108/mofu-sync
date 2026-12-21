@@ -94,14 +94,72 @@ async fn checked_sql() -> Result<()> {
     assert_eq!(stats[0].title, "Tea");
 
     assert_eq!(queries::by_title(&home, None).all()?.len(), 1);
-    assert!(queries::by_title(&home, Some("Coffee".into())).all()?.is_empty());
+    assert!(
+        queries::by_title(&home, Some("Coffee".into()))
+            .all()?
+            .is_empty()
+    );
     let buckets = queries::view_buckets(&home, 2).all()?;
-    assert_eq!(buckets.iter().map(|b| b.total).collect::<Vec<_>>(), [1, 0, 0]);
+    assert_eq!(
+        buckets.iter().map(|b| b.total).collect::<Vec<_>>(),
+        [1, 0, 0]
+    );
     queries::save_preference(&db, 1, "light")?;
     let saved = queries::save_preference(&db, 1, "dark")?;
     assert_eq!(saved[0].value, "dark");
     assert_eq!(queries::settings(&db).all()?[0].value, "dark");
     queries::remove_preference(&db, 1)?;
     assert!(queries::settings(&db).all()?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn grouped_notes() -> Result<()> {
+    use mofu_sync::count_rows;
+    use notes::{RATING, STARRED, TABLE, TITLE, VIEWS};
+
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("home")?;
+    let grouped = home
+        .from(TABLE)
+        .select((STARRED, VIEWS.sum(), RATING.avg()))
+        .group_by(STARRED)
+        .order_by(VIEWS.sum().desc());
+    let mut updates = grouped.watch();
+    assert!(updates.next().await?.is_empty());
+    let empty = home
+        .from(TABLE)
+        .select((count_rows(), VIEWS.sum(), RATING.max()))
+        .first()?;
+    assert_eq!(empty, Some((0, None, None)));
+    home.insert_many([
+        notes::input("a", "Tea")
+            .set(VIEWS, 3)
+            .set(STARRED, true)
+            .set(RATING, Some(2.0)),
+        notes::input("b", "Milk").set(VIEWS, 1),
+        notes::input("c", "Tea")
+            .set(VIEWS, 5)
+            .set(STARRED, true)
+            .set(RATING, Some(4.0)),
+    ])?;
+    assert_eq!(
+        updates.next().await?,
+        [(true, Some(8), Some(3.0)), (false, Some(1), None)]
+    );
+    assert_eq!(
+        home.from(TABLE)
+            .order_by(TITLE.asc())
+            .select(TITLE)
+            .limit(2)
+            .all()?,
+        ["Milk", "Tea"]
+    );
+    let summary = home
+        .from(TABLE)
+        .select((TITLE.count_distinct(), RATING.count(), TITLE.min()))
+        .first()?;
+    assert_eq!(summary, Some((2, 2, Some("Milk".into()))));
+    assert!(home.from(TABLE).select((TITLE, VIEWS.sum())).all().is_err());
     Ok(())
 }

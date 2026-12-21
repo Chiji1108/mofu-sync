@@ -31,6 +31,9 @@ Use the underlying `db` for cross-actor and local-only tables. Include the actor
 | `.orderBy(tasks.c.title.asc(), tasks.c.id.asc())` | Use a stable tie breaker. `nullsLast()` is useful for pending rows. |
 | `.limit(25, 50)` | Bound a local query. Server coverage is tracked by the [partition](/docs/reference/client#a-partition). |
 | `.select({ title: tasks.c.title })` | Decode just the chosen fields. A projection also supports grouping and `perGroup`. |
+| `.select({ done: tasks.c.done, n: countRows() }).groupBy(tasks.c.done).orderBy('n', 'desc')` | [Aggregate by a column](/docs/sdk/local#select-and-aggregate) and sort by a selected name. |
+| `countRows(filter)`, `countValues(column)`, `countDistinct(column)` | Count matching rows or non-null values. |
+| `sum(column)`, `avg(column)`, `min(column)`, `max(column)` | Return a nullable aggregate. Sum and average require numeric input. |
 | `.all()`, `.first()`, `.count()` | Execute a query locally. Count rows before projecting. |
 | `.watch()`, `.watchFirst()`, `.watchCount()` | Observe a list, the first result or the count before projection. Read `current` and register a callback with `subscribe`. The returned function cancels the subscription. |
 

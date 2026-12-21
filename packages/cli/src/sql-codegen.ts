@@ -116,7 +116,7 @@ export function kotlinSQL(plans: QueryIR[]) {
           ...plan.result.map((p, i) => '                ' + codec(p.type) + '.fromSql(row.values[' + i + ']),'),
           '            )',
           '        }',
-        ] : ['        ' + call, '        Unit']),
+        ] : ['        ' + call]),
         '    }',
       ]
     }),

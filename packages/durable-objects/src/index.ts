@@ -517,5 +517,5 @@ export abstract class SyncActor<Env = unknown> extends DurableObject<Env> {
   }
 }
 
-export { sql, countRows, type Expression } from '@mofu-sync/orm/select'
+export { sql, countRows, countValues, countDistinct, sum, avg, min, max, type Expression } from '@mofu-sync/orm/select'
 export type { Authenticate, Principal, Session, Target } from './session.ts'

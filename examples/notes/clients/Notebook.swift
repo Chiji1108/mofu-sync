@@ -96,3 +96,31 @@ func notebookWalkthrough() async throws {
   try await db.execute(Queries.RemovePreference(id: 1))
   #expect(try await db.fetch(Queries.Settings()).isEmpty)
 }
+
+@Test(.timeLimit(.minutes(1))) func projectNotes() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  let home = try db.notebook("home")
+  let grouped = home.from(Notes.table)
+    .select(Notes.starred, Notes.views.sum(), Notes.rating.avg())
+    .groupBy(Notes.starred)
+    .orderBy(Notes.views.sum().desc)
+  var updates = grouped.watch().makeAsyncIterator()
+  #expect(try await updates.next()?.isEmpty == true)
+  let empty = try await home.from(Notes.table).select(countRows(), Notes.views.sum(), Notes.rating.max()).first()
+  #expect(empty?.first == 0 && empty?.second == nil && empty?.third == nil)
+  _ = try await home.insertMany([
+    Notes.input(id: "a", title: "Tea").set(Notes.views, 3).set(Notes.starred, true).set(Notes.rating, 2),
+    Notes.input(id: "b", title: "Milk").set(Notes.views, 1),
+    Notes.input(id: "c", title: "Tea").set(Notes.views, 5).set(Notes.starred, true).set(Notes.rating, 4),
+  ])
+  let rows = try await updates.next()
+  #expect(rows?.first?.first == true && rows?.first?.second == 8 && rows?.first?.third == 3)
+  #expect(rows?.last?.second == 1 && rows?.last?.third == nil)
+  let titles = try await home.from(Notes.table).orderBy(Notes.title.asc).select(Notes.title).limit(2).all()
+  #expect(titles == ["Milk", "Tea"])
+  let request = Notes.table.all.select(Notes.title.countDistinct(), Notes.rating.count(), Notes.title.min())
+  let summary = try await home.fetch(request.first())
+  #expect(summary?.first == 2 && summary?.second == 2 && summary?.third == "Milk")
+  let ambiguous = home.from(Notes.table).select(Notes.title, Notes.views.sum())
+  await #expect(throws: MofuError.self) { try await ambiguous.all() }
+}

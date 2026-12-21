@@ -61,8 +61,9 @@ type Decoder<T> = { read(row: Record<string, unknown>): T }
 // reference determines its row type. Projections get their own decoder so
 // equal SQL with different field aliases or JS mappings stays independent.
 const decoded = new WeakMap<Rows, WeakMap<object, Snapshot<unknown>>>()
+const projections = new WeakMap<Rows, Map<string, Snapshot<unknown>>>()
 
-export function project<T>(source: Source, decoder: (rows: Rows) => T, identity: object = decoder): Live<Snapshot<T>> {
+export function project<T>(source: Source, decoder: (rows: Rows) => T, identity: object | string = decoder): Live<Snapshot<T>> {
   return {
     subscribe: source.subscribe,
     get current() {
@@ -70,7 +71,9 @@ export function project<T>(source: Source, decoder: (rows: Rows) => T, identity:
       if (state.state !== 'ready') return state
       let cache = decoded.get(state.value)
       if (!cache) decoded.set(state.value, (cache = new WeakMap()))
-      const saved = cache.get(identity)
+      let layouts = projections.get(state.value)
+      if (typeof identity === 'string' && !layouts) projections.set(state.value, (layouts = new Map()))
+      const saved = typeof identity === 'string' ? layouts!.get(identity) : cache.get(identity)
       if (saved) return saved as Snapshot<T>
       let result: Snapshot<T>
       try {
@@ -78,7 +81,8 @@ export function project<T>(source: Source, decoder: (rows: Rows) => T, identity:
       } catch (error) {
         result = { state: 'error', error }
       }
-      cache.set(identity, result)
+      if (typeof identity === 'string') layouts!.set(identity, result)
+      else cache.set(identity, result)
       return result
     },
   }

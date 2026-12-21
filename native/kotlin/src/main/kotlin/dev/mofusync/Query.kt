@@ -93,12 +93,10 @@ internal constructor(internal val name: String, internal val increment: Boolean,
 class MofuColumn<R, T> internal constructor(
     private val tableName: String,
     val name: String,
-    private val codec: Codec<T>,
-) {
+    codec: Codec<T>,
+) : MofuExpression<R, T>(quote(name), codec, name) {
     /** Use in a typed extension. Only bound arguments contain values. */
     fun predicate(sql: String, args: List<Any?>) = MofuFilter<R>(sql, args, external = true)
-
-    fun read(row: MofuRow, index: Int): T = codec.decode(row.values[index])
 
     fun bind(value: T): Any? {
         if (value is Double && !value.isFinite()) {
@@ -121,10 +119,6 @@ class MofuColumn<R, T> internal constructor(
     infix fun lt(value: T) = test("<", value)
 
     infix fun lte(value: T) = test("<=", value)
-
-    fun asc() = Order<R>(quote(name) + " ASC")
-
-    fun desc() = Order<R>(quote(name) + " DESC")
 
     fun set(value: T) = Assignment<R>(name, false, bind(value))
 }
@@ -173,8 +167,10 @@ internal constructor(
             else -> ""
         }
     internal val args = listOfNotNull(scope?.id) + filter?.args.orEmpty()
-    internal val suffix = buildString {
+    internal val suffix = suffix(emptyList())
+    internal fun suffix(groups: List<String>) = buildString {
         append(clause)
+        if (groups.isNotEmpty()) append(" GROUP BY ").append(groups.joinToString(",") { quote(it) })
         if (order.isNotEmpty()) append(" ORDER BY ").append(order.joinToString(",") { it.sql })
         if (limit != null) append(" LIMIT $limit OFFSET $offset")
     }
@@ -261,6 +257,11 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
     fun <R> all(query: Query<R>): List<R> {
         validate(query)
         return sql(query.sql, query.args).map(query.table::read)
+    }
+
+    fun <R, T> all(projection: MofuProjection<R, T>): List<T> {
+        validate(projection.query)
+        return sql(projection.sql, projection.query.args).map(projection.decode)
     }
 
     fun <R> insert(input: MofuInput<R>): R = save(input, upsert = false)

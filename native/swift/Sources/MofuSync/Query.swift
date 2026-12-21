@@ -161,10 +161,11 @@ public struct MofuSelection<Row: MofuRecord>: MofuRequest {
     return filter.map { match && $0 } ?? match
   }
 
-  func select(_ scope: ScopeKey?, first: Bool = false, joined: String? = nil) throws -> (String, [SQLValue]) {
+  func select(_ scope: ScopeKey?, first: Bool = false, joined: String? = nil, groups: [String] = []) throws -> (String, [SQLValue]) {
     let whereClause = try predicate(scope)
     var sql = joined ?? ("SELECT " + table.fields + " FROM " + quoted(table.name))
     if let whereClause { sql += " WHERE " + whereClause.sql }
+    if !groups.isEmpty { sql += " GROUP BY " + groups.map(quoted).joined(separator: ",") }
     if !order.isEmpty { sql += " ORDER BY " + order.map(\.sql).joined(separator: ",") }
     if let n = first ? min(1, limit ?? 1) : limit {
       guard n >= 0, offset >= 0 else { throw MofuError.value("Negative limit or offset.") }
@@ -301,7 +302,7 @@ public final class MofuTransaction {
   public func from<R>(_ table: MofuTable<R>) -> MofuRows<R> {
     MofuRows(owner, table, scope: scope)
   }
-  private func validated<R>(_ query: MofuRows<R>) throws -> MofuRows<R> {
+  func validated<R>(_ query: MofuRows<R>) throws -> MofuRows<R> {
     guard query.store === owner, scope == nil || scope == query.scope else {
       throw MofuError.value("A transaction cannot use a query from a different database or scope.")
     }
