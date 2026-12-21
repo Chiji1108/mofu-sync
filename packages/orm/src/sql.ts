@@ -97,10 +97,23 @@ export function scoped<D extends Definition, P, T>(definition: D, owners: number
   })
 }
 
+type Mutation<P, T> = Statement<P> & { result: (rows: Row[]) => T }
+
 /** Decode RETURNING before the surrounding write transaction can commit. */
-export function mutation<P, T>(plan: Statement<P> & { result: (rows: Row[]) => T }) {
-  return async (session: Session, input: P): Promise<T> => {
+function execute<P, T>(session: Session, plan: Mutation<P, T>, args: SQLValue[]) {
+  return session.writing(async tx => plan.result(await tx.sql(plan.sql, args)))
+}
+
+export function mutation<P, T>(plan: Mutation<P, T>) {
+  return async (session: Session, input: P) => execute(session, plan, plan.bind(input))
+}
+
+export function scopedMutation<D extends Definition, P, T>(definition: D, index: number, plan: Mutation<P, T>) {
+  return async (scope: ScopedSession<D>, input: P) => {
+    if (scope.kind !== definition.manifest.actor || scope.id === undefined)
+      throw new Error('Use the ' + definition.manifest.actor + ' scope for this mutation')
     const args = plan.bind(input)
-    return session.writing(async tx => plan.result(await tx.sql(plan.sql, args)))
+    args.splice(index, 0, scope.id)
+    return execute(scope[querySession], plan, args)
   }
 }

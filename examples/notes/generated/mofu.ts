@@ -61,6 +61,19 @@ export const queries = {
       "rating": mofuSql.decode(notes.c["rating"], row["rating"], true),
     }),
   }),
+  deleteNotes: mofuSql.scopedMutation(notebook, 0, {
+    sql: "DELETE FROM notes WHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?)));",
+    bind: (_input: { "ids": readonly string[] }) => [mofuSql.bindList(notes.c["id"], _input["ids"])],
+    result: () => undefined,
+  }),
+  markNotes: mofuSql.scopedMutation(notebook, 1, {
+    sql: "UPDATE OR ABORT notes SET starred = ?\nWHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?))) RETURNING id, starred;",
+    bind: (_input: { "starred": boolean; "ids": readonly string[] }) => [mofuSql.bind(notes.c["starred"], _input["starred"], false), mofuSql.bindList(notes.c["id"], _input["ids"])],
+    result: _rows => _rows.map(row => ({
+      "id": mofuSql.decode(notes.c["id"], row["id"], false),
+      "starred": mofuSql.decode(notes.c["starred"], row["starred"], false),
+    })),
+  }),
   noteStats: mofuSql.scoped(notebook, 2, {
     sql: "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;",
     tables: ["comments","notes"],

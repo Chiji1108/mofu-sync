@@ -310,6 +310,31 @@ pub mod queries {
             })
         })
     }
+    #[allow(clippy::too_many_arguments)]
+    pub fn delete_notes(_mofu_db: &mofu_sync::Scope, ids: &[String]) -> Result<()> {
+        let _mofu_args = [mofu_sync::sql_list(ids)].into_iter().collect::<Result<Vec<SqlValue>>>()?;
+        let _mofu_args = _mofu_db.bind_sql_actor("notebook", 0, _mofu_args)?;
+        let _mofu_db = _mofu_db.database();
+        _mofu_db.execute("DELETE FROM notes WHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?)));", mofu_sync::params_from_iter(_mofu_args))?;
+        Ok(())
+    }
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct MarkNotesRow {
+        pub id: String,
+        pub starred: bool,
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn mark_notes(_mofu_db: &mofu_sync::Scope, starred: bool, ids: &[String]) -> Result<Vec<MarkNotesRow>> {
+        let _mofu_args = [starred.sql_value(), mofu_sync::sql_list(ids)].into_iter().collect::<Result<Vec<SqlValue>>>()?;
+        let _mofu_args = _mofu_db.bind_sql_actor("notebook", 1, _mofu_args)?;
+        let _mofu_db = _mofu_db.database();
+        _mofu_db.returning_as("UPDATE OR ABORT notes SET starred = ?\nWHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?))) RETURNING id, starred;", _mofu_args, |_mofu_row| {
+            Ok(MarkNotesRow {
+                id: _mofu_row.decode(0)?,
+                starred: _mofu_row.decode(1)?,
+            })
+        })
+    }
     #[derive(Debug, Clone, PartialEq)]
     pub struct NoteStatsRow {
         pub id: String,

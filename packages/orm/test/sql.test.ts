@@ -170,3 +170,38 @@ test('SQL collections keep one binding, copy mutable inputs and observe only the
   // @ts-expect-error ids are strings
   assert.throws(() => queries.pickedNotes(home, { ids: [1], minimum: 0, maximum: 1 }), /text/)
 })
+
+test('checked SQL binds the actor at execution and notifies only on a successful commit', async t => {
+  await using db = await open(':memory:')
+  const home = db.notebook('home')
+  const other = db.notebook('HOME')
+  await home.insert(notes, { id: 'a', title: 'Tea', draft: 'Private' })
+  await other.insert(notes, { id: 'b', title: 'Coffee' })
+  await db.insert(notes, { id: 'c', title: 'Milk' })
+  const ids = ['b', 'a', 'c']
+  const live = home.byKey(notes, 'a').watchFirst()
+  const stop = live.subscribe(() => {})
+  t.after(stop)
+  assert.equal((await waitFor(live, row => row !== undefined))?.starred, false)
+  const before = live.current
+  // @ts-expect-error A mutation annotated with @actor needs a scope, even inside a transaction.
+  await assert.rejects(queries.markNotes(db, { starred: true, ids }), /notebook scope/)
+  await assert.rejects(home.transaction(async tx => {
+    const marked = await queries.markNotes(tx, { starred: true, ids })
+    assert.deepEqual(marked, [{ id: 'a', starred: true }])
+    assert.equal((await tx.find(notes, 'a'))?.starred, true)
+    await queries.deleteNotes(tx, { ids })
+    assert.equal(await tx.find(notes, 'a'), undefined)
+    throw Error('cancel')
+  }), /cancel/)
+  assert.equal((await home.find(notes, 'a'))?.starred, false)
+  assert.strictEqual(live.current, before)
+  await home.transaction(async tx => {
+    await queries.markNotes(tx, { ids, starred: true })
+  })
+  assert.equal((await waitFor(live, row => row?.starred === true))?.draft, 'Private')
+  await queries.deleteNotes(home, { ids })
+  assert.equal(await waitFor(live, row => row === undefined), undefined)
+  assert.equal((await other.find(notes, 'b'))?.starred, false)
+  assert.equal((await db.find(notes, 'c'))?.starred, false)
+})

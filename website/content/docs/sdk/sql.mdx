@@ -34,12 +34,12 @@ Run `pnpm exec mofu generate` in the project. Use `--watch` during development. 
 | Data used by the statement | Annotation | Run on |
 | --- | --- | --- |
 | Only device tables | None required | Database |
-| Shared rows for one actor, optionally joined to device tables | `-- @actor notebook` | Notebook scope |
+| Shared rows for one actor (reads can join device tables) | `-- @actor notebook` | Notebook scope |
 | Shared rows across the whole file, including unassigned rows | `-- @database` | Database |
 
 For an actor read, Mofu injects a filtered common table expression for each shared table. Both sides of the join above use the same notebook id. Keep names unqualified. The compiler rejects mixed actor kinds, qualified table names and views where it cannot verify the filter. A device-only table has no actor column and remains visible in full. A partially synced table contributes only its local rows.
 
-**Use the scoped ORM for ordinary shared writes.** Generated mutations of a shared table require `-- @database`. They can affect every actor in the file. A raw `db.sql` string also needs its own predicates. A local filter never grants access on the server. Keep Worker authentication and actor authorization in place.
+Use `-- @actor notebook` for a single-table [UPDATE or DELETE](#write-within-one-actor). Use `-- @database` only when access to the entire file is intentional. A raw `db.sql` string needs its own predicates. A local filter never grants access on the server. Keep Worker authentication and actor authorization in place.
 
 ## Read and observe
 
@@ -175,6 +175,35 @@ Place annotations before the first SQL token.
 | `-- @reads notes comments` | Add dependencies to the base tables reported by SQLite. |
 
 Scalar types are `text`, `integer`, `real`, `boolean` and `bytes`. For outer joins and compound statements, inferred column results conservatively allow NULL. An annotation is a promise about runtime values. SQLite can return different storage classes from different branches of one expression. Use `CAST`, `coalesce` or an explicit nullable result when needed. The CLI catches unknown names, ambiguous inputs and obvious type conflicts. Exercise each branch on the target SQLite versions, especially when using optional functions or extensions.
+
+## Write within one actor
+
+Pass a list of ids to a generated update. The SDK takes the notebook id from `home`, even when the list includes notes from another notebook. Only the matching rows in `home` change and appear in the result.
+
+```sql title="notes/queries/markNotes.sql"
+-- @actor notebook
+UPDATE notes SET starred = :starred
+WHERE id IN (:ids)
+RETURNING id, starred;
+```
+
+| Language | Update and return the matching rows |
+| --- | --- |
+| TypeScript | `const marked = await queries.markNotes(home, { starred: true, ids })` |
+| Swift | `let marked = try await home.execute(Queries.MarkNotes(starred: true, ids: ids))` |
+| Kotlin | `val marked = home.write(Queries.markNotes(starred = true, ids = ids))` |
+| Rust | `let marked = queries::mark_notes(&home, true, &ids)?;` |
+
+Use the same scope to delete rows. A mutation without `RETURNING` finishes without a row result.
+
+```sql title="notes/queries/deleteNotes.sql"
+-- @actor notebook
+DELETE FROM notes WHERE id IN (:ids);
+```
+
+Mofu binds the owner separately and wraps the full `WHERE` condition, including any `OR` branches. The comparison is case-sensitive. Unassigned rows stay private. Updates abort on conflicts, even if an imported unique constraint specifies `REPLACE`.
+
+Use a single unqualified table and an explicit `WHERE`. The compiler rejects changes to the actor or primary key, subqueries, joins, replacement policies and additional writes through application triggers or cascading foreign keys. Use [scoped inserts and upserts](/docs/sdk/local) to set ownership when creating rows. Verify any schema changes made outside Mofu before using the generated statements.
 
 ## Write and return rows
 

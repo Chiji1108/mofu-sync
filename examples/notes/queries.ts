@@ -30,3 +30,11 @@ assert.equal(saved[0]?.value, 'dark')
 assert.equal((await queries.settings(db).all())[0]?.value, 'dark')
 await queries.removePreference(db, { id: 1 })
 assert.deepEqual(await queries.settings(db).all(), [])
+
+await away.insert(notes, { id: 'cake', title: 'Cake' })
+const ids = ['tea', 'cake']
+const marked = await queries.markNotes(home, { starred: true, ids })
+assert.deepEqual(marked, [{ id: 'tea', starred: true }])
+await queries.deleteNotes(home, { ids })
+assert.equal(await home.find(notes, 'tea'), undefined)
+assert.equal((await away.find(notes, 'cake'))?.starred, false)

@@ -67,6 +67,94 @@
       ]
     },
     {
+      "name": "deleteNotes",
+      "sql": "DELETE FROM notes WHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?)));",
+      "bindings": [
+        "__mofu_actor",
+        "ids"
+      ],
+      "actor": "notebook",
+      "write": true,
+      "parameters": [
+        {
+          "name": "ids",
+          "type": {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          "table": "notes",
+          "list": true
+        }
+      ],
+      "result": [],
+      "reads": [
+        "notes"
+      ]
+    },
+    {
+      "name": "markNotes",
+      "sql": "UPDATE OR ABORT notes SET starred = ?\nWHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?))) RETURNING id, starred;",
+      "bindings": [
+        "starred",
+        "__mofu_actor",
+        "ids"
+      ],
+      "actor": "notebook",
+      "write": true,
+      "parameters": [
+        {
+          "name": "starred",
+          "type": {
+            "name": "starred",
+            "kind": "boolean",
+            "nullable": false,
+            "local": false,
+            "default": false
+          },
+          "table": "notes"
+        },
+        {
+          "name": "ids",
+          "type": {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          "table": "notes",
+          "list": true
+        }
+      ],
+      "result": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          "table": "notes"
+        },
+        {
+          "name": "starred",
+          "type": {
+            "name": "starred",
+            "kind": "boolean",
+            "nullable": false,
+            "local": false,
+            "default": false
+          },
+          "table": "notes"
+        }
+      ],
+      "reads": [
+        "notes"
+      ]
+    },
+    {
       "name": "noteStats",
       "sql": "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;",
       "bindings": [

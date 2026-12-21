@@ -258,6 +258,27 @@ object Queries {
             }
         }
     }
+    fun deleteNotes(ids: List<String>): MofuTransaction.() -> Unit {
+        val _args = listOf<Any?>(Codecs.text.bindList(ids))
+        return {
+            actorSQL("DELETE FROM notes WHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?)));", _args, "notebook", 0)
+        }
+    }
+    data class MarkNotesRow(
+        val id: String,
+        val starred: Boolean,
+    )
+    fun markNotes(starred: Boolean, ids: List<String>): MofuTransaction.() -> List<MarkNotesRow> {
+        val _args = listOf<Any?>(Codecs.boolean.toSql(starred), Codecs.text.bindList(ids))
+        return {
+            actorSQL("UPDATE OR ABORT notes SET starred = ?\nWHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?))) RETURNING id, starred;", _args, "notebook", 1).map { row ->
+                MarkNotesRow(
+                    Codecs.text.fromSql(row.values[0]),
+                    Codecs.boolean.fromSql(row.values[1]),
+                )
+            }
+        }
+    }
     data class NoteStatsRow(
         val id: String,
         val title: String,

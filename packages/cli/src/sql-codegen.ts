@@ -10,6 +10,9 @@ function inputType(parameter: SqlParameter, language: 0 | 1 | 2 | 3) {
 function argumentsOf(plan: QueryIR) {
   return plan.bindings.filter(key => key !== '__mofu_actor').map(key => plan.parameters.find(p => p.name === key)!)
 }
+// Reads inject CTEs before user arguments. On an UPDATE the owner
+// placeholder comes after SET, which may itself contain parameters.
+const ownerPosition = (plan: QueryIR) => plan.bindings.indexOf('__mofu_actor')
 const actors = (plan: QueryIR) => plan.bindings.filter(b => b === '__mofu_actor').length
 const tsCodec = (field: SqlField) => field.table
   ? top(field.table) + '.c[' + q(field.type.name) + ']'
@@ -24,7 +27,9 @@ export function typescriptSQL(plans: QueryIR[], definition: (actor: string) => s
       const input = plan.parameters.length ? '{ ' + plan.parameters.map(p => q(p.name) + ': ' + inputType(p, 0)).join('; ') + ' }' : 'void'
       const args = argumentsOf(plan).map(p => (p.list ? 'mofuSql.bindList(' : 'mofuSql.bind(') +
         tsCodec(p) + ', _input[' + q(p.name) + ']' + (p.list ? '' : ', ' + p.type.nullable) + ')')
-      const factory = plan.write ? 'mutation(' : plan.actor ? 'scoped(' + definition(plan.actor) + ', ' + actors(plan) + ', ' : 'query('
+      const factory = plan.actor
+        ? (plan.write ? 'scopedMutation(' : 'scoped(') + definition(plan.actor) + ', ' + (plan.write ? ownerPosition(plan) : actors(plan)) + ', '
+        : plan.write ? 'mutation(' : 'query('
       return [
         '  ' + top(plan.name) + ': mofuSql.' + factory + '{',
         '    sql: ' + q(plan.sql) + ',',
@@ -52,10 +57,13 @@ export function swiftSQL(plans: QueryIR[]) {
       const result = plan.result.length ? '[Row]' : 'Void'
       const args = argumentsOf(plan).map(p => p.list ? 'SQLValue.list(self.' + member(p.name) + ')' :
         'self.' + member(p.name) + '.sqlValue()')
-      const call = (plan.write ? 'transaction.databaseSQL(' : 'reader.querySQL(') + sw(plan.sql) + ', [' + args.join(', ') +
-        ']' + (plan.write ? '' : ', actor: ' + (plan.actor ? sw(plan.actor) : 'nil') + ', bindings: ' + actors(plan) + ', tables: [' + plan.reads.map(sw).join(', ') + ']') + ')'
+      const input = sw(plan.sql) + ', [' + args.join(', ') + ']'
+      const call = !plan.write
+        ? 'reader.querySQL(' + input + ', actor: ' + (plan.actor ? sw(plan.actor) : 'nil') + ', bindings: ' + actors(plan) + ', tables: [' + plan.reads.map(sw).join(', ') + '])'
+        : plan.actor ? 'transaction.actorSQL(' + input + ', actor: ' + sw(plan.actor) + ', at: ' + ownerPosition(plan) + ')'
+        : 'transaction.databaseSQL(' + input + ')'
       return [
-        '  public struct ' + modelType(plan.name) + ': ' + (plan.write ? 'MofuMutation' : 'MofuRequest') + ' {',
+        '  public struct ' + modelType(plan.name) + ': ' + (!plan.write ? 'MofuRequest' : plan.actor ? 'MofuScopedMutation' : 'MofuMutation') + ' {',
         ...(plan.result.length ? [
           '    public struct Row: Equatable, Sendable {',
           ...plan.result.map(p => '      public let ' + member(p.name) + ': ' + languageType(p.type, 1)),
@@ -100,9 +108,11 @@ export function kotlinSQL(plans: QueryIR[]) {
       // JVM constant-pool strings cannot exceed 65,535 bytes.
       const sql = plan.sql.length < 8000 ? kt(plan.sql) :
         'listOf(' + plan.sql.match(/.{1,8000}/gsu)!.map(kt).join(', ') + ').joinToString("")'
-      const call = (plan.write ? 'databaseSQL(' : 'querySQL(') + sql + ', ' + (args.length ? '_args' : 'emptyList()') +
-        (plan.write ? '' : ', ' + (plan.actor ? kt(plan.actor) : 'null') + ', ' + actors(plan) +
-          ', listOf(' + plan.reads.map(kt).join(', ') + ')') + ')'
+      const input = sql + ', ' + (args.length ? '_args' : 'emptyList()')
+      const call = !plan.write
+        ? 'querySQL(' + input + ', ' + (plan.actor ? kt(plan.actor) : 'null') + ', ' + actors(plan) + ', listOf(' + plan.reads.map(kt).join(', ') + '))'
+        : plan.actor ? 'actorSQL(' + input + ', ' + kt(plan.actor) + ', ' + ownerPosition(plan) + ')'
+        : 'databaseSQL(' + input + ')'
       return [
         ...(plan.result.length ? [
           '    data class ' + row + '(',
@@ -161,6 +171,10 @@ export function rustSQL(plans: QueryIR[]) {
         '    pub fn ' + rustMember(plan.name) + '(' + [session, ...params].join(', ') + ') -> ' + result + ' {',
         ...convert,
         '        let _mofu_args = ' + (plan.write && !args.length ? 'Vec::<SqlValue>::new()' : bound + (plan.write ? '?' : '')) + ';',
+        ...(plan.write && plan.actor ? [
+          '        let _mofu_args = _mofu_db.bind_sql_actor(' + sw(plan.actor) + ', ' + ownerPosition(plan) + ', _mofu_args)?;',
+          '        let _mofu_db = _mofu_db.database();',
+        ] : []),
         ...(plan.result.length ? [
           '        ' + stmt + sw(plan.sql) + ', _mofu_args, ' +
             (plan.write ? '' : '&[' + plan.reads.map(sw).join(', ') + '], ') + '|_mofu_row| {',

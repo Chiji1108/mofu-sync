@@ -340,6 +340,40 @@ public enum Queries {
       }
     }
   }
+  public struct DeleteNotes: MofuScopedMutation {
+    public let ids: [String]
+    public init(ids: [String]) {
+      self.ids = ids
+    }
+    public func execute(_ transaction: MofuTransaction) throws -> Void {
+      _ = try transaction.actorSQL("DELETE FROM notes WHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?)));", [SQLValue.list(self.ids)], actor: "notebook", at: 0)
+    }
+  }
+  public struct MarkNotes: MofuScopedMutation {
+    public struct Row: Equatable, Sendable {
+      public let id: String
+      public let starred: Bool
+      public static func == (lhs: Self, rhs: Self) -> Bool {
+        guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+        guard lhs.starred == rhs.starred else { return false }
+        return true
+      }
+    }
+    public let starred: Bool
+    public let ids: [String]
+    public init(starred: Bool, ids: [String]) {
+      self.starred = starred
+      self.ids = ids
+    }
+    public func execute(_ transaction: MofuTransaction) throws -> [Row] {
+      try transaction.actorSQL("UPDATE OR ABORT notes SET starred = ?\nWHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?))) RETURNING id, starred;", [self.starred.sqlValue(), SQLValue.list(self.ids)], actor: "notebook", at: 1).map { row in
+        Row(
+          id: try row.decode(0),
+          starred: try row.decode(1)
+        )
+      }
+    }
+  }
   public struct NoteStats: MofuRequest {
     public struct Row: Equatable, Sendable {
       public let id: String

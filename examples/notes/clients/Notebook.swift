@@ -123,6 +123,20 @@ func watchLocalNotebook() async throws {
   #expect(try await db.fetch(Queries.Settings()).first?.value == "dark")
   try await db.execute(Queries.RemovePreference(id: 1))
   #expect(try await db.fetch(Queries.Settings()).isEmpty)
+
+  let other = try db.notebook("HOME")
+  _ = try await other.insert(Notes.input(id: "milk", title: "Milk"))
+  _ = try await db.insert(Notes.input(id: "draft", title: "Private"))
+  let ids = ["milk", "draft", "tea"]
+  let mark = Queries.MarkNotes(starred: true, ids: ids)
+  await #expect(throws: MofuError.self) { try await db.write { tx in try mark.execute(tx) } }
+  let marked = try await home.execute(mark)
+  #expect(marked.map(\.id) == ["tea"])
+  #expect(marked.first?.starred == true)
+  try await home.execute(Queries.DeleteNotes(ids: ids))
+  #expect(try await home.find(Notes.key(id: "tea")) == nil)
+  #expect(try await other.find(Notes.key(id: "milk"))?.starred == false)
+  #expect(try await db.find(Notes.key(id: "draft"))?.starred == false)
 }
 
 @Test(.timeLimit(.minutes(1))) func projectNotes() async throws {

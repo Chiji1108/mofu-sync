@@ -6,6 +6,18 @@ public protocol MofuMutation<Value>: Sendable {
   func execute(_ transaction: MofuTransaction) throws -> Value
 }
 
+/// A checked UPDATE or DELETE whose owner is bound by a scoped transaction.
+public protocol MofuScopedMutation<Value>: Sendable {
+  associatedtype Value: Sendable
+  func execute(_ transaction: MofuTransaction) throws -> Value
+}
+
+extension MofuScope {
+  public func execute<M: MofuScopedMutation>(_ statement: M) async throws -> M.Value {
+    try await write { tx in try tx.execute(statement) }
+  }
+}
+
 extension MofuDatabase {
   public func execute<M: MofuMutation>(_ statement: M) async throws -> M.Value {
     try await write { tx in try tx.execute(statement) }
@@ -13,6 +25,21 @@ extension MofuDatabase {
 }
 
 extension MofuTransaction {
+  public func execute<M: MofuScopedMutation>(_ statement: M) throws -> M.Value {
+    guard scope != nil else { throw MofuError.value("Run this statement inside the actor scope.") }
+    return try statement.execute(self)
+  }
+
+  /// Bind the owner between the SET values and the original WHERE parameters.
+  public func actorSQL(_ text: String, _ args: [SQLValue], actor: String, at index: Int) throws -> [MofuRow] {
+    guard let scope, scope.kind.name == actor, (0...args.count).contains(index) else {
+      throw MofuError.value("Expected a \(actor) scope for this mutation.")
+    }
+    var bound = args
+    bound.insert(.text(scope.id), at: index)
+    return try sql(text, bound)
+  }
+
   public func execute<M: MofuMutation>(_ statement: M) throws -> M.Value {
     guard scope == nil else { throw MofuError.value("Run a whole-file statement outside the actor scope.") }
     return try statement.execute(self)

@@ -1,5 +1,5 @@
 import '../../../../packages/browser/test/report.ts'
-import { comments, open, queries } from '../../generated/mofu.ts'
+import { comments, notes, open, queries } from '../../generated/mofu.ts'
 
 const out = document.querySelector('#out')!
 const frameworks = ['React', 'Vue', 'Svelte', 'Solid']
@@ -71,6 +71,13 @@ async function run() {
       if (rows[0]?.title !== 'Apple') throw Error('Async SQL subscription failed')
       break
     }
+    const other = db.notebook('HOME')
+    await other.insert(notes, { id: '2', title: 'Pear' })
+    const ids = ['1', '2']
+    const marked = await queries.markNotes(home, { ids, starred: true })
+    if (marked.length !== 1 || marked[0]?.id !== '1' || !marked[0].starred) throw Error('Scoped UPDATE failed')
+    await queries.deleteNotes(other, { ids })
+    if (await other.find(notes, '2') || !(await home.find(notes, '1'))?.starred) throw Error('Scoped DELETE failed')
     all.unshift('Apple 0')
     await until('raw SQL and a second table', () => pages.every(page => page.matches(all, 1)))
     for (const page of pages) page.search('ppl')

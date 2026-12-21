@@ -139,6 +139,19 @@ async fn checked_sql() -> Result<()> {
     assert_eq!(queries::settings(&db).all()?[0].value, "dark");
     queries::remove_preference(&db, 1)?;
     assert!(queries::settings(&db).all()?.is_empty());
+
+    let other = db.notebook("HOME")?;
+    other.insert_notes("milk", "Milk")?;
+    db.insert_returning(notes::input("draft", "Private"))?;
+    let ids = ["milk".into(), "draft".into(), "tea".into()];
+    let marked = queries::mark_notes(&home, true, &ids)?;
+    assert_eq!(marked.len(), 1);
+    assert_eq!(marked[0].id, "tea");
+    assert!(marked[0].starred);
+    queries::delete_notes(&home, &ids)?;
+    assert!(home.find(notes::key("tea"))?.is_none());
+    assert!(!other.find(notes::key("milk"))?.unwrap().starred);
+    assert!(!db.find(notes::key("draft"))?.unwrap().starred);
     Ok(())
 }
 

@@ -68,6 +68,23 @@ impl<R: PartialEq + Clone + Send + 'static> SqlQuery<R> {
     }
 }
 
+impl Scope {
+    /// Used by generated SQL mutations to bind the owner after any SET values.
+    #[doc(hidden)]
+    pub fn bind_sql_actor(
+        &self,
+        actor: &str,
+        index: usize,
+        mut args: Vec<SqlValue>,
+    ) -> Result<Vec<SqlValue>> {
+        if self.kind().name() != actor || index > args.len() {
+            return Err(Error::Schema(format!("expected a {actor} scope")));
+        }
+        args.insert(index, SqlValue::Text(self.id().to_owned()));
+        Ok(args)
+    }
+}
+
 impl Database {
     /// Keep RETURNING decoding inside the transaction. Reuse an existing
     /// write transaction when executing several generated statements.

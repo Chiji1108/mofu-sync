@@ -56,10 +56,16 @@ type Reference = { table: string; column: string; source: string | null }
 function inspect(db: DatabaseSync, sql: string) {
   const reads: Reference[] = []
   const writes = new Set<string>()
+  const changes: Array<Reference & { action: number }> = []
   db.setAuthorizer((action, table, column, _database, source) => {
-    if (action === sqlite.SQLITE_READ && table) reads.push({ table, column: column ?? '', source })
-    else if ([sqlite.SQLITE_INSERT, sqlite.SQLITE_UPDATE, sqlite.SQLITE_DELETE].includes(action) && table) {
+    if (action === sqlite.SQLITE_READ && table) {
+      // Generated FTS triggers maintain private index tables. Their
+      // contents are not app dependencies or returned columns.
+      if (!source?.startsWith('_mofu_search_') || !table.startsWith('_mofu_search_'))
+        reads.push({ table, column: column ?? '', source })
+    } else if ([sqlite.SQLITE_INSERT, sqlite.SQLITE_UPDATE, sqlite.SQLITE_DELETE].includes(action) && table) {
       if (!source) writes.add(table)
+      changes.push({ table, action, column: column ?? '', source })
     } else if (![sqlite.SQLITE_FUNCTION, sqlite.SQLITE_SELECT, sqlite.SQLITE_RECURSIVE].includes(action))
       return sqlite.SQLITE_DENY
     return sqlite.SQLITE_OK
@@ -67,7 +73,7 @@ function inspect(db: DatabaseSync, sql: string) {
   try {
     const statement = db.prepare(sql)
     if (statement.sourceSQL.trim() !== sql.trim()) throw new Error('Use one complete SQLite statement per file')
-    return { reads, writes, columns: statement.columns() }
+    return { reads, writes, changes, columns: statement.columns() }
   } finally {
     db.setAuthorizer(null)
   }
@@ -134,6 +140,48 @@ function inScope(sql: string, tokens: Token[], tables: TableIR[], actor: string)
   if (tokens[0]?.upper !== 'WITH') return 'WITH ' + injected + ' ' + sql
   const first = tokens[tokens[1]?.upper === 'RECURSIVE' ? 2 : 1]!
   return sql.slice(0, first.start) + injected + ', ' + sql.slice(first.start)
+}
+
+// Support a deliberately small mutation grammar. SQLite validates both
+// statements. The scope comes from the executing session, never from SQL
+// arguments. In particular, put the entire original predicate in parentheses.
+function scopedWrite(
+  sql: string, tokens: Token[], tables: TableIR[], actor: string, inspection: ReturnType<typeof inspect>,
+) {
+  const update = tokens[0]!.upper === 'UPDATE'
+  const index = update ? 1 : 2
+  const target = tables[0]
+  const where = tokens.find(t => t.depth === 0 && t.upper === 'WHERE')
+  const simple = update ? tokens[2]?.upper === 'SET' :
+    tokens[0]!.upper === 'DELETE' && tokens[1]?.upper === 'FROM' && tokens[3]?.upper === 'WHERE'
+  if (!target || tables.length !== 1 || !simple || !where || !same(tokens[index]?.name, target.name) ||
+      tokens.slice(index + 1).some((t, i) =>
+        ['FROM', 'SELECT', 'WITH', 'JOIN', 'LIMIT', 'ORDER'].includes(t.upper) ||
+        (t.upper === 'IN' && tokens[index + i + 2]?.raw !== '(')))
+    throw new Error('Use @actor with a single UPDATE or DELETE and a WHERE filter. Use the scoped ORM for inserts or -- @database for whole-file SQL.')
+  const action = update ? sqlite.SQLITE_UPDATE : sqlite.SQLITE_DELETE
+  const immutable = [actor, ...target.key, 'rowid', 'oid', '_rowid_']
+  for (const change of inspection.changes) {
+    if (change.source?.startsWith('_mofu_search_') && change.table.startsWith('_mofu_search_')) continue
+    if (change.source || change.table !== target.name || change.action !== action)
+      throw new Error('An @actor mutation cannot perform additional writes through triggers or foreign keys')
+    if (update && immutable.some(name => same(name, change.column)))
+      throw new Error('An @actor mutation cannot change the actor or primary key (' + change.column + ')')
+  }
+  if (inspection.reads.some(ref => ref.table !== target.name))
+    throw new Error('Read a single shared table in an @actor mutation')
+  const end = tokens.find(t => !t.depth && (t.upper === 'RETURNING' || t.raw === ';'))?.start ?? sql.length
+  if (end <= where.start) throw new Error('Expected a WHERE predicate before RETURNING')
+  const begin = where.start + where.raw.length
+  // Force ABORT even when the original schema uses ON CONFLICT REPLACE.
+  // Replacing a conflicting row could delete a different actor's data.
+  const head = update ? 'UPDATE OR ABORT' + sql.slice(tokens[0]!.raw.length, begin) : sql.slice(0, begin)
+  const tail = sql.slice(end)
+  const predicate = sql.slice(begin, end).trim()
+  // Preserve a line break after an end-of-line comment.
+  const close = predicate.includes('--') ? '\n)' : ')'
+  return head + ' ' + quote(actor) + ' COLLATE BINARY IS :__mofu_actor AND (' +
+    predicate + close + (tail.startsWith(';') || !tail ? '' : ' ') + tail
 }
 
 function bind(sql: string, parameters: SqlParameter[]) {
@@ -335,19 +383,23 @@ export function compileQuery(db: DatabaseSync, schema: SchemaIR, name: string, s
   if ([...initial.writes].some(n => !tables.some(t => t.name === n))) throw new Error('Write to a declared table')
   const shared = tables.filter(t => t.sync)
   if (shared.length && !actor && !database) {
-    const hint = write ? '-- @database' : '-- @actor ' + shared[0]!.sync!.actor + ' or -- @database'
+    const hint = write && !['UPDATE', 'DELETE'].includes(first.upper) ? '-- @database' : '-- @actor ' + shared[0]!.sync!.actor + ' or -- @database'
     throw new Error('Choose a scope for ' + shared[0]!.name + ' with ' + hint)
   }
-  if (actor && write) throw new Error('Use @actor for reads. Use the scoped table API for writes or mark whole-file SQL with -- @database')
   if (actor && (!shared.length || shared.some(t => t.sync?.actor !== actor)))
     throw new Error('Query must read a shared table and stay inside the ' + actor + ' actor')
+  const statement = !actor ? raw : write ? scopedWrite(raw, tokens, shared, actor, initial) : inScope(raw, tokens, shared, actor)
   const parameters = inputTypes(tokens, tables, param)
-  const prepared = bind(actor ? inScope(raw, tokens, shared, actor) : raw, parameters)
+  const prepared = bind(statement, parameters)
   const checked = inspect(db, prepared.sql)
   if (prepared.bindings.filter(b => b === '__mofu_actor').length !== (actor ? shared.length : 0))
     throw new Error('Invalid actor parameter')
-  if (actor && checked.writes.size) throw new Error('Cannot modify rows in an @actor request')
-  if (actor) {
+  if (actor && write) {
+    if (checked.writes.size !== 1 || !checked.writes.has(shared[0]!.name) ||
+        !checked.reads.some(ref => ref.table === shared[0]!.name && ref.column === actor && !ref.source))
+      throw new Error('Cannot prove the actor filter on this write')
+  } else if (actor) {
+    if (checked.writes.size) throw new Error('Cannot modify rows in an @actor request')
     for (const ref of checked.reads) {
       if (shared.some(t => t.name === ref.table) && ref.source !== ref.table)
         throw new Error('Cannot prove the actor filter on ' + ref.table + '. Read the table directly instead of through a view')

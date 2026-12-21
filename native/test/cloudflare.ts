@@ -62,6 +62,8 @@ async function check(server: string) {
         await home.insert(notes, { id: 'one', title: 'Draft', draft: 'Private', views: 2 })
         const saved = await home.upsert(notes, { id: 'one', title: 'Cloudflare' })
         assert.equal(saved.draft, 'Private')
+        const marked = await queries.markNotes(home, { ids: ['one'], starred: true })
+        assert.deepEqual(marked, [{ id: 'one', starred: true }])
         assert.equal((await home.delivery().get()).needsSync, true)
       }
       const sync = () => home.sync({ signal: AbortSignal.timeout(25_000) })
@@ -69,6 +71,7 @@ async function check(server: string) {
       const copy = await home.find(notes, 'one')
       assert.equal(copy?.title, 'Cloudflare')
       assert.equal(copy?.views, 2)
+      assert.equal(copy?.starred, true)
       assert.equal(copy?.draft, first ? 'Private' : null)
       assert.equal(await home.from(notes).where(notes.search('Private')).count(), first ? 1 : 0)
       const { value } = await home.profile(reader => queries.viewBuckets.read(reader, { through: 2 }))

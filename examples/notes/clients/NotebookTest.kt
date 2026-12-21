@@ -129,11 +129,11 @@ class CheckedSqlTest {
 
             assertEquals(1, home.fetch(Queries.byTitle(term = null)).size)
             assertEquals(0, home.fetch(Queries.byTitle(term = "Coffee")).size)
-            val ids = mutableListOf("tea", "cake")
-            val selected = Queries.pickedNotes(ids, minimum = 0, maximum = 5)
-            ids.clear()
+            val selectionIDs = mutableListOf("tea", "cake")
+            val selected = Queries.pickedNotes(selectionIDs, minimum = 0, maximum = 5)
+            selectionIDs.clear()
             assertEquals(listOf("Tea"), home.fetch(selected).map { it.title })
-            assertEquals(0, home.fetch(Queries.pickedNotes(ids, 0, 5)).size)
+            assertEquals(0, home.fetch(Queries.pickedNotes(selectionIDs, 0, 5)).size)
 
             val buckets = home.fetch(Queries.viewBuckets(through = 2))
             assertEquals(listOf(1L, 0L, 0L), buckets.map { it.total })
@@ -145,6 +145,20 @@ class CheckedSqlTest {
             assertEquals("dark", db.fetch(Queries.settings()).single().value)
             db.write(Queries.removePreference(1))
             assertEquals(0, db.fetch(Queries.settings()).size)
+
+            val other = db.notebook("HOME")
+            other.insert(Notes.input("milk", "Milk"))
+            db.insert(Notes.input("draft", "Private"))
+            val ids = listOf("milk", "draft", "tea")
+            val mark = Queries.markNotes(starred = true, ids = ids)
+            assertFailsWith<IllegalArgumentException> { db.write(mark) }
+            val marked = home.write(mark)
+            assertEquals("tea", marked.single().id)
+            assertEquals(true, marked.single().starred)
+            home.write(Queries.deleteNotes(ids))
+            assertEquals(null, home.find(Notes.key("tea")))
+            assertEquals(false, other.find(Notes.key("milk"))?.starred)
+            assertEquals(false, db.find(Notes.key("draft"))?.starred)
         }
     }
 }

@@ -69,3 +69,15 @@ fun MofuTransaction.databaseSQL(text: String, args: List<Any?>): List<MofuRow> {
     require(scope == null) { "Run a whole-file statement outside the actor scope" }
     return sql(text, args)
 }
+
+/** The generated SQL places its owner binding immediately before the original predicate. */
+fun MofuTransaction.actorSQL(
+    text: String,
+    args: List<Any?>,
+    actor: String,
+    index: Int,
+): List<MofuRow> {
+    val owner = requireNotNull(scope) { "Run this statement inside the actor scope" }
+    require(owner.kind.name == actor) { "Expected a $actor scope for this mutation" }
+    return sql(text, args.toMutableList().apply { add(index, owner.id) })
+}
