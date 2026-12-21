@@ -134,9 +134,11 @@ test(
     await until('bob is told he has no access', () => bob.actor(id).connection.current === 'noAccess')
     // A search of the workspace is its members' alone.
     assert.equal((await bob.ask(`/workspaces/${id}/search?q=look`)).status, 403)
+    const hits = await alice.ask(`/workspaces/${id}/search?q=look`)
+    const found = (await hits.json()) as { id: string; channelName: string }[]
     assert.deepEqual(
-      ((await (await alice.ask(`/workspaces/${id}/search?q=look`)).json()) as { id: string }[]).map((m) => m.id),
-      ['m1'],
+      found.map((m) => [m.id, m.channelName]),
+      [['m1', 'general']],
     )
   },
 )

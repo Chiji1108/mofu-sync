@@ -7,7 +7,9 @@ Decide which data can answer the query. A local search can see unsent text and d
 
 ## Search one workspace
 
-The authenticated endpoint `GET /workspaces/:id/search` passes the verified account id to the workspace. The actor checks membership and visibility before returning matches. Use a hit's arrival number with `channel.loadAround`. Search results can go stale while a person navigates, so handle a missing row.
+The authenticated endpoint `GET /workspaces/:id/search` passes the verified account id to the workspace. The actor checks membership and message visibility. It looks up the visible channel names for the page in one query, so hits can appear before the first sync finishes. The app prefers local channel names and edits, including changes waiting to upload. It keeps the response in memory for the current workspace and search terms.
+
+Use a hit's arrival number with `channel.loadAround`. Search results can go stale while a person navigates, so handle a missing row.
 
 ## Search across workspaces
 

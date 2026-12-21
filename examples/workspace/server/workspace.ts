@@ -176,7 +176,7 @@ export class WorkspaceActor extends SyncActor<Env> {
     const { db } = this.mofu
     if (!roleOf(db, reader)) return null
     const at = sql<number>`instr(lower(${messages.c.body}), lower(${words}))`
-    return db
+    const hits = db
       .from(messages)
       .where(isVisibleTo(messages, reader))
       .where(sql<boolean>`${at} > 0`)
@@ -190,6 +190,13 @@ export class WorkspaceActor extends SyncActor<Env> {
         arrival: arrival(messages),
       })
       .all()
+    // An HTTP search can finish before the first channel snapshot. Resolve
+    // the visible names for this page in one query, in the same actor turn.
+    if (!hits.length) return []
+    const ids = [...new Set(hits.map((hit) => hit.channelId))]
+    const visible = db.from(channels).where(channels.c.id.oneOf(ids)).where(isVisibleTo(channels, reader)).all()
+    const names = new Map(visible.map((channel) => [channel.id, channel.name]))
+    return hits.map((hit) => ({ ...hit, channelName: names.get(hit.channelId) ?? null }))
   }
 
   // The app's own write: called by a scheduled job, or by another actor.

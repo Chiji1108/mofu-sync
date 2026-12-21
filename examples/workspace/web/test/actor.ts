@@ -9,14 +9,22 @@ export { PersonActor } from '../../server/person.ts'
 // The example's actors in workerd. The Worker before them has no sign-in: who asks is in the address.
 
 export class TestWorkspace extends WorkspaceActor {
-  async do(what: string, a: { who: string; channelId: string; from: number; rows: number }): Promise<unknown> {
+  async do(
+    what: string,
+    a: { who: string; channelId: string; name?: string; from: number; rows: number; visibleTo?: string[] },
+  ): Promise<unknown> {
     const { db } = this.mofu
     if (what === 'create') {
       this.create('alice')
       this.mofu.insert(members, { userId: 'bob', role: 'member' })
       return db.from(channels).first()!.id
     }
-    if (what === 'channel') return this.mofu.insert(channels, { id: a.channelId, name: a.channelId })
+    if (what === 'channel')
+      return this.mofu.insert(
+        channels,
+        { id: a.channelId, name: a.name ?? a.channelId },
+        a.visibleTo ? { visibleTo: a.visibleTo } : {},
+      )
     if (what === 'say')
       return this.mofu.transaction(() => {
         for (let i = 0; i < a.rows; i++)

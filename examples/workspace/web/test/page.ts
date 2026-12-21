@@ -130,6 +130,7 @@ async function workspace() {
     )
   const channelId: string = await tell('create')
   return {
+    id,
     channelId,
     tell,
     device: (name: string) => new Device(`${id}-${name}`, id),
@@ -693,23 +694,42 @@ const collaboration: Cases = {
 }
 
 const searchAndAccounts: Cases = {
+  async 'search: a visible message does not grant access to a hidden channel name'() {
+    const w = await workspace()
+    await w.tell('channel', { channelId: 'room', name: 'restricted', visibleTo: ['bob'] })
+    await w.tell('say', { channelId: 'room', who: 'bob', from: 500, rows: 1 })
+    const names = async (reader: string) => {
+      const response = await fetch(`/server/workspaces/${w.id}/search?q=line&as=${reader}`)
+      const hits = (await response.json()) as { channelName: string | null }[]
+      return hits.map((hit) => hit.channelName)
+    }
+    is(await names('bob'), ['restricted'], 'the visible name')
+    is(await names('alice'), [null], 'the hidden name')
+  },
   async 'search: the server finds what this device has not, nothing of it is kept, and a result opens the channel there and reads nothing'() {
     const w = await workspace()
     await w.tell('channel', { channelId: 'random' })
     await w.say(0, 300)
     await w.tell('say', { channelId: 'random', who: 'bob', from: 500, rows: 1 })
-    const alice = await w.device('alice-laptop').open()
+    // The HTTP search can answer before the first workspace snapshot.
+    sessionStorage.setItem('syncPaused', 'yes')
+    const alice = await w
+      .device('alice-laptop')
+      .open()
+      .finally(() => sessionStorage.removeItem('syncPaused'))
     const kept = async () => (await alice.app.sqlite.sql`select 1 from messages`).length
     let asked = 0
     const { fetch } = alice.app
     alice.app.fetch = (to, init) => (String(to).includes('/search') && asked++, fetch(to, init))
     for (const words of ['l', 'LI', 'LINE', 'LINE 12', 'LINE 123']) await alice.search(words)
     await until('it is found', () => alice.found.includes('That is all there is.'))
+    is(await alice.app.sqlite.sql`select id from channels`, [], 'no channels have arrived yet')
     is(
       [alice.found, asked, await kept()],
       [['# general bob line 123', 'That is all there is.'], 1, 0],
       'what is found, how often it was asked, and what is kept',
     )
+    alice.app.network(true)
     await alice.press('# general bob line 123')
     await until('the channel is shown there', () => alice.inSight('line 123') && alice.inSight('line 124'))
     await new Promise((r) => setTimeout(r, 400))
@@ -753,8 +773,10 @@ const searchAndAccounts: Cases = {
     is(await says('line', 'That is all there is.'), 19, 'what the server has')
     // Not sent: the server goes on finding nineteen, and they are more than twenty with these.
     alice.app.network(false)
+    await alice.app.sqlite.sql`update channels set name = 'renamed' where id = ${w.channelId}`
     await alice.write('line of mine 0')
     is(await says('LINE', 'That is all there is.'), 20, 'twenty, which is all that is shown')
+    await until('the unsent name takes precedence over the search response', () => alice.found.includes('# renamed bob line 18'))
     for (let i = 1; i < 5; i++) await alice.write(`line of mine ${i}`)
     is(await says('Line', 'Only the newest are shown. More words find fewer.'), 20, 'twenty-four')
     is(

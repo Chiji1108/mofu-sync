@@ -15,7 +15,7 @@ window.fetch = (to, init) => {
 // So are its sockets. The device's network is taken away as the system would, or is slow: what is sent leaves so much later.
 const { WebSocket } = window
 const sockets = new Set<WebSocket>()
-let offline = false
+let offline = sessionStorage.getItem('syncPaused') === 'yes'
 let late = 0
 window.WebSocket = class extends WebSocket {
   constructor(to: string | URL) {
