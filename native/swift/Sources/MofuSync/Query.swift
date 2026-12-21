@@ -63,9 +63,9 @@ public struct MofuColumn<Row: MofuRecord, Value: MofuValue>: Sendable {
   public func gt(_ value: Value) -> MofuFilter<Row> { test(">", value) }
   public func gte(_ value: Value) -> MofuFilter<Row> { test(">=", value) }
   public func like(_ value: String) -> MofuFilter<Row> where Value == String { test("LIKE", value) }
-  public func set(_ value: Value) -> MofuAssignment<Row> { .init(sql: quoted(name) + " = ?", value: value) }
+  public func set(_ value: Value) -> MofuAssignment<Row> { .init(name: name, increment: false, value: value) }
   public func add(_ amount: Value) -> MofuAssignment<Row> where Value: Numeric {
-    .init(sql: quoted(name) + " = " + quoted(name) + " + ?", value: amount)
+    .init(name: name, increment: true, value: amount)
   }
   public var asc: MofuOrder<Row> { .init(sql: quoted(name) + " ASC") }
   public var desc: MofuOrder<Row> { .init(sql: quoted(name) + " DESC") }
@@ -107,8 +107,12 @@ public struct MofuFilter<Row: MofuRecord>: Hashable, Sendable {
 
 public struct MofuOrder<Row: MofuRecord>: Hashable, Sendable { let sql: String }
 public struct MofuAssignment<Row: MofuRecord>: Sendable {
-  let sql: String
+  let name: String
+  let increment: Bool
   let value: any MofuValue
+  private var expression: String { increment ? quoted(name) + " + ?" : "?" }
+  var sql: String { quoted(name) + " = " + expression }
+  var changed: String { quoted(name) + " COLLATE BINARY IS NOT (" + expression + ")" }
 }
 
 extension MofuTable {
@@ -225,17 +229,34 @@ public struct MofuRows<Row: MofuRecord>: Sendable {
     let args = try predicate.arguments()
     if let assignments {
       guard !assignments.isEmpty else { throw MofuError.value("Update needs a column.") }
-      if let scope, assignments.contains(where: { $0.sql.hasPrefix(quoted(scope.kind.name) + " = ") }) {
+      if let scope, assignments.contains(where: { $0.name == scope.kind.name }) {
         throw MofuError.value("Cannot assign an actor column inside an actor scope.")
       }
-      let sql = "UPDATE " + quoted(table.name) + " SET " + assignments.map(\.sql).joined(separator: ",") + clause
-      return (sql, try assignments.map { try $0.value.sqlValue() } + args)
+      guard Set(assignments.map(\.name)).count == assignments.count else {
+        throw MofuError.value("Assign a column only once.")
+      }
+      let values = try assignments.map { try $0.value.sqlValue() }
+      let sql = "UPDATE " + quoted(table.name) + " SET " + assignments.map(\.sql).joined(separator: ",")
+        + " WHERE (" + predicate.sql + ") AND (" + assignments.map(\.changed).joined(separator: " OR ") + ")"
+      return (sql, values + args + values)
     }
     return ("DELETE FROM " + quoted(table.name) + clause, args)
   }
   public func update(_ assignments: MofuAssignment<Row>...) async throws {
     let (sql, args) = try modify(assignments)
     try await store.write { tx in try tx.execute(sql, args) }
+  }
+  public func updateReturning(_ assignments: MofuAssignment<Row>...) async throws -> [Row] {
+    let (query, args) = try modify(assignments)
+    return try await store.write { tx in
+      try tx.sql(query + " RETURNING " + table.fields, args).map(Row.init(mofuRow:))
+    }
+  }
+  public func deleteReturning() async throws -> [Row] {
+    let (query, args) = try modify(nil)
+    return try await store.write { tx in
+      try tx.sql(query + " RETURNING " + table.fields, args).map(Row.init(mofuRow:))
+    }
   }
   public func delete() async throws {
     let (sql, args) = try modify(nil)
@@ -317,6 +338,14 @@ public final class MofuTransaction {
   public func update<R: MofuRecord>(_ query: MofuRows<R>, _ assignments: MofuAssignment<R>...) throws {
     let (sql, args) = try validated(query).modify(assignments)
     try execute(sql, args)
+  }
+  public func updateReturning<R>(_ query: MofuRows<R>, _ assignments: MofuAssignment<R>...) throws -> [R] {
+    let (text, args) = try validated(query).modify(assignments)
+    return try sql(text + " RETURNING " + query.table.fields, args).map(R.init(mofuRow:))
+  }
+  public func deleteReturning<R>(_ query: MofuRows<R>) throws -> [R] {
+    let (text, args) = try validated(query).modify(nil)
+    return try sql(text + " RETURNING " + query.table.fields, args).map(R.init(mofuRow:))
   }
   public func delete<R: MofuRecord>(_ query: MofuRows<R>) throws {
     let (sql, args) = try validated(query).modify(nil)

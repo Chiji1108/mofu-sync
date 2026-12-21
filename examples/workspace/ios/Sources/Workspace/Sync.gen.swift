@@ -141,8 +141,13 @@ public struct MembersRow: MofuRecord {
 
 public enum Members {
   public static let table = MofuTable<MembersRow>("members", columns: ["workspace", "userId", "role"], key: ["workspace", "userId"], actor: "workspace")
+  public static func input(userId: String, role: String) -> MofuInput<MembersRow> {
+    MofuInput(Self.table)
+      .set(Self.userId, userId)
+      .set(Self.role, role)
+  }
   public static func key(userId: String) -> MofuKey<MembersRow> {
-    MofuKey([userId])
+    MofuKey(Self.table, [userId])
   }
   public static let workspace = MofuColumn<MembersRow, String>("workspace")
   public static let userId = MofuColumn<MembersRow, String>("userId")
@@ -177,8 +182,13 @@ public struct ChannelsRow: MofuRecord {
 
 public enum Channels {
   public static let table = MofuTable<ChannelsRow>("channels", columns: ["workspace", "id", "name"], key: ["id"], actor: "workspace")
+  public static func input(id: String, name: String) -> MofuInput<ChannelsRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.name, name)
+  }
   public static func key(id: String) -> MofuKey<ChannelsRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let workspace = MofuColumn<ChannelsRow, String>("workspace")
   public static let id = MofuColumn<ChannelsRow, String>("id")
@@ -229,8 +239,13 @@ public struct TasksRow: MofuRecord {
 
 public enum Tasks {
   public static let table = MofuTable<TasksRow>("tasks", columns: ["workspace", "id", "title", "assignee", "notes", "done", "votes"], key: ["id"], actor: "workspace")
+  public static func input(id: String, title: String) -> MofuInput<TasksRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.title, title)
+  }
   public static func key(id: String) -> MofuKey<TasksRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let workspace = MofuColumn<TasksRow, String>("workspace")
   public static let id = MofuColumn<TasksRow, String>("id")
@@ -277,8 +292,15 @@ public struct MessagesRow: MofuRecord {
 
 public enum Messages {
   public static let table = MofuTable<MessagesRow>("messages", columns: ["workspace", "id", "channelId", "author", "body"], key: ["id"], actor: "workspace")
+  public static func input(id: String, channelId: String, author: String, body: String) -> MofuInput<MessagesRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.channelId, channelId)
+      .set(Self.author, author)
+      .set(Self.body, body)
+  }
   public static func key(id: String) -> MofuKey<MessagesRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let workspace = MofuColumn<MessagesRow, String>("workspace")
   public static let id = MofuColumn<MessagesRow, String>("id")
@@ -319,8 +341,14 @@ public struct ReactionsRow: MofuRecord {
 
 public enum Reactions {
   public static let table = MofuTable<ReactionsRow>("reactions", columns: ["workspace", "messageId", "userId", "emoji"], key: ["messageId", "userId", "emoji"], actor: "workspace")
+  public static func input(messageId: String, userId: String, emoji: String) -> MofuInput<ReactionsRow> {
+    MofuInput(Self.table)
+      .set(Self.messageId, messageId)
+      .set(Self.userId, userId)
+      .set(Self.emoji, emoji)
+  }
   public static func key(messageId: String, userId: String, emoji: String) -> MofuKey<ReactionsRow> {
-    MofuKey([messageId, userId, emoji])
+    MofuKey(Self.table, [messageId, userId, emoji])
   }
   public static let workspace = MofuColumn<ReactionsRow, String>("workspace")
   public static let messageId = MofuColumn<ReactionsRow, String>("messageId")
@@ -368,8 +396,15 @@ public struct FilesRow: MofuRecord {
 
 public enum Files {
   public static let table = MofuTable<FilesRow>("files", columns: ["workspace", "id", "messageId", "kind", "file", "poster"], key: ["id"], actor: "workspace")
+  public static func input(id: String, messageId: String, kind: String, file: MofuAttachment) -> MofuInput<FilesRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.messageId, messageId)
+      .set(Self.kind, kind)
+      .set(Self.file, file)
+  }
   public static func key(id: String) -> MofuKey<FilesRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let workspace = MofuColumn<FilesRow, String>("workspace")
   public static let id = MofuColumn<FilesRow, String>("id")
@@ -407,8 +442,13 @@ public struct BlocksRow: MofuRecord {
 
 public enum Blocks {
   public static let table = MofuTable<BlocksRow>("blocks", columns: ["workspace", "blocker", "blocked"], key: ["workspace", "blocker", "blocked"], actor: "workspace")
+  public static func input(blocker: String, blocked: String) -> MofuInput<BlocksRow> {
+    MofuInput(Self.table)
+      .set(Self.blocker, blocker)
+      .set(Self.blocked, blocked)
+  }
   public static func key(blocker: String, blocked: String) -> MofuKey<BlocksRow> {
-    MofuKey([blocker, blocked])
+    MofuKey(Self.table, [blocker, blocked])
   }
   public static let workspace = MofuColumn<BlocksRow, String>("workspace")
   public static let blocker = MofuColumn<BlocksRow, String>("blocker")
@@ -447,8 +487,14 @@ public struct ReadsRow: MofuRecord {
 
 public enum Reads {
   public static let table = MofuTable<ReadsRow>("reads", columns: ["workspace", "channelId", "userId", "readTo"], key: ["channelId", "userId"], actor: "workspace")
+  public static func input(channelId: String, userId: String, readTo: Int64) -> MofuInput<ReadsRow> {
+    MofuInput(Self.table)
+      .set(Self.channelId, channelId)
+      .set(Self.userId, userId)
+      .set(Self.readTo, readTo)
+  }
   public static func key(channelId: String, userId: String) -> MofuKey<ReadsRow> {
-    MofuKey([channelId, userId])
+    MofuKey(Self.table, [channelId, userId])
   }
   public static let workspace = MofuColumn<ReadsRow, String>("workspace")
   public static let channelId = MofuColumn<ReadsRow, String>("channelId")
@@ -488,8 +534,14 @@ public struct UnreadsRow: MofuRecord {
 
 public enum Unreads {
   public static let table = MofuTable<UnreadsRow>("unreads", columns: ["workspace", "channelId", "userId", "unread"], key: ["channelId", "userId"], actor: "workspace")
+  public static func input(channelId: String, userId: String, unread: Int64) -> MofuInput<UnreadsRow> {
+    MofuInput(Self.table)
+      .set(Self.channelId, channelId)
+      .set(Self.userId, userId)
+      .set(Self.unread, unread)
+  }
   public static func key(channelId: String, userId: String) -> MofuKey<UnreadsRow> {
-    MofuKey([channelId, userId])
+    MofuKey(Self.table, [channelId, userId])
   }
   public static let workspace = MofuColumn<UnreadsRow, String>("workspace")
   public static let channelId = MofuColumn<UnreadsRow, String>("channelId")
@@ -533,8 +585,14 @@ public struct ProfilesRow: MofuRecord {
 
 public enum Profiles {
   public static let table = MofuTable<ProfilesRow>("profiles", columns: ["person", "id", "name", "image", "suspended"], key: ["id"], actor: "person")
+  public static func input(id: String, name: String, suspended: Bool) -> MofuInput<ProfilesRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.name, name)
+      .set(Self.suspended, suspended)
+  }
   public static func key(id: String) -> MofuKey<ProfilesRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let person = MofuColumn<ProfilesRow, String>("person")
   public static let id = MofuColumn<ProfilesRow, String>("id")
@@ -579,8 +637,15 @@ public struct MyTasksRow: MofuRecord {
 
 public enum MyTasks {
   public static let table = MofuTable<MyTasksRow>("my_tasks", columns: ["person", "workspace", "taskId", "title", "done"], key: ["workspace", "taskId"], actor: "person")
+  public static func input(workspace: String, taskId: String, title: String, done: Bool) -> MofuInput<MyTasksRow> {
+    MofuInput(Self.table)
+      .set(Self.workspace, workspace)
+      .set(Self.taskId, taskId)
+      .set(Self.title, title)
+      .set(Self.done, done)
+  }
   public static func key(workspace: String, taskId: String) -> MofuKey<MyTasksRow> {
-    MofuKey([workspace, taskId])
+    MofuKey(Self.table, [workspace, taskId])
   }
   public static let person = MofuColumn<MyTasksRow, String>("person")
   public static let workspace = MofuColumn<MyTasksRow, String>("workspace")
@@ -625,8 +690,15 @@ public struct UnsavedRow: MofuRecord {
 
 public enum Unsaved {
   public static let table = MofuTable<UnsavedRow>("unsaved", columns: ["id", "workspace", "channelId", "body", "reason"], key: ["id"])
+  public static func input(id: String, workspace: String, body: String, reason: String) -> MofuInput<UnsavedRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.workspace, workspace)
+      .set(Self.body, body)
+      .set(Self.reason, reason)
+  }
   public static func key(id: String) -> MofuKey<UnsavedRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<UnsavedRow, String>("id")
   public static let workspace = MofuColumn<UnsavedRow, String>("workspace")

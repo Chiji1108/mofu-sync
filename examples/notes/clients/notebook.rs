@@ -44,3 +44,23 @@ async fn notebook_walkthrough() -> Result<()> {
     assert_eq!(other.from(notes::TABLE).first()?.unwrap().views, 1);
     Ok(())
 }
+
+#[test]
+fn local_notebook() -> Result<()> {
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("home")?;
+    home.insert_many([
+        notes::input("a", "Coffee").set(notes::DRAFT, Some("Buy filters".into())),
+        notes::input("b", "Tea"),
+    ])?;
+    let saved = home.upsert(notes::input("a", "Espresso"))?;
+    assert_eq!(saved.draft.as_deref(), Some("Buy filters"));
+    let changed = home
+        .from(notes::TABLE)
+        .filter(notes::ID.eq("a"))
+        .update_returning([notes::VIEWS + 1])?;
+    assert_eq!(changed[0].views, 1);
+    let note = home.find(notes::key("a"))?;
+    assert_eq!(note.unwrap().title, "Espresso");
+    Ok(())
+}

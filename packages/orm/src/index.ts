@@ -1,3 +1,5 @@
+import { byPrimaryKey, returning, write, Writer, type PrimaryKey } from './write.ts'
+export type { PrimaryKey } from './write.ts'
 import { ActiveReads, first, project, rows, total } from './observe.ts'
 import { equalResult } from './equal.ts'
 import { ActorScope } from './scope.ts'
@@ -33,7 +35,8 @@ import {
   type Order,
   type SQLValue,
   type Patch,
-  type Insert,
+  type AnyTable,
+  type Row as RecordOf,
   type Table,
   quote,
 } from './table.ts'
@@ -234,33 +237,41 @@ export class Query<R extends object, D extends keyof R = never, A extends keyof 
   private target() {
     if (!this.options.where || this.options.limit !== undefined || this.options.order?.length)
       throw new Error('Use a where filter without limit or orderBy to change rows. For a whole table, use SQL explicitly.')
-    return this.clause()
+    return this.selection().where!.on(this.table.name)
   }
-  async update(patch: Patch<R> & { [K in A]?: never }) {
+  update(patch: Patch<R> & { [K in A]?: never }): Promise<void>
+  update(patch: Patch<R> & { [K in A]?: never }, options: { returning: true }): Promise<R[]>
+  async update(patch: Patch<R> & { [K in A]?: never }, options?: { returning: true }) {
     if (this.scope && Object.hasOwn(patch, this.scope.kind)) throw new Error('Cannot change actor in an actor scope')
     const { sql, args } = this.target()
     const fields = this.table.fields(patch)
-    await this.db.sql(
-      'UPDATE ' +
-        quote(this.table.name) +
-        ' SET ' +
-        fields.map((f) => f.column + ' = ' + (f.plus ? f.column + ' + ' : '') + '?').join(', ') +
-        sql,
-      [...fields.map((f) => f.value), ...args],
-    )
+    const values = fields.map(f => f.value)
+    const value = (field: typeof fields[number]) => field.plus ? field.column + ' + ?' : '?'
+    const changes = fields.map(f => f.column + ' = ' + value(f))
+    const different = fields.map(f => f.column + ' COLLATE BINARY IS NOT (' + value(f) + ')')
+    const query = 'UPDATE ' + quote(this.table.name) + ' SET ' + changes.join(', ') +
+      ' WHERE (' + sql + ') AND (' + different.join(' OR ') + ')'
+    return this.modify(query, [...values, ...args, ...values], options)
   }
-  async delete() {
+  delete(): Promise<void>
+  delete(options: { returning: true }): Promise<R[]>
+  async delete(options?: { returning: true }) {
     const { sql, args } = this.target()
-    await this.db.sql('DELETE FROM ' + quote(this.table.name) + sql, args)
+    return this.modify('DELETE FROM ' + quote(this.table.name) + ' WHERE ' + sql, args, options)
+  }
+  private async modify(query: string, args: SQLValue[], options?: { returning: true }): Promise<void | R[]> {
+    const result = await this.db.sql(query + (options?.returning ? ' RETURNING ' + returning(this.table) : ''), args)
+    if (options?.returning) return result.map(row => this.table.read(row))
   }
 }
 
-export class Session {
+export class Session extends Writer {
   readonly sql: ReturnType<typeof bound<Promise<Row[]>>>
   private reads?: ActiveReads
   private readonly changes?: Observe
   private readonly tracking?: (tables: string[], query: string) => void
   constructor(execute: Execute, observe?: Observe, tracking?: (tables: string[], query: string) => void) {
+    super((table, records, mode) => this.writing(tx => write(tx, table, records, mode)))
     this.tracking = tracking
     this.sql = bound(execute)
     this.changes = observe
@@ -272,23 +283,15 @@ export class Session {
   from<R extends object, D extends keyof R>(table: Table<R, D>) {
     return new Query(this, table)
   }
-  async insert<R extends object, D extends keyof R>(
-    table: Table<R, D>,
-    values: NoInfer<Insert<R, D>>,
-    options: { onConflict?: 'ignore' } = {},
-  ) {
-    const fields = table.fields(values)
-    await this.sql(
-      'INSERT INTO ' +
-        quote(table.name) +
-        ' (' +
-        fields.map((f) => f.column).join(', ') +
-        ') VALUES (' +
-        fields.map(() => '?').join(', ') +
-        ')' +
-        (options.onConflict === 'ignore' ? ' ON CONFLICT DO NOTHING' : ''),
-      fields.map((f) => f.value),
-    )
+  byKey<T extends AnyTable>(table: T, key: NoInfer<PrimaryKey<T>>) {
+    return this.from<RecordOf<T>, keyof RecordOf<T>>(table).where(byPrimaryKey(table, key))
+  }
+  find<T extends AnyTable>(table: T, key: NoInfer<PrimaryKey<T>>) {
+    return this.byKey(table, key).first()
+  }
+  /** @internal A transaction already holds the write lock. */
+  writing<T>(body: (tx: Session) => Promise<T>) {
+    return body(this)
   }
   /** @internal */
   observeRows(tables: string[], statement: { sql: string; args: SQLValue[] }) {
@@ -417,6 +420,9 @@ export class Store<S extends object> extends Session {
   actor<D extends Definition>(definition: D, id: string) {
     if (!this.sync) throw new Error('Open this database with a server and identity to sync')
     return this.sync.actor(definition, id)
+  }
+  override writing<T>(body: (tx: Session) => Promise<T>) {
+    return this.transaction(body)
   }
   transaction<T>(body: (tx: Session) => Promise<T>): Promise<T> {
     if (this.closed) throw new Error('Database closed')

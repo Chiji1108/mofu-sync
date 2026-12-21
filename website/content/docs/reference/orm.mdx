@@ -17,6 +17,10 @@ A generated accessor such as `const group = db.workspace(id)` binds an actor id 
 
 Use the underlying `db` for cross-actor and local-only tables. Include the actor predicate in raw SQL.
 
+## Look up a primary key
+
+`await db.find(tasks, id)` returns the row or `undefined`. A single key can be a scalar or an object. For a composite key, use an object with all fields. A scope supplies the actor component. Use `group.byKey(tasks, id)` to get a query for `watchFirst()`, an update or a delete.
+
 ## Filter and select
 
 | Call | Meaning |
@@ -41,6 +45,8 @@ await db.insert(tasks, { id, workspace, title })
 await db.from(tasks).where({ id }).update({ votes: add(1) })
 await db.from(tasks).where({ id }).delete()
 ```
+
+`insert` returns the created row. `upsert` accepts the same input and returns the inserted or existing row after changing just the supplied fields. `insertMany` and `upsertMany` accept arrays of inputs. They share one local transaction. Use `.update(patch, { returning: true })` and `.delete({ returning: true })` to return the affected rows. [Write examples](/docs/sdk/local) cover all four languages.
 
 Import `add` from `@mofu-sync/orm`. Use a third argument `{ onConflict: 'ignore' }` on insert to ignore a uniqueness conflict. Updates and deletes require a predicate. Only provided fields change.
 

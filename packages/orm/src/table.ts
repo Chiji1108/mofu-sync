@@ -239,7 +239,7 @@ export class Table<R extends object, D extends keyof R = never, N extends string
       const plus = v instanceof Increment
       if (plus && (field.logical || !['integer', 'counter', 'real'].includes(field.kind)))
         throw new Error('Cannot increment "' + k + '"')
-      return { column: quote(k), plus, value: encode(field, plus ? v.amount : v, this.codec(field)) }
+      return { name: k, column: quote(k), plus, value: encode(field, plus ? v.amount : v, this.codec(field)) }
     })
   }
   read(row: Record<string, unknown>): R {

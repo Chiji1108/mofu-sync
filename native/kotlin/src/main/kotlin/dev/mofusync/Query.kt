@@ -81,7 +81,12 @@ internal constructor(
 
 class Order<R> internal constructor(internal val sql: String)
 
-class Assignment<R> internal constructor(internal val sql: String, internal val value: Any?)
+class Assignment<R>
+internal constructor(internal val name: String, increment: Boolean, internal val value: Any?) {
+    private val expression = if (increment) quote(name) + " + ?" else "?"
+    internal val sql = quote(name) + " = " + expression
+    internal val changed = quote(name) + " COLLATE BINARY IS NOT ($expression)"
+}
 
 class MofuColumn<R, T> internal constructor(val name: String, private val codec: Codec<T>) {
     /** Use in a typed extension. Only bound arguments contain values. */
@@ -110,14 +115,14 @@ class MofuColumn<R, T> internal constructor(val name: String, private val codec:
 
     fun desc() = Order<R>(quote(name) + " DESC")
 
-    fun set(value: T) = Assignment<R>(quote(name) + " = ?", bind(value))
+    fun set(value: T) = Assignment<R>(name, false, bind(value))
 }
 
 fun <R> MofuColumn<R, String>.like(value: String) =
     MofuFilter<R>(quote(name) + " LIKE ?", listOf(value))
 
 fun <R, N : Number> MofuColumn<R, N>.add(amount: N) =
-    Assignment<R>(quote(name) + " = " + quote(name) + " + ?", bind(amount))
+    Assignment<R>(name, true, bind(amount))
 
 class Query<R>
 internal constructor(
@@ -191,6 +196,11 @@ internal constructor(
 
     suspend fun update(vararg edits: Assignment<R>) = database.write { update(this@Query, *edits) }
 
+    suspend fun updateReturning(vararg edits: Assignment<R>) =
+        database.write { updateReturning(this@Query, *edits) }
+
+    suspend fun deleteReturning() = database.write { deleteReturning(this@Query) }
+
     suspend fun delete() = database.write { delete(this@Query) }
 }
 
@@ -241,25 +251,48 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
         return sql(query.sql, query.args).map(query.table::read)
     }
 
+    fun <R> insert(input: MofuInput<R>): R = save(input, upsert = false)
+
+    fun <R> upsert(input: MofuInput<R>): R = save(input, upsert = true)
+
+    fun <R> insertMany(inputs: List<MofuInput<R>>): List<R> = inputs.map { insert(it) }
+
+    fun <R> upsertMany(inputs: List<MofuInput<R>>): List<R> = inputs.map { upsert(it) }
+
     fun <R> delete(query: Query<R>) {
-        validate(query)
-        execute("DELETE FROM " + quote(query.table.nameOfTable) + query.target(), query.args)
+        modify(query, null, false)
     }
 
     fun <R> update(query: Query<R>, vararg edits: Assignment<R>) {
+        modify(query, edits, false)
+    }
+
+    fun <R> deleteReturning(query: Query<R>) = modify(query, null, true)
+
+    fun <R> updateReturning(query: Query<R>, vararg edits: Assignment<R>) = modify(query, edits, true)
+
+    private fun <R> modify(
+        query: Query<R>,
+        edits: Array<out Assignment<R>>?,
+        returning: Boolean,
+    ): List<R> {
         validate(query)
-        require(edits.isNotEmpty())
-        query.scope?.let { key ->
-            require(edits.none { it.sql.startsWith(quote(key.kind.name) + " = ") }) {
-                "Cannot change actor in an actor scope"
-            }
+        val table = quote(query.table.nameOfTable)
+        val suffix = if (returning) " RETURNING " + query.table.fields else ""
+        if (edits == null) {
+            return sql("DELETE FROM " + table + query.target() + suffix, query.args).map(query.table::read)
         }
-        val sql =
-            "UPDATE " +
-                quote(query.table.nameOfTable) +
-                " SET " +
-                edits.joinToString(",") { it.sql } +
-                query.target()
-        execute(sql, edits.map { it.value } + query.args)
+        require(edits.isNotEmpty() && edits.map { it.name }.distinct().size == edits.size) {
+            "Set at least one column and each only once"
+        }
+        query.scope?.let { key ->
+            require(edits.none { it.name == key.kind.name }) { "Cannot change actor in an actor scope" }
+        }
+        val values = edits.map { it.value }
+        val filter = query.target().removePrefix(" WHERE ")
+        val changed = edits.joinToString(" OR ") { it.changed }
+        val update = "UPDATE $table SET " + edits.joinToString(",") { it.sql }
+        val statement = "$update WHERE ($filter) AND ($changed)$suffix"
+        return sql(statement, values + query.args + values).map(query.table::read)
     }
 }

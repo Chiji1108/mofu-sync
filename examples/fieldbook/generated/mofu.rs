@@ -56,8 +56,14 @@ pub mod pages {
 
     pub const TABLE: Table<Row> = Table::new("pages", &["id", "title", "body", "checklist", "location", "accent", "space"], &["id"], Some("space"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, title: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(TITLE, title.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const ID: Column<Row, String> = Column::new("id");
     pub const TITLE: Column<Row, String> = Column::new("title");
@@ -108,8 +114,14 @@ pub mod stock {
 
     pub const TABLE: Table<Row> = Table::new("stock", &["id", "quantity", "space"], &["id"], Some("space"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, quantity: mofu_escrow::Escrow) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(QUANTITY, quantity)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const ID: Column<Row, String> = Column::new("id");
     pub const QUANTITY: Column<Row, mofu_escrow::Escrow> = Column::new("quantity");

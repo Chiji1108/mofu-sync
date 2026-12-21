@@ -40,3 +40,18 @@ func notebookWalkthrough() async throws {
   try await other.sync()
   #expect(try await other.from(Notes.table).first()?.views == 1)
 }
+
+@Test func localNotebook() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  let home = try db.notebook("home")
+  try await home.insertMany([
+    Notes.input(id: "a", title: "Coffee").set(Notes.draft, "Buy filters"),
+    Notes.input(id: "b", title: "Tea"),
+  ])
+  let saved = try await home.upsert(Notes.input(id: "a", title: "Espresso"))
+  #expect(saved.draft == "Buy filters")
+  let changed = try await home.from(Notes.table).where(Notes.id.eq("a")).updateReturning(Notes.views.add(1))
+  #expect(changed.first?.views == 1)
+  let note = try await home.find(Notes.key(id: "a"))
+  #expect(note?.title == "Espresso")
+}

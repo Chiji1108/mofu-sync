@@ -2,7 +2,8 @@ import type { Joined, Reference } from './relations.ts'
 import type { Actor, Definition, Waiting } from '@mofu-sync/client'
 import { Query, type Store, type Session } from './index.ts'
 import { type RecordKey, type DeliveryIssue, issue, status } from './delivery.ts'
-import type { AnyTable, Insert, Table } from './table.ts'
+import { byPrimaryKey, write, Writer, type PrimaryKey } from './write.ts'
+import type { AnyTable, Row, Table } from './table.ts'
 import { type PageOptions, page } from './page.ts'
 import { summary } from './summary.ts'
 import type { Reader } from './request.ts'
@@ -13,12 +14,16 @@ type Owner<D extends Definition, R> = string extends Kind<D> ? never : Extract<K
 
 /** A generated actor's local view. Raw SQL on the underlying session is
  * explicit and must always bind the actor id itself. */
-export class ScopedSession<D extends Definition> {
+export class ScopedSession<D extends Definition> extends Writer<Names<D>, Kind<D>> {
   protected readonly session: Session
   protected readonly definition: D
   readonly id: string
   readonly kind: Kind<D>
   constructor(session: Session, definition: D, id: string) {
+    super((table, records, mode) => {
+      this.validate(table)
+      return session.writing(tx => write(tx, table, records, mode, this))
+    })
     this.session = session
     this.definition = definition
     this.kind = definition.manifest.actor
@@ -34,15 +39,11 @@ export class ScopedSession<D extends Definition> {
     this.validate(table)
     return new Query<R, O, Owner<D, R>>(this.session, table, {}, this)
   }
-  async insert<R extends object, O extends keyof R, N extends Names<D>>(
-    table: Table<R, O, N>,
-    values: NoInfer<Insert<R, O | Owner<D, R>>>,
-    options?: { onConflict?: 'ignore' },
-  ) {
-    this.validate(table)
-    const actor = (values as Record<string, unknown>)[this.kind]
-    if (actor != null && actor !== this.id) throw new Error('Cannot insert into a different actor')
-    await this.session.insert(table, { ...values, [this.kind]: this.id } as Insert<R, O>, options)
+  byKey<T extends AnyTable & { name: Names<D> }>(table: T, key: NoInfer<PrimaryKey<T, Kind<D>>>) {
+    return this.from<Row<T>, keyof Row<T>, T['name']>(table).where(byPrimaryKey(table, key, this.kind))
+  }
+  find<T extends AnyTable & { name: Names<D> }>(table: T, key: NoInfer<PrimaryKey<T, Kind<D>>>) {
+    return this.byKey(table, key).first()
   }
 }
 
@@ -115,7 +116,7 @@ export class ActorScope<D extends Definition, S extends object> extends ScopedSe
     return this.request((db) => status(db, this.kind + '/' + this.id, table, key))
   }
   /** Dismiss or correct one failure, at most once per local file. */
-  resolve(failure: DeliveryIssue, correct?: (tx: ScopedSession<D>) => Promise<void>) {
+  resolve(failure: DeliveryIssue, correct?: (tx: ScopedSession<D>) => Promise<unknown>) {
     if (failure.actor !== this.kind + '/' + this.id) throw new Error('The failure belongs to a different actor')
     return this.store.transaction(async (tx) => {
       const [row] = await tx.sql("SELECT outcome FROM mofu_outcomes WHERE id=? AND outcome ->> 'actor'=?", [

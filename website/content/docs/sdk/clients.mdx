@@ -3,7 +3,7 @@ title: Query, watch and sync
 description: Open an account database and work with one actor at a time in TypeScript, Swift, Kotlin and Rust.
 ---
 
-A **database** belongs to one signed-in account. An **actor** holds one shared data set. One account can belong to many actors. The [Notes schema](/docs/sdk) names the actor `notebook`. The generated `notebook(name)` scope applies its id to reads, inserts, updates, subscriptions, atomic changes and sync.
+You can [use the database entirely locally](/docs/sdk/local). For sync, keep a separate file per signed-in account. An **actor** holds one shared data set. One account can belong to many actors. The [Notes schema](/docs/sdk) names the actor `notebook`. The generated `notebook(name)` scope applies its id to reads, inserts, updates, subscriptions, atomic changes and sync.
 
 Pass a stable account id in place of `demo` and choose a different file for each account. On sign-out, cancel the old subscriptions and sync tasks, discard the old credentials and switch the database. Give each new screen its new scope. A scope makes ordinary queries simpler. A Worker still has to [authenticate the caller and authorize access to the actor](/docs/build/cloudflare).
 

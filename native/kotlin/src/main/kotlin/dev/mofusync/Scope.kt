@@ -33,7 +33,7 @@ internal constructor(
     val database: MofuDatabase,
     internal val key: ScopeKey,
     val actor: SyncedActor?,
-) {
+) : MofuWriter {
     val id
         get() = key.id
 
@@ -48,7 +48,7 @@ internal constructor(
 
     suspend fun <R> insert(table: MofuTable<R>, row: R) = write { insert(table, row) }
 
-    suspend fun <T> write(body: MofuTransaction.() -> T): T = database.write {
+    override suspend fun <T> write(body: MofuTransaction.() -> T): T = database.write {
         scope = key
         body()
     }

@@ -172,6 +172,13 @@ function typescript(b: Bundle) {
     '',
   ].join('\n')
 }
+// A generated input contains the insert requirements and only the extra
+// columns the caller sets. In particular default values are not applied
+// again when an upsert hits an existing primary key.
+function requiredInput(t: TableIR) {
+  return t.columns.filter(c => c.name !== t.sync?.actor && (t.key.includes(c.name) || (!c.nullable && c.default === undefined)))
+}
+
 function swift(t: TableIR, tables: TableIR[]) {
   const row = modelType(t.name) + 'Row'
   const col = t.columns
@@ -198,10 +205,14 @@ function swift(t: TableIR, tables: TableIR[]) {
     '',
     `public enum ${modelType(t.name)} {`,
     `  public static let table = MofuTable<${row}>(${sw(t.name)}, columns: [${col.map((c) => sw(c.name)).join(', ')}], key: [${t.key.map(sw).join(', ')}]${t.sync ? ', actor: ' + sw(t.sync.actor) : ''})`,
+    `  public static func input(${requiredInput(t).map(c => member(c.name) + ': ' + type(c, 1)).join(', ')}) -> MofuInput<${row}> {`,
+    '    MofuInput(Self.table)',
+    ...requiredInput(t).map(c => `      .set(Self.${member(c.name)}, ${member(c.name)})`),
+    '  }',
     ...(key.length
       ? [
           `  public static func key(${key.map((c) => member(c.name) + ': ' + type(c, 1)).join(', ')}) -> MofuKey<${row}> {`,
-          `    MofuKey([${key.map((c) => member(c.name)).join(', ')}])`,
+          `    MofuKey(Self.table, [${key.map((c) => member(c.name)).join(', ')}])`,
           '  }',
         ]
       : []),
@@ -333,9 +344,11 @@ function kotlin(t: TableIR, tables: TableIR[]) {
     ') {',
     ...kotlinRelations(t, tables),
     ...col.map((c) => `    val ${member(c.name)} = column(${kt(c.name)}, ${codec(c)})`),
+    `    fun input(${requiredInput(t).map(c => member(c.name) + ': ' + type(c, 2)).join(', ')}) = MofuInput(this)`,
+    ...requiredInput(t).map(c => `        .set(this.${member(c.name)}, ${member(c.name)})`),
     ...(key.length
       ? [
-          `    fun key(${key.map((c) => member(c.name) + ': ' + type(c, 2)).join(', ')}) = MofuKey<${row}>(listOf(${key.map((c) => 'this.' + member(c.name) + '.bind(' + member(c.name) + ')').join(', ')}))`,
+          `    fun key(${key.map((c) => member(c.name) + ': ' + type(c, 2)).join(', ')}) = MofuKey<${row}>(this, listOf(${key.map((c) => 'this.' + member(c.name) + '.bind(' + member(c.name) + ')').join(', ')}))`,
         ]
       : []),
     `    override fun read(row: MofuRow) = ${row}(`,
@@ -414,11 +427,20 @@ function rust(t: TableIR, tables: TableIR[]) {
     '    }',
     '',
     `    pub const TABLE: Table<Row> = Table::new(${sw(t.name)}, &[${col.map((c) => sw(c.name)).join(', ')}], &[${t.key.map(sw).join(', ')}], ${t.sync ? 'Some(' + sw(t.sync.actor) + ')' : 'None'});`,
+    '    #[allow(clippy::too_many_arguments)]',
+    `    pub fn input(${requiredInput(t).map(rustParameter).join(', ')}) -> mofu_sync::Input<Row> {`,
+    '        mofu_sync::Input::new(TABLE)',
+    ...requiredInput(t).map(c => {
+      const field = upper(c.name) === 'TABLE' ? 'TABLE_' : upper(c.name)
+      const arg = rustMember(c.name) + (c.kind === 'text' && !c.extension && !c.logical ? '.into()' : '')
+      return `            .set(${field}, ${arg})`
+    }),
+    '    }',
     ...(key.length
       ? [
           '    #[allow(clippy::too_many_arguments)]',
           '    pub fn key(' + key.map(rustParameter).join(', ') + ') -> mofu_sync::Key<Row> {',
-          '        mofu_sync::Key::new(vec![' +
+          '        mofu_sync::Key::new(TABLE, vec![' +
             key
               .map(
                 (c) =>

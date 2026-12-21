@@ -172,8 +172,15 @@ pub mod patterns {
 
     pub const TABLE: Table<Row> = Table::new("patterns", &["id", "label", "start", "kind", "account"], &["id"], Some("account"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: super::PatternID, label: impl Into<String>, start: mofu_sync::TimeOnly) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id)
+            .set(LABEL, label.into())
+            .set(START, start)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: super::PatternID) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![id.sql_value()])
+        mofu_sync::Key::new(TABLE, vec![id.sql_value()])
     }
     pub const ID: Column<Row, super::PatternID> = Column::new("id");
     pub const LABEL: Column<Row, String> = Column::new("label");
@@ -226,8 +233,15 @@ pub mod days {
 
     pub const TABLE: Table<Row> = Table::new("days", &["id", "date", "pattern", "updatedAt", "reminder", "account"], &["id"], Some("account"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: super::DayID, date: mofu_sync::DateOnly, updated_at: mofu_sync::Instant) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id)
+            .set(DATE, date)
+            .set(UPDATED_AT, updated_at)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: super::DayID) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![id.sql_value()])
+        mofu_sync::Key::new(TABLE, vec![id.sql_value()])
     }
     pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"days\".\"pattern\" AND \"_mofu_ref_4\" IS \"days\".\"account\"", 2, 0, TABLE, super::patterns::TABLE);
     pub const ID: Column<Row, super::DayID> = Column::new("id");
@@ -277,8 +291,14 @@ pub mod pattern_order {
 
     pub const TABLE: Table<Row> = Table::new("patternOrder", &["pattern", "position", "account"], &["pattern"], Some("account"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(pattern: super::PatternID, position: i64) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(PATTERN, pattern)
+            .set(POSITION, position)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(pattern: super::PatternID) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![pattern.sql_value()])
+        mofu_sync::Key::new(TABLE, vec![pattern.sql_value()])
     }
     pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" IS \"patternOrder\".\"account\"", 0, 0, TABLE, super::patterns::TABLE);
     pub const PATTERN: Column<Row, super::PatternID> = Column::new("pattern");
@@ -326,8 +346,16 @@ pub mod repeats {
 
     pub const TABLE: Table<Row> = Table::new("repeats", &["id", "pattern", "first", "intervalDays", "account"], &["id"], Some("account"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: super::RepeatID, pattern: super::PatternID, first: mofu_sync::DateOnly, interval_days: i64) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id)
+            .set(PATTERN, pattern)
+            .set(FIRST, first)
+            .set(INTERVAL_DAYS, interval_days)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: super::RepeatID) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![id.sql_value()])
+        mofu_sync::Key::new(TABLE, vec![id.sql_value()])
     }
     pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" IS \"repeats\".\"account\"", 1, 0, TABLE, super::patterns::TABLE);
     pub const ID: Column<Row, super::RepeatID> = Column::new("id");
@@ -375,8 +403,14 @@ pub mod coworkers {
 
     pub const TABLE: Table<Row> = Table::new("coworkers", &["id", "name", "account"], &["id"], Some("account"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: super::CoworkerID, name: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id)
+            .set(NAME, name.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: super::CoworkerID) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![id.sql_value()])
+        mofu_sync::Key::new(TABLE, vec![id.sql_value()])
     }
     pub const ID: Column<Row, super::CoworkerID> = Column::new("id");
     pub const NAME: Column<Row, String> = Column::new("name");

@@ -86,8 +86,13 @@ public struct PagesRow: MofuRecord {
 
 public enum Pages {
   public static let table = MofuTable<PagesRow>("pages", columns: ["id", "title", "body", "checklist", "location", "accent", "space"], key: ["id"], actor: "space")
+  public static func input(id: String, title: String) -> MofuInput<PagesRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.title, title)
+  }
   public static func key(id: String) -> MofuKey<PagesRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<PagesRow, String>("id")
   public static let title = MofuColumn<PagesRow, String>("title")
@@ -126,8 +131,13 @@ public struct StockRow: MofuRecord {
 
 public enum Stock {
   public static let table = MofuTable<StockRow>("stock", columns: ["id", "quantity", "space"], key: ["id"], actor: "space")
+  public static func input(id: String, quantity: Escrow) -> MofuInput<StockRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.quantity, quantity)
+  }
   public static func key(id: String) -> MofuKey<StockRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<StockRow, String>("id")
   public static let quantity = MofuColumn<StockRow, Escrow>("quantity")

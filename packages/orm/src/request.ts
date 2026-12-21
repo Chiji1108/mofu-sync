@@ -3,7 +3,8 @@ import type { Database, Definition, Live, Run } from '@mofu-sync/client'
 import type { Bundle } from '@mofu-sync/definition/schema'
 import { type Query, Session, type Snapshot, type Store } from './index.ts'
 import { ScopedSession } from './scope.ts'
-import { type Condition, type Order, type SQLValue, type Table, quote } from './table.ts'
+import { byPrimaryKey, type PrimaryKey } from './write.ts'
+import { type AnyTable, type Row, type Condition, type Order, type SQLValue, type Table, quote } from './table.ts'
 
 /** Keep schema tables and the metadata consumed by derived queries on the
  * same revision clock, including commits made through a different connection. */
@@ -87,6 +88,12 @@ export class Reader<D extends Definition = Definition> {
     table: Table<R, O, N>,
   ): ReadQuery<R, O> {
     return this.scoped?.from(table) ?? this.session.from(table)
+  }
+
+  find<T extends AnyTable & { name: D['manifest']['tables'][number]['name'] }>(
+    table: T, key: NoInfer<PrimaryKey<T, D['manifest']['actor']>>,
+  ): Promise<Row<T> | undefined> {
+    return this.from<Row<T>, keyof Row<T>, T['name']>(table).where(byPrimaryKey(table, key, this.scoped?.kind)).first()
   }
 
   /** Bind actorID explicitly. Without dependency information, refresh on every commit. */

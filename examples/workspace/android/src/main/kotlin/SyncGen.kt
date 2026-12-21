@@ -119,7 +119,10 @@ object Members : MofuTable<MembersRow>(
     val workspace = column("workspace", Codecs.text)
     val userId = column("userId", Codecs.text)
     val role = column("role", Codecs.text)
-    fun key(userId: String) = MofuKey<MembersRow>(listOf(this.userId.bind(userId)))
+    fun input(userId: String, role: String) = MofuInput(this)
+        .set(this.userId, userId)
+        .set(this.role, role)
+    fun key(userId: String) = MofuKey<MembersRow>(this, listOf(this.userId.bind(userId)))
     override fun read(row: MofuRow) = MembersRow(
         workspace.read(row, 0),
         userId.read(row, 1),
@@ -144,7 +147,10 @@ object Channels : MofuTable<ChannelsRow>(
     val workspace = column("workspace", Codecs.text)
     val id = column("id", Codecs.text)
     val name = column("name", Codecs.text)
-    fun key(id: String) = MofuKey<ChannelsRow>(listOf(this.id.bind(id)))
+    fun input(id: String, name: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.name, name)
+    fun key(id: String) = MofuKey<ChannelsRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = ChannelsRow(
         workspace.read(row, 0),
         id.read(row, 1),
@@ -177,7 +183,10 @@ object Tasks : MofuTable<TasksRow>(
     val notes = column("notes", RichText.codec)
     val done = column("done", Codecs.boolean)
     val votes = column("votes", Codecs.counter)
-    fun key(id: String) = MofuKey<TasksRow>(listOf(this.id.bind(id)))
+    fun input(id: String, title: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.title, title)
+    fun key(id: String) = MofuKey<TasksRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = TasksRow(
         workspace.read(row, 0),
         id.read(row, 1),
@@ -214,7 +223,12 @@ object Messages : MofuTable<MessagesRow>(
     val channelId = column("channelId", Codecs.text)
     val author = column("author", Codecs.text)
     val body = column("body", Codecs.text)
-    fun key(id: String) = MofuKey<MessagesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, channelId: String, author: String, body: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.channelId, channelId)
+        .set(this.author, author)
+        .set(this.body, body)
+    fun key(id: String) = MofuKey<MessagesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = MessagesRow(
         workspace.read(row, 0),
         id.read(row, 1),
@@ -245,7 +259,11 @@ object Reactions : MofuTable<ReactionsRow>(
     val messageId = column("messageId", Codecs.text)
     val userId = column("userId", Codecs.text)
     val emoji = column("emoji", Codecs.text)
-    fun key(messageId: String, userId: String, emoji: String) = MofuKey<ReactionsRow>(listOf(this.messageId.bind(messageId), this.userId.bind(userId), this.emoji.bind(emoji)))
+    fun input(messageId: String, userId: String, emoji: String) = MofuInput(this)
+        .set(this.messageId, messageId)
+        .set(this.userId, userId)
+        .set(this.emoji, emoji)
+    fun key(messageId: String, userId: String, emoji: String) = MofuKey<ReactionsRow>(this, listOf(this.messageId.bind(messageId), this.userId.bind(userId), this.emoji.bind(emoji)))
     override fun read(row: MofuRow) = ReactionsRow(
         workspace.read(row, 0),
         messageId.read(row, 1),
@@ -278,7 +296,12 @@ object Files : MofuTable<FilesRow>(
     val kind = column("kind", Codecs.text)
     val file = column("file", Codecs.attachment)
     val poster = column("poster", Codecs.attachment.nullable())
-    fun key(id: String) = MofuKey<FilesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, messageId: String, kind: String, file: MofuAttachment) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.messageId, messageId)
+        .set(this.kind, kind)
+        .set(this.file, file)
+    fun key(id: String) = MofuKey<FilesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = FilesRow(
         workspace.read(row, 0),
         id.read(row, 1),
@@ -309,7 +332,10 @@ object Blocks : MofuTable<BlocksRow>(
     val workspace = column("workspace", Codecs.text)
     val blocker = column("blocker", Codecs.text)
     val blocked = column("blocked", Codecs.text)
-    fun key(blocker: String, blocked: String) = MofuKey<BlocksRow>(listOf(this.blocker.bind(blocker), this.blocked.bind(blocked)))
+    fun input(blocker: String, blocked: String) = MofuInput(this)
+        .set(this.blocker, blocker)
+        .set(this.blocked, blocked)
+    fun key(blocker: String, blocked: String) = MofuKey<BlocksRow>(this, listOf(this.blocker.bind(blocker), this.blocked.bind(blocked)))
     override fun read(row: MofuRow) = BlocksRow(
         workspace.read(row, 0),
         blocker.read(row, 1),
@@ -336,7 +362,11 @@ object Reads : MofuTable<ReadsRow>(
     val channelId = column("channelId", Codecs.text)
     val userId = column("userId", Codecs.text)
     val readTo = column("readTo", Codecs.integer)
-    fun key(channelId: String, userId: String) = MofuKey<ReadsRow>(listOf(this.channelId.bind(channelId), this.userId.bind(userId)))
+    fun input(channelId: String, userId: String, readTo: Long) = MofuInput(this)
+        .set(this.channelId, channelId)
+        .set(this.userId, userId)
+        .set(this.readTo, readTo)
+    fun key(channelId: String, userId: String) = MofuKey<ReadsRow>(this, listOf(this.channelId.bind(channelId), this.userId.bind(userId)))
     override fun read(row: MofuRow) = ReadsRow(
         workspace.read(row, 0),
         channelId.read(row, 1),
@@ -365,7 +395,11 @@ object Unreads : MofuTable<UnreadsRow>(
     val channelId = column("channelId", Codecs.text)
     val userId = column("userId", Codecs.text)
     val unread = column("unread", Codecs.integer)
-    fun key(channelId: String, userId: String) = MofuKey<UnreadsRow>(listOf(this.channelId.bind(channelId), this.userId.bind(userId)))
+    fun input(channelId: String, userId: String, unread: Long) = MofuInput(this)
+        .set(this.channelId, channelId)
+        .set(this.userId, userId)
+        .set(this.unread, unread)
+    fun key(channelId: String, userId: String) = MofuKey<UnreadsRow>(this, listOf(this.channelId.bind(channelId), this.userId.bind(userId)))
     override fun read(row: MofuRow) = UnreadsRow(
         workspace.read(row, 0),
         channelId.read(row, 1),
@@ -396,7 +430,11 @@ object Profiles : MofuTable<ProfilesRow>(
     val name = column("name", Codecs.text)
     val image = column("image", Codecs.text.nullable())
     val suspended = column("suspended", Codecs.boolean)
-    fun key(id: String) = MofuKey<ProfilesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, name: String, suspended: Boolean) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.name, name)
+        .set(this.suspended, suspended)
+    fun key(id: String) = MofuKey<ProfilesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = ProfilesRow(
         person.read(row, 0),
         id.read(row, 1),
@@ -429,7 +467,12 @@ object MyTasks : MofuTable<MyTasksRow>(
     val taskId = column("taskId", Codecs.text)
     val title = column("title", Codecs.text)
     val done = column("done", Codecs.boolean)
-    fun key(workspace: String, taskId: String) = MofuKey<MyTasksRow>(listOf(this.workspace.bind(workspace), this.taskId.bind(taskId)))
+    fun input(workspace: String, taskId: String, title: String, done: Boolean) = MofuInput(this)
+        .set(this.workspace, workspace)
+        .set(this.taskId, taskId)
+        .set(this.title, title)
+        .set(this.done, done)
+    fun key(workspace: String, taskId: String) = MofuKey<MyTasksRow>(this, listOf(this.workspace.bind(workspace), this.taskId.bind(taskId)))
     override fun read(row: MofuRow) = MyTasksRow(
         person.read(row, 0),
         workspace.read(row, 1),
@@ -462,7 +505,12 @@ object Unsaved : MofuTable<UnsavedRow>(
     val channelId = column("channelId", Codecs.text.nullable())
     val body = column("body", Codecs.text)
     val reason = column("reason", Codecs.text)
-    fun key(id: String) = MofuKey<UnsavedRow>(listOf(this.id.bind(id)))
+    fun input(id: String, workspace: String, body: String, reason: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.workspace, workspace)
+        .set(this.body, body)
+        .set(this.reason, reason)
+    fun key(id: String) = MofuKey<UnsavedRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = UnsavedRow(
         id.read(row, 0),
         workspace.read(row, 1),

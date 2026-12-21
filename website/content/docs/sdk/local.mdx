@@ -1,0 +1,120 @@
+---
+title: Use SQLite locally
+description: Find rows by primary key, save only supplied fields and return changed records in four languages.
+---
+
+The generated SDK runs migrations and observes local commits without a server or login. To keep a table private, omit `sync` in the [schema](/docs/sdk). To work offline on a shared table, select its actor as you would on a connected client.
+
+## Run the example
+
+Run `pnpm --dir examples/notes local` from the checkout. The script opens a temporary database, saves two notes and changes one title without losing the draft. The native examples run as tests against the same generated schema.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/local.ts"
+import assert from 'node:assert/strict'
+import { add } from '@mofu-sync/orm'
+import { notes, open } from './generated/mofu.ts'
+
+await using db = await open(':memory:')
+const home = db.notebook('home')
+await home.insertMany(notes, [
+  { id: 'a', title: 'Coffee', draft: 'Buy filters' },
+  { id: 'b', title: 'Tea' },
+])
+const saved = await home.upsert(notes, { id: 'a', title: 'Espresso' })
+assert.equal(saved.draft, 'Buy filters')
+const changed = await home.byKey(notes, 'a').update({ views: add(1) }, { returning: true })
+assert.equal(changed[0]?.views, 1)
+const note = await home.find(notes, 'a')
+assert.equal(note?.title, 'Espresso')
+```
+
+For a persistent file, use `await open('notes.sqlite')` on Node or in a [browser](/docs/sdk/browser). Use `await db.close()` on platforms without `await using`.
+
+</Tab>
+<Tab value="Swift">
+
+```swift title="notes/clients/Notebook.swift"
+let db = try MofuDatabase(schema: Sync.schema)
+let home = try db.notebook("home")
+try await home.insertMany([
+  Notes.input(id: "a", title: "Coffee").set(Notes.draft, "Buy filters"),
+  Notes.input(id: "b", title: "Tea"),
+])
+let saved = try await home.upsert(Notes.input(id: "a", title: "Espresso"))
+#expect(saved.draft == "Buy filters")
+let changed = try await home.from(Notes.table).where(Notes.id.eq("a")).updateReturning(Notes.views.add(1))
+#expect(changed.first?.views == 1)
+let note = try await home.find(Notes.key(id: "a"))
+#expect(note?.title == "Espresso")
+```
+
+Pass a file URL as `file:` to persist changes. A key is also a `MofuRequest`. Use `home.watch(Notes.key(id: "a"))` for an asynchronous sequence, or pass the key to `@MofuQuery` in a scoped SwiftUI view.
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="notes/clients/NotebookTest.kt"
+MofuDatabase.open(Sync.schema).use { db ->
+    val home = db.notebook("home")
+    home.insertMany(listOf(
+        Notes.input("a", "Coffee").set(Notes.draft, "Buy filters"),
+        Notes.input("b", "Tea"),
+    ))
+    val saved = home.upsert(Notes.input("a", "Espresso"))
+    assertEquals("Buy filters", saved.draft)
+    val changed = home.from(Notes).where(Notes.id eq "a").updateReturning(Notes.views.add(1))
+    assertEquals(1, changed.single().views)
+    val note = home.find(Notes.key("a"))
+    assertEquals("Espresso", note?.title)
+}
+```
+
+Pass a `File` as the second argument to persist changes. `home.watch(Notes.key("a"))` returns a Flow. Use `home.fetch { find(key) }` to compose a larger snapshot.
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="notes/clients/notebook.rs"
+let db = SCHEMA.in_memory()?;
+let home = db.notebook("home")?;
+home.insert_many([
+    notes::input("a", "Coffee").set(notes::DRAFT, Some("Buy filters".into())),
+    notes::input("b", "Tea"),
+])?;
+let saved = home.upsert(notes::input("a", "Espresso"))?;
+assert_eq!(saved.draft.as_deref(), Some("Buy filters"));
+let changed = home
+    .from(notes::TABLE)
+    .filter(notes::ID.eq("a"))
+    .update_returning([notes::VIEWS + 1])?;
+assert_eq!(changed[0].views, 1);
+let note = home.find(notes::key("a"))?;
+assert_eq!(note.unwrap().title, "Espresso");
+```
+
+Import the generated `MofuScopes` trait and `notes` module. Use `SCHEMA.open(path)?` to persist changes. `home.watch(|s| s.find(notes::key("a")))` yields a subscription.
+
+</Tab>
+</Tabs>
+
+## Choose the write
+
+| Operation | What happens in SQLite |
+| --- | --- |
+| Insert | A primary key collision fails. SQLite supplies defaults for omitted fields. |
+| Upsert | Insert or update by primary key. Include all required insert fields. Only supplied non-key columns are candidates for update. |
+| Update | Apply the supplied assignments to rows selected by a filter. Unchanged rows are skipped. |
+| Insert many or upsert many | Run a sequence in one local transaction. Returned rows follow input order, including repeated keys. Let a failure escape the transaction to roll back every write. |
+
+Omission, null and a default are distinct. `Notes.input` and `notes::input` require fields that lack a default and cannot be null. Add an optional value with `.set`. Omitting a draft preserves it on conflict. Supplying `null`, `nil` or `None` clears it. An omitted counter keeps its previous value. To count an event use an increment on the current row.
+
+For a composite key, supply every component in the generated key factory or pass a named object in TypeScript. An actor scope fills in its own part. If the primary key is globally unique, an upsert in another actor fails. To reuse identifiers across actors, include the required actor column in the physical primary key.
+
+Use `updateReturning` and `deleteReturning` on Swift and Kotlin, `update_returning` and `delete_returning` on Rust, or `{ returning: true }` on TypeScript. Returned values describe the local statement, before later trigger edits or a server decision. A multi-row update has no guaranteed return order.
+
+## Add sync later
+
+Changes to scoped rows are tracked in the local transaction even without a client connection. A row with a null actor stays private. Choose the account, [assign existing rows intentionally](/docs/guides/existing-data) and open a [connected client](/docs/sdk/clients). Use a separate file for each account. A local transaction can sync as several changes. Use the scope's `atomic` operation when all shared changes need one server decision.

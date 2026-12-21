@@ -63,7 +63,10 @@ object Notes : MofuTable<NotesRow>(
     val rating = column("rating", Codecs.real.nullable())
     val draft = column("draft", Codecs.text.nullable())
     val notebook = column("notebook", Codecs.text.nullable())
-    fun key(id: String) = MofuKey<NotesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, title: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.title, title)
+    fun key(id: String) = MofuKey<NotesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = NotesRow(
         id.read(row, 0),
         title.read(row, 1),
@@ -104,7 +107,11 @@ object Comments : MofuTable<CommentsRow>(
     val note = column("note", Codecs.text)
     val body = column("body", Codecs.text)
     val notebook = column("notebook", Codecs.text.nullable())
-    fun key(id: String) = MofuKey<CommentsRow>(listOf(this.id.bind(id)))
+    fun input(id: String, note: String, body: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.note, note)
+        .set(this.body, body)
+    fun key(id: String) = MofuKey<CommentsRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = CommentsRow(
         id.read(row, 0),
         note.read(row, 1),
@@ -133,7 +140,11 @@ object Reactions : MofuTable<ReactionsRow>(
     val author = column("author", Codecs.text)
     val emoji = column("emoji", Codecs.text)
     val notebook = column("notebook", Codecs.text.nullable())
-    fun key(comment: String, author: String) = MofuKey<ReactionsRow>(listOf(this.comment.bind(comment), this.author.bind(author)))
+    fun input(comment: String, author: String, emoji: String) = MofuInput(this)
+        .set(this.comment, comment)
+        .set(this.author, author)
+        .set(this.emoji, emoji)
+    fun key(comment: String, author: String) = MofuKey<ReactionsRow>(this, listOf(this.comment.bind(comment), this.author.bind(author)))
     override fun read(row: MofuRow) = ReactionsRow(
         comment.read(row, 0),
         author.read(row, 1),
@@ -158,7 +169,10 @@ object Preferences : MofuTable<PreferencesRow>(
 ) {
     val id = column("id", Codecs.integer)
     val value = column("value", Codecs.text)
-    fun key(id: Long) = MofuKey<PreferencesRow>(listOf(this.id.bind(id)))
+    fun input(id: Long, value: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.value, value)
+    fun key(id: Long) = MofuKey<PreferencesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = PreferencesRow(
         id.read(row, 0),
         value.read(row, 1),

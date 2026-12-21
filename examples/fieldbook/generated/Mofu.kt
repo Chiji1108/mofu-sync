@@ -54,7 +54,10 @@ object Pages : MofuTable<PagesRow>(
     val location = column("location", GeoPoint.codec.nullable())
     val accent = column("accent", ColorCode.codec.nullable())
     val space = column("space", Codecs.text.nullable())
-    fun key(id: String) = MofuKey<PagesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, title: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.title, title)
+    fun key(id: String) = MofuKey<PagesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = PagesRow(
         id.read(row, 0),
         title.read(row, 1),
@@ -87,7 +90,10 @@ object Stock : MofuTable<StockRow>(
     val id = column("id", Codecs.text)
     val quantity = column("quantity", Escrow.codec)
     val space = column("space", Codecs.text.nullable())
-    fun key(id: String) = MofuKey<StockRow>(listOf(this.id.bind(id)))
+    fun input(id: String, quantity: Escrow) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.quantity, quantity)
+    fun key(id: String) = MofuKey<StockRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = StockRow(
         id.read(row, 0),
         quantity.read(row, 1),

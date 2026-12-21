@@ -8,7 +8,8 @@
     "dev": "cf dev",
     "demo": "node ../../native/test/run.ts node demo.ts",
     "adopt": "node ../../native/test/run.ts node adopt.ts",
-    "test": "node ../../native/test/run.ts node adopt.ts",
+    "local": "node local.ts",
+    "test": "node local.ts && node ../../native/test/run.ts node adopt.ts",
     "build": "cf build"
   },
   "dependencies": {

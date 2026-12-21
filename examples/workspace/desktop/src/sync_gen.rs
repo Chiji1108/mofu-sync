@@ -104,8 +104,14 @@ pub mod members {
 
     pub const TABLE: Table<Row> = Table::new("members", &["workspace", "userId", "role"], &["workspace", "userId"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(user_id: impl Into<String>, role: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(USER_ID, user_id.into())
+            .set(ROLE, role.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(user_id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(user_id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(user_id).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const USER_ID: Column<Row, String> = Column::new("userId");
@@ -148,8 +154,14 @@ pub mod channels {
 
     pub const TABLE: Table<Row> = Table::new("channels", &["workspace", "id", "name"], &["id"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, name: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(NAME, name.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const ID: Column<Row, String> = Column::new("id");
@@ -200,8 +212,14 @@ pub mod tasks {
 
     pub const TABLE: Table<Row> = Table::new("tasks", &["workspace", "id", "title", "assignee", "notes", "done", "votes"], &["id"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, title: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(TITLE, title.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const ID: Column<Row, String> = Column::new("id");
@@ -256,8 +274,16 @@ pub mod messages {
 
     pub const TABLE: Table<Row> = Table::new("messages", &["workspace", "id", "channelId", "author", "body"], &["id"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, channel_id: impl Into<String>, author: impl Into<String>, body: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(CHANNEL_ID, channel_id.into())
+            .set(AUTHOR, author.into())
+            .set(BODY, body.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const ID: Column<Row, String> = Column::new("id");
@@ -306,8 +332,15 @@ pub mod reactions {
 
     pub const TABLE: Table<Row> = Table::new("reactions", &["workspace", "messageId", "userId", "emoji"], &["messageId", "userId", "emoji"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(message_id: impl Into<String>, user_id: impl Into<String>, emoji: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(MESSAGE_ID, message_id.into())
+            .set(USER_ID, user_id.into())
+            .set(EMOJI, emoji.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(message_id: impl Into<String>, user_id: impl Into<String>, emoji: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(message_id).sql_value(), Into::<String>::into(user_id).sql_value(), Into::<String>::into(emoji).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(message_id).sql_value(), Into::<String>::into(user_id).sql_value(), Into::<String>::into(emoji).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const MESSAGE_ID: Column<Row, String> = Column::new("messageId");
@@ -358,8 +391,16 @@ pub mod files {
 
     pub const TABLE: Table<Row> = Table::new("files", &["workspace", "id", "messageId", "kind", "file", "poster"], &["id"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, message_id: impl Into<String>, kind: impl Into<String>, file: mofu_sync::Attachment) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(MESSAGE_ID, message_id.into())
+            .set(KIND, kind.into())
+            .set(FILE, file)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const ID: Column<Row, String> = Column::new("id");
@@ -408,8 +449,14 @@ pub mod blocks {
 
     pub const TABLE: Table<Row> = Table::new("blocks", &["workspace", "blocker", "blocked"], &["workspace", "blocker", "blocked"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(blocker: impl Into<String>, blocked: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(BLOCKER, blocker.into())
+            .set(BLOCKED, blocked.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(blocker: impl Into<String>, blocked: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(blocker).sql_value(), Into::<String>::into(blocked).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(blocker).sql_value(), Into::<String>::into(blocked).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const BLOCKER: Column<Row, String> = Column::new("blocker");
@@ -454,8 +501,15 @@ pub mod reads {
 
     pub const TABLE: Table<Row> = Table::new("reads", &["workspace", "channelId", "userId", "readTo"], &["channelId", "userId"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(channel_id: impl Into<String>, user_id: impl Into<String>, read_to: i64) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(CHANNEL_ID, channel_id.into())
+            .set(USER_ID, user_id.into())
+            .set(READ_TO, read_to)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(channel_id: impl Into<String>, user_id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(channel_id).sql_value(), Into::<String>::into(user_id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(channel_id).sql_value(), Into::<String>::into(user_id).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const CHANNEL_ID: Column<Row, String> = Column::new("channelId");
@@ -502,8 +556,15 @@ pub mod unreads {
 
     pub const TABLE: Table<Row> = Table::new("unreads", &["workspace", "channelId", "userId", "unread"], &["channelId", "userId"], Some("workspace"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(channel_id: impl Into<String>, user_id: impl Into<String>, unread: i64) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(CHANNEL_ID, channel_id.into())
+            .set(USER_ID, user_id.into())
+            .set(UNREAD, unread)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(channel_id: impl Into<String>, user_id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(channel_id).sql_value(), Into::<String>::into(user_id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(channel_id).sql_value(), Into::<String>::into(user_id).sql_value()])
     }
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
     pub const CHANNEL_ID: Column<Row, String> = Column::new("channelId");
@@ -552,8 +613,15 @@ pub mod profiles {
 
     pub const TABLE: Table<Row> = Table::new("profiles", &["person", "id", "name", "image", "suspended"], &["id"], Some("person"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, name: impl Into<String>, suspended: bool) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(NAME, name.into())
+            .set(SUSPENDED, suspended)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const PERSON: Column<Row, String> = Column::new("person");
     pub const ID: Column<Row, String> = Column::new("id");
@@ -604,8 +672,16 @@ pub mod my_tasks {
 
     pub const TABLE: Table<Row> = Table::new("my_tasks", &["person", "workspace", "taskId", "title", "done"], &["workspace", "taskId"], Some("person"));
     #[allow(clippy::too_many_arguments)]
+    pub fn input(workspace: impl Into<String>, task_id: impl Into<String>, title: impl Into<String>, done: bool) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(WORKSPACE, workspace.into())
+            .set(TASK_ID, task_id.into())
+            .set(TITLE, title.into())
+            .set(DONE, done)
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(workspace: impl Into<String>, task_id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(workspace).sql_value(), Into::<String>::into(task_id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(workspace).sql_value(), Into::<String>::into(task_id).sql_value()])
     }
     pub const PERSON: Column<Row, String> = Column::new("person");
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");
@@ -656,8 +732,16 @@ pub mod unsaved {
 
     pub const TABLE: Table<Row> = Table::new("unsaved", &["id", "workspace", "channelId", "body", "reason"], &["id"], None);
     #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, workspace: impl Into<String>, body: impl Into<String>, reason: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(WORKSPACE, workspace.into())
+            .set(BODY, body.into())
+            .set(REASON, reason.into())
+    }
+    #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const ID: Column<Row, String> = Column::new("id");
     pub const WORKSPACE: Column<Row, String> = Column::new("workspace");

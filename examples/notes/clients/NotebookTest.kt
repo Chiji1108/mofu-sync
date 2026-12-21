@@ -52,3 +52,22 @@ class NotebookTest {
         }
     }
 }
+
+class LocalNotebookTest {
+    @Test
+    fun localNotebook() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            val home = db.notebook("home")
+            home.insertMany(listOf(
+                Notes.input("a", "Coffee").set(Notes.draft, "Buy filters"),
+                Notes.input("b", "Tea"),
+            ))
+            val saved = home.upsert(Notes.input("a", "Espresso"))
+            assertEquals("Buy filters", saved.draft)
+            val changed = home.from(Notes).where(Notes.id eq "a").updateReturning(Notes.views.add(1))
+            assertEquals(1, changed.single().views)
+            val note = home.find(Notes.key("a"))
+            assertEquals("Espresso", note?.title)
+        }
+    }
+}

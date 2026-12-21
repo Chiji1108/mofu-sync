@@ -101,8 +101,13 @@ public struct NotesRow: MofuRecord {
 
 public enum Notes {
   public static let table = MofuTable<NotesRow>("notes", columns: ["id", "title", "starred", "views", "tags", "attributes", "preview", "rating", "draft", "notebook"], key: ["id"], actor: "notebook")
+  public static func input(id: String, title: String) -> MofuInput<NotesRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.title, title)
+  }
   public static func key(id: String) -> MofuKey<NotesRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<NotesRow, String>("id")
   public static let title = MofuColumn<NotesRow, String>("title")
@@ -148,8 +153,14 @@ public struct CommentsRow: MofuRecord {
 
 public enum Comments {
   public static let table = MofuTable<CommentsRow>("comments", columns: ["id", "note", "body", "notebook"], key: ["id"], actor: "notebook")
+  public static func input(id: String, note: String, body: String) -> MofuInput<CommentsRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.note, note)
+      .set(Self.body, body)
+  }
   public static func key(id: String) -> MofuKey<CommentsRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<CommentsRow, String>("id")
   public static let note = MofuColumn<CommentsRow, String>("note")
@@ -189,8 +200,14 @@ public struct ReactionsRow: MofuRecord {
 
 public enum Reactions {
   public static let table = MofuTable<ReactionsRow>("reactions", columns: ["comment", "author", "emoji", "notebook"], key: ["comment", "author"], actor: "notebook")
+  public static func input(comment: String, author: String, emoji: String) -> MofuInput<ReactionsRow> {
+    MofuInput(Self.table)
+      .set(Self.comment, comment)
+      .set(Self.author, author)
+      .set(Self.emoji, emoji)
+  }
   public static func key(comment: String, author: String) -> MofuKey<ReactionsRow> {
-    MofuKey([comment, author])
+    MofuKey(Self.table, [comment, author])
   }
   public static let comment = MofuColumn<ReactionsRow, String>("comment")
   public static let author = MofuColumn<ReactionsRow, String>("author")
@@ -222,8 +239,13 @@ public struct PreferencesRow: MofuRecord {
 
 public enum Preferences {
   public static let table = MofuTable<PreferencesRow>("preferences", columns: ["id", "value"], key: ["id"])
+  public static func input(id: Int64, value: String) -> MofuInput<PreferencesRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.value, value)
+  }
   public static func key(id: Int64) -> MofuKey<PreferencesRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<PreferencesRow, Int64>("id")
   public static let value = MofuColumn<PreferencesRow, String>("value")

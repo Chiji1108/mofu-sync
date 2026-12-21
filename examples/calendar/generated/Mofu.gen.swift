@@ -114,8 +114,14 @@ public struct PatternsRow: MofuRecord {
 
 public enum Patterns {
   public static let table = MofuTable<PatternsRow>("patterns", columns: ["id", "label", "start", "kind", "account"], key: ["id"], actor: "account")
+  public static func input(id: PatternID, label: String, start: MofuTime) -> MofuInput<PatternsRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.label, label)
+      .set(Self.start, start)
+  }
   public static func key(id: PatternID) -> MofuKey<PatternsRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<PatternsRow, PatternID>("id")
   public static let label = MofuColumn<PatternsRow, String>("label")
@@ -164,8 +170,14 @@ public struct DaysRow: MofuRecord {
 
 public enum Days {
   public static let table = MofuTable<DaysRow>("days", columns: ["id", "date", "pattern", "updatedAt", "reminder", "account"], key: ["id"], actor: "account")
+  public static func input(id: DayID, date: MofuDate, updatedAt: Date) -> MofuInput<DaysRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.date, date)
+      .set(Self.updatedAt, updatedAt)
+  }
   public static func key(id: DayID) -> MofuKey<DaysRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let patternRelation = MofuReference<DaysRow, PatternsRow, PatternID>("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"days\".\"pattern\" AND \"_mofu_ref_4\" IS \"days\".\"account\"", column: 2, key: 0, source: table, target: Patterns.table)
   public static let id = MofuColumn<DaysRow, DayID>("id")
@@ -204,8 +216,13 @@ public struct PatternOrderRow: MofuRecord {
 
 public enum PatternOrder {
   public static let table = MofuTable<PatternOrderRow>("patternOrder", columns: ["pattern", "position", "account"], key: ["pattern"], actor: "account")
+  public static func input(pattern: PatternID, position: Int64) -> MofuInput<PatternOrderRow> {
+    MofuInput(Self.table)
+      .set(Self.pattern, pattern)
+      .set(Self.position, position)
+  }
   public static func key(pattern: PatternID) -> MofuKey<PatternOrderRow> {
-    MofuKey([pattern])
+    MofuKey(Self.table, [pattern])
   }
   public static let patternRelation = MofuReference<PatternOrderRow, PatternsRow, PatternID>("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" IS \"patternOrder\".\"account\"", column: 0, key: 0, source: table, target: Patterns.table)
   public static let pattern = MofuColumn<PatternOrderRow, PatternID>("pattern")
@@ -249,8 +266,15 @@ public struct RepeatsRow: MofuRecord {
 
 public enum Repeats {
   public static let table = MofuTable<RepeatsRow>("repeats", columns: ["id", "pattern", "first", "intervalDays", "account"], key: ["id"], actor: "account")
+  public static func input(id: RepeatID, pattern: PatternID, first: MofuDate, intervalDays: Int64) -> MofuInput<RepeatsRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.pattern, pattern)
+      .set(Self.first, first)
+      .set(Self.intervalDays, intervalDays)
+  }
   public static func key(id: RepeatID) -> MofuKey<RepeatsRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let patternRelation = MofuReference<RepeatsRow, PatternsRow, PatternID>("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" IS \"repeats\".\"account\"", column: 1, key: 0, source: table, target: Patterns.table)
   public static let id = MofuColumn<RepeatsRow, RepeatID>("id")
@@ -288,8 +312,13 @@ public struct CoworkersRow: MofuRecord {
 
 public enum Coworkers {
   public static let table = MofuTable<CoworkersRow>("coworkers", columns: ["id", "name", "account"], key: ["id"], actor: "account")
+  public static func input(id: CoworkerID, name: String) -> MofuInput<CoworkersRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.name, name)
+  }
   public static func key(id: CoworkerID) -> MofuKey<CoworkersRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<CoworkersRow, CoworkerID>("id")
   public static let name = MofuColumn<CoworkersRow, String>("name")

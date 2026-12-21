@@ -138,7 +138,7 @@ impl crate::Scope {
                     ));
                 }
                 if seen.insert(id) {
-                    keys.push(crate::Key::new(vec![id.sql_value()]))
+                    keys.push(crate::Key::new(link.target, vec![id.sql_value()]))
                 }
             }
         }

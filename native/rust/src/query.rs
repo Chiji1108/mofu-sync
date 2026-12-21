@@ -94,7 +94,7 @@ impl<R> Table<R> {
             marker: PhantomData,
         }
     }
-    fn fields(self) -> String {
+    pub(crate) fn fields(self) -> String {
         self.columns
             .iter()
             .map(|s| quote(s))
@@ -104,7 +104,7 @@ impl<R> Table<R> {
 }
 
 pub struct Column<R, T> {
-    name: &'static str,
+    pub(crate) name: &'static str,
     marker: PhantomData<fn(R) -> T>,
 }
 impl<R, T> Copy for Column<R, T> {}
@@ -163,11 +163,7 @@ impl<R, T: ValueCodec> Column<R, T> {
         Order(format!("{} DESC", quote(self.name)), PhantomData)
     }
     pub fn set(self, v: impl Into<T>) -> Assignment<R> {
-        Assignment(
-            format!("{} = ?", quote(self.name)),
-            v.into().sql_value(),
-            PhantomData,
-        )
+        Assignment(self.name, false, v.into().sql_value(), PhantomData)
     }
 }
 impl<R> Column<R, String> {
@@ -179,8 +175,7 @@ impl<R> Column<R, String> {
 impl<R, T: ValueCodec + std::ops::Add<Output = T>> std::ops::Add<T> for Column<R, T> {
     type Output = Assignment<R>;
     fn add(self, v: T) -> Assignment<R> {
-        let q = quote(self.name);
-        Assignment(format!("{q} = {q} + ?"), v.sql_value(), PhantomData)
+        Assignment(self.name, true, v.sql_value(), PhantomData)
     }
 }
 #[derive(Clone, Debug)]
@@ -210,7 +205,7 @@ impl<R> std::ops::Not for Filter<R> {
     }
 }
 pub struct Order<R>(String, PhantomData<R>);
-pub struct Assignment<R>(String, Result<SqlValue>, PhantomData<R>);
+pub struct Assignment<R>(&'static str, bool, Result<SqlValue>, PhantomData<R>);
 
 #[derive(Clone)]
 pub struct Query<R: Record> {
@@ -364,30 +359,76 @@ impl<R: Record> Query<R> {
         )?[0]
             .decode(0)
     }
-    pub fn update(&self, edits: impl IntoIterator<Item = Assignment<R>>) -> Result<usize> {
+    fn changes(
+        &self,
+        edits: impl IntoIterator<Item = Assignment<R>>,
+    ) -> Result<(String, Vec<SqlValue>)> {
         let (tail, args) = self.target()?;
         let mut columns = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut values = Vec::new();
-        for Assignment(col, v, _) in edits {
+        let mut changed = Vec::new();
+        for Assignment(name, increment, v, _) in edits {
             if self
                 .scope
                 .as_ref()
-                .is_some_and(|scope| col.starts_with(&format!("{} = ", quote(scope.kind.name()))))
+                .is_some_and(|scope| scope.kind.name() == name)
             {
                 return Err(Error::Value("cannot change actor in an actor scope".into()));
             }
-            columns.push(col);
+            if !seen.insert(name) {
+                return Err(Error::Value("assign each column only once".into()));
+            }
+            let col = quote(name);
+            let value = if increment {
+                format!("{col} + ?")
+            } else {
+                "?".into()
+            };
+            columns.push(format!("{col} = {value}"));
+            changed.push(format!("{col} COLLATE BINARY IS NOT ({value})"));
             values.push(v?);
         }
         if columns.is_empty() {
             return Err(Error::Value("update needs a column".into()));
         }
-        values.extend(args);
+        let mut bound = values.clone();
+        bound.extend(args);
+        bound.extend(values);
         let q = quote(self.table.name);
-        self.db.execute(
-            &format!("UPDATE {q} SET {}{}", columns.join(","), &tail[q.len()..]),
-            params_from_iter(values),
-        )
+        let sql = format!(
+            "UPDATE {q} SET {}{} AND ({})",
+            columns.join(","),
+            &tail[q.len()..],
+            changed.join(" OR ")
+        );
+        Ok((sql, bound))
+    }
+    pub fn update(&self, edits: impl IntoIterator<Item = Assignment<R>>) -> Result<usize> {
+        let (sql, values) = self.changes(edits)?;
+        self.db.execute(&sql, params_from_iter(values))
+    }
+    pub fn update_returning(
+        &self,
+        edits: impl IntoIterator<Item = Assignment<R>>,
+    ) -> Result<Vec<R>> {
+        let (sql, args) = self.changes(edits)?;
+        self.returned(sql, args)
+    }
+    pub fn delete_returning(&self) -> Result<Vec<R>> {
+        let (tail, args) = self.target()?;
+        self.returned(format!("DELETE FROM {tail}"), args)
+    }
+    fn returned(&self, sql: String, args: Vec<SqlValue>) -> Result<Vec<R>> {
+        self.db.with_write(|db| {
+            db.returning(
+                &format!("{sql} RETURNING {}", self.table.fields()),
+                params_from_iter(args),
+            )?
+            .iter()
+            .map(R::read)
+            .collect()
+        })
     }
     pub fn delete(&self) -> Result<usize> {
         let (tail, args) = self.target()?;

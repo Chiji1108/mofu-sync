@@ -71,6 +71,6 @@ suspend fun <R, T, ID> MofuScope.loadMissing(
         require(link.source.write(row)[index] == id) { "The reference belongs to another actor" }
         ids += related.id
     }
-    if (ids.isNotEmpty()) loadRows(link.target, ids.map { MofuKey(listOf(link.codec.encode(it))) })
+    if (ids.isNotEmpty()) loadRows(link.target, ids.map { MofuKey(link.target, listOf(link.codec.encode(it))) })
     return ids.size
 }

@@ -32,14 +32,23 @@ pub use sync::{
     Upload, UploadRejection,
 };
 
+mod write;
 pub use query::{Assignment, Column, Filter, Order, Query, Table};
 pub use rusqlite::{params, types::Value as SqlValue};
 pub use store::{Database, FailedChange, Failure, HeldRange, Pending};
 pub use values::{Attachment, Element, Record, Scalar, SqlRow, ValueCodec};
+pub use write::Input;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Schema(&'static str);
 impl Schema {
+    /// Open a local file. Supply an identity through Database::open for a signed-in account.
+    pub fn open(self, path: impl AsRef<std::path::Path>) -> Result<Database> {
+        Database::open(path, self, "")
+    }
+    pub fn in_memory(self) -> Result<Database> {
+        Database::in_memory(self, "")
+    }
     pub const fn new(json: &'static str) -> Self {
         Self(json)
     }

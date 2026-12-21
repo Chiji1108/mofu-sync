@@ -700,3 +700,65 @@ async fn a_view_tracks_base_tables_and_the_schema() -> Result<()> {
     assert_eq!(reads.load(Ordering::Relaxed), 3);
     Ok(())
 }
+
+#[test]
+fn typed_inputs_keep_omitted_columns_and_return_local_changes() -> Result<()> {
+    use generated::{MofuScopes, preferences};
+
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("home")?;
+    let other = db.notebook("other")?;
+    let original = home.insert_returning(
+        notes::input("one", "Coffee")
+            .set(notes::VIEWS, 3)
+            .set(notes::DRAFT, Some("private".into())),
+    )?;
+    assert_eq!(db.find(notes::key("one"))?, Some(original));
+    assert!(other.find(notes::key("one"))?.is_none());
+    let saved = home.upsert(notes::input("one", "Tea"))?;
+    assert_eq!(saved.views, 3);
+    assert_eq!(saved.draft.as_deref(), Some("private"));
+    assert_eq!(saved, home.upsert(notes::input("one", "Tea"))?);
+    let query = home.from(notes::TABLE).filter(notes::ID.eq("one"));
+    assert!(query.update_returning([notes::VIEWS + 0])?.is_empty());
+    assert_eq!(query.update_returning([notes::VIEWS + 2])?[0].views, 5);
+    let cleared = home.upsert(notes::input("one", "Tea").set(notes::DRAFT, None))?;
+    assert_eq!(cleared.draft, None);
+    assert_eq!(cleared.views, 5);
+    assert!(other.upsert(notes::input("one", "Unsafe")).is_err());
+    assert_eq!(home.find(notes::key("one"))?, Some(cleared.clone()));
+    assert_eq!(query.delete_returning()?, vec![cleared]);
+    assert!(home.find(notes::key("one"))?.is_none());
+
+    let local = db.upsert(preferences::input(1, "dark"))?;
+    assert_eq!(db.find(preferences::key(1))?, Some(local));
+    let update = "UPDATE preferences SET value=? RETURNING id,value";
+    let change = db.returning(update, ["light"])?;
+    assert_eq!(change[0].decode::<String>(1)?, "light");
+    assert!(db.fetch(|db| db.returning(update, ["bad"])).is_err());
+    Ok(())
+}
+
+#[test]
+fn bulk_rollback_and_result_order() -> Result<()> {
+    use generated::MofuScopes;
+
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("home")?;
+    let a = notes::input("z", "Coffee");
+    let b = notes::input("a", "Tea").set(notes::DRAFT, Some("private".into()));
+    assert!(home.insert_many([a.clone(), b.clone(), a.clone()]).is_err());
+    assert_eq!(home.from(notes::TABLE).count()?, 0);
+    assert!(db.sql("SELECT 1 FROM mofu_outbox", [])?.is_empty());
+    let rows = home.insert_many([a.clone(), b.clone()])?;
+    assert_eq!(rows[0].id, "z");
+    assert_eq!(rows[1].id, "a");
+    let saved = home.atomic(|tx| tx.upsert_many([b, a, notes::input("a", "Chai")]))?;
+    assert_eq!(
+        saved.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+        ["Tea", "Coffee", "Chai"]
+    );
+    assert_eq!(saved[2].draft.as_deref(), Some("private"));
+    assert_eq!(db.sql("SELECT 1 FROM mofu_outbox", [])?.len(), 3);
+    Ok(())
+}

@@ -6,7 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 
-class MofuDatabase private constructor(internal val storage: Storage, disk: Boolean) : Closeable {
+class MofuDatabase private constructor(internal val storage: Storage, disk: Boolean) : Closeable, MofuWriter {
     companion object {
         /**
          * A null file opens an in-memory database. For a backed up Android file, supply a
@@ -84,7 +84,7 @@ class MofuDatabase private constructor(internal val storage: Storage, disk: Bool
 
     suspend fun <R> insert(table: MofuTable<R>, row: R) = write { insert(table, row) }
 
-    suspend fun <T> write(body: MofuTransaction.() -> T): T =
+    override suspend fun <T> write(body: MofuTransaction.() -> T): T =
         access(changed = true) {
             transaction {
                 val tx = MofuTransaction(this@MofuDatabase, this)

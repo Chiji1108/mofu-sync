@@ -113,7 +113,11 @@ object Patterns : MofuTable<PatternsRow>(
     val start = column("start", Codecs.timeOnly)
     val kind = column("kind", ShiftKind.codec)
     val account = column("account", Codecs.text.nullable())
-    fun key(id: PatternID) = MofuKey<PatternsRow>(listOf(this.id.bind(id)))
+    fun input(id: PatternID, label: String, start: java.time.LocalTime) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.label, label)
+        .set(this.start, start)
+    fun key(id: PatternID) = MofuKey<PatternsRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = PatternsRow(
         id.read(row, 0),
         label.read(row, 1),
@@ -149,7 +153,11 @@ object Days : MofuTable<DaysRow>(
     val updatedAt = column("updatedAt", Codecs.instant)
     val reminder = column("reminder", Codecs.timeOnly.nullable())
     val account = column("account", Codecs.text.nullable())
-    fun key(id: DayID) = MofuKey<DaysRow>(listOf(this.id.bind(id)))
+    fun input(id: DayID, date: java.time.LocalDate, updatedAt: java.time.Instant) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.date, date)
+        .set(this.updatedAt, updatedAt)
+    fun key(id: DayID) = MofuKey<DaysRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = DaysRow(
         id.read(row, 0),
         date.read(row, 1),
@@ -181,7 +189,10 @@ object PatternOrder : MofuTable<PatternOrderRow>(
     val pattern = column("pattern", PatternID.codec)
     val position = column("position", Codecs.integer)
     val account = column("account", Codecs.text.nullable())
-    fun key(pattern: PatternID) = MofuKey<PatternOrderRow>(listOf(this.pattern.bind(pattern)))
+    fun input(pattern: PatternID, position: Long) = MofuInput(this)
+        .set(this.pattern, pattern)
+        .set(this.position, position)
+    fun key(pattern: PatternID) = MofuKey<PatternOrderRow>(this, listOf(this.pattern.bind(pattern)))
     override fun read(row: MofuRow) = PatternOrderRow(
         pattern.read(row, 0),
         position.read(row, 1),
@@ -211,7 +222,12 @@ object Repeats : MofuTable<RepeatsRow>(
     val first = column("first", Codecs.dateOnly)
     val intervalDays = column("intervalDays", Codecs.integer)
     val account = column("account", Codecs.text.nullable())
-    fun key(id: RepeatID) = MofuKey<RepeatsRow>(listOf(this.id.bind(id)))
+    fun input(id: RepeatID, pattern: PatternID, first: java.time.LocalDate, intervalDays: Long) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.pattern, pattern)
+        .set(this.first, first)
+        .set(this.intervalDays, intervalDays)
+    fun key(id: RepeatID) = MofuKey<RepeatsRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = RepeatsRow(
         id.read(row, 0),
         pattern.read(row, 1),
@@ -240,7 +256,10 @@ object Coworkers : MofuTable<CoworkersRow>(
     val id = column("id", CoworkerID.codec)
     val name = column("name", Codecs.text)
     val account = column("account", Codecs.text.nullable())
-    fun key(id: CoworkerID) = MofuKey<CoworkersRow>(listOf(this.id.bind(id)))
+    fun input(id: CoworkerID, name: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.name, name)
+    fun key(id: CoworkerID) = MofuKey<CoworkersRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = CoworkersRow(
         id.read(row, 0),
         name.read(row, 1),

@@ -347,13 +347,23 @@ impl Database {
         tokio::task::spawn_blocking(move || f(&db)).await?
     }
     pub fn sql(&self, sql: &str, args: impl Params) -> Result<Vec<SqlRow>> {
+        self.rows(sql, args, true)
+    }
+    /// Execute a mutation with RETURNING. A read request cannot upgrade its snapshot to a write.
+    pub fn returning(&self, sql: &str, args: impl Params) -> Result<Vec<SqlRow>> {
+        self.with_write(|db| db.rows(sql, args, false))
+    }
+    fn rows(&self, sql: &str, args: impl Params, reading: bool) -> Result<Vec<SqlRow>> {
         let storage = self.inner.lock();
         let _guard = storage.tracker.application(&storage.db)?;
         // A cached statement would miss authorizer reads when a later
         // subscription executes an already compiled SELECT.
         let mut stmt = storage.db.prepare(sql)?;
-        if !stmt.readonly() {
+        if reading && !stmt.readonly() {
             return Err(Error::ReadOnly);
+        }
+        if !reading && (stmt.readonly() || stmt.column_count() == 0) {
+            return Err(Error::Value("expected a write with RETURNING".into()));
         }
         let names: Vec<_> = stmt.column_names().map(str::to_owned).collect();
         let rows = stmt.query_map(args, |row| {

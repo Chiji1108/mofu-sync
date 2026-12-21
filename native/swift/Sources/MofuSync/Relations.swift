@@ -104,7 +104,7 @@ extension MofuScope {
       guard fields.indices.contains(index), case .text(let owner) = fields[index], owner.utf8.elementsEqual(id.utf8) else {
         throw MofuError.value("The reference belongs to another actor.")
       }
-      if seen.insert(missing).inserted { keys.append(MofuKey([missing])) }
+      if seen.insert(missing).inserted { keys.append(MofuKey(link.target, [missing])) }
     }
     if !keys.isEmpty { try await loadRows(link.target, keys: keys) }
     return keys.count

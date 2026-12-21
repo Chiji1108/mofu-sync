@@ -5,7 +5,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.*
 import mofu.v1.Sync as V1
 
-class MofuKey<R>(internal val values: List<Any?>)
 
 internal fun Any?.reference(): JsonPrimitive =
     when (this) {
