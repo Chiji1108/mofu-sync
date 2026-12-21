@@ -23,6 +23,18 @@ class NotebookTest {
 
         System.getenv("MOFU_ADOPT_ROOM")?.let { room ->
             val path = File(checkNotNull(System.getenv("MOFU_ADOPT_DB")))
+            System.getenv("MOFU_ADOPT_LOCAL")?.let { baseline ->
+                val local = MofuSchema(File(baseline).readText())
+                MofuDatabase.open(local, path).use { existing ->
+                    assertEquals(emptyList(), existing.delivery().actors)
+                    assertEquals(emptyList(), existing.failures().first())
+                    MofuDatabase.shared(local, path).use { widget ->
+                        assertEquals(2, widget.read("SELECT title FROM notes").size)
+                    }
+                    existing.execute("UPDATE notes SET title = title")
+                }
+                return@runBlocking
+            }
             MofuDatabase.open(Sync.schema, path, identity = "demo").use { existing ->
                 val shared = MofuClient(existing, server, token = token).notebook(room)
                 assertEquals(2L, existing.from(Notes).count())

@@ -33,6 +33,7 @@ public struct MofuDelivery: Equatable, Sendable {
 public struct MofuDeliveryRequest: MofuRequest {
   public init() {}
   public func fetch(_ db: MofuReader) throws -> MofuDelivery {
+    guard try db.hasSyncStorage() else { return .empty }
     let name: SQLValue = db.scope.map { .text($0.kind.name + "/" + $0.id) } ?? .null
     let actors = try db.sql(Scripts.shared.get()["delivery"][0], [name]).map { row in
       try ActorDelivery(

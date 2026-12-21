@@ -7,7 +7,7 @@ use std::{
 };
 use uuid::Uuid;
 
-/// File-backed databases bind to a small file outside the SQLite backup.
+/// Sync-enabled files bind to a small marker outside the SQLite backup.
 /// Keep a separate marker for each database, outside the backup set.
 #[derive(Clone, Debug, Default)]
 pub struct ReplicaOptions {

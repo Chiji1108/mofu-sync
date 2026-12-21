@@ -1,10 +1,12 @@
 // pnpm adopt [--native]. All writers get separate copies of one pre-Mofu database.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, backup } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
+import type { Store } from '@mofu-sync/orm'
 import { sqlite } from '@mofu-sync/orm/node'
 import { notes, open } from './generated/mofu.ts'
 
@@ -15,6 +17,7 @@ const project = import.meta.dirname
 const repo = resolve(project, '../..')
 const scratch = mkdtempSync(join(tmpdir(), 'mofu-import-'))
 const source = join(scratch, 'before.sqlite')
+const baseline = join(scratch, 'local.json')
 const migrations = readdirSync(join(project, 'migrations'), { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && /^\d{4}_/.test(entry.name))
   .map((entry) => entry.name)
@@ -24,7 +27,7 @@ function cli(...args: string[]) {
   return execFileSync(process.execPath, [join(repo, 'packages/cli/src/bin.ts'), ...args], { cwd: scratch, encoding: 'utf8' })
 }
 
-function rehearse() {
+async function rehearse() {
   const original = new DatabaseSync(source)
   try {
     original.exec(readFileSync(join(project, 'existing.sql'), 'utf8'))
@@ -35,6 +38,10 @@ function rehearse() {
   symlinkSync(join(project, 'node_modules'), join(scratch, 'node_modules'), 'junction')
   console.log(cli('pull', '--from', source))
   console.log(readFileSync(join(scratch, 'mofu.schema.ts'), 'utf8'))
+
+  cli('generate')
+  const local = await import(pathToFileURL(join(scratch, 'generated/mofu.ts')).href)
+  writeFileSync(baseline, JSON.stringify(local.schema))
 
   // Reproduce the edits in this example. New fields have defaults or allow null.
   for (const file of ['mofu.schema.ts', 'mofu.config.ts']) copyFileSync(join(project, file), join(scratch, file))
@@ -63,6 +70,7 @@ function rehearse() {
     }
   }
   assert.deepEqual(readFileSync(source), before)
+  return local.open as (file: string) => Promise<Store<object>>
 }
 
 async function share(file: string, room: string) {
@@ -143,20 +151,58 @@ if (process.argv.includes('--native'))
     ['Rust', 'cargo', 'test', '--manifest-path', 'native/Cargo.toml', '-p', 'mofu-sync', '--test', 'smoke', 'notebook_walkthrough'],
   )
 try {
-  rehearse()
+  const local = await rehearse()
   for (const [language, command, ...args] of writers) {
     const file = join(scratch, language + '.sqlite')
-    const room = crypto.randomUUID()
+    const copy = join(scratch, language + '-backup.sqlite')
     copyFileSync(source, file)
-    if (command) {
+    const run = (path: string, room: string, importing = false) => {
+      assert.ok(command)
       execFileSync(command, args, {
-        env: { ...process.env, MOFU_ADOPT_DB: file, MOFU_ADOPT_ROOM: room },
+        env: { ...process.env, MOFU_ADOPT_DB: path, MOFU_ADOPT_ROOM: room, MOFU_ADOPT_LOCAL: importing ? baseline : undefined },
         cwd: repo,
         stdio: 'inherit',
       })
-    } else await share(file, room)
-    await verify(file, room)
-    console.log(language, 'kept both notes and the old view. A fresh replica received only Coffee ☕.')
+    }
+    if (command) run(file, crypto.randomUUID(), true)
+    else {
+      await using db = await local(file)
+      assert.equal((await db.delivery().get()).writes, 0)
+      assert.equal((await db.sql('SELECT title FROM notes')).length, 2)
+      await db.sql('UPDATE notes SET title = title')
+    }
+    const report = JSON.parse(cli('inspect', '--from', file, '--json'))
+    assert.equal(report.delivery, null)
+    assert.deepEqual(report.migrations, ['0000_baseline'])
+    assert.equal(existsSync(file + '.mofu-replica'), false)
+    const existing = new DatabaseSync(file, { readOnly: true })
+    try {
+      assert.equal(existing.prepare("SELECT revision FROM mofu_versions WHERE name='notes'").get()?.revision, 2)
+      assert.equal(existing.prepare("SELECT 1 FROM sqlite_schema WHERE name='mofu_outbox'").get(), undefined)
+      await backup(existing, copy)
+    } finally {
+      existing.close()
+    }
+
+    // Two backups made before the first shared migration must not inherit
+    // the same client id, even if the original file is restored in place.
+    const clients = new Set<string>()
+    for (const path of [file, copy]) {
+      const room = crypto.randomUUID()
+      if (command) run(path, room)
+      else await share(path, room)
+      await verify(path, room)
+      const migrated = new DatabaseSync(path, { readOnly: true })
+      try {
+        const id = migrated.prepare('SELECT client FROM mofu_client').get()?.client
+        assert.ok(typeof id === 'string' && id.length)
+        clients.add(id)
+      } finally {
+        migrated.close()
+      }
+    }
+    assert.equal(clients.size, 2)
+    console.log(language, 'kept both notes and the old view. Each backup gained its own client id and shared only Coffee ☕.')
   }
 } finally {
   rmSync(scratch, { recursive: true, force: true })

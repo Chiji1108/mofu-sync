@@ -105,15 +105,18 @@ class MofuDatabase private constructor(internal val storage: Storage, disk: Bool
         result
     }
 
-    fun failures(): Flow<List<FailedChange>> =
-        watch("SELECT id,outcome FROM mofu_outcomes ORDER BY id").map { rows ->
+    fun failures(): Flow<List<FailedChange>> {
+        if (!storage.hasSyncStorage) return flowOf(emptyList())
+        return watch("SELECT id,outcome FROM mofu_outcomes ORDER BY id").map { rows ->
             rows.map { row ->
                 parse(row.text("outcome")).jsonObject.failure(row.long("id"))
             }
         }
+    }
 
-    suspend fun acknowledge(change: FailedChange) =
-        execute("DELETE FROM mofu_outcomes WHERE id=?", listOf(change.id))
+    suspend fun acknowledge(change: FailedChange) {
+        if (storage.hasSyncStorage) execute("DELETE FROM mofu_outcomes WHERE id=?", listOf(change.id))
+    }
 
     override fun close() =
         synchronized(storage) {

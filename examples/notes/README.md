@@ -25,7 +25,7 @@ Run `pnpm --dir examples/notes adopt` at the repository root. Add `--native` to 
 
 1. Read the local schema that `mofu pull` prints in the demo. Compare [the original DDL](migrations/0000_baseline/device.sql) with the [additive migration](migrations/0001_share_notes/device.sql). Existing notes have a null notebook until you share them.
 2. The runner checks the upgrade on a copy with `mofu check --from before.sqlite --preserve-data`. Each client opens its own copy with the generated SDK and assigns a notebook to one row with SQL.
-3. The old view still reads both titles. A fresh device receives only “Coffee ☕”. The runner checks both header fields, the migration history, integrity and foreign keys, then removes the files.
+3. A backup taken before sharing acquires a separate replica id. The runner repeats the upgrade on that backup. The old view still reads both titles. A fresh device receives only “Coffee ☕”. The runner checks both header fields, the migration history, integrity and foreign keys, then removes the files.
 
 For your own app, follow the [SQLite import guide](../../website/content/docs/sdk/sqlite.mdx) with a backup in a new project.
 

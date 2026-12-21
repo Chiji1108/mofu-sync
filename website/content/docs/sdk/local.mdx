@@ -212,6 +212,12 @@ For fast local text matching across multiple fields, declare a [search index](/d
 
 [Inspect the SQLite file or profile a request](/docs/sdk/diagnostics) to see the indexes and statements used by a screen.
 
+## What a local file contains
+
+With no shared tables and no connection options, the generated client needs only your schema, the migration history and local change tracking. SQL triggers advance a revision when a table changes, even if a widget or another SQLite connection writes it. Native SDKs also keep a small catalog for the app and its extensions. A new local-only project has no outbox or sync replica id. In a browser build the transport loads on demand.
+
+Declaring the first shared table changes what happens at `open`. Mofu installs change capture and a replica id even when offline. This lets a [local edit reach another device later](/docs/sdk/delivery). Keep one active copy of a sync-enabled file and follow the [backup and recovery guidance](/docs/sdk/sqlite#recover-a-native-copy). Initializing the shared schema requires no network connection.
+
 ## Add sync later
 
 Changes to scoped rows are tracked in the local transaction even without a client connection. A row with a null actor stays private. Choose the account, [assign existing rows intentionally](/docs/guides/existing-data) and open a [connected client](/docs/sdk/clients). Use a separate file for each account. A local transaction can sync as several changes. Use the scope's `atomic` operation when all shared changes need one server decision.

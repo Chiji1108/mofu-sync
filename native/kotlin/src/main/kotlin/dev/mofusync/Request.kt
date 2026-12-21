@@ -23,6 +23,11 @@ internal constructor(
     val actorID
         get() = scope?.id
 
+    internal fun hasSyncStorage(): Boolean {
+        checkActive()
+        return db.storage.hasSyncStorage
+    }
+
     private fun checkActive() {
         check(active && Thread.currentThread() === owner) {
             "The read transaction has ended or changed threads"

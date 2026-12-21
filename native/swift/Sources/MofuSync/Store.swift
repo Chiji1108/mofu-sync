@@ -106,7 +106,11 @@ private func prepare(
       guard catalog?["abi"].int == 1, !shared || catalog?["revision"].string == last else {
         throw MofuError.schema("Open this database in the main app to migrate it first.")
       }
-      let account = try db.run("SELECT account FROM mofu_client").first?["account"].string
+      guard let client = try db.run("SELECT account,client FROM mofu_client").first else {
+        throw MofuError.schema("Missing device catalog.")
+      }
+      db.hasSyncStorage = client["client"].string != ""
+      let account = client["account"].string
       if let identity, let account, !account.isEmpty && !identity.utf8.elementsEqual(account.utf8) {
         throw MofuError.differentAccount
       }
@@ -121,7 +125,8 @@ private func prepare(
   if shared {
     try db.snapshot {
       _ = try verify()
-      try replica?.checkShared(db)
+      guard actors.isEmpty || db.hasSyncStorage else { throw MofuError.schema("Open this database in the main app first.") }
+      if db.hasSyncStorage { try replica?.checkShared(db) }
     }
     return (actors, [])
   }
@@ -149,29 +154,38 @@ private func prepare(
       if !adopt { for statement in step["statements"].list { try db.run(statement.text()) } }
       try db.run(scripts["migrate"][0], [.text(step["name"].text()), .text(step["checksum"].text())])
     }
-    for s in scripts["schema"] { try db.run(s) }
+    db.hasSyncStorage = db.hasSyncStorage || !actors.isEmpty
     let account = SQLValue.text(identity ?? "")
-    try db.run(scripts["claim"][0], [.text(UUID().uuidString), account])
+    let client = db.hasSyncStorage ? UUID().uuidString : ""
+    try db.run(scripts["claim"][0], [.text(client), account])
     try db.run(scripts["claim"][1], [account])
-    for s in scripts["define"] { try db.run(s, s.contains("?1") ? [.text(schema.json)] : []) }
-    try db.run("CREATE VIEW mofu_columns AS " + scripts["columns"][0])
-    if let error = try db.run(scripts["validate"][0]).first?["error"].string { throw MofuError.schema(error) }
-    for name in ["capture", "confirm", "writes", "replay"] { try db.run(scripts[name][0]) }
-    let plans = try db.run(scripts["plan"][0]).map { try Plan($0, scripts) }
-    for p in plans {
-      guard try db.run(p.check).isEmpty else {
-        throw MofuError.schema("Rows in \(p.name) already name an actor. Assign it after opening Mofu to import them.")
-      }
-      for s in p.triggers { try db.run(s) }
-    }
+    let plans = db.hasSyncStorage ? try installSync(db, scripts, schema) : []
     for row in try db.run(scripts["observe"][0], [.text(schema.json)]) {
       try db.run(String.read(row["statement"]))
     }
     try db.run("INSERT OR REPLACE INTO mofu_catalog VALUES(1,1,?)", [.text(last)])
-    try replica?.bind(db, recover: recover) { try restart(db, scripts, plans) }
+    if db.hasSyncStorage {
+      try replica?.bind(db, recover: recover) { try restart(db, scripts, plans) }
+    }
     return plans
   }
   return (actors, plans)
+}
+
+private func installSync(_ db: SQLite, _ scripts: Scripts, _ schema: MofuSchema) throws -> [Plan] {
+  for s in scripts["schema"] { try db.run(s) }
+  for s in scripts["define"] { try db.run(s, s.contains("?1") ? [.text(schema.json)] : []) }
+  try db.run("CREATE VIEW mofu_columns AS " + scripts["columns"][0])
+  if let error = try db.run(scripts["validate"][0]).first?["error"].string { throw MofuError.schema(error) }
+  for name in ["capture", "confirm", "writes", "replay"] { try db.run(scripts[name][0]) }
+  let plans = try db.run(scripts["plan"][0]).map { try Plan($0, scripts) }
+  for p in plans {
+    guard try db.run(p.check).isEmpty else {
+      throw MofuError.schema("Rows in \(p.name) already name an actor. Assign it after opening Mofu to import them.")
+    }
+    for s in p.triggers { try db.run(s) }
+  }
+  return plans
 }
 
 actor Store {
@@ -182,6 +196,7 @@ actor Store {
   private let plans: [Plan]
   nonisolated let definitions: [String: Projection]
   let shared: Bool
+  nonisolated let hasSyncStorage: Bool
   private var observers: [UUID: AsyncStream<Void>.Continuation] = [:]
   private var monitor: Task<Void, Never>?
   private let onDisk: Bool
@@ -198,6 +213,7 @@ actor Store {
     self.scripts = scripts
     self.plans = plans
     self.shared = shared
+    self.hasSyncStorage = db.hasSyncStorage
     self.definitions = actors
     self.onDisk = file != nil
   }
@@ -300,6 +316,7 @@ public struct FailedChange: Decodable, Sendable, Equatable, Identifiable {
 
 extension MofuDatabase {
   public func failures() async throws -> [FailedChange] {
+    guard store.hasSyncStorage else { return [] }
     let sql = "SELECT json_set(outcome,'$.id',id) AS failure FROM mofu_outcomes ORDER BY id"
     return try await read(sql).map {
       try JSONDecoder().decode(FailedChange.self, from: Data(String.read($0["failure"]).utf8))
@@ -309,6 +326,7 @@ extension MofuDatabase {
     observe(store: store) { try await self.failures() }
   }
   public func acknowledge(_ failure: FailedChange) async throws {
+    guard store.hasSyncStorage else { return }
     try await execute("DELETE FROM mofu_outcomes WHERE id=?", [.integer(failure.id)])
   }
 }
@@ -346,6 +364,7 @@ extension Store {
     }
   }
   func restore() throws {
+    guard hasSyncStorage else { return }
     try db.transaction { try restart(db, scripts, plans) }
     notify()
   }

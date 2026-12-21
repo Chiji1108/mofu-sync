@@ -14,7 +14,10 @@ export function inspect(path: string) {
     const catalog = rows('PRAGMA main.table_list')
     const regular = new Set(catalog.filter(t => t.type === 'table').map(t => String(t.name)))
     const virtual = new Set(catalog.filter(t => t.type === 'virtual').map(t => String(t.name)))
-    const client = regular.has('mofu_client')
+    // Native clients can bind an account while the replica is still
+    // dormant. Only the first shared migration assigns a client id.
+    const client = regular.has('mofu_client') &&
+      (!regular.has('mofu_catalog') || count("mofu_client WHERE client = ''") !== 1)
     const installed = regular.has('mofu_migrations')
     // The two device formats share these table names and counts. Refuse
     // an incomplete catalog instead of reporting a misleading empty queue.

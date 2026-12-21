@@ -15,7 +15,7 @@ Run this from the repository root with Node 26 and pnpm 12 after installing the 
 pnpm --dir examples/notes adopt
 ```
 
-The demo uses a temporary app with two notes and a local Worker. It prints the inferred schema, verifies the generated migration on a copy, then opens a copy with the TypeScript SDK and assigns one note to a notebook. The app's old view can still read both notes. A fresh device receives only “Coffee ☕”. The demo also checks the original titles, `application_id`, `user_version`, integrity and foreign keys.
+The demo uses a temporary app with two notes and a local Worker. It prints the inferred schema, verifies the generated migration on a copy and opens the file locally. It backs up the local file **before** enabling sync. Each copy then gets a distinct replica id on the first shared migration. The app assigns one note to a notebook. The app's old view can still read both notes. A fresh device receives only “Coffee ☕”. The demo also checks the original titles, `application_id`, `user_version`, integrity and foreign keys.
 
 Add `--native` to run the same upgrade with Swift, Kotlin and Rust. Each SDK starts from a separate copy of the same original file. This command creates all its own data.
 
@@ -155,7 +155,7 @@ Native apps and widgets use the same file on their device. A watch has its own f
 
 ## Recover a native copy
 
-Swift, Kotlin and Rust create a small file next to each on-disk database. For `notes.sqlite` this is `notes.sqlite.mofu-replica`. Give every database its own marker, keep it outside transferable backups and supply the same path to every process on the device. In-memory databases need no file.
+When the first shared table is installed, Swift, Kotlin and Rust create a small file next to the on-disk database. This happens even if the device is offline. A new local-only database can be backed up and restored before it has a replica id. For `notes.sqlite` this is `notes.sqlite.mofu-replica`. Give every database its own marker, keep it outside transferable backups and supply the same path to every process on the device. In-memory databases need no file.
 
 | SDK | Marker location | Open stops with |
 | --- | --- | --- |

@@ -70,6 +70,7 @@ private func recordReads(
 final class SQLite {
   private let db: OpaquePointer
   let readOnly: Bool
+  var hasSyncStorage = false
   init(file: URL?, readOnly: Bool) throws {
     self.readOnly = readOnly
     var opened: OpaquePointer?

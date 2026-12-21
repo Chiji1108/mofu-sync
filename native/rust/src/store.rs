@@ -29,6 +29,7 @@ pub struct Database {
 struct Storage {
     db: Connection,
     tracker: Tracker,
+    has_sync_storage: bool,
     projections: HashMap<String, Projection>,
     plans: Vec<Plan>,
 }
@@ -179,12 +180,14 @@ fn install(db: &Connection, schema: Schema, identity: &str) -> Result<StoragePar
         [],
         |r| r.get(0),
     )?;
+    let mut has_sync_storage = !defs.is_empty();
     if existing {
-        let (abi, account): (i64, String) = db.query_row(
-            "SELECT abi,account FROM mofu_catalog,mofu_client",
+        let (abi, account, active): (i64, String, bool) = db.query_row(
+            "SELECT abi,account,client<>'' FROM mofu_catalog,mofu_client",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
+        has_sync_storage |= active;
         if abi != 1 {
             return Err(Error::Schema("unknown storage version".into()));
         }
@@ -200,13 +203,47 @@ fn install(db: &Connection, schema: Schema, identity: &str) -> Result<StoragePar
         ));
     }
     migrate(db, &config)?;
-    for s in parts(sql!("schema")) {
-        db.execute(s, [])?;
-    }
-    let client = uuid::Uuid::new_v4().to_string();
+    let client = if has_sync_storage {
+        uuid::Uuid::new_v4().to_string()
+    } else {
+        String::new()
+    };
     let mut claim = parts(sql!("claim"));
     db.execute(claim.next().unwrap(), [&client, identity])?;
     db.execute(claim.next().unwrap(), [identity])?;
+    let plans = if has_sync_storage {
+        install_sync(db, schema)?
+    } else {
+        Vec::new()
+    };
+    let observers = db
+        .prepare(sql!("observe"))?
+        .query_map([schema.0], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for trigger in observers {
+        db.execute(&trigger, [])?;
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO mofu_catalog VALUES(1,1,?)",
+        [revision],
+    )?;
+    Ok(StorageParts {
+        projections: defs,
+        plans,
+        has_sync_storage,
+    })
+}
+
+struct StorageParts {
+    projections: HashMap<String, Projection>,
+    plans: Vec<Plan>,
+    has_sync_storage: bool,
+}
+
+fn install_sync(db: &Connection, schema: Schema) -> Result<Vec<Plan>> {
+    for s in parts(sql!("schema")) {
+        db.execute(s, [])?;
+    }
     for s in parts(sql!("define")) {
         if s.contains("?1") {
             db.execute(s, [schema.0])?;
@@ -263,20 +300,8 @@ fn install(db: &Connection, schema: Schema, identity: &str) -> Result<StoragePar
     for trigger in triggers {
         db.execute(&trigger, [])?;
     }
-    let observers = db
-        .prepare(sql!("observe"))?
-        .query_map([schema.0], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for trigger in observers {
-        db.execute(&trigger, [])?;
-    }
-    db.execute(
-        "INSERT OR REPLACE INTO mofu_catalog VALUES(1,1,?)",
-        [revision],
-    )?;
-    Ok((defs, plans))
+    Ok(plans)
 }
-type StorageParts = (HashMap<String, Projection>, Vec<Plan>);
 
 impl Database {
     pub fn open(path: impl AsRef<Path>, schema: Schema, identity: &str) -> Result<Self> {
@@ -306,13 +331,20 @@ impl Database {
         db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
         db.pragma_update(None, "foreign_keys", true)?;
         let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?;
-        let (projections, plans) = install(&tx, schema, identity)?;
-        options.bind(&tx, || restart(&tx, &plans))?;
+        let StorageParts {
+            projections,
+            plans,
+            has_sync_storage,
+        } = install(&tx, schema, identity)?;
+        if has_sync_storage {
+            options.bind(&tx, || restart(&tx, &plans))?;
+        }
         tx.commit()?;
         let tracker = Tracker::install(&mut db)?;
         let inner = Arc::new(ReentrantMutex::new(Storage {
             db,
             tracker,
+            has_sync_storage,
             projections,
             plans,
         }));
@@ -555,7 +587,13 @@ impl Database {
             Ok(output)
         })
     }
+    pub(crate) fn has_sync_storage(&self) -> bool {
+        self.inner.lock().has_sync_storage
+    }
     pub fn failures(&self) -> Result<Vec<FailedChange>> {
+        if !self.has_sync_storage() {
+            return Ok(Vec::new());
+        }
         self.sql(
             "SELECT json_set(outcome,'$.id',id) FROM mofu_outcomes ORDER BY id",
             [],
@@ -565,6 +603,9 @@ impl Database {
         .collect()
     }
     pub fn acknowledge(&self, id: i64) -> Result<()> {
+        if !self.has_sync_storage() {
+            return Ok(());
+        }
         self.execute("DELETE FROM mofu_outcomes WHERE id=?", [id])?;
         Ok(())
     }
@@ -705,6 +746,9 @@ impl Database {
         })
     }
     pub(crate) fn restore(&self) -> Result<()> {
+        if !self.has_sync_storage() {
+            return Ok(());
+        }
         self.commit(|s| restart(&s.db, &s.plans))
     }
     pub(crate) fn remove(&self, name: &str, discard: bool) -> Result<()> {

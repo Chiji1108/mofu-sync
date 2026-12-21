@@ -22,6 +22,11 @@ public final class MofuReader {
 
   public var actorID: String? { scope?.id }
 
+  func hasSyncStorage() throws -> Bool {
+    guard let connection else { throw MofuError.value("The read transaction has ended.") }
+    return connection.hasSyncStorage
+  }
+
   /// Raw SQL is explicit and is never rewritten. Bind actorID yourself when
   /// crossing actor boundaries or querying application-specific views.
   public func sql(_ sql: String, _ values: [SQLValue] = []) throws -> [MofuRow] {

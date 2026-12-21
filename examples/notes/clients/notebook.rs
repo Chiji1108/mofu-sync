@@ -14,6 +14,17 @@ async fn notebook_walkthrough() -> Result<()> {
 
     if let Ok(room) = std::env::var("MOFU_ADOPT_ROOM") {
         let path = std::env::var("MOFU_ADOPT_DB").expect("missing copy of existing database");
+        if let Ok(baseline) = std::env::var("MOFU_ADOPT_LOCAL") {
+            static IMPORT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+            let sql = std::fs::read_to_string(baseline)?;
+            let local = mofu_sync::Schema::new(IMPORT.get_or_init(|| sql));
+            let existing = local.open(path)?;
+            assert!(existing.delivery()?.actors.is_empty());
+            assert!(existing.failures()?.is_empty());
+            assert_eq!(existing.sql("SELECT title FROM notes", [])?.len(), 2);
+            existing.execute("UPDATE notes SET title = title", [])?;
+            return Ok(());
+        }
         let existing = Database::open(path, SCHEMA, "demo")?;
         let shared = Client::new(existing.clone(), &server, token)?.notebook(&room)?;
         assert_eq!(existing.from(notes::TABLE).count()?, 2);

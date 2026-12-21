@@ -7,7 +7,7 @@ You can [use the database entirely locally](/docs/sdk/local). For sync, keep a s
 
 Pass a stable account id in place of `demo` and choose a different file for each account. On sign-out, cancel the old subscriptions and sync tasks, discard the old credentials and switch the database. Give each new screen its new scope. A scope makes ordinary queries simpler. A Worker still has to [authenticate the caller and authorize access to the actor](/docs/build/cloudflare).
 
-Each native database file also has a [local replica marker](/docs/sdk/sqlite#recover-a-native-copy). Exclude this file from transferable backups.
+A native database with sync enabled also has a [local replica marker](/docs/sdk/sqlite#recover-a-native-copy). Exclude this file from transferable backups.
 
 Use an HTTPS base URL such as `https://example.org/sync`, without a username, password, query or fragment. A browser can use a relative path. Plain HTTP is accepted only on `localhost`, `127.0.0.1` or `[::1]` for development. On Android forward a local port with `adb reverse`. Keep real credentials on HTTPS.
 

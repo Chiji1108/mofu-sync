@@ -14,6 +14,17 @@ func notebookWalkthrough() async throws {
 
   if let room = ProcessInfo.processInfo.environment["MOFU_ADOPT_ROOM"] {
     let path = try #require(ProcessInfo.processInfo.environment["MOFU_ADOPT_DB"])
+    if let baseline = ProcessInfo.processInfo.environment["MOFU_ADOPT_LOCAL"] {
+      let url = URL(fileURLWithPath: path)
+      let local = MofuSchema(try String(contentsOfFile: baseline, encoding: .utf8))
+      let existing = try MofuDatabase(schema: local, file: url)
+      #expect(try await existing.fetch(MofuDeliveryRequest()) == .empty)
+      #expect(try await existing.failures().isEmpty)
+      let widget = try MofuDatabase(shared: url, schema: local)
+      #expect(try await widget.read("SELECT title FROM notes").count == 2)
+      try await existing.execute("UPDATE notes SET title = title")
+      return
+    }
     let existing = try MofuDatabase(schema: Sync.schema, file: URL(fileURLWithPath: path), identity: "demo")
     let shared = try MofuClient(database: existing, server: server, token: token).notebook(room)
     #expect(try await existing.from(Notes.table).count() == 2)

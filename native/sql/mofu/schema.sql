@@ -1,9 +1,5 @@
--- Each section is a single statement. The caller owns the transaction.
-CREATE TABLE IF NOT EXISTS mofu_client (
-  one INTEGER PRIMARY KEY CHECK (one = 1),
-  client TEXT NOT NULL, account TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0,
-  quiet INTEGER NOT NULL DEFAULT 0, format INTEGER NOT NULL DEFAULT 1
-)
+-- This local binding survives a server-requested rotation of the wire client id.
+CREATE TABLE IF NOT EXISTS mofu_replica (one INTEGER PRIMARY KEY CHECK (one=1), marker TEXT NOT NULL)
 -- next
 CREATE TABLE IF NOT EXISTS mofu_schema (
   name TEXT NOT NULL PRIMARY KEY, actor TEXT NOT NULL, spec TEXT NOT NULL
@@ -97,7 +93,5 @@ CREATE TABLE IF NOT EXISTS mofu_step (
 CREATE TABLE IF NOT EXISTS mofu_results (seq INTEGER PRIMARY KEY, outcome TEXT NOT NULL, reason TEXT)
 -- next
 CREATE INDEX IF NOT EXISTS mofu_parent ON mofu_rows(actor,"table",json_extract(record,'$.parent')) WHERE json_extract(record,'$.parent') IS NOT NULL
--- next
-CREATE TABLE IF NOT EXISTS mofu_versions(name TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL) WITHOUT ROWID
 -- next
 CREATE INDEX IF NOT EXISTS mofu_outcomes_actor ON mofu_outcomes(outcome ->> 'actor', outcome ->> 'table')
