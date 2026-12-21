@@ -10,6 +10,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.mofusync.MofuDatabase
+import dev.mofusync.MofuStore
 import dev.mofusync.calendar.*
 import java.time.LocalDate
 import java.time.LocalTime
@@ -38,6 +39,50 @@ private data class Frame(
 
 @RunWith(AndroidJUnit4::class)
 class QueryTest {
+    @Test
+    fun oneQueryFollowsTheFileOrItsSelectedActor() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            val morning = db.account("day")
+            morning.insertPatterns(PatternID.random(), "Morning", LocalTime.of(7, 0))
+            db.account("night").insertPatterns(PatternID.random(), "Night", LocalTime.of(19, 0))
+            val active = mutableStateOf<MofuStore>(db)
+            val frames = Channel<Pair<MofuStore, MofuQueryState<List<String>>>>(Channel.UNLIMITED)
+            ActivityScenario.launch(QueryActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.setContent {
+                        MofuProvider(active.value) {
+                            val store = LocalMofuStore.current
+                            val labels by patternLabelsAsState()
+                            val frame = store to labels
+                            SideEffect { frames.trySend(frame) }
+                        }
+                    }
+                }
+
+                suspend fun expect(store: MofuStore, vararg labels: String) {
+                    withTimeout(5_000) {
+                        var first = true
+                        while (true) {
+                            val (owner, value) = frames.receive()
+                            if (store !== owner) continue
+                            if (first) assertEquals(MofuQueryState.Loading, value)
+                            first = false
+                            if (value is MofuQueryState.Loading) continue
+                            assertEquals(MofuQueryState.Ready(labels.toList()), value)
+                            break
+                        }
+                    }
+                }
+
+                expect(db, "Morning", "Night")
+                scenario.onActivity { active.value = morning }
+                expect(morning, "Morning")
+                scenario.onActivity { active.value = db }
+                expect(db, "Morning", "Night")
+            }
+        }
+    }
+
     @Test
     fun switchAccountsFiltersAndFilesWithoutAStaleFrame() = runBlocking {
         MofuDatabase.open(Sync.schema).use { first ->

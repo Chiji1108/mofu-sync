@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import dev.mofusync.Joined
 import dev.mofusync.compose.LocalMofuScope
+import dev.mofusync.compose.LocalMofuStore
 import dev.mofusync.compose.MofuQueryState
 import dev.mofusync.compose.queryAsState
 import java.time.LocalDate
@@ -15,6 +16,13 @@ data class CalendarSnapshot(
     val repeats: List<RepeatsRow>,
     val coworkers: List<CoworkersRow>,
 )
+
+/** A database reads the whole file. An account scope filters the same request. */
+@Composable
+fun patternLabelsAsState(): State<MofuQueryState<List<String>>> =
+    LocalMofuStore.current.queryAsState {
+        all(from(Patterns).orderBy(Patterns.label.asc())).map { it.label }
+    }
 
 /** Call within MofuProvider(db.account(userID)). All lists share a snapshot. */
 @Composable

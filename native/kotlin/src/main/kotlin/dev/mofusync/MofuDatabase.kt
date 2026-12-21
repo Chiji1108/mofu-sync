@@ -6,7 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 
-class MofuDatabase private constructor(internal val storage: Storage, disk: Boolean) : Closeable, MofuWriter {
+class MofuDatabase private constructor(internal val storage: Storage, disk: Boolean) : Closeable, MofuStore {
     companion object {
         /**
          * A null file opens an in-memory database. For a backed up Android file, supply a
@@ -65,7 +65,11 @@ class MofuDatabase private constructor(internal val storage: Storage, disk: Bool
 
     internal fun changes(): Flow<Unit> = revisions.listen()
 
-    fun <R> from(table: MofuTable<R>) = Query(this, table)
+    override suspend fun <T> fetch(request: MofuRequest<T>): T = fetch(null, request)
+
+    override fun <T> watch(request: MofuRequest<T>): Flow<T> = watch(null, request)
+
+    override fun <R> from(table: MofuTable<R>) = Query(this, table)
 
     suspend fun read(sql: String, args: List<Any?> = emptyList()): List<MofuRow> = access {
         sql.checkStatement(read = true)
@@ -81,8 +85,6 @@ class MofuDatabase private constructor(internal val storage: Storage, disk: Bool
 
     fun watch(sql: String, args: List<Any?> = emptyList()): Flow<List<MofuRow>> =
         changes().map { read(sql, args) }.distinctUntilChanged()
-
-    suspend fun <R> insert(table: MofuTable<R>, row: R) = write { insert(table, row) }
 
     override suspend fun <T> write(body: MofuTransaction.() -> T): T =
         access(changed = true) {

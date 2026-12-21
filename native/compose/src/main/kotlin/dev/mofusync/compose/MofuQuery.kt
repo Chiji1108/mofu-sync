@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.compositionLocalWithComputedDefaultOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -14,11 +15,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import dev.mofusync.MofuDatabase
 import dev.mofusync.MofuRequest
 import dev.mofusync.MofuScope
+import dev.mofusync.MofuStore
 import dev.mofusync.SyncStatus
-import dev.mofusync.watch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -34,16 +34,30 @@ sealed interface MofuQueryState<out T> {
     val errorOrNull: Exception? get() = (this as? Failed)?.error
 }
 
-val LocalMofuScope = staticCompositionLocalOf<MofuScope> {
-    error("Wrap this screen in MofuProvider(scope) or use an explicit scope")
+/** Local screens can use the same requests before and after choosing an actor. */
+val LocalMofuStore = staticCompositionLocalOf<MofuStore> {
+    error("Wrap this screen in MofuProvider(database) or MofuProvider(scope)")
 }
+
+/** Require an actor. A nested database provider must not inherit an outer account. */
+val LocalMofuScope = compositionLocalWithComputedDefaultOf {
+    LocalMofuStore.currentValue as? MofuScope
+        ?: error("Wrap this screen in MofuProvider(scope) to read an actor")
+}
+
+// A new scope object for the same actor is common on recomposition. Keep its
+// identity stable and use structural equality for the individual query inputs.
+@Composable
+private fun <T> MofuStore.keyed(inputs: List<Any?>, content: @Composable () -> T): T =
+    if (this is MofuScope) key(database, kind, id, actor, inputs) { content() }
+    else key(this, inputs) { content() }
 
 /** Clear remembered screen state when the file, actor or network client changes. */
 @Composable
-fun MofuProvider(scope: MofuScope, content: @Composable () -> Unit) {
-    key(scope.database, scope.kind, scope.id, scope.actor) {
-        val current = remember { scope }
-        CompositionLocalProvider(LocalMofuScope provides current, content = content)
+fun MofuProvider(store: MofuStore, content: @Composable () -> Unit) {
+    store.keyed(emptyList()) {
+        val current = remember { store }
+        CompositionLocalProvider(LocalMofuStore provides current, content = content)
     }
 }
 
@@ -52,27 +66,17 @@ fun MofuProvider(scope: MofuScope, content: @Composable () -> Unit) {
  * input that changes the request in [inputs], e.g. queryAsState(day) { ... }.
  */
 @Composable
-fun <T> MofuScope.queryAsState(
+fun <T> MofuStore.queryAsState(
     vararg inputs: Any?,
     request: MofuRequest<T>,
 ): State<MofuQueryState<T>> = flowAsState(*inputs) { watch(request) }
 
-// Keep the dynamic inputs together as a structural key. A spread vararg
-// passed directly to Compose key() can lose changes to individual inputs.
-/** Read a local file without an actor. Applies no actor filter. */
-@Composable
-fun <T> MofuDatabase.queryAsState(
-    vararg inputs: Any?,
-    request: MofuRequest<T>,
-): State<MofuQueryState<T>> = key(this, inputs.toList()) { collectQuery { watch(request) } }
-
 /** Use a generated Flow such as watchPage, a delivery status, or typed SQL. */
 @Composable
-fun <T> MofuScope.flowAsState(
+fun <S : MofuStore, T> S.flowAsState(
     vararg inputs: Any?,
-    source: MofuScope.() -> Flow<T>,
-): State<MofuQueryState<T>> =
-    key(database, kind, id, actor, inputs.toList()) { collectQuery { source() } }
+    source: S.() -> Flow<T>,
+): State<MofuQueryState<T>> = keyed(inputs.toList()) { collectQuery { source() } }
 
 @Composable
 private fun <T> collectQuery(source: () -> Flow<T>): State<MofuQueryState<T>> {

@@ -170,6 +170,8 @@ Use `await using updates = query.watch().values()` if you prefer to call `await 
 
 ## Kotlin and Compose
 
+Both `MofuDatabase` and `MofuScope` implement `MofuStore`. Pass a store into a reusable function to use `from`, `find`, `fetch`, `watch`, `profile`, `write` and the typed insert and upsert methods. Each call uses the file or the selected actor the caller provided. You can call these methods without importing individual Kotlin extensions.
+
 ```kotlin
 val account = db.account(userID)
 val screen = account.watch {
@@ -186,7 +188,17 @@ The lambda is a non-suspending `MofuRequest`. Use `account.fetch { … }` for a 
 
 The optional Android module lives next to `native/kotlin`. Add `includeBuild("path/to/mofu-sync/native/compose")` in `settings.gradle.kts` and `implementation("dev.mofusync:mofu-compose:0.0.0")` in the app. Use the same checkout as the core. Import `dev.mofusync.compose.*` and `androidx.compose.runtime.getValue`.
 
-Pass the active scope to `MofuProvider(db.account(userID)) { … }` or call `account.queryAsState` directly. `MofuProvider` resets remembered state in its subtree when the file, actor or client changes. For an unscoped local database, `db.queryAsState` reads the entire file.
+For a local-only app, wrap a screen in `MofuProvider(db) { … }` and read `LocalMofuStore.current`. The same screen can run inside `MofuProvider(db.account(userID)) { … }` later. A database sees **every row in the file**, including private rows and other actors. When the screen requires one account, provide that scope and read `LocalMofuScope.current`. It reports a missing scope instead of falling back to the unfiltered file.
+
+```kotlin title="calendar/android/CalendarState.kt"
+@Composable
+fun patternLabelsAsState(): State<MofuQueryState<List<String>>> =
+    LocalMofuStore.current.queryAsState {
+        all(from(Patterns).orderBy(Patterns.label.asc())).map { it.label }
+    }
+```
+
+`MofuProvider` resets remembered state in its subtree when the file, actor or client changes. You can also call `db.queryAsState` or `account.queryAsState` directly. For an unscoped local database, `db.queryAsState` reads the entire file.
 
 ```kotlin title="calendar/android/CalendarState.kt"
 @Composable

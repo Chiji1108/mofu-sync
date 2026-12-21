@@ -32,17 +32,3 @@ internal class ReadTrace {
         return rows
     }
 }
-
-/** Run this read once in one SQLite snapshot. No bound values enter the log. */
-suspend fun <T> MofuDatabase.profile(request: MofuRequest<T>) = profile(null, request)
-
-suspend fun <T> MofuScope.profile(request: MofuRequest<T>) = database.profile(key, request)
-
-private suspend fun <T> MofuDatabase.profile(
-    scope: ScopeKey?,
-    request: MofuRequest<T>,
-): MofuQueryProfile<T> = fetch(scope) {
-    val log = ReadTrace()
-    trace = log
-    MofuQueryProfile(request(), log.statements.toList())
-}

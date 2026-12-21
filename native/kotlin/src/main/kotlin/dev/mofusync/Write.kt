@@ -27,19 +27,6 @@ private constructor(
     }
 }
 
-/** A database and an actor scope have the same write interface. */
-interface MofuWriter {
-    suspend fun <T> write(body: MofuTransaction.() -> T): T
-
-    suspend fun <R> insert(input: MofuInput<R>): R = write { insert(input) }
-
-    suspend fun <R> upsert(input: MofuInput<R>): R = write { upsert(input) }
-
-    suspend fun <R> insertMany(inputs: List<MofuInput<R>>): List<R> = write { insertMany(inputs) }
-
-    suspend fun <R> upsertMany(inputs: List<MofuInput<R>>): List<R> = write { upsertMany(inputs) }
-}
-
 class MofuKey<R>(internal val table: MofuTable<R>, internal val values: List<Any?>) {
     private val columns = table.keyOfTable.filter { it != table.actorOfTable }
 
@@ -57,19 +44,6 @@ class MofuKey<R>(internal val table: MofuTable<R>, internal val values: List<Any
         return MofuFilter(columns.joinToString(" AND ") { quote(it) + equal }, values)
     }
 }
-
-fun <R> MofuReader.find(key: MofuKey<R>): R? = first(from(key.table).where(key.filter(scope)))
-
-fun <R> MofuTransaction.find(key: MofuKey<R>): R? =
-    all(from(key.table).where(key.filter(scope)).takeFirst()).firstOrNull()
-
-suspend fun <R> MofuScope.find(key: MofuKey<R>): R? = fetch { find(key) }
-
-suspend fun <R> MofuDatabase.find(key: MofuKey<R>): R? = fetch { find(key) }
-
-fun <R> MofuScope.watch(key: MofuKey<R>) = watch { find(key) }
-
-fun <R> MofuDatabase.watch(key: MofuKey<R>) = watch { find(key) }
 
 internal fun <R> MofuTransaction.save(input: MofuInput<R>, upsert: Boolean): R {
     val table = input.table

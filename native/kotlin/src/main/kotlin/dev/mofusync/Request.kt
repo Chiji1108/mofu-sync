@@ -73,6 +73,8 @@ internal constructor(
 
     fun <R> from(table: MofuTable<R>) = Query(db, table, scope = scope)
 
+    fun <R> find(key: MofuKey<R>): R? = first(from(key.table).where(key.filter(scope)))
+
     fun <R> all(table: MofuTable<R>): List<R> = all(from(table))
 
     fun <R> all(query: Query<R>): List<R> = rows(query).map(query.table::read)
@@ -106,8 +108,6 @@ private fun <T> Storage.snapshot(read: () -> T): T {
     }
 }
 
-suspend fun <T> MofuDatabase.fetch(request: MofuRequest<T>): T = fetch(null, request)
-
 internal suspend fun <T> MofuDatabase.fetch(scope: ScopeKey?, request: MofuRequest<T>): T = access {
     snapshot {
         val reader = MofuReader(this@fetch, scope)
@@ -118,9 +118,6 @@ internal suspend fun <T> MofuDatabase.fetch(scope: ScopeKey?, request: MofuReque
         }
     }
 }
-
-/** Cold flow. Use shareIn or stateIn at the lifetime of the owning screen. */
-fun <T> MofuDatabase.watch(request: MofuRequest<T>): Flow<T> = watch(null, request)
 
 internal fun <T> MofuDatabase.watch(scope: ScopeKey?, request: MofuRequest<T>): Flow<T> = flow {
     var previous: Map<String, Long>? = null

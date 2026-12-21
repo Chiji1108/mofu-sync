@@ -241,6 +241,9 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
 
     fun <R> from(table: MofuTable<R>) = Query(db, table, scope = scope)
 
+    fun <R> find(key: MofuKey<R>): R? =
+        all(from(key.table).where(key.filter(scope)).takeFirst()).firstOrNull()
+
     private fun validate(query: Query<*>) {
         require(db === query.database && (scope == null || query.scope == scope)) {
             "Different database or scope"
