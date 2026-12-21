@@ -123,6 +123,19 @@ The [Notes app](https://github.com/Chiji1108/mofu-sync/tree/main/examples/notes/
 
 A live query observes local commits, including raw SQL and changes received from another tab. Identical queries on the same open store share the underlying read while they have subscribers. Server rendering holds no actors and starts no observations. Open the browser file on the client and pass the store to the views once it is ready.
 
+### Observe one row or a count
+
+Use `byKey` to follow one record and `watchCount` to count matches in SQLite. A ready row with an `undefined` value means no matching row is present locally. A disabled selection is `idle`. The binding clears its previous snapshot when the database, scope or key changes.
+
+| Framework | Selected note | Number of notes |
+| --- | --- | --- |
+| React | `useRequest(home?.byKey(notes, id).watchFirst())` | `useRequest(home?.from(notes).watchCount())` |
+| Vue | `useRequest(() => home.value?.byKey(notes, id.value).watchFirst())` | `useRequest(() => home.value?.from(notes).watchCount())` |
+| Svelte | `useRequest(() => home?.byKey(notes, id).watchFirst())` | `useRequest(() => home?.from(notes).watchCount())` |
+| Solid | `useRequest(() => home()?.byKey(notes, id()).watchFirst())` | `useRequest(() => home()?.from(notes).watchCount())` |
+
+A generated [SQL selection](/docs/sdk/sql) works the same way. In React, use `useRequest(home && queries.noteStats(home, { minimum: 0, limit: 5 }))` for a snapshot that includes read failures. Use `useQuery` for the list with error boundary handling. For a complete screen that must agree on a single point in time, put the reads in [one request](/docs/sdk/requests).
+
 ## Add sync
 
 Before enabling sync, decide who owns the existing rows. A scoped insert already names its destination actor. Rows with a null actor remain private until the app assigns them. Review [adopting existing data](/docs/guides/existing-data) before associating a shared browser with an account.

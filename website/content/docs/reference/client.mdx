@@ -207,7 +207,8 @@ const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = u
 | `useActor(actor)` | The actor | `status`, `connection` |
 | `useLive(live)` | Nothing | The current value of a `Live` |
 | `useQuery(query)` | Nothing | Rows in `data` and `status`. Pass `null` to pause. |
-| `useRequest(factory, deps)` | Nothing | An idle, loading, error or ready snapshot. [Examples](/docs/sdk/browser) |
+| `useRequest(query)` | Nothing | An idle, loading, error or ready snapshot. Accepts a list query, `watchCount()` or `watchFirst()`. [Examples](/docs/sdk/browser#observe-one-row-or-a-count) |
+| `useRequest(factory, deps)` | Nothing | A snapshot of a custom [multi-table request](/docs/sdk/requests). |
 
 The functions are the partition's own and can be destructured from it. Catching their rejections is up to the app, and
 they do not take an event as an argument, so a button calls one from a handler of its own:

@@ -91,7 +91,13 @@ export function project<T>(source: Source, decoder: (rows: Rows) => T, identity:
 export function rows<T>(source: Source, decoder: Decoder<T>, identity: object = decoder) {
   return project(source, values => values.map(row => decoder.read(row)), identity)
 }
+
+// limit(1).watch() and watchFirst() can share raw rows. Their decoded
+// snapshots have different shapes. Keep both stable across inline renders.
+const single = new WeakMap<object, object>()
 export function first<T>(source: Source, decoder: Decoder<T>, identity?: object) {
-  return project(source, values => values.length ? decoder.read(values[0]!) : undefined, identity)
+  let key = identity ?? single.get(decoder)
+  if (!key) single.set(decoder, (key = {}))
+  return project(source, values => values.length ? decoder.read(values[0]!) : undefined, key)
 }
 export const total = (rows: Rows) => Number(rows[0]!.n)

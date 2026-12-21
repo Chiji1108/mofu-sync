@@ -128,6 +128,8 @@ test('identical SQL shares work across projection aliases, independent decoders 
   const missing = q.limit(0).watchFirst()
   for (const result of [list, single, count, missing]) t.after(result.subscribe(() => {}))
   assert.deepEqual(await ready(single), (await ready(list))[0])
+  assert.strictEqual(home.from(notes).watchFirst().current, single.current)
+  assert.notStrictEqual(single.current, list.current)
   assert.equal(await ready(count), 1)
   assert.equal(await ready(missing), undefined)
   assert.equal(active(), 5)

@@ -1,5 +1,6 @@
 import { createElement, Fragment } from 'react'
 import { createRoot } from 'react-dom/client'
+import { inlineQueries } from './queries.ts'
 import { shows } from '../../client/test/shown.ts'
 import { useActor, useLive, usePartition } from '../src/index.ts'
 
@@ -13,9 +14,11 @@ function Case({ actor, count }: Pick<import('../../client/test/shown.ts').World,
   )
 }
 
-void shows((target, initial) => {
+inlineQueries().then(() => shows((target, initial) => {
   const root = createRoot(target)
   const switchTo = ({ actor, count }: import('../../client/test/shown.ts').World) => root.render(createElement(Case, { actor, count }))
   switchTo(initial)
   return { switchTo, unmount: () => root.unmount() }
+})).catch(error => {
+  document.querySelector('#out')!.textContent = String(error) + ' failed'
 })
