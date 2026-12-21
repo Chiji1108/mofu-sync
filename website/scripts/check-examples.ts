@@ -27,8 +27,8 @@ for (const name of ['../home.mdx', ...readdirSync(docs, { recursive: true, encod
         : body
     const at = join(
       import.meta.dirname,
-      '../../examples',
-      /^(todos|quickstart|notes|fieldbook|inbox|calendar)\//.test(file!) ? '' : 'workspace',
+      file!.startsWith('starter/') ? '../../packages/cli' : '../../examples',
+      /^(starter|todos|quickstart|notes|fieldbook|inbox|calendar)\//.test(file!) ? '' : 'workspace',
       file!,
     )
     const source = existsSync(at) ? lines(readFileSync(at, 'utf8')) : ''

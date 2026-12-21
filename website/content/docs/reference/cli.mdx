@@ -5,11 +5,14 @@ description: Initialize a project, adopt an existing file, review migrations and
 
 Run `pnpm exec mofu` inside a package with `@mofu-sync/cli`. Pass `--config path/to/mofu.config.ts` to use a different project file. The configuration imports your schema in Node. Run it only from trusted code. Output paths resolve relative to the configuration.
 
+To start outside the checkout, use [`pnpm starter`](/docs/guides/set-up). This repository command links the development packages and runs the CLI in a new app.
+
 ## Commands
 
 | Command | Effect |
 | --- | --- |
 | `mofu init` | Create an editable todo schema and configuration for TypeScript and the server in a fresh folder. |
+| `mofu init --local` | Create a local schema with no actor and a TypeScript target. Select more clients with `--targets`. |
 | `mofu pull --from file.sqlite` | Read the SQLite schema, report ambiguities and write a [baseline](/docs/sdk/sqlite). Defaults to all targets. |
 | `mofu migrate --name change` | Plan device and actor SQL, record a migration and regenerate SDKs. |
 | `mofu migrate --name change --device-sql upgrade.sql` | Use reviewed SQL for the device side of a [manual migration](/docs/guides/existing-data). |

@@ -4,6 +4,19 @@ Build a local-first app with SQLite on each device and a Cloudflare Durable Obje
 
 **Pre-release.** Use this checkout. Packages have not been published.
 
+## Start a local app
+
+From the checkout with Node 26 and pnpm 12, create a standalone project next to the repository.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm starter ../tasks
+cd ../tasks
+pnpm start
+```
+
+This saves a task to SQLite without login or a server. Add `--native` to generate Swift, Kotlin and Rust too. For a browser app, use `pnpm starter ../board --ui vue` and run `pnpm dev` inside the new directory. [Choose React, Vue, Svelte, Solid or an existing SQLite file](website/content/docs/guides/set-up.mdx). Keep the checkout alongside the app while packages are linked locally.
+
 ## Try two devices
 
 With Node 26 and pnpm 12, run these commands from the repository root.
@@ -16,14 +29,14 @@ pnpm --filter @mofu-sync/example-notes demo
 The [demo](examples/notes/demo.ts) opens two independent SQLite databases and a local Durable Object. Write a note before sign-in, watch it appear on the other device, then add two and three views concurrently. Both devices end at five. The draft stays on the first device. No Cloudflare account is needed.
 
 ```ts
-import { counter, local, schema, table, text } from '@mofu-sync/orm/schema'
+import { counter, schema, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table({
     id: text(),
     title: text(),
     views: counter(),
-    draft: local(text({ nullable: true })),
+    draft: text().nullable().local(),
   }, { key: 'id', sync: 'notebook' }),
 })
 ```

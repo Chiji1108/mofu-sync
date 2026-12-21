@@ -288,9 +288,9 @@ async function generate(project: Project, files = sdkFiles(project, dir)) {
     verdict(
       stale.length > 0,
       stale.length > 0
-        ? 'What is committed is not what `mofu generate` would write.'
-        : 'What is committed is what `mofu generate` writes.',
-      stale.length > 0 ? 'Run `mofu generate` and commit the result.' : '',
+        ? 'Generated files are out of date.'
+        : 'Generated files are up to date.',
+      stale.length > 0 ? 'Run `mofu generate` to update the files listed above.' : '',
     )
     process.exit(stale.length > 0 ? 1 : 0)
   }

@@ -1,5 +1,8 @@
 {
   "name": "mofu-sync-repo",
   "private": true,
+  "scripts": {
+    "starter": "node packages/cli/starter/create.ts"
+  },
   "packageManager": "pnpm@12.29.0"
 }

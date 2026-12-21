@@ -7,22 +7,25 @@ The generated SDK runs migrations and observes local commits without a server or
 
 ## Start from an empty directory
 
-In a workspace with `@mofu-sync/orm` and `@mofu-sync/cli` linked from this checkout, run the following commands. The packages are unpublished.
+From [the installed Mofu checkout](/docs/guides/set-up) run the following commands. The packages are unpublished.
 
 ```sh
-pnpm exec mofu init --local
-pnpm exec mofu migrate --name initial
+pnpm starter ../tasks
+cd ../tasks
+pnpm start
 ```
 
-`--local` creates a local `todos` table and a TypeScript target. Use `--targets typescript,swift,kotlin,rust` with `init` for all four SDKs. Edit `mofu.schema.ts` before migrating if you want a different model. The first `open` applies the SQL. The generated table already includes [input validation](/docs/sdk/validation).
+Add `--native` to `pnpm starter ../tasks` for Swift, Kotlin and Rust too. The starter runs `mofu init --local` and `mofu migrate --name initial`. In an existing package linked to `@mofu-sync/orm` and `@mofu-sync/cli`, run these two commands directly to choose your own schema before migrating.
 
-```ts
+```ts title="starter/local.ts"
 import { open, todos } from './generated/mofu.ts'
 
 await using db = await open('tasks.sqlite')
-const todo = await db.upsert(todos, { id: 'a', title: 'Buy tea', createdAt: Date.now() })
-console.log(todo.done)
+const task = await db.upsert(todos, { id: 'a', title: 'Buy tea', createdAt: Date.now() })
+console.log(task.done)
 ```
+
+The first `open` applies the SQL. The generated table already includes [input validation](/docs/sdk/validation).
 
 To share rows later, add `sync: 'list'` to the table options, set `generate.server` to `'./generated/server.ts'` and run `pnpm exec mofu migrate --name share`. Existing rows stay private until you assign their `list`. See [Cloudflare setup](/docs/build/cloudflare) for authentication and deployment.
 

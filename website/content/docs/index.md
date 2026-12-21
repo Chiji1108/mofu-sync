@@ -12,6 +12,7 @@ Mofu gives your app typed SQLite queries, live results and offline writes. A Dur
 | Goal | Guide |
 | --- | --- |
 | Decide whether Mofu fits | [Introduction](/docs/introduction) and [How it works](/docs/how-it-works) |
+| Build a local app without a server | [Node, React, Vue, Svelte or Solid](/docs/guides/set-up) and [local ORM](/docs/sdk/local) |
 | Define tables and a Worker | [Generate your first SDK](/docs/sdk) |
 | Query local SQLite, subscribe and sync | [TypeScript, Swift, Kotlin and Rust](/docs/sdk/clients) |
 | Keep existing SQLite data | [Import and migrate](/docs/sdk/sqlite) |
