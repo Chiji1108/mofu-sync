@@ -25,7 +25,7 @@ function Stage({ n, title, children }: { n: string; title: string; children: Rea
         <span className="font-mono text-base font-medium text-orange-700 dark:text-orange-400">{n}.</span>
         {title}
       </h2>
-      <div className="prose min-w-0 max-w-none prose-p:leading-relaxed prose-p:text-fd-muted-foreground [&_pre]:w-full [&_pre]:wrap-anywhere [&_pre]:whitespace-pre-wrap max-sm:[&_pre]:text-xs [&_[role=tabpanel]>figure:first-child]:-mx-4 [&_[role=tabpanel]>figure:first-child]:-mt-4 [&_[role=tabpanel]>figure:first-child]:border-0">
+      <div className="prose min-w-0 max-w-none prose-p:leading-relaxed prose-p:text-fd-muted-foreground [&_[role=tabpanel]>figure:first-child]:-mx-4 [&_[role=tabpanel]>figure:first-child]:-mt-4 [&_[role=tabpanel]>figure:first-child]:border-0">
         {children}
       </div>
     </section>
