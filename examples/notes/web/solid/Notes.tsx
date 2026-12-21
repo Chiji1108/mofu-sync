@@ -1,15 +1,15 @@
 /** @jsxImportSource @solidjs/web */
 import { useQuery, useRequest } from '@mofu-sync/solid'
 import { createMemo, createSignal, For, Show } from 'solid-js'
-import { notes } from '../../generated/mofu.ts'
-import { overview, save, visit, type Database } from '../notebook.ts'
+import { matchingNotes, overview, save, visit, type Database } from '../notebook.ts'
 
 export function Notes(props: { db: Database }) {
   const [book, select] = createSignal('home')
   const home = createMemo(() => book() ? props.db.notebook(book()) : null)
   const [term, search] = createSignal('')
-  const rows = createMemo(() => home()?.from(notes).orderBy(notes.c.title.asc()))
-  const { data, status } = useQuery(() => term() ? rows()?.where(notes.search(term())) : rows())
+  const { data, status } = useQuery(
+    () => matchingNotes(home(), term()),
+  )
   const summary = useRequest(() => home()?.request(overview))
   const label = createMemo(() => {
     const current = summary()

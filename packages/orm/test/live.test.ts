@@ -150,3 +150,131 @@ test('closing clears a mounted view, even without a subsequent render from its p
   assert.deepEqual(reads, ['ready', 'loading'])
   assert.deepEqual(counts, ['ready', 'loading'])
 })
+
+test('for await shares reads with the UI, emits the latest result and releases on break', async t => {
+  const { home, active, reads } = await replica(t)
+  const query = home.from(notes)
+  const ui = query.watch()
+  const stop = ui.subscribe(() => {})
+  const first = await ready(ui)
+  const values = query.watch().values()
+  assert.strictEqual((await values.next()).value, first)
+  assert.equal(reads(), 1)
+  assert.equal(active(), 1)
+  for (const title of ['Tea 2', 'Tea 3']) {
+    const rendered = Promise.withResolvers<void>()
+    const unsubscribe = ui.subscribe(rendered.resolve)
+    await home.byKey(notes, 'a').update({ title })
+    await rendered.promise
+    unsubscribe()
+    assert.equal((await ready(ui))[0]?.title, title)
+  }
+  stop()
+  assert.equal(active(), 1)
+  for await (const rows of values) {
+    assert.equal(rows[0]?.title, 'Tea 3')
+    break
+  }
+  assert.equal(active(), 0)
+  for await (const count of query.watchCount()) {
+    assert.equal(count, 1)
+    break
+  }
+  assert.equal(active(), 0)
+})
+
+test('watchFirst yields undefined and supports independent readers, abort and concurrent demand', async t => {
+  const { home, active } = await replica(t)
+  const watch = home.from(notes).where({ id: 'missing' }).watchFirst()
+  const controller = new AbortController()
+  const a = watch.values({ signal: controller.signal })
+  const b = watch[Symbol.asyncIterator]()
+  assert.equal(active(), 0)
+  assert.deepEqual(await a.next(), { done: false, value: undefined })
+  assert.deepEqual(await b.next(), { done: false, value: undefined })
+  const waiting = a.next()
+  const first = b.next()
+  const second = b.next()
+  controller.abort(new Error('Screen closed'))
+  await assert.rejects(waiting, /Screen closed/)
+  assert.equal(active(), 1)
+  await home.insert(notes, { id: 'missing', title: 'New' })
+  assert.equal((await first).value?.title, 'New')
+  await home.byKey(notes, 'missing').update({ title: 'Edited' })
+  assert.equal((await second).value?.title, 'Edited')
+  const another = b.next()
+  await b.return()
+  assert.equal((await another).done, true)
+  assert.equal(active(), 0)
+  await assert.rejects(watch.values({ signal: controller.signal }).next(), /Screen closed/)
+  assert.equal(active(), 0)
+})
+
+test('query and request iterators stop on close even before the first read or after buffering old account rows', async t => {
+  const { db, home, active } = await replica(t)
+  const ui = home.from(notes).watch()
+  const stop = ui.subscribe(() => {})
+  const iterator = ui.values()
+  await iterator.next()
+  const rendered = Promise.withResolvers<void>()
+  const release = ui.subscribe(rendered.resolve)
+  await home.byKey(notes, 'a').update({ title: 'Private' })
+  await rendered.promise
+  release()
+  assert.equal((await ready(ui))[0]?.title, 'Private')
+  const first = home.from(notes).where({ starred: true }).watchFirst()
+  let closed = 0
+  let delivered = 0
+  const drop = first.subscribe(() => delivered++, () => closed++)
+  const behind = home.from(notes).where({ starred: true }).watchFirst().values().next()
+  const next = home.from(notes).watchCount().values().next()
+  const screen = home.request(reader => reader.from(notes).all()).watch().values()
+  const loading = screen.next()
+  await db.close()
+  assert.equal((await loading).done, true)
+  assert.equal((await behind).done, true)
+  assert.equal(closed, 1)
+  assert.equal(delivered, 0)
+  drop()
+  assert.equal((await next).done, true)
+  assert.deepEqual(await iterator.next(), { value: undefined, done: true })
+  assert.equal(active(), 0)
+  stop()
+  await assert.rejects(ui.values().next(), /closed/)
+})
+
+test('a failed read rejects the pending next and detaches only its iterator', async t => {
+  const { home, active } = await replica(t)
+  const failing = home.request(async () => { throw new Error('Bad view') }).watch()
+  const stop = failing.subscribe(() => {})
+  const iterator = failing.values()
+  await assert.rejects(iterator.next(), /Bad view/)
+  assert.equal((await iterator.next()).done, true)
+  assert.equal(active(), 1)
+  assert.equal(failing.current.state, 'error')
+  stop()
+  assert.equal(active(), 0)
+})
+
+test('await using releases early and an idle aborted reader never returns a buffered value', async t => {
+  const { home, active } = await replica(t)
+  const query = home.from(notes)
+  {
+    await using reader = query.watch().values()
+    assert.equal((await reader.next()).value?.length, 1)
+    assert.equal(active(), 1)
+  }
+  assert.equal(active(), 0)
+  const abort = new AbortController()
+  const reader = query.watch().values({ signal: abort.signal })
+  await reader.next()
+  const changed = Promise.withResolvers<void>()
+  const stop = query.watch().subscribe(changed.resolve)
+  await home.byKey(notes, 'a').update({ title: 'New' })
+  await changed.promise
+  stop()
+  abort.abort()
+  assert.equal(active(), 0)
+  await assert.rejects(reader.next(), { name: 'AbortError' })
+  assert.equal((await reader.next()).done, true)
+})

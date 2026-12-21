@@ -1,14 +1,12 @@
 import { useQuery, useRequest } from '@mofu-sync/react'
 import { useMemo, useState } from 'react'
-import { notes } from '../../generated/mofu.ts'
-import { overview, save, visit, type Database } from '../notebook.ts'
+import { matchingNotes, overview, save, visit, type Database } from '../notebook.ts'
 
 export function Notes({ db }: { db: Database }) {
   const [book, select] = useState('home')
   const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
   const [term, search] = useState('')
-  const rows = home?.from(notes).orderBy(notes.c.title.asc())
-  const { data, status } = useQuery(term ? rows?.where(notes.search(term)) : rows)
+  const { data, status } = useQuery(matchingNotes(home, term))
   const summary = useRequest(() => home?.request(overview), [home])
   return (
     <>

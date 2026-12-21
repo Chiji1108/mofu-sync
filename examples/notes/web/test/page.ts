@@ -67,6 +67,10 @@ async function run() {
     await home.insert(comments, { id: 'c1', note: '1', body: 'Good' })
     const selections = queries.pickedNotes(home, { ids: ['1', ...Array<string>(50_000).fill('other')], minimum: 0, maximum: 5 })
     if ((await selections.all()).map(row => row.title).join() !== 'Apple') throw Error('IN list binding failed')
+    for await (const rows of selections.watch()) {
+      if (rows[0]?.title !== 'Apple') throw Error('Async SQL subscription failed')
+      break
+    }
     all.unshift('Apple 0')
     await until('raw SQL and a second table', () => pages.every(page => page.matches(all, 1)))
     for (const page of pages) page.search('ppl')

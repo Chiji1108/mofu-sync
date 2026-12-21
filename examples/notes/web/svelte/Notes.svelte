@@ -1,14 +1,12 @@
 <script lang="ts">
   import { useQuery, useRequest } from '@mofu-sync/svelte'
-  import { notes } from '../../generated/mofu.ts'
-  import { overview, save, visit, type Database } from '../notebook.ts'
+  import { matchingNotes, overview, save, visit, type Database } from '../notebook.ts'
 
   const { db }: { db: Database } = $props()
   let book = $state('home')
   const home = $derived(book ? db.notebook(book) : null)
   let term = $state('')
-  const rows = $derived(home?.from(notes).orderBy(notes.c.title.asc()))
-  const list = useQuery(() => term ? rows?.where(notes.search(term)) : rows)
+  const list = useQuery(() => matchingNotes(home, term))
   const summary = useRequest(() => home?.request(overview))
 </script>
 

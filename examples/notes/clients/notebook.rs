@@ -56,6 +56,20 @@ async fn notebook_walkthrough() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn watch_local_notebook() -> Result<()> {
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("home")?;
+    let query = home.from(notes::TABLE);
+    let mut updates = query.watch();
+    assert!(updates.next().await?.is_empty());
+
+    home.insert_notes("a", "Coffee")?;
+    let rows = updates.next().await?;
+    assert_eq!(rows[0].title, "Coffee");
+    Ok(())
+}
+
 #[test]
 fn local_notebook() -> Result<()> {
     let db = SCHEMA.in_memory()?;

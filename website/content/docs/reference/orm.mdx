@@ -39,6 +39,8 @@ Use the underlying `db` for cross-actor and local-only tables. Include the actor
 | `.all()`, `.first()`, `.count()` | Execute a query locally. Count rows before projecting. |
 | `.watch()`, `.watchFirst()`, `.watchCount()` | Observe a list, the first result or the count before projection. Read `current` and register a callback with `subscribe`. The returned function cancels the subscription. |
 
+Every ORM watch also supports [async iteration](/docs/sdk/requests#async-iteration). Use `for await (const rows of query.watch())` or `.values({ signal })` with an `AbortSignal`. For callbacks, `subscribe(changed, closed)` optionally receives a separate store-close handler, including during the initial read. Calling the unsubscribe function yourself skips that handler.
+
 Use `group.request(async reader => …)` for [multi-table snapshots](/docs/sdk/requests). A request offers `.get()` and `.watch()`. Use `.include(relation)` on a source query for a [typed local join](/docs/sdk/relationships). Pass its results to `group.loadMissing(relation, rows, { signal })` to fetch missing targets in a paged table.
 
 Use `arrival(table)` and `isPending(table)` from `@mofu-sync/orm` in a synced query. The arrival number is null for an unconfirmed insert. [See them together in chat](/docs/build/chat).

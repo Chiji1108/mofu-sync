@@ -38,9 +38,14 @@ The example uses Vite and each framework's normal compiler. Mofu starts a dedica
 
 ## Subscribe in your framework
 
-The [four views](https://github.com/Chiji1108/mofu-sync/tree/main/examples/notes/web) share a schema and the following multi-table request. Mofu reads the two counts at the same SQLite snapshot.
+The [four views](https://github.com/Chiji1108/mofu-sync/tree/main/examples/notes/web) share a search query and a multi-table request. Mofu reads the two counts at the same SQLite snapshot.
 
 ```ts title="notes/web/notebook.ts"
+export function matchingNotes(home: Notebook | null, term: string) {
+  const rows = home?.from(notes).orderBy(notes.c.title.asc())
+  return term ? rows?.where(notes.search(term)) : rows
+}
+
 export async function overview(tx: Reader<typeof notebook>) {
   const total = await tx.from(notes).count()
   const replies = await tx.from(comments).count()
@@ -57,8 +62,7 @@ import { useQuery, useRequest } from '@mofu-sync/react'
 const [book, select] = useState('home')
 const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
 const [term, search] = useState('')
-const rows = home?.from(notes).orderBy(notes.c.title.asc())
-const { data, status } = useQuery(term ? rows?.where(notes.search(term)) : rows)
+const { data, status } = useQuery(matchingNotes(home, term))
 const summary = useRequest(() => home?.request(overview), [home])
 ```
 
@@ -74,8 +78,9 @@ const props = defineProps<{ db: Database }>()
 const book = ref('home')
 const home = computed(() => book.value ? props.db.notebook(book.value) : null)
 const term = ref('')
-const rows = computed(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
-const { data, status } = useQuery(() => term.value ? rows.value?.where(notes.search(term.value)) : rows.value)
+const { data, status } = useQuery(
+  () => matchingNotes(home.value, term.value),
+)
 const summary = useRequest(() => home.value?.request(overview))
 ```
 
@@ -91,8 +96,7 @@ const { db }: { db: Database } = $props()
 let book = $state('home')
 const home = $derived(book ? db.notebook(book) : null)
 let term = $state('')
-const rows = $derived(home?.from(notes).orderBy(notes.c.title.asc()))
-const list = useQuery(() => term ? rows?.where(notes.search(term)) : rows)
+const list = useQuery(() => matchingNotes(home, term))
 const summary = useRequest(() => home?.request(overview))
 ```
 
@@ -107,8 +111,9 @@ import { useQuery, useRequest } from '@mofu-sync/solid'
 const [book, select] = createSignal('home')
 const home = createMemo(() => book() ? props.db.notebook(book()) : null)
 const [term, search] = createSignal('')
-const rows = createMemo(() => home()?.from(notes).orderBy(notes.c.title.asc()))
-const { data, status } = useQuery(() => term() ? rows()?.where(notes.search(term())) : rows())
+const { data, status } = useQuery(
+  () => matchingNotes(home(), term()),
+)
 const summary = useRequest(() => home()?.request(overview))
 ```
 

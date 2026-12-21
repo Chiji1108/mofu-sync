@@ -1,8 +1,8 @@
 import { trace, type QueryProfile, type QueryTrace } from './profile.ts'
 import { bound } from './statement.ts'
-import type { Database, Definition, Live, Run } from '@mofu-sync/client'
+import type { Database, Definition, Run } from '@mofu-sync/client'
 import type { Bundle } from '@mofu-sync/definition/schema'
-import { type Query, Session, type Snapshot, type Store } from './index.ts'
+import { type Query, Session, type Watch, type Store } from './index.ts'
 import { ScopedSession } from './scope.ts'
 import { byPrimaryKey, type PrimaryKey } from './write.ts'
 import { type AnyTable, type Row, type Condition, type Order, type SQLValue, type Table, quote } from './table.ts'
@@ -122,7 +122,7 @@ export class Reader<D extends Definition = Definition> {
 
 /** Reuse the request to share one live computation among subscribers. */
 export class ReadRequest<T, D extends Definition = Definition> {
-  private readonly live: Live<Snapshot<T>>
+  private readonly live: Watch<T>
   private readonly read: (statements?: QueryTrace[]) => Promise<T>
   constructor(
     db: Pick<Store<object>, 'snapshot' | 'observe'>,

@@ -4,17 +4,22 @@ import { createEffect, createMemo, createSignal, type Accessor } from 'solid-js'
 
 /** Read the new source immediately. Only the effect acquires a subscription. */
 export function useLive<T>(source: Source<Live<T>>): Accessor<T> {
-  const current = createMemo(() => read(source))
+  // Solid 2 consumes async iterables returned directly from a memo.
+  // Keep the live handle intact so only the effect owns a subscription.
+  const current = createMemo<{ live: Live<T> }>(previous => {
+    const live = read(source)
+    return previous?.live === live ? previous : { live }
+  })
   const [revision, bump] = createSignal(0)
   const update = () => bump(n => n + 1)
-  createEffect(current, live => {
+  createEffect(current, ({ live }) => {
     const stop = live.subscribe(update)
     update()
     return stop
   })
   return () => {
     revision()
-    return current().current
+    return current().live.current
   }
 }
 

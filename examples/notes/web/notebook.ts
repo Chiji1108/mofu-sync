@@ -4,6 +4,11 @@ import { comments, notes, type notebook, type open } from '../generated/mofu.ts'
 export type Database = Awaited<ReturnType<typeof open>>
 export type Notebook = ReturnType<Database['notebook']>
 
+export function matchingNotes(home: Notebook | null, term: string) {
+  const rows = home?.from(notes).orderBy(notes.c.title.asc())
+  return term ? rows?.where(notes.search(term)) : rows
+}
+
 export async function overview(tx: Reader<typeof notebook>) {
   const total = await tx.from(notes).count()
   const replies = await tx.from(comments).count()

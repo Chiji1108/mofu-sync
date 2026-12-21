@@ -69,6 +69,21 @@ class NotebookTest {
 
 class LocalNotebookTest {
     @Test
+    fun watchLocalNotebook() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            val home = db.notebook("home")
+            val query = home.from(Notes)
+            val updates = query.watch().produceIn(this)
+            assertEquals(emptyList(), updates.receive())
+
+            home.insertNotes("a", "Coffee")
+            val rows = updates.receive()
+            assertEquals("Coffee", rows.single().title)
+            updates.cancel()
+        }
+    }
+
+    @Test
     fun validateNote() {
         val input = Notes.input("a", "Tea").set(Notes.rating, 6.0)
         val problem = assertFailsWith<MofuValidationException> { input.validate() }

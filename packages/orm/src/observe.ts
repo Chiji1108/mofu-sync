@@ -1,5 +1,5 @@
-import type { Live } from '@mofu-sync/client'
 import type { Session, Snapshot } from './index.ts'
+import { iterable, type Watch, type SnapshotSource } from './values.ts'
 import type { SQLValue } from './table.ts'
 
 // Only generated, already scoped statements can access the underlying session.
@@ -7,7 +7,7 @@ export const querySession = Symbol()
 
 type Rows = Record<string, unknown>[]
 type Statement = { sql: string; args: SQLValue[] }
-type Source = Live<Snapshot<Rows>>
+type Source = SnapshotSource<Rows>
 
 // Own the parameters for the lifetime of a subscription. Buffer.slice can
 // alias the caller's memory. JSON alone also conflates NaN and null.
@@ -43,10 +43,10 @@ export class ActiveReads {
         const other = active.get(id)
         return other && other !== source ? other.current : local.current
       },
-      subscribe(changed) {
+      subscribe(changed, closed) {
         const other = active.get(id)
-        if (other && other !== source) return other.subscribe(changed)
-        const stop = local.subscribe(changed)
+        if (other && other !== source) return other.subscribe(changed, closed)
+        const stop = local.subscribe(changed, closed)
         active.set(id, source)
         return stop
       },
@@ -63,8 +63,8 @@ type Decoder<T> = { read(row: Record<string, unknown>): T }
 const decoded = new WeakMap<Rows, WeakMap<object, Snapshot<unknown>>>()
 const projections = new WeakMap<Rows, Map<string, Snapshot<unknown>>>()
 
-export function project<T>(source: Source, decoder: (rows: Rows) => T, identity: object | string = decoder): Live<Snapshot<T>> {
-  return {
+export function project<T>(source: Source, decoder: (rows: Rows) => T, identity: object | string = decoder): Watch<T> {
+  return iterable<T>({
     subscribe: source.subscribe,
     get current() {
       const state = source.current
@@ -85,7 +85,7 @@ export function project<T>(source: Source, decoder: (rows: Rows) => T, identity:
       else cache.set(identity, result)
       return result
     },
-  }
+  })
 }
 
 export function rows<T>(source: Source, decoder: Decoder<T>, identity: object = decoder) {

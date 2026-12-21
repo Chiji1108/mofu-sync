@@ -153,6 +153,21 @@ const live = screen.watch()
 
 Reuse the same request to share a subscription. `watch()` returns a Live value. Call `live.subscribe(onChange)` and keep the returned unsubscribe function, or use [`useLive` in React](/docs/build/subscriptions). The `@mofu-sync/react` hook `useRequest(() => screen, [screen])` returns the loading, ready or error state directly. Memoize the request with the database, actor id and filters as dependencies. Use plain immutable results. A request can use `await reader.sql(statement, args)` with an explicit actor predicate.
 
+### Async iteration
+
+Without a framework, use `for await` on a query, `watchFirst()`, `watchCount()` or a request. The loop receives an initial result and then changed results. A missing first row is a result with the value `undefined`. Errors reject the pending read. If the consumer falls behind, the next read delivers the most recent result.
+
+```ts title="notes/observe.ts"
+for await (const rows of query.watch()) {
+  console.log(rows.map(note => note.title))
+  break
+}
+```
+
+This short example stops after one result. A `break` or `return` releases the subscription. To stop a loop while it waits, pass `query.watch().values({ signal })` to `for await` and handle the abort reason. Closing the store ends the loop, even before the first result, and discards buffered rows. A loop and a UI component watching the same query share a database read.
+
+Use `await using updates = query.watch().values()` if you prefer to call `await updates.next()` directly. Check `done` for the end of the subscription. Run `pnpm --dir examples/notes observe` to see an insert and its next snapshot.
+
 ## Kotlin and Compose
 
 ```kotlin

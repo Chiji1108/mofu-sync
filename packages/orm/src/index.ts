@@ -4,6 +4,8 @@ import { writeError } from './validation.ts'
 import { byPrimaryKey, returning, write, Writer, type PrimaryKey } from './write.ts'
 export type { PrimaryKey } from './write.ts'
 import { ActiveReads, first, project, rows, total } from './observe.ts'
+export type { Watch, ValueIterator } from './values.ts'
+import { iterable, type Watch } from './values.ts'
 import { equalResult } from './equal.ts'
 import { ActorScope } from './scope.ts'
 import { emptyDelivery, summary, type SyncAttempt } from './summary.ts'
@@ -21,7 +23,6 @@ import {
   type Definition,
   type FailedChange,
   type Files,
-  type Live,
   type Mofu,
   type Run,
 } from '@mofu-sync/client'
@@ -96,12 +97,12 @@ function notify(listeners: Iterable<() => void>) {
 
 /** Share one read across subscribers. Coalesce invalidations while reading
  * and never publish a result from before the most recent commit. */
-function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?: () => void): Live<Snapshot<T>> {
+function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?: () => void): Watch<T> {
   let current: Snapshot<T> = { state: 'loading' }
   let dirty = false,
     running = false,
     unsubscribe: undefined | (() => void)
-  const listeners = new Set<() => void>()
+  const listeners = new Map<() => void, (() => void) | undefined>()
   let extra: { key: string; release: () => void } | undefined
   const watchExtra = (names: string[]) => {
     const key = JSON.stringify(names.sort())
@@ -126,7 +127,7 @@ function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?
         }
         if (dirty || !listeners.size) continue
         current = next
-        notify([...listeners])
+        notify([...listeners.keys()])
       }
     } finally {
       running = false
@@ -135,7 +136,13 @@ function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?
   // Closing an account must also discard cached rows and any read that
   // finishes after the underlying database observer is detached.
   const dispose = () => {
-    const invalidate = current.state === 'loading' ? [] : [...listeners]
+    // Iterators can be waiting for the first read. UI observers only need
+    // to invalidate if they already received a visible result.
+    const invalidate: (() => void)[] = []
+    for (const [changed, closed] of listeners) {
+      if (closed) invalidate.push(closed)
+      else if (current.state !== 'loading') invalidate.push(changed)
+    }
     listeners.clear()
     dirty = false
     unsubscribe?.()
@@ -146,21 +153,21 @@ function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?
     idle?.()
     notify(invalidate)
   }
-  return {
+  return iterable<T>({
     get current() {
       return current
     },
-    subscribe(listener) {
+    subscribe(listener, closed) {
       const wrapped = () => listener()
       const first = !unsubscribe
       unsubscribe ??= observe(tables, refresh, dispose)
-      listeners.add(wrapped)
+      listeners.set(wrapped, closed)
       if (first) void refresh()
       return () => {
         if (listeners.delete(wrapped) && !listeners.size) dispose()
       }
     },
-  }
+  })
 }
 export class Query<R extends object, D extends keyof R = never, A extends keyof R = never> {
   private readonly table: Table<R, D>

@@ -52,6 +52,19 @@ func notebookWalkthrough() async throws {
   #expect(try await other.from(Notes.table).first()?.views == 1)
 }
 
+@Test(.timeLimit(.minutes(1)))
+func watchLocalNotebook() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  let home = try db.notebook("home")
+  let query = home.from(Notes.table)
+  var updates = query.watch().makeAsyncIterator()
+  #expect(try await updates.next() == [])
+
+  try await home.insertNotes(id: "a", title: "Coffee")
+  let rows = try await updates.next()
+  #expect(rows?.first?.title == "Coffee")
+}
+
 @Test func localNotebook() async throws {
   let db = try MofuDatabase(schema: Sync.schema)
   let home = try db.notebook("home")

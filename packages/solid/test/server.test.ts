@@ -15,3 +15,12 @@ test('rendered on a server, a component shows what is so and begins no hold and 
   for (let i = 0; i < 3; i++) assert.match(renderToString(Case), /connecting loading 0/)
   assert.deepEqual(w.begun(), [0, 0, 0, 0, 0, 0, 0])
 })
+
+test('rendering an async iterable live value reads the current snapshot without opening the iterator', () => {
+  const source = {
+    current: 'Tea',
+    subscribe(): never { throw new Error('No server subscriptions') },
+    [Symbol.asyncIterator](): never { throw new Error('No server iterators') },
+  }
+  assert.match(renderToString(() => useLive(source)()), /Tea/)
+})

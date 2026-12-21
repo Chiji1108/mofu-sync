@@ -9,10 +9,11 @@
     "demo": "node ../../native/test/run.ts node demo.ts",
     "adopt": "node ../../native/test/run.ts node adopt.ts",
     "local": "node local.ts",
+    "observe": "node observe.ts",
     "profile": "node profile.ts",
     "search": "node search.ts",
     "queries": "node queries.ts",
-    "test": "node local.ts && node queries.ts && node search.ts && node profile.ts && node ../../native/test/run.ts node adopt.ts",
+    "test": "node local.ts && node observe.ts && node queries.ts && node search.ts && node profile.ts && node ../../native/test/run.ts node adopt.ts",
     "build": "cf build"
   },
   "dependencies": {
