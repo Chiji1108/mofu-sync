@@ -221,9 +221,9 @@ test('what an older app could not live with is said, each in a line', () => {
 
 test('every manifest the examples commit is read as one, and what the command writes is read back', async () => {
   const { readdirSync, readFileSync } = await import('node:fs')
-  for (const example of ['workspace', 'inbox', 'notes', 'fieldbook', 'quickstart', 'todos']) {
+  for (const example of ['workspace', 'inbox', 'notes', 'fieldbook', 'quickstart', 'todos', 'calendar']) {
     const from = new URL(`../../../examples/${example}/sync/`, import.meta.url)
-    const names = readdirSync(from).filter((n) => n.endsWith('.json') && n !== 'schema.ir.json' && n !== 'dependencies.json')
+    const names = readdirSync(from).filter((n) => n.endsWith('.json') && !n.endsWith('.ir.json') && n !== 'dependencies.json')
     const schema = JSON.parse(readFileSync(new URL('schema.ir.json', from), 'utf8'))
     const actors = new Set(schema.tables.flatMap((table: { sync?: { actor: string } }) => (table.sync ? [table.sync.actor] : [])))
     assert.ok(actors.size)

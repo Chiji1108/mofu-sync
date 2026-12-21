@@ -5,7 +5,7 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { watch } from 'node:fs'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, relative, resolve } from 'node:path'
+import { basename, dirname, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { breaks, manifestOf, type Manifest } from '@mofu-sync/definition'
@@ -219,7 +219,7 @@ if (positionals[0] === 'breaking') {
   const folder = './' + relative(dir, resolve(dir, config.manifests)) + '/'
   const paths = attempt('ls-tree', '--name-only', commit, '--', folder)
     .split('\n')
-    .filter((path) => path.endsWith('.json') && !/\/(?:schema\.ir|dependencies)\.json$/.test(path))
+    .filter((path) => path.endsWith('.json') && !path.endsWith('.ir.json') && basename(path) !== 'dependencies.json')
   if (paths.length === 0) stop(`there is no manifest in ${config.manifests} at ${values.against}: nothing is compared`)
   const now = new Map(config.definitions.map((d) => [d.manifest.actor, d.manifest]))
   const were = new Set<string>()
