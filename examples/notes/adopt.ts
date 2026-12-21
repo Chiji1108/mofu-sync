@@ -110,6 +110,12 @@ async function verify(file: string, room: string) {
   } finally {
     oldApp.close()
   }
+  const report = JSON.parse(cli('inspect', '--from', file, '--json'))
+  assert.deepEqual(report.migrations, migrations)
+  assert.equal(report.delivery.pendingWrites, 0)
+  assert.equal(report.delivery.failures, 0)
+  assert.equal(report.userVersion, 17)
+  assert.equal(report.tables.find((t: { name: string }) => t.name === 'notes').rows, 2)
   cli('check', '--from', file)
   const database = sqlite()
   try {

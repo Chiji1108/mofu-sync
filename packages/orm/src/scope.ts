@@ -141,6 +141,9 @@ export class ActorScope<D extends Definition, S extends object> extends ScopedSe
       return true
     })
   }
+  profile<T>(read: (db: Reader<D>) => Promise<T>) {
+    return this.request(read).profile()
+  }
   request<T>(read: (db: Reader<D>) => Promise<T>) {
     return this.store.readRequest(read, { definition: this.definition, id: this.id })
   }

@@ -1,3 +1,5 @@
+import { explain } from './profile.ts'
+export type { PlanStep, QueryTrace, QueryProfile } from './profile.ts'
 import { writeError } from './validation.ts'
 import { byPrimaryKey, returning, write, Writer, type PrimaryKey } from './write.ts'
 export type { PrimaryKey } from './write.ts'
@@ -224,6 +226,10 @@ export class Query<R extends object, D extends keyof R = never, A extends keyof 
     const { sql, args } = this.clause()
     return { sql: 'SELECT count(*) AS n FROM (SELECT 1 FROM ' + quote(this.table.name) + sql + ')', args }
   }
+  /** Ask SQLite how it would run this query without fetching its rows. */
+  explain() {
+    return explain(this.db, this.tables, this.statement())
+  }
   async all(): Promise<R[]> {
     const { sql, args } = this.statement()
     return (await this.db.query(this.tables, sql, args)).map((row) => this.table.read(row))
@@ -417,6 +423,9 @@ export class Store<S extends object> extends Session {
     }
     return attempts
   }
+  profile<T>(read: (reader: Reader) => Promise<T>) {
+    return this.request(read).profile()
+  }
   request<T>(read: (reader: Reader) => Promise<T>) {
     return this.readRequest(read)
   }
@@ -534,6 +543,9 @@ export class Selection<R, F extends Selected<R>> {
   }
   perGroup(n: number, ...by: Column<R, any>[]) {
     return new Selection(this.db, this.table, this.query.grouped(by, n))
+  }
+  explain() {
+    return explain(this.db, this.query.tables, this.query.statement())
   }
   async all() {
     const { sql, args } = this.query.statement()

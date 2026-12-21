@@ -350,25 +350,51 @@ impl Database {
         self.inner.lock().tracker.depend_on(tables);
     }
 
-    pub fn sql(&self, sql: &str, args: impl Params) -> Result<Vec<SqlRow>> {
-        self.rows(sql, args, true)
-    }
-    /// Execute a mutation with RETURNING. A read request cannot upgrade its snapshot to a write.
-    pub fn returning(&self, sql: &str, args: impl Params) -> Result<Vec<SqlRow>> {
-        self.with_write(|db| db.rows(sql, args, false))
-    }
-    fn rows(&self, sql: &str, args: impl Params, reading: bool) -> Result<Vec<SqlRow>> {
+    pub fn sql(&self, sql: &str, args: impl Params + Clone) -> Result<Vec<SqlRow>> {
         let storage = self.inner.lock();
         let _guard = storage.tracker.application(&storage.db)?;
+        // Only a profiled read needs to bind the arguments a second time.
+        let trace = storage
+            .tracker
+            .profiling()
+            .then(|| (args.clone(), std::time::Instant::now()));
         // A cached statement would miss authorizer reads when a later
         // subscription executes an already compiled SELECT.
         let mut stmt = storage.db.prepare(sql)?;
-        if reading && !stmt.readonly() {
+        if !stmt.readonly() {
             return Err(Error::ReadOnly);
         }
-        if !reading && (stmt.readonly() || stmt.column_count() == 0) {
-            return Err(Error::Value("expected a write with RETURNING".into()));
+        let rows = Self::rows(&mut stmt, args)?;
+        if let Some((parameters, start)) = trace {
+            let duration = start.elapsed();
+            let plan = if stmt.is_explain() == 0 {
+                crate::profile::explain(&storage.db, sql, parameters)?
+            } else {
+                vec![]
+            };
+            storage.tracker.record(crate::QueryTrace {
+                sql: sql.into(),
+                parameter_count: stmt.parameter_count(),
+                row_count: rows.len(),
+                duration,
+                plan,
+            });
         }
+        Ok(rows)
+    }
+    /// Execute a mutation with RETURNING. A read request cannot upgrade its snapshot to a write.
+    pub fn returning(&self, sql: &str, args: impl Params) -> Result<Vec<SqlRow>> {
+        self.with_write(|db| {
+            let storage = db.inner.lock();
+            let _guard = storage.tracker.application(&storage.db)?;
+            let mut stmt = storage.db.prepare(sql)?;
+            if stmt.readonly() || stmt.column_count() == 0 {
+                return Err(Error::Value("expected a write with RETURNING".into()));
+            }
+            Self::rows(&mut stmt, args)
+        })
+    }
+    fn rows(stmt: &mut rusqlite::Statement<'_>, args: impl Params) -> Result<Vec<SqlRow>> {
         let names: Vec<_> = stmt.column_names().map(str::to_owned).collect();
         let rows = stmt.query_map(args, |row| {
             Ok(SqlRow {
@@ -396,6 +422,18 @@ impl Database {
             self.notify();
         }
         Ok(changed)
+    }
+    /// Run a single read-only request with timings and query plans.
+    /// The trace does not record the values of bound parameters.
+    pub fn profile<T>(
+        &self,
+        read: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<crate::QueryProfile<T>> {
+        let storage = self.inner.lock();
+        let tx = Transaction::new_unchecked(&storage.db, TransactionBehavior::Deferred)?;
+        let profile = storage.tracker.profile(|| read(self))?;
+        tx.commit()?;
+        Ok(profile)
     }
     /// Evaluate one read-only request without taking the WAL writer lock.
     pub fn fetch<T>(&self, read: impl FnOnce(&Self) -> Result<T>) -> Result<T> {

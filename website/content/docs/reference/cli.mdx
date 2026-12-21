@@ -19,6 +19,7 @@ Run `pnpm exec mofu` inside a package with `@mofu-sync/cli`. Pass `--config path
 | `--rename todos=tasks --rename todos.title=summary` | [Rename a local table or column](/docs/sdk/sqlite#rename-a-table-or-column). Pass one option per change to `mofu migrate`. |
 | `mofu generate --watch` | Regenerate on configuration, import and `.sql` changes. |
 | `mofu generate --check` | Compare configured outputs without overwriting them. |
+| `mofu inspect --from app.sqlite [--json]` | [Read tables, indexes, row counts, migration names and delivery counts](/docs/sdk/diagnostics) without opening a project. |
 | `mofu check` | Execute migration history on fresh SQLite and validate the result for the device and every actor. |
 | `mofu check --from app.sqlite` | [Rehearse a device upgrade](/docs/sdk/sqlite#rehearse-the-upgrade) on a temporary SQLite backup. Compare row counts, values against the schema, integrity and foreign keys. |
 | `mofu check --from app.sqlite --preserve-data` | Verify that all original application rows and column values, including duplicates and SQLite storage classes, survive. Use this for additive migrations and declared renames. |

@@ -1,3 +1,4 @@
+import { trace, type QueryProfile, type QueryTrace } from './profile.ts'
 import { bound } from './statement.ts'
 import type { Database, Definition, Live, Run } from '@mofu-sync/client'
 import type { Bundle } from '@mofu-sync/definition/schema'
@@ -125,7 +126,7 @@ export class Reader<D extends Definition = Definition> {
 /** Reuse the request to share one live computation among subscribers. */
 export class ReadRequest<T, D extends Definition = Definition> {
   private readonly live: Live<Snapshot<T>>
-  private readonly read: () => Promise<T>
+  private readonly read: (statements?: QueryTrace[]) => Promise<T>
   constructor(
     db: Pick<Store<object>, 'snapshot' | 'observe'>,
     read: (reader: Reader<D>) => Promise<T>,
@@ -133,7 +134,7 @@ export class ReadRequest<T, D extends Definition = Definition> {
     inspect?: Database['readTables'],
     observeExtra = false,
   ) {
-    this.read = () => db.snapshot((sql) => read(new Reader(sql, scope)))
+    this.read = statements => db.snapshot(sql => read(new Reader(statements ? trace(sql, statements) : sql, scope)))
     let generation = 0
     let previous: { deps?: Versions; schema?: number; value: T } | undefined
     this.live = db.observe(
@@ -173,6 +174,11 @@ export class ReadRequest<T, D extends Definition = Definition> {
         previous = undefined
       },
     )
+  }
+  /** Evaluate once with timings and EXPLAIN QUERY PLAN in the same snapshot. */
+  async profile(): Promise<QueryProfile<T>> {
+    const statements: QueryTrace[] = []
+    return { value: await this.read(statements), statements }
   }
   get() {
     return this.read()

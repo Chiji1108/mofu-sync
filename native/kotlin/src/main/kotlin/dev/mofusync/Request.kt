@@ -12,6 +12,11 @@ internal constructor(
     private val db: MofuDatabase,
     internal val scope: ScopeKey?,
 ) {
+    internal var trace: ReadTrace? = null
+
+    private fun run(sql: String, args: List<Any?>) =
+        trace?.run(db.storage, sql, args) ?: db.storage.run(sql, args)
+
     private val owner = Thread.currentThread()
     internal var active = true
     internal var dependencies: MutableSet<String>? = mutableSetOf()
@@ -32,7 +37,7 @@ internal constructor(
         checkActive()
         statement.checkStatement(read = true)
         dependencies = null
-        return db.storage.run(statement, args)
+        return run(statement, args)
     }
 
     internal fun metadata(
@@ -42,7 +47,7 @@ internal constructor(
     ): List<MofuRow> {
         checkActive()
         dependencies?.addAll(tables)
-        return db.storage.run(statement, args)
+        return run(statement, args)
     }
 
     internal fun rows(
@@ -58,7 +63,7 @@ internal constructor(
         target?.let { dependencies?.add(it.nameOfTable) }
         if (statement.contains("mofu_rows")) dependencies?.add("mofu_rows")
         if (query.external) dependencies = null
-        return db.storage.run(statement, query.args)
+        return run(statement, query.args)
     }
 
     fun <R> from(table: MofuTable<R>) = Query(db, table, scope = scope)

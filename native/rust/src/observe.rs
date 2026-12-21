@@ -1,4 +1,4 @@
-use crate::{Database, Error, Result};
+use crate::{Database, Error, QueryProfile, QueryTrace, Result};
 use futures_util::{Stream, StreamExt, stream};
 use parking_lot::Mutex;
 use rusqlite::{
@@ -23,7 +23,13 @@ enum Policy {
     Application {
         in_transaction: bool,
     },
-    Reading(HashSet<String>),
+    Reading(ReadContext),
+}
+
+#[derive(Default)]
+struct ReadContext {
+    tables: HashSet<String>,
+    trace: Option<Vec<QueryTrace>>,
 }
 
 pub(crate) struct Reset(Tracker);
@@ -66,7 +72,7 @@ impl Tracker {
                         _ => Authorization::Allow,
                     };
                 }
-                Policy::Reading(tables) => tables,
+                Policy::Reading(read) => &mut read.tables,
             };
             match ctx.action {
                 AuthAction::Read { table_name, .. } => {
@@ -87,7 +93,7 @@ impl Tracker {
         Ok(tracker)
     }
     pub(crate) fn active(&self) -> bool {
-        matches!(*self.0.lock(), Policy::Reading(_))
+        matches!(*self.0.lock(), Policy::Reading(..))
     }
 
     // Hold a single guard around an application transaction. Subsequent
@@ -111,25 +117,58 @@ impl Tracker {
     }
 
     pub(crate) fn depend_on(&self, tables: &[&str]) {
-        if let Policy::Reading(active) = &mut *self.0.lock() {
-            active.extend(tables.iter().map(|name| (*name).to_owned()));
+        if let Policy::Reading(read) = &mut *self.0.lock() {
+            read.tables
+                .extend(tables.iter().map(|name| (*name).to_owned()));
         }
+    }
+
+    pub(crate) fn profiling(&self) -> bool {
+        matches!(
+            *self.0.lock(),
+            Policy::Reading(ReadContext { trace: Some(_), .. })
+        )
+    }
+
+    pub(crate) fn record(&self, trace: QueryTrace) {
+        if let Policy::Reading(ReadContext {
+            trace: Some(log), ..
+        }) = &mut *self.0.lock()
+        {
+            log.push(trace);
+        }
+    }
+
+    pub(crate) fn profile<T>(&self, body: impl FnOnce() -> Result<T>) -> Result<QueryProfile<T>> {
+        let (value, read) = self.read(body, true)?;
+        Ok(QueryProfile {
+            value,
+            statements: read.trace.unwrap_or_default(),
+        })
     }
 
     pub(crate) fn track<T>(
         &self,
         body: impl FnOnce() -> Result<T>,
     ) -> Result<(T, HashSet<String>)> {
+        let (value, read) = self.read(body, false)?;
+        Ok((value, read.tables))
+    }
+
+    fn read<T>(&self, body: impl FnOnce() -> Result<T>, profile: bool) -> Result<(T, ReadContext)> {
         if !matches!(*self.0.lock(), Policy::Internal) {
             return Err(Error::Value("nested read transaction".into()));
         }
-        *self.0.lock() = Policy::Reading(HashSet::new());
+        *self.0.lock() = Policy::Reading(ReadContext {
+            trace: profile.then(Vec::new),
+            ..Default::default()
+        });
         let _clear = Reset(self.clone());
         let value = body()?;
-        let Policy::Reading(tables) = std::mem::take(&mut *self.0.lock()) else {
+        let Policy::Reading(read) = std::mem::take(&mut *self.0.lock()) else {
             unreachable!("the read guard owns the connection")
         };
-        Ok((value, tables))
+        Ok((value, read))
     }
 }
 

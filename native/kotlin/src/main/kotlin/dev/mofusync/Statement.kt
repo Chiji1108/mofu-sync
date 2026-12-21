@@ -29,6 +29,11 @@ private fun String.skipTrivia(at: Int = 0): Int {
     return position
 }
 
+internal fun String.isExplainable(): Boolean {
+    val start = substring(skipTrivia())
+    return !start.startsWith("EXPLAIN", ignoreCase = true) && !start.startsWith("PRAGMA", ignoreCase = true)
+}
+
 internal fun String.checkStatement(read: Boolean = false) {
     val start = substring(skipTrivia())
     require(start.isNotEmpty() && '\u0000' !in this && !controls.containsMatchIn(start)) {

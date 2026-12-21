@@ -3,10 +3,11 @@ import type { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual as equal } from 'node:util'
 
 const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"'
+export const searchName = (name: string) => '_mofu_search_' + Buffer.from(name).toString('hex')
 const names = (t: TableIR) => {
   // FTS creates its own shadow tables with suffixes. Keep the virtual
   // table name independent of user-controlled suffixes and punctuation.
-  const index = '_mofu_search_' + Buffer.from(t.name).toString('hex')
+  const index = searchName(t.name)
   return { index, map: index + '_keys', keys: t.key.map((_, i) => 'k' + i) }
 }
 

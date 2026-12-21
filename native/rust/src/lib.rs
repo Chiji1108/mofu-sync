@@ -18,6 +18,8 @@ mod relations;
 pub use relations::{Family, FamilyQuery, Joined, JoinedQuery, Many, Reference, Related};
 mod page;
 pub use page::{Coverage, Page};
+mod profile;
+pub use profile::{PlanStep, QueryProfile, QueryTrace};
 mod projection;
 pub use projection::{Aggregate, Projection, Select, count_rows};
 mod query;

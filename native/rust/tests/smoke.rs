@@ -893,3 +893,54 @@ async fn full_text_search_reopens_and_tracks_external_changes() -> Result<()> {
     .await
     .unwrap()
 }
+
+#[test]
+fn trace_only_a_single_read_request() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes, queries};
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("sensitive-id")?;
+    home.insert_notes("one", "Private memo")?;
+    home.insert_comments("reply", "one", "Hello")?;
+    db.notebook("work")?.insert_notes("two", "Private memo")?;
+    let trace = home.profile(|snapshot| {
+        let matching = snapshot
+            .from(notes::TABLE)
+            .filter(notes::TITLE.eq("Private memo".to_owned()))
+            .all()?;
+        let n = snapshot
+            .from(notes::TABLE)
+            .filter(notes::search("Private"))
+            .count()?;
+        let stats = queries::note_stats(snapshot, 0, 5).all()?;
+        let raw = snapshot.database().sql("SELECT length(?)", ["hidden"])?;
+        Ok((matching.len(), n, stats.len(), raw.len()))
+    })?;
+    assert_eq!(trace.value, (1, 1, 1, 1));
+    assert_eq!(
+        trace
+            .statements
+            .iter()
+            .map(|s| s.parameter_count)
+            .collect::<Vec<_>>(),
+        [2, 2, 4, 1]
+    );
+    assert!(
+        trace
+            .statements
+            .iter()
+            .all(|s| s.row_count == 1 && !s.plan.is_empty())
+    );
+    assert!(
+        trace.statements[0]
+            .plan
+            .iter()
+            .any(|s| s.detail.contains("notes_by_title"))
+    );
+    assert!(!format!("{:?}", trace.statements).contains("sensitive-id"));
+    assert!(!format!("{:?}", trace.statements).contains("Private"));
+    assert!(db.profile(|s| s.execute("DELETE FROM notes", [])).is_err());
+    let after = db.profile(|s| s.from(notes::TABLE).count())?;
+    assert_eq!(after.value, 2);
+    assert_eq!(after.statements.len(), 1);
+    Ok(())
+}

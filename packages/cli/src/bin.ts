@@ -13,6 +13,7 @@ import { definitions } from '@mofu-sync/definition/schema'
 import { checkedHistory, planMigration, saveMigration, type History } from './migrations.ts'
 import { parseRenames } from './rename.ts'
 import { init } from './init.ts'
+import { inspect, describe } from './inspect.ts'
 import { pull } from './pull.ts'
 import { preview } from './preview.ts'
 import { queries } from './sql.ts'
@@ -21,6 +22,8 @@ import type { Project } from './index.ts'
 import { note, ok, stop, verdict, wrong } from './say.ts'
 
 const usage = `mofu init [--local]    start a schema and project configuration, optionally without sync
+mofu inspect --from <db> [--json]
+                       show local tables, migrations and delivery counts, without loading a project
 mofu pull --from <db>  read SQLite and write an editable schema and a baseline
 mofu migrate --name <change> [--device-sql <file>]
                        write a migration for the device and each actor and generate SDKs
@@ -45,6 +48,7 @@ const { values, positionals } = parseArgs({
   options: {
     targets: { type: 'string' },
     local: { type: 'boolean', default: false },
+    json: { type: 'boolean' },
     help: { type: 'boolean', short: 'h' },
     'device-sql': { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
@@ -69,10 +73,11 @@ if (
   ((values['device-sql'] !== undefined || values['dry-run'] || values.rename || values.name !== undefined)
     && positionals[0] !== 'migrate') ||
   (values.targets !== undefined && !['pull', 'init'].includes(positionals[0]!)) ||
-  !['init', 'pull', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
+  (values.json && positionals[0] !== 'inspect') ||
+  !['init', 'pull', 'inspect', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
   (positionals[0] === 'breaking') !== (values.against !== undefined) ||
-  (positionals[0] === 'pull' && !values.from) ||
-  (values.from !== undefined && (!values.from || !['pull', 'check', 'migrate'].includes(positionals[0]!))) ||
+  (['pull', 'inspect'].includes(positionals[0]!) && !values.from) ||
+  (values.from !== undefined && (!values.from || !['pull', 'inspect', 'check', 'migrate'].includes(positionals[0]!))) ||
   (values['preserve-data'] && (!['migrate', 'check'].includes(positionals[0]!) || !values.from)) ||
   (positionals[0] === 'migrate' && !values.name && !values['dry-run']) ||
   (values.check && positionals[0] !== 'generate') ||
@@ -90,6 +95,12 @@ function attempt<T>(run: () => T): T {
   } catch (e) {
     return stop((e as Error).message)
   }
+}
+if (positionals[0] === 'inspect') {
+  const report = attempt(() => inspect(resolve(values.from!)))
+  const output = values.json ? JSON.stringify(report) : describe(report)
+  await new Promise<void>((done, fail) => process.stdout.write(output + '\n', e => e ? fail(e) : done()))
+  process.exit(0)
 }
 if (positionals[0] === 'init') {
   attempt(() => init(file, values.targets, values.local))

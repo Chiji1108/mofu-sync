@@ -5,6 +5,7 @@
     "local",
     "sql",
     "search",
+    "diagnostics",
     "validation",
     "browser",
     "clients",

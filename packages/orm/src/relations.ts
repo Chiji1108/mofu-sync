@@ -1,3 +1,4 @@
+import { explain } from './profile.ts'
 import { first, rows, project } from './observe.ts'
 import { clause, count, dependencies, quote, type Select, type Table } from './table.ts'
 import type { TableIR } from '@mofu-sync/definition/schema'
@@ -76,6 +77,9 @@ export class JoinedQuery<R extends object, T extends object, ID> {
   }
   private one() {
     return new JoinedQuery(this.db, this.ref, { ...this.options, limit: Math.min(1, this.options.limit ?? 1) })
+  }
+  explain() {
+    return explain(this.db, this.dependencies, this.statement())
   }
   async all() {
     const { sql, args } = this.statement()
@@ -195,6 +199,9 @@ export class FamilyQuery<P extends object, C> {
   }
   private read(rows: Raw[]) {
     return families(this.root, this.path, rows, 1, 0)
+  }
+  explain() {
+    return explain(this.db, this.tables, this.statement())
   }
   async all() {
     const { sql, args } = this.statement()

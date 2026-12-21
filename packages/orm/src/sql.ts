@@ -1,3 +1,4 @@
+import { explain } from './profile.ts'
 import type { Definition } from '@mofu-sync/client'
 import { first, querySession, rows } from './observe.ts'
 import type { Session } from './index.ts'
@@ -49,6 +50,7 @@ function selection<P, T>(db: Session, plan: Read<P, T>, args: SQLValue[]) {
   const select = () => db.query(plan.tables, plan.sql, args)
   const observe = () => db.observeRows(plan.tables, { sql: plan.sql, args })
   return {
+    explain: () => explain(db, plan.tables, { sql: plan.sql, args }),
     all: async () => (await select()).map(plan.row),
     first: async () => {
       const [row] = await select()
