@@ -23,7 +23,7 @@ function readTables(db: DatabaseSync, query: string): string[] {
 /** Use a new database, a path on disk, or an open connection owned by the app. */
 export function sqlite(
   source: string | DatabaseSync = ':memory:',
-): Database<DatabaseSync> & AsyncDisposable & { close(): Promise<void>; notify(): void } {
+): Database<DatabaseSync> & AsyncDisposable & { close(): Promise<void>; notify(): void; export(): Promise<Uint8Array<ArrayBuffer>> } {
   const db = typeof source === 'string' ? new DatabaseSync(source) : source
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON')
   const listeners = new Set<() => void>()
@@ -86,8 +86,10 @@ export function sqlite(
       db.exec(begin)
       const before = changes.get()!.n
       let result
+      let active = true
       try {
         result = await body(async (query, params = []) => {
+          if (!active) throw new Error('The transaction ended')
           // An ON CONFLICT ROLLBACK constraint can end the transaction
           // even if the app catches the constraint error and keeps writing.
           if (!db.isTransaction) throw new Error('SQLite rolled back the transaction')
@@ -102,6 +104,8 @@ export function sqlite(
       } catch (e) {
         if (db.isTransaction) db.exec('ROLLBACK')
         throw e
+      } finally {
+        active = false
       }
       const after = changes.get()!.n
       if (after !== before) {
@@ -126,6 +130,16 @@ export function sqlite(
   }
   const close = () => closing ??= drain()
   return {
+    export: () => transaction('BEGIN DEFERRED', async (sql) => {
+      // Pin a snapshot, including committed pages still in the WAL.
+      await sql('SELECT count(*) FROM main.sqlite_schema')
+      const bytes = db.serialize()
+      // A detached SQLite image has no sidecars. sqlite3_deserialize
+      // requires rollback format for an in-memory reader. The connection
+      // and the source database keep their original journal mode.
+      if (bytes[18] === 2 && bytes[19] === 2) bytes[18] = bytes[19] = 1
+      return bytes
+    }),
     readTables: typeof source === 'string' ? async (_sql, query) => readTables(db, query) : undefined,
     transaction: (body) => transaction('BEGIN IMMEDIATE', body),
     readTransaction: (body) => transaction('BEGIN DEFERRED', body),

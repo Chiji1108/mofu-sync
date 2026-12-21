@@ -477,6 +477,13 @@ export class Store<S extends object> extends Session {
       return result
     })
   }
+  /** Includes every actor, local-only column and sync receipt in this file.
+   * Keep the image private. Do not use a backup as a second active replica. */
+  async export(): Promise<Uint8Array<ArrayBuffer>> {
+    if (this.closed) throw new Error('Database closed')
+    if (!this.db.export) throw new Error('This SQLite adapter does not support exporting a backup')
+    return this.db.export()
+  }
   /** Release listeners immediately. A file opened by the SDK also drains
    * outstanding transactions and releases its SQLite connection. */
   close(options?: { force?: boolean }): Promise<void> {

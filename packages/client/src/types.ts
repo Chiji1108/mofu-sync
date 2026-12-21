@@ -57,6 +57,8 @@ export type Database<X = unknown> = Transactions<X> & {
   committed(listener: () => void): () => void
   /** An optional read snapshot that can coexist with WAL writers. */
   readTransaction?: Transactions<X>['transaction']
+  /** Standalone SQLite image taken at a committed snapshot, if supported. */
+  export?(): Promise<Uint8Array<ArrayBuffer>>
   /** Optional fine-grained notifications for local ORM queries. */
   observe?(tables: string[], changed: () => void): () => void
   /** For drivers with table notifications, discover dependencies outside

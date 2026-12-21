@@ -153,6 +153,27 @@ For an end-to-end example of changing integer ids with `--device-sql`, see [Upgr
 
 Native apps and widgets use the same file on their device. A watch has its own file and syncs to the same actor. The TypeScript client has a different private storage layout. It refuses to adopt a native Mofu file and vice versa. Use the original app baseline for import and sync data between platforms through the Worker.
 
+## Back up a TypeScript database
+
+Node and [browser](/docs/sdk/browser) clients can export a consistent SQLite snapshot, including committed pages in the write-ahead log. Call `await db.export()` outside transaction callbacks. It waits for earlier writes and holds the full image in memory. In Node, try a restore in memory before writing the snapshot to a new file.
+
+```ts title="notes/backup.ts"
+import { writeFile } from 'node:fs/promises'
+import { DatabaseSync } from 'node:sqlite'
+
+export async function backup(db: { export(): Promise<Uint8Array> }, destination: string) {
+  const snapshot = await db.export()
+  using restored = new DatabaseSync(':memory:')
+  restored.deserialize(snapshot)
+  if (restored.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok') {
+    throw new Error('Backup failed integrity check')
+  }
+  await writeFile(destination, snapshot, { flag: 'wx', mode: 0o600 })
+}
+```
+
+Call `await backup(db, 'backup.sqlite')`. The `wx` flag refuses to overwrite an existing file. The snapshot covers the entire database, including other actors, device-only fields and pending writes. Back up external attachment files separately and keep the backup private. A copy can contain the same replica identity and escrow rights as the original. Keep only one active copy. To add a device, open a fresh database and sync it.
+
 ## Recover a native copy
 
 When the first shared table is installed, Swift, Kotlin and Rust create a small file next to the on-disk database. This happens even if the device is offline. A new local-only database can be backed up and restored before it has a replica id. For `notes.sqlite` this is `notes.sqlite.mofu-replica`. Give every database its own marker, keep it outside transferable backups and supply the same path to every process on the device. In-memory databases need no file.

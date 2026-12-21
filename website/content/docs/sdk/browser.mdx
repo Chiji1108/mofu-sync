@@ -168,20 +168,15 @@ const db = await open('notes.sqlite')
 
 For a plain file already at the root of OPFS, including an earlier SQLocal database, `await importOPFS('notes.sqlite')` from the same package copies it into Mofu's storage. Close the previous driver in every tab first. A nonempty journal or WAL requires a consistent backup from the original driver. Keep the original until you have verified your data. An existing Mofu database cannot be overwritten by import.
 
-To export, own the adapter explicitly. Await its close after the store has stopped using it.
+The generated TypeScript client can export an open browser or Node database directly. Call `export` outside a transaction. It waits for earlier writes and produces a standalone SQLite image.
 
 ```ts
-import { browser } from '@mofu-sync/browser'
-
-const database = browser('notes.sqlite')
-const db = await open({ database })
-try {
-  const bytes = await database.export()
-  // Save the standalone SQLite backup.
-} finally {
-  await db.close()
-  await database.close()
-}
+const bytes = await db.export()
+const backup = new Blob([bytes], { type: 'application/vnd.sqlite3' })
 ```
+
+Save the blob using your app's normal download flow. To restore it in a browser, use `importDatabase('restored.sqlite', backup)` with a fresh filename, then `open('restored.sqlite')`. Check the result before removing the original. The importer checks the file length and SQLite integrity. `databaseExists(filename)` looks for a Mofu database in OPFS, including one currently open in another tab.
+
+Protect exported files as private app data. The image includes all actors, local drafts, pending changes and sync metadata. Attachment bytes kept outside SQLite need their own backup. Custom database adapters can provide the same `export()` method.
 
 Never sync a backup and its original as two active devices. Both may contain the same device identity, pending batches or spending rights. Start a fresh replica and fetch from the server for a second device. `deleteDatabase(filename)` refuses to remove a database with open handles. Verify pending writes and attachments before deleting local data.

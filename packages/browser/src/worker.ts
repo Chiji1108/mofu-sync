@@ -129,15 +129,20 @@ function execute(api: Sqlite3Static, db: Database, job: Extract<Job, {op: 'run' 
   }
 }
 
-async function transfer(api: Sqlite3Static, job: Extract<Job, { op: 'import' | 'export' }>): Promise<Row[]> {
+async function transfer(api: Sqlite3Static, job: Extract<Job, { op: 'import' | 'export' | 'exists' }>): Promise<Row[]> {
   if (job.op === 'export') {
     const db = await open(api, job.file)
     db.selectValue('SELECT count(*) FROM sqlite_schema')
     return [{ bytes: api.capi.sqlite3_js_db_export(db) }]
   }
   const vfs = await acquire(api, job.file)
+  if (job.op === 'exists') {
+    const files = vfs.getFileNames()
+    return [{ exists: files.includes(path) && !files.includes(staging) }]
+  }
   if (vfs.getFileNames().includes(path)) throw new Error('This database already exists. Import into a new file.')
   const source = staging
+  let complete = false
   try {
     await vfs.importDb(source, job.bytes)
     const backup = new vfs.OpfsSAHPoolDb(source)
@@ -157,15 +162,23 @@ async function transfer(api: Sqlite3Static, job: Extract<Job, { op: 'import' | '
     } finally {
       backup.close()
     }
+    complete = true
   } finally {
-    if (vfs.getFileNames().includes(source)) vfs.unlink(source)
+    // The open lock is exclusive and there was no target on entry.
+    // A failed backup_step (for example a full disk) must not leave a
+    // new empty database hiding the failure on the next open.
+    const files = vfs.getFileNames()
+    if (!complete && files.includes(path) && !vfs.unlink(path))
+      throw new Error('Could not discard an incomplete import. Keep the backup and use a fresh name.')
+    if (files.includes(source) && !vfs.unlink(source))
+      throw new Error('Could not clear the temporary import. Keep the backup and use a fresh name.')
   }
   return []
 }
 
 async function handle(job: Job): Promise<Reply> {
   const api = await (sqlite ??= init())
-  if (job.op === 'export' || job.op === 'import') {
+  if (job.op === 'export' || job.op === 'import' || job.op === 'exists') {
     try {
       return { ok: true, rows: await transfer(api, job) }
     } finally {
@@ -208,7 +221,12 @@ async function handle(job: Job): Promise<Reply> {
 let queue = Promise.resolve()
 globalThis.onmessage = ({ data }: MessageEvent<Job>) => {
   queue = queue.then(() => handle(data)).then(
-    result => postMessage(result),
+    result => {
+      const bytes = data.op === 'export' && result.ok && result.rows[0]?.bytes
+      if (bytes instanceof Uint8Array && bytes.buffer instanceof ArrayBuffer)
+        postMessage(result, { transfer: [bytes.buffer] })
+      else postMessage(result)
+    },
     (error: unknown) => {
       const code = error && typeof error === 'object' && 'resultCode' in error ? Number(error.resultCode) : undefined
       postMessage({ ok: false, message: error instanceof Error ? error.message : String(error), code } satisfies Reply)

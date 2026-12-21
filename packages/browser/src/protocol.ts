@@ -4,8 +4,9 @@ export type Job =
   | { op: 'run'; query: string; args: unknown[] }
   | { op: 'reads'; query: string }
   | { op: 'commit' | 'rollback' }
-  | { op: 'import'; file: string; bytes: Uint8Array }
+  | { op: 'import'; file: string; bytes: Uint8Array<ArrayBuffer> }
   | { op: 'export'; file: string }
+  | { op: 'exists'; file: string }
 
 export type Reply =
   | { ok: true; rows: Row[]; changed?: string[] | '*' }

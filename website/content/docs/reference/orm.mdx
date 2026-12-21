@@ -9,6 +9,8 @@ Use `@mofu-sync/orm/schema` in `mofu.schema.ts`. Import tables, `open` and actor
 
 `await open(options)` applies pending migrations, installs tracking and returns a store. Pass `'notes.sqlite'` or `':memory:'` to open a local file or temporary database directly. Both Node and [browsers](/docs/sdk/browser) support `open(filename)` and `open({ file, ...options })`. Supply both `server` and `identity` for sync. `server` is the HTTP(S) base URL ending in `/sync`. `await db.close()` stops subscriptions and sync, then closes a driver created from a filename. If you pass `open({ database })`, close that adapter separately.
 
+`await db.export()` returns a standalone `Uint8Array` of the entire SQLite database in Node and browsers. Call it outside transactions. A custom adapter must implement `export()`. See [backup and restore](/docs/sdk/sqlite#back-up-a-typescript-database) before copying a live replica.
+
 <auto-type-table path="../../../../packages/orm/src/index.ts" name="OpenOptions" />
 
 ## Scope the store

@@ -29,7 +29,10 @@ function connection() {
   function send(job: Job) {
     return new Promise<Success>((resolve, reject) => {
       if (failure) return reject(failure)
-      worker.postMessage(job)
+      // Only transfer a private copy. importDatabase never detaches the
+      // caller's own backup, including after a failed import.
+      if (job.op === 'import') worker.postMessage(job, [job.bytes.buffer])
+      else worker.postMessage(job)
       pending.push({ resolve, reject })
     })
   }
@@ -40,7 +43,7 @@ export type BrowserDatabase = Database & {
   /** Drain accepted transactions. Force aborts pending operations and
    * terminates the worker, for example when another tab signs out. */
   close(options?: { force?: boolean }): Promise<void>
-  export(): Promise<Uint8Array>
+  export(): Promise<Uint8Array<ArrayBuffer>>
 }
 
 function fileKey(file: string) {
@@ -149,7 +152,9 @@ export function browser(file: string): BrowserDatabase {
     export: () => exclusive(async () => {
       const bytes = (await send({ op: 'export', file })).rows[0]?.bytes
       if (!(bytes instanceof Uint8Array)) throw new Error('SQLite did not return a backup')
-      return bytes
+      return bytes.buffer instanceof ArrayBuffer
+        ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+        : new Uint8Array(bytes)
     }),
     close(options) {
       if (options?.force) {
@@ -175,16 +180,27 @@ export async function importDatabase(file: string, backup: Uint8Array | Blob) {
   const bytes = backup instanceof Uint8Array ? new Uint8Array(backup) : new Uint8Array(await backup.arrayBuffer())
   if (bytes.length < 512 || new TextDecoder().decode(bytes.subarray(0, 16)) !== 'SQLite format 3\0')
     throw new Error('Expected a complete SQLite backup')
+  // Reject truncated or padded files before allocating an OPFS pool. The
+  // header's page count is authoritative only when both counters agree.
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const pageSize = view.getUint16(16) === 1 ? 65536 : view.getUint16(16)
+  const pages = view.getUint32(28)
+  const current = view.getUint32(24) === view.getUint32(92)
+  if (pageSize < 512 || (pageSize & (pageSize - 1)) || bytes.length % pageSize ||
+      (current && pages && pages !== bytes.length / pageSize))
+    throw new Error('Expected a complete SQLite backup with matching page size and length')
   if (file === ':memory:') throw new Error('Import into a named persistent file')
   const key = fileKey(file)
   await navigator.locks.request(key + 'open', { ifAvailable: true }, async lock => {
     if (!lock) throw new Error('Close every tab with this database before importing')
-    const { send, terminate } = connection()
-    try {
-      await send({ op: 'import', file, bytes })
-    } finally {
-      terminate()
-    }
+    await navigator.locks.request(key + 'transaction', async () => {
+      const { send, terminate } = connection()
+      try {
+        await send({ op: 'import', file, bytes })
+      } finally {
+        terminate()
+      }
+    })
   })
 }
 
@@ -212,25 +228,38 @@ export async function deleteDatabase(file: string, options?: { wait?: boolean; s
   const request = options?.wait ? { signal: options.signal } : { ifAvailable: true }
   await navigator.locks.request(key + 'open', request, async lock => {
     if (!lock) throw new Error('Close every tab with this database before deleting')
-    const root = await navigator.storage.getDirectory()
-    try {
-      await root.removeEntry(await directory(file), { recursive: true })
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
-    }
+    await navigator.locks.request(key + 'transaction', { signal: options?.signal }, async () => {
+      const root = await navigator.storage.getDirectory()
+      try {
+        await root.removeEntry(await directory(file), { recursive: true })
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+      }
+    })
   })
 }
 
-/** Whether this browser has allocated persistent storage for the file. */
+/** Test for a Mofu database, not an empty storage pool left by a failed
+ * import or by a plain OPFS file which needs adoption first. */
 export async function databaseExists(file: string) {
   if (file === ':memory:') return false
-  fileKey(file)
-  const root = await navigator.storage.getDirectory()
-  try {
-    await root.getDirectoryHandle(await directory(file))
-    return true
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'NotFoundError') return false
-    throw error
-  }
+  const key = fileKey(file)
+  // A delete may be waiting on another tab's lifetime lock. Inspect the
+  // file under the shorter transaction lock, shared with import and
+  // deletion themselves, so we can report that it is still on disk.
+  return navigator.locks.request(key + 'transaction', async () => {
+    const root = await navigator.storage.getDirectory()
+    try {
+      await root.getDirectoryHandle(await directory(file))
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotFoundError') return false
+      throw error
+    }
+    const { send, terminate } = connection()
+    try {
+      return (await send({ op: 'exists', file })).rows[0]?.exists === true
+    } finally {
+      terminate()
+    }
+  })
 }

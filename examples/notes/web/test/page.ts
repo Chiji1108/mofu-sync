@@ -97,6 +97,8 @@ async function run() {
     all[0] = 'Apple 3'
     for (const page of pages) page.select('home')
     await until('all re-subscribe to the latest commit', () => pages.every(page => page.matches(all, 1)))
+    const backup = new Blob([await db.export()])
+    if ((await backup.slice(0, 15).text()) !== 'SQLite format 3') throw Error('missing SQLite export')
   } finally {
     await db.close()
   }
