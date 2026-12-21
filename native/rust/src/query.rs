@@ -13,6 +13,7 @@ pub struct Table<R> {
     pub key: &'static [&'static str],
     pub actor: Option<&'static str>,
     pub(crate) rules: &'static [crate::FieldRule],
+    pub(crate) row_id: Option<&'static str>,
     marker: PhantomData<fn() -> R>,
 }
 impl<R> Clone for Table<R> {
@@ -34,8 +35,14 @@ impl<R> Table<R> {
             key,
             actor,
             rules: &[],
+            row_id: None,
             marker: PhantomData,
         }
+    }
+    #[doc(hidden)]
+    pub const fn with_row_id(mut self, name: &'static str) -> Self {
+        self.row_id = Some(name);
+        self
     }
     fn metadata(self) -> String {
         let Some(actor) = self.actor else {

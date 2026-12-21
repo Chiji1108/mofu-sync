@@ -33,7 +33,7 @@ import Testing
   #expect(try await home.find(one) == cleared)
   #expect(try await rows.deleteReturning() == [cleared])
   #expect(try await home.find(one) == nil)
-  let local = try await db.upsert(Preferences.input(id: 1, value: "dark"))
+  let local = try await db.upsert(Preferences.input(value: "dark"))
   #expect(try await db.find(Preferences.key(id: 1)) == local)
 }
 
@@ -59,8 +59,8 @@ import Testing
 }
 
 @Test func formChecksMatchLocalWritesAndCountUnicodeScalars() async throws {
-  let first = Preferences.input(id: 1, value: String(repeating: "🍵", count: 50))
-  let tooLong = Preferences.input(id: 2, value: String(repeating: "🍵", count: 49) + "e\u{301}")
+  let first = Preferences.input(value: String(repeating: "🍵", count: 50))
+  let tooLong = Preferences.input(value: String(repeating: "🍵", count: 49) + "e\u{301}")
   try first.validate()
   do {
     try tooLong.validate()
@@ -72,7 +72,7 @@ import Testing
     #expect(bad.issues.first?.limit == 50)
   }
   #expect(throws: MofuValidationError.self) { try Preferences.table.validate(Preferences.value.set("")) }
-  #expect(throws: MofuValidationError.self) { try Preferences.input(id: 1, value: "\0").validate() }
+  #expect(throws: MofuValidationError.self) { try Preferences.input(value: "\0").validate() }
   #expect(throws: MofuValidationError.self) { try MofuInput(Preferences.table).validate() }
   try Notes.input(id: "one", title: "Tea").set(Notes.rating, nil).validate()
   #expect(throws: MofuValidationError.self) { try Notes.table.validate(NotesRow(id: "x", title: "Tea", rating: .nan)) }
@@ -88,4 +88,16 @@ import Testing
   await #expect(throws: MofuValidationError.self) {
     try await home.insert(NotesRow(id: "two", title: "Coffee", rating: -1), into: Notes.table)
   }
+}
+
+@Test func localRowIDs() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  let first = try await db.insert(Preferences.input(value: "light"))
+  let saved = try await db.upsertMany([
+    Preferences.input(value: "new"),
+    Preferences.input(value: "dark").set(Preferences.id, first.id),
+    Preferences.input(value: "zero").set(Preferences.id, 0),
+  ])
+  #expect(saved.map(\.id) == [2, 1, 0])
+  #expect(try await db.find(Preferences.key(id: first.id))?.value == "dark")
 }

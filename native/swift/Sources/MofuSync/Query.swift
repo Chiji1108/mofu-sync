@@ -11,7 +11,12 @@ public struct MofuTable<Row: MofuRecord>: Hashable, Sendable {
   public let key: [String]
   public let actor: String?
   let rules: [MofuFieldRule]
-  public init(_ name: String, columns: [String], key: [String], actor: String? = nil, rules: [MofuFieldRule] = []) {
+  let rowID: String?
+  public init(
+    _ name: String, columns: [String], key: [String], actor: String? = nil,
+    rowID: String? = nil, rules: [MofuFieldRule] = []
+  ) {
+    self.rowID = rowID
     self.rules = rules
     self.name = name
     self.columns = columns

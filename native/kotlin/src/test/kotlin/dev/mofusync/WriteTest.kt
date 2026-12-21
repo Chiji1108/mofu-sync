@@ -30,7 +30,7 @@ class WriteTest {
             assertEquals(cleared, home.find(key))
             assertEquals(listOf(cleared), note.deleteReturning())
             assertNull(home.find(key))
-            val local = db.upsert(Preferences.input(1, "system"))
+            val local = db.upsert(Preferences.input("system"))
             assertEquals(local, db.find(Preferences.key(1)))
         }
     }
@@ -56,14 +56,30 @@ class WriteTest {
     }
 
     @Test
+    fun localRowIDs() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            val first = db.insert(Preferences.input("light"))
+            val saved = db.upsertMany(
+                listOf(
+                    Preferences.input("new"),
+                    Preferences.input("dark").set(Preferences.id, first.id),
+                    Preferences.input("zero").set(Preferences.id, 0L),
+                ),
+            )
+            assertEquals(listOf(2L, 1L, 0L), saved.map { it.id })
+            assertEquals("dark", db.find(Preferences.key(first.id))?.value)
+        }
+    }
+
+    @Test
     fun formValidation() = runBlocking {
-        val first = Preferences.input(1, "🍵".repeat(50))
-        val invalid = Preferences.input(2, "🍵".repeat(49) + "e\u0301")
+        val first = Preferences.input("🍵".repeat(50))
+        val invalid = Preferences.input("🍵".repeat(49) + "e\u0301")
         first.validate()
         val issue = assertFailsWith<MofuValidationException> { invalid.validate() }.issues.single()
         assertEquals(MofuValidationIssue("preferences", "value", "maxLength", 50.0), issue)
         for (value in listOf("\u0000", "\udfff")) {
-            val problem = assertFailsWith<MofuValidationException> { Preferences.input(1, value).validate() }
+            val problem = assertFailsWith<MofuValidationException> { Preferences.input(value).validate() }
             assertEquals("unicode", problem.issues.single().code)
         }
         assertFailsWith<MofuValidationException> { MofuInput(Preferences).validate() }

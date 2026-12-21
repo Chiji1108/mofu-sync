@@ -74,10 +74,13 @@ export function introspect(path: string) {
           warnings.push(`${at} declares ${type || 'no type'}. Verify ${kind}() against the stored values before enabling sync.`)
         const rowId = type === 'INTEGER' && !!f.pk && key.length === 1 && !hasPKIndex
         const c: ColumnIR = { name: String(f.name), kind, nullable: !f.notnull && !rowId, local: false }
-        if (rowId) warnings.push(`${at} is an integer row ID. Use globally unique keys if several devices create rows.`)
+        if (rowId) {
+          c.generated = 'rowid'
+          warnings.push(`${at} is an integer row ID. Omit it on local inserts. Migrate to globally unique keys before sync.`)
+        }
         if (f.pk && c.nullable)
           warnings.push(`${at} permits NULL in SQLite. Verify existing keys and require a non-null value before sync.`)
-        if (f.dflt_value != null && String(f.dflt_value).toUpperCase() !== 'NULL') {
+        if (!rowId && f.dflt_value != null && String(f.dflt_value).toUpperCase() !== 'NULL') {
           const d = String(f.dflt_value)
           if (kind === 'text' && /^'(?:[^']|'')*'$/.test(d)) c.default = d.slice(1, -1).replaceAll("''", "'")
           else if (kind === 'boolean' && /^(true|false|0|1)$/i.test(d)) c.default = /^(true|1)$/i.test(d)
@@ -120,7 +123,8 @@ export function introspect(path: string) {
 }
 
 export function declaration(ir: SchemaIR) {
-  const types = [...new Set(ir.tables.flatMap((t) => t.columns.map((c) => c.kind)))].sort()
+  const constructor = (c: ColumnIR) => c.generated === 'rowid' ? 'rowId' : c.kind
+  const types = [...new Set(ir.tables.flatMap((t) => t.columns.map(constructor)))].sort()
   const q = (x: unknown) => JSON.stringify(x)
   const entry = (key: string) => (key === '__proto__' ? '["__proto__"]' : q(key))
   return [
@@ -133,7 +137,7 @@ export function declaration(ir: SchemaIR) {
       ...t.columns.map((c) => {
         const nullable = c.nullable ? '.nullable()' : ''
         const initial = c.default === undefined ? '' : '.default(' + q(c.default) + ')'
-        return `    ${entry(c.name)}: ${c.kind}()${nullable}${initial},`
+        return `    ${entry(c.name)}: ${constructor(c)}()${nullable}${initial},`
       }),
       '  }, {',
       `    key: ${q(t.key.length === 1 ? t.key[0] : t.key)},`,

@@ -1,4 +1,4 @@
-import { keywords, type ColumnIR, type TableIR } from '@mofu-sync/definition/schema'
+import { keywords, requiredOnInsert, type ColumnIR, type TableIR } from '@mofu-sync/definition/schema'
 import { kt, sw } from './names.ts'
 
 function limits(column: ColumnIR) {
@@ -12,7 +12,7 @@ function limits(column: ColumnIR) {
 // generated SQLite guards. A missing field differs from an explicit NULL.
 export function fieldRules(table: TableIR, language: 'swift' | 'kotlin' | 'rust') {
   return table.columns.map(c => {
-    const required = !c.nullable && c.default === undefined
+    const required = requiredOnInsert(c)
     const bounds = limits(c)
     switch (language) {
       case 'swift': {

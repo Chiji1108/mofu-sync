@@ -5,6 +5,7 @@ import { kotlinSQL, rustSQL, swiftSQL, typescriptSQL } from './sql-codegen.ts'
 import { resolve } from 'node:path'
 import {
   definitions,
+  requiredOnInsert,
   type Bundle,
   type ExtensionIR,
   type ColumnIR,
@@ -54,7 +55,7 @@ function initial(c: ColumnIR, lang: 'kt' | 'swift') {
 // fields that belong to the actor, so it cannot accidentally leak a local value.
 function model(t: TableIR, server = false) {
   const row = modelType(t.name) + 'Row'
-  const defaults = t.columns.filter((c) => c.nullable || c.default !== undefined).map((c) => q(c.name))
+  const defaults = t.columns.filter((c) => !requiredOnInsert(c)).map((c) => q(c.name))
   const search = !server && t.search ? searchPlan(t) : undefined
   const table = server ? 'serverTable' : 'defineTable'
   const args = server ? q(t) : 'schema, ' + q(t.name)
@@ -183,11 +184,16 @@ function typescript(b: Bundle, hasQueries: boolean) {
 // A generated input contains the insert requirements and only the extra
 // columns the caller sets. In particular default values are not applied
 // again when an upsert hits an existing primary key.
+function rowId(t: TableIR) {
+  return t.columns.find(c => c.generated === 'rowid')?.name
+}
+
 function requiredInput(t: TableIR) {
-  return t.columns.filter(c => c.name !== t.sync?.actor && (t.key.includes(c.name) || (!c.nullable && c.default === undefined)))
+  return t.columns.filter(c => c.name !== t.sync?.actor && (requiredOnInsert(c) || (!c.generated && t.key.includes(c.name))))
 }
 
 function swift(t: TableIR, tables: TableIR[]) {
+  const rowID = rowId(t)
   const row = modelType(t.name) + 'Row'
   const col = t.columns
   const key = t.key.filter((k) => k !== t.sync?.actor).map((k) => col.find((c) => c.name === k)!)
@@ -215,7 +221,7 @@ function swift(t: TableIR, tables: TableIR[]) {
     '}',
     '',
     `public enum ${modelType(t.name)} {`,
-    `  public static let table = MofuTable<${row}>(${sw(t.name)}, columns: [${col.map((c) => sw(c.name)).join(', ')}], key: [${t.key.map(sw).join(', ')}]${t.sync ? ', actor: ' + sw(t.sync.actor) : ''}, rules: [`,
+    `  public static let table = MofuTable<${row}>(${sw(t.name)}, columns: [${col.map((c) => sw(c.name)).join(', ')}], key: [${t.key.map(sw).join(', ')}]${t.sync ? ', actor: ' + sw(t.sync.actor) : ''}${rowID ? ', rowID: ' + sw(rowID) : ''}, rules: [`,
     ...fieldRules(t, 'swift'),
     '  ])',
     `  public static func input(${requiredInput(t).map(c => member(c.name) + ': ' + type(c, 1)).join(', ')}) -> MofuInput<${row}> {`,
@@ -341,6 +347,7 @@ function swiftFile(b: Bundle) {
 }
 
 function kotlin(t: TableIR, tables: TableIR[]) {
+  const rowID = rowId(t)
   const row = modelType(t.name) + 'Row'
   const col = t.columns
   const key = t.key.filter((k) => k !== t.sync?.actor).map((n) => col.find((c) => c.name === n)!)
@@ -352,6 +359,7 @@ function kotlin(t: TableIR, tables: TableIR[]) {
     '',
     `object ${modelType(t.name)} : MofuTable<${row}>(`,
     `    ${kt(t.name)}, listOf(${col.map((c) => kt(c.name)).join(', ')}), listOf(${t.key.map(kt).join(', ')})${t.sync ? ', ' + kt(t.sync.actor) : ''},`,
+    ...(rowID ? ['    rowIdOfTable = ' + kt(rowID) + ','] : []),
     '    rules = listOf(',
     ...fieldRules(t, 'kotlin'),
     '    ),',
@@ -404,6 +412,7 @@ function kotlinFile(b: Bundle, pkg: string) {
   ].join('\n')
 }
 function rust(t: TableIR, tables: TableIR[]) {
+  const rowID = rowId(t)
   const col = t.columns
   const key = t.key.filter((name) => name !== t.sync?.actor).map((name) => col.find((c) => c.name === name)!)
   const required = col.filter((c) => !c.nullable && c.default === undefined)
@@ -441,7 +450,7 @@ function rust(t: TableIR, tables: TableIR[]) {
     '        }',
     '    }',
     '',
-    `    pub const TABLE: Table<Row> = Table::new(${sw(t.name)}, &[${col.map((c) => sw(c.name)).join(', ')}], &[${t.key.map(sw).join(', ')}], ${t.sync ? 'Some(' + sw(t.sync.actor) + ')' : 'None'}).with_rules(&[`,
+    `    pub const TABLE: Table<Row> = Table::new(${sw(t.name)}, &[${col.map((c) => sw(c.name)).join(', ')}], &[${t.key.map(sw).join(', ')}], ${t.sync ? 'Some(' + sw(t.sync.actor) + ')' : 'None'})${rowID ? '.with_row_id(' + sw(rowID) + ')' : ''}.with_rules(&[`,
     ...fieldRules(t, 'rust'),
     '    ]);',
     '    #[allow(clippy::too_many_arguments)]',

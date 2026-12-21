@@ -298,6 +298,8 @@ export function verifyDatabase(db: DatabaseSync, schema: SchemaIR, steps: Migrat
         found.pk === 1 &&
         declared === 'INTEGER' &&
         !db.prepare("SELECT 1 FROM pragma_index_list(?) WHERE origin='pk'").get(t.name)
+      if (col.generated === 'rowid' && !rowID)
+        throw new Error(`"${t.name}"."${col.name}" must be an INTEGER PRIMARY KEY alias for SQLite rowid. Use integer() for an explicit key.`)
       const affinity = declared.includes('INT')
         ? 'integer'
         : /CHAR|CLOB|TEXT/.test(declared)

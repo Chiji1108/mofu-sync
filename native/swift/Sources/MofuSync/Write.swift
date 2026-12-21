@@ -95,7 +95,8 @@ extension MofuTransaction {
     let target = quoted(table.name)
     var text = "INSERT INTO " + target
     text += names.isEmpty ? " DEFAULT VALUES" : " (" + columns + ") VALUES (" + placeholders + ")"
-    if upsert {
+    let merge = upsert && (table.rowID.map { values[$0] != nil } ?? true)
+    if merge {
       guard !table.key.isEmpty, table.key.allSatisfy({ values[$0] != nil && values[$0] != .null }) else {
         throw MofuError.value("Upsert requires the complete primary key of " + table.name)
       }
@@ -115,7 +116,7 @@ extension MofuTransaction {
     if let row = try sql(text + " RETURNING " + table.fields, names.compactMap { values[$0] }).first {
       return try R(mofuRow: row)
     }
-    guard upsert else { throw MofuError.value("Insert returned no row.") }
+    guard merge else { throw MofuError.value("Insert returned no row.") }
     // Equal input emits no update. Read it under the same write lock and
     // require the same owner even for a key which is globally unique.
     var keys = table.key

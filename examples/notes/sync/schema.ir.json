@@ -189,7 +189,8 @@
           "name": "id",
           "kind": "integer",
           "nullable": false,
-          "local": false
+          "local": false,
+          "generated": "rowid"
         },
         {
           "name": "value",

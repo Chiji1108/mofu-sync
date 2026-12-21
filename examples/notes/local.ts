@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { add, avg, sum } from '@mofu-sync/orm'
-import { notes, open } from './generated/mofu.ts'
+import { notes, open, preferences } from './generated/mofu.ts'
 
 await using db = await open(':memory:')
 const home = db.notebook('home')
@@ -33,3 +33,8 @@ const grouped = home.from(notes)
 assert.deepEqual(await grouped.all(), [{ starred: false, views: 1, rating: null }])
 const titles = await home.from(notes).orderBy(notes.c.title.asc()).select({ title: notes.c.title }).all()
 assert.deepEqual(titles, [{ title: 'Espresso' }, { title: 'Tea' }])
+
+const created = await db.insert(preferences, { value: 'light' })
+const updated = await db.upsert(preferences, { id: created.id, value: 'dark' })
+assert.equal(updated.id, created.id)
+assert.equal(updated.value, 'dark')

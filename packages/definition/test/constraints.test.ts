@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { boolean, counter, definitions, integer, real, schema, table, text, validateSchema, violation } from '../src/schema.ts'
+import { boolean, counter, definitions, integer, real, rowId, schema, table, text, validateSchema, violation } from '../src/schema.ts'
 
 const inbox = () => schema({
   messages: table({
@@ -65,4 +65,20 @@ test('incorrect rules fail before generating a contract', () => {
   assert.throws(() => check(text().resolve('all')), /resolver for this type/)
   // @ts-expect-error The default must be boolean.
   assert.throws(() => check(boolean().default(5)), /unsupported default/)
+})
+
+test('rowId belongs only to the sole integer primary key of a local table', () => {
+  const columns = { id: rowId(), title: text() }
+  const ir = schema({ tasks: table(columns, { key: 'id' }) })
+  assert.equal(ir.tables[0]?.columns[0]?.generated, 'rowid')
+  assert.deepEqual(definitions(ir), [])
+  assert.throws(() => schema({ tasks: table(columns, { key: 'title' }) }), /sole/)
+  assert.throws(() => schema({ tasks: table(columns, { key: ['id', 'title'] }) }), /sole/)
+  assert.throws(() => schema({ tasks: table(columns, { key: 'id', sync: 'list' }) }), /globally unique/)
+  for (const bad of [{ nullable: true }, { default: 5 }, { kind: 'text' }, { generated: 'other' }])
+    assert.throws(() => {
+      const invalid = structuredClone(ir)
+      Object.assign(invalid.tables[0]!.columns[0]!, bad)
+      validateSchema(invalid)
+    }, /rowId/)
 })

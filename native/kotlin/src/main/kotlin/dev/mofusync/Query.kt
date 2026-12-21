@@ -11,6 +11,7 @@ abstract class MofuTable<R>(
     val keyOfTable: List<String>,
     val actorOfTable: String? = null,
     rules: List<MofuFieldRule> = emptyList(),
+    internal val rowIdOfTable: String? = null,
 ) {
     internal val fieldRules = rules
     protected fun <T> column(name: String, codec: Codec<T>) = MofuColumn<R, T>(nameOfTable, name, codec)

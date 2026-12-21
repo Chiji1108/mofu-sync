@@ -58,6 +58,8 @@ const column = (kind: ColumnKind, options: Options<string | number | boolean> = 
 
 export const text = (options?: Options<string>) => new Field<'text', string>(column('text', options))
 export const integer = (options?: Options<number>) => new Field<'integer', number>(column('integer', options))
+/** A local INTEGER PRIMARY KEY. Omit it on insert to ask SQLite for a rowid. */
+export const rowId = (): Column => ({ ...column('integer'), generated: 'rowid' })
 export const real = (options?: Options<number>) => new Field<'real', number>(column('real', options))
 export const boolean = (options?: Options<boolean>) => new Field<'boolean', boolean>(column('boolean', options))
 

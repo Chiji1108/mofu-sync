@@ -1,5 +1,5 @@
 import { defineExtension, specOf, text, type Declaration } from './field.ts'
-export { text, integer, real, boolean, id, ref, enumeration, dateOnly, timeOnly, instant, bytes, counter, set, map, attachment, local, defineExtension } from './field.ts'
+export { text, integer, rowId, real, boolean, id, ref, enumeration, dateOnly, timeOnly, instant, bytes, counter, set, map, attachment, local, defineExtension } from './field.ts'
 import { scalarPolicy, validatePolicy, type Constraints, type Resolution } from './constraints.ts'
 export { ValidationError, issue, keywords, violation, scalarPolicy, type Constraints, type Resolution, type ValidationIssue, type ValidationCode } from './constraints.ts'
 import { logicalFormat, validLogical, type Logical } from './logical.ts'
@@ -23,6 +23,7 @@ export type ColumnKind = 'text' | 'integer' | 'real' | 'boolean' | 'bytes' | 'co
 export type ColumnIR = {
   name: string
   kind: ColumnKind
+  generated?: 'rowid'
   extension?: ExtensionIR
   logical?: Logical
   payload?: string
@@ -71,6 +72,8 @@ const kinds: Record<ColumnKind, ColumnDefinition['type']> = {
   bytes: 'blob',
 }
 export const storage = (c: ColumnIR) => kinds[c.kind]
+/** A complete stored row always includes the key, even if SQLite assigns it on insert. */
+export const requiredOnInsert = (c: ColumnIR) => !c.nullable && !c.generated && c.default === undefined
 export function schema(tables: Record<string, Table>): SchemaIR {
   const ir: SchemaIR = { version: 1, tables: Object.entries(tables).map(([name, t]) => ({ name, ...t })) }
   for (const t of ir.tables) {
@@ -144,6 +147,14 @@ export function validateSchema(ir: SchemaIR) {
     }
     for (const i of t.indexes) if (!i.columns.length || /^_?mofu_|^sqlite_/i.test(i.name)) fail(`invalid index "${i.name}"`)
     for (const c of t.columns) {
+      if (c.generated !== undefined) {
+        if (c.generated !== 'rowid' || c.kind !== 'integer' || c.nullable || c.local || c.default !== undefined ||
+            c.logical || c.extension || c.constraints || c.resolve || t.key.length !== 1 || t.key[0] !== c.name)
+          fail('rowId() must be the sole, non-null INTEGER PRIMARY KEY on ' + c.name)
+        if (t.sync)
+          fail('rowId() allocates keys independently on each device. Use id() for new shared rows or migrate ' +
+            c.name + ' to a globally unique key before adding sync.')
+      }
       if (
         c.payload !== undefined &&
         (c.kind !== 'bytes' || c.local || !t.sync || !/^[a-zA-Z][a-zA-Z0-9._-]{0,63}$/.test(c.payload))

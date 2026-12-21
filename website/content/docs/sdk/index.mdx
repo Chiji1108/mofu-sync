@@ -17,7 +17,7 @@ The phone writes a note before signing in. The laptop subscribes to its own SQLi
 Open `examples/notes/mofu.schema.ts`. Column types describe both the local value and what to do when devices disagree.
 
 ```ts title="notes/mofu.schema.ts"
-import { boolean, bytes, counter, integer, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
+import { boolean, bytes, counter, map, real, rowId, schema, set, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table(
@@ -46,6 +46,7 @@ export default schema({
 | Declaration | Local representation | Sync behavior |
 | --- | --- | --- |
 | `text()`, `integer()`, `real()`, `boolean()`, `bytes()` | SQLite scalar or blob | Each column resolves independently. The last change the actor accepts wins by default. |
+| [`rowId()`](/docs/sdk/local#let-sqlite-assign-a-local-id) | SQLite assigns the integer primary key when omitted. | Local tables only. |
 | `counter()` | Integer starting at zero | Merge increments and decrements. For inventory with a lower bound use [Escrow](/docs/sdk/extensions#escrow). |
 | `set()` | Array of distinct numbers or strings | Merge changes to individual elements. |
 | `map()` | Object with scalar values | Merge changes to individual entries. A null value differs from an absent key. |

@@ -248,7 +248,8 @@
             "name": "id",
             "kind": "integer",
             "nullable": false,
-            "local": false
+            "local": false,
+            "generated": "rowid"
           },
           "table": "preferences"
         }
@@ -273,7 +274,8 @@
             "name": "id",
             "kind": "integer",
             "nullable": false,
-            "local": false
+            "local": false,
+            "generated": "rowid"
           },
           "table": "preferences"
         },
@@ -299,7 +301,8 @@
             "name": "id",
             "kind": "integer",
             "nullable": false,
-            "local": false
+            "local": false,
+            "generated": "rowid"
           },
           "table": "preferences"
         },
@@ -335,7 +338,8 @@
             "name": "id",
             "kind": "integer",
             "nullable": false,
-            "local": false
+            "local": false,
+            "generated": "rowid"
           },
           "table": "preferences"
         },

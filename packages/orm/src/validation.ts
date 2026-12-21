@@ -1,6 +1,6 @@
 import type { StandardSchemaV1, StandardJSONSchemaV1 } from '@standard-schema/spec'
 import {
-  ValidationError, issue, violation, keywords, type ColumnIR, type TableIR, type ValidationIssue,
+  ValidationError, requiredOnInsert as required, issue, violation, keywords, type ColumnIR, type TableIR, type ValidationIssue,
 } from '@mofu-sync/definition/schema'
 import type { SQLValue } from './table.ts'
 
@@ -14,7 +14,6 @@ export class Increment {
 type Encode = (field: ColumnIR, value: unknown) => SQLValue
 type Prepared = { name: string; value: SQLValue; plus: boolean }
 type Result<I> = { value: I; issues?: undefined } | { issues: readonly ValidationIssue[] }
-const required = (c: ColumnIR) => !c.nullable && c.default === undefined
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && (Object.getPrototypeOf(v) === Object.prototype || Object.getPrototypeOf(v) === null)
 

@@ -67,6 +67,7 @@ export async function write<T extends AnyTable>(
   const { key, sync } = table.spec
   const actor = sync?.actor
   const target = quote(table.name)
+  const rowID = table.spec.columns.find(c => c.generated === 'rowid')?.name
   const columns = returning(table)
   const results: Row<T>[] = []
   for (const value of values) {
@@ -83,7 +84,9 @@ export async function write<T extends AnyTable>(
       (fields.length ? ' (' + names + ') VALUES (' + fields.map(() => '?').join(',') + ')' : ' DEFAULT VALUES')
     const encoded = new Map(fields.map(f => [f.name, f.value]))
     if (mode === 'ignore' && fields.length) statement += ' ON CONFLICT DO NOTHING'
-    if (mode === 'upsert') {
+    // Without a generated rowid there is no existing row to target.
+    const merge = mode === 'upsert' && (!rowID || encoded.has(rowID))
+    if (merge) {
       if (!key.length || key.some(k => encoded.get(k) == null)) throw new Error('Upsert requires the complete primary key of ' + table.name)
       const mutable = fields.filter(f => f.name !== actor && !key.includes(f.name))
       statement += ' ON CONFLICT (' + key.map(quote).join(',') + ') DO '
@@ -96,7 +99,7 @@ export async function write<T extends AnyTable>(
       } else statement += 'NOTHING'
     }
     let [row] = await tx.sql(statement + ' RETURNING ' + columns, args)
-    if (!row && mode === 'upsert') {
+    if (!row && merge) {
       // No UPDATE on equal data, so no invalidation, local trigger or
       // outgoing operation. Look up the original under the same write lock.
       const match = actor && !key.includes(actor) ? [...key, actor] : key

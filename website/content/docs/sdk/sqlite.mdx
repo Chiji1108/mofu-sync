@@ -38,7 +38,7 @@ The first open compares the stored DDL with the baseline. On a matching file Mof
 | CLI finding | How to decide |
 | --- | --- |
 | Numeric affinity or no declared type | Check `typeof(column)` on existing rows. SQLite can store text in a numeric column. Decide how to normalize the data before giving a typed SDK access. |
-| Integer primary key | Existing ids survive. For offline creation on several devices choose a collision-free strategy, such as UUID text in a new table. |
+| Integer primary key | Existing IDs survive. A SQLite rowid alias becomes [`rowId()`](/docs/sdk/local#let-sqlite-assign-a-local-id). A key on a `WITHOUT ROWID` table, `INT PRIMARY KEY` or a column declared `INTEGER PRIMARY KEY DESC` still needs an explicit value. Plan globally unique keys before sharing rows. |
 | Nullable key, missing key | Keep the table local until you have a stable, non-null key. A SQLite text primary key can still allow null. |
 | Boolean, timestamp, enum, JSON or application codec | Inspect what the app actually stores. Select the corresponding storage type or provide a codec. The declared type alone cannot tell a counter from an ordinary integer. |
 | Database expression, trigger, constraint, partial or expression index | The original SQL remains in the baseline. Review side effects during incoming sync. Model a server-side constraint or policy separately. |

@@ -78,6 +78,7 @@ internal fun <R> MofuTransaction.save(input: MofuInput<R>, upsert: Boolean): R {
     val target = quote(table.nameOfTable)
     val values = input.encoded(scope)
     table.validateFields(values, inserting = true)
+    val merge = upsert && (table.rowIdOfTable == null || table.rowIdOfTable in values)
     val names = table.columnsOfTable.filter { it in values }
     val statement = buildString {
         append("INSERT INTO ").append(target)
@@ -86,7 +87,7 @@ internal fun <R> MofuTransaction.save(input: MofuInput<R>, upsert: Boolean): R {
             append(" (").append(names.joinToString(",", transform = ::quote))
             append(") VALUES (").append(names.joinToString(",") { "?" }).append(")")
         }
-        if (upsert) {
+        if (merge) {
             require(key.isNotEmpty() && key.all { values[it] != null }) {
                 "Upsert requires the complete primary key of " + table.nameOfTable
             }
@@ -105,7 +106,7 @@ internal fun <R> MofuTransaction.save(input: MofuInput<R>, upsert: Boolean): R {
         append(" RETURNING ").append(table.fields)
     }
     sql(statement, names.map(values::get)).firstOrNull()?.let { return table.read(it) }
-    check(upsert) { "Insert returned no row" }
+    check(merge) { "Insert returned no row" }
     // No UPDATE for unchanged values. Check ownership before returning the existing row.
     val match = if (actor != null && actor !in key) key + actor else key
     val predicate = match.joinToString(" AND ") {

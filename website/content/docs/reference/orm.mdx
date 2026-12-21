@@ -55,6 +55,8 @@ await db.from(tasks).where({ id }).delete()
 
 `insert` returns the created row. `upsert` accepts the same input and returns the inserted or existing row after changing just the supplied fields. `insertMany` and `upsertMany` accept arrays of inputs. They share one local transaction. Use `.update(patch, { returning: true })` and `.delete({ returning: true })` to return the affected rows. [Write examples](/docs/sdk/local) cover all four languages.
 
+For a local [`rowId()` key](/docs/sdk/local#let-sqlite-assign-a-local-id), omit the ID to insert a fresh row with an assigned integer key. Supply the previous ID to upsert that row.
+
 Import `add` from `@mofu-sync/orm`. Use a third argument `{ onConflict: 'ignore' }` on insert to ignore a uniqueness conflict. Updates and deletes require a predicate. Only provided fields change.
 
 - `db.transaction(async tx => …)` commits local operations together. Keep the body short and use `tx` for all reads and writes.

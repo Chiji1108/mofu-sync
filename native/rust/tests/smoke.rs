@@ -730,7 +730,7 @@ fn typed_inputs_keep_omitted_columns_and_return_local_changes() -> Result<()> {
     assert_eq!(query.delete_returning()?, vec![cleared]);
     assert!(home.find(notes::key("one"))?.is_none());
 
-    let local = db.upsert(preferences::input(1, "dark"))?;
+    let local = db.upsert(preferences::input("dark"))?;
     assert_eq!(db.find(preferences::key(1))?, Some(local));
     let update = "UPDATE preferences SET value=? RETURNING id,value";
     let change = db.returning(update, ["light"])?;
@@ -766,8 +766,8 @@ fn bulk_rollback_and_result_order() -> Result<()> {
 #[test]
 fn form_validation_checks_unicode_and_omitted_fields() -> Result<()> {
     use generated::{MofuScopes, preferences};
-    let first = preferences::input(1, "🍵".repeat(50));
-    let too_long = preferences::input(2, "🍵".repeat(49) + "e\u{0301}");
+    let first = preferences::input("🍵".repeat(50));
+    let too_long = preferences::input("🍵".repeat(49) + "e\u{0301}");
     first.validate()?;
     let Err(Error::Validation(error)) = too_long.validate() else {
         panic!("expected maxLength");
@@ -782,7 +782,7 @@ fn form_validation_checks_unicode_and_omitted_fields() -> Result<()> {
             .validate()
             .is_err()
     );
-    assert!(preferences::input(1, "\0").validate().is_err());
+    assert!(preferences::input("\0").validate().is_err());
     assert!(
         preferences::TABLE
             .validate(&preferences::Row::new(1, ""))
@@ -1046,4 +1046,21 @@ async fn retry_held_actor_after_server_delay() -> Result<()> {
         result = home.hold(Duration::from_secs(30)) => panic!("hold ended: {result:?}"),
         result = tokio::time::timeout(Duration::from_secs(10), drained) => result.unwrap(),
     }
+}
+
+#[test]
+fn local_row_ids() -> Result<()> {
+    use generated::preferences;
+
+    let db = SCHEMA.in_memory()?;
+    let first = db.insert_returning(preferences::input("light"))?;
+    let saved = db.upsert_many([
+        preferences::input("new"),
+        preferences::input("dark").set(preferences::ID, first.id),
+        preferences::input("zero").set(preferences::ID, 0),
+    ])?;
+    assert_eq!(saved.iter().map(|row| row.id).collect::<Vec<_>>(), [2, 1, 0]);
+    let row = db.find(preferences::key(first.id))?.unwrap();
+    assert_eq!(row.value, "dark");
+    Ok(())
 }

@@ -41,7 +41,7 @@ Run `pnpm --dir examples/notes local` from the checkout. The script opens a temp
 ```ts title="notes/local.ts"
 import assert from 'node:assert/strict'
 import { add, avg, sum } from '@mofu-sync/orm'
-import { notes, open } from './generated/mofu.ts'
+import { notes, open, preferences } from './generated/mofu.ts'
 
 await using db = await open(':memory:')
 const home = db.notebook('home')
@@ -135,11 +135,40 @@ Import the generated `MofuScopes` trait and `notes` module. Use `SCHEMA.open(pat
 | Update | Apply the supplied assignments to rows selected by a filter. Unchanged rows are skipped. |
 | Insert many or upsert many | Run a sequence in one local transaction. Returned rows follow input order, including repeated keys. Let a failure escape the transaction to roll back every write. |
 
-Omission, null and a default are distinct. `Notes.input` and `notes::input` require fields that lack a default and cannot be null. Add an optional value with `.set`. Omitting a draft preserves it on conflict. Supplying `null`, `nil` or `None` clears it. An omitted counter keeps its previous value. To count an event use an increment on the current row.
+Omission, null and a default are distinct. `Notes.input` and `notes::input` require fields you must supply on insert. SQLite can supply defaults and generate a local integer key. Add an optional value with `.set`. Omitting a draft preserves it on conflict. Supplying `null`, `nil` or `None` clears it. An omitted counter keeps its previous value. To count an event use an increment on the current row.
 
 For a composite key, supply every component in the generated key factory or pass a named object in TypeScript. An actor scope fills in its own part. If the primary key is globally unique, an upsert in another actor fails. To reuse identifiers across actors, include the required actor column in the physical primary key.
 
 Use `updateReturning` and `deleteReturning` on Swift and Kotlin, `update_returning` and `delete_returning` on Rust, or `{ returning: true }` on TypeScript. Returned values describe the local statement, before later trigger edits or a server decision. A multi-row update has no guaranteed return order.
+
+### Let SQLite assign a local ID
+
+Declare a single `rowId()` primary key on a local table. Leave it out of the input to let SQLite allocate the integer. Read the assigned ID from the returned row. An explicit `0` is a real key and `null` is invalid.
+
+```ts title="notes/mofu.schema.ts"
+preferences: table(
+  {
+    id: rowId(),
+    value: text().min(1).max(50),
+  },
+  { key: 'id' },
+),
+```
+
+```ts title="notes/local.ts"
+const created = await db.insert(preferences, { value: 'light' })
+const updated = await db.upsert(preferences, { id: created.id, value: 'dark' })
+```
+
+| SDK | Insert and return a row |
+| --- | --- |
+| Swift | `let created = try await db.insert(Preferences.input(value: "light"))` |
+| Kotlin | `val created = db.insert(Preferences.input("light"))` |
+| Rust | `let created = db.insert_returning(preferences::input("light"))?;` |
+
+An upsert without a generated key creates a new row each time. To update a specific row, supply the saved key in the input. For example, use `Preferences.input(value: "dark").set(Preferences.id, created.id)` in Swift. A batch can mix both kinds of input.
+
+SQLite may reuse deleted IDs. `mofu pull` preserves an existing `AUTOINCREMENT` declaration and its sequence on the original database. Different devices allocate IDs independently. For a shared table, use a [globally unique ID](/docs/sdk/relationships) or plan a [key migration](/docs/sdk/sqlite) first.
 
 ## Select and aggregate
 

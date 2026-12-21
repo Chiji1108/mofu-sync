@@ -20,6 +20,9 @@ test('pull, baseline adoption, a fresh database and an additive migration retain
     CREATE INDEX labels ON entries(label);
     INSERT INTO entries (id,label) VALUES ('a','private data');
     CREATE TABLE logs (message TEXT);
+    CREATE TABLE history (id INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL);
+    INSERT INTO history VALUES (50,'deleted');
+    DELETE FROM history;
     CREATE TRIGGER entries AFTER INSERT ON entries BEGIN INSERT INTO logs VALUES(NEW.label); END;`)
   original.close()
   const before = readFileSync(dbFile)
@@ -30,6 +33,7 @@ test('pull, baseline adoption, a fresh database and an additive migration retain
   const file = resolve(root, 'mofu.schema.ts')
   const get = () => readFileSync(file, 'utf8')
   assert.doesNotMatch(get(), /private data/)
+  assert.match(get(), /"id": rowId\(\)/)
   run('generate')
   run('generate', '--check')
   const verification = run('check', '--from', 'existing.db')
@@ -48,6 +52,9 @@ test('pull, baseline adoption, a fresh database and an additive migration retain
   assert.deepEqual((await old.sql("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'mofu_*' ORDER BY name"))
     .map((r: { name: string }) => r.name), ['mofu_migrations', 'mofu_versions'])
   assert.equal((await old.delivery().get()).needsSync, false)
+  const saved = await old.insert(local.history, { label: 'new' })
+  assert.equal(saved.id, 51)
+  assert.equal((await old.find(local.history, saved.id)).label, 'new')
   await assert.rejects(local.open({ database: source, pollInterval: -1 }), /pollInterval/)
   const settings = await local.open({ file: resolve(root, 'account.db'), identity: 'one' })
   await settings.close()

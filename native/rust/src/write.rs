@@ -75,6 +75,7 @@ impl<R: Record> Input<R> {
                 vec!["?"; names.len()].join(",")
             )
         };
+        let upsert = upsert && table.row_id.is_none_or(|name| values.contains_key(name));
         if upsert {
             if table.key.is_empty()
                 || table

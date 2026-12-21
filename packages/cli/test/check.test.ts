@@ -3,8 +3,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { test, type TestContext } from 'node:test'
-import { boolean, integer, schema, table, text } from '@mofu-sync/definition/schema'
-import { checkedHistory, difference, history, writeMigration } from '../src/migrations.ts'
+import { boolean, integer, rowId, schema, table, text } from '@mofu-sync/definition/schema'
+import { checkedHistory, difference, history, verifyDatabase, writeMigration } from '../src/migrations.ts'
 import { pull } from '../src/pull.ts'
 
 function temp(t: TestContext) {
@@ -267,4 +267,27 @@ test('pull explains when an existing primary key has different equality from syn
   const result = pull(file, config)
   assert.ok(result.warnings.some(warning => warning.includes('NOCASE') && warning.includes('BINARY')))
   assert.match(readFileSync(dir + '/migrations/0000_baseline/device.sql', 'utf8'), /COLLATE NOCASE/)
+})
+
+test('pull only recognizes a SQLite rowid alias and rejects false claims in reviewed SQL', t => {
+  const root = temp(t)
+  const file = root + '/ids.sqlite'
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE auto (id INTEGER PRIMARY KEY);
+    CREATE TABLE another (id INTEGER, PRIMARY KEY(id DESC));
+    CREATE TABLE descending (id INTEGER PRIMARY KEY DESC);
+    CREATE TABLE ordinary (id INT PRIMARY KEY NOT NULL);
+    CREATE TABLE composite (id INTEGER, stamp TEXT, PRIMARY KEY(id,stamp));
+    CREATE TABLE compact (id INTEGER PRIMARY KEY) WITHOUT ROWID;
+  `)
+  pull(file, root + '/mofu.config.ts')
+  const definition = readFileSync(root + '/mofu.schema.ts', 'utf8')
+  assert.equal(definition.match(/rowId\(\)/g)?.length, 2)
+  const description = history(root + '/migrations').schema
+  assert.deepEqual(description.tables.filter(t => t.columns[0]?.generated).map(t => t.name), ['auto', 'another'])
+  for (const name of ['descending', 'ordinary', 'compact']) {
+    const mismatch = schema({ [name]: table({ id: rowId() }, { key: 'id' }) })
+    assert.throws(() => verifyDatabase(db, mismatch, []), /alias for SQLite rowid/)
+  }
 })

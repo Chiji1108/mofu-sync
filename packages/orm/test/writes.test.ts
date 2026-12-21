@@ -95,3 +95,19 @@ test('bulk writes keep input order, handle mixed shapes and roll back rows and o
   assert.deepEqual(await db.insertMany(preferences, prefs), prefs)
   assert.deepEqual(await db.upsertMany(preferences, prefs), prefs)
 })
+
+test('SQLite assigns a local rowid for omitted keys and preserves explicit keys in mixed batches', async () => {
+  await using db = await open(':memory:')
+  const first = await db.insert(preferences, { value: 'light' })
+  const saved = await db.upsertMany(preferences, [
+    { value: 'new' },
+    { id: first.id, value: 'dark' },
+    { id: 0, value: 'zero' },
+  ])
+  assert.deepEqual(saved.map(row => row.id), [2, 1, 0])
+  assert.equal((await db.find(preferences, first.id))?.value, 'dark')
+  assert.deepEqual(preferences.insertSchema.jsonSchema().required, ['value'])
+  assert.equal(preferences.insertSchema.validate({ id: null, value: 'blue' }).issues?.[0]?.code, 'null')
+  assert.equal((await db.insert(preferences, { id: undefined, value: 'next' })).id, 3)
+  assert.equal((await db.delivery().get()).writes, 0)
+})
