@@ -11,6 +11,17 @@ html {
   scrollbar-gutter: stable;
 }
 
+.prose pre {
+  @apply w-full whitespace-pre-wrap wrap-anywhere max-sm:text-xs;
+  /* Indent soft wraps and leave space beside the copy button. */
+  padding-inline: 2ch 1ch;
+  text-indent: -2ch;
+}
+
+.prose :where(p, li) > code {
+  overflow-wrap: anywhere;
+}
+
 html > body[data-scroll-locked] {
   margin-right: 0px !important;
   --removed-body-scroll-bar-size: 0px !important;
