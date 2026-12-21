@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { open, notebook, notes } from '../../examples/notes/generated/mofu.ts'
+import { open, notes, queries } from '../../examples/notes/generated/mofu.ts'
 import { sqlite } from '../../packages/orm/src/node.ts'
 
 if (!process.argv.includes('--deploy')) throw new Error('Pass --deploy to create a temporary Cloudflare Worker using cf auth.')
@@ -57,9 +57,32 @@ async function check(server: string) {
     const database = sqlite()
     const db = await open({ database, identity: 'demo', server, token: async () => token, pollInterval: false })
     try {
-      if (first) await db.insert(notes, { id: 'one', title: 'Cloudflare', notebook: room, views: 2 })
-      await db.actor(notebook, room).sync({ signal: AbortSignal.timeout(25_000) })
-      assert.equal((await db.from(notes).first())?.views, 2)
+      const home = db.notebook(room)
+      if (first) {
+        await home.insert(notes, { id: 'one', title: 'Draft', draft: 'Private', views: 2 })
+        const saved = await home.upsert(notes, { id: 'one', title: 'Cloudflare' })
+        assert.equal(saved.draft, 'Private')
+        assert.equal((await home.delivery().get()).needsSync, true)
+      }
+      const sync = () => home.sync({ signal: AbortSignal.timeout(25_000) })
+      await sync()
+      const copy = await home.find(notes, 'one')
+      assert.equal(copy?.title, 'Cloudflare')
+      assert.equal(copy?.views, 2)
+      assert.equal(copy?.draft, first ? 'Private' : null)
+      assert.equal(await home.from(notes).where(notes.search('Private')).count(), first ? 1 : 0)
+      const { value } = await home.profile(reader => queries.viewBuckets.read(reader, { through: 2 }))
+      assert.deepEqual(value.map(row => row.total), [0, 0, 1])
+      assert.equal((await home.delivery().get()).needsSync, false)
+      if (!first) {
+        // A server rejection can leave the actor version unchanged.
+        await home.byKey(notes, 'one').update({ title: ' ' })
+        await sync()
+        const delivery = await home.delivery().get()
+        assert.equal(delivery.failures, 1)
+        assert.equal(delivery.needsSync, false)
+        assert.equal((await home.find(notes, 'one'))?.title, 'Cloudflare')
+      }
     } finally {
       db.close()
       await database.close()
