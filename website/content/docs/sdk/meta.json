@@ -1,0 +1,16 @@
+{
+  "title": "Generated SDKs",
+  "pages": [
+    "index",
+    "clients",
+    "requests",
+    "relationships",
+    "delivery",
+    "files",
+    "sqlite",
+    "widgets",
+    "testing",
+    "extensions",
+    "custom"
+  ]
+}

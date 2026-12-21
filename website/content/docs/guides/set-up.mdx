@@ -1,182 +1,44 @@
 ---
-title: Add Mofu to a new app
-description: Every file a browser app and its Worker need to sync one table, and what each one does.
+title: Start a project
+description: Create a schema and generate SDKs from a new folder.
 ---
 
-You're building an app and want its data on every device. This guide walks through every file in the smallest app that
-syncs, a todo list, in the order you would write them. The [quickstart](/docs/quickstart) runs the same app; this guide
-takes it apart.
+Mofu is pre-release. Use this checkout with Node 26 and pnpm 12. For the quickest experiment, run the [two-tab demo](/docs/quickstart). For a database with existing rows, start with [`mofu pull`](/docs/sdk/sqlite).
 
-<Callout title="Not released" type="warn">
-Nothing is published to npm yet, so the packages come from the repository's workspace. The app is `examples/quickstart`.
-</Callout>
+## Start with a new schema
 
-## What you'll build
+Run these commands from the repository root. The new folder sits inside the Notes example so it can resolve the workspace packages. It does not replace the example's configuration.
 
-| File | Purpose |
-| --- | --- |
-| `columns.ts` | Columns shared by the server and the browser |
-| `server/schema.ts`, `server/sync.ts` | The server's table and the kind of sync actor |
-| `server/list.ts`, `server/worker.ts` | The sync actor and the Worker in front of it |
-| `src/schema.ts`, `src/db.ts`, `src/sync.ts` | The browser's table, its database, and Mofu |
-| `mofu.config.ts`, `cloudflare.config.ts`, `vite.config.ts` | What is generated, what is deployed, and how the app is served |
-
-<Steps>
-<Step>
-
-### Define what is synced
-
-Write the columns once and use them on both sides:
-
-```ts title="quickstart/columns.ts"
-export const todo = {
-  id: text().primaryKey(),
-  title: text().notNull(),
-  done: integer({ mode: 'boolean' }).notNull().default(false),
-  createdAt: integer().notNull(),
-}
+```sh
+pnpm install --frozen-lockfile
+cd examples/notes
+mkdir playground && cd playground
+pnpm exec mofu init --targets server,typescript,swift,kotlin,rust
+pnpm exec mofu migrate --name initial
+pnpm exec mofu check
+pnpm exec mofu generate --check
 ```
 
-Pass the server's table to `synced`, and pass the tables of one kind of sync actor to `define`:
+`init` writes a schema with a todo table and a project configuration. By default it selects `server,typescript`. Specify only the targets you use. Set the Kotlin package name and output paths in `mofu.config.ts`. Relative paths resolve from that file.
 
-```ts title="quickstart/server/schema.ts"
-export const todos = synced(sqliteTable('todos', todo))
+## Open the generated database
+
+Create `play.ts` in the new folder and run `node play.ts`. No network connection is needed.
+
+```ts
+import { sqlite } from '@mofu-sync/orm/node'
+import { open, todos } from './generated/mofu.ts'
+
+const database = sqlite()
+const db = await open({ database })
+await db.insert(todos, { id: crypto.randomUUID(), title: 'Get milk', createdAt: Date.now() })
+console.log(await db.from(todos).where({ done: false }).all())
+db.close()
+await database.close()
 ```
 
-```ts title="quickstart/server/sync.ts"
-export const list = define('list', schema)
-```
+`sqlite()` opens an in-memory database. Provide a file path to persist it. This row is private because its list id is null. For a shared list, add a server and identity at open and assign the row to an actor id.
 
-The browser's table has one extra column, which stores the sync actor a row belongs to
-([Synced tables](/docs/concepts/synced-tables#the-same-table-on-a-device)):
+## Add a runtime
 
-```ts title="quickstart/src/schema.ts"
-export const todos = sqliteTable('todos', { list: text(), ...todo })
-```
-
-</Step>
-<Step>
-
-### Generate the definition and the migrations
-
-`mofu.config.ts` lists your definitions and says where to write the client's copy:
-
-```ts title="quickstart/mofu.config.ts"
-export default config({ definitions: [list], manifests: './sync', generate: { typescript: './src/sync.gen.ts' }, migrations: ['./drizzle'] })
-```
-
-```bash
-pnpm mofu generate
-```
-
-Drizzle Kit generates the migrations, one set for each side. Commit both sets, along with the output of `mofu generate`.
-`mofu generate --watch` regenerates as the tables change, and `mofu generate --check && mofu check` in CI fails when
-a committed file is out of date.
-
-</Step>
-<Step>
-
-### Write the sync actor
-
-Create a Durable Object that extends `SyncActor`. Give it the definition, its own migrations, and the rules for who may
-do what:
-
-```ts title="quickstart/server/list.ts"
-export class ListActor extends SyncActor {
-  mofu = mofu(this.ctx, {
-    definition: list,
-    migrate: (db) => migrate(db, migrations),
-    // Who may connect, and who may write each table. Here anyone may, as there is no sign-in.
-    connect: () => 'write',
-    write: { todos: 'anyone' },
-  })
-}
-```
-
-An app with users answers `connect` and `write` from its own rows ([Access control](/docs/concepts/access-control)).
-
-</Step>
-<Step>
-
-### Put a Worker in front
-
-The Worker says who is asking, and `routeSync` routes the request to the right actor:
-
-```ts title="quickstart/server/worker.ts"
-export default {
-  fetch: (request, env) => routeSync(request, { actors: { list: env.LISTS }, identity: 'guest' }),
-} satisfies ExportedHandler<{ LISTS: DurableObjectNamespace<ListActor> }>
-```
-
-The actor is a Durable Object with SQLite storage, and any request whose path begins with `/sync` reaches the Worker
-before the page does:
-
-```ts title="quickstart/cloudflare.config.ts"
-assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/sync/*'] },
-exports: { ListActor: exports.durableObject({ storage: 'sqlite' }) },
-env: { LISTS: bindings.durableObject({ worker: name, exportName: 'ListActor' }) },
-```
-
-</Step>
-<Step>
-
-### Open the database and hand it to Mofu
-
-The browser's database belongs to your app, and you open it the way any app would. `reactive: true` is how Mofu learns
-about a write:
-
-```ts title="quickstart/src/db.ts"
-export const client = new SQLocalDrizzle({ databasePath: `quickstart-${device}.sqlite3`, reactive: true })
-export const db = drizzle(client.driver, client.batchDriver, { schema })
-
-// The SQL files Drizzle Kit wrote, run once each. An app with its own way of running migrations uses that.
-const files = Object.values(import.meta.glob<string>('../drizzle/*.sql', { query: '?raw', import: 'default', eager: true }))
-export const migrate = migrations(client, files)
-```
-
-```ts title="quickstart/src/sync.ts"
-export const sync = await mofu({
-  database: sqlocal(client),
-  migrate,
-  identity: 'guest',
-  schema,
-  definitions: [list],
-  server: `${location.origin}/sync`,
-})
-
-// One list, which everybody who opens this page shares. Holding it keeps its rows on this device and up to date.
-export const everyone = sync.actor(list, 'everyone')
-everyone.hold()
-```
-
-From here on, your app reads and writes `todos` with Drizzle. Nothing else is needed.
-
-</Step>
-<Step>
-
-### Serve the page cross-origin isolated
-
-SQLite in a browser keeps a database only on a page that is cross-origin isolated. In development, SQLocal's Vite plugin
-takes care of this:
-
-```ts title="quickstart/vite.config.ts"
-export default defineConfig({ plugins: [react(), sqlocal(), cloudflare()] })
-```
-
-Once deployed, the page has to send the two headers itself ([Deploy to Cloudflare](/docs/guides/deploy#the-page-is-cross-origin-isolated)).
-
-</Step>
-</Steps>
-
-## What to watch for
-
-- **A Drizzle write runs only when you await it.** `void db.insert(…)` writes nothing and reports nothing.
-- **Generate keys on the device.** Use `crypto.randomUUID()`, never an incrementing number.
-- **Commit the output of `mofu generate`.** `mofu breaking` reads it from an older commit to tell you whether an app built
-  at that commit can still sync.
-
-## Next steps
-
-- [Sign users in](/docs/guides/sign-in) and set who may do what
-- [Show sync status and failed writes](/docs/guides/show-sync-status)
-- Concepts: [Sync actors](/docs/concepts/sync-actors), [Synced tables](/docs/concepts/synced-tables)
+Use [the SDK setup for your language](/docs/sdk/clients). The browser example uses SQLocal and React. The Worker imports the generated server file and `@mofu-sync/durable-objects`. [Give it an access policy](/docs/build/cloudflare), then [deploy it](/docs/guides/deploy). See the [package list](/docs/reference/packages) for dependencies.

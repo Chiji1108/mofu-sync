@@ -1,6 +1,6 @@
 // A sync contract as data: what a sync actor and every device of an app
 // must agree on. A sync definition is written once, in TypeScript, beside
-// the server's tables (`@mofu-sync/drizzle`); the part of it a device
+// the server's tables (`@mofu-sync/orm/schema`); the part of it a device
 // needs is the contract, and `mofu generate` writes that out as a manifest
 // and as a file of code for each platform, and those are committed.
 //
@@ -50,7 +50,7 @@ export type ColumnDefinition = {
    * of the column's format.
    */
   representation: (typeof representations)[number]
-  /** For `payload`: the name of the format, which each side has a library for. */
+  /** The payload codec name or versioned extension contract. */
   format?: string
   /** The column holds a reference to an attachment: bytes kept outside the row. It is text, and a `value` column. */
   attachment?: boolean
@@ -130,9 +130,15 @@ export function manifestOf(value: unknown): Manifest {
   }
   const text = (v: unknown) => typeof v === 'string' && v !== ''
   const texts = (v: unknown) => Array.isArray(v) && v.every(text)
-  const members = (v: unknown, at: string, needed: Record<string, (v: unknown) => boolean>, optional: Record<string, (v: unknown) => boolean> = {}) => {
+  const members = (
+    v: unknown,
+    at: string,
+    needed: Record<string, (v: unknown) => boolean>,
+    optional: Record<string, (v: unknown) => boolean> = {},
+  ) => {
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return fail(`${at} is not an object`)
-    for (const [name, is] of Object.entries(needed)) if (!is((v as Record<string, unknown>)[name])) fail(`${at} has no "${name}", or not one of its type`)
+    for (const [name, is] of Object.entries(needed))
+      if (!is((v as Record<string, unknown>)[name])) fail(`${at} has no "${name}", or not one of its type`)
     for (const [name, held] of Object.entries(v)) {
       if (name in needed) continue
       if (!(name in optional)) fail(`${at} has "${name}", which is no part of a manifest`)
@@ -144,11 +150,24 @@ export function manifestOf(value: unknown): Manifest {
   members(value, 'it', { actor: text, tables: Array.isArray })
   const manifest = value as Manifest
   manifest.tables.forEach((t: unknown, i) => {
-    members(t, `table ${i}`, { name: text, key: (v) => texts(v) && (v as unknown[]).length > 0, columns: Array.isArray, paged: bool }, { partitionBy: text, parent: (v) => typeof v === 'object' && v !== null })
+    members(
+      t,
+      `table ${i}`,
+      { name: text, key: (v) => texts(v) && (v as unknown[]).length > 0, columns: Array.isArray, paged: bool },
+      { partitionBy: text, parent: (v) => typeof v === 'object' && v !== null },
+    )
     const table = t as TableDefinition
-    table.columns.forEach((c: unknown, j) => members(c, `column ${j} of "${table.name}"`, { name: text, type: among(types), nullable: bool, representation: among(representations) }, { format: text, attachment: bool }))
+    table.columns.forEach((c: unknown, j) =>
+      members(
+        c,
+        `column ${j} of "${table.name}"`,
+        { name: text, type: among(types), nullable: bool, representation: among(representations) },
+        { format: text, attachment: bool },
+      ),
+    )
     if (table.parent) members(table.parent, `the parent of "${table.name}"`, { table: text, by: texts })
-    for (const name of [...table.key, ...(table.partitionBy ? [table.partitionBy] : []), ...(table.parent?.by ?? [])]) if (!table.columns.some((c) => c.name === name)) fail(`"${table.name}" has no column "${name}"`)
+    for (const name of [...table.key, ...(table.partitionBy ? [table.partitionBy] : []), ...(table.parent?.by ?? [])])
+      if (!table.columns.some((c) => c.name === name)) fail(`"${table.name}" has no column "${name}"`)
   })
   return manifest
 }
@@ -161,7 +180,8 @@ export function manifestOf(value: unknown): Manifest {
 export function breaks(older: Manifest, newer: Manifest): string[] {
   if (older.actor !== newer.actor) return [`the sync actor was "${older.actor}", and is "${newer.actor}"`]
   const same = (x: unknown, y: unknown) => JSON.stringify(x) === JSON.stringify(y)
-  const said = (c: ColumnDefinition) => `${c.type}${c.nullable ? '' : ' not null'}${c.representation === 'value' ? '' : `, a ${c.representation}${c.format ? ` of ${c.format}` : ''}`}${c.attachment ? ', an attachment' : ''}`
+  const said = (c: ColumnDefinition) =>
+    `${c.type}${c.nullable ? '' : ' not null'}${c.representation === 'value' ? '' : `, a ${c.representation}`}${c.format ? ` of ${c.format}` : ''}${c.attachment ? ', an attachment' : ''}`
   const parent = (t: TableDefinition) => (t.parent ? `"${t.parent.table}" by (${t.parent.by.join(', ')})` : 'no row')
   return older.tables.flatMap((was) => {
     const now = newer.tables.find((t) => t.name === was.name)
@@ -169,15 +189,25 @@ export function breaks(older: Manifest, newer: Manifest): string[] {
     const had = new Set(was.columns.map((c) => c.name))
     return [
       ...(same(was.key, now.key) ? [] : [`"${was.name}" had the key (${was.key.join(', ')}), and has (${now.key.join(', ')})`]),
-      ...(was.partitionBy === now.partitionBy ? [] : [`"${was.name}" was ${was.partitionBy ? `partitioned by "${was.partitionBy}"` : 'not partitioned'}, and is ${now.partitionBy ? `partitioned by "${now.partitionBy}"` : 'not partitioned'}`]),
-      ...(was.paged === now.paged ? [] : [`"${was.name}" was ${was.paged ? 'held by the page' : 'held whole'}, and is ${now.paged ? 'held by the page' : 'held whole'}`]),
+      ...(was.partitionBy === now.partitionBy
+        ? []
+        : [
+            `"${was.name}" was ${was.partitionBy ? `partitioned by "${was.partitionBy}"` : 'not partitioned'}, and is ${now.partitionBy ? `partitioned by "${now.partitionBy}"` : 'not partitioned'}`,
+          ]),
+      ...(was.paged === now.paged
+        ? []
+        : [
+            `"${was.name}" was ${was.paged ? 'held by the page' : 'held whole'}, and is ${now.paged ? 'held by the page' : 'held whole'}`,
+          ]),
       ...(same(was.parent, now.parent) ? [] : [`a row of "${was.name}" followed ${parent(was)}, and follows ${parent(now)}`]),
       ...was.columns.flatMap((c) => {
         const d = now.columns.find((d) => d.name === c.name)
         if (!d) return [`"${was.name}"."${c.name}" is synced no more`]
         return said(c) === said(d) ? [] : [`"${was.name}"."${c.name}" was ${said(c)}, and is ${said(d)}`]
       }),
-      ...now.columns.filter((c) => !had.has(c.name) && !c.nullable).map((c) => `"${was.name}"."${c.name}" is new and may not be null: an older app makes rows without it`),
+      ...now.columns
+        .filter((c) => !had.has(c.name) && !c.nullable)
+        .map((c) => `"${was.name}"."${c.name}" is new and may not be null: an older app makes rows without it`),
     ]
   })
 }
@@ -244,9 +274,7 @@ export function digest(manifest: Manifest): string {
 
 // SHA-256 (FIPS 180-4), written out because a digest is worked out where a
 // definition is made, at once, and the runtimes' own are not all at once.
-const K = Uint32Array.from(
-  [...primes(64)].map((p) => Math.floor((Math.cbrt(p) % 1) * 2 ** 32)),
-)
+const K = Uint32Array.from([...primes(64)].map((p) => Math.floor((Math.cbrt(p) % 1) * 2 ** 32)))
 
 function* primes(count: number) {
   for (let n = 2, found = 0; found < count; n++) {

@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "name": "pages",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "title",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "body",
+          "kind": "map",
+          "nullable": false,
+          "local": false,
+          "default": "{}",
+          "extension": {
+            "id": "mofu.rich-text",
+            "version": 1,
+            "storage": "operations",
+            "type": "RichText",
+            "empty": true,
+            "typescript": "@mofu-sync/rich-text",
+            "swift": "MofuRichText",
+            "kotlin": "dev.mofusync.richtext",
+            "artifact": "dev.mofusync:mofu-rich-text",
+            "rust": "mofu-rich-text"
+          }
+        },
+        {
+          "name": "checklist",
+          "kind": "map",
+          "nullable": false,
+          "local": false,
+          "default": "{}",
+          "extension": {
+            "id": "mofu.ordered-list",
+            "version": 1,
+            "storage": "operations",
+            "type": "OrderedList",
+            "empty": true,
+            "typescript": "@mofu-sync/ordered-list",
+            "swift": "MofuOrderedList",
+            "kotlin": "dev.mofusync.orderedlist",
+            "artifact": "dev.mofusync:mofu-ordered-list",
+            "rust": "mofu-ordered-list"
+          }
+        },
+        {
+          "name": "location",
+          "kind": "text",
+          "nullable": true,
+          "local": false,
+          "extension": {
+            "id": "mofu.spatial.point",
+            "version": 1,
+            "storage": "value",
+            "type": "GeoPoint",
+            "tupleIndex": [
+              1,
+              0
+            ],
+            "typescript": "@mofu-sync/spatial",
+            "swift": "MofuSpatial",
+            "kotlin": "dev.mofusync.spatial",
+            "artifact": "dev.mofusync:mofu-spatial",
+            "rust": "mofu-spatial"
+          }
+        },
+        {
+          "name": "accent",
+          "kind": "text",
+          "nullable": true,
+          "local": false,
+          "extension": {
+            "id": "example.color",
+            "version": 1,
+            "type": "ColorCode",
+            "storage": "value",
+            "typescript": "@example/color",
+            "swift": "ExampleColor",
+            "kotlin": "dev.example.color",
+            "artifact": "dev.example:color",
+            "rust": "example-color"
+          }
+        },
+        {
+          "name": "space",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "space"
+      }
+    },
+    {
+      "name": "stock",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "quantity",
+          "kind": "map",
+          "nullable": false,
+          "local": false,
+          "extension": {
+            "id": "mofu.escrow",
+            "version": 1,
+            "storage": "operations",
+            "type": "Escrow",
+            "root": true,
+            "typescript": "@mofu-sync/escrow",
+            "swift": "MofuEscrow",
+            "kotlin": "dev.mofusync.escrow",
+            "artifact": "dev.mofusync:mofu-escrow",
+            "rust": "mofu-escrow"
+          }
+        },
+        {
+          "name": "space",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "space"
+      }
+    }
+  ]
+}

@@ -57,12 +57,28 @@ type Aside = { ask: Ask; page: Page }
 /** A partition of a table, of one actor. One that is not partitioned is one, of null. */
 export type Part = { actor: string; table: string; partition: Value }
 /** An attachment made here, and how far it is sent: the upload it was last told, and the mark of each part storage has taken. */
-export type Sending = { id: string; size: number; type: string; state: 'unsent' | 'tooLarge' | 'idTaken'; upload: string | null; marks: (string | null)[] }
+export type Sending = {
+  id: string
+  size: number
+  type: string
+  state: 'unsent' | 'tooLarge' | 'idTaken'
+  upload: string | null
+  marks: (string | null)[]
+}
 
 /** Another has this database's client id, or the database was set back: the actor has applied what it never sent. */
 export class ClientUnconfirmed extends Error {}
 
-type State = { name: string; id: string | null; cursor: number | null; seen: number; synced_identity: string | null; sent: number | null; last_batch: number; own: string }
+type State = {
+  name: string
+  id: string | null
+  cursor: number | null
+  seen: number
+  synced_identity: string | null
+  sent: number | null
+  last_batch: number
+  own: string
+}
 /** The versions a batch took, after one and through another, and the last operation there was as it was confirmed: what waits of those up to it was made knowing of them. */
 type Known = [after: number, version: number, made: number]
 
@@ -99,7 +115,17 @@ export class Device {
   private rowsAtOnce: number
 
   /** `identity` is whose the database is. `formats` are the libraries of the documents that are in it. */
-  constructor(db: Transactions, options: { identity: string; definitions: readonly Definition[]; formats?: readonly Merged[]; now?(): number; rowsAtOnce?: number; slow?: number }) {
+  constructor(
+    db: Transactions,
+    options: {
+      identity: string
+      definitions: readonly Definition[]
+      formats?: readonly Merged[]
+      now?(): number
+      rowsAtOnce?: number
+      slow?: number
+    },
+  ) {
     this.now = options.now ?? Date.now
     this.slow = options.slow ?? 5000
     this.rowsAtOnce = options.rowsAtOnce ?? 1000
@@ -108,7 +134,10 @@ export class Device {
     this.definitions = new Map(options.definitions.map((d) => [d.manifest.actor, d]))
     if (this.definitions.size !== options.definitions.length) throw new Error('two definitions are of one kind of sync actor')
     const formats = new Map(options.formats?.map((f) => [f.format, f]))
-    for (const { format, manifest: { actor, tables } } of options.definitions) {
+    for (const {
+      format,
+      manifest: { actor, tables },
+    } of options.definitions) {
       if (format !== 1) throw new Error(`the definition of "${actor}" is of a form this client was not built for`)
       const add = (def: TableDefinition): Table => {
         const there = this.tables.get(def.name)
@@ -129,13 +158,19 @@ export class Device {
    * Before the app's migrations. Where its tables are not as this database was last opened with, Mofu's triggers are taken away, for
    * they name those tables: what a migration writes is not recorded. `start` makes them again. `tables` says how they are.
    */
-  prepare(tables: string): Promise<void> {
-    return this.db.transaction(async (sql) => {
-      if ((await sql(`select 1 from sqlite_master where name = 'mofu_client'`)).length === 0) return
+  prepare(tables: string, db = this.db, claim = false): Promise<void> {
+    return db.transaction(async (sql) => {
+      const storage = await sql("select name from sqlite_master where name in ('mofu_catalog', 'mofu_client')")
+      if (storage.some((r) => r.name === 'mofu_catalog'))
+        throw new Error('This database uses native Mofu storage. Open a separate file for TypeScript.')
+      if (storage.length === 0) return
+      if (claim && this.identity) await sql("update mofu_client set account = ? where account = ''", [this.identity])
       const [here] = await sql('select account, tables from mofu_client')
       // Nothing of one person's is sent, or shown through Mofu, as another's: and nothing is done to it for another.
-      if (here && here.account !== this.identity) throw new AnotherIdentityError('this database is of another identity: open one of its own for each')
-      if (here && here.tables !== tables) for (const { name } of await triggers(sql)) await sql(`drop trigger "${name.replaceAll('"', '""')}"`)
+      if (here && here.account !== this.identity)
+        throw new AnotherIdentityError('this database is of another identity: open one of its own for each')
+      if (here && here.tables !== tables)
+        for (const { name } of await triggers(sql)) await sql(`drop trigger "${name.replaceAll('"', '""')}"`)
     })
   }
 
@@ -143,38 +178,71 @@ export class Device {
    * Makes Mofu's tables, and the triggers as the app's tables now are. `only` says whether a contract only adds to
    * the one the outbox was written under: where it does not, what is in the outbox would mean something else, and is handed back.
    */
-  start(newClient: string, { tables = '', only = adds }: { tables?: string; only?: typeof adds } = {}): Promise<void> {
-    return this.db.transaction(async (sql) => {
-      await sql('create table if not exists mofu_client (one integer primary key check (one = 1), client text not null, account text not null, seq integer not null, quiet integer not null, manifests text not null, tables text not null)')
-      await sql('create table if not exists mofu_actors (name text primary key not null, id text, cursor integer, seen integer not null default 0, synced_identity text, sent integer, last_batch integer not null, own text not null default \'[]\')')
+  start(
+    newClient: string,
+    { tables = '', only = adds }: { tables?: string; only?: typeof adds } = {},
+    db = this.db,
+  ): Promise<void> {
+    return db.transaction(async (sql) => {
+      await sql(
+        'create table if not exists mofu_client (one integer primary key check (one = 1), client text not null, account text not null, seq integer not null, quiet integer not null, manifests text not null, tables text not null)',
+      )
+      await sql(
+        "create table if not exists mofu_actors (name text primary key not null, id text, cursor integer, seen integer not null default 0, synced_identity text, sent integer, last_batch integer not null, own text not null default '[]')",
+      )
       // With a rowid: SQLite tells of no write to a table without one, and the app's queries read this.
-      await sql('create table if not exists mofu_rows (actor text not null, "table" text not null, "key" text not null, arrival integer, pending integer, mofu text not null, primary key (actor, "table", "key"))')
+      await sql(
+        'create table if not exists mofu_rows (actor text not null, "table" text not null, "key" text not null, arrival integer, pending integer, mofu text not null, primary key (actor, "table", "key"))',
+      )
       await sql('create index if not exists mofu_rows_pending on mofu_rows (actor, "table") where pending')
-      await sql('create table if not exists mofu_outbox (seq integer primary key, actor text not null, "table" text not null, "key" text not null, op text not null)')
+      await sql(
+        'create table if not exists mofu_outbox (seq integer primary key, actor text not null, "table" text not null, "key" text not null, op text not null)',
+      )
       await sql('create index if not exists mofu_outbox_key on mofu_outbox (actor, "table", "key")')
       // What is taken in is kept here until it is: the parts of a difference until its last, and within one table what is to be written after all that goes has gone.
-      await sql('create table if not exists mofu_aside (n integer primary key, actor text not null, "table" text not null, "key" text not null, change text not null)')
+      await sql(
+        'create table if not exists mofu_aside (n integer primary key, actor text not null, "table" text not null, "key" text not null, change text not null)',
+      )
       await sql('create index if not exists mofu_aside_key on mofu_aside (actor, "table", "key")')
       await sql('create table if not exists mofu_staged (n integer primary key, new integer not null, rows text not null)')
       // The transaction of the app's whose writes to one sync actor are applied all or none, while it is open: what its operations are marked with, and their bytes.
-      await sql('create table if not exists mofu_atomic (one integer primary key check (one = 1), id integer not null, actor text not null, bytes integer not null)')
+      await sql(
+        'create table if not exists mofu_atomic (one integer primary key check (one = 1), id integer not null, actor text not null, bytes integer not null)',
+      )
       // And the keys of the rows of the table being gone through, with those of the rows that came, went or are now others in the tables gone through before it.
       await sql('create table if not exists mofu_work (n integer primary key, "key" text not null unique)')
-      await sql('create table if not exists mofu_moved ("table" text not null, "key" text not null, ended integer not null, primary key ("table", "key")) without rowid')
-      await sql('create table if not exists mofu_partitions (actor text not null, "table" text not null, "partition" text not null, at integer not null, places text not null, ranges text not null, primary key (actor, "table", "partition"))')
-      await sql('create table if not exists mofu_asked (actor text not null, "table" text not null, "key" text not null, primary key (actor, "table", "key"))')
+      await sql(
+        'create table if not exists mofu_moved ("table" text not null, "key" text not null, ended integer not null, primary key ("table", "key")) without rowid',
+      )
+      await sql(
+        'create table if not exists mofu_partitions (actor text not null, "table" text not null, "partition" text not null, at integer not null, places text not null, ranges text not null, primary key (actor, "table", "partition"))',
+      )
+      await sql(
+        'create table if not exists mofu_asked (actor text not null, "table" text not null, "key" text not null, primary key (actor, "table", "key"))',
+      )
       await sql('create table if not exists mofu_outcomes (id integer primary key, outcome text not null)')
       // The attachments whose bytes are in this device's store: those it made, with how far each is sent, and those it brought here.
-      await sql(`create table if not exists mofu_files (actor text not null, id text not null, size integer not null, type text not null, made integer not null, state text not null, upload text, marks text not null default '[]', primary key (actor, id))`)
+      await sql(
+        `create table if not exists mofu_files (actor text not null, id text not null, size integer not null, type text not null, made integer not null, state text not null, upload text, marks text not null default '[]', primary key (actor, id))`,
+      )
       const manifests = Object.fromEntries([...this.definitions].map(([kind, d]) => [kind, d.manifest]))
-      await sql('insert into mofu_client select 1, ?, ?, 0, 0, ?, ? where not exists (select 1 from mofu_client)', [newClient, this.identity, JSON.stringify(manifests), tables])
+      await sql('insert into mofu_client select 1, ?, ?, 0, 0, ?, ? where not exists (select 1 from mofu_client)', [
+        newClient,
+        this.identity,
+        JSON.stringify(manifests),
+        tables,
+      ])
       const [here] = (await sql('select account, manifests from mofu_client')) as [{ account: string; manifests: string }]
       // `prepare` has refused the database of another. This is for one who calls `start` alone.
-      if (here.account !== this.identity) throw new AnotherIdentityError('this database is of another identity: open one of its own for each')
+      if (here.account !== this.identity)
+        throw new AnotherIdentityError('this database is of another identity: open one of its own for each')
       const there = new Map((await triggers(sql)).map((r) => [r.name, r.sql]))
       for (const t of this.tables.values()) {
         const [unknown] = await sql(t.unknown)
-        if (unknown) throw new Error(`"${t.def.name}" has rows from before it was synced that already name a sync actor, and they would never be sent: leave "${t.def.actor}" null in them, and set it once mofu() has returned`)
+        if (unknown)
+          throw new Error(
+            `"${t.def.name}" has rows from before it was synced that already name a sync actor, and they would never be sent: leave "${t.def.actor}" null in them, and set it once mofu() has returned`,
+          )
         for (const { name, sql: made } of t.triggers) {
           if (there.get(name)?.toLowerCase() !== made.toLowerCase()) {
             await sql(`drop trigger if exists "${name.replaceAll('"', '""')}"`)
@@ -184,7 +252,8 @@ export class Device {
         }
       }
       for (const name of there.keys()) await sql(`drop trigger "${name.replaceAll('"', '""')}"`)
-      for (const [kind, was] of Object.entries(JSON.parse(here.manifests) as Record<string, Manifest>)) await this.renew(sql, kind, was, only)
+      for (const [kind, was] of Object.entries(JSON.parse(here.manifests) as Record<string, Manifest>))
+        await this.renew(sql, kind, was, only)
       await sql('update mofu_client set manifests = ?, tables = ?', [JSON.stringify(manifests), tables])
     })
   }
@@ -193,11 +262,13 @@ export class Device {
     const now = this.definitions.get(kind)?.manifest
     if (JSON.stringify(was) === JSON.stringify(now)) return
     const actors = ((await sql('select * from mofu_actors')) as State[]).filter((a) => kindOf(a.name) === kind)
-    if (!now || !only(was, now)) await hush(sql, async () => {
-      for (const a of actors) await this.reset(sql, a, false, was.tables)
-      // A table that began or ceased to be partitioned has no partition it had.
-      for (const t of now?.tables ?? []) await sql(`delete from mofu_partitions where "table" = ? and ("partition" = 'null') = ?`, [t.name, t.partitionBy ? 1 : 0])
-    })
+    if (!now || !only(was, now))
+      await hush(sql, async () => {
+        for (const a of actors) await this.reset(sql, a, false, was.tables)
+        // A table that began or ceased to be partitioned has no partition it had.
+        for (const t of now?.tables ?? [])
+          await sql(`delete from mofu_partitions where "table" = ? and ("partition" = 'null') = ?`, [t.name, t.partitionBy ? 1 : 0])
+      })
     for (const { name } of actors) {
       // Columns the build before did not know must arrive.
       if (now) await this.forgetCursor(sql, name)
@@ -217,7 +288,15 @@ export class Device {
       const [{ client }] = (await sql('select client from mofu_client')) as [{ client: string }]
       return {
         session: { actor, pages: [], inParts: false, caughtUp: false, pushed: false, asked: new Map(), requests: 0 },
-        hello: { type: 'hello', contract: this.definitions.get(kindOf(actor))!.digest, client: client as string, account: this.identity, actor: a.id, cursor: a.cursor, syncedIdentity: a.synced_identity },
+        hello: {
+          type: 'hello',
+          contract: this.definitions.get(kindOf(actor))!.digest,
+          client: client as string,
+          account: this.identity,
+          actor: a.id,
+          cursor: a.cursor,
+          syncedIdentity: a.synced_identity,
+        },
       }
     })
   }
@@ -231,38 +310,70 @@ export class Device {
       const ops: Operation[] = []
       if (a.sent !== null) {
         // As it was sent.
-        for (const r of await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, a.sent])) {
+        for (const r of await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [
+          a.name,
+          a.sent,
+        ])) {
           const { sent, ...op } = operation(r) as Operation & { sent?: Record<string, { payload: string }> }
           ops.push(sent ? ({ ...op, payloads: sent } as Operation) : op)
         }
       } else {
         // As many as one message may hold, and one at least. What a document has to send is known once it is worked out.
-        const some = await sql('select seq, "table", op from (select *, sum(length(op)) over (order by seq) - length(op) as before from mofu_outbox where actor = ?) where before < ? order by seq', [a.name, BATCH])
+        const some = await sql(
+          'select seq, "table", op from (select *, sum(length(op)) over (order by seq) - length(op) as before from mofu_outbox where actor = ?) where before < ? order by seq',
+          [a.name, BATCH],
+        )
         if (some.length === 0) return undefined
-        ops.push(...some.map((r) => {
-          const { sent, ...op } = operation(r) as Operation & { sent?: unknown }
-          return op as Operation
-        }))
-        const merging = new Set(ops.filter((op) => op.kind === 'update' && Object.keys(op.payloads ?? {}).length > 0).map((op) => op.seq))
+        ops.push(
+          ...some.map((r) => {
+            const { sent, ...op } = operation(r) as Operation & { sent?: unknown }
+            return op as Operation
+          }),
+        )
+        const merging = new Set(
+          ops.filter((op) => op.kind === 'update' && Object.keys(op.payloads ?? {}).length > 0).map((op) => op.seq),
+        )
         await this.write(sql, a.name, ops)
         let bytes = 0
-        const fits = ops.findIndex((op, i) => (bytes += utf8.encode(JSON.stringify(this.tables.get(op.table)!.said(op))).length) > BATCH && i > 0)
+        const fits = ops.findIndex(
+          (op, i) => (bytes += utf8.encode(JSON.stringify(this.tables.get(op.table)!.said(op))).length) > BATCH && i > 0,
+        )
         // The operations of one atomic transaction go in one batch. Where not all of them have room after others, they wait for the
         // next; and they are no more than a batch may hold, so the first of a batch are sent whole.
         const { atomic } = ops[(fits > 0 ? fits : ops.length) - 1]!
         const from = ops.findIndex((op) => op.atomic !== undefined && op.atomic === atomic)
-        const cut = atomic !== undefined && (fits > 0 ? ops[fits]!.atomic === atomic : (await sql(`select 1 from mofu_outbox where actor = ? and seq > ? and op ->> '$.atomic' = ? limit 1`, [a.name, ops.at(-1)!.seq, atomic])).length > 0)
+        const cut =
+          atomic !== undefined &&
+          (fits > 0
+            ? ops[fits]!.atomic === atomic
+            : (
+                await sql(`select 1 from mofu_outbox where actor = ? and seq > ? and op ->> '$.atomic' = ? limit 1`, [
+                  a.name,
+                  ops.at(-1)!.seq,
+                  atomic,
+                ])
+              ).length > 0)
         if (cut && from > 0) ops.length = from
         else if (cut) ops.length = ops.findLastIndex((op) => op.atomic === atomic) + 1
         else if (fits > 0) ops.length = fits
         a.sent = ops.at(-1)!.seq
         // What a document sends is fixed as it is first sent, and the batch is sent again the same. What is written after is another operation.
-        for (const op of ops) if (op.kind === 'update' && merging.has(op.seq)) await sql(`update mofu_outbox set op = json_set(op, '$.sent', json(?)) where seq = ?`, [JSON.stringify(op.payloads), op.seq])
+        for (const op of ops)
+          if (op.kind === 'update' && merging.has(op.seq))
+            await sql(`update mofu_outbox set op = json_set(op, '$.sent', json(?)) where seq = ?`, [
+              JSON.stringify(op.payloads),
+              op.seq,
+            ])
         // Written before it is sent, so that it is this batch that is sent again.
         await sql('update mofu_actors set sent = ?, last_batch = ? where name = ?', [a.sent, a.sent, a.name])
       }
       session.pushed = true
-      return { type: 'push', batch: a.sent, ops: ops.map((op) => this.tables.get(op.table)!.said(op)), own: (JSON.parse(a.own) as Known[]).map(([after, version]): Own[number] => [after, version]) } satisfies Push
+      return {
+        type: 'push',
+        batch: a.sent,
+        ops: ops.map((op) => this.tables.get(op.table)!.said(op)),
+        own: (JSON.parse(a.own) as Known[]).map(([after, version]): Own[number] => [after, version]),
+      } satisfies Push
     })
   }
 
@@ -295,7 +406,12 @@ export class Device {
     // A difference in parts is as large as the actor's tables may be: its parts are kept in the database, and not in memory.
     if (m.more || session.inParts) {
       const rows = m.changes.map((c) => [c.table, mapKey(c.key), JSON.stringify(c)])
-      await this.db.transaction((sql) => sql('insert into mofu_aside (actor, "table", "key", change) select ?, value ->> 0, value ->> 1, value ->> 2 from json_each(?)', [session.actor, JSON.stringify(rows)]))
+      await this.db.transaction((sql) =>
+        sql(
+          'insert into mofu_aside (actor, "table", "key", change) select ?, value ->> 0, value ->> 1, value ->> 2 from json_each(?)',
+          [session.actor, JSON.stringify(rows)],
+        ),
+      )
       session.inParts = true
       if (m.more) return false
     }
@@ -329,16 +445,27 @@ export class Device {
 
     const anew = whole && was !== null && was !== a.synced_identity && a.id === first
     const through = m.batch?.number ?? 0
-    const leaving = m.batch ? (await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, through])).map(operation) : []
+    const leaving = m.batch
+      ? (await sql('select seq, "table", op from mofu_outbox where actor = ? and seq <= ? order by seq', [a.name, through])).map(
+          operation,
+        )
+      : []
     const results = new Map((m.results ?? []).map(([seq, result, reason]) => [seq, { result, reason }]))
     const of = (op: Operation) => results.get(op.seq) ?? { result: 'removed' as const }
-    await this.write(sql, a.name, leaving.filter((op) => of(op).result !== 'applied'))
+    await this.write(
+      sql,
+      a.name,
+      leaving.filter((op) => of(op).result !== 'applied'),
+    )
     await this.keep(sql, a.name, leaving, of)
     if (leaving.length > 0) await sql('delete from mofu_outbox where actor = ? and seq <= ?', [a.name, through])
     if (m.batch && a.sent !== null && a.sent <= through) {
       a.sent = null
       // What is left was made on top of what the batch wrote, whether or not its rows are here. What is written from now on is made on the rows as they are.
-      const [{ last, first }] = (await sql('select (select seq from mofu_client) as last, (select min(seq) from mofu_outbox where actor = ?) as first', [a.name])) as [{ last: number; first: number | null }]
+      const [{ last, first }] = (await sql(
+        'select (select seq from mofu_client) as last, (select min(seq) from mofu_outbox where actor = ?) as first',
+        [a.name],
+      )) as [{ last: number; first: number | null }]
       const own: Known[] = [...JSON.parse(a.own), [m.batch.after, m.batch.version, last]]
       a.own = JSON.stringify(own.filter(([, , made]) => first !== null && first <= made))
     }
@@ -360,25 +487,50 @@ export class Device {
       const keys = [...(sent.get(t.def.name) ?? []), ...(left.get(t.def.name) ?? [])].map((x) => x.key)
       // What came in parts, and where all of the actor's rows came, every row held: named by what reads them, and never held here together.
       const more = async () => {
-        if (!changes) await sql('insert or ignore into mofu_work ("key") select distinct "key" from mofu_aside where actor = ? and "table" = ?', [a.name, t.def.name])
+        if (!changes)
+          await sql(
+            'insert or ignore into mofu_work ("key") select distinct "key" from mofu_aside where actor = ? and "table" = ?',
+            [a.name, t.def.name],
+          )
         if (!whole) return
         for (const all of [t.keys, t.aside]) await sql(`insert or ignore into mofu_work ("key") ${all}`, [a.name])
-        await sql(`insert or ignore into mofu_work ("key") select op -> '$.key' from mofu_outbox where actor = ? and "table" = ?`, [a.name, t.def.name])
+        await sql(`insert or ignore into mofu_work ("key") select op -> '$.key' from mofu_outbox where actor = ? and "table" = ?`, [
+          a.name,
+          t.def.name,
+        ])
       }
-      return { keys, more: changes && !whole ? undefined : more, change: async (held) => {
-        if (whole) for (const k of held.keys()) held.set(k, null)
-        if (t.asked) ranges ??= new Map((await this.partitions(sql, a.name, t)).map((p) => [p.partition, p.ranges]))
-        // Those of the rows looked at now, each row's in the order they came.
-        const of = changes
-          ? [...held.keys()].flatMap((k) => arriving.get(k) ?? [])
-          : (await sql('select change from mofu_aside where actor = ? and "table" = ? and "key" in (select value from json_each(?)) order by n', [a.name, t.def.name, JSON.stringify([...held.keys()])])).map((r) => this.arrived(JSON.parse(r.change as string) as Change))
-        for (const c of of) {
-          const row = held.get(mapKey(c.key)) ?? null
-          // The actor does not know what is held of these, and sends what changed in all of them.
-          if ((t.asked || t.parent) && !(c.kind === 'insert' ? !t.asked || ranges!.get(t.partitionOf(c.values))?.some(([after, through]) => c.arrival > after && (through === null || c.arrival <= through)) : row?.gens.includes(c.gen))) continue
-          held.set(mapKey(c.key), confirm(row, c, t))
-        }
-      } }
+      return {
+        keys,
+        more: changes && !whole ? undefined : more,
+        change: async (held) => {
+          if (whole) for (const k of held.keys()) held.set(k, null)
+          if (t.asked) ranges ??= new Map((await this.partitions(sql, a.name, t)).map((p) => [p.partition, p.ranges]))
+          // Those of the rows looked at now, each row's in the order they came.
+          const of = changes
+            ? [...held.keys()].flatMap((k) => arriving.get(k) ?? [])
+            : (
+                await sql(
+                  'select change from mofu_aside where actor = ? and "table" = ? and "key" in (select value from json_each(?)) order by n',
+                  [a.name, t.def.name, JSON.stringify([...held.keys()])],
+                )
+              ).map((r) => this.arrived(JSON.parse(r.change as string) as Change))
+          for (const c of of) {
+            const row = held.get(mapKey(c.key)) ?? null
+            // The actor does not know what is held of these, and sends what changed in all of them.
+            if (
+              (t.asked || t.parent) &&
+              !(c.kind === 'insert'
+                ? !t.asked ||
+                  ranges!
+                    .get(t.partitionOf(c.values))
+                    ?.some(([after, through]) => c.arrival > after && (through === null || c.arrival <= through))
+                : row?.gens.includes(c.gen))
+            )
+              continue
+            held.set(mapKey(c.key), confirm(row, c, t))
+          }
+        },
+      }
     })
     // Let in anew, as another member than before: what was written as the one before is not sent. What the actor had applied of it was
     // told above, so none of the rest was.
@@ -386,7 +538,15 @@ export class Device {
       a.sent = null
       await this.reset(sql, a)
     }
-    await sql('update mofu_actors set id = ?, cursor = ?, seen = ?, synced_identity = ?, sent = ?, own = ? where name = ?', [a.id, m.version, Math.max(a.seen, m.version), a.synced_identity, a.sent, a.own, a.name])
+    await sql('update mofu_actors set id = ?, cursor = ?, seen = ?, synced_identity = ?, sent = ?, own = ? where name = ?', [
+      a.id,
+      m.version,
+      Math.max(a.seen, m.version),
+      a.synced_identity,
+      a.sent,
+      a.own,
+      a.name,
+    ])
     if (!changes) await sql('delete from mofu_aside where actor = ?', [a.name])
   }
 
@@ -406,41 +566,60 @@ export class Device {
       const { keys: named = [], more, change } = (await of(t)) ?? {}
       const from = t.parent && moved.has(t.parent) ? t.parent : undefined
       if (named.length === 0 && !more && !from) continue
-      if (named.length > 0) await sql('insert or ignore into mofu_work ("key") select value from json_each(?)', [JSON.stringify(named.map(mapKey))])
+      if (named.length > 0)
+        await sql('insert or ignore into mofu_work ("key") select value from json_each(?)', [JSON.stringify(named.map(mapKey))])
       await more?.()
       if (from) await sql(`insert or ignore into mofu_work ("key") ${t.following}`, [actor, from.def.name])
       const [{ count }] = (await sql('select count(*) as count from mofu_work')) as [{ count: number }]
       // So many rows at a time. What is written of them waits until all that goes has gone, as it does where they are looked at together.
       const staged = count > this.rowsAtOnce
-      for (let n = 0; ; ) {
+      for (let n = 0; ;) {
         const page = await sql('select n, "key" as k from mofu_work where n > ? order by n limit ?', [n, this.rowsAtOnce])
         if (page.length === 0) break
         n = page.at(-1)!.n as number
         const all = page.map((r) => JSON.parse(r.k as string) as Key)
         // A key is gone through once, however SQLite wrote it: one written another way than it is here is put after the rest, as it is here.
         const other = all.filter((k, i) => mapKey(k) !== page[i]!.k)
-        if (other.length > 0) await sql('insert or ignore into mofu_work ("key") select value from json_each(?)', [JSON.stringify(other.map(mapKey))])
+        if (other.length > 0)
+          await sql('insert or ignore into mofu_work ("key") select value from json_each(?)', [JSON.stringify(other.map(mapKey))])
         const keys = all.filter((k, i) => mapKey(k) === page[i]!.k)
         if (keys.length === 0) continue
         const rows = await this.look(sql, actor, t, keys, async (held) => {
           // What followed a row that is no more is no more.
           const parents = from ? [...held.values()].flatMap((row) => (row ? [mapKey(t.parentOf(row.values))] : [])) : []
-          const ended = new Set(parents.length === 0 ? [] : (await sql('select "key" as k from mofu_moved where "table" = ? and ended and "key" in (select value from json_each(?))', [from!.def.name, JSON.stringify(parents)])).map((r) => r.k as string))
+          const ended = new Set(
+            parents.length === 0
+              ? []
+              : (
+                  await sql(
+                    'select "key" as k from mofu_moved where "table" = ? and ended and "key" in (select value from json_each(?))',
+                    [from!.def.name, JSON.stringify(parents)],
+                  )
+                ).map((r) => r.k as string),
+          )
           if (ended.size > 0) for (const [k, row] of held) if (row && ended.has(mapKey(t.parentOf(row.values)))) held.set(k, null)
           await change?.(held)
         })
         await this.show(sql, actor, t, rows, staged)
         if (t.followed.length === 0) continue
         const ended = new Set(rows.filter((r) => r.before.was && !r.was?.gens.includes(r.before.was.gens[0]!)))
-        const went = rows.filter((r) => mapKey(r.before.gens) !== mapKey(r.row?.gens ?? []) || ended.has(r)).map((r) => [mapKey(r.key), ended.has(r) ? 1 : 0])
+        const went = rows
+          .filter((r) => mapKey(r.before.gens) !== mapKey(r.row?.gens ?? []) || ended.has(r))
+          .map((r) => [mapKey(r.key), ended.has(r) ? 1 : 0])
         if (went.length === 0) continue
-        await sql('insert into mofu_moved ("table", "key", ended) select ?, value ->> 0, value ->> 1 from json_each(?)', [t.def.name, JSON.stringify(went)])
+        await sql('insert into mofu_moved ("table", "key", ended) select ?, value ->> 0, value ->> 1 from json_each(?)', [
+          t.def.name,
+          JSON.stringify(went),
+        ])
         moved.add(t)
       }
       await sql('delete from mofu_work')
       if (staged) {
-        for (const [isNew, write] of [[0, (rows: string) => sql(t.update, [rows, actor])], [1, (rows: string) => sql(t.insert, [actor, rows])]] as const) {
-          for (let n = 0; ; ) {
+        for (const [isNew, write] of [
+          [0, (rows: string) => sql(t.update, [rows, actor])],
+          [1, (rows: string) => sql(t.insert, [actor, rows])],
+        ] as const) {
+          for (let n = 0; ;) {
             const [next] = await sql('select n, rows from mofu_staged where new = ? and n > ? order by n limit 1', [isNew, n])
             if (!next) break
             await write(next.rows as string)
@@ -454,14 +633,21 @@ export class Device {
   }
   /** Reads some rows as confirmed, lets them be changed, and works out what the app then sees of them. */
   private async look(sql: Run, actor: string, t: Table, keys: Key[], change?: Work['change']): Promise<Looked[]> {
-    const rows = new Map(keys.map((key) => [mapKey(key), { key, before: { was: null, shown: null, gens: [], restarted: {} }, was: null, mine: [], row: null, lives: [] } as Looked]))
+    const rows = new Map(
+      keys.map((key) => [
+        mapKey(key),
+        { key, before: { was: null, shown: null, gens: [], restarted: {} }, was: null, mine: [], row: null, lives: [] } as Looked,
+      ]),
+    )
     const given = JSON.stringify([...rows.values()].map((r) => r.key))
     const all = [...rows.values()]
     for (const r of await sql(t.read, [given, actor, actor])) {
       if (r.mofu === null) continue
       const kept = JSON.parse(r.mofu as string) as Kept
       const shown = kept.gens.length > 0 ? Object.fromEntries(t.columns.map((c, i) => [c, seen(r[`c${i}`])])) : null
-      const was = r.pending ? kept.was! : { gens: kept.gens, versions: kept.versions, restarted: kept.restarted, arrival: r.arrival as number, values: shown! }
+      const was = r.pending
+        ? kept.was!
+        : { gens: kept.gens, versions: kept.versions, restarted: kept.restarted, arrival: r.arrival as number, values: shown! }
       all[r.i as number]!.before = { was, shown, gens: kept.gens, restarted: kept.restarted, known: true }
     }
     const held = new Map([...rows].map(([k, r]) => [k, r.before.was]))
@@ -471,9 +657,11 @@ export class Device {
       const row = rows.get(mapKey(op.key))!
       row.mine.push(op)
       // Of a document it says only that it was written. What was is in the app's table, or was put by as it went from there.
-      if (op.kind === 'update') for (const [c, w] of Object.entries(op.payloads ?? {})) {
-        if (t.merging.has(c) && ofOne(op, c, row.before)) w.payload = t.join(c, w.payload ?? null, row.before.shown![c]!) as string
-      }
+      if (op.kind === 'update')
+        for (const [c, w] of Object.entries(op.payloads ?? {})) {
+          if (t.merging.has(c) && ofOne(op, c, row.before))
+            w.payload = t.join(c, w.payload ?? null, row.before.shown![c]!) as string
+        }
     }
     let parents: Map<string, Looked> | undefined
     if (t.parent) {
@@ -489,7 +677,10 @@ export class Device {
       // What the app saw of the confirmed row has that row's document in it, and is not merged with it again.
       const { shown, was: last } = r.before
       const over = last?.gens.some((g) => r.before.gens.includes(g))
-      const join = (c: string, held: Value, document: Value) => (over && document === shown![c] && held === last!.values[c] && r.before.restarted[c] === last!.restarted[c] ? document : t.join(c, held, document))
+      const join = (c: string, held: Value, document: Value) =>
+        over && document === shown![c] && held === last!.values[c] && r.before.restarted[c] === last!.restarted[c]
+          ? document
+          : t.join(c, held, document)
       Object.assign(r, visible(r.was, r.mine, Object.assign(Object.create(t) as Table, { join }), parents))
     }
     return all
@@ -498,10 +689,17 @@ export class Device {
   private async show(sql: Run, actor: string, t: Table, rows: Looked[], staged = false) {
     const out = { insert: [] as Value[][], update: [] as Value[][], delete: [] as Key[], keep: [] as object[], forget: [] as Key[] }
     for (const { key, before, was, mine, row } of rows) {
-      for (const op of mine) if (op.kind === 'update') for (const [c, w] of Object.entries(op.payloads ?? {})) {
-        // The app's document goes from its table, and the operation is still to be sent, or handed back.
-        if (w.payload && ofOne(op, c, before) && !ofOne(op, c, row)) await sql(`update mofu_outbox set op = json_set(op, ?, ?) where seq = ?`, [`$.payloads.${JSON.stringify(c)}.payload`, w.payload, op.seq])
-      }
+      for (const op of mine)
+        if (op.kind === 'update')
+          for (const [c, w] of Object.entries(op.payloads ?? {})) {
+            // The app's document goes from its table, and the operation is still to be sent, or handed back.
+            if (w.payload && ofOne(op, c, before) && !ofOne(op, c, row))
+              await sql(`update mofu_outbox set op = json_set(op, ?, ?) where seq = ?`, [
+                `$.payloads.${JSON.stringify(c)}.payload`,
+                w.payload,
+                op.seq,
+              ])
+          }
       const values = row && t.columns.map((c) => row.values[c] ?? null)
       if (values && !before.shown) out.insert.push(values)
       else if (values && t.columns.some((c, i) => before.shown![c] !== values[i])) out.update.push(values)
@@ -513,12 +711,21 @@ export class Device {
       const { gens, versions, restarted } = row ?? { gens: [], versions: {}, restarted: {} }
       // One that is confirmed and not seen left the app's table as the row it follows was deleted.
       const apart = mine.length > 0 || !row
-      out.keep.push({ k: key, a: row?.arrival ?? null, p: apart ? 1 : null, m: { gens, versions, restarted, ...(apart && { was }) } satisfies Kept })
+      out.keep.push({
+        k: key,
+        a: row?.arrival ?? null,
+        p: apart ? 1 : null,
+        m: { gens, versions, restarted, ...(apart && { was }) } satisfies Kept,
+      })
     }
     // What goes, goes first: another row may take its place in an index of the app's.
     if (out.delete.length > 0) await sql(t.delete, [actor, JSON.stringify(out.delete)])
     if (staged) {
-      for (const [isNew, rows] of [[0, out.update], [1, out.insert]] as const) if (rows.length > 0) await sql('insert into mofu_staged (new, rows) values (?, ?)', [isNew, JSON.stringify(rows)])
+      for (const [isNew, rows] of [
+        [0, out.update],
+        [1, out.insert],
+      ] as const)
+        if (rows.length > 0) await sql('insert into mofu_staged (new, rows) values (?, ?)', [isNew, JSON.stringify(rows)])
     } else {
       if (out.update.length > 0) await sql(t.update, [JSON.stringify(out.update), actor])
       if (out.insert.length > 0) await sql(t.insert, [actor, JSON.stringify(out.insert)])
@@ -529,17 +736,32 @@ export class Device {
 
   /** Writes into operations what they add to a document: what the app's has, and the confirmed one has not. */
   private async write(sql: Run, actor: string, ops: Operation[]) {
-    const merges = ops.filter((op) => op.kind === 'update' && Object.keys(op.payloads ?? {}).length > 0) as Extract<Operation, { kind: 'update' }>[]
+    const merges = ops.filter((op) => op.kind === 'update' && Object.keys(op.payloads ?? {}).length > 0) as Extract<
+      Operation,
+      { kind: 'update' }
+    >[]
     for (const [name, of] of Map.groupBy(merges, (op) => op.table)) {
       const t = this.tables.get(name)
-      const rows = new Map(t && (await this.look(sql, actor, t, of.map((op) => op.key))).map((r) => [mapKey(r.key), r]))
+      const rows = new Map(
+        t &&
+          (
+            await this.look(
+              sql,
+              actor,
+              t,
+              of.map((op) => op.key),
+            )
+          ).map((r) => [mapKey(r.key), r]),
+      )
       for (const op of of) {
         const row = rows.get(mapKey(op.key))
         const { payloads } = (row?.mine.find((o) => o.seq === op.seq) ?? op) as typeof op
-        op.payloads = Object.fromEntries(Object.entries(payloads!).flatMap(([c, w]) => {
-          const held = row?.was?.gens.includes(op.gen) ? row.was.values[c]! : null
-          return t?.merging.has(c) && w.payload ? [[c, { ...w, payload: t.diff(c, w.payload, held) }]] : []
-        }))
+        op.payloads = Object.fromEntries(
+          Object.entries(payloads!).flatMap(([c, w]) => {
+            const held = row?.was?.gens.includes(op.gen) ? row.was.values[c]! : null
+            return t?.merging.has(c) && w.payload ? [[c, { ...w, payload: t.diff(c, w.payload, held) }]] : []
+          }),
+        )
       }
     }
   }
@@ -551,7 +773,10 @@ export class Device {
     return this.db.transaction(async (sql) => {
       for (const p of parts) {
         await this.know(sql, p.actor)
-        await sql(`insert into mofu_partitions values (?, ?, ?, ?, '[]', '[]') on conflict do update set at = max(at, excluded.at)`, [p.actor, p.table, JSON.stringify(p.partition), now])
+        await sql(
+          `insert into mofu_partitions values (?, ?, ?, ?, '[]', '[]') on conflict do update set at = max(at, excluded.at)`,
+          [p.actor, p.table, JSON.stringify(p.partition), now],
+        )
       }
     })
   }
@@ -572,14 +797,19 @@ export class Device {
       const all = [...new Set([...was, ...left].map((x) => JSON.stringify(x)))]
       if (all.length > was.length || !state) {
         await this.know(sql, p.actor)
-        await sql(`insert into mofu_partitions values (?, ?, ?, ?, ?, '[]') on conflict do update set at = max(at, excluded.at), places = excluded.places`, [p.actor, p.table, JSON.stringify(p.partition), now, `[${all}]`])
+        await sql(
+          `insert into mofu_partitions values (?, ?, ?, ?, ?, '[]') on conflict do update set at = max(at, excluded.at), places = excluded.places`,
+          [p.actor, p.table, JSON.stringify(p.partition), now, `[${all}]`],
+        )
       }
       return !!headOf(ranges) && left.length === 0
     })
   }
   /** Those nobody has held since then leave the device. It is for one that is synced: what leaves can come again, and nothing made here waits. */
   async sweep(actor: string, since: number): Promise<number> {
-    const old = await this.db.transaction((sql) => sql('select 1 from mofu_partitions where actor = ? and at < ? limit 1', [actor, since]))
+    const old = await this.db.transaction((sql) =>
+      sql('select 1 from mofu_partitions where actor = ? and at < ? limit 1', [actor, since]),
+    )
     if (old.length === 0) return 0
     return this.quietly(async (sql) => {
       const [waiting] = await sql('select 1 from mofu_outbox where actor = ? limit 1', [actor])
@@ -595,10 +825,21 @@ export class Device {
     await sql('delete from mofu_partitions where actor = ? and "table" = ? and "partition" = ?', [actor, t.def.name, partition])
     // Those the app sees, and those it has deleted and the actor has not.
     const own = t.def.partitionBy ? await sql(t.keysIn, [actor, partition]) : await sql(t.keys, [actor])
-    const keys = [...own, ...(await sql(`select distinct op -> '$.key' as k from mofu_outbox where actor = ? and "table" = ?`, [actor, t.def.name]))].map((r) => r.k as string)
-    await this.work(sql, actor, (of) => (of !== t ? undefined : { keys: [...new Set(keys)].map((k) => JSON.parse(k) as Key), change: (held) => {
-      for (const [k, row] of held) if (row && (!t.def.partitionBy || t.partitionOf(row.values) === partition)) held.set(k, null)
-    } }))
+    const keys = [
+      ...own,
+      ...(await sql(`select distinct op -> '$.key' as k from mofu_outbox where actor = ? and "table" = ?`, [actor, t.def.name])),
+    ].map((r) => r.k as string)
+    await this.work(sql, actor, (of) =>
+      of !== t
+        ? undefined
+        : {
+            keys: [...new Set(keys)].map((k) => JSON.parse(k) as Key),
+            change: (held) => {
+              for (const [k, row] of held)
+                if (row && (!t.def.partitionBy || t.partitionOf(row.values) === partition)) held.set(k, null)
+            },
+          },
+    )
   }
   /** Whether its newest is here: all of it, where it is not held by the page. */
   async here(p: Part): Promise<boolean> {
@@ -625,7 +866,15 @@ export class Device {
   }
   /** Whether each of these has come, or was found not to be there. */
   fetched(actor: string, table: string, keys: Key[]): Promise<boolean> {
-    return this.db.transaction(async (sql) => (await sql('select 1 from mofu_asked where actor = ? and "table" = ? and "key" in (select value from json_each(?)) limit 1', [actor, table, JSON.stringify(keys)])).length === 0)
+    return this.db.transaction(
+      async (sql) =>
+        (
+          await sql(
+            'select 1 from mofu_asked where actor = ? and "table" = ? and "key" in (select value from json_each(?)) limit 1',
+            [actor, table, JSON.stringify(keys)],
+          )
+        ).length === 0,
+    )
   }
 
   /** What is not here of what is held by somebody, and was not asked for on this connection. */
@@ -647,9 +896,12 @@ export class Device {
         const here = new Map((await this.partitions(sql, session.actor, t)).map((p) => [p.partition, p]))
         for (const { partition } of held.filter((h) => h.actor === session.actor && h.table === table)) {
           const p = here.get(JSON.stringify(partition)) ?? { partition: JSON.stringify(partition), places: [], ranges: [] }
-          for (const next of due(p, t.def.paged)) ask({ type: 'ask', request: session.requests++, table, partition: JSON.parse(p.partition) as Value, ...next })
+          for (const next of due(p, t.def.paged))
+            ask({ type: 'ask', request: session.requests++, table, partition: JSON.parse(p.partition) as Value, ...next })
         }
-        const keys = (await sql('select "key" from mofu_asked where actor = ? and "table" = ? limit ?', [session.actor, table, KEYS])).map((r) => JSON.parse(r.key as string) as Key)
+        const keys = (
+          await sql('select "key" from mofu_asked where actor = ? and "table" = ? limit ?', [session.actor, table, KEYS])
+        ).map((r) => JSON.parse(r.key as string) as Key)
         if (keys.length > 0) ask({ type: 'ask', request: session.requests++, table, keys })
       }
       return asks
@@ -682,15 +934,25 @@ export class Device {
     const at = { actor, table: ask.table }
     if ('keys' in ask) {
       const keys = [...page.rows.map((r) => r.key), ...(page.gone ?? [])]
-      await sql('delete from mofu_asked where actor = ? and "table" = ? and "key" in (select value from json_each(?))', [actor, at.table, JSON.stringify(keys)])
+      await sql('delete from mofu_asked where actor = ? and "table" = ? and "key" in (select value from json_each(?))', [
+        actor,
+        at.table,
+        JSON.stringify(keys),
+      ])
     }
     for (const [partition, ranges] of Map.groupBy(page.ranges, (r) => r.partition)) {
       const was = await this.partition(sql, { ...at, partition })
       const now = join([...(was?.ranges ?? []), ...ranges.map((r): Ranges[number] => [r.after, r.through ?? null])])
       const places = (was?.places ?? []).filter((x) => !reaches(now, x))
-      await sql('insert into mofu_partitions values (?, ?, ?, ?, ?, ?) on conflict do update set places = excluded.places, ranges = excluded.ranges', [actor, at.table, JSON.stringify(partition), this.now(), JSON.stringify(places), JSON.stringify(now)])
+      await sql(
+        'insert into mofu_partitions values (?, ?, ?, ?, ?, ?) on conflict do update set places = excluded.places, ranges = excluded.ranges',
+        [actor, at.table, JSON.stringify(partition), this.now(), JSON.stringify(places), JSON.stringify(now)],
+      )
     }
-    const rows = Map.groupBy(page.rows.filter((r) => r.arrival <= cursor).map((r) => this.arrived(r)), (r) => r.table)
+    const rows = Map.groupBy(
+      page.rows.filter((r) => r.arrival <= cursor).map((r) => this.arrived(r)),
+      (r) => r.table,
+    )
     await this.work(sql, actor, (t) => {
       const of = rows.get(t.def.name)
       return of && { keys: of.map((r) => r.key), change: (held) => of.forEach((r) => held.set(mapKey(r.key), confirm(null, r, t))) }
@@ -698,10 +960,16 @@ export class Device {
   }
 
   private async partitions(sql: Run, actor: string, t: Table) {
-    return ((await sql('select * from mofu_partitions where actor = ? and "table" = ?', [actor, t.def.name])) as Partition[]).map(parsed)
+    return ((await sql('select * from mofu_partitions where actor = ? and "table" = ?', [actor, t.def.name])) as Partition[]).map(
+      parsed,
+    )
   }
   private async partition(sql: Run, p: Part) {
-    const [found] = (await sql('select * from mofu_partitions where actor = ? and "table" = ? and "partition" = ?', [p.actor, p.table, JSON.stringify(p.partition)])) as Partition[]
+    const [found] = (await sql('select * from mofu_partitions where actor = ? and "table" = ? and "partition" = ?', [
+      p.actor,
+      p.table,
+      JSON.stringify(p.partition),
+    ])) as Partition[]
     return found && parsed(found)
   }
 
@@ -713,7 +981,13 @@ export class Device {
     await this.write(sql, a.name, ops)
     await sql('delete from mofu_outbox where actor = ?', [a.name])
     await this.work(sql, a.name, (t) => ({ keys: ops.filter((o) => o.table === t.def.name).map((o) => o.key) }))
-    await this.keep(sql, a.name, ops, (op) => ({ result: all || (a.sent !== null && op.seq <= a.sent) ? 'removed' : 'reset' }), before)
+    await this.keep(
+      sql,
+      a.name,
+      ops,
+      (op) => ({ result: all || (a.sent !== null && op.seq <= a.sent) ? 'removed' : 'reset' }),
+      before,
+    )
     a.sent = null
     a.own = '[]'
     await sql(`update mofu_actors set sent = null, own = '[]' where name = ?`, [a.name])
@@ -722,13 +996,23 @@ export class Device {
    * The outcomes of operations are kept for the app in the transaction that takes them out of the outbox, so that neither is without the other.
    * It is written as the app will be told it: by then its tables may be others. `before` has those of the build before.
    */
-  private async keep(sql: Run, actor: string, ops: Operation[], of: (op: Operation) => { result: ChangeResult | 'removed' | 'reset'; reason?: string }, before: readonly TableDefinition[] = []) {
+  private async keep(
+    sql: Run,
+    actor: string,
+    ops: Operation[],
+    of: (op: Operation) => { result: ChangeResult | 'removed' | 'reset'; reason?: string },
+    before: readonly TableDefinition[] = [],
+  ) {
     for (const op of ops) {
       const { result, reason } = of(op)
       if (result === 'applied') continue
       const names = (this.tables.get(op.table)?.def ?? before.find((t) => t.name === op.table))!.key
       const outcome: Omit<OperationOutcome, 'id'> = {
-        actor, table: op.table, key: Object.fromEntries(names.map((c, i) => [c, op.key[i]!])), change: op.kind, values: written(op),
+        actor,
+        table: op.table,
+        key: Object.fromEntries(names.map((c, i) => [c, op.key[i]!])),
+        change: op.kind,
+        values: written(op),
         outcome: result === 'rejected' ? { kind: result, ...(reason !== undefined && { reason }) } : { kind: result },
       }
       await sql('insert into mofu_outcomes values (?, ?)', [op.seq, JSON.stringify(outcome)])
@@ -758,7 +1042,8 @@ export class Device {
     })
   }
   private async forget(sql: Run, actor: string) {
-    for (const kept of ['mofu_rows', 'mofu_partitions', 'mofu_asked', 'mofu_files']) await sql(`delete from ${kept} where actor = ?`, [actor])
+    for (const kept of ['mofu_rows', 'mofu_partitions', 'mofu_asked', 'mofu_files'])
+      await sql(`delete from ${kept} where actor = ?`, [actor])
     await sql('delete from mofu_actors where name = ?', [actor])
   }
 
@@ -780,12 +1065,19 @@ export class Device {
   }
   /** Whether what is held whole of an actor is here. */
   whole(actor: string): Promise<boolean> {
-    return this.db.transaction(async (sql) => (await sql('select 1 from mofu_actors where name = ? and cursor is not null', [actor])).length > 0)
+    return this.db.transaction(
+      async (sql) => (await sql('select 1 from mofu_actors where name = ? and cursor is not null', [actor])).length > 0,
+    )
   }
 
   /** The outcomes of operations that were not applied, which the app has not yet dealt with, in the order it made them. */
   outcomes(): Promise<OperationOutcome[]> {
-    return this.db.transaction(async (sql) => (await sql('select id, outcome from mofu_outcomes order by id')).map((r) => ({ id: r.id as number, ...(JSON.parse(r.outcome as string) as Omit<OperationOutcome, 'id'>) })))
+    return this.db.transaction(async (sql) =>
+      (await sql('select id, outcome from mofu_outcomes order by id')).map((r) => ({
+        id: r.id as number,
+        ...(JSON.parse(r.outcome as string) as Omit<OperationOutcome, 'id'>),
+      })),
+    )
   }
   /**
    * The app deals with it in `body`, and it is forgotten, in one transaction: what the app writes through `tx` is there
@@ -793,6 +1085,8 @@ export class Device {
    */
   async deal(id: number, body: (tx: any) => Promise<boolean> = async () => true): Promise<void> {
     await this.db.transaction(async (sql, tx) => {
+      // Another view may have resolved it after outcomes() took its snapshot.
+      if (!(await sql('select 1 from mofu_outcomes where id=?', [id])).length) return
       if (await this.app('A listener of onFailedChange', body(tx))) await sql('delete from mofu_outcomes where id = ?', [id])
     })
   }
@@ -803,7 +1097,10 @@ export class Device {
    */
   private async app<T>(what: string, body: Promise<T>): Promise<T> {
     const said = setTimeout(
-      () => console.warn(`mofu: ${what} has held the database for ${this.slow / 1000} s, and every other query waits for it. If it waits for a query made otherwise than through \`tx\`, it never ends: read and write through \`tx\` inside it.`),
+      () =>
+        console.warn(
+          `mofu: ${what} has held the database for ${this.slow / 1000} s, and every other query waits for it. If it waits for a query made otherwise than through \`tx\`, it never ends: read and write through \`tx\` inside it.`,
+        ),
       this.slow,
     )
     try {
@@ -817,36 +1114,78 @@ export class Device {
 
   /** An attachment made here, whose bytes are in the store. */
   async fileMade(actor: string, id: string, size: number, type: string): Promise<void> {
-    await this.db.transaction((sql) => sql(`insert into mofu_files (actor, id, size, type, made, state) values (?, ?, ?, ?, 1, 'unsent')`, [actor, id, size, type]))
+    await this.db.transaction((sql) =>
+      sql(`insert into mofu_files (actor, id, size, type, made, state) values (?, ?, ?, ?, 1, 'unsent')`, [actor, id, size, type]),
+    )
   }
   /** One brought here from the server. */
   async fileKept(actor: string, id: string, size: number, type: string): Promise<void> {
-    await this.db.transaction((sql) => sql(`insert or ignore into mofu_files (actor, id, size, type, made, state) values (?, ?, ?, ?, 0, 'stored')`, [actor, id, size, type]))
+    await this.db.transaction((sql) =>
+      sql(`insert or ignore into mofu_files (actor, id, size, type, made, state) values (?, ?, ?, ?, 0, 'stored')`, [
+        actor,
+        id,
+        size,
+        type,
+      ]),
+    )
   }
   /** Those made here that the server is not known to have: on their way, and refused. */
   filesToSend(actor: string): Promise<Sending[]> {
     return this.db.transaction(async (sql) =>
-      (await sql(`select id, size, type, state, upload, marks from mofu_files where actor = ? and made = 1 and state <> 'stored' order by rowid`, [actor])).map((f) => ({ ...f, marks: JSON.parse(f.marks as string) }) as Sending),
+      (
+        await sql(
+          `select id, size, type, state, upload, marks from mofu_files where actor = ? and made = 1 and state <> 'stored' order by rowid`,
+          [actor],
+        )
+      ).map((f) => ({ ...f, marks: JSON.parse(f.marks as string) }) as Sending),
     )
   }
   /** The actors with an attachment made here that the server is not known to have, and whether one of them is still to be sent. */
   filesWaiting(): Promise<Map<string, boolean>> {
-    return this.db.transaction(async (sql) => new Map((await sql(`select actor, max(state = 'unsent') as unsent from mofu_files where made = 1 and state <> 'stored' group by actor`)).map((f) => [f.actor as string, f.unsent === 1])))
+    return this.db.transaction(
+      async (sql) =>
+        new Map(
+          (
+            await sql(
+              `select actor, max(state = 'unsent') as unsent from mofu_files where made = 1 and state <> 'stored' group by actor`,
+            )
+          ).map((f) => [f.actor as string, f.unsent === 1]),
+        ),
+    )
   }
   /** What the actor answered. Told of another upload than the one it has, the device has no marks: they are of that one. */
-  async fileAttached(actor: string, id: string, answer: { stored: true } | { upload: string } | { refused: 'too large' | 'taken' }): Promise<void> {
+  async fileAttached(
+    actor: string,
+    id: string,
+    answer: { stored: true } | { upload: string } | { refused: 'too large' | 'taken' },
+  ): Promise<void> {
     await this.db.transaction(async (sql) => {
-      if ('stored' in answer) await sql(`update mofu_files set state = 'stored', upload = null, marks = '[]' where actor = ? and id = ?`, [actor, id])
-      else if ('refused' in answer) await sql('update mofu_files set state = ? where actor = ? and id = ? and made = 1', [answer.refused === 'taken' ? 'idTaken' : 'tooLarge', actor, id])
+      if ('stored' in answer)
+        await sql(`update mofu_files set state = 'stored', upload = null, marks = '[]' where actor = ? and id = ?`, [actor, id])
+      else if ('refused' in answer)
+        await sql('update mofu_files set state = ? where actor = ? and id = ? and made = 1', [
+          answer.refused === 'taken' ? 'idTaken' : 'tooLarge',
+          actor,
+          id,
+        ])
       else {
         await sql(`update mofu_files set marks = '[]' where actor = ? and id = ? and upload is not ?`, [actor, id, answer.upload])
-        await sql(`update mofu_files set state = 'unsent', upload = ? where actor = ? and id = ? and made = 1`, [answer.upload, actor, id])
+        await sql(`update mofu_files set state = 'unsent', upload = ? where actor = ? and id = ? and made = 1`, [
+          answer.upload,
+          actor,
+          id,
+        ])
       }
     })
   }
   /** Storage took a part of an upload: its mark is kept, where that is still the upload. `part` counts from 0. */
   async fileMarked(actor: string, id: string, upload: string, part: number, mark: string): Promise<void> {
-    await this.db.transaction((sql) => sql(`update mofu_files set marks = json_set(marks, '$[' || cast(? as integer) || ']', ?) where actor = ? and id = ? and upload = ?`, [part, mark, actor, id, upload]))
+    await this.db.transaction((sql) =>
+      sql(
+        `update mofu_files set marks = json_set(marks, '$[' || cast(? as integer) || ']', ?) where actor = ? and id = ? and upload = ?`,
+        [part, mark, actor, id, upload],
+      ),
+    )
   }
   /** The marks it has are not of the parts storage has: every part is sent again. */
   async fileUnmarked(actor: string, id: string): Promise<void> {
@@ -854,12 +1193,21 @@ export class Device {
   }
   /** The ids of an actor's attachments in the store. */
   filesOf(actor: string): Promise<string[]> {
-    return this.db.transaction(async (sql) => (await sql('select id from mofu_files where actor = ?', [actor])).map((f) => f.id as string))
+    return this.db.transaction(async (sql) =>
+      (await sql('select id from mofu_files where actor = ?', [actor])).map((f) => f.id as string),
+    )
   }
   /** Those that may leave the store: the server has them, and nothing waiting to be sent references them. */
   filesRemovable(): Promise<Set<string>> {
-    return this.db.transaction(async (sql) =>
-      new Set((await sql(`select id from mofu_files f where state = 'stored' and not exists (select 1 from mofu_outbox o where o.actor = f.actor and instr(o.op, f.id) > 0)`)).map((f) => f.id as string)),
+    return this.db.transaction(
+      async (sql) =>
+        new Set(
+          (
+            await sql(
+              `select id from mofu_files f where state = 'stored' and not exists (select 1 from mofu_outbox o where o.actor = f.actor and instr(o.op, f.id) > 0)`,
+            )
+          ).map((f) => f.id as string),
+        ),
     )
   }
   /** It has left the store. */
@@ -869,12 +1217,22 @@ export class Device {
 
   /** The actors with something not answered, and the last seq of each. */
   pending(): Promise<Map<string, { first: number; last: number }>> {
-    return this.db.transaction(async (sql) => new Map((await sql('select actor, min(seq) as first, max(seq) as last from mofu_outbox group by actor order by actor')).map((r) => [r.actor as string, { first: r.first as number, last: r.last as number }])))
+    return this.db.transaction(
+      async (sql) =>
+        new Map(
+          (await sql('select actor, min(seq) as first, max(seq) as last from mofu_outbox group by actor order by actor')).map(
+            (r) => [r.actor as string, { first: r.first as number, last: r.last as number }],
+          ),
+        ),
+    )
   }
 
   /** What is kept of an actor begins, where there is nothing. */
   private know(sql: Run, actor: string) {
-    return sql('insert into mofu_actors (name, last_batch) select ?, seq from mofu_client where not exists (select 1 from mofu_actors where name = ?)', [actor, actor])
+    return sql(
+      'insert into mofu_actors (name, last_batch) select ?, seq from mofu_client where not exists (select 1 from mofu_actors where name = ?)',
+      [actor, actor],
+    )
   }
   private async state(sql: Run, name: string): Promise<State> {
     const [a] = (await sql('select * from mofu_actors where name = ?', [name])) as State[]
@@ -886,7 +1244,13 @@ export class Device {
   }
 }
 
-const triggers = async (sql: Run) => (await sql(`select name, sql from sqlite_master where type = 'trigger' and name like 'mofu\\_%' escape '\\'`)) as { name: string; sql: string }[]
+const triggers = async (sql: Run) =>
+  (await sql(
+    `select name, sql from sqlite_master where type = 'trigger' and name like 'mofu\\_%' escape '\\' and name not glob 'mofu_observe_*'`,
+  )) as {
+    name: string
+    sql: string
+  }[]
 
 /** The triggers do not record what is written meanwhile. It is within a transaction, so no other connection sees the flag, and none writes. */
 async function hush<T>(sql: Run, body: () => Promise<T>): Promise<T> {
@@ -898,7 +1262,17 @@ async function hush<T>(sql: Run, body: () => Promise<T>): Promise<T> {
 
 type Values = Record<string, Value>
 const written = (op: Operation): Values | null =>
-  op.kind === 'delete' ? null : op.kind === 'insert' ? op.values : { ...Object.fromEntries(Object.entries(op.values ?? {}).map(([c, w]) => [c, w.value])), ...Object.fromEntries(Object.entries(op.amounts ?? {}).map(([c, w]) => [c, w.amount])), ...Object.fromEntries(Object.entries(op.elements ?? {}).map(([c, w]) => [c, JSON.stringify(w.added)])), ...Object.fromEntries(Object.entries(op.entries ?? {}).map(([c, w]) => [c, JSON.stringify(w.set)])), ...Object.fromEntries(Object.entries(op.payloads ?? {}).map(([c, w]) => [c, w.payload])) }
+  op.kind === 'delete'
+    ? null
+    : op.kind === 'insert'
+      ? op.values
+      : {
+          ...Object.fromEntries(Object.entries(op.values ?? {}).map(([c, w]) => [c, w.value])),
+          ...Object.fromEntries(Object.entries(op.amounts ?? {}).map(([c, w]) => [c, w.amount])),
+          ...Object.fromEntries(Object.entries(op.elements ?? {}).map(([c, w]) => [c, JSON.stringify(w.added)])),
+          ...Object.fromEntries(Object.entries(op.entries ?? {}).map(([c, w]) => [c, JSON.stringify(w.set)])),
+          ...Object.fromEntries(Object.entries(op.payloads ?? {}).map(([c, w]) => [c, w.payload])),
+        }
 /** What `mofu_rows` has in its last column. `was` is the confirmed row of one the outbox names, with its values. */
 type Kept = Pick<Row, 'gens' | 'versions' | 'restarted'> & { was?: Row | null }
 
@@ -909,11 +1283,20 @@ type Work = { keys: Key[]; more?: () => Promise<void>; change?: (held: Map<strin
  * A row as it is looked at. `before` has it as it was kept: as confirmed, and as the app saw it, with its generations. Then it as
  * confirmed, the operations on it in the outbox, and what the app sees for that.
  */
-type Looked = { key: Key; before: { was: Row | null; shown: Values | null; gens: string[]; restarted: Row['restarted']; known?: true }; was: Row | null; mine: Operation[]; row: Row | null; lives: Lives }
+type Looked = {
+  key: Key
+  before: { was: Row | null; shown: Values | null; gens: string[]; restarted: Row['restarted']; known?: true }
+  was: Row | null
+  mine: Operation[]
+  row: Row | null
+  lives: Lives
+}
 
 /** Whether an operation was made on the document a row has in this column. */
-const ofOne = (op: Extract<Operation, { kind: 'update' }>, c: string, row: Pick<Row, 'gens' | 'restarted'> | null) => !!row?.gens.includes(op.gen) && row.restarted[c] === op.payloads![c]!.on
-const seen = (value: unknown): Value => (value instanceof Uint8Array || value instanceof ArrayBuffer ? toHex(value) : (value as Value))
+const ofOne = (op: Extract<Operation, { kind: 'update' }>, c: string, row: Pick<Row, 'gens' | 'restarted'> | null) =>
+  !!row?.gens.includes(op.gen) && row.restarted[c] === op.payloads![c]!.on
+const seen = (value: unknown): Value =>
+  value instanceof Uint8Array || value instanceof ArrayBuffer ? toHex(value) : (value as Value)
 
 /** What of a partition is to be asked for: the newest, and what is at the places wanted. Of one that is not held by the page, that is all before the head. */
 function due(p: { places: Place[]; ranges: Ranges }, paged: boolean): (Place | { before?: undefined })[] {
@@ -926,7 +1309,9 @@ function due(p: { places: Place[]; ranges: Ranges }, paged: boolean): (Place | {
 const operation = (r: Record<string, unknown>): Operation => {
   const op = JSON.parse(r.op as string)
   if (op.atomic === null) delete op.atomic
-  if (op.kind === 'update') for (const w of [op.values, op.amounts, op.elements, op.entries, op.payloads].flatMap((of) => Object.values(of ?? {})) as any[]) if (w && typeof w === 'object' && w.on === null) delete w.on
+  if (op.kind === 'update')
+    for (const w of [op.values, op.amounts, op.elements, op.entries, op.payloads].flatMap((of) => Object.values(of ?? {})) as any[])
+      if (w && typeof w === 'object' && w.on === null) delete w.on
   if (op.after === null) delete op.after
   return { seq: r.seq, table: r.table, ...op } as Operation
 }

@@ -2,6 +2,7 @@
   "title": "Protocol",
   "defaultOpen": true,
   "pages": [
+    "http",
     "connecting",
     "sending",
     "receiving",

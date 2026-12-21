@@ -1,0 +1,192 @@
+{
+  "schema": {
+    "version": 1,
+    "tables": [
+      {
+        "name": "notes",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "starred",
+            "kind": "boolean",
+            "nullable": false,
+            "local": false,
+            "default": false
+          },
+          {
+            "name": "views",
+            "kind": "counter",
+            "nullable": false,
+            "local": false,
+            "default": 0
+          },
+          {
+            "name": "tags",
+            "kind": "set",
+            "nullable": false,
+            "local": false,
+            "default": "[]"
+          },
+          {
+            "name": "attributes",
+            "kind": "map",
+            "nullable": false,
+            "local": false,
+            "default": "{}"
+          },
+          {
+            "name": "preview",
+            "kind": "bytes",
+            "nullable": true,
+            "local": false
+          },
+          {
+            "name": "rating",
+            "kind": "real",
+            "nullable": true,
+            "local": false
+          },
+          {
+            "name": "draft",
+            "kind": "text",
+            "nullable": true,
+            "local": true
+          },
+          {
+            "name": "notebook",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [
+          {
+            "name": "notes_by_title",
+            "columns": [
+              "title"
+            ]
+          }
+        ],
+        "sync": {
+          "actor": "notebook"
+        }
+      },
+      {
+        "name": "comments",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "note",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "body",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "notebook",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "notebook",
+          "partitionBy": "note",
+          "paged": true
+        }
+      },
+      {
+        "name": "reactions",
+        "columns": [
+          {
+            "name": "comment",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "author",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "emoji",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "notebook",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "comment",
+          "author"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "notebook",
+          "parent": {
+            "table": "comments",
+            "by": [
+              "comment"
+            ]
+          }
+        }
+      },
+      {
+        "name": "preferences",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "value",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": []
+      }
+    ]
+  }
+}

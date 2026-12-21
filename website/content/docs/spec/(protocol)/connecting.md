@@ -2,11 +2,11 @@
 title: Connecting
 ---
 
-The device opens a WebSocket to the actor. The app's own request (its URL,
+The device starts an [HTTPS exchange](/docs/spec/http) or opens a WebSocket. The app's own request (its URL,
 its credentials) decides which actor and which identity
 ([Access](/docs/spec/access)).
 
-A client whose app gives it a token says it among the subprotocols the socket
+For WebSockets a browser with a token includes it among the subprotocols the socket
 names, since a browser's socket carries no header of the page's: `mofu`,
 and `mofu.token.` followed by the token, as UTF-8 in base64url with no
 padding. The server takes `mofu`, and reads the token as it would one in an
@@ -43,9 +43,7 @@ The actor answers with one of:
 | last_batch | the number of the last batch the actor has applied from this client; 0 if none |
 | full_resync | whether what follows is the whole actor, not a continuation |
 
-When a client says hello, the actor closes every earlier socket of that
-client, whatever the hello is answered, and applies no push read from
-one. Who was present on it is gone for the others.
+Once the account and access checks pass, a hello supersedes earlier sync connections of that client, even on contract mismatch. Refused attempts cannot evict a writer. Notification sockets have independent keys. Who was present on it is gone for the others.
 
 `full_resync` is set when:
 

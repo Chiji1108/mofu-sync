@@ -1,12 +1,22 @@
-import { drizzle } from 'drizzle-orm/sqlite-proxy'
-import { SQLocalDrizzle } from 'sqlocal/drizzle'
-import { migrations } from '@mofu-sync/sqlocal'
-import * as schema from './schema.ts'
+import { sqlocal } from '@mofu-sync/sqlocal'
+import { SQLocal } from 'sqlocal'
+import { open } from './sync.gen.ts'
 
-// The file the app always had. `?file=` gives a tab another, to stand for another device.
-export const client = new SQLocalDrizzle({ databasePath: new URLSearchParams(location.search).get('file') ?? 'todos.sqlite3', reactive: true })
-export const db = drizzle(client.driver, client.batchDriver, { schema })
+// The original file. An independent browser tab can use ?file= to try
+// adopting a second device's rows with the same legacy integer keys.
+const databasePath = new URLSearchParams(location.search).get('file') ?? 'todos.sqlite3'
+export const client = new SQLocal({ databasePath, reactive: true })
+const database = sqlocal(client)
+export let db: Awaited<ReturnType<typeof open>>
 
-// What drizzle-kit wrote, run once each. Of two tabs, the second finds it done.
-const files = Object.values(import.meta.glob<string>('./drizzle/*.sql', { query: '?raw', import: 'default', eager: true }))
-export const migrate = migrations(client, files)
+// Call this on a device that has never signed in. For an account-owned
+// file, open it through startSync with the authenticated identity.
+export async function migrate() {
+  db = await open({ database })
+}
+
+export async function signIn(identity: string, server: string) {
+  db?.close()
+  db = await open({ database, server, identity, pollInterval: 1_000 })
+  return db
+}

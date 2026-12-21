@@ -1,0 +1,25 @@
+{
+  "name": "@mofu-sync/orm",
+  "private": true,
+  "type": "module",
+  "description": "Typed, live queries against local SQLite and sync to Durable Objects",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./node": "./src/node.ts",
+    "./select": "./src/select.ts",
+    "./table": "./src/table.ts"
+  },
+  "scripts": {
+    "test": "node --test --test-timeout=60000 'test/*.test.ts'",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/client": "workspace:*",
+    "@mofu-sync/definition": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

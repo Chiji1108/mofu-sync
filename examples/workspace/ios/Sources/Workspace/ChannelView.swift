@@ -1,106 +1,97 @@
-import MofuSQLiteData
-import SQLiteData
+import Foundation
+import MofuSwiftUI
+import MofuSync
 import SwiftUI
 
-struct ChannelView: View {
-  // Reading is the app's own, through SQLiteData, as before: in the order the
-  // messages reached the server, and last what it has not confirmed.
-  @FetchAll(Message.none) var messages
-  // Those with a change the server has not answered.
-  @FetchAll(Message.where { $0.isPending(in: $0.workspace) }) var waiting
-  @FetchAll(File.all) var files
-  @Dependency(\.defaultDatabase) var database
-  let workspace: SyncedActor
-  let channel: Partition
-  let channelID: String
+/// One SQLite snapshot, including the ranges held on this device.
+struct ChannelContents: MofuRequest {
+  let channel: String
+  let size: Int
 
-  init(workspace id: String, channel channelID: String) {
-    @Dependency(\.defaultMofu) var mofu
-    workspace = mofu.actor(Sync.workspace, id)
-    channel = workspace.partition(Message.self, channelID)
-    self.channelID = channelID
-    _messages = FetchAll(
-      Message
-        .where { $0.channelID.eq(channelID) }
-        .order { $0.arrival(in: $0.workspace).asc(nulls: .last) }
-    )
+  struct Value: Sendable, Equatable {
+    let title: String
+    let messages: MofuPage<MessagesRow>
+    let pending: Int64
+    static let empty = Value(title: "", messages: .empty, pending: 0)
+  }
+
+  func fetch(_ db: MofuReader) throws -> Value {
+    let title = try db.first(Channels.table.where(Channels.id.eq(channel)))?.name
+    let messages = try db.fetch(Messages.table.all.page(size: size, partition: .text(channel)))
+    let pending = try db.count(Messages.table.where(Messages.channelId.eq(channel) && Messages.table.isPending))
+    return Value(title: title ?? "", messages: messages, pending: pending)
+  }
+}
+
+public struct ChannelView: View {
+  let workspace: MofuScope
+  let channel: String
+
+  public init(session: WorkspaceSession, workspace: String, channel: String) throws {
+    self.workspace = try session.client.workspace(workspace)
+    self.channel = channel
+  }
+
+  public var body: some View {
+    History(channel: channel)
+      .mofu(workspace)
+      .id(Data(channel.utf8))
+      .id(workspace)
+  }
+}
+
+private struct History: View {
+  let channel: String
+  @State private var size = 50
+  var body: some View { Timeline(channel: channel, size: $size) }
+}
+
+private struct Timeline: View {
+  @Environment(\.mofuScope) private var workspace
+  @MofuSyncStatus private var connection
+  @MofuQuery private var contents: ChannelContents.Value
+  @State private var loadFailure: String?
+  @State private var loadingOlder = false
+  @Binding var size: Int
+  let channel: String
+
+  init(channel: String, size: Binding<Int>) {
+    self.channel = channel
+    _size = size
+    _contents = MofuQuery(wrappedValue: .empty, ChannelContents(channel: channel, size: size.wrappedValue))
   }
 
   var body: some View {
     List {
-      ConnectionLine(workspace: workspace)
-      if channel.ranges.current.first?.hasOlder == true {
-        // It fails only where Mofu has stopped trying, and `ConnectionLine` says so already.
-        Button("Older") { SwiftUI.Task { try? await channel.loadOlder() } }
-      }
-      // What is here is shown, whatever else is so. Only where there is nothing is it said why.
-      if messages.isEmpty, $messages.loadError == nil, !$messages.isLoading {
-        switch channel.status.current {
-        case .loading: ProgressView()
-        case .ready: Text("No messages yet")
-        case .unavailable: Text("These messages are not on this iPhone yet")
+      if $contents.isLoading { ProgressView() }
+      if let error = $contents.error { Text(error.localizedDescription) }
+      if connection == .offline { Text("Offline").foregroundStyle(.secondary) }
+      if let loadFailure { Text(loadFailure).foregroundStyle(.secondary) }
+      if contents.pending > 0 { Text("\(contents.pending) waiting to send") }
+      if contents.messages.hasMoreLocal || contents.messages.ranges.last?.hasOlder == true {
+        Button("Older messages") {
+          if contents.messages.hasMoreLocal { size += 50 } else { loadingOlder = true }
         }
+        .disabled(loadingOlder)
       }
-      ForEach(messages) { message in
-        Text(message.body)
-        if waiting.contains(where: { $0.id == message.id }) { Text("Not synced yet") }
-        ForEach(files.filter { $0.messageID == message.id }) { file in
-          FileView(row: file)
-        }
+      ForEach(contents.messages.rows.reversed(), id: \.id) { message in Text(message.body) }
+    }
+    .navigationTitle(contents.title)
+    .task {
+      do { try await workspace?.partition(Messages.table, .text(channel)).hold() } catch {
+        if !Task.isCancelled { loadFailure = error.localizedDescription }
       }
-      Button("Send") { send("Let's ship v1!") }
     }
-    // For as long as the view is there.
-    .task { await channel.hold() }
-  }
-
-  func send(_ body: String) {
-    // An ordinary write. A trigger records it in the same transaction, and
-    // Mofu sends it when it can. Nothing of Mofu's is called.
-    try? database.write { db in
-      try Message.insert {
-        Message(
-          id: UUID().uuidString,
-          workspace: workspace.id,
-          channelID: channelID,
-          author: "bob",
-          body: body
-        )
+    .task(id: loadingOlder) {
+      guard loadingOlder, let workspace else { return }
+      defer { loadingOlder = false }
+      do {
+        try await workspace.partition(Messages.table, .text(channel)).loadOlder()
+        size += 50
+        loadFailure = nil
+      } catch {
+        if !Task.isCancelled { loadFailure = error.localizedDescription }
       }
-      .execute(db)
-    }
-  }
-}
-
-struct ConnectionLine: View {
-  let workspace: SyncedActor
-
-  var body: some View {
-    switch workspace.connection.current {
-    case .synced: EmptyView()
-    case .connecting: Text("Connecting")
-    case .syncing: Text("Syncing")
-    case .offline: Text("Offline: your changes are kept")
-    case .incompatible:
-      Text("This version of the app cannot sync")
-      Link("Update the app", destination: URL(string: "https://apps.apple.com/app/id0000000000")!)
-    case .unauthenticated: Text("Sign in again to sync")
-    case .noAccess: Text("You no longer have access to this workspace")
-    case .deleted: Text("This workspace was deleted")
-    case .removed: Text("This workspace was removed from this iPhone")
-    }
-  }
-}
-
-func listen(_ mofu: Mofu) async {
-  // An operation that was not applied. The row is already as the server has it;
-  // this is for telling the person.
-  for await change in mofu.failedChanges {
-    switch change.failure {
-    case .rejected(let reason): print("\(change.table) was not saved: \(reason)")
-    case .rowDeleted: print("\(change.table) was deleted before your change arrived")
-    case .unknown: print("a change to \(change.table) may not have been saved")
-    case .notSent: print("a change to \(change.table) was not sent, and will not be")
     }
   }
 }

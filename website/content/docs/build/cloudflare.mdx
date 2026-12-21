@@ -1,0 +1,87 @@
+---
+title: Connect a Cloudflare Worker
+description: Authenticate once per request, then let the selected actor check membership and writes.
+---
+
+A sync request crosses two trust boundaries. The Worker verifies the caller. The Durable Object decides what this caller can see and change in this particular workspace.
+
+## Route the request
+
+Workspace uses [Better Auth and D1](/docs/guides/sign-in) for login. The Worker exchanges a valid login for a short-lived sync credential. It verifies this credential and the session's current status for every sync request.
+
+```ts title="server/worker.ts"
+app.post('/api/mofu/token', (c) => access(c.env).issue(c.req.raw, auth(c.env, new URL(c.req.url).origin)))
+app.all('/sync/*', (c) =>
+  routeSync(c.req.raw, {
+    actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
+    authenticate: access(c.env).authenticate,
+    bucket: c.env.FILES,
+  }),
+)
+```
+
+`routeSync` selects the namespace from the first path segment after `/sync/` and uses the decoded id to select the actor. Keep the actors private to trusted Worker code. Return `null` from a custom `authenticate` callback when verification fails. Never take identity from an unsigned request parameter.
+
+## Admit members and check each write
+
+```ts title="server/workspace.ts"
+export class WorkspaceActor extends SyncActor<Env> {
+  mofu = actor(this.ctx, workspace, {
+    resolutions: {
+      tasks: { assignee: resolve.rejectConflict(), done: resolve.any() },
+      reads: { readTo: resolve.max() },
+    },
+    // Whoever has a row in `members`, for as long as it is there.
+    connect: memberOf(members.c.userId),
+    writes: {
+      members: 'server', // by `invite` and `remove`
+      channels: 'anyone',
+      tasks: 'anyone',
+      messages: ({ identity, before, after }, db) => {
+        if (before && before.author !== identity) return reject("a message is its author's")
+        if (!after) return
+        if (after.author !== identity) return reject('a message is written under your own name')
+        if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
+        // Whom it is hidden from is said where the row is made: those the author blocked never get it.
+        return { values: { body: after.body.trim() }, hiddenFrom: before ? undefined : blockedBy(db, identity) }
+      },
+```
+
+The actor accepts members through `memberOf`. Only server code can change membership. A member can write tasks. A message may be edited by its own author, and the actor can reject an edit or normalize the body. The first insert sets row visibility. Keep visibility rules aligned with your product's treatment of history.
+
+The example uses three conflict policies. A concurrent reassignment may fail, concurrent completion uses the logical OR rule, and read progress keeps the largest marker. [Conflicts](/docs/concepts/conflicts) explains the defaults.
+
+## Bootstrap a workspace
+
+The authenticated Worker creates an id and calls `create(owner)` by private RPC. The first member and the initial channel are one actor transaction.
+
+```ts title="server/workspace.ts"
+create(owner: string) {
+  if (this.mofu.db.from(members).first()) return
+  this.mofu.transaction(() => {
+    this.mofu.insert(members, { userId: owner, role: 'owner' })
+    // An id of its own: a device holds many workspaces in one table.
+    this.mofu.insert(channels, { id: crypto.randomUUID(), name: 'general' })
+  })
+}
+```
+
+The Worker maintains a D1 directory for enumerating workspaces. Its write and this actor transaction commit separately. Make provisioning idempotent and reconcile incomplete directory records in a production app.
+
+## Open the client
+
+```ts title="web/src/sync.ts"
+const token = syncToken({ endpoint: '/api/mofu/token', identity: me })
+export const db = await open({
+  database: sqlocal(client),
+  identity: me,
+  server: location.origin + '/sync',
+  token,
+  realtime: true, // Presence and typing indicators in this example.
+  attachments: opfs({ directory: 'files-' + me, maxBytes: 1024 ** 3 }),
+})
+```
+
+`realtime: true` enables typing indicators and presence in Workspace. Omit it for HTTPS-only sync. The initial snapshot, incremental pulls, paged requests, sends and retries work without a WebSocket. A held actor polls in HTTPS mode. A short task can call `await handle.sync({ signal })`.
+
+For deployment, configure the [Worker and its bindings](/docs/guides/deploy). Next, [copy assignments to another actor](/docs/build/actors).

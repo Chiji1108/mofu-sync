@@ -1,0 +1,76 @@
+{
+  "actor": "space",
+  "tables": [
+    {
+      "name": "pages",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "nullable": false,
+          "representation": "map",
+          "format": "mofu/operations/mofu.rich-text@1"
+        },
+        {
+          "name": "checklist",
+          "type": "text",
+          "nullable": false,
+          "representation": "map",
+          "format": "mofu/operations/mofu.ordered-list@1"
+        },
+        {
+          "name": "location",
+          "type": "text",
+          "nullable": true,
+          "representation": "value",
+          "format": "mofu/value/mofu.spatial.point@1"
+        },
+        {
+          "name": "accent",
+          "type": "text",
+          "nullable": true,
+          "representation": "value",
+          "format": "mofu/value/example.color@1"
+        }
+      ]
+    },
+    {
+      "name": "stock",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "quantity",
+          "type": "text",
+          "nullable": false,
+          "representation": "map",
+          "format": "mofu/operations/mofu.escrow@1"
+        }
+      ]
+    }
+  ]
+}

@@ -1,11 +1,10 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
-import { DynamicCodeBlock } from 'fumadocs-ui/components/dynamic-codeblock';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs';
-import { HomeLayout } from 'fumadocs-ui/layouts/home';
-import { ArrowDown, CircleCheck, Cloud, Database, Moon, ServerOff, Terminal, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { createFileRoute, Link } from '@tanstack/react-router'
+import { DynamicCodeBlock } from 'fumadocs-ui/components/dynamic-codeblock'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from 'fumadocs-ui/components/tabs'
+import { HomeLayout } from 'fumadocs-ui/layouts/home'
+import { ArrowDown, CircleCheck, Cloud, Database, Moon, ServerOff, Terminal, type LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
 import {
-  siDrizzle,
   siJetpackcompose,
   siKotlin,
   siReact,
@@ -16,15 +15,15 @@ import {
   siTypescript,
   siVuedotjs,
   type SimpleIcon,
-} from 'simple-icons';
-import { SyncSteps } from '@/components/simulators/sync';
-import { definition, generated, screens, writes } from '@/lib/example';
-import { baseOptions, homeLinks } from '@/lib/layout.shared';
-import { gitConfig } from '@/lib/shared';
+} from 'simple-icons'
+import { SyncSteps } from '@/components/simulators/sync'
+import { definition, generated, screens, writes } from '@/lib/example'
+import { baseOptions, homeLinks } from '@/lib/layout.shared'
+import { gitConfig } from '@/lib/shared'
 
 export const Route = createFileRoute('/')({
   component: Home,
-});
+})
 
 const strategies: { rule: string; holds: string; use: string }[] = [
   { rule: 'Default', holds: 'the last write to arrive wins', use: 'most columns' },
@@ -32,10 +31,13 @@ const strategies: { rule: string; holds: string; use: string }[] = [
   { rule: 'resolve.latestEdit()', holds: 'the later edit wins', use: 'a field one person edits on two devices' },
   { rule: 'resolve.max()', holds: 'the larger value wins', use: 'read position' },
   { rule: 'resolve.any()', holds: 'true if either side is true', use: 'a “done” flag' },
-  { rule: 'counter()', holds: 'increments add up', use: 'votes, stock counts' },
+  { rule: 'counter()', holds: 'increments add up', use: 'votes, visits' },
   { rule: 'set(), map()', holds: 'each element or key merges on its own', use: 'tags, named settings' },
-  { rule: 'yjs()', holds: 'both people’s text edits merge', use: 'shared notes' },
-];
+  { rule: 'escrow()', holds: 'each installation spends only its allocation', use: 'stock, quotas' },
+  { rule: 'richText()', holds: 'edits merge by character and mark', use: 'shared notes' },
+  { rule: 'orderedList()', holds: 'moves keep a stable item id', use: 'playlists' },
+  { rule: 'point()', holds: 'coordinates move together', use: 'places near you' },
+]
 
 const why: { icon: LucideIcon; title: string; body: string }[] = [
   {
@@ -58,16 +60,15 @@ const why: { icon: LucideIcon; title: string; body: string }[] = [
     title: 'No sync service to run.',
     body: 'No database to host or replicate. Deploying your Worker deploys sync.',
   },
-];
+]
 
-const support: { where: string; language: string; orm: string; ui: string[]; built: boolean }[] = [
-  { where: 'Web', language: 'TypeScript', orm: 'Drizzle ORM + SQLocal', ui: ['React', 'Vue', 'Svelte', 'Solid'], built: true },
-  { where: 'iOS, macOS', language: 'Swift', orm: 'SQLiteData', ui: ['SwiftUI'], built: false },
-  { where: 'Android', language: 'Kotlin', orm: 'Room', ui: ['Jetpack Compose'], built: false },
-  { where: 'Desktop', language: 'Rust', orm: 'SeaORM', ui: ['any'], built: false },
-];
+const support = [
+  { where: 'Web, Node', language: 'TypeScript', storage: 'SQLocal, node:sqlite', ui: ['React', 'Vue', 'Svelte', 'Solid'] },
+  { where: 'iOS, macOS, watchOS', language: 'Swift', storage: 'System SQLite', ui: ['SwiftUI', 'WidgetKit'] },
+  { where: 'Android, JVM', language: 'Kotlin', storage: 'AndroidX SQLite', ui: ['Jetpack Compose', 'App widgets'] },
+  { where: 'Desktop', language: 'Rust', storage: 'rusqlite', ui: ['Tokio subscriptions'] },
+]
 
-// The marks of what has one in Simple Icons. SQLocal, SQLiteData, Room and SeaORM have none there, and are named in words.
 const marks: Record<string, SimpleIcon> = {
   TypeScript: siTypescript,
   Swift: siSwift,
@@ -79,19 +80,18 @@ const marks: Record<string, SimpleIcon> = {
   Solid: siSolid,
   SwiftUI: siSwift,
   'Jetpack Compose': siJetpackcompose,
-  'Drizzle ORM + SQLocal': siDrizzle,
-};
+}
 
 /** How light a colour is, from 0 to 1. */
 function lightness(hex: string) {
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number];
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
 
 /** A name with its mark before it, where it has one. A mark too dark or too light to be seen on both themes takes the text's colour. */
 function Named({ name, children }: { name: string; children?: ReactNode }) {
-  const mark = marks[name];
-  const seen = mark && lightness(mark.hex) > 0.15 && lightness(mark.hex) < 0.78;
+  const mark = marks[name]
+  const seen = mark && lightness(mark.hex) > 0.15 && lightness(mark.hex) < 0.78
   return (
     <span className="inline-flex items-center gap-1.5">
       {mark && (
@@ -101,7 +101,7 @@ function Named({ name, children }: { name: string; children?: ReactNode }) {
       )}
       {children ?? name}
     </span>
-  );
+  )
 }
 
 function Heading({ title, children }: { title: ReactNode; children: ReactNode }) {
@@ -110,11 +110,13 @@ function Heading({ title, children }: { title: ReactNode; children: ReactNode })
       <h2 className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">{title}</h2>
       <p className="max-w-2xl text-fd-muted-foreground text-balance">{children}</p>
     </div>
-  );
+  )
 }
 
 function Box({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <div className={`flex flex-col items-center gap-1 rounded-xl border bg-fd-card p-5 text-center ${className}`}>{children}</div>;
+  return (
+    <div className={`flex flex-col items-center gap-1 rounded-xl border bg-fd-card p-5 text-center ${className}`}>{children}</div>
+  )
 }
 
 function Docs({ to, children }: { to: string; children: ReactNode }) {
@@ -122,7 +124,7 @@ function Docs({ to, children }: { to: string; children: ReactNode }) {
     <Link to="/docs/$" params={{ _splat: to }} className="underline underline-offset-4">
       {children}
     </Link>
-  );
+  )
 }
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
@@ -134,7 +136,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
       </h3>
       <p className="text-fd-muted-foreground">{children}</p>
     </div>
-  );
+  )
 }
 
 function Home() {
@@ -142,23 +144,23 @@ function Home() {
     <HomeLayout {...baseOptions()} links={homeLinks}>
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-24 px-6 py-16 md:py-24">
         <section className="flex flex-col items-center gap-6 text-center">
-          <p className="text-sm text-fd-muted-foreground">Open source · Pre-release · Web client built; Swift, Kotlin and Rust planned</p>
+          <p className="text-sm text-fd-muted-foreground">Open source · Pre-release · TypeScript, Swift, Kotlin and Rust</p>
           <h1 className="text-5xl font-semibold tracking-tight text-balance md:text-7xl">
             Local-first sync for SQLite.
             <br />
             <span className="text-[#e8913a]">Powered by Durable Objects.</span>
           </h1>
           <p className="max-w-2xl text-lg text-fd-muted-foreground text-balance">
-            Your app reads and writes local SQLite with the ORM it already uses. Mofu syncs it
-            with SQLite in your own Durable Objects.
+            Define one schema. Generate typed queries, live subscriptions and offline sync for four languages. Your data stays in
+            your own Cloudflare account.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
             <Link
               to="/docs/$"
-              params={{ _splat: 'quickstart' }}
+              params={{ _splat: 'sdk' }}
               className="rounded-full bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
             >
-              Run the quickstart →
+              Try two devices →
             </Link>
             <a
               href={`https://github.com/${gitConfig.user}/${gitConfig.repo}`}
@@ -170,35 +172,28 @@ function Home() {
         </section>
 
         <section className="flex flex-col gap-12">
-          <Heading title="Your ORM for data. Mofu for sync.">
-            Keep your ORM for reads and writes. Call Mofu only for sync: connection status,
-            pending changes, and what each device stores.
+          <Heading title="Local queries. Shared data.">
+            Run the same schema on a laptop, phone or watch. Mofu records each edit in SQLite and sends it when the device can reach
+            the actor.
           </Heading>
 
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            <Step n={1} title="Read and write with your ORM.">
-              Mofu adds no ORM and no query language. Read and write SQLite as you already do:
-              writes to a synced table are sent automatically, and other people’s changes arrive
-              in the same table.
+            <Step n={1} title="Read and write locally.">
+              Use the generated models or write SQL. Both paths record changes in the same transaction.
             </Step>
             <Tabs defaultValue="TypeScript">
               <TabsList>
-                {writes.map(({ language, planned }) => (
+                {writes.map(({ language }) => (
                   <TabsTrigger key={language} value={language}>
-                    <Named name={language}>{planned ? `${language} · Planned` : language}</Named>
+                    <Named name={language}>{language}</Named>
                   </TabsTrigger>
                 ))}
               </TabsList>
-              {writes.map(({ language, planned, lang, orm, file, code, read }) => (
+              {writes.map(({ language, lang, orm, file, code, read }) => (
                 <TabsContent key={language} value={language}>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold">
                       <Named name={orm} />
-                    </span>
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${planned ? 'bg-fd-muted text-fd-muted-foreground' : 'bg-green-500/10 text-green-600 dark:text-green-400'}`}
-                    >
-                      {planned ? 'Planned · not built yet' : 'Built'}
                     </span>
                   </div>
                   <p className="mb-1 text-sm font-medium text-fd-muted-foreground">Read</p>
@@ -206,59 +201,50 @@ function Home() {
                   <p className="mt-3 mb-1 text-sm font-medium text-fd-muted-foreground">Write</p>
                   <DynamicCodeBlock lang={lang} code={code} codeblock={{ title: file }} />
                   <p className="mt-2 flex items-center gap-2 text-sm font-medium">
-                    <CircleCheck className="size-4 text-green-500" aria-hidden /> No new ORM. No query language to learn.
+                    <CircleCheck className="size-4 text-green-500" aria-hidden /> Works offline with local SQLite.
                   </p>
                 </TabsContent>
               ))}
             </Tabs>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              Code from the example app. Reads re-run when the table changes, using each
-              library’s own reactive queries. The native reads sort with a Mofu column helper:
-              the order rows reached the server. The Swift, Kotlin and Rust clients are designed
-              but not built; this code compiles against each ORM today.
+              These snippets come from the Notes app and its tests.{' '}
+              <Docs to="sdk/clients">See the complete setup for each SDK</Docs>
             </p>
           </div>
 
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-            <Step n={2} title="Use Mofu for sync.">
-              Three things, the same in every framework: hold a sync actor while a screen shows
-              it, hold part of a table, and read live values such as connection status and
-              pending changes.
+            <Step n={2} title="Observe a query or sync status.">
+              A local commit or an incoming change updates the screen. Hold an actor while a screen is active, or call sync once for
+              a short refresh.
             </Step>
             <Tabs defaultValue="React">
               <TabsList>
-                {screens.map(({ framework, planned }) => (
+                {screens.map(({ framework }) => (
                   <TabsTrigger key={framework} value={framework}>
-                    <Named name={framework}>{planned ? `${framework} · Planned` : framework}</Named>
+                    <Named name={framework}>{framework}</Named>
                   </TabsTrigger>
                 ))}
               </TabsList>
-              {screens.map(({ framework, planned, lang, pkg, file, code }) => (
+              {screens.map(({ framework, lang, pkg, file, code }) => (
                 <TabsContent key={framework} value={framework}>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <span className={planned ? 'text-sm' : 'font-mono text-sm'}>{pkg}</span>
-                    {planned && (
-                      <span className="rounded-full bg-fd-muted px-2.5 py-0.5 text-xs font-medium text-fd-muted-foreground">
-                        Planned · not built yet
-                      </span>
-                    )}
+                    <span className="font-mono text-sm">{pkg}</span>
                   </div>
                   <DynamicCodeBlock lang={lang} code={code} codeblock={{ title: file }} />
                 </TabsContent>
               ))}
             </Tabs>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              Each web package is a thin wrapper over the client. SwiftUI and Jetpack Compose
-              need no package; their code is from the example apps:{' '}
-              <Docs to="guides/swiftui">SwiftUI</Docs>, <Docs to="guides/compose">Compose</Docs>.
+              Use HTTPS for the entire sync cycle. Enable WebSockets for optional realtime updates.{' '}
+              <Docs to="sdk/widgets">Widgets and watchOS</Docs>
             </p>
           </div>
         </section>
 
         <section className="flex flex-col gap-8">
           <Heading title="Conflict rules per column.">
-            When two people edit the same row while offline, each column resolves by its own
-            rule. Declare the rule next to the table, and the server applies it.
+            When two people edit the same row while offline, each column resolves by its own rule. Declare the rule next to the
+            table, and the server applies it.
           </Heading>
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
             <DynamicCodeBlock lang="ts" code={definition.code} codeblock={{ title: definition.file }} />
@@ -274,7 +260,11 @@ function Home() {
                 <tbody>
                   {strategies.map(({ rule, holds, use }) => (
                     <tr key={rule} className="border-t">
-                      <td className={rule.includes('(') ? 'px-4 py-2 font-mono text-xs whitespace-nowrap' : 'px-4 py-2 font-medium'}>{rule}</td>
+                      <td
+                        className={rule.includes('(') ? 'px-4 py-2 font-mono text-xs whitespace-nowrap' : 'px-4 py-2 font-medium'}
+                      >
+                        {rule}
+                      </td>
                       <td className="px-4 py-2">{holds}</td>
                       <td className="px-4 py-2 text-fd-muted-foreground">{use}</td>
                     </tr>
@@ -285,15 +275,15 @@ function Home() {
           </div>
           <SyncSteps scene="edit-together" view="sync" />
           <p className="text-center text-sm text-fd-muted-foreground text-balance">
-            Step through two edits to one row, or press Try it yourself. This runs the same
-            model the protocol is tested against. <Docs to="concepts/conflicts">Conflicts</Docs>
+            Step through two edits to one row, or press Try it yourself. This runs the same model the protocol is tested against.{' '}
+            <Docs to="concepts/conflicts">Conflicts</Docs>
           </p>
         </section>
 
         <section className="flex flex-col gap-8">
           <Heading title="Define once. Generate for every client.">
-            Declare what syncs, and how, once, next to your server tables. One command generates
-            the definitions for every client. Your tables stay in the library you chose.
+            One TypeScript declaration produces migrations, client models and a server contract. You can also import the tables in
+            an existing SQLite file.
           </Heading>
           <div className="mx-auto flex w-full max-w-3xl flex-col items-center gap-3">
             <div className="flex w-full items-center justify-center gap-2 rounded-xl border bg-fd-muted px-4 py-3 font-mono text-sm">
@@ -312,16 +302,16 @@ function Home() {
               ))}
             </div>
             <p className="text-center text-sm text-fd-muted-foreground text-balance">
-              The command is built and generates all four. <code>mofu breaking</code> checks
-              whether a released app still works after a change. <Docs to="reference/cli">CLI reference</Docs>
+              The command is built and generates all four. <code>mofu breaking</code> checks whether a released app still works
+              after a change. <Docs to="reference/cli">CLI reference</Docs>
             </p>
           </div>
         </section>
 
         <section className="flex flex-col gap-8">
           <Heading title="Why Durable Objects.">
-            A sync engine needs one place that orders the writes to each thing. A Durable Object
-            is that place, with a database built in.
+            A sync engine needs one place that orders the writes to each thing. A Durable Object is that place, with a database
+            built in.
           </Heading>
           <div className="grid gap-4 sm:grid-cols-2">
             {why.map(({ icon: Icon, title, body }) => (
@@ -335,22 +325,19 @@ function Home() {
         </section>
 
         <section className="flex flex-col gap-8">
-          <Heading title="Platforms.">
-            The server and the web client are built and tested. Native clients are designed and
-            come next.
-          </Heading>
+          <Heading title="Platforms.">The four SDKs use a shared sync protocol and platform-specific SQLite drivers.</Heading>
           <div className="mx-auto w-full max-w-3xl overflow-x-auto rounded-xl border">
             <table className="w-full text-left text-sm">
               <thead className="bg-fd-muted text-fd-muted-foreground">
                 <tr>
                   <th className="px-4 py-2 font-medium">Platform</th>
-                  <th className="px-4 py-2 font-medium">ORM</th>
+                  <th className="px-4 py-2 font-medium">SQLite driver</th>
                   <th className="px-4 py-2 font-medium">UI</th>
                   <th className="px-4 py-2 font-medium" />
                 </tr>
               </thead>
               <tbody>
-                {support.map(({ where, language, orm, ui, built }) => (
+                {support.map(({ where, language, storage, ui }) => (
                   <tr key={where} className="border-t">
                     <td className="px-4 py-2 font-medium">
                       <Named name={language}>
@@ -358,7 +345,7 @@ function Home() {
                       </Named>
                     </td>
                     <td className="px-4 py-2">
-                      <Named name={orm} />
+                      <Named name={storage} />
                     </td>
                     <td className="px-4 py-2">
                       <span className="flex flex-wrap gap-x-3 gap-y-1">
@@ -368,11 +355,7 @@ function Home() {
                       </span>
                     </td>
                     <td className="px-4 py-2">
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${built ? 'bg-green-500/10 text-green-600 dark:text-green-400' : 'bg-fd-muted text-fd-muted-foreground'}`}
-                      >
-                        {built ? 'Built' : 'Planned'}
-                      </span>
+                      <Docs to="sdk/clients">SDK guide</Docs>
                     </td>
                   </tr>
                 ))}
@@ -381,16 +364,16 @@ function Home() {
           </div>
           <div className="flex flex-col items-center gap-4 text-center">
             <p className="max-w-2xl text-fd-muted-foreground text-balance">
-              The protocol is specified, and the server and client are tested against a model of
-              it with random histories. <Docs to="spec">Read the specification</Docs>
+              The protocol is specified, and the server and client are tested against a model of it with random histories.{' '}
+              <Docs to="spec">Read the specification</Docs>
             </p>
             <div className="flex flex-wrap justify-center gap-3">
               <Link
                 to="/docs/$"
-                params={{ _splat: 'quickstart' }}
+                params={{ _splat: 'sdk' }}
                 className="rounded-full bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90"
               >
-                Run the quickstart →
+                Try two devices →
               </Link>
               <Link
                 to="/docs/$"
@@ -411,5 +394,5 @@ function Home() {
         </section>
       </main>
     </HomeLayout>
-  );
+  )
 }

@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "name": "members",
+      "columns": [
+        {
+          "name": "group",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "member",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        }
+      ],
+      "key": [
+        "group",
+        "member"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "group"
+      }
+    },
+    {
+      "name": "messages",
+      "columns": [
+        {
+          "name": "group",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "author",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "body",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "sentAt",
+          "kind": "integer",
+          "nullable": false,
+          "local": false,
+          "default": 0
+        }
+      ],
+      "key": [
+        "group",
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "group",
+        "paged": true
+      }
+    },
+    {
+      "name": "reads",
+      "columns": [
+        {
+          "name": "group",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "member",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "through",
+          "kind": "integer",
+          "nullable": false,
+          "local": false
+        }
+      ],
+      "key": [
+        "group",
+        "member"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "group"
+      }
+    },
+    {
+      "name": "summaries",
+      "columns": [
+        {
+          "name": "group",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "member",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "messageId",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "author",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "preview",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "sentAt",
+          "kind": "integer",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "unread",
+          "kind": "integer",
+          "nullable": false,
+          "local": false
+        }
+      ],
+      "key": [
+        "group",
+        "member"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "group"
+      }
+    },
+    {
+      "name": "profiles",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "image",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        },
+        {
+          "name": "suspended",
+          "kind": "boolean",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "user",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "user"
+      }
+    },
+    {
+      "name": "inbox",
+      "columns": [
+        {
+          "name": "user",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "groupId",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "messageId",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "author",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "preview",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "sentAt",
+          "kind": "integer",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "unread",
+          "kind": "integer",
+          "nullable": false,
+          "local": false
+        }
+      ],
+      "key": [
+        "user",
+        "groupId"
+      ],
+      "indexes": [
+        {
+          "name": "inbox_by_date",
+          "columns": [
+            "sentAt",
+            "groupId"
+          ]
+        }
+      ],
+      "sync": {
+        "actor": "user"
+      }
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "schema": {
+    "version": 1,
+    "tables": [
+      {
+        "name": "lists",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "name",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": []
+      },
+      {
+        "name": "todos",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "listId",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "done",
+            "kind": "integer",
+            "nullable": false,
+            "local": false,
+            "default": 0
+          },
+          {
+            "name": "createdAt",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": []
+      }
+    ]
+  },
+  "baseline": [
+    {
+      "name": "lists",
+      "sql": "CREATE TABLE lists (\n  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,\n  name TEXT NOT NULL\n)"
+    },
+    {
+      "name": "todos",
+      "sql": "CREATE TABLE todos (\n  id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,\n  listId INTEGER NOT NULL REFERENCES lists(id),\n  title TEXT NOT NULL,\n  done INTEGER DEFAULT 0 NOT NULL,\n  createdAt INTEGER NOT NULL\n)"
+    }
+  ]
+}

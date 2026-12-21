@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "name": "lists",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "name",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "person",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "person"
+      }
+    },
+    {
+      "name": "todos",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "listId",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "title",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "done",
+          "kind": "boolean",
+          "nullable": false,
+          "local": false,
+          "default": false
+        },
+        {
+          "name": "createdAt",
+          "kind": "integer",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "person",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [
+        {
+          "name": "todos_by_list",
+          "columns": [
+            "listId"
+          ]
+        }
+      ],
+      "sync": {
+        "actor": "person"
+      }
+    }
+  ]
+}

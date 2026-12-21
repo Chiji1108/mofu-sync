@@ -1,65 +1,30 @@
 ---
 title: Introduction
-description: Local-first sync for the SQLite database your app already has, on Cloudflare Durable Objects.
+description: What runs on a device, what runs on Cloudflare and how to choose a sync boundary.
 ---
 
-Mofu Sync keeps your SQLite data in sync across devices and users. You keep your data library and write the way you
-always have. This write syncs:
+A person opens your app on a train, edits a note and loses signal. SQLite commits the change and the screen updates. When the connection returns, the same device sends the pending edit and pulls what happened elsewhere. A widget can edit the same file while the app is closed.
+
+With the [generated TypeScript SDK](/docs/sdk), a note starts as an ordinary local row.
 
 ```ts
-await db.insert(todos).values({
-  list,
-  id: crypto.randomUUID(),
-  title: 'Buy milk',
-  createdAt: Date.now(),
-})
+await db.insert(notes, { id: crypto.randomUUID(), title: 'Buy milk', notebook: 'home' })
 ```
 
-That is plain Drizzle, writing to your app's own table. The row shows up immediately, online or offline, and reaches
-every other device that holds the list once the server has it.
+## Decide what travels together
 
-<Callout title="Not released" type="warn">
-Nothing is on npm yet. The Durable Objects server and the browser client are built and tested. The iOS, Android and
-desktop clients are designed but not built ([Project status](/docs/project/status)). The [quickstart](/docs/quickstart)
-runs from the repository.
-</Callout>
+The value `home` selects one notebook. Its **sync actor** is a Cloudflare Durable Object with its own SQLite database. It decides which people may read or edit that notebook and orders changes from their devices. A device can hold multiple actors and keep individual rows or columns private. Pick boundaries according to who shares data and what needs one atomic decision.
 
-## Why Mofu
+The app reads from local SQLite. Commit notifications update live queries. Persistent triggers record edits from the SDK, widgets and raw SQL. Sync can use a short HTTPS request, poll while a screen is active or add a WebSocket for low latency. Changes survive app termination without a running network task.
 
-**Keep your data layer.** Mofu is not a database or an ORM. It plugs into the one you use: Drizzle in the browser today,
-with SQLiteData, Room and SeaORM designed. Your tables, queries and transactions stay the same. On a device, each synced
-table gets one extra column that names the sync actor a row belongs to. Everything else Mofu stores goes in its own
-tables.
+## Describe the data once
 
-**Your app works offline out of the box.** Reads and writes hit the device's SQLite. Mofu keeps offline writes and sends
-them later, then merges them with other people's changes using the rule you chose for each column.
+A TypeScript schema declares tables, keys, indexes, local fields and merge behavior. Mofu generates the schema for each actor, the device migrations and typed query interfaces for TypeScript, Swift, Kotlin and Rust. You can also [start with an existing SQLite file](/docs/sdk/sqlite).
 
-**The server decides, so the rules are yours.** Each unit of data, such as a workspace or a person, is a sync actor: a
-Durable Object that orders its changes. That is where you write, in code, who can connect and who can write, and where
-you can refuse a change with a reason. Devices converge without a CRDT.
+Ordinary columns resolve independently. An increment to a counter adds to other increments. A set merges edits per element. For collaborative text, list order, stock limits or spatial search, add [optional packages](/docs/sdk/extensions). Authorization stays in the Worker.
 
-**Devices store only what they need.** A device can hold a whole table, one partition, or one page at a time. You can
-also hide a row from a person entirely.
+## Know the limits
 
-**The server sleeps.** A sync actor sleeps whenever it has no messages, even with sockets open. Each one has its own
-small SQLite, so there is no database to run.
+Mofu is server-authoritative. The server can see shared values and can refuse a write. The client reconciles the row and records a failure for the app to handle. There is no built-in end-to-end encryption or peer-to-peer mode. Large tables can be partitioned or paged. Cross-actor transactions require your own coordination.
 
-**The protocol is specified.** Every client is tested against the same specification and test vectors, so a client in
-another language is an implementation of the spec, not a port of the first client.
-
-## When Mofu is not a fit
-
-- **You need end-to-end encryption or peer-to-peer sync.** The server reads the data, and devices talk only to the
-  server.
-- **Your server is not built from actors.** Mofu needs something like a Durable Object. It does not run on one shared
-  database behind stateless handlers.
-- **Your app uses SwiftData or Core Data**, or another library Mofu has no client for.
-- **You need it in production now.** Nothing is released.
-
-See [Non-goals](/docs/project/non-goals) for what Mofu will not try to do.
-
-## Next steps
-
-- [Quickstart](/docs/quickstart): sync a todo list between two tabs on your machine.
-- [How it works](/docs/how-it-works): what happens between the two databases, with a figure you can step through.
-- [Build Mofu Workspace](/docs/build): build a full app, one chapter at a time.
+The SDKs are pre-release. Try [the local demo](/docs/sdk) and read [project status](/docs/project/status) before planning a rollout. The [browser tutorial](/docs/quickstart) runs the same ORM against SQLocal.

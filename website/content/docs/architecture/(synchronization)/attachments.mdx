@@ -11,7 +11,7 @@ them.
 This page describes the design: what is stored where, why, and what is
 guaranteed. How an app uses attachments is in
 [Attachments](/docs/concepts/attachments) and in the tutorial
-([Send photos and files](/docs/build/photos-and-files)). The messages a
+([Send photos and files](/docs/build/chat#send-an-attachment)). The messages a
 device and an actor exchange are in the specification
 ([Attachments](/docs/spec/attachments)), and a separate model checks the
 rules ([How it is checked](#how-it-is-checked)).
@@ -439,7 +439,7 @@ with what its platform provides (a canvas and `<video>`, ImageIO and
 AVFoundation, the Bitmap API and MediaMetadataRetriever), and displays
 and plays them with the libraries the platform's apps already use (Nuke
 and AVPlayer, Coil and Media3). [The example app](/docs/build) generates
-them in a browser ([Send photos and files](/docs/build/photos-and-files)). A thumbnail or a poster is
+them in a browser ([Send photos and files](/docs/build/chat#send-an-attachment)). A thumbnail or a poster is
 an attachment like any other: in the example, a message's file is a row
 with two reference columns, the file and its poster.
 

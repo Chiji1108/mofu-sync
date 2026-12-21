@@ -3,7 +3,7 @@ title: Protocol specification
 description: What a device and a sync actor say to each other, and what each must do on hearing it.
 ---
 
-Status: draft of protocol version 1. A server and a JavaScript client follow it in part
+Status: draft of protocol version 1. The server and the four clients implement the shared protocol
 ([Built](/docs/reference/packages#built)). A first set
 of vectors is written by the model; [Test vectors](/docs/spec/test-vectors)
 lists the cases they must cover, and says which are still missing.
@@ -18,12 +18,13 @@ Start with [At a glance](/docs/spec/at-a-glance), then
 
 ## On the wire
 
-One WebSocket per device and sync actor. Mofu's own messages are
-protobuf, generated for each language with `buf`. That is the only
-schema language in the project and the app never sees it.
+[HTTPS exchanges](/docs/spec/http) carry all durable synchronization.
+A WebSocket is optional for realtime updates. Both use protobuf messages
+generated from one wire definition. The app declares its tables separately
+in the [Mofu schema](/docs/sdk).
 
 A device sends `mofu.v1.FromDevice` and an actor sends
-`mofu.v1.FromActor`, each one message in one binary frame. Both are in
+`mofu.v1.FromActor`, each one message in one length-prefixed HTTP frame or binary WebSocket frame. Both are in
 `proto/mofu/v1/sync.proto` of `@mofu-sync/definition`, beside the
 manifest's. A message of rows names its tables and their columns once,
 and each row says them by their place in that list. A row generation and

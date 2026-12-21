@@ -161,6 +161,31 @@ test('a write heard of just as the outbox has been looked at is sent', async () 
   }
 })
 
+test('closing an account cancels receipts and page waits, even if the login resolves later', async () => {
+  const a = new App(await host(), 'alice')
+  const login = Promise.withResolvers<string>()
+  const started = Promise.withResolvers<void>()
+  a.token = async () => {
+    started.resolve()
+    return login.promise
+  }
+  await a.open()
+  a.make('pending')
+  await started.promise
+  const waiting = [
+    a.actor.waitForPendingWrites(),
+    a.actor.partition(lines, 'room').loadNewest(),
+    a.actor.sync(),
+  ].map((work) => assert.rejects(work, { name: 'AbortError' }))
+  await new Promise((done) => setImmediate(done))
+  a.sync.close()
+  await Promise.all(waiting)
+  login.resolve('previous-login')
+  await new Promise((done) => setImmediate(done))
+  assert.equal(a.sockets, 0)
+  assert.deepEqual(a.pending, ['one'])
+})
+
 test('a wait can be given up, and an app opened again goes on with what it had not sent', async () => {
   const h = await host()
   const a = await new App(h, 'alice').open()
@@ -249,9 +274,10 @@ test('what is loaded without a connection waits for one, and what was asked for 
   await second
   assert.deepEqual([a.lines().length, a.lines('b').length], [10, 0])
   await a.one.disconnect()
-  void kept.loadOlder()
+  const stopped = assert.rejects(kept.loadOlder(), { name: 'AbortError' })
   await until('it is written down', () => a.db.prepare(`select places from mofu_partitions where "partition" = '"a"'`).get()!.places !== '[]')
   await a.open()
+  await stopped
   a.one.partition(lines, 'a').hold()
   await a.one.connect()
   await until('it has come', () => a.lines().length === 20)

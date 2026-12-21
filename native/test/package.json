@@ -1,0 +1,14 @@
+{
+  "name": "@mofu-sync/native-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test --test-timeout=60000 '*.test.ts'"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -3,66 +3,152 @@
 // in (or the file `--config` names); paths in it are from that file.
 
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join, relative, resolve } from 'node:path'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { breaks, manifestOf, type Manifest } from '@mofu-sync/definition'
-import { check } from './check.ts'
-import { generate, type Config } from './index.ts'
+import { definitions } from '@mofu-sync/definition/schema'
+import { checkedHistory, writeMigration } from './migrations.ts'
+import { init } from './init.ts'
+import { pull } from './pull.ts'
+import { preview } from './preview.ts'
+import { sdkFiles } from './project.ts'
+import type { Project } from './index.ts'
 import { note, ok, stop, verdict, wrong } from './say.ts'
 
-const usage = `mofu generate          write the manifests and each platform's file
-mofu generate --check  fail if what is committed is not what would be written
+const usage = `mofu init              start a schema and project configuration
+mofu pull --from <db>  read SQLite and write an editable schema and a baseline
+mofu migrate --name <change> [--device-sql <file>]
+                       write a migration for the device and each actor and generate SDKs
+mofu generate          write the manifests and each platform's file
+mofu generate --check  fail if generated files are stale
 mofu generate --watch  write them again whenever the configuration, or a file it imports, changes
-mofu check             run the devices' migrations, and compare the tables with the definitions
+mofu check [--from <db> [--preserve-data]]
+                       verify migrations, optionally on a private copy of an existing SQLite file
+                       --preserve-data requires every original row and value to survive
 mofu breaking --against <commit>
                        say what an app built at that commit of git could not live with now
 
+  --targets <list>     choose outputs for init or pull (server,typescript,swift,kotlin,rust)
   --config <file>      the configuration (default: mofu.config.ts)`
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
-  options: { check: { type: 'boolean', default: false }, watch: { type: 'boolean', default: false }, config: { type: 'string', default: 'mofu.config.ts' }, against: { type: 'string' } },
+  options: {
+    targets: { type: 'string' },
+    help: { type: 'boolean', short: 'h' },
+    'device-sql': { type: 'string' },
+    from: { type: 'string' },
+    'preserve-data': { type: 'boolean' },
+    name: { type: 'string' },
+    check: { type: 'boolean', default: false },
+    watch: { type: 'boolean', default: false },
+    config: { type: 'string', default: 'mofu.config.ts' },
+    against: { type: 'string' },
+  },
 })
 
-if (positionals.length !== 1 || !['generate', 'check', 'breaking'].includes(positionals[0]!) || (positionals[0] === 'breaking') !== (values.against !== undefined) || (values.watch && (positionals[0] !== 'generate' || values.check))) {
+if (values.help) {
+  console.log(usage)
+  process.exit(0)
+}
+if (
+  positionals.length !== 1 ||
+  (values['device-sql'] !== undefined && positionals[0] !== 'migrate') ||
+  (values.targets !== undefined && !['pull', 'init'].includes(positionals[0]!)) ||
+  !['init', 'pull', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
+  (positionals[0] === 'breaking') !== (values.against !== undefined) ||
+  (positionals[0] === 'pull' && !values.from) ||
+  (values.from !== undefined && (!values.from || !['pull', 'check'].includes(positionals[0]!))) ||
+  (values['preserve-data'] && (positionals[0] !== 'check' || !values.from)) ||
+  (positionals[0] === 'migrate') !== !!values.name ||
+  (values.check && positionals[0] !== 'generate') ||
+  (values.watch && (positionals[0] !== 'generate' || values.check))
+) {
   console.error(usage)
   process.exit(2)
 }
 
 const file = resolve(values.config)
+const dir = dirname(file)
+function attempt<T>(run: () => T): T {
+  try {
+    return run()
+  } catch (e) {
+    return stop((e as Error).message)
+  }
+}
+if (positionals[0] === 'init') {
+  attempt(() => init(file, values.targets))
+  ok('Wrote mofu.schema.ts and ' + values.config)
+  note('Edit the schema, then run `mofu migrate --name initial` to generate the SQL and SDKs.')
+  process.exit(0)
+}
+if (positionals[0] === 'pull') {
+  const result = attempt(() => pull(resolve(values.from!), file, values.targets))
+  ok(
+    `Read ${result.tables} tables and wrote mofu.schema.ts, ${values.config} and migrations/0000_baseline. The source database is unchanged.`,
+  )
+  for (const warning of result.warnings) note(warning)
+  note(
+    'Review the schema. Run `mofu generate` to use it locally. Add sync to individual tables, then run `mofu migrate --name add_sync`.',
+  )
+  process.exit(0)
+}
 
 // Watching is Node's own: it runs this command again, without `--watch`, whenever a file that run imported has changed. Those are
 // the configuration and the definitions with all they import, which is what the files written are made from.
 if (values.watch) {
-  const again = spawn(process.execPath, ['--watch', '--watch-preserve-output', fileURLToPath(import.meta.url), 'generate', '--config', file], { stdio: 'inherit' })
+  const again = spawn(
+    process.execPath,
+    ['--watch', '--watch-preserve-output', fileURLToPath(import.meta.url), 'generate', '--config', file],
+    { stdio: 'inherit' },
+  )
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => again.kill(signal))
   process.exit(await new Promise<number>((done) => again.on('exit', (code) => done(code ?? 0))))
 }
-const config = ((await import(pathToFileURL(file).href).catch((error: Error) => stop(`${values.config}: ${error.message}`))) as { default?: Config }).default ?? stop(`${values.config} has no default export: export default config({ ... })`)
-const shown = (path: string) => relative(process.cwd(), path) || '.'
-
-if (positionals[0] === 'check') {
-  if (!config.migrations?.length) stop(`${values.config} does not say where the devices' migrations are: \`migrations\``)
-  let failed = false
-  for (const path of config.migrations!) {
-    const from = resolve(dirname(file), path)
-    const names = (await readdir(from).catch(() => stop(`there is no directory ${shown(from)}`))).filter((n) => n.endsWith('.sql')).sort()
-    if (names.length === 0) stop(`there is no .sql file in ${shown(from)}`)
-    const found = check(config.definitions, await Promise.all(names.map(async (name) => ({ name, sql: await readFile(join(from, name), 'utf8') }))))
-    if (found.length > 0) wrong(shown(from), found)
-    else ok(`${shown(from)}: ${names.length} ${names.length === 1 ? 'migration' : 'migrations'}`)
-    failed ||= found.length > 0
+const app = (
+  (await import(pathToFileURL(file).href).catch((error: Error) => stop(`${values.config}: ${error.message}`))) as {
+    default?: Project
   }
-  verdict(failed, failed ? 'The tables the migrations make are not those of the definitions.' : 'The migrations run, and the tables they make are those of the definitions.')
-  process.exit(failed ? 1 : 0)
+).default
+if (!app?.schema || !app.generate) stop(`${values.config} must export default project({ schema, generate: { … } })`)
+const config = { definitions: attempt(() => definitions(app.schema)), manifests: app.manifests ?? 'sync' }
+if (values.name) {
+  const reviewed =
+    values['device-sql'] !== undefined ? await readFile(values['device-sql'], 'utf8').catch((e) => stop(e.message)) : undefined
+  const name = attempt(() =>
+    writeMigration(resolve(dir, app.migrations ?? 'migrations'), app.schema, values.name!, undefined, reviewed),
+  )
+  if (name) ok('Wrote ' + name + '. Review the SQL before deploying.')
+  else ok('Schema unchanged')
 }
+if (positionals[0] === 'check') {
+  const h = attempt(() => checkedHistory(resolve(dir, app.migrations ?? 'migrations'), app.schema))
+  const actors = Object.keys(h.actors).length
+  ok(
+    `Verified ${h.device.length} device migration${h.device.length === 1 ? '' : 's'} and schemas for ${actors} actor${actors === 1 ? '' : 's'}`,
+  )
+  if (values.from) {
+    const preserveData = values['preserve-data']
+    const result = await preview(resolve(values.from), h, { preserveData }).catch((e: Error) => stop(e.message))
+    for (const { name, from, to } of result.tables) note(`"${name}" rows before ${from}, after ${to}`)
+    if (preserveData) ok('All original rows, column values and storage classes were preserved.')
+    ok(
+      `Verified ${result.applied.length} pending migrations on a temporary copy. Integrity and foreign keys passed. user_version remains ${result.userVersion}.`,
+    )
+    note('The source is unchanged. Review data transformations and test the generated SDK before rollout.')
+  }
+  process.exit(0)
+}
+const shown = (path: string) => relative(process.cwd(), path) || '.'
 
 if (positionals[0] === 'breaking') {
   // The manifests are committed, so those of another commit are read from git: no file is changed, and nothing is checked out.
   // What could not be read is no answer, and is told apart from one: it ends with 2, and something an older app could not live with, with 1.
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: dirname(file), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: dirname(file), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
   const attempt = (...args: string[]) => {
     try {
       return git(...args)
@@ -70,8 +156,9 @@ if (positionals[0] === 'breaking') {
       return stop(`git ${args.join(' ')}: ${((error as { stderr?: string }).stderr || (error as Error).message).trim()}`)
     }
   }
+  let commit: string
   try {
-    git('rev-parse', '--verify', '--quiet', `${values.against}^{commit}`)
+    commit = git('rev-parse', '--verify', '--quiet', '--end-of-options', `${values.against}^{commit}`).trim()
   } catch {
     stop(`git knows no commit "${values.against}"`)
   }
@@ -83,14 +170,16 @@ if (positionals[0] === 'breaking') {
     }
   }
   // Every manifest that was there is compared, and not only those of the sync actors there are now: one that is gone was some app's.
-  const folder = `./${config.manifests.replace(/\/+$/, '')}/`
-  const paths = attempt('ls-tree', '--name-only', values.against!, folder).split('\n').filter((path) => path.endsWith('.json'))
+  const folder = './' + relative(dir, resolve(dir, config.manifests)) + '/'
+  const paths = attempt('ls-tree', '--name-only', commit, '--', folder)
+    .split('\n')
+    .filter((path) => path.endsWith('.json') && !/\/(?:schema\.ir|dependencies)\.json$/.test(path))
   if (paths.length === 0) stop(`there is no manifest in ${config.manifests} at ${values.against}: nothing is compared`)
   const now = new Map(config.definitions.map((d) => [d.manifest.actor, d.manifest]))
   const were = new Set<string>()
   let failed = false
   for (const path of paths) {
-    const older = parse(path, attempt('show', `${values.against}:./${path}`))
+    const older = parse(path, attempt('show', `${commit}:./${path}`))
     were.add(older.actor)
     const manifest = now.get(older.actor)
     const found = manifest ? breaks(older, manifest) : ['there is no such sync actor any more']
@@ -99,13 +188,25 @@ if (positionals[0] === 'breaking') {
     failed ||= found.length > 0
   }
   for (const actor of now.keys()) if (!were.has(actor)) note(`${actor}: new since ${values.against}`)
-  if (failed) verdict(true, `An app built at ${values.against} could not go on with these definitions.`, "Until it is updated, the server keeps what it had. A new column that may not be null is taken where the server's table gives it a default.")
-  else verdict(false, `An app built at ${values.against} can go on.`, 'The server takes it where its manifests are in `alsoAccept`.')
+  if (failed)
+    verdict(
+      true,
+      `An app built at ${values.against} could not go on with these definitions.`,
+      "Until it is updated, the server keeps what it had. A new column that may not be null is taken where the server's table gives it a default.",
+    )
+  else
+    verdict(false, `An app built at ${values.against} can go on.`, 'The server takes it where its manifests are in `alsoAccept`.')
   process.exit(failed ? 1 : 0)
 }
 
 const stale: string[] = []
-for (const [path, text] of generate(config)) {
+for (const [path, text] of attempt(() => sdkFiles(app, dir))) {
+  if (path.endsWith('/dependencies.json') && !values.check) {
+    for (const [target, items] of Object.entries<string[]>(JSON.parse(text))) {
+      if (target in app.generate || (target === 'typescript' && app.generate.server))
+        note(target + ' dependencies — ' + items.join(', '))
+    }
+  }
   const to = resolve(dirname(file), path)
   if (values.check) {
     if ((await readFile(to, 'utf8').catch(() => null)) !== text) stale.push(shown(to))
@@ -122,6 +223,12 @@ for (const [path, text] of generate(config)) {
 
 if (values.check) {
   for (const path of stale) wrong(path)
-  verdict(stale.length > 0, stale.length > 0 ? 'What is committed is not what `mofu generate` would write.' : 'What is committed is what `mofu generate` writes.', stale.length > 0 ? 'Run `mofu generate` and commit the result.' : '')
+  verdict(
+    stale.length > 0,
+    stale.length > 0
+      ? 'What is committed is not what `mofu generate` would write.'
+      : 'What is committed is what `mofu generate` writes.',
+    stale.length > 0 ? 'Run `mofu generate` and commit the result.' : '',
+  )
   process.exit(stale.length > 0 ? 1 : 0)
 }

@@ -1,8 +1,7 @@
 import { useActor } from '@mofu-sync/react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Link, Outlet, createFileRoute } from '@tanstack/react-router'
-import { eq } from 'drizzle-orm'
-import { useReactiveQuery } from 'sqlocal/react'
+import { useQuery } from '@mofu-sync/react'
 import { Celebration } from '../Celebration.tsx'
 import { Members } from '../Members.tsx'
 import { Search } from '../Search.tsx'
@@ -10,7 +9,7 @@ import { SyncStatus } from '../SyncStatus.tsx'
 import { Waiting } from '../Waiting.tsx'
 import { Tasks } from '../Tasks.tsx'
 import { Badge } from '@/components/ui/badge'
-import { client, db } from '../db.ts'
+import { db } from '../db.ts'
 import { useUnread } from '../reading.ts'
 import { channels } from '../schema.ts'
 import { workspace } from '../sync.gen.ts'
@@ -29,7 +28,7 @@ function Workspace() {
   const { id } = workspace
   // While it is on the screen, this device stays connected to it.
   useActor(workspace)
-  const { data } = useReactiveQuery(client, db.select().from(channels).where(eq(channels.workspace, id)))
+  const { data } = useQuery(() => db.from(channels).where({ workspace: id }), [id])
   const unread = useUnread(id)
 
   return (

@@ -1,8 +1,7 @@
-import { arrival } from '@mofu-sync/drizzle'
-import { and, eq, gt, sql } from 'drizzle-orm'
-import { useEffect, useMemo, useState } from 'react'
-import { useReactiveQuery } from 'sqlocal/react'
-import { client, db } from './db.ts'
+import { arrival, sql } from '@mofu-sync/orm'
+import { useEffect, useState } from 'react'
+import { useQuery } from '@mofu-sync/react'
+import { db } from './db.ts'
 import { messages } from './schema.ts'
 
 /** A message that was found, and a little of it. `arrival` is null where it has not been sent yet. */
@@ -11,20 +10,20 @@ const most = 20
 
 // What this device has of the workspace, what is not sent yet included.
 function onDevice(workspace: string, words: string) {
-  const at = sql<number>`instr(lower(${messages.body}), lower(${words}))`
-  const arrived = arrival(messages, messages.workspace)
+  const at = sql<number>`instr(lower(${messages.c.body}), lower(${words}))`
   return db
-    .select({
-      id: messages.id,
-      channelId: messages.channelId,
-      author: messages.author,
-      excerpt: sql<string>`substr(${messages.body}, max(1, ${at} - 30), 120)`.as('excerpt'),
-      arrival: arrived.as('arrival'),
-    })
     .from(messages)
-    .where(and(eq(messages.workspace, workspace), words === '' ? sql`false` : gt(at, 0)))
-    .orderBy(sql`${arrived} desc nulls first`)
-    .limit(most + 1) // as the server does
+    .where({ workspace })
+    .where(sql<boolean>`${words} <> '' AND ${at} > 0`)
+    .orderBy(arrival(messages).desc().nullsFirst())
+    .limit(most + 1)
+    .select({
+      id: messages.c.id,
+      channelId: messages.c.channelId,
+      author: messages.c.author,
+      excerpt: sql<string>`substr(${messages.c.body}, max(1, ${at} - 30), 120)`,
+      arrival: arrival(messages),
+    })
 }
 
 /**
@@ -33,9 +32,7 @@ function onDevice(workspace: string, words: string) {
  * when the words are not yet what the person means.
  */
 export function useSearch(workspace: string, words: string, composing: boolean) {
-  const query = useMemo(() => onDevice(workspace, words), [workspace, words])
-  const { data: here, setQuery } = useReactiveQuery(client, query)
-  useEffect(() => setQuery(query), [setQuery, query])
+  const { data: here } = useQuery(() => onDevice(workspace, words), [workspace, words])
 
   const [answer, setAnswer] = useState<{ words: string; hits: Hit[] | null }>()
   useEffect(() => {
@@ -63,8 +60,11 @@ export function useSearch(workspace: string, words: string, composing: boolean) 
   // They are counted together: a few of this device's own may be what makes them more than is shown.
   const more = hits.size > most
   return {
-    hits: [...hits.values()].sort((a, b) => (b.arrival ?? Number.MAX_SAFE_INTEGER) - (a.arrival ?? Number.MAX_SAFE_INTEGER)).slice(0, most),
+    hits: [...hits.values()]
+      .sort((a, b) => (b.arrival ?? Number.MAX_SAFE_INTEGER) - (a.arrival ?? Number.MAX_SAFE_INTEGER))
+      .slice(0, most),
     /** What the server said: nothing yet, all there is, only the newest, or it could not be asked. */
-    server: there === undefined ? ('asked' as const) : there === null ? ('away' as const) : more ? ('newest' as const) : ('all' as const),
+    server:
+      there === undefined ? ('asked' as const) : there === null ? ('away' as const) : more ? ('newest' as const) : ('all' as const),
   }
 }

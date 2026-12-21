@@ -1,0 +1,21 @@
+{
+  "name": "@mofu-sync/testing",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test --test-timeout=30000 'test/*.test.ts'"
+  },
+  "dependencies": {
+    "@mofu-sync/definition": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2",
+    "@mofu-sync/orm": "workspace:*"
+  },
+  "description": "Simulate per-device outages and reorder or replay real HTTP sync requests in local tests"
+}

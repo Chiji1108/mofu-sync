@@ -1,0 +1,117 @@
+{
+  "actor": "app",
+  "tables": [
+    {
+      "name": "members",
+      "key": [
+        "user_id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "user_id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "tasks",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "due_at",
+          "type": "integer",
+          "nullable": true,
+          "representation": "value"
+        },
+        {
+          "name": "labels",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "done",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "votes",
+          "type": "integer",
+          "nullable": false,
+          "representation": "counter"
+        },
+        {
+          "name": "notes",
+          "type": "blob",
+          "nullable": true,
+          "representation": "payload",
+          "format": "yjs"
+        },
+        {
+          "name": "size",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "tags",
+          "type": "text",
+          "nullable": false,
+          "representation": "set"
+        },
+        {
+          "name": "fields",
+          "type": "text",
+          "nullable": false,
+          "representation": "map"
+        }
+      ]
+    },
+    {
+      "name": "log",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "line",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    }
+  ]
+}

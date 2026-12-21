@@ -1,7 +1,7 @@
 import { useActor } from '@mofu-sync/react'
 import { Link } from '@tanstack/react-router'
-import { useReactiveQuery } from 'sqlocal/react'
-import { client, db } from './db.ts'
+import { useQuery } from '@mofu-sync/react'
+import { db } from './db.ts'
 import { myTasks } from './schema.ts'
 import { me } from './session.ts'
 import { person } from './sync.gen.ts'
@@ -11,7 +11,7 @@ import { sync } from './sync.ts'
 // whether or not this device holds that workspace.
 export function MyTasks() {
   useActor(sync.actor(person, me))
-  const { data } = useReactiveQuery(client, db.select().from(myTasks))
+  const { data } = useQuery(() => db.from(myTasks), [])
 
   return (
     <ul className="flex flex-col gap-1 text-sm">

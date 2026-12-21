@@ -1,10 +1,9 @@
-import { remarkMdxMermaid } from 'fumadocs-core/mdx-plugins';
-import { defineConfig } from 'fumadocs-mdx/config';
-import { createGenerator, remarkAutoTypeTable } from 'fumadocs-typescript';
+import { remarkMdxMermaid } from 'fumadocs-core/mdx-plugins'
+import { defineConfig } from 'fumadocs-mdx/config'
+import { createGenerator, remarkAutoTypeTable } from 'fumadocs-typescript'
 
-// The API reference is read from the declarations in packages/api, with
-// that package's own TypeScript settings.
-const generator = createGenerator({ tsconfigPath: '../packages/api/tsconfig.json' });
+// Read type tables from the same SDK declarations that ship with the examples.
+const generator = createGenerator({ tsconfigPath: '../packages/orm/tsconfig.json' })
 
 export default defineConfig({
   mdxOptions: {
@@ -15,4 +14,4 @@ export default defineConfig({
       [remarkAutoTypeTable, { generator }],
     ],
   },
-});
+})

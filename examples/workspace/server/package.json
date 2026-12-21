@@ -5,7 +5,6 @@
   "description": "The example app's server: the code on the site is taken from here. The browser app's test runs it",
   "scripts": {
     "generate": "mofu generate",
-    "migrations": "drizzle-kit generate --config drizzle.config.ts && drizzle-kit generate --config drizzle.person.config.ts && drizzle-kit generate --config drizzle.app.config.ts && pnpm --dir ../web exec drizzle-kit generate",
     "check": "tsc --noEmit && mofu generate --check && mofu check"
   },
   "devDependencies": {
@@ -13,14 +12,13 @@
     "@mofu-sync/cli": "workspace:*",
     "@mofu-sync/d1": "workspace:*",
     "@mofu-sync/derived": "workspace:*",
-    "@mofu-sync/drizzle": "workspace:*",
     "@mofu-sync/durable-objects": "workspace:*",
-    "@mofu-sync/yjs": "workspace:*",
     "better-auth": "^1.7.0",
-    "drizzle-kit": "0.31.11",
-    "drizzle-orm": "^0.44.0",
     "hono": "^5.0.1",
     "typescript": "^7.0.2",
-    "yjs": "^13.6.0"
+    "@mofu-sync/orm": "workspace:*",
+    "@mofu-sync/rich-text": "workspace:*",
+    "@mofu-sync/auth": "workspace:*",
+    "@mofu-sync/better-auth": "workspace:*"
   }
 }

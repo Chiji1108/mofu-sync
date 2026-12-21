@@ -46,7 +46,10 @@ and `deleted` it has stopped, and nothing happens until the app calls `retry()`.
 to the row.
 
 ```tsx title="web/src/Waiting.tsx"
-db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, id), isPending(tasks, tasks.workspace))),
+const { data: waiting } = useQuery(
+  () => db.from(tasks).where({ workspace: id }).where(isPending(tasks)).select({ title: tasks.c.title }),
+  [id],
+)
 ```
 
 Selected as a column, it marks each row in a list, for example with a clock next to a message that is still on its way.
@@ -92,4 +95,4 @@ says why.
 
 - Concept: [Offline and pending](/docs/concepts/offline-and-pending)
 - Reference: [`connection`](/docs/reference/client#connection), [`status`](/docs/reference/client#status), [A change that was not applied](/docs/reference/client#a-change-that-was-not-applied)
-- Tutorial: [Show messages being sent](/docs/build/send-again)
+- Tutorial: [Show messages being sent](/docs/build/chat#edit-or-react-offline)

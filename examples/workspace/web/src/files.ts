@@ -21,8 +21,8 @@ export async function sendFile(workspace: Workspace, channelId: string, picked: 
   const small = poster && (await workspace.attachments.create(poster))
   const messageId = crypto.randomUUID()
   // The message and its file, as one transaction.
-  await db.batch([
-    db.insert(messages).values({ id: messageId, workspace: workspace.id, channelId, author: me, body: '' }),
-    db.insert(files).values({ id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small }),
-  ])
+  await db.transaction(async (tx) => {
+    await tx.insert(messages, { id: messageId, workspace: workspace.id, channelId, author: me, body: '' })
+    await tx.insert(files, { id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small })
+  })
 }

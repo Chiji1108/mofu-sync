@@ -1,0 +1,9 @@
+[package]
+name = "mofu-escrow"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mofu-sync = { path = "../../rust" }
+serde_json = "1"

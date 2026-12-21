@@ -1,10 +1,11 @@
 {
   "title": "API reference",
   "pages": [
-    "packages",
-    "client",
-    "server",
+    "orm",
     "cli",
+    "server",
+    "client",
+    "packages",
     "limits",
     "integrations"
   ]

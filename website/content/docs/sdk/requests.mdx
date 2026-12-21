@@ -1,0 +1,185 @@
+---
+title: Subscribe to a screen
+description: Read several tables in one SQLite snapshot and bind the result to SwiftUI, React, Kotlin Flow or Rust Stream.
+---
+
+A shift calendar needs days, shift definitions, display order, repeating rules and coworkers. Five independent callbacks can briefly show a new day with yesterday's label. A **request** runs the whole read in one SQLite transaction. Readers see the state before or after a commit, including when another process commits while the request runs.
+
+## Swift
+
+Declare the inputs and an equatable result. The [calendar schema](/docs/sdk/relationships) generates the tables and ids used here.
+
+```swift title="calendar/apple/CalendarRequest.swift"
+public struct CalendarSnapshot: Equatable, Sendable {
+  public let days: [MofuJoined<DaysRow, PatternsRow, PatternID>]
+  public let patterns: [PatternsRow]
+  public let order: [PatternOrderRow]
+  public let repeats: [RepeatsRow]
+  public let coworkers: [CoworkersRow]
+
+  public static let empty = Self(days: [], patterns: [], order: [], repeats: [], coworkers: [])
+}
+// ...
+public struct CalendarRequest: MofuRequest {
+  public let dates: Range<MofuDate>
+  public init(_ dates: Range<MofuDate>) { self.dates = dates }
+
+  public func fetch(_ db: MofuReader) throws -> CalendarSnapshot {
+    let days = Days.table
+      .where(Days.date.gte(dates.lowerBound) && Days.date.lt(dates.upperBound))
+      .orderBy(Days.date.asc, Days.id.asc)
+      .include(Days.patternRelation)
+    return try CalendarSnapshot(
+      days: db.fetch(days),
+      patterns: db.all(Patterns.table.orderBy(Patterns.id.asc)),
+      order: db.all(PatternOrder.table.orderBy(PatternOrder.position.asc, PatternOrder.pattern.asc)),
+      repeats: db.all(Repeats.table.orderBy(Repeats.first.asc, Repeats.id.asc)),
+      coworkers: db.all(Coworkers.table.orderBy(Coworkers.name.asc, Coworkers.id.asc))
+    )
+  }
+}
+```
+
+Pass `let account = try client.account(userID)` to the screen. Use `try await account.fetch(request)` to read once or `for try await snapshot in account.watch(request)` to receive updates. `db.fetch(days)` inside the request reads the [join](/docs/sdk/relationships) in the same transaction.
+
+- Put every input affecting the result in the request's `Hashable` value. Include the visible date range. Avoid reading a global account, time zone or clock inside `fetch`.
+- Use the supplied `MofuReader`. It cannot escape the read transaction. Keep network requests and writes outside `fetch`.
+- A database shares one active computation for equal requests of the same type and actor. Changing a parameter starts a different subscription. The last cancellation releases it.
+- SQLite reports the tables actually read, including reads through views. A commit to a tracked dependency can recompute the request. Unrelated tables can be skipped. A different row of the same table can cause a read. Equal results do not notify the UI. Use a deterministic sort with a unique tie breaker.
+
+## SwiftUI
+
+Link the optional `MofuSwiftUI` product. Use `CalendarScreen(dates: range).mofu(account)`. Supply an unscoped database to `.mofu(db)` only when the screen deliberately spans actors. The view modifier supplies the environment. Run `account.hold()` separately in a cancellable task while the scene wants updates.
+
+```swift title="calendar/apple/CalendarScreen.swift"
+public struct CalendarScreen: View {
+  @Environment(\.mofuScope) private var account
+  @MofuQuery private var calendar: CalendarSnapshot
+
+  public init(dates: Range<MofuDate>) {
+    _calendar = MofuQuery(wrappedValue: .empty, CalendarRequest(dates))
+  }
+// ...
+public var body: some View {
+  if let error = $calendar.error {
+    Text(error.localizedDescription)
+  } else if $calendar.isLoading {
+    ProgressView()
+  } else {
+```
+
+The initial value is shown until a local result arrives. When a request, actor or database changes, the previous value is hidden immediately. An empty result is a successful read. `$calendar.error` refers to SQLite and decoding. Observe the actor separately with `@MofuSyncStatus` to show an offline indicator without hiding cached rows.
+
+For a single query you can infer the empty value from its type.
+
+```swift
+@MofuQuery(Patterns.table.orderBy(Patterns.label.asc, Patterns.id.asc))
+private var patterns: [PatternsRow]
+
+@MofuQuery(Days.table.orderBy(Days.date.asc, Days.id.asc).first())
+private var nextDay: DaysRow?
+
+@MofuQuery(Coworkers.table.count())
+private var coworkerCount: Int64
+```
+
+### Preview a working screen
+
+Open `examples/calendar/apple/CalendarPreview.swift` in the root Swift package. Each `SampleCalendar` creates a fresh in-memory database. There is no sign-in, file or background connection. The preview seeds all five tables in one transaction. One day has a shift, one has no assignment and one has a reference whose target is unavailable.
+
+```swift title="calendar/apple/CalendarPreview.swift"
+let db = try MofuDatabase(schema: Sync.schema)
+let account = try db.account("sample")
+// ...
+try await account.atomic { tx in
+  try tx.insertPatterns(id: shift, label: "Morning", start: MofuTime("08:30:00"))
+  try tx.insertPatternOrder(pattern: shift, position: 1)
+  try tx.insertDays(id: .random(), date: start, pattern: shift, updatedAt: updated)
+// ...
+}
+```
+
+The preview supplies `.mofu(sample.account)` to the navigation stack. Tap the first shift, edit the label and save. The joined day and the list of patterns update in the same request. Tests can also use `let sample = try await SampleCalendar()` to start from an isolated copy.
+
+### Edit without saving every keystroke
+
+```swift title="calendar/apple/PatternEditor.swift"
+struct PatternEditor: View {
+  @StateObject private var draft: MofuDraft<PatternsRow>
+  @MofuQuery private var status: MofuRecordStatus
+  @MofuSyncStatus private var connection
+
+  init(pattern: PatternsRow, account: MofuScope) {
+    _draft = StateObject(wrappedValue: MofuDraft(pattern, in: Patterns.table, scope: account))
+    _status = MofuQuery(wrappedValue: .empty, Patterns.table.status(Patterns.key(id: pattern.id)))
+  }
+
+  var body: some View {
+    Form {
+      TextField("Name", text: draft.binding(\.label))
+      if let error = draft.error { Text(error.localizedDescription) }
+      if let error = $status.error { Text(error.localizedDescription) }
+      if connection == .offline { Text("Offline") }
+      if status.pending > 0 { Text("Waiting to send") }
+      ForEach(status.failures) { failure in
+        Text(failure.reason ?? "Could not confirm the change")
+      }
+      Button("Save") { Task { try? await draft.save() } }
+        .disabled(!draft.hasChanges || draft.isSaving)
+      Button("Cancel") { draft.cancel() }
+        .disabled(draft.isSaving)
+    }
+  }
+}
+```
+
+Key the editor by the actor and row, as `CalendarScreen` does. `save()` compares the original row with the draft and updates only the changed fields in a local write transaction. Other columns keep their current values. If a touched field already has a conflicting value in SQLite, catch `MofuEditError.conflict(columns:)` and let the person compare or reload. A missing row and a primary key edit have separate errors.
+
+For debounced saving pass `autosave: .milliseconds(500)` to `MofuDraft`. `cancel()` discards unsaved input and clears the timer. A commit already in progress can still finish. A later remote change follows the column's normal merge rule. Use [delivery status](/docs/sdk/delivery) to track the server decision.
+
+## TypeScript and React
+
+```ts
+const screen = db.account(userID).request(async reader => ({
+  days: await reader.from(days).orderBy(days.c.date.asc(), days.c.id.asc())
+    .include(relations.days.pattern).all(),
+  coworkers: await reader.from(coworkers).orderBy(coworkers.c.id.asc()).all(),
+}))
+const current = await screen.get()
+const live = screen.watch()
+```
+
+Reuse the same request to share a subscription. `watch()` returns a Live value. Call `live.subscribe(onChange)` and keep the returned unsubscribe function, or use [`useLive` in React](/docs/build/subscriptions). The `@mofu-sync/react` hook `useRequest(() => screen, [screen])` returns the loading, ready or error state directly. Memoize the request with the database, actor id and filters as dependencies. Use plain immutable results. A request can use `await reader.sql(statement, args)` with an explicit actor predicate.
+
+## Kotlin and Compose
+
+```kotlin
+val account = db.account(userID)
+val screen = account.watch {
+    val shifts = from(Days).where(Days.date eq date)
+    all(shifts.include(Days.patternRelation)) to count(from(Repeats))
+}
+```
+
+The lambda is a non-suspending `MofuRequest`. Use `account.fetch { … }` for a single read. Each collection of the cold Flow starts observation. Use `stateIn` or `shareIn` with a lifecycle-bound scope to share it, and key Compose state by the file, actor and request inputs.
+
+## Rust
+
+```rust
+let account = db.account(user_id)?;
+let mut screen = account.watch(|read| {
+    let shifts = read.from(days::TABLE).include(days::PATTERN_RELATION).all()?;
+    Ok((shifts, read.from(repeats::TABLE).count()?))
+});
+let (shifts, count) = screen.next().await?;
+```
+
+Import the generated `MofuScopes` trait. `account.fetch` evaluates the closure once. Each `watch` owns a stream. Share its output in the host application if more than one component needs it.
+
+## Writes from another connection
+
+Mofu installs table revision triggers alongside change tracking. Swift and Rust discover reads through SQLite. Kotlin and TypeScript track generated queries. SQLocal and SQLite connections opened by the Node adapter also discover the dependencies of raw SQL. A managed query over a view can skip unrelated table changes and still pick up a replacement view at the next refresh.
+
+The Kotlin driver and a Node connection supplied by the app take a conservative approach to arbitrary SQL. They can recompute a raw query on any commit. Mofu leaves an existing Node connection's authorizer in place. Tables without revision triggers can also require extra reads. Keep request results equatable and pass inputs such as the current date explicitly.
+
+While observing a file, native clients and Node check for external commits about every 500 ms. SQLocal uses browser notifications. In a request, SQLocal also watches application tables discovered in a raw query, including a view served by a covering index. Keep all readers on the same main database. Several commits can coalesce into the latest snapshot. A suspended widget cannot observe in the background. Open the same file and read a fresh snapshot on the next [timeline or app widget update](/docs/sdk/widgets).

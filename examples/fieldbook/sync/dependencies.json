@@ -1,0 +1,30 @@
+{
+  "typescript": [
+    "@example/color",
+    "@mofu-sync/escrow",
+    "@mofu-sync/ordered-list",
+    "@mofu-sync/rich-text",
+    "@mofu-sync/spatial"
+  ],
+  "swift": [
+    "ExampleColor",
+    "MofuEscrow",
+    "MofuOrderedList",
+    "MofuRichText",
+    "MofuSpatial"
+  ],
+  "kotlin": [
+    "dev.example:color",
+    "dev.mofusync:mofu-escrow",
+    "dev.mofusync:mofu-ordered-list",
+    "dev.mofusync:mofu-rich-text",
+    "dev.mofusync:mofu-spatial"
+  ],
+  "rust": [
+    "example-color",
+    "mofu-escrow",
+    "mofu-ordered-list",
+    "mofu-rich-text",
+    "mofu-spatial"
+  ]
+}

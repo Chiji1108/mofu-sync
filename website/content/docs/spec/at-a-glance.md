@@ -5,7 +5,7 @@ title: At a glance
 The pages after this one say exactly what each step is. These two pictures only
 show where the steps sit.
 
-The messages, in the order of one ordinary connection:
+The first diagram shows one full WebSocket connection. See [HTTPS exchange](/docs/spec/http) for the default request sequence.
 
 ```mermaid
 sequenceDiagram

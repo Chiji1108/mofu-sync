@@ -1,11 +1,6 @@
 name: Checks
 
-# The model's tests, the packages', and the example apps, on
-# every pull request. The code blocks on the site are checked against the
-# example here too. The Swift, Rust and Kotlin ones are compiled in native.yml.
-# Four jobs side by side, none needing another: the wait is the longest of them.
-on:
-  pull_request:
+on: pull_request
 
 concurrency:
   group: checks-${{ github.ref }}
@@ -15,73 +10,22 @@ permissions:
   contents: read
 
 jobs:
-  model:
+  typecheck:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: pnpm install --frozen-lockfile
-      - name: No name from before the terms were settled
-        run: node scripts/check-terms.mjs
-      - name: The model
-        working-directory: packages/model
-        run: pnpm check && pnpm test
+      - run: node scripts/check-terms.mjs
+      - name: Check the runtime, generated files, migrations, examples and documentation
+        run: pnpm -r check
 
-  server:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: pnpm install --frozen-lockfile
-      - name: What can be observed, as types
-        working-directory: packages/inspection
-        run: pnpm check
-      - name: What is built of the sync definition
-        run: |
-          for package in definition drizzle yjs cli; do
-            (cd packages/$package && pnpm check && pnpm test)
-          done
-      - name: The server, beside the model and in workerd
-        run: |
-          for package in server durable-objects; do
-            (cd packages/$package && pnpm check && pnpm test)
-          done
-
-  client:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-      - run: pnpm install --frozen-lockfile
-      - name: The client, beside the model, against the server, and in a browser
-        run: |
-          for package in client sqlocal; do
-            (cd packages/$package && pnpm check && pnpm test)
-          done
-      - name: The client in React, Vue, Svelte and Solid, each in a browser
-        run: |
-          for package in react vue svelte solid; do
-            (cd packages/$package && pnpm check && pnpm test)
-          done
-
-  examples:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-      - run: pnpm install --frozen-lockfile
-      - name: The proposed API, and the site's code blocks
-        working-directory: packages/api
-        run: pnpm check
-      - name: The example's server, its generated files, and the devices' migrations
-        working-directory: examples/workspace/server
-        run: pnpm check
-      - name: The example's browser app, and its screens in a browser against its own actors
-        working-directory: examples/workspace/web
-        run: pnpm check && pnpm test
-      - name: The example that gains sync, with databases from before it
-        working-directory: examples/todos
-        run: pnpm check && pnpm test
-      - name: The quickstart, done in a browser as its page says
-        working-directory: examples/quickstart
-        run: pnpm check && pnpm test
+      - name: Model, protocol, SQLite, Durable Objects, browser clients and examples
+        run: pnpm -r --workspace-concurrency=3 test
+      - run: pnpm --dir examples/notes demo

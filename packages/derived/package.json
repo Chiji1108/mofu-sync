@@ -2,25 +2,22 @@
   "name": "@mofu-sync/derived",
   "private": true,
   "type": "module",
-  "description": "Rows worked out from other rows of a sync actor, kept as rows a device is sent. A trial",
+  "description": "Maintain aggregates and per-member views as synchronized rows in a Durable Object",
   "exports": "./src/index.ts",
   "scripts": {
     "test": "node --test --test-timeout=120000 'test/*.test.ts'",
-    "check": "tsc --noEmit"
+    "check": "mofu generate --check --config test/mofu.config.ts && tsc --noEmit"
   },
   "dependencies": {
-    "@mofu-sync/drizzle": "workspace:*",
-    "@mofu-sync/durable-objects": "workspace:*"
-  },
-  "peerDependencies": {
-    "drizzle-orm": "^0.44.0"
+    "@mofu-sync/durable-objects": "workspace:*",
+    "@mofu-sync/orm": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261208.1",
     "@types/node": "^24.0.0",
-    "drizzle-orm": "^0.44.0",
     "esbuild": "^0.28.0",
     "typescript": "^7.0.2",
-    "workerd": "^1.20261208.1"
+    "workerd": "^1.20261208.1",
+    "@mofu-sync/cli": "workspace:*"
   }
 }

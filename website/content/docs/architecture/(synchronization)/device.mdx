@@ -8,18 +8,9 @@ on the app's synced tables. This page says what those hold, and why.
 How to use the client is elsewhere: [Add Mofu to a new app](/docs/guides/set-up), [Offline and pending](/docs/concepts/offline-and-pending),
 [Show sync status and failed writes](/docs/guides/show-sync-status) and the [Client API](/docs/reference/client).
 
-<Callout title="Not released" type="warn">
-The TypeScript client is built, except for [what is listed as missing](/docs/reference/packages#not-there-yet), and may change
-before the first release. Nothing is built in Swift, Kotlin or Rust. What this page says of those platforms is a design or a
-trial, and says so.
-</Callout>
-
 ## What Mofu keeps in the database
 
-On the device, each table the definition names has one extra column, named after the kind of actor (`workspace`): the id
-of the sync actor the row belongs to. Where it is null, the row belongs to the device alone. `mofu()` compares the
-tables it is given as `schema` with the definitions, column by column. A table that does not match does not compile, and
-`mofu()` fails for it before it creates anything.
+The [generated SDKs](/docs/sdk/clients) store shared rows, pending edits and synchronization metadata in one SQLite file. The following private table names describe the TypeScript runtime. Native SDKs share separate SQL scripts and their own metadata layout. The actor id column selects the owner. A null value keeps the row on the device.
 
 Everything else Mofu needs is in tables of its own, in the same file:
 
@@ -185,16 +176,7 @@ is a subquery on `mofu_rows`, and [`isPending`](#what-the-server-has-not-answere
 - **The screen updates**, even though nothing in the app's row changed: the query also reads a Mofu table, and the app's
   library watches both. That is why `mofu_rows` has a rowid: SQLite reports no write to a `WITHOUT ROWID` table.
 - **Every synced table has it**, whether a device holds the table whole or in part.
-- **The actor's column must be the one Mofu was given.** Given a different column of the table, `arrival` finds nothing
-  and is null for every row.
-- **It costs one lookup per ordered row.** Every row of the channel that the device holds is looked up, even to show
-  only the newest few. In a trial with Room on a Mac, 1,000 rows took 3.5 ms, against 2.4 ms without the ordering, and
-  50,000 rows took about 45 ms.
-- **The query reruns more often than the order changes.** SQLocal and Room watch whole tables, and Mofu's table holds
-  the records for all of the app's synced tables. So a member's new role reruns the channel's query, and so does one of
-  the app's own writes. What Mofu writes for one message from the server is one transaction. In the trial with Room it
-  reran the query once, however many rows the message contained. This is to be measured on a phone before the first
-  release ([Open questions](/docs/project/open-questions)).
+- **Ordering costs a lookup per row.** Filter to the current actor and partition first. The generated table provides its actor column. Use a stable tie breaker for several pending messages.
 
 Mofu stores the arrival in the record it keeps for each row it has confirmed or the app has written. The records are in
 one table, `mofu_rows`: the actor, the table, the key, the arrival, whether the row is
@@ -215,7 +197,7 @@ is never told about it.
 - **Each account has its own file.** The app puts the account in the file's name and in the name of its attachments
   directory. Signing in again opens the same file, including what had not been sent.
 - **That is not a lock.** Anyone who can read the device's storage can read both files. An app on a shared device
-  deletes the file when someone signs out ([Signing out](/docs/guides/sign-in#signing-out)).
+  deletes the file when someone signs out ([Signing out](/docs/guides/sign-in#end-one-session)).
 - **Anything the app copied elsewhere is the app's to remove**: an image cache, a notification, a widget's own file.
 - **An account whose name changes is a different account**, and needs a new database.
 
@@ -367,7 +349,7 @@ changes nothing. Two things count:
 ## Turning sync on where there is already data
 
 An app may add sync after its users already have data (in an update), or be used before anyone signs in. The steps are
-in [Add sync to an app with existing data](/docs/guides/existing-data#where-the-app-had-no-sync). They rest on one rule.
+in [Add sync to an app with existing data](/docs/guides/existing-data#keep-private-data-until-sign-in). They rest on one rule.
 
 A row of a synced table says which sync actor it belongs to. **If that column is null, the row belongs to the device
 alone**: it is not recorded, not sent and not touched. Setting the column is recorded as an insert of the row as it is
@@ -381,7 +363,7 @@ and names the table. The app sets the column after `mofu()` has returned.
 ## In a browser
 
 The browser client runs inside [SQLocal](https://sqlocal.dev): SQLite stored in the browser's own file system, with
-Drizzle on top. It is a device like the others, with a few differences.
+the generated Mofu ORM on top. It is a device like the others, with a few differences.
 
 - **One file is one device.** Tabs that open the same file are one device seen several times: each tab writes, each sees
   what arrives, and one of them, whichever holds a lock, sends and receives for all. An actor is connected while any tab
@@ -404,63 +386,38 @@ Drizzle on top. It is a device like the others, with a few differences.
 
 ## A database that came from elsewhere
 
-Mofu assumes that a device's database only moves forward ([What can go
-wrong](/docs/architecture/failure-model#taken-for-granted)). A phone set up from a backup, or from another phone, breaks
-that assumption without anyone intending it: the database arrives as it was some time ago, with a client id that another
-database has kept using. Two mechanisms detect this. The first is built. The second is the design for the native
-clients.
+A device's batch numbers only move forward ([failure model](/docs/architecture/failure-model#taken-for-granted)).
+A restored database can still hold a batch whose reply has since reached the original device. Replaying that
+batch under a fresh client id could add the same amount to a counter twice.
 
-**The server's number**, on every platform. The server never forgets the number of the last batch it applied from a
-client, and states it in the welcome. A device stores the number of the last batch it sent. If the server's number is
-greater, this database did not send that batch: it was set back, or it is not the only database with its client id ([A
-database set back](/docs/spec/connecting#a-database-set-back)).
+**At open on Swift, Kotlin and Rust.** Each file-backed database stores a random marker in SQLite and a matching
+value outside it. The marker is independent of the client id used on the wire. It carries no credentials.
+The app creates the companion file while holding SQLite's write lock. An interrupted first install can
+leave a valid file before the binding commits. The next first open reuses that file.
 
-**A client marker**, on the native clients: the database's client id, written a second time in a place the platform does
-not copy along with the database. It is to detect the problem before anything is sent, without a connection, and even
-where the other database has sent nothing yet.
+A missing or different marker stops the open, even offline. A locked, corrupt or otherwise unreadable marker
+produces a storage error. Wait for the file to become readable or correct the path. A shared connection
+cannot replace the binding. The primary app can [recover a confirmed copy](/docs/sdk/sqlite#recover-a-native-copy)
+after saving a backup.
 
-On iOS it is to be a keychain item for this device only, and on Android a file in the directory left out of backup
-(`getNoBackupFilesDir()`). On a desktop it is a file next to the database, which catches little: a copied or restored
-folder takes the file with it. A browser has none, because it has no storage that outlives the database.
+**At sync on every platform.** The actor's welcome includes the last batch it applied for this client.
+If that number exceeds the last batch the device ever sent, the device knows it has lost continuity
+([a database set back](/docs/spec/connecting#a-database-set-back)). This check also works in TypeScript,
+which has no companion file. A server-detected reset happens automatically.
 
-- **A marker that differs, or is missing, means a new client**, before anything is sent or received.
-- **A marker that cannot be read is not a missing marker.** On iOS the keychain is locked from the time the phone is
-  switched on until it is first unlocked, and an app woken during that time must wait, not draw a conclusion.
-- **The marker is written before the database.** If Mofu is stopped between the two writes, it finds a marker and no
-  client id, and starts over as a new client.
+Recovery rotates the wire client id and resets every actor in one database transaction. The device records
+an [unknown outcome](/docs/sdk/delivery) for each outstanding write, removes it from the queue and shows
+confirmed rows again. Device-only tables stay in place. The next sync of each actor requests a fresh snapshot.
+Native clients also keep unfinished uploads locally for review.
 
-Mofu does not ask why. A restore, a copy and a lost marker look the same and need the same response: the client id
-cannot be trusted to belong to this database alone.
-
-**Going on.** Mofu starts as a new client by itself. The app has nothing to choose:
-
-1. In one transaction, the database takes a new client id and every sync actor it has is reset
-   ([Reset](/docs/spec/connecting#reset)). What was not confirmed leaves the outbox and is handed to the app as
-   `unknown`, because the database it came from may have sent it: sent again under a new client id, a counter's amount
-   would be added twice.
-2. The device fetches each actor whole.
-
-Rows are kept, and so is every table that is not synced.
-
-This is a safeguard, not a guarantee. The server's number catches a database only after the other one has sent a batch.
-When two copies both send before either has heard of the other's batch, one copy's changes can be taken for the other's
-and dropped.
+Copying the marker and database together, or restoring an older database at the same location, can evade the
+local check. Two copies with the same client id can send overlapping batch numbers before either observes
+a later number on the server. Only run one active installation per database. Keep [escrow credentials](/docs/sdk/extensions#escrow)
+outside transferable backups.
 
 ## Noticing
 
-Triggers make sure no write is missed. They do not notify anyone.
-
-- **The screen.** Mofu writes through the app's own database, so the app's library notices as it would any write. In the
-  browser that is the app's SQLocal client, whose reactive queries rerun.
-- **Mofu itself.** A commit wakes the sender. In the browser, the part for SQLocal watches four of Mofu's tables with a
-  reactive query: the outbox, the partitions, the rows asked for, and the failed changes. It hears of a commit in this
-  tab or another, and after the app's own queries were told of it. So what Mofu says of rows, it says no sooner than
-  they are shown.
-- **The native clients are a design.** How Mofu hooks into a connection the app owns differs by library and is part of
-  each client's work. GRDB and sqlx can report every commit. Room cannot, so there Mofu is to watch the app's synced
-  tables through Room's `InvalidationTracker`, and then check its outbox. In a trial with Room 3.0.3 on a Mac, a `Flow`
-  that reads the written tables reran after Mofu wrote through `useWriterConnection`. That has not been tried on a
-  phone.
+Persistent triggers record writes in the same transaction as app changes. The runtime uses commit notifications or checks for changes from other connections before waking observers and sync loops. Node clients can call `notify()` after an external write. Native clients observe shared SQLite files used by apps and widgets. Notification timing depends on the platform, process suspension and subscription lifetime. The recorded edits survive process termination.
 
 ## Old and new versions of the app
 
@@ -475,7 +432,7 @@ Triggers make sure no write is missed. They do not notify anyone.
 
 ## When the app changes its tables
 
-The app changes its tables with its own migrations, as before ([Change a synced table](/docs/guides/change-tables)).
+Review generated SQL and any custom database upgrade ([Change a synced table](/docs/guides/change-tables)).
 Mofu follows.
 
 - **On every start, Mofu makes its triggers match the tables.** It writes the triggers the definitions call for,

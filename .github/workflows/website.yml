@@ -7,6 +7,9 @@ on:
   pull_request:
     paths:
       - website/**
+      - examples/**
+      - packages/**
+      - native/rust/tests/smoke.rs
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - mise.toml

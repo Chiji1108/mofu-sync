@@ -5,7 +5,8 @@ import { buildSync } from 'esbuild'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import type { Definition, Reference } from '@mofu-sync/definition'
 import { fromActor, fromDevice } from '@mofu-sync/definition/wire'
-import { sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { serverTable } from '../../orm/src/table.ts'
+import { attachment, table, text } from '@mofu-sync/definition/schema'
 import { until } from '../../durable-objects/test/host.ts'
 import type { AttachmentLocation, Files } from '../src/index.ts'
 import type { Transactions } from '../src/device.ts'
@@ -17,14 +18,36 @@ import { nodeDatabase } from './node.ts'
 
 // Node has no window to hear of a network.
 const window = new EventTarget()
-Object.assign(globalThis, { addEventListener: window.addEventListener.bind(window), removeEventListener: window.removeEventListener.bind(window), dispatchEvent: window.dispatchEvent.bind(window) })
+Object.assign(globalThis, {
+  addEventListener: window.addEventListener.bind(window),
+  removeEventListener: window.removeEventListener.bind(window),
+  dispatchEvent: window.dispatchEvent.bind(window),
+})
 
 const MiB = 1024 ** 2
-const script = buildSync({ entryPoints: [new URL('../../durable-objects/test/files.ts', import.meta.url).pathname], bundle: true, format: 'esm', write: false, external: ['cloudflare:workers'], target: 'es2024' }).outputFiles[0]!.text
-const files = sqliteTable('files', { id: text().primaryKey(), file: text({ mode: 'json' }).$type<Reference>().notNull(), room: text() })
+const script = buildSync({
+  entryPoints: [new URL('../../durable-objects/test/files.ts', import.meta.url).pathname],
+  bundle: true,
+  format: 'esm',
+  write: false,
+  external: ['cloudflare:workers'],
+  target: 'es2024',
+}).outputFiles[0]!.text
+const files = serverTable<{ id: string; file: Reference; room: string | null }, 'room', 'files'>({
+  name: 'files',
+  ...table({ id: text(), file: attachment() }, { key: 'id', sync: 'room' }),
+})
 
 const start = async (t: { after(fn: () => unknown): void }) => {
-  const mf = new Miniflare(convertV4MiniflareOptions({ modules: true, script, compatibilityDate: '2026-12-01', r2Buckets: ['FILES'], durableObjects: { ROOMS: { className: 'Room', useSQLite: true } } }))
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script,
+      compatibilityDate: '2026-12-01',
+      r2Buckets: ['FILES'],
+      durableObjects: { ROOMS: { className: 'Room', useSQLite: true } },
+    }),
+  )
   const at = (await mf.ready).host
   const phones: Phone[] = []
   t.after(async () => {
@@ -33,7 +56,12 @@ const start = async (t: { after(fn: () => unknown): void }) => {
   })
   const run = async (what: string) => (await fetch(`http://${at}/do/${what}`)).json() as Promise<any>
   const definition = (await run('definition')) as Definition
-  return { at, run, definition, phone: (identity: string, room?: number) => new Phone({ at, definition }, identity, room, phones).open() }
+  return {
+    at,
+    run,
+    definition,
+    phone: (identity: string, room?: number) => new Phone({ at, definition }, identity, room, phones).open(),
+  }
 }
 
 /** A device's store, in memory. */
@@ -88,40 +116,54 @@ class Phone {
   }
   private told({ transaction }: Transactions): Transactions {
     const written = () => this.db.prepare('select total_changes() as n').get()!.n
-    return { transaction: async <T>(body: Parameters<typeof transaction<T>>[0]) => {
-      const before = written()
-      const made = await transaction(body)
-      if (written() !== before) for (const l of this.heard) setImmediate(l)
-      return made
-    } }
+    return {
+      transaction: async <T>(body: Parameters<typeof transaction<T>>[0]) => {
+        const before = written()
+        const made = await transaction(body)
+        if (written() !== before) for (const l of this.heard) setImmediate(l)
+        return made
+      },
+    }
   }
   async open() {
     const { at, definition } = this.server
-    this.sync = (await mofu({
-      identity: this.identity,
-      database: { ...this.told(nodeDatabase(() => this.db)), committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)), alone: (run) => run() },
-      schema: { files }, definitions: [definition], server: `http://${at}/sync`, attachments: this.store,
-    }, {
-      timing: { linger: 0, look: 100, now: () => Date.now() + this.ahead },
-      socket: (url, protocols) => {
-        const ws = new WebSocket(`${url}?as=${this.identity}`, protocols)
-        ws.addEventListener('message', (e) => this.said.push(`< ${fromActor(new Uint8Array(e.data as ArrayBuffer)).type}`))
-        const send = ws.send.bind(ws)
-        ws.send = (data) => (this.said.push(`> ${fromDevice(data as Uint8Array).type}`), send(data))
-        return ws
+    this.sync = (await mofu(
+      {
+        realtime: true,
+        identity: this.identity,
+        database: {
+          ...this.told(nodeDatabase(() => this.db)),
+          committed: (l) => (this.heard.add(l), () => void this.heard.delete(l)),
+          alone: (run) => run(),
+        },
+        schema: { files },
+        definitions: [definition],
+        server: `http://${at}/sync`,
+        attachments: this.store,
       },
-      fetch: async (url, init) => {
-        const [, part] = /attachments\/[0-9a-f]+\/[0-9a-f]+\/(\d+)$/.exec(url) ?? []
-        const what = part ? `${init.method} ${part}` : init.method ?? 'GET'
-        this.asked.push(what)
-        const next = this.next
-        this.next = undefined
-        next?.(what)
-        const instead = this.answer?.(what, url)
-        if (instead) return instead
-        return fetch(`${url}?as=${this.identity}`, init)
+      {
+        timing: { linger: 0, look: 100, now: () => Date.now() + this.ahead },
+        socket: (url, protocols) => {
+          const ws = new WebSocket(`${url}?as=${this.identity}`, protocols)
+          ws.addEventListener('message', (e) => this.said.push(`< ${fromActor(new Uint8Array(e.data as ArrayBuffer)).type}`))
+          const send = ws.send.bind(ws)
+          ws.send = (data) => (this.said.push(`> ${fromDevice(data as Uint8Array).type}`), send(data))
+          return ws
+        },
+        fetch: async (url, init) => {
+          assert.equal(init.redirect, 'error')
+          const [, part] = /attachments\/[0-9a-f]+\/[0-9a-f]+\/(\d+)$/.exec(url) ?? []
+          const what = part ? `${init.method} ${part}` : (init.method ?? 'GET')
+          this.asked.push(what)
+          const next = this.next
+          this.next = undefined
+          next?.(what)
+          const instead = this.answer?.(what, url)
+          if (instead) return instead
+          return fetch(`${url}?as=${this.identity}`, init)
+        },
       },
-    })) as unknown as Mofu
+    )) as unknown as Mofu
     this.sync.onFailedChange((f) => void this.failed.push(f))
     return this
   }
@@ -134,7 +176,10 @@ class Phone {
     for (const l of this.heard) l()
   }
   get rows() {
-    return this.db.prepare('select id from files order by id').all().map((r) => r.id as string)
+    return this.db
+      .prepare('select id from files order by id')
+      .all()
+      .map((r) => r.id as string)
   }
   get uploads() {
     return this.room.attachments.uploads
@@ -144,7 +189,12 @@ class Phone {
     const live = this.room.attachments.location(reference)
     const seen: (AttachmentLocation['at'] | undefined)[] = []
     live.subscribe(() => seen.push(live.current?.at))
-    return { seen, get now() { return live.current?.at } }
+    return {
+      seen,
+      get now() {
+        return live.current?.at
+      },
+    }
   }
 }
 
@@ -163,7 +213,9 @@ test('a file made on one device is sent in parts beside its row, and another dev
 
   // Made with nobody to send it to: it is in the store, and nothing waits for the server.
   const size = 2 * 8 * MiB + 5
-  const reference = await ann.room.attachments.create(new File([bytes(size)], 'a.png', { type: 'image/png' }), { meta: { width: 3 } })
+  const reference = await ann.room.attachments.create(new File([bytes(size)], 'a.png', { type: 'image/png' }), {
+    meta: { width: 3 },
+  })
   assert.deepEqual({ ...reference, id: '' }, { id: '', size, type: 'image/png', name: 'a.png', meta: { width: 3 } })
   assert.match(reference.id, /^[0-9a-f]{32}$/)
   const mine = ann.where(reference)
@@ -175,10 +227,16 @@ test('a file made on one device is sent in parts beside its row, and another dev
   await until('bob has the row', () => bob.rows.includes('a'))
   await until('it is stored', () => ann.uploads.current.length === 0 && (theirs.now === 'server' || theirs.now === 'pending'))
   await until('bob is told', () => theirs.now === 'server')
-  assert.deepEqual(ann.asked.filter((a) => a !== 'HEAD'), ['PUT 1', 'PUT 2', 'PUT 3', 'POST'])
+  assert.deepEqual(
+    ann.asked.filter((a) => a !== 'HEAD'),
+    ['PUT 1', 'PUT 2', 'PUT 3', 'POST'],
+  )
   assert.deepEqual(ann.failed, [])
   // The batch with the row was not sent before the actor had answered for the file.
-  assert.ok(ann.said.indexOf('> attach') < ann.said.indexOf('< attached') && ann.said.indexOf('< attached') < ann.said.indexOf('> push'), ann.said.join(' '))
+  assert.ok(
+    ann.said.indexOf('> attach') < ann.said.indexOf('< attached') && ann.said.indexOf('< attached') < ann.said.indexOf('> push'),
+    ann.said.join(' '),
+  )
 
   const got = await bob.room.attachments.download(reference)
   await same(got, size)
@@ -258,7 +316,7 @@ test('an upload whose marks the server does not take is sent again after a while
   assert.deepEqual([sent('PUT 1'), sent('POST')], [3, 3])
 })
 
-test('an upload goes on after a break from the part it had reached, and a batch waits only for the actor\'s word', async (t) => {
+test("an upload goes on after a break from the part it had reached, and a batch waits only for the actor's word", async (t) => {
   const s = await start(t)
   const ann = await s.phone('ann')
   ann.uploads.subscribe(() => {})
@@ -282,7 +340,10 @@ test('an upload goes on after a break from the part it had reached, and a batch 
   assert.deepEqual(ann.sync.pending.current, [{ kind: 'room', id: 'one' }])
   await until('it is stored', () => ann.uploads.current.length === 0, 20_000)
   await until('nothing is left to send', () => ann.sync.pending.current.length === 0)
-  assert.deepEqual(ann.asked.filter((a) => a !== 'HEAD'), ['PUT 1', 'PUT 2', 'PUT 2', 'PUT 3', 'POST'])
+  assert.deepEqual(
+    ann.asked.filter((a) => a !== 'HEAD'),
+    ['PUT 1', 'PUT 2', 'PUT 2', 'PUT 3', 'POST'],
+  )
   assert.deepEqual(await s.run('attachments').then((all: any[]) => all.map((a) => a.state)), ['stored'])
 })
 

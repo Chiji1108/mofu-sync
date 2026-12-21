@@ -1,4 +1,7 @@
-import { config } from '@mofu-sync/cli'
-import { list } from './server/sync.ts'
+import { project } from '@mofu-sync/cli'
+import schema from './mofu.schema.ts'
 
-export default config({ definitions: [list], manifests: './sync', generate: { typescript: './src/sync.gen.ts' }, migrations: ['./drizzle'] })
+export default project({
+  schema,
+  generate: { typescript: './src/sync.gen.ts', server: './server/schema.ts' },
+})

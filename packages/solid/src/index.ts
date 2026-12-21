@@ -36,9 +36,18 @@ export function usePartition<D extends Definition, T extends Table>(
   /** The partition itself, for what is not a component. */
   partition: Partition
 } {
-  const partition = actor.partition(...of)
+  const partition = actor.partition<T>(...of)
   onSettled(() => partition.hold())
   const { loadNewest, loadOlder, loadNewer, loadAround } = partition
   const ranges = useLive(partition.ranges)
-  return { status: useLive(partition.status), ranges, hasOlder: () => ranges().at(-1)?.hasOlder ?? false, loadNewest, loadOlder, loadNewer, loadAround, partition }
+  return {
+    status: useLive(partition.status),
+    ranges,
+    hasOlder: () => ranges().at(-1)?.hasOlder ?? false,
+    loadNewest,
+    loadOlder,
+    loadNewer,
+    loadAround,
+    partition,
+  }
 }

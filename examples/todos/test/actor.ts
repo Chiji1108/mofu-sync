@@ -7,7 +7,7 @@ import { PersonActor } from '../server/person.ts'
 export class TestActor extends PersonActor {
   rows() {
     const { db } = this.mofu
-    return { lists: db.select().from(lists).all(), todos: db.select().from(todos).all() }
+    return { lists: db.from(lists).all(), todos: db.from(todos).all() }
   }
 }
 type Env = { ACTORS: DurableObjectNamespace<TestActor> }

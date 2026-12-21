@@ -1,0 +1,8 @@
+[package]
+name = "example-color"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+mofu-sync = { path = "../../../../native/rust" }

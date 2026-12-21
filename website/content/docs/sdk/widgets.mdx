@@ -1,0 +1,67 @@
+---
+title: Widgets and watchOS
+description: Read and write local data in an extension and use HTTPS on Apple Watch.
+---
+
+A widget needs a quick read and sometimes a short write. Open the main database in the app first. A shared connection checks the installed schema and opens read-only by default. It never migrates the file or starts a sync client. A writable shared connection uses the installed SQLite triggers to put edits in the same durable outbox as the app.
+
+The widget also checks the [replica marker](/docs/sdk/sqlite#recover-a-native-copy). Pass the same `markerFile` if the app sets one. If it is missing, inaccessible or belongs to another file, show a placeholder and leave recovery to the main app.
+
+## WidgetKit and App Intents
+
+Add the same App Group entitlement, generated Swift file and `MofuSync` product to both targets. Resolve the file through `MofuDatabase.file(inAppGroup:)`. The Notes app uses an example group. Replace its identifiers and use your own provisioning when installing on hardware.
+
+```swift title="notes/apple/Shared/Notebook.swift"
+static func widgetNote() async throws -> NotesRow? {
+  let db = try MofuDatabase(shared: file, schema: Sync.schema, identity: "demo")
+  return try await welcome(in: db).first()
+}
+```
+
+A button can increment a counter without waiting for a network request.
+
+```swift title="notes/apple/Shared/Notebook.swift"
+func perform() async throws -> some IntentResult {
+  let db = try MofuDatabase(shared: Notebook.file, schema: Sync.schema, identity: "demo", readOnly: false)
+  try await Notebook.welcome(in: db).update(Notes.views.add(1))
+  return .result()
+}
+```
+
+Use a file per account. Pass the current identity on every open. If a file is absent, locked, belongs to another account or needs an upgrade, show a placeholder and ask the person to open the app. Keep the database, WAL and shared-memory files in the same group. Swift enables WAL and requests persistent side files.
+
+The main app observes the query and calls `WidgetCenter.shared.reloadTimelines(ofKind:)` when the result changes. A locked file can become readable without a commit. When the Notes example has no entry to display it also requests another timeline after 15 minutes. WidgetKit controls when the refresh runs. Design for a cached result even when the phone is offline. See [Apple's guidance on networking in widgets](https://developer.apple.com/documentation/widgetkit/making-network-requests-in-a-widget-extension).
+
+## Android app widgets
+
+The example at `examples/notes/android` runs an AppWidgetProvider in a separate process called `:widget`. Both processes open the same file under `noBackupFilesDir`.
+
+```kotlin
+MofuDatabase.shared(Sync.schema, context.notesFile, "demo", readOnly = false).use { db ->
+    db.welcome().update(Notes.views.add(1))
+    NoteWidget.show(context, db.welcome().first())
+}
+```
+
+The receiver uses `goAsync()` and finishes the pending result in `finally`. Keep this work short. Run networking in the app or a scheduled worker that opens the primary connection. When the receiver cannot open the file, replace both the text and the tap action. Android can reuse a previous layout.
+
+The instrumentation test clicks the inflated `RemoteViews` to trigger an offline edit through a PendingIntent in the widget process. It checks the placeholder on a reused view with a missing marker, reopens the app database and syncs to a second device.
+
+## Hand off a write
+
+While an app subscription or hold is active, the native client checks SQLite's `data_version` for commits from other connections. The app can be suspended while a widget edits. On the next launch, call `sync()` or restart the hold. Keeping one primary sync client per file avoids racing network requests between processes. Raw SQLite writers must preserve the triggers and enable foreign keys where the schema uses them.
+
+## Apple Watch
+
+Link the same Swift product and generated source in the watch target. Open a **separate** database in its own container. Use a valid HTTPS URL, a token provider and the same actor id. A phone connection is unnecessary for the protocol.
+
+```swift
+let db = try MofuDatabase(schema: Sync.schema, file: watchFile, identity: "demo")
+let client = try MofuClient(database: db, server: server, token: token)
+let home = try client.actor(Sync.notebook, "home")
+try await home.sync()
+```
+
+Use a single pass for a short refresh. In an active view, `try await home.hold(pollEvery: .seconds(60))` refreshes on a timer and wakes for local writes. Cancel on expiration and let the next run continue from the committed cursor. The OS controls background opportunities.
+
+The Swift product compiles out the WebSocket code on watchOS, including the simulator. The simulator can permit low-level networking that ordinary watch apps cannot use on hardware. See [Apple TN3135](https://developer.apple.com/documentation/Technotes/tn3135-low-level-networking-on-watchOS). The same HTTPS exchange handles initial data, pages, deltas, uploads of edits and recovery of a lost reply.

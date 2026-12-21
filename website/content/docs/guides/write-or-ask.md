@@ -41,7 +41,7 @@ A write on the device does not have to look finished, and a request does not hav
 
 | | Looks done immediately | Shows that it is not settled |
 | --- | --- | --- |
-| **Written on the device** | A reaction, a read mark | A message with *Sending…* beneath it, using `isPending` ([chapter 13](/docs/build/send-again)) |
+| **Written on the device** | A reaction, a read mark | A message with *Sending…* beneath it, using `isPending` ([a pending message](/docs/build/chat)) |
 | **Asked of the server** | Rarely: a switch that flips back if the request fails | *Inviting Carol…*, until the response arrives |
 
 While a request is on its way, what the screen shows for it is the screen's own state, not a row.

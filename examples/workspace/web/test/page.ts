@@ -8,10 +8,12 @@ import type { sync } from './instead/sync.ts'
 const out = document.querySelector('#out')!
 const say = (line: string) => (out.textContent += `\n${line}`)
 const until = async (what: string, test: () => unknown) => {
-  for (const end = Date.now() + 15_000; !(await test()); await new Promise((r) => setTimeout(r, 10))) if (Date.now() > end) throw new Error(`it was waited for in vain: ${what}`)
+  for (const end = Date.now() + 15_000; !(await test()); await new Promise((r) => setTimeout(r, 10)))
+    if (Date.now() > end) throw new Error(`it was waited for in vain: ${what}`)
 }
 const is = (found: unknown, wanted: unknown, what: string) => {
-  if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
+  if (JSON.stringify(found) !== JSON.stringify(wanted))
+    throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
 }
 
 type App = Window & { sync: typeof sync & { close(): void }; sqlite: SQLocal; network(on: boolean, late?: number): void }
@@ -28,7 +30,10 @@ class Device {
     const loaded = new Promise((done) => this.frame.addEventListener('load', done, { once: true }))
     this.frame.src = `/workspaces/${this.workspace}${channel ? `/channels/${channel}` : ''}?device=${this.id}`
     await loaded
-    await until(`${this.id} shows its workspace`, () => this.text.includes('Channels') && (!channel || this.doc.querySelector('[placeholder="A message"]')))
+    await until(
+      `${this.id} shows its workspace`,
+      () => this.text.includes('Channels') && (!channel || this.doc.querySelector('[placeholder="A message"]')),
+    )
     return this
   }
   get app() {
@@ -50,13 +55,17 @@ class Device {
   /** Every line of the channel, as it is read: `— New —` and what is missing are among them. */
   /** The tasks and the messages on the screen. Who is in the workspace is not among them. */
   get lines() {
-    return [...this.doc.querySelectorAll<HTMLElement>('section:not([aria-label="Members"]) ul li')].map((li) => li.innerText.replace(/\s+/g, ' ').trim()).filter(Boolean)
+    return [...this.doc.querySelectorAll<HTMLElement>('section:not([aria-label="Members"]) ul li')]
+      .map((li) => li.innerText.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
   }
   line(has: string) {
     return this.lines.find((l) => l.includes(has))
   }
   button(name: string, beside?: string) {
-    const within = beside ? [...this.doc.querySelectorAll<HTMLElement>('section ul li')].find((li) => li.innerText.includes(beside)) : this.doc
+    const within = beside
+      ? [...this.doc.querySelectorAll<HTMLElement>('section ul li')].find((li) => li.innerText.includes(beside))
+      : this.doc
     return [...(within?.querySelectorAll<HTMLElement>('button, a') ?? [])].find((b) => b.innerText.trim().startsWith(name))
   }
   async press(name: string, beside?: string) {
@@ -67,7 +76,10 @@ class Device {
   async type(words: string, box: string) {
     await until(`${this.id} has ${box}`, () => this.doc.querySelector(box))
     const input = this.doc.querySelector<HTMLInputElement>(box)!
-    Object.getOwnPropertyDescriptor((this.app as unknown as typeof globalThis).HTMLInputElement.prototype, 'value')!.set!.call(input, words)
+    Object.getOwnPropertyDescriptor((this.app as unknown as typeof globalThis).HTMLInputElement.prototype, 'value')!.set!.call(
+      input,
+      words,
+    )
     input.dispatchEvent(new Event('input', { bubbles: true }))
     return input
   }
@@ -80,7 +92,9 @@ class Device {
   search = (words: string) => this.type(words, '[placeholder="Search messages"]')
   /** What the search shows: each message it found, and what it says beneath them. */
   get found() {
-    return [...this.doc.querySelectorAll<HTMLElement>('search li, search [role=status]')].map((l) => l.innerText.replace(/\s+/g, ' ').trim())
+    return [...this.doc.querySelectorAll<HTMLElement>('search li, search [role=status]')].map((l) =>
+      l.innerText.replace(/\s+/g, ' ').trim(),
+    )
   }
   toEnd() {
     const list = this.doc.querySelector<HTMLElement>('section > div')!
@@ -110,10 +124,14 @@ class Device {
 /** A workspace of Alice's and Bob's, with one channel. */
 async function workspace() {
   const id = crypto.randomUUID().slice(0, 8)
-  const tell = (what: string, about: object = {}) => fetch(`/server/do/workspaces/${id}/${what}`, { method: 'POST', body: JSON.stringify(about) }).then((r) => r.json() as Promise<any>)
+  const tell = (what: string, about: object = {}) =>
+    fetch(`/server/do/workspaces/${id}/${what}`, { method: 'POST', body: JSON.stringify(about) }).then(
+      (r) => r.json() as Promise<any>,
+    )
   const channelId: string = await tell('create')
   return {
-    channelId, tell,
+    channelId,
+    tell,
     device: (name: string) => new Device(`${id}-${name}`, id),
     say: (from: number, rows: number, who = 'bob') => tell('say', { channelId, who, from, rows }),
     delete: (line: number) => tell('delete', { channelId, from: line }),
@@ -148,7 +166,14 @@ const leaves = (tab: Device) => {
 /** What the files of a device take. SQLocal makes an empty one again for a tab that had it open. */
 async function bytes(device: string) {
   let n = 0
-  for await (const [name, file] of (await navigator.storage.getDirectory() as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) if (name.includes(device)) n += await file.getFile().then((f) => f.size, () => 0) // it may be gone by now
+  for await (const [name, file] of (
+    (await navigator.storage.getDirectory()) as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }
+  ).entries())
+    if (name.includes(device))
+      n += await file.getFile().then(
+        (f) => f.size,
+        () => 0,
+      ) // it may be gone by now
   return n
 }
 
@@ -161,15 +186,22 @@ const tests: Record<string, () => Promise<void>> = {
     const alice = await w.device('alice-laptop').open(w.channelId)
     await until('the first channel is shown', () => alice.line('line 2'))
     const { app } = alice
-    for (const [name, has, not, words] of [['# random', 'line 101', 'line 2', 'in random'], ['# general', 'line 2', 'line 101', 'in general']] as const) {
+    for (const [name, has, not, words] of [
+      ['# random', 'line 101', 'line 2', 'in random'],
+      ['# general', 'line 2', 'line 101', 'in general'],
+    ] as const) {
       await alice.press(name)
       await until(`${name} is shown, and not the one before`, () => alice.line(has) && !alice.line(not))
       await alice.write(words)
       await until(`what was written in ${name} is sent`, () => alice.line(words) && !alice.doc.querySelector('small'))
     }
-    is(alice.line('in random'), undefined, 'the other channel\'s message')
+    is(alice.line('in random'), undefined, "the other channel's message")
     is(alice.app === app && !!app.sync, true, 'the app is the one that was opened')
-    const said = [w.channelId, 'random'].map(async (channelId) => ((await w.tell('messages', { channelId })) as { author: string; body: string }[]).filter((m) => m.author === 'alice').map((m) => m.body))
+    const said = [w.channelId, 'random'].map(async (channelId) =>
+      ((await w.tell('messages', { channelId })) as { author: string; body: string }[])
+        .filter((m) => m.author === 'alice')
+        .map((m) => m.body),
+    )
     is(await Promise.all(said), [['in general'], ['in random']], 'what each channel has on the server')
     await alice.close()
   },
@@ -181,7 +213,10 @@ const tests: Record<string, () => Promise<void>> = {
     await until('the newest page is shown', () => laptop.line('line 119'))
     is([laptop.lines.length, laptop.line('New')], [50, undefined], 'the lines')
     await until('the server has the mark', async () => (await w.reads()).length === 1)
-    await until('nothing is unread on the phone, which never opened the channel', () => phone.button('# general') && phone.unread === 0)
+    await until(
+      'nothing is unread on the phone, which never opened the channel',
+      () => phone.button('# general') && phone.unread === 0,
+    )
     const { readTo } = (await w.reads())[0]!
 
     await laptop.open()
@@ -193,10 +228,17 @@ const tests: Record<string, () => Promise<void>> = {
 
     // The phone has none of it yet. It opens at the first that is new, with what came before it and the newest, and nothing is read by that.
     await phone.open(w.channelId)
-    await until('the new messages begin, and what is missing is said', () => phone.lines.includes('New') && phone.lines.includes('Messages are missing here') && phone.line('line 319'))
+    await until(
+      'the new messages begin, and what is missing is said',
+      () => phone.lines.includes('New') && phone.lines.includes('Messages are missing here') && phone.line('line 319'),
+    )
     const { lines } = phone
     const at = lines.indexOf('New')
-    is([lines[at - 1]!.includes('line 119'), lines[at + 1]!.includes('line 120'), phone.inSight('New')], [true, true, true], 'where they begin')
+    is(
+      [lines[at - 1]!.includes('line 119'), lines[at + 1]!.includes('line 120'), phone.inSight('New')],
+      [true, true, true],
+      'where they begin',
+    )
     const gap = lines.indexOf('Messages are missing here')
     is([lines[gap - 1]!.includes('line 169'), lines[gap + 1]!.includes('line 270')], [true, true], 'what is missing')
     await new Promise((r) => setTimeout(r, 300))
@@ -206,7 +248,11 @@ const tests: Record<string, () => Promise<void>> = {
     const tablet = await w.device('alice-tablet').open(w.channelId)
     await until('the tablet shows the newest', () => tablet.line('line 319'))
     await new Promise((r) => setTimeout(r, 500))
-    is([tablet.lines[tablet.lines.indexOf('New') + 1]?.includes('line 120'), (await w.reads())[0]!.readTo], [true, readTo], 'where the tablet opens, and the mark')
+    is(
+      [tablet.lines[tablet.lines.indexOf('New') + 1]?.includes('line 120'), (await w.reads())[0]!.readTo],
+      [true, readTo],
+      'where the tablet opens, and the mark',
+    )
     await tablet.close()
 
     // What is missing is filled in, and then there is no gap.
@@ -216,7 +262,7 @@ const tests: Record<string, () => Promise<void>> = {
     const numbers = () => phone.lines.flatMap((l) => /line (\d+)/.exec(l)?.[1] ?? []).map(Number)
     let pressed = 0
     await until('none is missing', () => {
-      if (Date.now() - pressed > 200) (pressed = Date.now()), phone.button('Messages are missing here')?.click()
+      if (Date.now() - pressed > 200) ((pressed = Date.now()), phone.button('Messages are missing here')?.click())
       return numbers().every((n, i, all) => i === 0 || n === all[i - 1]! + 1)
     })
     is([numbers()[0]! < 120, numbers().at(-1)], [true, 319], 'the messages')
@@ -234,10 +280,14 @@ const tests: Record<string, () => Promise<void>> = {
     await until('the next is read', async () => phone.line('line 320') && (await w.reads())[0]!.readTo > readTo + 201)
     for (const d of [phone, laptop]) await d.close()
   },
-  async 'a read mark never moves back, and is nobody else\'s to see'() {
+  async "a read mark never moves back, and is nobody else's to see"() {
     const w = await workspace()
     await w.say(0, 10)
-    const [laptop, phone, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('alice-phone').open(), await w.device('bob-laptop').open(w.channelId)]
+    const [laptop, phone, bob] = [
+      await w.device('alice-laptop').open(w.channelId),
+      await w.device('alice-phone').open(),
+      await w.device('bob-laptop').open(w.channelId),
+    ]
     const marks = (d: Device) => d.app.sqlite.sql<{ userId: string; readTo: number }>`select userId, readTo from reads`
     await until('both have a mark', async () => (await w.reads()).length === 2)
     const high = (await w.reads()).find((r) => r.userId === 'alice')!.readTo
@@ -246,9 +296,13 @@ const tests: Record<string, () => Promise<void>> = {
     phone.app.network(false)
     await phone.app.sqlite.sql`update reads set readTo = 1`
     phone.app.network(true)
-    await phone.actor.waitForPendingWrites()
+    await phone.actor.waitForPendingWrites({ signal: AbortSignal.timeout(15_000) })
     is([(await marks(phone))[0]!.readTo, (await w.reads()).find((r) => r.userId === 'alice')!.readTo], [high, high], 'the mark')
-    is((await marks(bob)).map((r) => r.userId), ['bob'], 'the marks Bob has')
+    is(
+      (await marks(bob)).map((r) => r.userId),
+      ['bob'],
+      'the marks Bob has',
+    )
     // A message that is not for her is not counted.
     await bob.app.sqlite.sql`insert into blocks (workspace, blocker, blocked) values (${bob.workspace}, 'bob', 'alice')`
     await bob.actor.waitForPendingWrites()
@@ -268,13 +322,16 @@ const tests: Record<string, () => Promise<void>> = {
     const canvas = new OffscreenCanvas(40, 30)
     canvas.getContext('2d')!.fillRect(0, 0, 40, 30)
     const picture = new File([await canvas.convertToBlob({ type: 'image/png' })], 'p.png', { type: 'image/png' })
-    const { sendFile } = await alice.module<{ sendFile(workspace: unknown, channelId: string, picked: File): Promise<void> }>('files.ts')
+    const { sendFile } = await alice.module<{ sendFile(workspace: unknown, channelId: string, picked: File): Promise<void> }>(
+      'files.ts',
+    )
     await sendFile(alice.actor, w.channelId, picture)
     const shown = (d: Device) => d.doc.querySelector<HTMLImageElement>('img[alt="p.png"]')
     await until('she shows it', () => shown(alice))
     // He has none of its bytes until his device has read them from the server, and then shows the same.
     await until('he shows it', () => shown(bob))
-    const held = async (d: Device) => new Uint8Array(await (await (d.app as unknown as typeof globalThis).fetch(shown(d)!.src)).arrayBuffer())
+    const held = async (d: Device) =>
+      new Uint8Array(await (await (d.app as unknown as typeof globalThis).fetch(shown(d)!.src)).arrayBuffer())
     is([...(await held(bob))], [...new Uint8Array(await picture.arrayBuffer())], 'the bytes he shows')
     is([shown(bob)!.getAttribute('width'), shown(bob)!.getAttribute('height')], ['40', '30'], 'its size, as the row says it')
     for (const d of [alice, bob]) await d.close()
@@ -285,14 +342,24 @@ const tests: Record<string, () => Promise<void>> = {
     const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
     await until('both show the channel', () => alice.line('line 2') && bob.line('line 2'))
     const states = new Set<string>()
-    new MutationObserver(() => alice.doc.querySelectorAll('small').forEach((s) => states.add(s.innerText))).observe(alice.doc.body, { childList: true, subtree: true, characterData: true })
+    new MutationObserver(() => alice.doc.querySelectorAll('small').forEach((s) => states.add(s.innerText))).observe(
+      alice.doc.body,
+      { childList: true, subtree: true, characterData: true },
+    )
 
     alice.app.network(false)
     await alice.write('first')
     await until('it waits', () => alice.line('first')?.includes('Waiting for a connection'))
     await w.say(3, 1)
     alice.app.network(true, 200)
-    await until('it is sent', () => alice.line('first') && !alice.line('first')!.includes('Waiting') && !alice.line('first')!.includes('Sending') && bob.line('first'))
+    await until(
+      'it is sent',
+      () =>
+        alice.line('first') &&
+        !alice.line('first')!.includes('Waiting') &&
+        !alice.line('first')!.includes('Sending') &&
+        bob.line('first'),
+    )
     // Bob wrote while she was away, and his reached the server before hers.
     is(alice.lines.findIndex((l) => l.includes('line 3')) < alice.lines.findIndex((l) => l.includes('first')), true, 'the order')
     is(states.has('Sending…'), true, `"Sending…" among ${[...states]}`)
@@ -310,7 +377,11 @@ const tests: Record<string, () => Promise<void>> = {
     await alice.press('Edit', 'first, edited')
     await alice.write('first, again', '[aria-label="The message"]')
     await until('the edit waits', () => alice.line('first, again')?.includes('Waiting for a connection'))
-    is(alice.lines.findIndex((l) => l.includes('first, again')) < alice.lines.findIndex((l) => l.includes('second')), true, 'its place')
+    is(
+      alice.lines.findIndex((l) => l.includes('first, again')) < alice.lines.findIndex((l) => l.includes('second')),
+      true,
+      'its place',
+    )
     alice.app.network(true)
     await until('Bob has it too', () => bob.line('first, again'))
     for (const d of [alice, bob]) await d.close()
@@ -328,14 +399,23 @@ const tests: Record<string, () => Promise<void>> = {
     is(alice.lines.filter((l) => l.includes('xxxx')).length, 1, 'how often it is shown')
     // As it is it would be refused again.
     await alice.press('Try again')
-    await until('it is refused again', async () => (await alice.app.sqlite.sql`select 1 from unsaved`).length === 1 && (await alice.app.sqlite.sql`select 1 from mofu_outbox`).length === 0)
+    await until(
+      'it is refused again',
+      async () =>
+        (await alice.app.sqlite.sql`select 1 from unsaved`).length === 1 &&
+        (await alice.app.sqlite.sql`select 1 from mofu_outbox`).length === 0,
+    )
     await alice.open(w.channelId)
     await until('it is there when the app is opened again', () => alert()?.includes('Not sent'))
     await alice.press('Change')
     await alice.write('short', '[aria-label="The message"]')
     await until('Bob has it', () => bob.line('short'))
     await until('nothing is left of it', () => !alert())
-    is((await w.messages()).filter((m) => m.author === 'alice').map((m) => m.body), ['short'], 'what she sent')
+    is(
+      (await w.messages()).filter((m) => m.author === 'alice').map((m) => m.body),
+      ['short'],
+      'what she sent',
+    )
 
     // An edit: the message stays as it was, and beneath it is what she wrote.
     await alice.press('Edit', 'short')
@@ -355,7 +435,11 @@ const tests: Record<string, () => Promise<void>> = {
     await until('the edit is written', () => alice.line('! two'))
     alice.app.network(true)
     await until('one copy, as edited', () => alert()?.includes('! two') && alert()?.includes('Not sent'))
-    is([alice.doc.querySelectorAll('[role=alert]').length, alice.doc.querySelectorAll('li[role=status]').length], [1, 0], 'the copies, and what is said beside them')
+    is(
+      [alice.doc.querySelectorAll('[role=alert]').length, alice.doc.querySelectorAll('li[role=status]').length],
+      [1, 0],
+      'the copies, and what is said beside them',
+    )
     await alice.press('Drop')
     await until('it is dropped', () => !alert())
 
@@ -369,8 +453,13 @@ Object.assign(tests, {
   async 'who is typing is seen by the others in every tab, not by those they blocked, and is gone with the tab'() {
     const w = await workspace()
     await w.say(0, 3)
-    const [alice, bob, other] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
-    for (const d of [alice, bob, other]) await until('the channel is shown', () => d.line('line 2') && d.actor.connection.current === 'synced')
+    const [alice, bob, other] = [
+      await w.device('alice-laptop').open(w.channelId),
+      await w.device('bob-laptop').open(w.channelId),
+      await w.device('bob-laptop').open(w.channelId),
+    ]
+    for (const d of [alice, bob, other])
+      await until('the channel is shown', () => d.line('line 2') && d.actor.connection.current === 'synced')
     await alice.type('I am', '[placeholder="A message"]')
     for (const d of [bob, other]) await until('it is seen', () => d.text.includes('alice typing…'))
     is(alice.text.includes('typing…'), false, 'what she sees of herself')
@@ -390,7 +479,11 @@ Object.assign(tests, {
     await bob.actor.waitForPendingWrites()
     await bob.type('behind her back', '[placeholder="A message"]')
     await new Promise((r) => setTimeout(r, 500))
-    is([alice, phone].map((d) => d.text.includes('bob typing…')), [false, false], 'what she sees of him')
+    is(
+      [alice, phone].map((d) => d.text.includes('bob typing…')),
+      [false, false],
+      'what she sees of him',
+    )
     for (const d of [alice, bob, phone]) await d.close()
   },
   async 'a task that is done is cheered once, by whoever is connected, and is on the list of the person it is given to'() {
@@ -423,14 +516,14 @@ Object.assign(tests, {
     const [task] = await alice.app.sqlite.sql<{ id: string }>`select id from tasks`
     const open = async (d: Device) => (await d.module<typeof import('../src/notes.ts')>('notes.ts')).openNotes(task!.id)
     const [hers, his] = [await open(alice), await open(bob)]
-    const words = (notes: typeof hers) => notes.doc.getText('notes').toString()
-    hers.doc.getText('notes').insert(0, 'milk')
+    const words = (notes: typeof hers) => notes.text
+    hers.change('milk')
     await until('Bob reads it', () => words(his) === 'milk')
     // Each writes while neither hears the other.
     for (const d of [alice, bob]) d.app.network(false)
-    hers.doc.getText('notes').insert(4, ' and bread')
-    his.doc.getText('notes').insert(0, 'buy ')
-    // Closed before it was saved, it is saved.
+    hers.change('milk and bread')
+    his.change('buy milk')
+    // Closing waits for the local transaction, even while offline.
     await hers.close()
     await his.close()
     for (const d of [alice, bob]) d.app.network(true)
@@ -456,14 +549,23 @@ Object.assign(tests, {
     is(await w.tell('remove', { who: 'bob' }), true, 'the removal')
     bob.app.network(true)
     await until('he is told', () => bob.text.includes('You no longer have access to this workspace'))
-    is([!!bob.line('line 2'), !!bob.line('while away'), (await w.messages()).length], [true, true, 3], 'what is kept, and what was sent')
+    is(
+      [!!bob.line('line 2'), !!bob.line('while away'), (await w.messages()).length],
+      [true, true, 3],
+      'what is kept, and what was sent',
+    )
     // It is not taken off the device before he has been asked twice.
     await bob.press('Remove from this device')
-    await until('he is asked again', () => bob.button('Remove it all the same') && bob.text.includes('Some changes have not reached the server yet'))
+    await until(
+      'he is asked again',
+      () => bob.button('Remove it all the same') && bob.text.includes('Some changes have not reached the server yet'),
+    )
 
     await w.tell('invite', { who: 'bob' })
     await bob.press('Connect again')
-    await until('it was not sent, and is his to send', () => bob.doc.querySelector<HTMLElement>('[role=alert]')?.innerText.includes('Not sent: it was never sent'))
+    await until('it was not sent, and is his to send', () =>
+      bob.doc.querySelector<HTMLElement>('[role=alert]')?.innerText.includes('Not sent: it was never sent'),
+    )
     is((await w.messages()).length, 3, 'the messages before he says so')
     await bob.press('Try again')
     await until('Alice has it', () => alice.line('while away'))
@@ -489,7 +591,11 @@ Object.assign(tests, {
     // Who is in is not a device's to write.
     await alice.app.sqlite.sql`insert into members (workspace, userId, role) values (${alice.workspace}, 'mallory', 'member')`
     await alice.actor.waitForPendingWrites()
-    is((await w.tell('members')).map((m: { userId: string }) => m.userId), ['alice'], 'the members')
+    is(
+      (await w.tell('members')).map((m: { userId: string }) => m.userId),
+      ['alice'],
+      'the members',
+    )
     for (const d of [alice, bob]) await d.close()
   },
   async 'unsent: it goes from everyone, whatever was being done to it, and one written and taken back in one batch is seen by no one'() {
@@ -507,11 +613,18 @@ Object.assign(tests, {
     await alice.press('Unsend', 'to be taken back')
     await until('it is gone', () => !bob.line('to be taken back') && !alice.line('to be taken back'))
     phone.app.network(true)
-    await until('it is gone there too, and she is told', () => !phone.line('edited') && phone.text.includes('messages was deleted before your change arrived'))
+    await until(
+      'it is gone there too, and she is told',
+      () => !phone.line('edited') && phone.text.includes('messages was deleted before your change arrived'),
+    )
     is((await w.messages()).length, 0, 'the messages')
 
     let seen = false
-    new MutationObserver(() => (seen ||= bob.text.includes('never mind'))).observe(bob.doc.body, { childList: true, subtree: true, characterData: true })
+    new MutationObserver(() => (seen ||= bob.text.includes('never mind'))).observe(bob.doc.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    })
     alice.app.network(false)
     await alice.write('never mind')
     await alice.press('Unsend', 'never mind')
@@ -528,10 +641,16 @@ Object.assign(tests, {
     await w.react(5, 'carol')
     const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
     await until('both show the channel', () => alice.line('line 119') && bob.line('line 119'))
-    const kept = async (d: Device) => (await d.app.sqlite.sql<{ n: string }>`select messageId || ' ' || userId as n from reactions order by n`).map((r) => r.n.replace(`${w.channelId}-`, ''))
+    const kept = async (d: Device) =>
+      (await d.app.sqlite.sql<{ n: string }>`select messageId || ' ' || userId as n from reactions order by n`).map((r) =>
+        r.n.replace(`${w.channelId}-`, ''),
+      )
     is([await kept(alice), (await w.reactions()).length], [[], 1], 'a reaction to a message that is not here')
     await alice.press('👍', 'line 119')
-    await until('Bob sees it', async () => bob.line('line 119')?.includes('line 119 👍') && alice.button('Take 👍 back', 'line 119'))
+    await until(
+      'Bob sees it',
+      async () => bob.line('line 119')?.includes('line 119 👍') && alice.button('Take 👍 back', 'line 119'),
+    )
     await alice.press('Take 👍 back', 'line 119')
     await until('it is taken back', async () => (await kept(bob)).length === 0 && (await w.reactions()).length === 1)
 
@@ -579,7 +698,11 @@ Object.assign(tests, {
     alice.app.fetch = (to, init) => (String(to).includes('/search') && asked++, fetch(to, init))
     for (const words of ['l', 'LI', 'LINE', 'LINE 12', 'LINE 123']) await alice.search(words)
     await until('it is found', () => alice.found.includes('That is all there is.'))
-    is([alice.found, asked, await kept()], [['# general bob line 123', 'That is all there is.'], 1, 0], 'what is found, how often it was asked, and what is kept')
+    is(
+      [alice.found, asked, await kept()],
+      [['# general bob line 123', 'That is all there is.'], 1, 0],
+      'what is found, how often it was asked, and what is kept',
+    )
     await alice.press('# general bob line 123')
     await until('the channel is shown there', () => alice.inSight('line 123') && alice.inSight('line 124'))
     await new Promise((r) => setTimeout(r, 400))
@@ -602,12 +725,15 @@ Object.assign(tests, {
     await until('it is found', () => alice.found.includes('That is all there is.'))
     await w.delete(77)
     // It came to her device with those around line 123.
-    await until('it is gone from her device', async () => (await alice.app.sqlite.sql`select 1 from messages where body = 'line 77'`).length === 0)
+    await until(
+      'it is gone from her device',
+      async () => (await alice.app.sqlite.sql`select 1 from messages where body = 'line 77'`).length === 0,
+    )
     await alice.press('# general bob line 77')
     await until('it is said to be gone', () => alice.text.includes('That message is not there any more'))
     await alice.close()
   },
-  async 'search: whether more was found than is shown is said of the server\'s and the device\'s together'() {
+  async "search: whether more was found than is shown is said of the server's and the device's together"() {
     const w = await workspace()
     await w.say(0, 19)
     const alice = await w.device('alice-laptop').open(w.channelId)
@@ -624,7 +750,11 @@ Object.assign(tests, {
     is(await says('LINE', 'That is all there is.'), 20, 'twenty, which is all that is shown')
     for (let i = 1; i < 5; i++) await alice.write(`line of mine ${i}`)
     is(await says('Line', 'Only the newest are shown. More words find fewer.'), 20, 'twenty-four')
-    is(alice.found.slice(0, 5).every((l) => l.includes('line of mine')), true, 'those not sent, first')
+    is(
+      alice.found.slice(0, 5).every((l) => l.includes('line of mine')),
+      true,
+      'those not sent, first',
+    )
     // Sent, the server has them all, and says the same.
     alice.app.network(true)
     await alice.actor.waitForPendingWrites()
@@ -688,7 +818,9 @@ Object.assign(tests, {
     await loaded
     await until('what the server has is shown', () => alice.line('line 2') && !alice.button('Update the app'))
     // The new contract does more than add, so what was written under the old one is hers to send.
-    await until('it is said to be unsent', () => alice.doc.querySelector<HTMLElement>('[role=alert]')?.innerText.includes('written with the old one'))
+    await until('it is said to be unsent', () =>
+      alice.doc.querySelector<HTMLElement>('[role=alert]')?.innerText.includes('written with the old one'),
+    )
     is((await w.messages()).length, 3, 'the messages before she says so')
     await alice.press('Try again')
     await until('it is sent', async () => (await w.messages()).some((m) => m.body === 'written with the old one'))
@@ -701,7 +833,8 @@ Object.assign(tests, {
     await until('it is shown', () => alice.line('line 2'))
     const files = async () => {
       const names: string[] = []
-      for await (const name of (await navigator.storage.getDirectory() as unknown as { keys(): AsyncIterable<string> }).keys()) names.push(name)
+      for await (const name of ((await navigator.storage.getDirectory()) as unknown as { keys(): AsyncIterable<string> }).keys())
+        names.push(name)
       return names.filter((name) => name.includes(alice.id))
     }
     is((await files()).length > 0, true, 'a file')
@@ -733,7 +866,12 @@ Object.assign(tests, {
     const left = tabs.map(leaves)
     await second.press('Sign out')
     await until('it is said', () => second.text.includes('Close the other tabs of this app'))
-    is([left.map((l) => l.done), (await bytes(second.id)) > 0, !!stopped.line('line 2')], [[false, false], true, true], 'who has left, and whether the file is there')
+    is(!!second.line('line 2'), false, 'the signing-out tab hides the old account while deletion waits')
+    is(
+      [left.map((l) => l.done), (await bytes(second.id)) > 0, !!stopped.line('line 2')],
+      [[false, false], true, true],
+      'who has left, and whether the file is there',
+    )
     // It was not told. Shown again, it looks for itself.
     stopped.doc.dispatchEvent(new Event('visibilitychange'))
     await until('both have left', () => left.every((l) => l.done))
@@ -764,23 +902,30 @@ Object.assign(tests, {
     localStorage.removeItem('cookie')
     localStorage.setItem('me', 'alice')
     const again = await w.device('alice-laptop').open(w.channelId)
-    await until('it is sent, as hers', async () => (await w.messages()).some((m) => m.body === 'hers alone' && m.author === 'alice'))
+    await until('it is sent, as hers', async () =>
+      (await w.messages()).some((m) => m.body === 'hers alone' && m.author === 'alice'),
+    )
     await again.close()
   },
 } satisfies typeof tests)
 
 let failed = 0
 out.textContent = navigator.userAgent
-for (const [name, run] of Object.entries(tests)) {
+const filter = new URLSearchParams(location.search).get('case')
+const selected = Object.entries(tests).filter(([name]) => !filter || name.includes(filter))
+if (selected.length === 0) say('No matching case')
+for (const [name, run] of selected) {
   try {
     const from = performance.now()
     await run()
     say(`ok    ${name} (${Math.round(performance.now() - from)} ms)`)
   } catch (e) {
     failed++
-    const shown = [...document.querySelectorAll('iframe')].map((f) => f.contentDocument?.body.innerText.slice(0, 1500)).join('\n=====\n')
+    const shown = [...document.querySelectorAll('iframe')]
+      .map((f) => f.contentDocument?.body.innerText.slice(0, 1500))
+      .join('\n=====\n')
     say(`FAIL  ${name}: ${(e as Error).message}\n${shown}`)
     document.querySelector('#devices')!.replaceChildren()
   }
 }
-say(failed ? `${failed} failed` : 'all passed')
+say(!selected.length || failed ? `${failed} failed` : 'all passed')

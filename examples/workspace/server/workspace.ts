@@ -1,19 +1,31 @@
-import { and, count, desc, eq, gt, ne, sql } from 'drizzle-orm'
-import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
 import { derived } from '@mofu-sync/derived'
-import { add, arrival, isVisibleTo, memberOf, mofu, reject, SyncActor, type Changes, type Db, type Stream } from '@mofu-sync/durable-objects'
-import migrations from './drizzle/workspace/migrations.js'
-import * as schema from './schema.ts'
-import { blocks, channels, members, messages, reads, tasks, unreads } from './schema.ts'
+import {
+  actor,
+  add,
+  arrival,
+  isVisibleTo,
+  memberOf,
+  reject,
+  resolve,
+  sql,
+  SyncActor,
+  type Changes,
+  type Db,
+  type Stream,
+} from '@mofu-sync/durable-objects'
+import { blocks, channels, members, messages, reads, tasks, unreads, workspace } from './schema.ts'
 import type { PersonActor } from './person.ts'
-import { assigned, workspace } from './sync.ts'
+import { assigned } from './sync.ts'
 
-const roleOf = (db: Db<typeof schema>, identity: string) =>
-  db.select().from(members).where(eq(members.userId, identity)).get()?.role
+const roleOf = (db: Db, identity: string) => db.from(members).where({ userId: identity }).first()?.role
 
 // Those this person has blocked. What they write, and where they are, is hidden from them.
-const blockedBy = (db: Db<typeof schema>, identity: string) =>
-  db.select().from(blocks).where(eq(blocks.blocker, identity)).all().map((b) => b.blocked)
+const blockedBy = (db: Db, identity: string) =>
+  db
+    .from(blocks)
+    .where({ blocker: identity })
+    .all()
+    .map((b) => b.blocked)
 
 // How many messages of a channel each member has not read, for the list of channels: those that came after the one they read to,
 // that are not their own and that they are sent. A row for each member and channel, written again as any of these changes.
@@ -22,42 +34,63 @@ export const kept = derived(workspace, (d) => [
     into: unreads,
     // The rows a change is counted in.
     touched: {
-      messages: (row, db) => db.select().from(members).all().map(({ userId }) => ({ channelId: row.channelId, userId })),
+      messages: (row, db) =>
+        db
+          .from(members)
+          .all()
+          .map(({ userId }) => ({ channelId: row.channelId, userId })),
       reads: (row) => [{ channelId: row.channelId, userId: row.userId }],
-      members: (row, db) => db.select().from(channels).all().map(({ id }) => ({ channelId: id, userId: row.userId })),
-      channels: (row, db) => db.select().from(members).all().map(({ userId }) => ({ channelId: row.id, userId })),
+      members: (row, db) =>
+        db
+          .from(channels)
+          .all()
+          .map(({ id }) => ({ channelId: id, userId: row.userId })),
+      channels: (row, db) =>
+        db
+          .from(members)
+          .all()
+          .map(({ userId }) => ({ channelId: row.id, userId })),
     },
     // One row, whole. No row for whoever is not a member, or for a channel that is not there.
     row: ({ channelId, userId }, db) => {
-      if (!roleOf(db, userId) || !db.select().from(channels).where(eq(channels.id, channelId)).get()) return
-      const readTo = db.select().from(reads).where(and(eq(reads.channelId, channelId), eq(reads.userId, userId))).get()?.readTo ?? 0
-      return db.select({ unread: count() }).from(messages).where(and(
-        eq(messages.channelId, channelId),
-        gt(arrival(messages), readTo),
-        ne(messages.author, userId),
-        isVisibleTo(messages, userId),
-      )).get()
+      if (!roleOf(db, userId) || !db.from(channels).where({ id: channelId }).first()) return
+      const readTo = db.from(reads).where({ channelId, userId }).first()?.readTo ?? 0
+      const unread = db
+        .from(messages)
+        .where({ channelId })
+        .where(arrival(messages).gt(readTo))
+        .where(messages.c.author.ne(userId))
+        .where(isVisibleTo(messages, userId))
+        .count()
+      return { unread }
     },
     visibility: ({ userId }) => ({ visibleTo: [userId] }),
-    // Every key there is a row for: what `rebuild` and `check` go by.
-    all: (db) => db.select({ channelId: channels.id, userId: members.userId }).from(channels).crossJoin(members).all(),
+    all(db) {
+      const people = db.from(members).all()
+      return db
+        .from(channels)
+        .all()
+        .flatMap((c) => people.map((m) => ({ channelId: c.id, userId: m.userId })))
+    },
   }),
 ])
 
 type Env = { CHANGES: Stream; PEOPLE: DurableObjectNamespace<PersonActor>; FILES: R2Bucket }
 
 export class WorkspaceActor extends SyncActor<Env> {
-  mofu = mofu(this.ctx, {
-    definition: workspace,
-    migrate: (db) => migrate(db, migrations),
+  mofu = actor(this.ctx, workspace, {
+    resolutions: {
+      tasks: { assignee: resolve.rejectConflict(), done: resolve.any() },
+      reads: { readTo: resolve.max() },
+    },
     // Whoever has a row in `members`, for as long as it is there.
-    connect: memberOf(members.userId),
-    write: {
+    connect: memberOf(members.c.userId),
+    writes: {
       members: 'server', // by `invite` and `remove`
       channels: 'anyone',
       tasks: 'anyone',
       messages: ({ identity, before, after }, db) => {
-        if (before && before.author !== identity) return reject('a message is its author\'s')
+        if (before && before.author !== identity) return reject("a message is its author's")
         if (!after) return
         if (after.author !== identity) return reject('a message is written under your own name')
         if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
@@ -68,8 +101,11 @@ export class WorkspaceActor extends SyncActor<Env> {
         if ((after ?? before)!.userId !== identity) return reject('a reaction is your own')
       },
       files: ({ identity, before, after }, db) => {
-        const message = db.select().from(messages).where(eq(messages.id, (after ?? before)!.messageId)).get()
-        if (message?.author !== identity) return reject('a file is its message\'s author\'s')
+        const message = db
+          .from(messages)
+          .where({ id: (after ?? before)!.messageId })
+          .first()
+        if (message?.author !== identity) return reject("a file is its message's author's")
       },
       blocks: ({ identity, before, after }) => {
         if ((after ?? before)!.blocker !== identity) return reject('a block is your own')
@@ -101,7 +137,7 @@ export class WorkspaceActor extends SyncActor<Env> {
 
   // Called by the Worker when a workspace is made: its first member, and a channel to start in.
   create(owner: string) {
-    if (this.mofu.db.select().from(members).get()) return
+    if (this.mofu.db.from(members).first()) return
     this.mofu.transaction(() => {
       this.mofu.insert(members, { userId: owner, role: 'owner' })
       // An id of its own: a device holds many workspaces in one table.
@@ -139,20 +175,20 @@ export class WorkspaceActor extends SyncActor<Env> {
   search(reader: string, words: string) {
     const { db } = this.mofu
     if (!roleOf(db, reader)) return null
-    // Not LIKE, whose pattern may have 50 bytes here: 16 characters of Japanese.
-    const at = sql<number>`instr(lower(${messages.body}), lower(${words}))`
+    const at = sql<number>`instr(lower(${messages.c.body}), lower(${words}))`
     return db
+      .from(messages)
+      .where(isVisibleTo(messages, reader))
+      .where(sql<boolean>`${at} > 0`)
+      .orderBy(arrival(messages).desc())
+      .limit(21)
       .select({
-        id: messages.id,
-        channelId: messages.channelId,
-        author: messages.author,
-        excerpt: sql<string>`substr(${messages.body}, max(1, ${at} - 30), 120)`,
+        id: messages.c.id,
+        channelId: messages.c.channelId,
+        author: messages.c.author,
+        excerpt: sql<string>`substr(${messages.c.body}, max(1, ${at} - 30), 120)`,
         arrival: arrival(messages),
       })
-      .from(messages)
-      .where(and(gt(at, 0), isVisibleTo(messages, reader)))
-      .orderBy(desc(arrival(messages)))
-      .limit(21) // one more than is shown, which says that there are more
       .all()
   }
 

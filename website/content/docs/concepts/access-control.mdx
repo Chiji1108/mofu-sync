@@ -13,20 +13,19 @@ is a few lines in the sync actor, in your app's own code.
 | --- | --- | --- |
 | Who is this? | your app's Worker, from its own sign-in | on each request |
 | Can they connect to this actor? | `connect` | when a device connects |
-| Can they make this change? | `write`, for each table | on each change |
+| Can they make this change? | `writes`, for each table | on each change |
 
 Mofu has no users and no roles. Your app gives it an **identity**, a string, and your app's functions decide what that
 identity means.
 
 ```ts title="server/workspace.ts"
-// Whoever has a row in `members`, for as long as it is there.
-connect: memberOf(members.userId),
-write: {
+connect: memberOf(members.c.userId),
+writes: {
   members: 'server', // by `invite` and `remove`
   channels: 'anyone',
   tasks: 'anyone',
   messages: ({ identity, before, after }, db) => {
-    if (before && before.author !== identity) return reject('a message is its author\'s')
+    if (before && before.author !== identity) return reject("a message is its author's")
     if (!after) return
     if (after.author !== identity) return reject('a message is written under your own name')
     if (after.body.length > 4000) return reject('a message has at most 4,000 characters')
@@ -37,15 +36,14 @@ write: {
 
 ## Connecting
 
-`connect` returns `'write'`, `'read'` or nothing for an identity. The common choice is `memberOf(column)`: anyone with a
+`connect` returns `'write'`, `'read'` or `null` for an identity. The common choice is `memberOf(column)`: anyone with a
 row in a members table can connect, for as long as the row exists. Delete the row and Mofu disconnects that person's
 devices.
 
 Mofu calls `connect` when a device connects, again each time the device sends something, and when the actor starts. So
 someone who was removed writes nothing more and loads no more rows.
 
-A browser on your app's own domain is identified by its cookie. Any other client passes a `token` function to `mofu()`,
-and the Worker reads the value it returns with `credentials(request)`.
+The Worker verifies a cookie or bearer credential. [Sign in and revoke sessions](/docs/guides/sign-in) covers both direct verification and renewable credentials.
 
 ## Writing
 
@@ -143,5 +141,5 @@ A connection that merely fails never means `noAccess`. A lost network, a proxy's
 
 ## Next steps
 
-- Tutorial: [Invite teammates](/docs/build/invite-teammates), [Block a user](/docs/build/block-someone)
-- Reference: [Who may connect](/docs/reference/server#who-may-connect), [A check](/docs/reference/server#a-check), [`connection`](/docs/reference/client#connection)
+- Tutorial: [Invite teammates](/docs/build/cloudflare#bootstrap-a-workspace), [Block a user](/docs/build/cloudflare#admit-members-and-check-each-write)
+- Reference: [Who may connect](/docs/reference/server#authorization-and-revocation), [A check](/docs/reference/server#actor-options), [`connection`](/docs/reference/client#connection)

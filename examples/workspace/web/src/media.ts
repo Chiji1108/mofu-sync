@@ -1,4 +1,4 @@
-import type { Media } from '../../shared/columns.ts'
+export type Media = { width?: number; height?: number; seconds?: number }
 
 // What a browser can tell of a file before it is sent: what kind it is,
 // how large it is on screen and how long it lasts, and a small image to
@@ -18,7 +18,11 @@ export async function describe(file: File): Promise<Described> {
 async function read(file: File): Promise<Described> {
   if (file.type.startsWith('image/')) {
     const image = await createImageBitmap(file)
-    return { kind: 'image', media: { width: image.width, height: image.height }, poster: await small(image, image.width, image.height) }
+    return {
+      kind: 'image',
+      media: { width: image.width, height: image.height },
+      poster: await small(image, image.width, image.height),
+    }
   }
   if (file.type.startsWith('video/')) {
     return loaded(document.createElement('video'), file, 'loadeddata', async (video) => ({
@@ -29,13 +33,22 @@ async function read(file: File): Promise<Described> {
     }))
   }
   if (file.type.startsWith('audio/')) {
-    return loaded(document.createElement('audio'), file, 'loadedmetadata', (audio) => ({ kind: 'audio', media: { seconds: audio.duration }, poster: null }))
+    return loaded(document.createElement('audio'), file, 'loadedmetadata', (audio) => ({
+      kind: 'audio',
+      media: { seconds: audio.duration },
+      poster: null,
+    }))
   }
   return { kind: 'file', media: {}, poster: null }
 }
 
 // The element reads the file through a URL, which is released whatever comes of it.
-async function loaded<E extends HTMLMediaElement>(element: E, file: File, event: 'loadeddata' | 'loadedmetadata', then: (element: E) => Described | Promise<Described>) {
+async function loaded<E extends HTMLMediaElement>(
+  element: E,
+  file: File,
+  event: 'loadeddata' | 'loadedmetadata',
+  then: (element: E) => Described | Promise<Described>,
+) {
   const url = URL.createObjectURL(file)
   try {
     await new Promise<void>((resolve, reject) => {

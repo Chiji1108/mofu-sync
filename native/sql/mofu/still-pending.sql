@@ -1,0 +1,1 @@
+SELECT 1 FROM mofu_outbox WHERE actor=?1 AND seq<=CAST(?2 AS INTEGER) LIMIT 1

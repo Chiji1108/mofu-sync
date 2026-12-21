@@ -16,6 +16,6 @@
     "src",
     "test/app.ts",
     "test/workspace",
-    "../../examples/workspace/server/drizzle.d.ts"
+    "test/mofu.config.ts"
   ]
 }

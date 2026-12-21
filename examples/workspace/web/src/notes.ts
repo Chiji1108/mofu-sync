@@ -1,48 +1,50 @@
-import { eq } from 'drizzle-orm'
-import * as Y from 'yjs'
+import { RichText } from '@mofu-sync/rich-text'
+import { db } from './db.ts'
 import { tasks } from './schema.ts'
-import { client, db } from './db.ts'
+import { say } from './notices.ts'
 
-// A task's notes are a Yjs document, kept whole in one column. An editor
-// is bound to `doc.getText('notes')` in the way Yjs editors are.
-
-export function openNotes(taskId: string) {
-  const doc = new Y.Doc()
-
-  // What is in the column goes into the document: when it is opened, and
-  // whenever someone else's edit arrives. Applying the same state twice
-  // changes nothing.
-  const reading = client
-    .reactiveQuery(db.select({ notes: tasks.notes }).from(tasks).where(eq(tasks.id, taskId)))
-    .subscribe(([task]) => {
-      if (task?.notes) Y.applyUpdate(doc, task.notes, 'arrived')
-    })
-
-  // The person's own edits go into the column: an ordinary write of the
-  // whole document. Mofu sends only what the server does not have.
-  let waiting: ReturnType<typeof setTimeout> | undefined
-  let atLatest: ReturnType<typeof setTimeout> | undefined
-  const save = async () => {
-    clearTimeout(waiting)
-    clearTimeout(atLatest)
-    waiting = atLatest = undefined
-    // Awaited: a Drizzle query runs only once it is.
-    await db.update(tasks).set({ notes: Y.encodeStateAsUpdate(doc) }).where(eq(tasks.id, taskId))
-  }
-  doc.on('update', (_update: Uint8Array, origin: unknown) => {
-    if (origin === 'arrived') return
-    // Two seconds after typing stops, and at least every ten.
-    clearTimeout(waiting)
-    waiting = setTimeout(save, 2_000)
-    atLatest ??= setTimeout(save, 10_000)
+// Keep the user's selection against the version they saw. Merge concurrent
+// inserts in the same SQLite transaction that writes the result.
+export function openNotes(taskId: string, show: (text: string) => void = () => {}) {
+  const query = db.from(tasks).where({ id: taskId })
+  const updates = query.select({ notes: tasks.c.notes }).watch()
+  let draft = new RichText()
+  let saved = Promise.resolve()
+  const unsubscribe = updates.subscribe(() => {
+    const next = updates.current
+    if (next.state === 'error') {
+      say(String(next.error))
+      return
+    }
+    if (next.state !== 'ready' || !next.value[0]) return
+    draft = draft.merge(next.value[0].notes)
+    show(draft.text)
   })
-
+  function change(value: string) {
+    const before = Array.from(draft.text),
+      after = Array.from(value)
+    let at = 0,
+      end = 0
+    while (at < Math.min(before.length, after.length) && before[at] === after[at]) at++
+    while (at + end < Math.min(before.length, after.length) && before.at(-end - 1) === after.at(-end - 1)) end++
+    const edit = draft.delete(at, before.length - at - end).insert(at, after.slice(at, after.length - end).join(''))
+    draft = edit
+    show(edit.text)
+    saved = db.transaction(async (tx) => {
+      const note = tx.from(tasks).where({ id: taskId })
+      const row = await note.first()
+      if (row) await note.update({ notes: row.notes.merge(edit) })
+    })
+    void saved.catch((error) => say(String(error)))
+  }
   return {
-    doc,
-    // What is waiting to be saved is saved before the notes are closed.
-    close: async () => {
-      reading.unsubscribe()
-      if (waiting) await save()
+    get text() {
+      return draft.text
+    },
+    change,
+    close: () => {
+      unsubscribe()
+      return saved
     },
   }
 }

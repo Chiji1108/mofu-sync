@@ -1,0 +1,90 @@
+---
+title: Test multiple devices
+description: Cut the network, reverse two writes or lose an upload receipt while real clients talk to a local Worker.
+---
+
+Use `@mofu-sync/testing` as a development dependency in your Node test runner. Each call to `testLink` starts an independent HTTP relay on a free loopback port. Give each device its own database and relay. Use disposable test credentials and a local Worker. The relay refuses WebSocket upgrades and counts them, so a test can require zero attempts.
+
+## Deliver the second edit first
+
+Start the Worker with the Notes example. Use its local sync URL including `/sync` as `server`. After creating a shared note and syncing both devices, delay the phone's next push before it reaches the Worker.
+
+```ts
+import { testLink } from '@mofu-sync/testing'
+import { add } from '@mofu-sync/orm'
+import { sqlite } from '@mofu-sync/orm/node'
+import { notes, open } from './generated/mofu.ts'
+
+const link = await testLink(server)
+const database = sqlite()
+const phone = await open({
+  server: link.url, database, identity: 'demo',
+  token: async () => 'local-test', pollInterval: false,
+})
+const home = phone.notebook('home')
+```
+
+Register the rule **before** editing. Even with background polling disabled, a local write can start its own upload.
+
+```ts
+const gate = link.pauseNext('push')
+const key = notes.c.id.eq('shared')
+const options = { signal: AbortSignal.timeout(10_000) }
+try {
+  await home.from(notes).where(key).update({ views: add(2) })
+  await gate.entered
+  tabletLink.next('push', 'duplicate')
+  await tablet.from(notes).where(key).update({ views: add(3) })
+  await tablet.sync(options)
+} finally {
+  gate.release()
+}
+await home.sync(options)
+await tablet.sync(options)
+```
+
+With an initial count of zero, both copies should show five. Check the values and [pending writes](/docs/sdk/delivery) on each device. Close the clients, databases and links in test cleanup. `await link.stop()` releases any remaining gates. The executable test in `packages/testing/test/link.test.ts` also goes offline and loses two replies.
+
+## Choose a fault
+
+`link.offline = true` returns 503 until you set it back to false. One-shot rules remain queued while offline. `link.next(match, action)` consumes the first matching rule. Match by `pull`, `push`, `ask`, `attach`, `part`, `complete`, `download`, `other` or a function of `{ kind, pathname, part }`.
+
+| Action | What happens |
+| --- | --- |
+| `fail` | Return 503 before forwarding. |
+| `lose` | Drain a successful Worker response and return 503 in its place. |
+| `disconnect` | Drain a successful response and close the connection before sending the reply. |
+| `duplicate` | After success, send the same request again and return the second response. |
+
+Use `pauseNext` with a second argument to choose **both** when a request arrives and what happens after release. For example, `const gate = link.pauseNext('push', 'lose')` waits for `gate.release()` before forwarding the push. The actor can commit the batch even though the client sees a 503. Check the pending receipt, reconnect, and verify the effect occurred once.
+
+`link.events` records arrival order, action, deliveries and the last upstream status. `link.clear()` clears the event list. These controls simulate delivery at the HTTP boundary. Use them only with local test data. They do not emulate OS scheduling or TLS.
+
+## Reorder three native clients
+
+Run from the repository root with Swift, Gradle and Cargo installed. The optional argument sets the order in which the three native requests reach the actor.
+
+```sh
+node native/test/concurrent.ts swift,cargo,gradle
+```
+
+The [Fieldbook schema](/docs/sdk/extensions) combines a document, a checklist, a location and stock. Three native clients edit their private replicas while TypeScript changes the title. The relay delivers the Kotlin batch twice and discards the first Swift receipt. All four clients must agree on the merged text, formatting, list and remaining stock. Each run generates fresh operation ids, so the order of concurrent inserts can differ between runs.
+
+## Run native clients
+
+To reproduce [backup recovery](/docs/sdk/sqlite#recover-a-native-copy), run `node native/test/run.ts swift test --filter restoredReplica`. The test backs up a database with an unsent increment, then lets the original confirm it. It restores the backup once without the marker and once with the old marker. A third device checks that both recovery paths leave the counter at five. All network exchanges in this test use the HTTP transport.
+
+Launch the native test process with the relay URL in its environment. The Workspace example proxies the entire Worker origin, including token issuance. It interrupts part two of a multipart upload and checks that Swift and Rust skip the acknowledged first part when resuming.
+
+```ts title="web/test/native.ts"
+loseReceipt(2)
+await run('ios', 'swift', 'test')
+assert.deepEqual(delivered(), ['1', '2', '2', 'complete'])
+```
+
+Run from the repository root. The second command requires the Swift, Kotlin, Android and Rust toolchains.
+
+```sh
+pnpm --filter @mofu-sync/testing test
+pnpm --dir examples/workspace/web run test:native
+```

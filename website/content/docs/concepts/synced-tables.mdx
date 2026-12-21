@@ -1,104 +1,48 @@
 ---
 title: Synced tables
-description: Which tables sync, the rules they follow, and how the server and every client agree on their shape.
+description: Choose what stays private, how to identify a row and which actor coordinates it.
 ---
 
-Take a task app with a `tasks` table. With Mofu, that table exists in two places: in the sync actor's SQLite database on
-the server, and in your app's own SQLite database on each device. Both are ordinary tables that you declare with your
-own data library. Your app reads and writes the table on the device like any other table.
+One schema can contain shared data, private columns and complete local-only tables. The generated device and actor tables have different jobs.
 
 ## Marking a table as synced
 
-You mark tables as synced in the server schema. A table wrapped in `synced` is a synced table. Any other table stays
-private to the actor:
-
-```ts title="server/schema.ts"
-export const channels = synced(sqliteTable('channels', columns.channel))
-export const tasks = synced(sqliteTable('tasks', columns.task), {
-  columnStrategies: {
-    assignee: resolve.rejectConflict(),
-    done: resolve.any(), // once done, done
-    notes: yjs(), // edits by two people merge
+```ts title="server/mofu.schema.ts"
+const sync = 'workspace'
+const workspace = text()
+// ...
+tasks: table(
+  {
+    workspace,
+    id: text(),
+    title: text(),
+    assignee: text({ nullable: true }),
+    notes: richText(),
+    done: boolean({ default: false }),
     votes: counter(),
   },
-})
+  { key: 'id', sync, indexes: { assigned_tasks: ['assignee'] } },
+),
+// ...
+unsaved: table({ id: text(), workspace, channelId: text({ nullable: true }), body: text(), reason: text() }, { key: 'id' }),
 ```
 
-The options next to a table control how it syncs: how two edits to the same column are resolved
-([Conflicts](/docs/concepts/conflicts)), and how much of the table a device stores
-([Partial sync](/docs/concepts/partial-sync)).
+`tasks` syncs to a workspace. The actor selection is required in this example. `unsaved` has no `sync` option. It keeps rejected text on this device. Giving a local table a column named `workspace` alone does not send anything.
 
 ## The same table on a device
 
-The table on a device has the same columns plus one extra: the sync actor that each row belongs to. A device stores many
-workspaces in a single `tasks` table, and that column tells their rows apart. The column is named after the kind of sync
-actor (`workspace` here) and holds the actor's id.
+The device stores many workspaces. The value of `tasks.workspace` selects the actor. That actor stores only its own rows and omits this column. A generated local row can have additional `local(...)` fields. These are absent from the actor and the wire.
 
-```ts title="web/src/schema.ts"
-const workspace = text().notNull()
-// ...
-export const tasks = sqliteTable('tasks', { workspace, ...columns.task })
-```
-
-On a device, Mofu adds no columns of its own to your tables. It stores its bookkeeping in separate tables whose names
-start with `mofu_`. Tables that aren't synced live next to the synced ones. You can join them with synced tables and
-write to both in the same transaction.
-
-On the server, Mofu adds a few columns of its own to each synced table. Their names start with `_mofu_`.
+If you omit the actor field from the declaration, the generator adds a nullable text column. An unassigned row stays local. Set its actor after [sign-in](/docs/guides/existing-data) to start sharing it.
 
 ## Rules for synced tables
 
-Devices create rows without seeing each other, so a synced table follows a few rules. Mofu reports the ones it can
-detect when it builds the sync definition.
-
-- **A synced table has a primary key.** Every column is stored as an integer, a real, text or a blob.
-- **Generate the key on the device.** Use a random id (`crypto.randomUUID()`), not an auto-incrementing number. Two
-  offline devices would assign the same number to different rows. A fixed name, such as a setting's name, also works:
-  if two devices insert the same key, the two inserts become one row.
-- **The key can span several columns**, and none of them can be null.
-- **A row's key and its sync actor never change.** Neither do its partition column or the columns that name its parent
-  ([Partial sync](/docs/concepts/partial-sync)). A write that changes one fails on the device. To move a row, delete it
-  and insert it again.
-- **You can use a key again.** A row you delete and insert again under the same key is a new row to Mofu. Your app
-  needs no column to tell the two apart.
-- **Keep fields that change independently in one row**, with a column for each. Mofu resolves edits column by column
-  ([Conflicts](/docs/concepts/conflicts)).
-- **A column's strategy limits its type.** A counter is an integer that is not null. A set or a map is text that is not
-  null. A document is a blob. A key column takes no strategy.
-- **No column name starts with `_mofu_`.** Those names are Mofu's on the server.
-- **A column you add later must be nullable or have a default.** Older versions of your app that are still in use create
-  rows without it.
-- **Synced tables do not enforce foreign keys against each other.** Rows arrive one at a time, and a row can arrive
-  before the row it references.
-- **A unique constraint other than the key rejects one of two devices that both wrote in good faith.** Make whatever
-  must be unique the key.
-- **A row can be at most 2 MB**, and an integer must be one that a JavaScript number represents exactly. Mofu rejects a
-  change that exceeds either limit and never truncates it. A device refuses a row that is too large when your app
-  writes it: the statement fails. Store larger binary data as an [attachment](/docs/concepts/attachments).
-- **A synced table has at most 96 columns.** All the limits are in [Limits](/docs/reference/limits).
+- Pick a stable, non-null primary key. Offline creation needs ids that cannot collide across devices. Use a composite key with a required actor field if ids repeat between actors.
+- A synced key needs at least one field besides the actor. Bind local references to the same actor when identity is scoped.
+- New local fields need defaults or nullable storage so another device's insert can populate the row.
+- A counter combines increments. A set or map merges individual entries. Server [conflict policies](/docs/concepts/conflicts) resolve ordinary values.
+- A partition determines what a device requests. A parent determines which row brings a child with it. Neither replaces [access control](/docs/concepts/access-control).
 
 ## One definition for both sides
 
-From the server's tables, Mofu builds a **sync definition** for each kind of actor: its synced tables, their keys, and
-how a change to each column is represented. `mofu generate` writes the definition out as code for each client, and you
-commit the generated file:
-
-```bash
-pnpm mofu generate
-```
-
-When a device connects, it tells the actor which definition it has. If the actor doesn't recognize that definition, the
-device stops syncing until the app is updated, and Mofu keeps the device's writes in the meantime. So you roll out a
-change to a synced table in an order that keeps already-installed apps working
-([Change a synced table](/docs/guides/change-tables)). `mofu breaking` tells you whether a change would break them.
-
-Two checks compare a device's tables with the definition. `mofu check` runs the device's migrations on an empty
-database and reports every synced table whose columns, types or key differ. Run it in CI. The client compares the
-tables you pass it when it starts, and throws if a synced table has a column the definition lacks, or lacks one it has.
-
-## Next steps
-
-- Guides: [Change a synced table](/docs/guides/change-tables), [Add sync to an app with existing data](/docs/guides/existing-data)
-- Reference: [The sync definition](/docs/reference/server#the-sync-definition), [Limits](/docs/reference/limits),
-  [CLI](/docs/reference/cli), [Packages](/docs/reference/packages)
-- Internals: [The sync definition](/docs/architecture/definition)
+[Generate](/docs/reference/cli) a shared schema and commit its migrations. The actor checks the client's contract when it connects over HTTPS or WebSocket. Local columns do not enter the digest. The [definition](/docs/architecture/definition) explains the split.

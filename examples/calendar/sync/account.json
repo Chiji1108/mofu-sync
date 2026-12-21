@@ -1,0 +1,158 @@
+{
+  "actor": "account",
+  "tables": [
+    {
+      "name": "patterns",
+      "key": [
+        "id"
+      ],
+      "paged": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/id/PatternID"
+        },
+        {
+          "name": "label",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "start",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/time"
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/enum/ShiftKind/work,leave"
+        }
+      ]
+    },
+    {
+      "name": "days",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/id/DayID"
+        },
+        {
+          "name": "date",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/date"
+        },
+        {
+          "name": "pattern",
+          "type": "text",
+          "nullable": true,
+          "representation": "value",
+          "format": "scalar/ref/PatternID/patterns"
+        },
+        {
+          "name": "updatedAt",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/instant"
+        }
+      ]
+    },
+    {
+      "name": "patternOrder",
+      "key": [
+        "pattern"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "pattern",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/ref/PatternID/patterns"
+        },
+        {
+          "name": "position",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "repeats",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/id/RepeatID"
+        },
+        {
+          "name": "pattern",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/ref/PatternID/patterns"
+        },
+        {
+          "name": "first",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/date"
+        },
+        {
+          "name": "intervalDays",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "coworkers",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "format": "scalar/id/CoworkerID"
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    }
+  ]
+}

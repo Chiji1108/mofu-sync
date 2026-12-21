@@ -1,5 +1,4 @@
 import { routeSync } from '@mofu-sync/durable-objects'
-import { eq } from 'drizzle-orm'
 import { channels, members, messages, reactions, reads } from '../../server/schema.ts'
 import type { PersonActor } from '../../server/person.ts'
 import { WorkspaceActor } from '../../server/workspace.ts'
@@ -15,20 +14,27 @@ export class TestWorkspace extends WorkspaceActor {
     if (what === 'create') {
       this.create('alice')
       this.mofu.insert(members, { userId: 'bob', role: 'member' })
-      return db.select().from(channels).get()!.id
+      return db.from(channels).first()!.id
     }
     if (what === 'channel') return this.mofu.insert(channels, { id: a.channelId, name: a.channelId })
-    if (what === 'say') return this.mofu.transaction(() => {
-      for (let i = 0; i < a.rows; i++) this.mofu.insert(messages, { id: `${a.channelId}-${a.from + i}`, channelId: a.channelId, author: a.who, body: `line ${a.from + i}` })
-    })
+    if (what === 'say')
+      return this.mofu.transaction(() => {
+        for (let i = 0; i < a.rows; i++)
+          this.mofu.insert(messages, {
+            id: `${a.channelId}-${a.from + i}`,
+            channelId: a.channelId,
+            author: a.who,
+            body: `line ${a.from + i}`,
+          })
+      })
     if (what === 'invite') return this.invite('alice', a.who)
     if (what === 'remove') return this.remove('alice', a.who)
-    if (what === 'members') return db.select().from(members).all()
+    if (what === 'members') return db.from(members).all()
     if (what === 'delete') return this.mofu.delete(messages, { id: `${a.channelId}-${a.from}` })
-    if (what === 'messages') return db.select().from(messages).where(eq(messages.channelId, a.channelId)).all()
+    if (what === 'messages') return db.from(messages).where({ channelId: a.channelId }).all()
     if (what === 'react') return this.mofu.insert(reactions, { messageId: `${a.channelId}-${a.from}`, userId: a.who, emoji: '🎉' })
-    if (what === 'reactions') return db.select().from(reactions).all()
-    if (what === 'reads') return db.select().from(reads).all()
+    if (what === 'reactions') return db.from(reactions).all()
+    if (what === 'reads') return db.from(reads).all()
     throw new Error(`there is no ${what}`)
   }
 }
@@ -40,7 +46,8 @@ export default {
     if (url.pathname === '/up') return new Response('yes')
     const identity = url.searchParams.get('as')!
     // As `server/worker.ts` has them.
-    if (url.pathname.startsWith('/sync/')) return routeSync(request, { actors: { workspace: env.WORKSPACES, person: env.PEOPLE }, identity, bucket: env.FILES })
+    if (url.pathname.startsWith('/sync/'))
+      return routeSync(request, { actors: { workspace: env.WORKSPACES, person: env.PEOPLE }, identity, bucket: env.FILES })
     const [, what, id, more] = /^(.*)\/workspaces\/([^/]+)\/(.*)$/.exec(url.pathname)!
     const actor = env.WORKSPACES.getByName(id!)
     if (what === '') {

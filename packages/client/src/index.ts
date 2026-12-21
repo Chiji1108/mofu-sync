@@ -1,4 +1,5 @@
-export { mofu, PendingChangesError, UnavailableError } from './mofu.ts'
-export { AnotherIdentityError } from './device.ts'
+export { mofu, installSchema, PendingChangesError, UnavailableError } from './mofu.ts'
+export { AnotherIdentityError, type Run } from './device.ts'
 export type * from './types.ts'
 export type { Definition, Manifest, Reference } from '@mofu-sync/definition'
+export { mapping, type Mapping } from './schema.ts'

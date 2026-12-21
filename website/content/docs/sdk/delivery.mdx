@@ -1,0 +1,93 @@
+---
+title: Delivery and pages
+description: Show pending edits, handle a refusal and decide whether a partial replica needs another page.
+---
+
+A successful local save means SQLite committed. A successful sync pass means the actor has answered the changes that were pending at entry. The actor can refuse an individual edit, and a file can still be uploading. Display the query result, connection state and delivery state independently.
+
+## Record status
+
+Use a generated key without the actor id. The [scope](/docs/sdk/clients) supplies that part of the key.
+
+| SDK | Watch one note |
+| --- | --- |
+| TypeScript | `home.status(notes, { id: 'first' }).watch()` |
+| Swift | `home.watch(Notes.table.status(Notes.key(id: "first")))` |
+| Kotlin | `home.watchStatus(Notes, Notes.key("first"))` |
+| Rust | `home.watch_status(notes::TABLE, notes::key("first"))` |
+
+- `pending` counts unanswered changes for this record. A delete can be pending after the row has disappeared.
+- `arrival` is the server arrival number when the device knows it. A new local row has no arrival.
+- `isConfirmed` means a known arrival with zero pending writes. It describes the current row. An earlier failed edit can still need attention.
+- `failures` lists unresolved outcomes. If an update is refused, Mofu restores confirmed data and reapplies later pending changes. The invalid value may be gone from the table. Keep input in a draft if the user needs to fix it.
+
+The [SwiftUI editor](/docs/sdk/requests#edit-without-saving-every-keystroke) watches this request directly. For a whole list use `isPending` or the generated table's equivalent to avoid opening a subscription per row.
+
+## Resolve a failure
+
+After a network error, call `sync` again with the same file. The durable outbox keeps the original change identity. After an explicit refusal, ask the person to correct the input. `resolve` consumes one failure and commits a replacement in a single local transaction. Return without writing to dismiss it. The call returns false if another screen or process already handled the same failure.
+
+```ts
+const state = await home.status(notes, { id: 'first' }).get()
+const issue = state.failures.find(f => f.change === 'update' && f.failure.kind === 'rejected')
+if (issue) {
+  await home.resolve(issue, async tx => {
+    await tx.from(notes).where({ id: 'first' }).update({ title: correctedTitle })
+  })
+}
+```
+
+The other SDKs use `home.resolve(failure)` with a scoped transaction closure. A Swift or Kotlin closure can throw and a Rust closure can return an error to roll back both actions. In TypeScript [`onFailedChange`](/docs/guides/show-sync-status) can instead capture the original submitted values while consuming the failure. Use one recovery strategy per failure.
+
+An unknown outcome after loss of continuity needs reconciliation. Check the business operation's stable id before attempting a new charge, stock change or other non-idempotent action. See [offline writes](/docs/concepts/offline-and-pending).
+
+After [native copy recovery](/docs/sdk/sqlite#recover-a-native-copy), each unconfirmed change has an unknown outcome. The app can still inspect its submitted values. A restored upload also needs review.
+
+## Review every actor after launch
+
+An edit from a widget or closed screen can belong to an actor that has never been opened by the current app process. Ask the database for the entire signed-in file, or replace the database with an actor scope for a single workspace.
+
+| SDK | Read once | Subscribe | Try queued actors |
+| --- | --- | --- | --- |
+| TypeScript | `await db.delivery().get()` | `db.delivery().watch()` | `await db.syncPending({ signal })` |
+| Swift | `try await db.fetch(MofuDeliveryRequest())` | `db.watch(MofuDeliveryRequest())` | `try await client.syncPending()` |
+| Kotlin | `db.delivery()` | `db.watchDelivery()` | `client.syncPending()` |
+| Rust | `db.delivery()?` | `db.watch_delivery()` | `client.sync_pending().await?` |
+
+The summary lists `actors` by kind and id. It also totals outstanding `writes`, pending `uploads`, unresolved `failures` and `rejectedUploads`. A rejected upload needs a decision from the app. It is excluded from the pending upload count. A clean queue describes this device's work. Other devices can have changes waiting for you to pull.
+
+`syncPending` tries one pass for each actor with pending writes or uploads at entry, in sequence. Check each result's `error` or Rust `result`. One stopped actor leaves the rest eligible. Cancellation or an aborted deadline ends the pass. The operation does not subscribe to actors or discover remote-only changes. TypeScript already sends writes in the background while connected and can wait through transient failures. Give explicit passes a deadline.
+
+With `.mofu(db)`, `@MofuQuery(MofuDeliveryRequest()) private var delivery: MofuDelivery` reads the whole file. With `.mofu(home)` the same declaration includes just that notebook.
+
+## Connection state
+
+Observe `home.actor.connection` and `home.actor.status` in TypeScript. `db.sync.pending` gives the actors with outstanding work when sync is enabled. On native platforms a client-created scope exposes a network handle. Use `actor.statuses()` in Swift, `actor.status` in Kotlin, or `actor.status()` in Rust. These describe the actor connection. Use the actor's pending count and [file queue](/docs/sdk/files) to decide when it is safe to clear a file.
+
+## Pages
+
+Notes partitions comments by note id. A device can retain a few ranges, and a key lookup can fetch individual rows. A page request reads both the local rows and held ranges in one snapshot. Default order is newest first, with unconfirmed inserts first and primary keys breaking ties.
+
+```ts
+const page = home.page(comments, { size: 50, partition: 'first' })
+const live = page.watch()
+const thread = home.partition(comments, 'first')
+const release = thread.hold()
+await thread.loadNewest({ signal })
+```
+
+Keep the partition held while the screen needs it and call `release()` on cleanup. In TypeScript use `await page.get()` for a single local read. A query alone never sends a page request.
+
+| SDK | Subscribe | Fetch the head |
+| --- | --- | --- |
+| Swift | `home.watch(Comments.table.all.page(size: 50, partition: "first"))` | `try await home.partition(Comments.table, "first").loadNewest()` |
+| Kotlin | `home.from(Comments).watchPage(50, "first")` | `home.partition(Comments, "first").loadNewest()` |
+| Rust | `home.from(comments::TABLE).watch_page(50, "first".to_owned())` | `home.partition(comments::TABLE, "first".to_owned())?.load_newest().await?` |
+
+**Local end.** `hasMoreLocal` means the same local query matched more rows. Enlarge the local limit to show them.
+
+**Server coverage.** `notLoaded` means no range has been loaded. `partial` means some range is missing. `complete` covers the entire partition as of the most recent exchange. Use `ranges` to decide where to load older or newer data. An empty local result with partial coverage is inconclusive.
+
+On native platforms run `thread.hold()` in a cancellable task, or `thread.hold(interval)` in Rust. The hold fetches a missing head at startup, on reconnect and after a full resync. The SDK shares a refresh loop between callers using the same client, actor, polling interval and realtime setting. Closing one view keeps the others live. Cancelling the last hold stops the loop.
+
+Keep the actor syncing while browsing. Once a write is confirmed it follows the same [partial sync rules](/docs/concepts/partial-sync) as every other row. A confirmed row outside the loaded range can leave the local query.

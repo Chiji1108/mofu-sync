@@ -1,0 +1,122 @@
+---
+title: Optional sync types
+description: Use bounded inventory, rich text, ordered lists and spatial queries from a single portable schema.
+---
+
+Each extension is an independent package. The [Notes example](/docs/sdk) uses none. `examples/fieldbook` declares all four and a [custom color type](/docs/sdk/custom) implemented entirely in the example. Use the ones you need and regenerate.
+
+```ts title="fieldbook/mofu.schema.ts"
+import { schema, table, text } from '@mofu-sync/orm/schema'
+import { escrow } from '@mofu-sync/escrow'
+import { richText } from '@mofu-sync/rich-text'
+import { orderedList } from '@mofu-sync/ordered-list'
+import { point } from '@mofu-sync/spatial'
+import { color } from '@example/color'
+
+export default schema({
+  pages: table(
+    {
+      id: text(),
+      title: text(),
+      body: richText(),
+      checklist: orderedList(),
+      location: point({ nullable: true }),
+      accent: color({ nullable: true }),
+    },
+    { key: 'id', sync: 'space' },
+  ),
+  stock: table(
+    {
+      id: text(),
+      quantity: escrow(),
+    },
+    { key: 'id', sync: 'space' },
+  ),
+})
+```
+
+`mofu generate` prints dependency names and writes `sync/dependencies.json` for a schema with extensions. It leaves your package manifests alone. In this checkout, add the named Swift package products, Gradle projects from `native/kotlin`, or Cargo path dependencies from `native/extensions/<name>`. The Worker needs the TypeScript packages for its validators.
+
+| TypeScript package under `@mofu-sync/` | Swift product | Kotlin module and Rust crate | Generated value |
+| --- | --- | --- | --- |
+| `escrow` | `MofuEscrow` | `mofu-escrow` | `Escrow` |
+| `rich-text` | `MofuRichText` | `mofu-rich-text` | `RichText` |
+| `ordered-list` | `MofuOrderedList` | `mofu-ordered-list` | `OrderedList` |
+| `spatial` | `MofuSpatial` | `mofu-spatial` | `GeoPoint` |
+
+## Escrow
+
+Use a bounded counter when two offline devices must not sell the same stock. The actor grants disjoint consumption rights to specific installations. A device can spend its own share or return unused rights. Only the server can create stock, grant rights or replenish consumed units. See the trusted methods of `examples/fieldbook/actor.ts`.
+
+```ts
+const initial = Escrow.create(10)
+  .grant('phone', 4, 'grant_phone_1')
+  .grant('tablet', 3, 'grant_tablet_1')
+```
+
+The actor still has three unallocated. The phone can spend four before reconnecting. The tablet can spend three. `remaining` is the last known total. Base the decision to spend on `available(installation)`. Use a stable, unique business request id per logical operation, including grants. Repeating the same request is idempotent. Reusing its id for a different operation fails.
+
+```ts
+await db.atomic(space, room, async tx => {
+  const item = tx.from(stock).where(stock.c.id.eq('coffee'))
+  const row = await item.first()
+  if (!row) throw new Error('No allocation on this device')
+  const quantity = row.quantity.spend(installation, 2, requestId)
+  await item.update({ quantity })
+})
+```
+
+Keep the read, spend and any associated receipt in the same transaction. Insufficient rights fail locally. To move rights, release unused units, sync the release, then grant them to the other device. Do not reissue rights just because an installation is offline.
+
+**The credential matters.** Authenticate the user and installation in the Worker, then supply both `identity` and `installation` to `routeSync`. Use an installation credential excluded from transferable backups. The Worker must derive the installation id from verified credentials. An account shared by multiple devices is insufficient. Never take a caller-provided installation header on trust. With [Better Auth](/docs/guides/sign-in#bind-an-installation-for-escrow) resolve the installation from the verified session at token issuance.
+
+Each spend and release occupies a contiguous range in the installation's allocation. The actor rejects overlaps, edits to prior operations and writes using another installation's rights. A restored outbox whose old client was superseded can produce an unknown outcome. Check the receipt id before retrying. On restore, give the installation a fresh identity with zero rights and reconcile online before spending. Two offline copies with identical data **and credentials** cannot detect each other. For irreversible fulfillment where this is possible, wait for server confirmation.
+
+A [replica marker](/docs/sdk/sqlite#recover-a-native-copy) helps native clients detect a copied database before spending offline. The server still checks installation ownership and allocation ranges on every spend.
+
+## Rich text
+
+```ts
+const body = new RichText()
+  .insert(0, 'Tea 🍵')
+  .format(0, 3, 'bold', 'yes')
+  .insert(5, ' today', {})
+await page.update({ body })
+```
+
+Render `body.runs` as text and named marks. Validate links and allowed marks in the UI. A null mark value removes that mark. Omit the marks on insert to inherit the left neighbor's style or supply an empty object for plain text. Positions count **Unicode scalars**. Convert editor offsets if they count UTF-16 code units or grapheme clusters. A mark or deletion refers to the observed characters, so a concurrent insert can survive a deletion of the surrounding text.
+
+## Ordered list
+
+```ts
+const list = new OrderedList().append('tea').append('coffee')
+const tea = list.items[0]!
+const next = list.move(tea.id, 1).set(tea.id, 'green tea')
+await page.update({ checklist: next })
+```
+
+Read `items` for stable ids and `values` for just the strings. Use ids to move, edit or remove an item. The destination is its final zero-based index. An edit and move can both apply. Concurrent moves keep a single item at a deterministic position. Removal wins over a concurrent move. To hold richer content, store row ids as the list values.
+
+## Editing and storage limits
+
+Rich text, lists and escrow values are immutable. Read the current value in a transaction, apply operations and write the returned value. Avoid replacing a shared history with a freshly created value. The SDK captures new operation entries for an update, and the actor validates the transition. Old entries remain available as anchors or receipts.
+
+The full history fits in a SQLite column. Room per synced row is bounded by the [server limits](/docs/reference/limits). Rich text is capped at 65,536 historical scalars including deletions. Split long documents into blocks and separate stock by item. There is no automatic compaction of collaborative or escrow history. These types suit bounded values. A rich text field does not include an editor UI.
+
+## Spatial
+
+```ts
+import { GeoPoint, near, within } from '@mofu-sync/spatial'
+
+const here = new GeoPoint(35.6812, 139.7671)
+const close = await db.from(pages).where(near(pages.c.location, here, 500)).all()
+const across = await db.from(pages).where(within(pages.c.location, {
+  south: -1, north: 1, west: 179, east: -179,
+})).all()
+```
+
+The constructor takes latitude then longitude in degrees. GeoJSON coordinates are longitude first. Use `fromGeoJSON` and `geoJSON` to convert. `near` takes metres on a sphere. `within` supports a bounding box crossing the antimeridian. Mofu generates a SQLite expression index for candidate lookup and uses a unit-vector distance check without requiring a spatial SQLite extension. Queries run over locally held rows. A location is one value, so a coordinate pair updates together.
+
+To run the [four-language round trip](/docs/project/contributing), use `node native/test/interop.ts` in the checkout. The final TypeScript client checks the exact styled runs, item order, point and available rights on each installation.
+
+The [concurrent test](/docs/sdk/testing#reorder-three-native-clients) starts with ten units of stock. The three native installations spend six between them. Duplicate delivery and a lost reply must leave four units, with two rights each on the phone and desktop and none on the tablet.

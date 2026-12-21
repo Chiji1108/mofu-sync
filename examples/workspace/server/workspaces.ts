@@ -1,6 +1,3 @@
-import { eq } from 'drizzle-orm'
-import { drizzle } from 'drizzle-orm/d1'
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core'
 import type { WorkspaceActor } from './workspace.ts'
 
 // The app's own list of its workspaces, in its own database. A Durable Object is found by its name and by nothing else, and
@@ -8,15 +5,10 @@ import type { WorkspaceActor } from './workspace.ts'
 
 type Env = { DB: D1Database; WORKSPACES: DurableObjectNamespace<WorkspaceActor> }
 
-export const workspaces = sqliteTable('workspaces', {
-  id: text().primaryKey(),
-  live: integer({ mode: 'boolean' }).notNull().default(true),
-})
-
 // Listed first: an id with no workspace behind it harms nothing, and a workspace no one has listed is not found again.
 export async function makeWorkspace(env: Env, owner: string) {
   const id = crypto.randomUUID()
-  await drizzle(env.DB).insert(workspaces).values({ id })
+  await env.DB.prepare('INSERT INTO workspaces (id) VALUES (?)').bind(id).run()
   await env.WORKSPACES.getByName(id).create(owner)
   return id
 }
@@ -24,8 +16,8 @@ export async function makeWorkspace(env: Env, owner: string) {
 // Asked again, it comes to the same: where it fails halfway, it is asked again.
 export async function endWorkspace(env: Env, id: string) {
   await env.WORKSPACES.getByName(id).destroy()
-  await drizzle(env.DB).update(workspaces).set({ live: false }).where(eq(workspaces.id, id))
+  await env.DB.prepare('UPDATE workspaces SET live=0 WHERE id=?').bind(id).run()
 }
 
 export const liveWorkspaces = async (env: Pick<Env, 'DB'>) =>
-  (await drizzle(env.DB).select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.live, true))).map((w) => w.id)
+  (await env.DB.prepare('SELECT id FROM workspaces WHERE live=1').all<{ id: string }>()).results.map((w) => w.id)

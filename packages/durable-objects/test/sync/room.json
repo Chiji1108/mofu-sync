@@ -1,0 +1,27 @@
+{
+  "actor": "room",
+  "tables": [
+    {
+      "name": "files",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "file",
+          "type": "text",
+          "nullable": false,
+          "representation": "value",
+          "attachment": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,14 +1,13 @@
 import type { FailedChange } from '@mofu-sync/client'
-import type { Transaction } from '@mofu-sync/sqlocal'
-import { eq } from 'drizzle-orm'
+import type { Session } from '@mofu-sync/orm'
 import { db } from './db.ts'
-import type * as schema from './schema.ts'
+import type { tables } from './sync.gen.ts'
 import { messages, unsaved } from './schema.ts'
 import { me } from './session.ts'
 
 type Unsaved = typeof unsaved.$inferSelect
 
-const reasonOf = ({ failure }: FailedChange<typeof schema>) => {
+const reasonOf = ({ failure }: FailedChange<typeof tables>) => {
   switch (failure.kind) {
     case 'rejected':
       return failure.reason
@@ -26,32 +25,34 @@ const reasonOf = ({ failure }: FailedChange<typeof schema>) => {
  * It is written through `tx`, the transaction in which the failed change is
  * forgotten: the copy is made once, however the app is closed.
  */
-export async function keep(op: FailedChange<typeof schema>, tx: Transaction) {
+export async function keep(op: FailedChange<typeof tables>, tx: Session) {
   if (op.table !== 'messages' || !op.values?.body) return false
   const id = op.key.id!
   const { channelId, body } = op.values
   if (op.change === 'update') {
     // An edit of a message that never arrived is an edit of its copy.
-    const copies = await tx.query(db.update(unsaved).set({ body }).where(eq(unsaved.id, id)).returning())
-    if (copies.length > 0) return true
+    const copies = tx.from(unsaved).where({ id })
+    if (await copies.first()) {
+      await copies.update({ body })
+      return true
+    }
     // Someone deleted the message, and there is nothing left to edit.
     if (op.failure.kind === 'rowDeleted') return false
   }
-  await tx.query(db.insert(unsaved).values({ id, workspace: op.actor.id, channelId, body, reason: reasonOf(op) }))
+  await tx.insert(unsaved, { id, workspace: op.actor.id, channelId: channelId ?? null, body, reason: reasonOf(op) })
   return true
 }
 
 /** Write it again, as the person has it now. The copy goes in the same transaction. */
 export async function sendAgain(copy: Unsaved, body: string) {
   const { id, workspace, channelId } = copy
-  await db.batch([
-    channelId === null
-      ? db.update(messages).set({ body }).where(eq(messages.id, id))
-      : db.insert(messages).values({ id, workspace, channelId, author: me, body }),
-    db.delete(unsaved).where(eq(unsaved.id, id)),
-  ])
+  await db.transaction(async (tx) => {
+    if (channelId === null) await tx.from(messages).where({ id }).update({ body })
+    else await tx.insert(messages, { id, workspace, channelId, author: me, body })
+    await tx.from(unsaved).where({ id }).delete()
+  })
 }
 
 export async function drop(copy: Unsaved) {
-  await db.delete(unsaved).where(eq(unsaved.id, copy.id))
+  await db.from(unsaved).where({ id: copy.id }).delete()
 }

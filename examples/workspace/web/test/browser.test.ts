@@ -50,7 +50,9 @@ if (process.env.OPEN) {
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
   test('the example in a browser', { timeout: 110_000 }, async () => {
-    const shown = await inChrome(`${at}test/page.html`, folder)
+    const page = new URL('test/page.html', at)
+    if (process.env.MOFU_BROWSER_CASE) page.searchParams.set('case', process.env.MOFU_BROWSER_CASE)
+    const shown = await inChrome(page.href, folder)
     console.log(shown)
     assert.match(shown, /all passed$/)
   })

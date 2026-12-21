@@ -1,108 +1,92 @@
 // Code for the front page, cut out of the example app's own files when
 // the site is built. A piece that is no longer in its file stops the
 // build, so the page cannot show code the example does not have.
-import tasksTs from '../../../examples/workspace/web/src/tasks.ts?raw';
-import tasksTsx from '../../../examples/workspace/web/src/Tasks.tsx?raw';
-import channelSwift from '../../../examples/workspace/ios/Sources/Workspace/ChannelView.swift?raw';
-import syncKt from '../../../examples/workspace/android/src/main/kotlin/Sync.kt?raw';
-import entitiesKt from '../../../examples/workspace/android/src/main/kotlin/Entities.kt?raw';
-import screenKt from '../../../examples/workspace/android/src/main/kotlin/ChannelScreen.kt?raw';
-import mainRs from '../../../examples/workspace/desktop/src/main.rs?raw';
-import schemaTs from '../../../examples/workspace/server/schema.ts?raw';
+import demo from '../../../examples/notes/demo.ts?raw'
+import apple from '../../../examples/notes/apple/App/NotesApp.swift?raw'
+import shared from '../../../examples/notes/apple/Shared/Notebook.swift?raw'
+import android from '../../../examples/notes/android/src/main/kotlin/MainActivity.kt?raw'
+import rust from '../../../native/rust/tests/smoke.rs?raw'
+import schema from '../../../examples/notes/mofu.schema.ts?raw'
 
 /** From the first line that has `start` to the next line that is `end` at the same indent. */
 function cut(file: string, source: string, start: string, end: string): string {
-  const lines = source.split('\n');
-  const from = lines.findIndex((line) => line.includes(start));
-  if (from < 0) throw new Error(`${file} has no line with "${start}"`);
-  const indent = lines[from]!.length - lines[from]!.trimStart().length;
-  const last = ' '.repeat(indent) + end;
-  const to = lines.findIndex((line, i) => i > from && line === last);
-  if (to < 0) throw new Error(`${file} has no "${end}" after "${start}"`);
+  const lines = source.split('\n')
+  const from = lines.findIndex((line) => line.includes(start))
+  if (from < 0) throw new Error(`${file} has no line with "${start}"`)
+  const indent = lines[from]!.length - lines[from]!.trimStart().length
+  const last = ' '.repeat(indent) + end
+  const to = lines.findIndex((line, i) => i > from && line === last)
+  if (to < 0) throw new Error(`${file} has no "${end}" after "${start}"`)
   return lines
     .slice(from, to + 1)
     .map((line) => line.slice(indent))
-    .join('\n');
+    .join('\n')
 }
 
 /** The one line that has `has`, without its indent. */
 function line(file: string, source: string, has: string): string {
-  const found = source.split('\n').filter((l) => l.includes(has));
-  if (found.length !== 1) throw new Error(`${file} has ${found.length} lines with "${has}"`);
-  return found[0]!.trim();
-}
-
-/** From the first line that has `start` to the next line that is `end` whatever its indent, without the first line's indent. */
-function through(file: string, source: string, start: string, end: string): string {
-  const lines = source.split('\n');
-  const from = lines.findIndex((l) => l.includes(start));
-  const to = lines.findIndex((l, i) => i > from && l.trim() === end);
-  if (from < 0 || to < 0) throw new Error(`${file} has no "${start}" followed by "${end}"`);
-  const indent = lines[from]!.length - lines[from]!.trimStart().length;
-  return lines.slice(from, to + 1).map((l) => l.slice(indent)).join('\n');
+  const found = source.split('\n').filter((l) => l.includes(has))
+  if (found.length !== 1) throw new Error(`${file} has ${found.length} lines with "${has}"`)
+  return found[0]!.trim()
 }
 
 export const writes = [
   {
     language: 'TypeScript',
-    planned: false,
     lang: 'ts',
-    orm: 'Drizzle ORM + SQLocal',
-    file: 'web/src/tasks.ts',
-    code: cut('web/src/tasks.ts', tasksTs, 'export async function addTask', '}'),
-    read: { file: 'web/src/Tasks.tsx', lang: 'tsx', code: line('web/src/Tasks.tsx', tasksTsx, 'useReactiveQuery(client, db.select().from(tasks)') },
+    orm: '@mofu-sync/orm',
+    file: 'notes/demo.ts',
+    code: line('demo.ts', demo, 'await local.insert('),
+    read: { file: 'notes/demo.ts', lang: 'ts', code: line('demo.ts', demo, 'const live =') },
   },
   {
     language: 'Swift',
-    planned: true,
     lang: 'swift',
-    orm: 'SQLiteData',
-    file: 'ios/Sources/Workspace/ChannelView.swift',
-    code: cut('ios/ChannelView.swift', channelSwift, 'func send(', '}'),
-    read: { file: 'ios/Sources/Workspace/ChannelView.swift', lang: 'swift', code: cut('ios/ChannelView.swift', channelSwift, '_messages = FetchAll(', ')') },
+    orm: 'MofuSync',
+    file: 'NotesApp.swift',
+    code: line('NotesApp.swift', apple, 'try await db.insert('),
+    read: { file: 'Notebook.swift', lang: 'swift', code: cut('Notebook.swift', shared, 'static func welcome(', '}') },
   },
   {
     language: 'Kotlin',
-    planned: true,
     lang: 'kotlin',
-    orm: 'Room',
-    file: 'android/src/main/kotlin/Sync.kt',
-    code: cut('android/src/main/kotlin/Sync.kt', syncKt, 'suspend fun send(', '}'),
-    read: {
-      file: 'android/src/main/kotlin/Entities.kt',
-      lang: 'kotlin',
-      code: cut('android/Entities.kt', entitiesKt, '@Query("SELECT * FROM messages WHERE channelId = :channel ORDER BY', 'fun inChannel(channel: String): Flow<List<MessageEntity>>'),
-    },
+    orm: 'dev.mofusync',
+    file: 'MainActivity.kt',
+    code: line('MainActivity.kt', android, 'db.insert(Notes,'),
+    read: { file: 'MainActivity.kt', lang: 'kotlin', code: line('MainActivity.kt', android, 'fun MofuDatabase.welcome()') },
   },
   {
     language: 'Rust',
-    planned: true,
     lang: 'rust',
-    orm: 'SeaORM',
-    file: 'desktop/src/main.rs',
-    code: cut('desktop/src/main.rs', mainRs, 'async fn write_offline', '}'),
-    read: { file: 'desktop/src/main.rs', lang: 'rust', code: through('desktop/src/main.rs', mainRs, 'let _messages = message::Entity::find()', '.await?;') },
+    orm: 'mofu-sync',
+    file: 'smoke.rs',
+    code: line('smoke.rs', rust, 'a.insert(notes::TABLE, &row)?'),
+    read: { file: 'smoke.rs', lang: 'rust', code: line('smoke.rs', rust, 'let local = a.from(notes::TABLE)') },
   },
-];
+]
 
 export const definition = {
-  file: 'server/schema.ts',
-  code: cut('server/schema.ts', schemaTs, 'export const tasks = synced(', '})'),
-};
+  file: 'notes/mofu.schema.ts',
+  code: cut(
+    'mofu.schema.ts',
+    schema,
+    'notes: table({',
+    "}, { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } }),",
+  ),
+}
 
 export const generated = [
-  { language: 'TypeScript', library: 'Drizzle', file: 'sync.gen.ts' },
-  { language: 'Swift', library: 'SQLiteData', file: 'Sync.gen.swift' },
-  { language: 'Kotlin', library: 'Room', file: 'SyncGen.kt' },
-  { language: 'Rust', library: 'SeaORM', file: 'sync_gen.rs' },
-];
+  { language: 'TypeScript', library: '@mofu-sync/orm', file: 'mofu.ts' },
+  { language: 'Swift', library: 'MofuSync', file: 'Mofu.gen.swift' },
+  { language: 'Kotlin', library: 'dev.mofusync', file: 'Mofu.kt' },
+  { language: 'Rust', library: 'mofu-sync', file: 'mofu.rs' },
+]
 
 // How a screen shows what Mofu knows, in each framework. The three functions are the same in all four, and each package is
 // tried in a browser with a component like these (`packages/*/test`). These are written for this page, and not cut from a file.
 export const screens = [
   {
     framework: 'React',
-    planned: false,
     lang: 'tsx',
     pkg: '@mofu-sync/react',
     file: 'SyncStatus.tsx',
@@ -125,7 +109,6 @@ export function SyncStatus() {
   },
   {
     framework: 'Vue',
-    planned: false,
     lang: 'vue',
     pkg: '@mofu-sync/vue',
     file: 'SyncStatus.vue',
@@ -148,7 +131,6 @@ const unsent = useLive(sync.pending)
   },
   {
     framework: 'Svelte',
-    planned: false,
     lang: 'svelte',
     pkg: '@mofu-sync/svelte',
     file: 'SyncStatus.svelte',
@@ -169,7 +151,6 @@ const unsent = useLive(sync.pending)
   },
   {
     framework: 'Solid',
-    planned: false,
     lang: 'tsx',
     pkg: '@mofu-sync/solid',
     file: 'SyncStatus.tsx',
@@ -191,22 +172,18 @@ export function SyncStatus() {
   )
 }`,
   },
-  // The native clients need no package for this: the screen's own means hold a part and watch a value. Both are cut from
-  // the example apps: the line that holds, and the view that shows the connection.
   {
     framework: 'SwiftUI',
-    planned: true,
     lang: 'swift',
-    pkg: 'No package needed: views observe the client directly',
-    file: 'ios/Sources/Workspace/ChannelView.swift',
-    code: `${line('ios/ChannelView.swift', channelSwift, '.task { await channel.hold() }')}\n\n${cut('ios/ChannelView.swift', channelSwift, 'struct ConnectionLine: View {', '}')}`,
+    pkg: 'AsyncThrowingStream',
+    file: 'NotesApp.swift',
+    code: cut('NotesApp.swift', apple, 'for try await rows in query.watch()', '}'),
   },
   {
-    framework: 'Jetpack Compose',
-    planned: true,
+    framework: 'Android',
     lang: 'kotlin',
-    pkg: 'No package needed: the client exposes flows',
-    file: 'android/src/main/kotlin/ChannelScreen.kt',
-    code: `${line('android/ChannelScreen.kt', screenKt, 'LaunchedEffect(channel) { channel.hold() }')}\n\n@Composable\n${cut('android/ChannelScreen.kt', screenKt, 'fun ConnectionLine(', '}')}`,
+    pkg: 'Flow',
+    file: 'MainActivity.kt',
+    code: cut('MainActivity.kt', android, 'db.welcome().watch().collect', '}'),
   },
-];
+]

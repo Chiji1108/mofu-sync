@@ -1,22 +1,41 @@
 // A sync actor as a Durable Object: the core of @mofu-sync/server on its SQLite, its hibernating sockets and its one alarm.
-// It knows tables by their names, and a definition as its manifest. What an app writes, with Drizzle's tables, is over it (index.ts).
+// It knows tables by their names, and a definition as its manifest. What an app writes, with generated tables, is over it (index.ts).
 
+import { expired, SessionBlocks, type Session } from './session.ts'
 import type { Manifest } from '@mofu-sync/definition'
 import { encoder, fromDevice } from '@mofu-sync/definition/wire'
+import { clientOf, exchange, exchangeType } from './exchange.ts'
 import { Events } from '@mofu-sync/server/events'
 import { r2, type Answered, type Asked } from './files.ts'
-import { Core, content, type Connection, type Entry, type FromActor, type Key, type Options, type Rec, type Sql, type Value, type Values } from '@mofu-sync/server'
+import {
+  Core,
+  content,
+  type Connection,
+  type Entry,
+  type FromActor,
+  type Key,
+  type Options,
+  type Rec,
+  type Sql,
+  type Value,
+  type Values,
+} from '@mofu-sync/server'
 
 export { Rejected, type Access, type Entry, type Key, type Told, type Value, type Values, type Write } from '@mofu-sync/server'
 
 const DAY = 24 * 60 * 60 * 1000
+const SESSION = 'mofu-session'
 const IDENTITY = 'mofu-identity'
+const INSTALLATION = 'mofu-installation'
 /** What is left of an actor that was ended. */
 export const ENDED = 'mofu-ended'
 /** What an actor that ended has still to tell downstream. */
 const ENDING = 'mofu-ending'
 
-export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | 'connect' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'> & {
+export type ActorOptions = Pick<
+  Options,
+  'resolutions' | 'formats' | 'relay' | 'connect' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'
+> & {
   manifest: Manifest
   /** How long a delete is remembered, in milliseconds. */
   tombstoneRetention: number
@@ -26,8 +45,8 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | '
   within?: (entry: Entry) => void
   /** The app's migrations, run before the actor starts. */
   migrate?: () => Promise<void>
-  /** What is owed to other actors is sent. Whether some of it is still owed, to be tried again. */
-  deliver?: () => Promise<boolean>
+  /** A durable queue of snapshots for other actors. */
+  delivery?: { next(): number; deliver(): Promise<void> }
   /** The actor is ended, in the turn it is: what other actors have of it is owed to them as nothing. */
   ending?: () => void
   /** The bucket the bytes of attachments are kept in, and the largest one taken, in bytes. */
@@ -42,12 +61,14 @@ export type ActorOptions = Pick<Options, 'resolutions' | 'formats' | 'relay' | '
  * answers that it failed, and whether the same call may be made again.
  */
 export type Stream = {
-  send(records: { content: Uint8Array; headers?: Record<string, string> }[]): Promise<{ success: true } | { success: false; error: { code: number; message: string; retryable: boolean } }>
+  send(
+    records: { content: Uint8Array; headers?: Record<string, string> }[],
+  ): Promise<{ success: true } | { success: false; error: { code: number; message: string; retryable: boolean } }>
 }
 
 /**
  * How a client says the token its app gave it: a socket of a browser's can carry no header of the page's, so it is said among the
- * protocols the socket names, as `mofu.token.` and the token in base64url. Every client says it so, and `mofu` with it.
+ * protocols the socket names, as `mofu.token.` and the token in base64url. Native clients set the Authorization header directly.
  */
 const PROTOCOL = 'mofu'
 const TOKEN = 'mofu.token.'
@@ -64,7 +85,9 @@ export function credentials(request: Request): Headers {
   const said = offered(request).find((p) => p.startsWith(TOKEN))
   if (!said || headers.has('authorization')) return headers
   try {
-    const bytes = (Uint8Array as unknown as { fromBase64(text: string, options: { alphabet: 'base64url' }): Uint8Array }).fromBase64(said.slice(TOKEN.length), { alphabet: 'base64url' })
+    const bytes = (
+      Uint8Array as unknown as { fromBase64(text: string, options: { alphabet: 'base64url' }): Uint8Array }
+    ).fromBase64(said.slice(TOKEN.length), { alphabet: 'base64url' })
     headers.set('authorization', `Bearer ${new TextDecoder('utf-8', { fatal: true }).decode(bytes)}`)
   } catch {
     // No token that anyone gave: nobody is signed in by it.
@@ -76,8 +99,11 @@ export function credentials(request: Request): Headers {
  * A device's request, sent on to its actor with who is asking. With nobody signed in, the device is told so: a browser is not told why
  * a socket was not opened, so it is opened, says it, and is closed.
  */
-export async function toActor(request: Request, to: { actor: { fetch(request: Request): Promise<Response> }; identity: string | null }): Promise<Response> {
-  if (to.identity === null) {
+export async function toActor(
+  request: Request,
+  to: { actor: { fetch(request: Request): Promise<Response> }; identity: string | null; installation?: string; session?: Session },
+): Promise<Response> {
+  if (to.identity === null || expired(to.session)) {
     if (request.headers.get('upgrade') !== 'websocket') return new Response(null, { status: 401 })
     const { 0: theirs, 1: ours } = new WebSocketPair()
     ours.accept()
@@ -86,7 +112,19 @@ export async function toActor(request: Request, to: { actor: { fetch(request: Re
     return new Response(null, { status: 101, webSocket: theirs, headers: taken(request) })
   }
   const sent = new Request(request)
+  sent.headers.delete('authorization')
+  sent.headers.delete('cookie')
+  if (sent.headers.has('sec-websocket-protocol')) {
+    const protocols = offered(request).filter((p) => !p.startsWith(TOKEN))
+    if (protocols.length) sent.headers.set('sec-websocket-protocol', protocols.join(', '))
+    else sent.headers.delete('sec-websocket-protocol')
+  }
   sent.headers.set(IDENTITY, encodeURIComponent(to.identity))
+  // This header is a Worker-to-actor detail. Never forward a caller's claim.
+  if (to.installation) sent.headers.set(INSTALLATION, encodeURIComponent(to.installation))
+  else sent.headers.delete(INSTALLATION)
+  if (to.session) sent.headers.set(SESSION, encodeURIComponent(JSON.stringify(to.session)))
+  else sent.headers.delete(SESSION)
   return to.actor.fetch(sent)
 }
 
@@ -98,6 +136,7 @@ const storageSql = (storage: DurableObjectStorage): Sql => ({
 
 /** A socket with who is at its other end, which the host keeps while the actor sleeps. */
 class Socket implements Connection {
+  readonly notify?: () => void
   readonly ws: WebSocket
   readonly client: string
   readonly identity: string
@@ -109,10 +148,21 @@ class Socket implements Connection {
     this.client = client
     this.identity = identity
     this.kept = kept
+    if (kept.notifications) {
+      this.notify = () => {
+        if (!expired(this.kept.session) && this.ws.readyState === WebSocket.OPEN) this.ws.send('changed')
+      }
+    }
   }
   private keep(more: Partial<Connection>) {
     this.kept = { ...this.kept, ...more }
     this.ws.serializeAttachment({ identity: this.identity, client: this.client, ...this.kept } satisfies Attached)
+  }
+  get session() {
+    return this.kept.session
+  }
+  get installation() {
+    return this.kept.installation
   }
   get as() {
     return this.kept.as
@@ -134,18 +184,20 @@ class Socket implements Connection {
   }
   send(message: FromActor) {
     // One that has closed is told of soon enough, by `webSocketClose`.
-    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(this.wire.fromActor(message))
+    if (!expired(this.kept.session) && this.ws.readyState === WebSocket.OPEN) this.ws.send(this.wire.fromActor(message))
   }
   close() {
     this.ws.close(1000)
   }
 }
 type Wire = ReturnType<typeof encoder>
-type Kept = Pick<Connection, 'as' | 'place' | 'presences'>
+type Kept = Pick<Connection, 'installation' | 'as' | 'place' | 'presences'> & { notifications?: boolean; session?: Session }
 /** One that has not been welcomed has no `client` yet, or no `as`. */
 type Attached = { identity: string; client?: string } & Partial<Kept>
 
 export class SyncActor {
+  private readonly blocks: SessionBlocks
+  private nextSessionExpiry = Infinity
   private ctx: DurableObjectState
   private options: ActorOptions
   private core: Core
@@ -161,19 +213,25 @@ export class SyncActor {
 
   constructor(ctx: DurableObjectState, options: ActorOptions) {
     this.ctx = ctx
+    this.blocks = new SessionBlocks(ctx)
     this.options = options
     this.wire = encoder(options.manifest)
     // A device asks whether the connection is there, and is answered without this actor being woken.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
-    if (options.downstream && ctx.id.name === undefined) throw new Error('an actor that tells downstream has a name: it is reached by `getByName`')
+    if (options.downstream && ctx.id.name === undefined)
+      throw new Error('an actor that tells downstream has a name: it is reached by `getByName`')
     const sql = storageSql(ctx.storage)
     const { changed, within } = options
     if (changed) this.events = new Events({ sql, core: () => this.core, changed })
     const { told } = this.events ?? {}
     this.core = new Core({
-      ...options, downstream: options.downstream && { ...options.downstream, actor: ctx.id.name! }, sql,
-      attachments: options.attachments && { maxBytes: options.attachments.maxBytes, storage: r2(options.attachments.bucket) }, extension: within ? (entry) => (within(entry), told?.(entry)) : told,
-      newActorId: () => crypto.randomUUID(), now: () => Date.now(),
+      ...options,
+      downstream: options.downstream && { ...options.downstream, actor: ctx.id.name! },
+      sql,
+      attachments: options.attachments && { maxBytes: options.attachments.maxBytes, storage: r2(options.attachments.bucket) },
+      extension: within ? (entry) => (within(entry), told?.(entry)) : told,
+      newActorId: () => crypto.randomUUID(),
+      now: () => Date.now(),
     })
     // Nothing is delivered to the actor until it has started.
     void ctx.blockConcurrencyWhile(async () => {
@@ -181,17 +239,36 @@ export class SyncActor {
       if (ctx.storage.kv.get(ENDED)) return this.core.destroy()
       await options.migrate?.()
       this.core.start()
+      this.blocks.resume()
       this.events?.start()
       const kept: Socket[] = []
       const gone: Socket[] = []
       for (const ws of ctx.getWebSockets()) {
-        const { identity, client, as, place = null, presences } = ws.deserializeAttachment() as Attached
+        const {
+          identity,
+          installation,
+          notifications,
+          session,
+          client,
+          as,
+          place = null,
+          presences,
+        } = ws.deserializeAttachment() as Attached
+        if (!this.blocks.valid(identity, session)) {
+          this.disconnect(ws, expired(session))
+          continue
+        }
+        if (session) this.nextSessionExpiry = Math.min(this.nextSessionExpiry, session.expiresAt)
         if (client === undefined || !as) continue
         // One that closed while the actor slept is among them: the others are still to be told that whoever was there is gone.
-        ;(ws.readyState === WebSocket.OPEN ? kept : gone).push(this.socket(ws, client, identity, { as, place, presences }))
+        ;(ws.readyState === WebSocket.OPEN ? kept : gone).push(
+          this.socket(ws, client, identity, { installation, notifications, session, as, place, presences }),
+        )
       }
       this.core.resume(kept, gone)
-      await this.after()
+      // Do not hold the startup gate while contacting other actors. Two
+      // actors may both have pending deliveries when they wake up.
+      ctx.waitUntil(this.after())
     })
   }
 
@@ -201,14 +278,60 @@ export class SyncActor {
     return socket
   }
 
+  private disconnect(ws: WebSocket, renew: boolean) {
+    if (ws.readyState === WebSocket.OPEN) {
+      if (!renew) ws.send(this.wire.fromActor({ type: 'refused', reason: 'unauthenticated' }))
+      ws.close(renew ? 4001 : 4003, renew ? 'credential expired' : 'session ended')
+    }
+    this.webSocketClose(ws)
+  }
+
+  /** Revoke one login. The directory has already blocked new requests.
+   * Remember it locally until the last admitted credential expires. */
+  endSession(identity: string, id: string, until: number) {
+    if (this.ended) return
+    this.blocks.block(identity, id, until)
+    for (const ws of this.ctx.getWebSockets()) {
+      const login = ws.deserializeAttachment() as Attached
+      if (login.identity === identity && login.session?.id === id) this.disconnect(ws, false)
+    }
+    this.ctx.waitUntil(this.after())
+  }
+
+  private expireSessions() {
+    if (Date.now() >= this.blocks.next) this.blocks.sweep()
+    if (Date.now() < this.nextSessionExpiry) return
+    this.nextSessionExpiry = Infinity
+    for (const ws of this.ctx.getWebSockets()) {
+      const { session } = ws.deserializeAttachment() as Attached
+      if (expired(session)) this.disconnect(ws, true)
+      else if (session) this.nextSessionExpiry = Math.min(this.nextSessionExpiry, session.expiresAt)
+    }
+  }
+
   // ---- the Durable Object's handlers ----
 
-  fetch(request: Request): Response {
+  async fetch(request: Request): Promise<Response> {
     const identity = request.headers.get(IDENTITY)
-    if (request.headers.get('upgrade') !== 'websocket' || identity === null) return new Response('a WebSocket is expected', { status: 426 })
+    const session: Session | undefined = request.headers.has(SESSION)
+      ? JSON.parse(decodeURIComponent(request.headers.get(SESSION)!))
+      : undefined
+    const valid = () => identity !== null && (this.ended || this.blocks.valid(decodeURIComponent(identity), session))
+    if (session && !valid()) return new Response(null, { status: 401 })
+    const installation = decodeURIComponent(request.headers.get(INSTALLATION) ?? '') || undefined
+    if (identity !== null && request.method === 'POST' && request.headers.get('content-type') === exchangeType) {
+      return exchange(request, decodeURIComponent(identity), this.core, this.wire, () => this.after(), installation, valid)
+    }
+    if (request.headers.get('upgrade') !== 'websocket' || identity === null)
+      return new Response('a WebSocket is expected', { status: 426 })
     const { 0: theirs, 1: ours } = new WebSocketPair()
     this.ctx.acceptWebSocket(ours)
-    ours.serializeAttachment({ identity: decodeURIComponent(identity) } satisfies Attached)
+    const notifications = new URL(request.url).searchParams.has('notify')
+    ours.serializeAttachment({ identity: decodeURIComponent(identity), installation, notifications, session } satisfies Attached)
+    if (session && session.expiresAt < this.nextSessionExpiry) {
+      this.nextSessionExpiry = session.expiresAt
+      this.ctx.waitUntil(this.after())
+    }
     return new Response(null, { status: 101, webSocket: theirs, headers: taken(request) })
   }
 
@@ -217,11 +340,28 @@ export class SyncActor {
       // A frame of text is no message of Mofu's. `ping` is answered before it comes here.
       if (typeof message === 'string') throw new Error('a message is bytes')
       const m = fromDevice(new Uint8Array(message))
+      const from = this.sockets.get(ws)
+      const login = ws.deserializeAttachment() as Attached
+      if (expired(login.session)) {
+        this.disconnect(ws, true)
+        return
+      }
+      if (!from && !this.blocks.valid(login.identity, login.session)) {
+        this.disconnect(ws, false)
+        return
+      }
+      if (from?.notify || (from && m.type === 'hello')) {
+        ws.close(1008, 'unexpected message')
+        this.webSocketClose(ws)
+        return
+      }
       if (m.type === 'hello') {
-        const { identity } = ws.deserializeAttachment() as Attached
-        this.core.hello(this.socket(ws, m.client, identity), m)
+        const { identity, installation, notifications, session } = login
+        // The HTTP client owns its batch history. Never evict it or another
+        // active reader when opening an independent notification channel.
+        const client = notifications ? crypto.randomUUID() : clientOf(identity, m.client)
+        this.core.hello(this.socket(ws, client, identity, { installation, notifications, session, place: null }), { ...m, client })
       } else {
-        const from = this.sockets.get(ws)
         if (from && m.type === 'next') this.core.next(from)
         else if (from && m.type === 'push') this.core.push(from, m)
         else if (from && m.type === 'ask') this.core.ask(from, m)
@@ -248,6 +388,7 @@ export class SyncActor {
     this.alarmAt = Infinity
     if (this.ctx.storage.kv.get(ENDED)) return this.end()
     // First, since a delete is remembered for as long as someone is still to be told of it.
+    this.expireSessions()
     this.core.lapse()
     this.core.expire(Date.now() - this.options.tombstoneRetention)
     await this.core.attachments?.sweep()
@@ -260,6 +401,7 @@ export class SyncActor {
     const { attachments } = this.core
     if (!attachments || this.ctx.storage.kv.get(ENDED)) return 404
     const { identity, id } = asked
+    if (!this.blocks.valid(identity, asked.session)) return 401
     if (asked.ask === 'part') return attachments.part(identity, id, asked.upload, asked.part, asked.length)
     if (asked.ask === 'complete') return attachments.complete(identity, id, asked.upload, asked.marks)
     if (asked.ask === 'read') return attachments.read(identity, id)
@@ -279,7 +421,7 @@ export class SyncActor {
     let most = 60_000
     try {
       const result = await this.options.downstream!.stream.send(contents.map((content) => ({ content })))
-      if (result.success) return (this.failed = 0), true
+      if (result.success) return ((this.failed = 0), true)
       console.error('mofu: the stream did not store what it was told', result.error)
       if (!result.error.retryable) most = 60 * 60_000
     } catch (e) {
@@ -305,7 +447,12 @@ export class SyncActor {
     const last = this.ctx.storage.kv.get<Rec>(ENDING)
     if (last && this.options.downstream && !(await this.say([content(last)]))) return this.ctx.storage.setAlarm(this.tellAt!)
     // Nor does anything say whom it sent copies to, so they are told first that nothing is theirs.
-    if (await this.options.deliver?.()) return this.ctx.storage.setAlarm(Date.now() + 60_000)
+    const { delivery } = this.options
+    if (delivery) {
+      await delivery.deliver()
+      const due = delivery.next()
+      if (due !== Infinity) return this.ctx.storage.setAlarm(Math.max(Date.now(), due))
+    }
     try {
       // Nothing names its objects once it is gone, so they are deleted first.
       await this.core.attachments?.forget()
@@ -323,15 +470,45 @@ export class SyncActor {
     // Deletes are dropped a day's worth at a time, so that the actor is not woken for each.
     // While someone is being sent parts they may have to stay, so the actor looks again when that one would lapse.
     const expiry = oldestDelete === undefined || lapses < Infinity ? Infinity : oldestDelete + this.options.tombstoneRetention + DAY
-    const owed = (await this.options.deliver?.()) ?? false
+    const { delivery } = this.options
+    const due = delivery?.next() ?? Infinity
     const tell = this.core.untold ? (this.tellAt ??= Date.now() + (this.options.downstream!.wait ?? 1000)) : Infinity
     // An actor that ended has no tables to look in.
     const files = (!this.ctx.storage.kv.get(ENDED) && this.core.attachments?.due) || Infinity
-    const next = Math.min(expiry, lapses, tell, files, this.events?.waits || owed ? Date.now() + 60_000 : Infinity)
-    if (next >= this.alarmAt) return
-    this.alarmAt = next
-    const set = await this.ctx.storage.getAlarm()
-    if (set === null || set > next) await this.ctx.storage.setAlarm(next)
+    const now = Date.now()
+    // Persist a wake-up before sending anything off-actor. HTTP and socket
+    // handlers can finish independently of a slow or failed recipient.
+    const next = Math.min(
+      this.nextSessionExpiry,
+      this.blocks.next,
+      expiry,
+      lapses,
+      tell,
+      files,
+      this.events?.waits ? now + 60_000 : Infinity,
+      due <= now ? now + 60_000 : due,
+    )
+    await this.schedule(next)
+    if (delivery && due <= now && !this.ended) {
+      this.ctx.waitUntil(
+        delivery.deliver().then(() => {
+          if (!this.ended) return this.schedule(delivery.next())
+        }),
+      )
+    }
+  }
+
+  private async schedule(at: number) {
+    if (at >= this.alarmAt) return
+    this.alarmAt = at
+    try {
+      const set = await this.ctx.storage.getAlarm()
+      // An earlier deadline may have been requested while awaiting storage.
+      if (set === null || set > this.alarmAt) await this.ctx.storage.setAlarm(Math.max(Date.now(), this.alarmAt))
+    } catch (error) {
+      this.alarmAt = Infinity
+      throw error
+    }
   }
 
   // ---- the app's own writes ----
@@ -383,7 +560,11 @@ export class SyncActor {
   private wipe() {
     const { sql, kv } = this.ctx.storage
     this.ctx.storage.transactionSync(() => {
-      const tables = sql.exec<{ name: string }>(`select name from sqlite_master where type = 'table' and name not like '\\_cf%' escape '\\' and name not like 'sqlite\\_%' escape '\\'`).toArray()
+      const tables = sql
+        .exec<{ name: string }>(
+          `select name from sqlite_master where type = 'table' and name not like '\\_cf%' escape '\\' and name not like 'sqlite\\_%' escape '\\'`,
+        )
+        .toArray()
       sql.exec('pragma defer_foreign_keys = on')
       for (const { name } of tables) sql.exec(`drop table if exists "${name.replaceAll('"', '""')}"`)
       for (const [key] of kv.list()) if (key !== ENDED) kv.delete(key)

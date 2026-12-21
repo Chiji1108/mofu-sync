@@ -1,0 +1,409 @@
+use crate::{Database, Error, Record, Result, SqlValue, Subscription, ValueCodec};
+use rusqlite::params_from_iter;
+use std::marker::PhantomData;
+
+pub(crate) fn quote(ident: &str) -> String {
+    format!("\"{}\"", ident.replace('"', "\"\""))
+}
+
+#[derive(Debug)]
+pub struct Table<R> {
+    pub name: &'static str,
+    pub columns: &'static [&'static str],
+    pub key: &'static [&'static str],
+    pub actor: Option<&'static str>,
+    marker: PhantomData<fn() -> R>,
+}
+impl<R> Clone for Table<R> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<R> Copy for Table<R> {}
+impl<R> Table<R> {
+    pub const fn new(
+        name: &'static str,
+        columns: &'static [&'static str],
+        key: &'static [&'static str],
+        actor: Option<&'static str>,
+    ) -> Self {
+        Self {
+            name,
+            columns,
+            key,
+            actor,
+            marker: PhantomData,
+        }
+    }
+    fn metadata(self) -> String {
+        let Some(actor) = self.actor else {
+            return "0".into();
+        };
+        let field = |c: &str| format!("{}.{}", quote(self.name), quote(c));
+        let keys = self
+            .key
+            .iter()
+            .filter(|&&k| k != actor)
+            .map(|k| field(k))
+            .collect::<Vec<_>>()
+            .join(",");
+        let literal = |s: &str| s.replace(char::from(39), "''");
+        format!(
+            "actor = '{}/' || {} AND [table] = '{}' AND [key] = json_array({keys})",
+            literal(actor),
+            field(actor),
+            literal(self.name)
+        )
+    }
+    pub fn is_pending(self) -> Filter<R> {
+        Filter {
+            sql: format!(
+                "EXISTS(SELECT 1 FROM mofu_rows WHERE {} AND pending IS NOT NULL)",
+                self.metadata()
+            ),
+            args: vec![],
+            marker: PhantomData,
+        }
+    }
+    /// Server insertion order. Unconfirmed inserts come last.
+    pub fn by_arrival(self) -> Order<R> {
+        Order(
+            format!(
+                "(SELECT arrival FROM mofu_rows WHERE {}) ASC NULLS LAST",
+                self.metadata()
+            ),
+            PhantomData,
+        )
+    }
+    pub fn newest_first(self) -> Order<R> {
+        Order(
+            format!(
+                "(SELECT arrival FROM mofu_rows WHERE {}) DESC NULLS FIRST",
+                self.metadata()
+            ),
+            PhantomData,
+        )
+    }
+    pub fn arrived_after(self, version: i64) -> Filter<R> {
+        Filter {
+            sql: format!(
+                "(SELECT arrival FROM mofu_rows WHERE {}) > ?",
+                self.metadata()
+            ),
+            args: vec![Ok(SqlValue::Integer(version))],
+            marker: PhantomData,
+        }
+    }
+    fn fields(self) -> String {
+        self.columns
+            .iter()
+            .map(|s| quote(s))
+            .collect::<Vec<_>>()
+            .join(",")
+    }
+}
+
+pub struct Column<R, T> {
+    name: &'static str,
+    marker: PhantomData<fn(R) -> T>,
+}
+impl<R, T> Copy for Column<R, T> {}
+impl<R, T> Clone for Column<R, T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<R, T: ValueCodec> Column<R, T> {
+    pub const fn new(name: &'static str) -> Self {
+        Self {
+            name,
+            marker: PhantomData,
+        }
+    }
+    /// Quoted SQLite identifier, for predicates defined by extensions.
+    pub fn sql_name(self) -> String {
+        quote(self.name)
+    }
+    pub fn predicate(self, sql: String, args: Vec<SqlValue>) -> Filter<R> {
+        Filter {
+            sql,
+            args: args.into_iter().map(Ok).collect(),
+            marker: PhantomData,
+        }
+    }
+    fn compare(self, op: &str, v: T) -> Filter<R> {
+        Filter {
+            sql: format!("{} {op} ?", quote(self.name)),
+            args: vec![v.sql_value().map_err(|e| e.to_string())],
+            marker: PhantomData,
+        }
+    }
+    pub fn eq(self, v: impl Into<T>) -> Filter<R> {
+        self.compare("IS", v.into())
+    }
+    pub fn ne(self, v: impl Into<T>) -> Filter<R> {
+        self.compare("IS NOT", v.into())
+    }
+    pub fn lt(self, v: impl Into<T>) -> Filter<R> {
+        self.compare("<", v.into())
+    }
+    pub fn lte(self, v: impl Into<T>) -> Filter<R> {
+        self.compare("<=", v.into())
+    }
+    pub fn gt(self, v: impl Into<T>) -> Filter<R> {
+        self.compare(">", v.into())
+    }
+    pub fn gte(self, v: impl Into<T>) -> Filter<R> {
+        self.compare(">=", v.into())
+    }
+    pub fn asc(self) -> Order<R> {
+        Order(format!("{} ASC", quote(self.name)), PhantomData)
+    }
+    pub fn desc(self) -> Order<R> {
+        Order(format!("{} DESC", quote(self.name)), PhantomData)
+    }
+    pub fn set(self, v: impl Into<T>) -> Assignment<R> {
+        Assignment(
+            format!("{} = ?", quote(self.name)),
+            v.into().sql_value(),
+            PhantomData,
+        )
+    }
+}
+impl<R> Column<R, String> {
+    pub fn like(self, v: impl Into<String>) -> Filter<R> {
+        self.compare("LIKE", v.into())
+    }
+}
+/// Build an increment assignment, evaluated against the current SQLite row.
+impl<R, T: ValueCodec + std::ops::Add<Output = T>> std::ops::Add<T> for Column<R, T> {
+    type Output = Assignment<R>;
+    fn add(self, v: T) -> Assignment<R> {
+        let q = quote(self.name);
+        Assignment(format!("{q} = {q} + ?"), v.sql_value(), PhantomData)
+    }
+}
+#[derive(Clone, Debug)]
+pub struct Filter<R> {
+    sql: String,
+    args: Vec<std::result::Result<SqlValue, String>>,
+    marker: PhantomData<R>,
+}
+impl<R> Filter<R> {
+    fn combine(mut self, op: &str, other: Self) -> Self {
+        self.sql = format!("({} {op} {})", self.sql, other.sql);
+        self.args.extend(other.args);
+        self
+    }
+    pub fn and(self, other: Self) -> Self {
+        self.combine("AND", other)
+    }
+    pub fn or(self, other: Self) -> Self {
+        self.combine("OR", other)
+    }
+}
+impl<R> std::ops::Not for Filter<R> {
+    type Output = Self;
+    fn not(mut self) -> Self {
+        self.sql = format!("NOT ({})", self.sql);
+        self
+    }
+}
+pub struct Order<R>(String, PhantomData<R>);
+pub struct Assignment<R>(String, Result<SqlValue>, PhantomData<R>);
+
+#[derive(Clone)]
+pub struct Query<R: Record> {
+    pub(crate) db: Database,
+    pub(crate) table: Table<R>,
+    pub(crate) scope: Option<crate::scope::ScopeKey>,
+    filter: Option<Filter<R>>,
+    order: Vec<String>,
+    limit: Option<(u32, u32)>,
+}
+
+impl Database {
+    pub fn from<R: Record>(&self, table: Table<R>) -> Query<R> {
+        Query {
+            db: self.clone(),
+            table,
+            scope: None,
+            filter: None,
+            order: Vec::new(),
+            limit: None,
+        }
+    }
+    pub fn insert<R: Record>(&self, table: Table<R>, row: &R) -> Result<()> {
+        self.insert_values(table, row.values()?)
+    }
+    pub(crate) fn insert_values<R: Record>(
+        &self,
+        table: Table<R>,
+        values: Vec<SqlValue>,
+    ) -> Result<()> {
+        let marks = vec!["?"; table.columns.len()].join(",");
+        let sql = format!(
+            "INSERT INTO {} ({}) VALUES ({marks})",
+            quote(table.name),
+            table.fields()
+        );
+        self.execute(&sql, params_from_iter(values))?;
+        Ok(())
+    }
+}
+impl<R: Record> Query<R> {
+    pub fn filter(mut self, f: Filter<R>) -> Self {
+        self.filter = Some(match self.filter {
+            Some(was) => was.and(f),
+            None => f,
+        });
+        self
+    }
+    pub fn order_by(mut self, order: Order<R>) -> Self {
+        self.order.push(order.0);
+        self
+    }
+    pub fn limit(mut self, n: u32) -> Self {
+        self.limit = Some((n, 0));
+        self
+    }
+    pub fn offset(mut self, n: u32) -> Self {
+        self.limit = Some((self.limit.map_or(u32::MAX, |x| x.0), n));
+        self
+    }
+    pub(crate) fn window(&self, size: u32, field: Option<&str>, value: SqlValue) -> Result<Self> {
+        if size == 0 || size == u32::MAX || self.limit.is_some() {
+            return Err(Error::Value(
+                "choose a positive page size and remove the separate limit".into(),
+            ));
+        }
+        let mut query = self.clone();
+        if let Some(column) = field {
+            query = query.filter(Filter {
+                sql: format!("{} IS ?", quote(column)),
+                args: vec![Ok(value)],
+                marker: PhantomData,
+            });
+        }
+        if query.order.is_empty() {
+            query = query.order_by(self.table.newest_first());
+        }
+        query.order.extend(
+            self.table
+                .key
+                .iter()
+                .map(|key| format!("{} ASC", quote(key))),
+        );
+        Ok(query.limit(size + 1))
+    }
+    fn clause(&self) -> Result<(String, Vec<SqlValue>)> {
+        self.statement(&quote(self.table.name))
+    }
+    pub(crate) fn statement(&self, head: &str) -> Result<(String, Vec<SqlValue>)> {
+        let mut sql = head.to_string();
+        let mut values = Vec::new();
+        if let Some(scope) = &self.scope {
+            scope.validate(self.table)?;
+            sql += &format!(" WHERE {} = ?", quote(scope.kind.name()));
+            values.push(SqlValue::Text(scope.id.to_string()));
+        }
+        if let Some(f) = &self.filter {
+            sql += if self.scope.is_some() {
+                " AND ("
+            } else {
+                " WHERE ("
+            };
+            sql += &f.sql;
+            sql += ")";
+            for v in &f.args {
+                values.push(v.clone().map_err(Error::Value)?);
+            }
+        }
+        if !self.order.is_empty() {
+            sql += " ORDER BY ";
+            sql += &self.order.join(",");
+        }
+        if let Some((n, offset)) = self.limit {
+            sql += &format!(" LIMIT {n} OFFSET {offset}");
+        }
+        Ok((sql, values))
+    }
+    fn target(&self) -> Result<(String, Vec<SqlValue>)> {
+        if self.filter.is_none() || !self.order.is_empty() || self.limit.is_some() {
+            return Err(Error::Value("use a filter without order_by or limit to modify rows. For a whole table, use SQL explicitly".into()));
+        }
+        self.clause()
+    }
+    pub fn all(&self) -> Result<Vec<R>> {
+        let (tail, args) = self.clause()?;
+        self.db
+            .sql(
+                &format!("SELECT {} FROM {tail}", self.table.fields()),
+                params_from_iter(args),
+            )?
+            .iter()
+            .map(R::read)
+            .collect()
+    }
+    pub(crate) fn take_first(&mut self) {
+        self.limit = Some((
+            self.limit.map_or(1, |x| x.0.min(1)),
+            self.limit.map_or(0, |x| x.1),
+        ));
+    }
+    pub fn first(&self) -> Result<Option<R>> {
+        let mut q = self.clone();
+        q.take_first();
+        Ok(q.all()?.into_iter().next())
+    }
+    pub fn count(&self) -> Result<i64> {
+        let (tail, args) = self.clause()?;
+        self.db.sql(
+            &format!("SELECT count(*) FROM (SELECT 1 FROM {tail})"),
+            params_from_iter(args),
+        )?[0]
+            .decode(0)
+    }
+    pub fn update(&self, edits: impl IntoIterator<Item = Assignment<R>>) -> Result<usize> {
+        let (tail, args) = self.target()?;
+        let mut columns = Vec::new();
+        let mut values = Vec::new();
+        for Assignment(col, v, _) in edits {
+            if self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| col.starts_with(&format!("{} = ", quote(scope.kind.name()))))
+            {
+                return Err(Error::Value("cannot change actor in an actor scope".into()));
+            }
+            columns.push(col);
+            values.push(v?);
+        }
+        if columns.is_empty() {
+            return Err(Error::Value("update needs a column".into()));
+        }
+        values.extend(args);
+        let q = quote(self.table.name);
+        self.db.execute(
+            &format!("UPDATE {q} SET {}{}", columns.join(","), &tail[q.len()..]),
+            params_from_iter(values),
+        )
+    }
+    pub fn delete(&self) -> Result<usize> {
+        let (tail, args) = self.target()?;
+        self.db
+            .execute(&format!("DELETE FROM {tail}"), params_from_iter(args))
+    }
+    pub fn watch(&self) -> Subscription<Vec<R>> {
+        let query = self.clone();
+        self.db.watch(move |_| query.all())
+    }
+    pub fn watch_first(&self) -> Subscription<Option<R>> {
+        let query = self.clone();
+        self.db.watch(move |_| query.first())
+    }
+    pub fn watch_count(&self) -> Subscription<i64> {
+        let query = self.clone();
+        self.db.watch(move |_| query.count())
+    }
+}

@@ -1,0 +1,137 @@
+---
+title: Import an existing SQLite app
+description: Infer a schema, preserve the existing file and turn on sync in stages.
+---
+
+Start with a consistent backup and run the first upgrade on a disposable copy. If the app uses WAL, use SQLite's online backup facility or close all writers and checkpoint first. Copying just the main file can omit recent commits.
+
+## Try a populated file
+
+Run this from the repository root with Node 26 and pnpm 12 after installing the workspace dependencies.
+
+```sh
+pnpm --dir examples/notes adopt
+```
+
+The demo uses a temporary app with two notes and a local Worker. It prints the inferred schema, verifies the generated migration on a copy, then opens a copy with the TypeScript SDK and assigns one note to a notebook. The app's old view can still read both notes. A fresh device receives only “Coffee ☕”. The demo also checks the original titles, `application_id`, `user_version`, integrity and foreign keys.
+
+Add `--native` to run the same upgrade with Swift, Kotlin and Rust. Each SDK starts from a separate copy of the same original file. This command creates all its own data.
+
+## Read the database
+
+Use a new project directory in the workspace with access to `@mofu-sync/cli` and `@mofu-sync/orm`. Point the CLI at an ordinary app database before installing any Mofu metadata.
+
+```sh
+pnpm exec mofu pull --from ./app.sqlite
+pnpm exec mofu generate
+pnpm exec mofu check --from ./app.sqlite --preserve-data
+```
+
+`pull` opens the source read-only. It reads SQLite's schema into the [Schema IR](/docs/sdk), writes an editable `mofu.schema.ts`, a `mofu.config.ts` and a `migrations/0000_baseline` directory. It does not export the rows. Review DDL, including strings in defaults, triggers and views, before committing it.
+
+The first open compares the stored DDL with the baseline. On a matching file Mofu records the baseline in `mofu_migrations` and skips the create statements. On an empty file it executes the original DDL. A populated file must include every baseline object with the same stored SQL. Extra objects can coexist. A mismatch stops the upgrade. SQLite's `user_version` stays available to your app. Keep the migration files under source control and never edit one that has been applied.
+
+## Review the inferred types
+
+| CLI finding | How to decide |
+| --- | --- |
+| Numeric affinity or no declared type | Check `typeof(column)` on existing rows. SQLite can store text in a numeric column. Decide how to normalize the data before giving a typed SDK access. |
+| Integer primary key | Existing ids survive. For offline creation on several devices choose a collision-free strategy, such as UUID text in a new table. |
+| Nullable key, missing key | Keep the table local until you have a stable, non-null key. A SQLite text primary key can still allow null. |
+| Boolean, timestamp, enum, JSON or application codec | Inspect what the app actually stores. Select the corresponding storage type or provide a codec. The declared type alone cannot tell a counter from an ordinary integer. |
+| Database expression, trigger, constraint, partial or expression index | The original SQL remains in the baseline. Review side effects during incoming sync. Model a server-side constraint or policy separately. |
+| Virtual table or generated column | Query it with SQL. Make sure every device running the baseline has the required SQLite modules. |
+| Foreign key | Check insertion and deletion order. A local foreign key alone does not define how rows travel together. Use `parent` for that. |
+
+Use a single owner for each migration once you adopt the file. An existing ORM can continue using ordinary SQL and observing the app tables. Review how it validates schema versions and triggers. Keep it from rebuilding synced tables or deleting `mofu_*` objects.
+
+When SQLite names overlap with language keywords, the generator escapes the member in code. For example, a column named `inout` becomes `inout_` in Swift, and a table named `data` uses `DataTable` so a blob can use `Foundation.Data`. The original SQLite names stay in the schema and SQL.
+
+## Rehearse the upgrade
+
+Run `pnpm exec mofu check --from ./app.sqlite` after editing the schema and generating a migration. It opens the source read-only and uses SQLite's backup API to include committed WAL changes. The private temporary copy contains actual data and is removed when the command finishes. Use a trusted local directory with enough free space.
+
+1. Match the imported baseline or verify the migration checksums on a file already opened by Mofu.
+2. Apply pending device SQL on the copy. Check that each existing table retained its row count or gained rows, and that `user_version` and `application_id` stayed intact.
+3. Check storage classes, nullability, portable integer bounds and logical types. Flag preassigned actors before tracking has been installed. Run SQLite integrity and foreign key checks.
+
+For an additive migration, add `--preserve-data`. The CLI compares all original columns in each ordinary app table, including generated columns. It allows new columns and extra rows. It checks that each original combination of values and SQLite storage classes still occurs at least as often. This catches a changed BLOB, a key swap between different values, missing duplicates on a table without keys, and case changes even on a `NOCASE` column. Reports contain counts and schema names. The check can require space for two copies and a SQLite sort.
+
+Use the regular preview plus a mapping test for intentional renames, key conversions and data rewrites. The strict check ignores implicit rowids, virtual tables, shadow tables and Mofu metadata. Compare custom codecs and application invariants separately. The regular preview checks the JSON container shape of collection types. Keep a verified backup before upgrading a real file.
+
+## Add one shared table
+
+Suppose `entries` already has `id TEXT PRIMARY KEY NOT NULL` and `title TEXT NOT NULL`. Add an actor to its declaration, leaving the rest of the imported schema intact.
+
+```ts
+entries: table({
+  id: text(),
+  title: text(),
+}, { key: 'id', sync: 'notebook' }),
+```
+
+Keep the generated server target enabled and run the migration command.
+
+```sh
+pnpm exec mofu migrate --name share_entries
+pnpm exec mofu check --from ./app.sqlite --preserve-data
+pnpm exec mofu generate --check
+```
+
+Review the device SQL and the actor SQL separately. The device gains a nullable `notebook` column. The actor gets a table with just the shared fields. Existing entries keep a null notebook and remain private. Deploy the actor with an explicit [write policy](/docs/sdk#give-the-actor-its-rules) before connecting clients.
+
+Assign an id **after** the first Mofu open. This update runs through change tracking. In an app that signs in later, let the person select which rows to share. This example selects one.
+
+```ts
+const item = db.from(entries).where(entries.c.id.eq(id).and(entries.c.notebook.eq(null)))
+await item.update({ notebook: 'home' })
+```
+
+The equivalent parameterized SQL is also tracked.
+
+```ts
+await db.sql('UPDATE entries SET notebook = ? WHERE id = ? AND notebook IS NULL', ['home', id])
+```
+
+Only direct writes to the app's tables belong in raw SQL. Bind user data as parameters. Avoid `INSERT OR REPLACE`, disabling triggers and writing Mofu metadata. Choose explicit inserts, updates and deletes. On the server use the actor's mutation methods to create sync versions.
+
+## Keep a second connection
+
+You can keep an existing SQLite pool open alongside Mofu. For example, a Rust desktop app can keep its current queries and add a [live request](/docs/sdk/requests) for a screen that needs sync.
+
+1. Pause writers for the first upgrade. Open the file with the generated schema and a stable device identity, then open the app pool on that same file. In Rust, `Database::open` enables WAL. Use compatible journal settings, foreign keys and a busy timeout on the other connections. Disable automatic schema reconciliation in the pool.
+2. Write a shared row through the app pool. The change and its outbox entry commit together. A rollback discards both. Commit before awaiting sync. Holding a write transaction while another connection needs to write can exhaust the busy timeout.
+3. Subscribe from Mofu and sync with a second device. A committed change on another connection can take a polling interval to appear. In Rust, call `db.notify()` after an external commit to wake listeners sooner. For incoming changes, end any previous read transaction in the pool and run a fresh query. Refresh any app-side cache as well.
+
+Test a rollback, an offline restart and a round trip on the upgraded copy. Check the original keys, `user_version` and any app-specific constraints. Repeat on a fresh install that replays the baseline from scratch.
+
+Use one Mofu SDK per file. A companion widget can use the same SDK and identity as its host. For another language or a second device, open a separate replica and synchronize through the actor.
+
+Pass one trusted statement per call. The SDK owns the transaction and connection settings. Use `db.transaction` in TypeScript, `db.write` in Swift or Kotlin, or `db.transaction` in Rust. Use the actor's `atomic` method when a group of edits must also be accepted or refused together on the server. If SQLite rolls back the transaction on a constraint violation, retry the whole operation in a fresh transaction. Run setup scripts through migrations.
+
+## Ship the next change
+
+For an end-to-end example of changing integer ids with `--device-sql`, see [Upgrade an existing app](/docs/guides/existing-data). The automatic diff supports new tables, columns with a safe default or nullable storage, and ordinary indexes. It stops before destructive column drops, key changes or table rebuilds. For a type change, add a new column, backfill through app code and verify old and new rows. Check outstanding changes before switching semantics. A sync contract change may require a new snapshot.
+
+`mofu check` exercises the migration history on fresh SQLite. Also test upgrading a real backup. Compare row counts, application constraints, `PRAGMA integrity_check` and `PRAGMA foreign_key_check`. Test a rejected write, an offline edit and a second device before rolling out. Only allow older actor contracts that your server can still serve.
+
+## Storage boundaries
+
+Native apps and widgets use the same file on their device. A watch has its own file and syncs to the same actor. The TypeScript client has a different private storage layout. It refuses to adopt a native Mofu file and vice versa. Use the original app baseline for import and sync data between platforms through the Worker.
+
+## Recover a native copy
+
+Swift, Kotlin and Rust create a small file next to each on-disk database. For `notes.sqlite` this is `notes.sqlite.mofu-replica`. Give every database its own marker, keep it outside transferable backups and supply the same path to every process on the device. In-memory databases need no file.
+
+| SDK | Marker location | Open stops with |
+| --- | --- | --- |
+| Swift | The SDK sets [`isExcludedFromBackup`](https://developer.apple.com/documentation/foundation/urlresourcevalues/isexcludedfrombackup) on the file. Pass `markerFile:` to choose a different URL in the shared container. | `MofuError.replicaChanged` |
+| Kotlin | Use `markerFile = File(context.noBackupFilesDir, "notes.mofu-replica")` on Android when you [back up the database](https://developer.android.com/identity/data/autobackup). The Notes example keeps both files in this directory. | `ReplicaChanged` |
+| Rust | Exclude the companion file or pass a path in `ReplicaOptions.marker_file`. | `Error::ReplicaChanged` |
+
+1. Check the path, account and backup settings. If the original marker is available for this database, reopen with its path. For a storage error such as protected data being locked, wait for access. Never create a replacement on a read error.
+2. For a confirmed restore, stop all writers, keep a consistent backup of the restored database and make sure the previous installation has a separate file. Review any installation-bound credentials and [escrow allocations](/docs/sdk/extensions#escrow).
+3. Open from the primary app with `recoverCopy: true` in Swift, `recoverCopy = true` in Kotlin or `Database::open_with_options(path, SCHEMA, identity, ReplicaOptions { recover_copy: true, ..Default::default() })` in Rust. Keep any custom marker location. Recovery only runs on a mismatch. Return to ordinary opens afterwards.
+4. Sync the actors you use to fetch new snapshots. Review [unknown outcomes](/docs/sdk/delivery) against stable business ids before reissuing edits. Unfinished uploads remain available as [local files](/docs/sdk/files). Device-only tables survive.
+
+Copying both files or rolling back the database in place can leave the markers matching. The [server check](/docs/architecture/device#a-database-that-came-from-elsewhere) catches some of those cases. Never use a copy as a second active device. Install a fresh database and sync it.

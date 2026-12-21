@@ -3,7 +3,7 @@ import { Link, Outlet, createRootRoute, retainSearchParams } from '@tanstack/rea
 import { useEffect, useState } from 'react'
 import { Notices } from '../Notices.tsx'
 import { listen } from '../outcomes.ts'
-import { signOut } from '../sign-out.ts'
+import { signOut, useExitMessage } from '../sign-out.ts'
 
 // The frame every screen is in.
 export const Route = createRootRoute({
@@ -15,8 +15,28 @@ export const Route = createRootRoute({
 })
 
 function App() {
+  const message = useExitMessage()
+  return message ? (
+    <main className="mx-auto max-w-3xl p-6" role="status">
+      {message}
+    </main>
+  ) : (
+    <Account />
+  )
+}
+
+function Account() {
   useEffect(listen, [])
   const [sure, setSure] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const exit = async () => {
+    setBusy(true)
+    const result = await signOut(sure)
+    if (result !== 'done') {
+      setSure(result === 'confirm')
+      setBusy(false)
+    }
+  }
 
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-6 p-6">
@@ -24,7 +44,7 @@ function App() {
         <Link to="/" className="font-heading text-lg font-semibold">
           Mofu Workspace
         </Link>
-        <Button variant="ghost" size="sm" onClick={async () => setSure(!(await signOut(sure)))}>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={exit}>
           {sure ? 'Sign out all the same' : 'Sign out'}
         </Button>
       </header>
