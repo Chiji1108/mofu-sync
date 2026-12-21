@@ -105,7 +105,10 @@ extension MofuTransaction {
         text += "NOTHING"
       } else {
         text += "UPDATE SET " + mutable.map { $0 + "=excluded." + $0 }.joined(separator: ",") + " WHERE "
-        if let owner = table.actor.map(quoted) { text += owner + " COLLATE BINARY IS excluded." + owner + " AND " }
+        if let owner = table.actor {
+          let identity = table.key.contains(owner) ? table.key : table.key + [owner]
+          for column in identity.map(quoted) { text += column + " COLLATE BINARY IS excluded." + column + " AND " }
+        }
         text += "(" + mutable.map { $0 + " COLLATE BINARY IS NOT excluded." + $0 }.joined(separator: " OR ") + ")"
       }
     }
@@ -117,10 +120,10 @@ extension MofuTransaction {
     // require the same owner even for a key which is globally unique.
     var keys = table.key
     if let actor = table.actor, !keys.contains(actor) { keys.append(actor) }
-    let predicate = keys.map { quoted($0) + ($0 == table.actor ? " COLLATE BINARY" : "") + " IS ?" }.joined(separator: " AND ")
+    let predicate = keys.map { quoted($0) + (table.actor == nil ? "" : " COLLATE BINARY") + " IS ?" }.joined(separator: " AND ")
     let lookup = "SELECT " + table.fields + " FROM " + target + " WHERE " + predicate
     guard let row = try sql(lookup, keys.map { values[$0] ?? .null }).first else {
-      throw MofuError.value("The primary key belongs to a different actor.")
+      throw MofuError.value("The primary key belongs to a different actor or differs under BINARY comparison.")
     }
     return try R(mofuRow: row)
   }

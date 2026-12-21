@@ -157,7 +157,7 @@ public struct MofuSelection<Row: MofuRecord>: MofuRequest {
   func predicate(_ scope: ScopeKey?) throws -> MofuFilter<Row>? {
     guard let scope else { return filter }
     try scope.validate(table)
-    let match = MofuFilter<Row>(sql: quoted(scope.kind.name) + " = ?", bound: [.text(scope.id)])
+    let match = MofuFilter<Row>(sql: quoted(scope.kind.name) + " COLLATE BINARY IS ?", bound: [.text(scope.id)])
     return filter.map { match && $0 } ?? match
   }
 

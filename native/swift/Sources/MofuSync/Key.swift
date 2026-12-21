@@ -30,7 +30,7 @@ public struct MofuKey<Row: MofuRecord>: MofuRequest {
     if scope == nil && columns.count != table.key.count {
       throw MofuError.value("Use the matching actor scope for a composite key.")
     }
-    let clause = columns.map { quoted($0) + " IS ?" }.joined(separator: " AND ")
+    let clause = columns.map { quoted($0) + (table.actor == nil ? " IS ?" : " COLLATE BINARY IS ?") }.joined(separator: " AND ")
     return try table.where(MofuFilter(sql: clause, bound: values)).select(scope, first: true)
   }
   public func fetch(_ db: MofuReader) throws -> Row? {

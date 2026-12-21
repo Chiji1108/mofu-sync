@@ -32,9 +32,9 @@ export function relations(table: TableIR, tables: TableIR[]) {
       quote(target.name) +
       ') AS _mofu_ref ON ' +
       alias(index) +
-      ' = ' +
+      ' COLLATE BINARY = ' +
       from(name) +
-      (actor ? ' AND ' + alias(fields.indexOf(actor)) + ' IS ' + from(actor) : '')
+      (actor ? ' AND ' + alias(fields.indexOf(actor)) + ' COLLATE BINARY IS ' + from(actor) : '')
     return [
       {
         name,

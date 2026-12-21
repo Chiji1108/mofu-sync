@@ -256,3 +256,15 @@ test('portable CHECKs and incremental guards preserve app objects and diagnose e
   }
   assert.throws(() => difference(guarded, withRules(6)), /reviewed table rebuild/)
 })
+
+test('pull explains when an existing primary key has different equality from sync', t => {
+  const dir = temp(t)
+  const file = dir + '/no-case.sqlite'
+  const db = new DatabaseSync(file)
+  db.exec('CREATE TABLE titles (id TEXT PRIMARY KEY NOT NULL COLLATE NOCASE, name TEXT NOT NULL)')
+  db.close()
+  const config = dir + '/mofu.config.ts'
+  const result = pull(file, config)
+  assert.ok(result.warnings.some(warning => warning.includes('NOCASE') && warning.includes('BINARY')))
+  assert.match(readFileSync(dir + '/migrations/0000_baseline/device.sql', 'utf8'), /COLLATE NOCASE/)
+})

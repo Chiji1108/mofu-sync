@@ -53,7 +53,8 @@ class MofuKey<R>(internal val table: MofuTable<R>, internal val values: List<Any
         require(scope != null || columns.size == table.keyOfTable.size) {
             "Use the matching actor scope for a composite key"
         }
-        return MofuFilter(columns.joinToString(" AND ") { quote(it) + " IS ?" }, values)
+        val equal = if (table.actorOfTable == null) " IS ?" else " COLLATE BINARY IS ?"
+        return MofuFilter(columns.joinToString(" AND ") { quote(it) + equal }, values)
     }
 }
 
@@ -95,7 +96,9 @@ internal fun <R> MofuTransaction.save(input: MofuInput<R>, upsert: Boolean): R {
             else {
                 append("UPDATE SET ").append(edits.joinToString(",") { "$it=excluded.$it" })
                 append(" WHERE ")
-                actor?.let(::quote)?.let { append("$it COLLATE BINARY IS excluded.$it AND ") }
+                if (actor != null) {
+                    (key + actor).distinct().map(::quote).forEach { append("$it COLLATE BINARY IS excluded.$it AND ") }
+                }
                 append(edits.joinToString(" OR ", "(", ")") { "$it COLLATE BINARY IS NOT excluded.$it" })
             }
         }
@@ -106,9 +109,9 @@ internal fun <R> MofuTransaction.save(input: MofuInput<R>, upsert: Boolean): R {
     // No UPDATE for unchanged values. Check ownership before returning the existing row.
     val match = if (actor != null && actor !in key) key + actor else key
     val predicate = match.joinToString(" AND ") {
-        quote(it) + (if (it == actor) " COLLATE BINARY" else "") + " IS ?"
+        quote(it) + (if (actor != null) " COLLATE BINARY" else "") + " IS ?"
     }
     val query = "SELECT " + table.fields + " FROM $target WHERE $predicate"
     val current = sql(query, match.map(values::get)).firstOrNull()
-    return table.read(requireNotNull(current) { "The primary key belongs to a different actor" })
+    return table.read(requireNotNull(current) { "The primary key belongs to a different actor or differs under BINARY comparison" })
 }

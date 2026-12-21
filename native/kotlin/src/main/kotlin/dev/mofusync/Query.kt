@@ -161,7 +161,7 @@ internal constructor(
             scope != null ->
                 " WHERE " +
                     quote(scope.kind.name) +
-                    " = ?" +
+                    " COLLATE BINARY IS ?" +
                     (filter?.let { " AND (" + it.sql + ")" } ?: "")
             filter != null -> " WHERE " + filter.sql
             else -> ""

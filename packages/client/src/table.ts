@@ -139,11 +139,11 @@ export class Table {
   get read() {
     return `select k.key as i, r.arrival, r.pending, r.mofu, ${this.columns.map((c, i) => `t.${name(c)} as c${i}`).join(', ')}
       from json_each(?) k left join mofu_rows r on r.actor = ? and r."table" = ${text(this.def.name)} and r."key" = ${this.keyFrom('k.value')}
-      left join ${this.t} t on t.${this.actor} = ${this.id('?')} and ${this.def.key.map((c, i) => `t.${name(c)} = ${at('k.value', i)}`).join(' and ')}`
+      left join ${this.t} t on t.${this.actor} collate binary = ${this.id('?')} and ${this.def.key.map((c, i) => `t.${name(c)} collate binary = ${at('k.value', i)}`).join(' and ')}`
   }
   /** The keys of all the rows of an actor. */
   get keys() {
-    return `select json_array(${this.def.key.map(name).join(', ')}) as k from ${this.t} where ${this.actor} = ${this.id('?1')}`
+    return `select json_array(${this.def.key.map(name).join(', ')}) as k from ${this.t} where ${this.actor} collate binary = ${this.id('?1')}`
   }
   /** The keys of the rows set aside: the app sees another than what is confirmed, or none. Given the actor. */
   get aside() {
@@ -156,13 +156,13 @@ export class Table {
   get following() {
     const follow = (column: (c: string) => string) =>
       `(${this.placed.map(column).join(', ')}) in (select ${this.placed.map((_, i) => at('"key"', i)).join(', ')} from mofu_moved where "table" = ?2)`
-    return `${this.keys} and ${follow(name)}
+    return `${this.keys} and ${follow(c => name(c) + ' collate binary')}
       union ${this.aside} and ${follow((c) => `mofu ->> ${path('was.values', c)}`)}
       union select op -> '$.key' from mofu_outbox where actor = ?1 and "table" = ${text(this.def.name)} and op ->> '$.kind' = 'insert' and ${follow((c) => `op ->> ${path('values', c)}`)}`
   }
   /** The keys of the rows of one partition: given the actor, and the partition as JSON. */
   get keysIn() {
-    return `${this.keys} and ${this.def.partitionBy ? name(this.def.partitionBy) : 'null'} is json_extract(?2, '$')`
+    return `${this.keys} and ${this.def.partitionBy ? name(this.def.partitionBy) : 'null'} collate binary is json_extract(?2, '$')`
   }
   /** Asks for rows by their keys, where they are not held: given the actor, and the keys as JSON. */
   get ask() {
@@ -184,11 +184,11 @@ export class Table {
       .map(is)
       .join(
         ', ',
-      )} from json_each(?) k where ${this.t}.${this.actor} = ${this.id('?')} and ${this.def.key.map((c) => `${this.t}.${is(c)}`).join(' and ')}`
+      )} from json_each(?) k where ${this.t}.${this.actor} collate binary = ${this.id('?')} and ${this.def.key.map((c) => `${this.t}.${name(c)} collate binary = ${this.given('k.value', c)}`).join(' and ')}`
   }
   /** Given the actor and the keys as JSON. */
   get delete() {
-    return `delete from ${this.t} where ${this.actor} = ${this.id('?')} and (${this.def.key.map(name).join(', ')}) in (select ${this.def.key.map((_, i) => at('value', i)).join(', ')} from json_each(?))`
+    return `delete from ${this.t} where ${this.actor} collate binary = ${this.id('?')} and (${this.def.key.map(c => name(c) + ' collate binary').join(', ')}) in (select ${this.def.key.map((_, i) => at('value', i)).join(', ')} from json_each(?))`
   }
   /** Given the actor and JSON: `k` the key, `a` the arrival, `p` 1 where it is pending and null where not, `m` the rest. */
   get keep() {
@@ -197,7 +197,7 @@ export class Table {
   }
   /** Every row of an actor leaves, and nothing is said of it. */
   get clear() {
-    return `delete from ${this.t} where ${this.actor} = ${this.id('?')}`
+    return `delete from ${this.t} where ${this.actor} collate binary = ${this.id('?')}`
   }
   /** One that names an actor, where nothing is kept of any row of the table. */
   get unknown() {
@@ -264,7 +264,7 @@ export class Table {
             )
             .join(' or ')
     const documents = [...this.merging.keys()]
-    const differs = (c: string) => `OLD.${name(c)} is not NEW.${name(c)}`
+    const differs = (c: string) => `OLD.${name(c)} collate binary is not NEW.${name(c)}`
     /** The operations that say a document was written, the one the row has now. */
     const saying = (
       c: string,
@@ -297,7 +297,7 @@ export class Table {
     const follow = this.followed
       .map(
         (c) =>
-          `delete from ${c.t} where ${c.actor} = OLD.${this.actor} and ${c.placed.map((by, i) => `${name(by)} = OLD.${name(this.def.key[i]!)}`).join(' and ')};`,
+          `delete from ${c.t} where ${c.actor} collate binary = OLD.${this.actor} and ${c.placed.map((by, i) => `${name(by)} collate binary = OLD.${name(this.def.key[i]!)}`).join(' and ')};`,
       )
       .join(' ')
     /** The app's document goes from its table, and the operations that say it was written are still to be sent, or handed back. */

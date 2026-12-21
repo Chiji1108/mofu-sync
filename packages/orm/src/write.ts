@@ -1,4 +1,4 @@
-import { quote, type AnyTable, type Row, type RowKey, type SQLValue } from './table.ts'
+import { Filter, quote, type AnyTable, type Row, type RowKey, type SQLValue } from './table.ts'
 import type { Session } from './index.ts'
 
 type Name<N extends string> = AnyTable & { name: N }
@@ -12,7 +12,7 @@ type Single<K, P = keyof K> = P extends keyof K ? keyof K extends P ? K[P] : nev
 type Lookup<K> = keyof K extends never ? never : K | Single<K>
 export type PrimaryKey<T extends AnyTable, A extends string = never> = Lookup<Omit<RowKey<T>, Actor<A>>>
 
-export function byPrimaryKey<T extends AnyTable>(table: T, value: unknown, actor?: string): Partial<Row<T>> {
+export function byPrimaryKey<T extends AnyTable>(table: T, value: unknown, actor?: string): Partial<Row<T>> | Filter<Row<T>> {
   const keys = table.spec.key.filter(key => key !== actor)
   const input = keys.length === 1 && (typeof value !== 'object' || value instanceof Uint8Array)
     ? { [keys[0]!]: value }
@@ -21,6 +21,11 @@ export function byPrimaryKey<T extends AnyTable>(table: T, value: unknown, actor
       keys.some(key => !Object.hasOwn(input, key))) {
     throw new TypeError('Expected the complete primary key of ' + table.name + ' (' + keys.join(', ') + ')')
   }
+  if (table.spec.sync) return new Filter<Row<T>>({
+    table: table.name,
+    sql: keys.map(key => quote(key) + ' COLLATE BINARY IS ?').join(' AND '),
+    args: keys.map(key => table.c[key]!.bind((input as Record<string, unknown>)[key])),
+  })
   return input as Partial<Row<T>>
 }
 
@@ -84,7 +89,8 @@ export async function write<T extends AnyTable>(
       statement += ' ON CONFLICT (' + key.map(quote).join(',') + ') DO '
       if (mutable.length) {
         const changed = mutable.map(({ column: c }) => c + ' COLLATE BINARY IS NOT excluded.' + c)
-        const sameOwner = actor ? quote(actor) + ' COLLATE BINARY IS excluded.' + quote(actor) + ' AND ' : ''
+        const sameOwner = actor ? [...new Set([...key, actor])].map(quote)
+          .map(c => c + ' COLLATE BINARY IS excluded.' + c + ' AND ').join('') : ''
         statement += 'UPDATE SET ' + mutable.map(({ column: c }) => c + '=excluded.' + c).join(',') +
           ' WHERE ' + sameOwner + '(' + changed.join(' OR ') + ')'
       } else statement += 'NOTHING'
@@ -94,10 +100,10 @@ export async function write<T extends AnyTable>(
       // No UPDATE on equal data, so no invalidation, local trigger or
       // outgoing operation. Look up the original under the same write lock.
       const match = actor && !key.includes(actor) ? [...key, actor] : key
-      const lookup = match.map(k => quote(k) + (k === actor ? ' COLLATE BINARY' : '') + ' IS ?').join(' AND ')
+      const lookup = match.map(k => quote(k) + (actor ? ' COLLATE BINARY' : '') + ' IS ?').join(' AND ')
       const args: SQLValue[] = match.map(k => encoded.get(k) ?? null)
       ;[row] = await tx.sql('SELECT ' + columns + ' FROM ' + target + ' WHERE ' + lookup, args)
-      if (!row) throw new Error('The primary key belongs to a different actor')
+      if (!row) throw new Error('The primary key belongs to a different actor or differs under BINARY comparison')
     }
     if (row) results.push(table.read(row))
     else if (mode !== 'ignore') throw new Error('No row returned from ' + table.name)

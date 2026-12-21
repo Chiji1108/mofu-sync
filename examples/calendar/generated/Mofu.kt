@@ -162,7 +162,7 @@ object Days : MofuTable<DaysRow>(
         MofuFieldRule("account", required = false, nullable = true),
     ),
 ) {
-    val patternRelation get() = MofuReference<DaysRow, PatternsRow, PatternID>("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"days\".\"pattern\" AND \"_mofu_ref_4\" IS \"days\".\"account\"", 2, 0, this, Patterns, PatternID.codec)
+    val patternRelation get() = MofuReference<DaysRow, PatternsRow, PatternID>("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"days\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"days\".\"account\"", 2, 0, this, Patterns, PatternID.codec)
     val id = column("id", DayID.codec)
     val date = column("date", Codecs.dateOnly)
     val pattern = column("pattern", PatternID.codec.nullable())
@@ -206,7 +206,7 @@ object PatternOrder : MofuTable<PatternOrderRow>(
         MofuFieldRule("account", required = false, nullable = true),
     ),
 ) {
-    val patternRelation get() = MofuReference<PatternOrderRow, PatternsRow, PatternID>("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" IS \"patternOrder\".\"account\"", 0, 0, this, Patterns, PatternID.codec)
+    val patternRelation get() = MofuReference<PatternOrderRow, PatternsRow, PatternID>("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"patternOrder\".\"account\"", 0, 0, this, Patterns, PatternID.codec)
     val pattern = column("pattern", PatternID.codec)
     val position = column("position", Codecs.integer)
     val account = column("account", Codecs.text.nullable())
@@ -244,7 +244,7 @@ object Repeats : MofuTable<RepeatsRow>(
         MofuFieldRule("account", required = false, nullable = true),
     ),
 ) {
-    val patternRelation get() = MofuReference<RepeatsRow, PatternsRow, PatternID>("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" IS \"repeats\".\"account\"", 1, 0, this, Patterns, PatternID.codec)
+    val patternRelation get() = MofuReference<RepeatsRow, PatternsRow, PatternID>("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"repeats\".\"account\"", 1, 0, this, Patterns, PatternID.codec)
     val id = column("id", RepeatID.codec)
     val pattern = column("pattern", PatternID.codec)
     val first = column("first", Codecs.dateOnly)

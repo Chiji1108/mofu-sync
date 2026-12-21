@@ -59,6 +59,12 @@ For an additive migration, add `--preserve-data`. The CLI compares all original 
 
 Use the regular preview plus a mapping test for intentional renames, key conversions and data rewrites. The strict check ignores implicit rowids, virtual tables, shadow tables and Mofu metadata. Compare custom codecs and application invariants separately. The regular preview checks the JSON container shape of collection types. Keep a verified backup before upgrading a real file.
 
+## Check key comparisons
+
+Mofu compares actor ids and synced primary keys with SQLite `BINARY`. A database imported with `COLLATE NOCASE` can still search titles case-insensitively. A change from `Tea` to `TEA` is a real edit for sync. The actor scopes `home` and `HOME` have separate rows.
+
+`mofu pull` flags primary keys with a different collation. The original unique index still applies. If it treats two distinct wire keys as equal, the device cannot store both. Keep identifiers canonical across devices or migrate to a binary key before sharing the table. Check index use on large imported tables. Explicit SQL filters use the comparisons you write.
+
 ## Add one shared table
 
 Suppose `entries` already has `id TEXT PRIMARY KEY NOT NULL` and `title TEXT NOT NULL`. Add an actor to its declaration, leaving the rest of the imported schema intact.

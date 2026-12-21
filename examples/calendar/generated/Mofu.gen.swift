@@ -192,7 +192,7 @@ public enum Days {
   public static func key(id: DayID) -> MofuKey<DaysRow> {
     MofuKey(Self.table, [id])
   }
-  public static let patternRelation = MofuReference<DaysRow, PatternsRow, PatternID>("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"days\".\"pattern\" AND \"_mofu_ref_4\" IS \"days\".\"account\"", column: 2, key: 0, source: table, target: Patterns.table)
+  public static let patternRelation = MofuReference<DaysRow, PatternsRow, PatternID>("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"days\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"days\".\"account\"", column: 2, key: 0, source: table, target: Patterns.table)
   public static let id = MofuColumn<DaysRow, DayID>("id")
   public static let date = MofuColumn<DaysRow, MofuDate>("date")
   public static let pattern = MofuColumn<DaysRow, PatternID?>("pattern")
@@ -241,7 +241,7 @@ public enum PatternOrder {
   public static func key(pattern: PatternID) -> MofuKey<PatternOrderRow> {
     MofuKey(Self.table, [pattern])
   }
-  public static let patternRelation = MofuReference<PatternOrderRow, PatternsRow, PatternID>("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" IS \"patternOrder\".\"account\"", column: 0, key: 0, source: table, target: Patterns.table)
+  public static let patternRelation = MofuReference<PatternOrderRow, PatternsRow, PatternID>("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"patternOrder\".\"account\"", column: 0, key: 0, source: table, target: Patterns.table)
   public static let pattern = MofuColumn<PatternOrderRow, PatternID>("pattern")
   public static let position = MofuColumn<PatternOrderRow, Int64>("position")
   public static let account = MofuColumn<PatternOrderRow, String?>("account")
@@ -299,7 +299,7 @@ public enum Repeats {
   public static func key(id: RepeatID) -> MofuKey<RepeatsRow> {
     MofuKey(Self.table, [id])
   }
-  public static let patternRelation = MofuReference<RepeatsRow, PatternsRow, PatternID>("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" IS \"repeats\".\"account\"", column: 1, key: 0, source: table, target: Patterns.table)
+  public static let patternRelation = MofuReference<RepeatsRow, PatternsRow, PatternID>("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"repeats\".\"account\"", column: 1, key: 0, source: table, target: Patterns.table)
   public static let id = MofuColumn<RepeatsRow, RepeatID>("id")
   public static let pattern = MofuColumn<RepeatsRow, PatternID>("pattern")
   public static let first = MofuColumn<RepeatsRow, MofuDate>("first")

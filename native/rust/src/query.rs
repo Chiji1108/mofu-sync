@@ -309,7 +309,7 @@ impl<R: Record> Query<R> {
         let mut values = Vec::new();
         if let Some(scope) = &self.scope {
             scope.validate(self.table)?;
-            sql += &format!(" WHERE {} = ?", quote(scope.kind.name()));
+            sql += &format!(" WHERE {} COLLATE BINARY IS ?", quote(scope.kind.name()));
             values.push(SqlValue::Text(scope.id.to_string()));
         }
         if let Some(f) = &self.filter {

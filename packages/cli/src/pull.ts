@@ -40,7 +40,17 @@ export function introspect(path: string) {
         .filter((f) => f.pk)
         .sort((a, b) => Number(a.pk) - Number(b.pk))
         .map((f) => String(f.name))
-      const hasPKIndex = !!db.prepare("SELECT 1 FROM pragma_index_list(?) WHERE origin='pk'").get(name)
+      const keyIndex = db.prepare("SELECT name FROM pragma_index_list(?) WHERE origin='pk'").get(name)
+      const hasPKIndex = !!keyIndex
+      if (keyIndex) {
+        const parts = db.prepare('SELECT name,coll FROM pragma_index_xinfo(?) WHERE "key" ORDER BY seqno').all(keyIndex.name!)
+        for (const part of parts) {
+          if (String(part.coll).toUpperCase() !== 'BINARY')
+            warnings.push(
+              `"${name}"."${part.name}" uses ${part.coll} in its primary key. Mofu sync compares identifiers with BINARY. Check uniqueness and index usage before sharing this table.`,
+            )
+        }
+      }
       const columns: ColumnIR[] = []
       for (const f of fields) {
         const at = `"${name}"."${f.name}"`

@@ -25,21 +25,21 @@ SELECT
   '"' || replace(s.name, '"', '""') || '"' AS tab,
   '"' || replace(s.actor, '"', '""') || '"' AS owner,
   quote(s.name) AS literal, quote(s.actor || '/') AS prefix,
-  (SELECT group_concat(q, ', ') FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS keys,
+  (SELECT group_concat(q || ' COLLATE BINARY', ', ') FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS keys,
   (SELECT group_concat('json_extract(w."key", ''$[' || n || ']'')', ', ') FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS key_values,
-  (SELECT group_concat('t.' || q || ' = json_extract(w."key", ''$[' || n || ']'')', ' AND ') FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS matches,
+  (SELECT group_concat('t.' || q || ' COLLATE BINARY = json_extract(w."key", ''$[' || n || ']'')', ' AND ') FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS matches,
   (SELECT group_concat(q, ', ') FROM (SELECT * FROM parts WHERE tbl = s.name ORDER BY position)) AS names,
   (SELECT group_concat(write, ', ') FROM (SELECT * FROM parts WHERE tbl = s.name ORDER BY position)) AS writes,
   (SELECT group_concat(q || ' = ' || write, ', ') FROM (SELECT * FROM parts WHERE tbl = s.name AND NOT is_key ORDER BY position)) AS updates,
   (SELECT 'json_object(' || group_concat(quote(name) || ', ' || read, ', ') || ')' FROM (SELECT * FROM parts WHERE tbl = s.name ORDER BY position)) AS vals,
   (SELECT 'json_array(' || group_concat('@.' || q, ', ') || ')' FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS row_key,
-  (SELECT group_concat('t.' || q || ' = json_extract(d."key", ''$[' || n || ']'')', ' AND ') FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS lookup,
-  (SELECT group_concat('OLD.' || q || ' IS NOT NEW.' || q, ' OR ') FROM parts WHERE tbl = s.name AND (is_key OR placed)) AS fixed,
+  (SELECT group_concat('t.' || q || ' COLLATE BINARY = json_extract(d."key", ''$[' || n || ']'')', ' AND ') FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS lookup,
+  (SELECT group_concat('OLD.' || q || ' COLLATE BINARY IS NOT NEW.' || q, ' OR ') FROM parts WHERE tbl = s.name AND (is_key OR placed)) AS fixed,
   (SELECT group_concat('NEW.' || q || ' IS NULL', ' OR ') FROM (SELECT * FROM keys WHERE tbl = s.name ORDER BY n)) AS missing,
   (SELECT group_concat('CASE typeof(NEW.' || q || ') WHEN ''integer'' THEN 8 WHEN ''real'' THEN 8 ELSE coalesce(length(cast(NEW.' || q || ' AS blob)),0) END', ' + ') FROM (SELECT * FROM parts WHERE tbl = s.name ORDER BY position)) AS size,
   coalesce((SELECT 'json_array(' || group_concat('NEW."' || replace(value, '"', '""') || '"', ', ') || ')' FROM json_each(s.spec, '$.parent.by')), 'NULL') AS parent_key,
-  coalesce((SELECT group_concat('DELETE FROM "' || replace(f.name, '"', '""') || '" WHERE "' || s.actor || '" = OLD."' || s.actor || '" AND ' ||
-    (SELECT group_concat('"' || replace(b.value, '"', '""') || '" = OLD.' || k.q, ' AND ')
+  coalesce((SELECT group_concat('DELETE FROM "' || replace(f.name, '"', '""') || '" WHERE "' || s.actor || '" COLLATE BINARY = OLD."' || s.actor || '" AND ' ||
+    (SELECT group_concat('"' || replace(b.value, '"', '""') || '" COLLATE BINARY = OLD.' || k.q, ' AND ')
      FROM json_each(f.spec, '$.parent.by') b JOIN keys k ON k.n = b.key AND k.tbl = s.name) || ';', ' ')
     FROM mofu_schema f WHERE f.spec ->> '$.parent.table' = s.name), '') AS cascade
 FROM mofu_schema s JOIN ordered ON ordered.name=s.name

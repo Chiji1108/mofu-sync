@@ -112,8 +112,11 @@ impl<R: Record> Input<R> {
                     .map(|c| format!("{c} COLLATE BINARY IS NOT excluded.{c}"))
                     .collect::<Vec<_>>();
                 sql += &format!("UPDATE SET {} WHERE ", assignments.join(","));
-                if let Some(actor) = table.actor.map(quote) {
-                    sql += &format!("{actor} COLLATE BINARY IS excluded.{actor} AND ");
+                if let Some(actor) = table.actor {
+                    let names = table.key.iter().copied().filter(|k| *k != actor);
+                    for col in names.chain([actor]).map(quote) {
+                        sql += &format!("{col} COLLATE BINARY IS excluded.{col} AND ");
+                    }
                 }
                 sql += &format!("({})", changed.join(" OR "));
             }
@@ -136,7 +139,7 @@ impl<R: Record> Input<R> {
         let filter = keys
             .iter()
             .map(|&k| {
-                let collation = if Some(k) == table.actor {
+                let collation = if table.actor.is_some() {
                     " COLLATE BINARY"
                 } else {
                     ""
@@ -152,7 +155,7 @@ impl<R: Record> Input<R> {
         let rows = db.sql(&query, params_from_iter(args))?;
         R::read(
             rows.first().ok_or_else(|| {
-                Error::Value("the primary key belongs to a different actor".into())
+                Error::Value("the primary key belongs to a different actor or differs under BINARY comparison".into())
             })?,
         )
     }
@@ -166,11 +169,14 @@ impl<R: Record> Key<R> {
             .key
             .iter()
             .filter(|&&k| Some(k) != table.actor)
-            .map(|name| format!("{} IS ?", quote(name)))
+            .map(|name| {
+                let op = if table.actor.is_some() { " COLLATE BINARY IS ?" } else { " IS ?" };
+                quote(name) + op
+            })
             .collect::<Vec<_>>();
         if let Some(scope) = scope {
             scope.validate(table)?;
-            clauses.push(format!("{} = ?", quote(scope.kind.name())));
+            clauses.push(format!("{} COLLATE BINARY IS ?", quote(scope.kind.name())));
             args.push(SqlValue::Text(scope.id.to_string()));
         } else if args.len() != table.key.len() {
             return Err(Error::Value(

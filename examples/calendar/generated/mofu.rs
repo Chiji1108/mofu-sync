@@ -256,7 +256,7 @@ pub mod days {
     pub fn key(id: super::DayID) -> mofu_sync::Key<Row> {
         mofu_sync::Key::new(TABLE, vec![id.sql_value()])
     }
-    pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"days\".\"pattern\" AND \"_mofu_ref_4\" IS \"days\".\"account\"", 2, 0, TABLE, super::patterns::TABLE);
+    pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"days\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"days\".\"account\"", 2, 0, TABLE, super::patterns::TABLE);
     pub const ID: Column<Row, super::DayID> = Column::new("id");
     pub const DATE: Column<Row, mofu_sync::DateOnly> = Column::new("date");
     pub const PATTERN: Column<Row, Option<super::PatternID>> = Column::new("pattern");
@@ -317,7 +317,7 @@ pub mod pattern_order {
     pub fn key(pattern: super::PatternID) -> mofu_sync::Key<Row> {
         mofu_sync::Key::new(TABLE, vec![pattern.sql_value()])
     }
-    pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" IS \"patternOrder\".\"account\"", 0, 0, TABLE, super::patterns::TABLE);
+    pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"patternOrder\".\"account\"", 0, 0, TABLE, super::patterns::TABLE);
     pub const PATTERN: Column<Row, super::PatternID> = Column::new("pattern");
     pub const POSITION: Column<Row, i64> = Column::new("position");
     pub const ACCOUNT: Column<Row, Option<String>> = Column::new("account");
@@ -380,7 +380,7 @@ pub mod repeats {
     pub fn key(id: super::RepeatID) -> mofu_sync::Key<Row> {
         mofu_sync::Key::new(TABLE, vec![id.sql_value()])
     }
-    pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" IS \"repeats\".\"account\"", 1, 0, TABLE, super::patterns::TABLE);
+    pub const PATTERN_RELATION: mofu_sync::Reference<Row, super::patterns::Row, super::PatternID> = mofu_sync::Reference::new("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"repeats\".\"account\"", 1, 0, TABLE, super::patterns::TABLE);
     pub const ID: Column<Row, super::RepeatID> = Column::new("id");
     pub const PATTERN: Column<Row, super::PatternID> = Column::new("pattern");
     pub const FIRST: Column<Row, mofu_sync::DateOnly> = Column::new("first");

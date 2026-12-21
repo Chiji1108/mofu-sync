@@ -27,6 +27,7 @@ import {
 import type { Bundle } from '@mofu-sync/definition/schema'
 import {
   type Column,
+  Filter,
   clause,
   dependencies,
   condition,
@@ -172,8 +173,12 @@ export class Query<R extends object, D extends keyof R = never, A extends keyof 
   }
   private selection(): Select<R> {
     if (!this.scope) return this.options
-    const column = this.scope.kind as keyof R
-    const owner = this.table.c[column].eq(this.scope.id as R[keyof R])
+    // Scope identifiers are exact even in databases imported with NOCASE.
+    const owner = new Filter<R>({
+      table: this.table.name,
+      sql: quote(this.scope.kind) + ' COLLATE BINARY IS ?',
+      args: [this.scope.id],
+    })
     return { ...this.options, where: this.options.where ? owner.and(this.options.where) : owner }
   }
   include<T extends object, ID>(reference: Reference<R, T, ID>) {
