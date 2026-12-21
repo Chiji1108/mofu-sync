@@ -84,12 +84,12 @@ Use a fresh emulator and set `ANDROID_HOME`. Pass its exact serial as shown by `
 node native/test/android.ts emulator-5554
 ```
 
-Two instrumentation tests install temporary packages. The Notes test uses `adb reverse` for the local Worker, exercises a widget in its own process and checks that a second database receives the write. The Compose test observes the calendar and checks the first frame after an account, file or filter change, error recovery, lifecycle pause, resume and cancellation.
+Two instrumentation suites install temporary packages. The Notes test uses `adb reverse` for the local Worker, exercises a widget in its own process and checks that a second database receives the write after a conflicting local title is fixed. The Compose tests observe the calendar with and without an actor and check the first frame after an account, file or filter change, error recovery, lifecycle pause, resume and cancellation.
 
 [Compose](compose) is optional. Include `native/compose` in the app’s Gradle build and depend on `dev.mofusync:mofu-compose:0.0.0`. See the [local calendar](../examples/calendar/android/CalendarState.kt) and the [connected channel](../examples/workspace/android/src/main/kotlin/ChannelScreen.kt). The widget stays on the core library.
 
 ## Optional Cloudflare verification
 
-`node native/test/cloudflare.ts --deploy` uses the signed-in `cf` account. It creates a disposable Worker with a random name, token and Durable Object namespace. It checks scoped upserts, private fields, search, a recursive query and rejection recovery, runs native sync tests, then deletes the deployment and checks that it is gone. Set `MOFU_WATCH_UDID` to include a watch simulator. This creates real resources and may incur charges. Review the reported Worker name if a cleanup attempt fails.
+`node native/test/cloudflare.ts --deploy` uses the signed-in `cf` account. It creates a disposable Worker with a random name, token and Durable Object namespace. It allows two minutes for [routing to propagate](https://developers.cloudflare.com/workers/observability/errors/) before running the clients. One successful request can precede a 404 on another connection. It checks scoped upserts, private fields, search, a recursive query, local conflicts and rejection recovery, runs native sync tests, then deletes the deployment and checks that it is gone. Set `MOFU_WATCH_UDID` to include a watch simulator. This creates real resources and may incur charges. Review the reported Worker name if a cleanup attempt fails.
 
 Add `--repeat-http` to run the Kotlin HTTPS round trip four more times on the same deployment. Each run uses a fresh actor. A [one-shot sync](../website/content/docs/sdk/clients.mdx#retry-a-short-refresh) retries a transient HTTP status once. The local tests in `run.ts` also consume an accepted reply before returning a synthetic 503 to each native SDK and check the value on another replica.

@@ -37,21 +37,58 @@ function missing() {
   if (!result.log.includes('[10007]')) throw new Error('Could not check test Worker. ' + result.log.slice(-500))
   return true
 }
-async function check(server: string) {
-  for (let n = 0; ; n++) {
+async function waitForRoute(server: string, signal: AbortSignal) {
+  // A fresh workers.dev route can return 404 (1042) for up to two minutes.
+  // https://developers.cloudflare.com/workers/observability/errors/
+  // A single 401 can come from one ready edge while other clients still
+  // reach an old route. Keep this wait out of normal SDK sync requests.
+  const started = performance.now()
+  const rollout = started + 120_000
+  const deadline = rollout + 15_000
+  let previous: number | undefined
+  for (;;) {
     const status = await fetch(server + '/notebook/test', {
       method: 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
     }).then(
-      (r) => r.status,
+      async r => {
+        await r.body?.cancel()
+        return r.status
+      },
       () => 0,
     )
-    if (status === 401) break
-    if (n === 19) throw new Error('Worker did not become ready. HTTP ' + status)
-    await delay(1500)
+    signal.throwIfAborted()
+    if (status === 401) {
+      const remaining = rollout - performance.now()
+      if (remaining <= 0) break
+      console.log('Worker answered. Allowing ' + Math.ceil(remaining / 1000) + 's for workers.dev routing across clients.')
+      await delay(remaining, undefined, { signal })
+      continue
+    }
+    if (status && status !== 404 && status !== 429 && status < 500)
+      throw new Error('Expected an unauthenticated request to return 401. HTTP ' + status)
+    const remaining = deadline - performance.now()
+    const outcome = status ? 'HTTP ' + status : 'network unavailable'
+    if (remaining <= 0) throw new Error('Worker did not become ready. Last response was ' + outcome)
+    if (previous !== status) console.log('Waiting for the new Worker route (' + outcome + ').')
+    previous = status
+    await delay(Math.min(3000, remaining), undefined, { signal })
   }
-  console.log('Unauthenticated requests rejected.')
+  console.log('Unauthenticated requests rejected after ' + Math.round((performance.now() - started) / 1000) + 's.')
+}
+
+async function check(server: string) {
+  const stop = new AbortController()
+  const cancel = () => stop.abort()
+  process.once('SIGINT', cancel)
+  process.once('SIGTERM', cancel)
+  try {
+    await waitForRoute(server, stop.signal)
+  } finally {
+    process.off('SIGINT', cancel)
+    process.off('SIGTERM', cancel)
+  }
   const room = crypto.randomUUID()
   for (const first of [true, false]) {
     const database = sqlite()
