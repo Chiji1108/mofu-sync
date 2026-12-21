@@ -10,7 +10,7 @@ Mofu is pre-release. Resolve the TypeScript packages from this repository's pnpm
 | Package | Role |
 | --- | --- |
 | `@mofu-sync/orm` | Generated TypeScript clients, typed SQLite queries, subscriptions, tracked writes, `copy` and credential renewal. `/schema` defines tables and `/node` opens Node SQLite. |
-| `@mofu-sync/testing` | [Control network delivery in local tests](/docs/sdk/testing) from Node, including native clients. A development dependency. |
+| `@mofu-sync/testing` | [Run temporary actors and control network delivery](/docs/sdk/testing) from Node, including native clients. A development dependency. |
 | `@mofu-sync/cli` | [Generation, migrations and introspection](/docs/reference/cli). A development dependency. |
 | `@mofu-sync/durable-objects` | [Actor, routes, SQL and authorization](/docs/reference/server), hibernating sockets, cross-actor delivery and optional R2. |
 | `@mofu-sync/browser` | [SQLite WASM driver](/docs/sdk/browser). The SDK starts it automatically in the browser. Includes backup and import utilities. |

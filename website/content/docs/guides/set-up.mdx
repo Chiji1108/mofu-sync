@@ -156,6 +156,52 @@ Open `migrations` to see the SQL. The next `open` applies it and records the mig
 
 ## Add sync
 
-Declare `sync: 'list'` in the table options, add `server: './generated/server.ts'` under `generate` in `mofu.config.ts` and run `pnpm exec mofu migrate --name share`. Existing rows stay private until assigned a list. Review [how to share existing rows](/docs/guides/existing-data).
+When you want to share rows, keep the starter and add two settings.
 
-The Worker uses the generated server file and `@mofu-sync/durable-objects`. [Give it an access policy](/docs/build/cloudflare), then [deploy it](/docs/guides/deploy). Connect [a signed-in client](/docs/sdk/clients) or run [two devices locally](/docs/sdk) first.
+1. In `mofu.schema.ts`, add `sync: 'list'` next to `key: 'id'` in the `todos` table options.
+2. In `mofu.config.ts`, add `server: './generated/server.ts'` next to `typescript` under `generate`.
+
+```sh
+pnpm exec mofu migrate --name share
+pnpm check
+```
+
+The migration adds a nullable `list` column. Existing rows stay private until [you assign them a list](/docs/guides/existing-data). To check your Node file before writing the migration, add `--from tasks.sqlite --preserve-data` to the migrate command.
+
+### Test two devices locally
+
+Save this as `sync.test.ts` beside `mofu.config.ts`. The starter links `@mofu-sync/testing` as a development dependency. Run `node --test sync.test.ts` from your project directory.
+
+```ts title="starter/sync.test.ts"
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { testWorker } from '@mofu-sync/testing/worker'
+import { open, todos } from './generated/mofu.ts'
+
+test('share a task and keep a private one', async () => {
+  await using worker = await testWorker()
+  await using phone = await open(worker.device())
+  await using laptop = await open(worker.device())
+  const home = phone.list('home')
+  const copy = laptop.list('home')
+  const pass = { signal: AbortSignal.timeout(10_000) }
+
+  await phone.insert(todos, { id: 'private', title: 'Journal', createdAt: 1 })
+  await home.insert(todos, { id: 'a', title: 'Buy tea', createdAt: 2 })
+  await home.sync(pass)
+  await copy.sync(pass)
+  assert.equal((await copy.find(todos, 'a'))?.title, 'Buy tea')
+  assert.equal(await laptop.find(todos, 'private'), undefined)
+
+  await copy.byKey(todos, 'a').update({ done: true })
+  await copy.sync(pass)
+  await home.sync(pass)
+  assert.equal((await home.find(todos, 'a'))?.done, true)
+})
+```
+
+The test opens two independent databases in memory. It runs your generated migrations on a temporary local Durable Object, without touching `tasks.sqlite`. The test Worker accepts one temporary account and goes away when the test exits. Try [dropping a reply or reordering writes](/docs/sdk/testing) next.
+
+### Connect a deployed Worker
+
+Use the same generated server module with `@mofu-sync/durable-objects`. [Verify the caller and set an access policy](/docs/build/cloudflare) in your own Worker, then [deploy to Cloudflare](/docs/guides/deploy). Connect [a signed-in client](/docs/sdk/clients) with the server URL, identity and token provider. Keep the test Worker in Node tests.

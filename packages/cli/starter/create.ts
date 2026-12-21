@@ -59,6 +59,7 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
     },
     devDependencies: {
       '@mofu-sync/cli': link('cli'),
+      '@mofu-sync/testing': link('testing'),
       ...versions(['@types/node', 'typescript', ...(ui ? ['vite', ...frameworks[ui].dev] : [])]),
     },
   })

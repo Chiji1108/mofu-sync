@@ -13,7 +13,7 @@
     "profile": "node profile.ts",
     "search": "node search.ts",
     "queries": "node queries.ts",
-    "test": "node local.ts && node observe.ts && node queries.ts && node search.ts && node profile.ts && node ../../native/test/run.ts node adopt.ts",
+    "test": "node --test sync.test.ts && node local.ts && node observe.ts && node queries.ts && node search.ts && node profile.ts && node ../../native/test/run.ts node adopt.ts",
     "build": "cf build"
   },
   "dependencies": {
@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@mofu-sync/cli": "workspace:*",
+    "@mofu-sync/testing": "workspace:*",
     "@types/node": "^24.0.0",
     "typescript": "^7.0.2",
     "@cloudflare/workers-types": "^5.20261208.1",

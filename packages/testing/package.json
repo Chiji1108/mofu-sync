@@ -3,19 +3,23 @@
   "type": "module",
   "private": true,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts"
   },
   "scripts": {
     "check": "tsc --noEmit",
     "test": "node --test --test-timeout=30000 'test/*.test.ts'"
   },
   "dependencies": {
-    "@mofu-sync/definition": "workspace:*"
+    "@mofu-sync/definition": "workspace:*",
+    "@mofu-sync/durable-objects": "workspace:*",
+    "esbuild": "^0.28.0",
+    "miniflare": "^5.20261208.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^7.0.2",
     "@mofu-sync/orm": "workspace:*"
   },
-  "description": "Simulate per-device outages and reorder or replay real HTTP sync requests in local tests"
+  "description": "Run generated Mofu actors locally and simulate outages, ordering and lost replies"
 }

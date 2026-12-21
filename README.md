@@ -66,7 +66,7 @@ The [protocol](website/content/docs/spec/index.md) is shared. Each language uses
 
 ## Verify
 
-Use [the local network test tools](website/content/docs/sdk/testing.mdx) to reproduce offline edits, reversed requests, lost replies and retransmission against a real Worker.
+To try your own generated server module with two in-memory SQLite devices, [start a temporary Worker in a Node test](website/content/docs/guides/set-up.mdx#test-two-devices-locally). Run `node --test examples/notes/sync.test.ts` for a complete example.\n\nUse [the local network test tools](website/content/docs/sdk/testing.mdx) to reproduce offline edits, reversed requests, lost replies and retransmission against a real Worker.
 
 ```sh
 pnpm -r check

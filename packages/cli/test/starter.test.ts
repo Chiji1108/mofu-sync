@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,7 +11,10 @@ function project(t: TestContext) {
   const cwd = mkdtempSync(join(tmpdir(), 'mofu-fresh-'))
   t.after(() => rmSync(cwd, { recursive: true, force: true }))
   const dir = join(cwd, 'an app')
-  const run = (...args: string[]) => execFileSync('pnpm', args, { cwd: dir, encoding: 'utf8' })
+  // A nested node --test skips all files if it inherits the outer runner.
+  const env = { ...process.env }
+  delete env.NODE_TEST_CONTEXT
+  const run = (...args: string[]) => execFileSync('pnpm', args, { cwd: dir, encoding: 'utf8', env })
   const create = (...args: string[]) =>
     execFileSync(process.execPath, [script, dir, ...args], { cwd, encoding: 'utf8' })
   return { cwd, dir, create, run }
@@ -31,8 +34,12 @@ test('a separate project starts with one linked runtime and can add sync later',
   const shared = local.replace("key: 'id'", "key: 'id', sync: 'list'")
   assert.notEqual(shared, local)
   writeFileSync(file, shared)
+  const config = join(dir, 'mofu.config.ts')
+  writeFileSync(config, readFileSync(config, 'utf8').replace('generate: {', "generate: {\n    server: './generated/server.ts',"))
   run('exec', 'mofu', 'migrate', '--name', 'share', '--from', 'tasks.sqlite', '--preserve-data')
+  copyFileSync(join(import.meta.dirname, '../starter/sync.test.ts'), join(dir, 'sync.test.ts'))
   run('check')
+  assert.match(run('exec', 'node', '--test', 'sync.test.ts'), /share a task and keep a private one/)
   assert.match(run('start'), /Buy tea/)
   const report = inspect()
   assert.deepEqual(report.migrations, ['0000_initial', '0001_share'])
