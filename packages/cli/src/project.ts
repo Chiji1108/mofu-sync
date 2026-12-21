@@ -492,9 +492,9 @@ function rustFile(b: Bundle) {
   ].join('\n')
 }
 
-export function sdkFiles(config: Project, dir: string): Map<string, string> {
+export function sdkFiles(config: Project, dir: string, preview?: History): Map<string, string> {
   const { schema, generate: to } = config
-  const history = checkedHistory(resolve(dir, config.migrations ?? 'migrations'), schema)
+  const history = preview ?? checkedHistory(resolve(dir, config.migrations ?? 'migrations'), schema)
   const bundle: Bundle = { schema, definitions: definitions(schema), migrations: history.device }
   const plans = queries(dir, config.queries, history)
   const files = new Map<string, string>()

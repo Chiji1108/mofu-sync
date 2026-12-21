@@ -106,3 +106,14 @@ export function constraintErrors(db: DatabaseSync, schema: SchemaIR) {
   }
   return errors
 }
+
+// SQLite rewrites column references but leaves named CHECK diagnostics and
+// trigger names unchanged. BEFORE triggers make the new name visible, even
+// for constraints originally created inline with the table.
+export function renamedChecks(table: string, column: ColumnIR, target: string, name: string) {
+  if (!column.constraints) return []
+  return [
+    ...triggers(table, column).map(t => 'DROP TRIGGER IF EXISTS ' + quote(t.name)),
+    ...triggers(target, { ...column, name }).map(t => t.sql),
+  ]
+}

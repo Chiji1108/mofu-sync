@@ -49,15 +49,41 @@ When SQLite names overlap with language keywords, the generator escapes the memb
 
 ## Rehearse the upgrade
 
+Preview a proposed change before creating a migration. After editing `mofu.schema.ts`, run the following command from the project directory.
+
+```sh
+pnpm exec mofu migrate --dry-run --from ./app.sqlite --preserve-data
+```
+
+The CLI prints the device and actor SQL, prepares your [named queries](/docs/sdk/sql) against the proposed schema and checks a private copy of your file. It writes no migration or SDK files. Omit `--from` and `--preserve-data` to check an empty database. When ready, replace `--dry-run` with `--name describe_the_change` to perform the same checks before writing the migration and SDKs. The original SQLite file changes only when your app opens it with the new SDK.
+
 Run `pnpm exec mofu check --from ./app.sqlite` after editing the schema and generating a migration. It opens the source read-only and uses SQLite's backup API to include committed WAL changes. The private temporary copy contains actual data and is removed when the command finishes. Use a trusted local directory with enough free space.
 
 1. Match the imported baseline or verify the migration checksums on a file already opened by Mofu.
 2. Apply pending device SQL on the copy. Check that each existing table retained its row count or gained rows, and that `user_version` and `application_id` stayed intact.
 3. Check storage classes, nullability, portable integer bounds and logical types. Flag preassigned actors before tracking has been installed. Run SQLite integrity and foreign key checks.
 
-For an additive migration, add `--preserve-data`. The CLI compares all original columns in each ordinary app table, including generated columns. It allows new columns and extra rows. It checks that each original combination of values and SQLite storage classes still occurs at least as often. This catches a changed BLOB, a key swap between different values, missing duplicates on a table without keys, and case changes even on a `NOCASE` column. Reports contain counts and schema names. The check can require space for two copies and a SQLite sort.
+For an additive migration or a declared rename, add `--preserve-data`. The CLI compares all original columns in each ordinary app table, including generated columns. It allows new columns and extra rows. It checks that each original combination of values and SQLite storage classes still occurs at least as often. This catches a changed BLOB, a key swap between different values, missing duplicates on a table without keys, and case changes even on a `NOCASE` column. Reports contain counts and schema names. The check can require space for two copies and a SQLite sort.
 
-Use the regular preview plus a mapping test for intentional renames, key conversions and data rewrites. The strict check ignores implicit rowids, virtual tables, shadow tables and Mofu metadata. Compare custom codecs and application invariants separately. The regular preview checks the JSON container shape of collection types. Keep a verified backup before upgrading a real file.
+Use the regular preview plus a mapping test for key conversions, custom SQL renames and data rewrites. The strict check ignores implicit rowids, virtual tables, shadow tables and Mofu metadata. Compare custom codecs and application invariants separately. The regular preview checks the JSON container shape of collection types. Keep a verified backup before upgrading a real file.
+
+## Rename a table or column
+
+Suppose an existing local project has a `todos` table with a `title` field. Change the declaration to `tasks` and `summary`. Update references, indexes and SQL files in the same edit. Use source names from the **previous** schema, even when renaming the table and field together.
+
+```sh
+pnpm exec mofu migrate --dry-run --from ./app.sqlite --preserve-data \
+  --rename todos=tasks --rename todos.title=summary
+pnpm exec mofu migrate --name task_names --from ./app.sqlite --preserve-data \
+  --rename todos=tasks --rename todos.title=summary
+pnpm exec mofu check --from ./app.sqlite --preserve-data
+```
+
+Mofu generates `ALTER TABLE` statements, keeps the mapping in the migration snapshot and follows each rename when comparing old values. Never edit an applied snapshot. A missing column is never assumed to be a rename. Each destination must be unused. This syntax covers simple names without dots or equals signs.
+
+You can rename a local table, its columns or a device-only column of a shared table. For a table you plan to share, rename it before or in the step that first enables sync. Mofu refuses to rename existing shared fields or actors this way. Their identifiers can be present in offline operations, confirmed rows and server history. Use an additive rollout and migrate values deliberately. Use `--device-sql` in a separate step for a custom rebuild.
+
+Check views, triggers and older app versions after any rename. SQLite can update references in an existing view. Use explicit aliases to preserve the view's output column names for another consumer.
 
 ## Check key comparisons
 

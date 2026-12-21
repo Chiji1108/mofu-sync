@@ -3,9 +3,10 @@ title: Change a schema
 description: Review device SQL, actor migrations and the sync contract together.
 ---
 
-Edit `mofu.schema.ts` first. For example, add `summary: text({ nullable: true })` to a task. A nullable column gives existing rows a defined value. Use `local(...)` for data that must stay on the device.
+Edit `mofu.schema.ts` first. For example, add `summary: text({ nullable: true })` to a task. A nullable column gives existing rows a defined value. Use `text().nullable().local()` for a private text column. For an existing SQLite project, [preview the upgrade or declare a rename](/docs/sdk/sqlite#rehearse-the-upgrade) on a copy first.
 
 ```sh
+pnpm exec mofu migrate --dry-run
 pnpm exec mofu migrate --name add_summary
 pnpm exec mofu check
 pnpm exec mofu generate --check

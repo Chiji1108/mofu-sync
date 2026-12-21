@@ -39,6 +39,11 @@ function rehearse() {
   // Reproduce the edits in this example. New fields have defaults or allow null.
   for (const file of ['mofu.schema.ts', 'mofu.config.ts']) copyFileSync(join(project, file), join(scratch, file))
   cpSync(join(project, 'queries'), join(scratch, 'queries'), { recursive: true })
+  const preview = cli('migrate', '--dry-run', '--from', source, '--preserve-data')
+  assert.match(preview, /ALTER TABLE "notes" ADD COLUMN "notebook"/)
+  assert.match(preview, /actor-notebook.sql/)
+  assert.match(preview, /All original rows/)
+  assert.deepEqual(readdirSync(join(scratch, 'migrations')), ['0000_baseline'])
   if (migrations.length === 2) {
     cli('migrate', '--name', 'share_notes')
   } else {

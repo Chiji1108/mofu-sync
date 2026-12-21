@@ -1,6 +1,7 @@
+import { renamePlan, type Rename } from './rename.ts'
 import { columnChecks, constrain, verifyChecks } from './constraints.ts'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual as equal } from 'node:util'
@@ -75,11 +76,11 @@ function tupleIndexes(ir: SchemaIR) {
 
 /** Neither a table rebuild nor a destructive rename is inferred from a
  * missing name. A migration that could lose rows needs an explicit plan. */
-export function difference(before: SchemaIR, after: SchemaIR): string[] {
-  const statements: string[] = []
+export function difference(original: SchemaIR, after: SchemaIR, renames: Rename[] = []): string[] {
+  const { previous: before, statements } = renamePlan(original, after, renames)
   const refuse = (object: string) => {
     throw new Error(
-      `Cannot safely migrate ${object}. Add a new nullable column or table, migrate its values explicitly and keep the original until verified. For a device rebuild you can supply reviewed SQL with --device-sql <file>.`,
+      `Cannot safely migrate ${object}. For a local rename use --rename old=new or --rename table.old=new. Otherwise add a new nullable column or table, migrate its values explicitly and keep the original until verified. For a device rebuild you can supply reviewed SQL with --device-sql <file>.`,
     )
   }
   const previous = indexes(before)
@@ -111,7 +112,7 @@ export function difference(before: SchemaIR, after: SchemaIR): string[] {
     if (!equal(v, previous.get(name))) {
       statements.push(`CREATE INDEX ${quote(name)} ON ${quote(v.table)} ${list(v.columns)}`)
     }
-  const old = tupleIndexes(before),
+  const old = tupleIndexes(original),
     next = tupleIndexes(after)
   for (const [name, v] of old) if (next.get(name) !== v) statements.push('DROP INDEX ' + quote(name))
   for (const [name, v] of next) if (old.get(name) !== v) statements.push(v)
@@ -135,35 +136,102 @@ export function actorSchema(ir: SchemaIR, actor: string): SchemaIR {
   return { version: 1, tables }
 }
 
-type Snapshot = { schema: SchemaIR; baseline?: Migration['baseline'] }
-export type History = { schema: SchemaIR; device: Migration[]; actors: Record<string, Migration[]> }
+type Snapshot = { schema: SchemaIR; baseline?: Migration['baseline']; renames?: Rename[] }
+export type History = {
+  schema: SchemaIR
+  device: Migration[]
+  actors: Record<string, Migration[]>
+  renames: Record<string, Rename[]>
+}
 const start = (): SchemaIR => ({ version: 1, tables: [] })
 const delimiter = '\n-- mofu:next\n'
 const sql = (statements: string[]) => statements.map((s) => s + ';').join(delimiter) + '\n'
 const json = (x: unknown) => JSON.stringify(x, null, 2) + '\n'
 const actorNames = (ir: SchemaIR) => definitions(ir).map((d) => d.manifest.actor)
 
+// A preview, a newly written step and a subsequent CLI run must see the
+// same SQL boundaries, checksums and rename history.
+function append(result: History, name: string, read: (file: string) => string) {
+  const snapshot: Snapshot = JSON.parse(read('schema.json'))
+  validateSchema(snapshot.schema)
+  const renames = snapshot.renames
+  if (renames) {
+    renamePlan(result.schema, snapshot.schema, renames)
+    result.renames[name] = renames
+  }
+  const migration = (file: string, baseline?: Migration['baseline']): Migration => {
+    const text = read(file)
+    const hash = createHash('sha256').update(JSON.stringify(snapshot.schema))
+    if (renames && file === 'device.sql') hash.update(JSON.stringify(renames))
+    const checksum = hash.update(text).digest('hex')
+    return { name, checksum, statements: text.trim() ? text.trim().split(delimiter) : [], ...(baseline && { baseline }) }
+  }
+  result.device.push(migration('device.sql', snapshot.baseline))
+  for (const actor of actorNames(snapshot.schema)) (result.actors[actor] ??= []).push(migration('actor-' + actor + '.sql'))
+  result.schema = snapshot.schema
+}
+
 export function history(dir: string): History {
-  const result: History = { schema: start(), device: [], actors: Object.create(null) }
+  const result: History = { schema: start(), device: [], actors: Object.create(null), renames: Object.create(null) }
   if (!existsSync(dir)) return result
-  const names = readdirSync(dir)
-    .filter((name) => /^\d+_/.test(name))
-    .sort()
+  const names = readdirSync(dir).filter((name) => /^\d+_/.test(name)).sort()
   for (const [n, name] of names.entries()) {
     if (!name.startsWith(String(n).padStart(4, '0') + '_')) throw new Error('Unexpected migration order at ' + name)
-    const read = (file: string) => readFileSync(join(dir, name, file), 'utf8')
-    const snapshot: Snapshot = JSON.parse(read('schema.json'))
-    validateSchema(snapshot.schema)
-    const migration = (file: string, baseline?: Migration['baseline']): Migration => {
-      const text = read(file)
-      const checksum = createHash('sha256').update(JSON.stringify(snapshot.schema)).update(text).digest('hex')
-      return { name, checksum, statements: text.trim() ? text.trim().split(delimiter) : [], ...(baseline && { baseline }) }
-    }
-    result.device.push(migration('device.sql', snapshot.baseline))
-    for (const actor of actorNames(snapshot.schema)) (result.actors[actor] ??= []).push(migration('actor-' + actor + '.sql'))
-    result.schema = snapshot.schema
+    append(result, name, file => readFileSync(join(dir, name, file), 'utf8'))
   }
   return result
+}
+
+export type MigrationPlan = { name: string; files: Map<string, string>; history: History }
+
+type Options = { baseline?: Migration['baseline']; deviceSQL?: string; renames?: Rename[] }
+
+export function planMigration(
+  dir: string,
+  schema: SchemaIR,
+  label: string,
+  { baseline, deviceSQL, renames = [] }: Options = {},
+): MigrationPlan | undefined {
+  if (!/^[a-zA-Z0-9_-]+$/.test(label)) throw new Error('Use letters, digits, underscores or hyphens in the migration name')
+  validateSchema(schema)
+  const last = history(dir)
+  if (deviceSQL !== undefined) {
+    if (!deviceSQL.trim() || baseline) throw new Error('Supply nonempty device SQL after the baseline')
+    if (renames.length) throw new Error('Use --rename separately from --device-sql')
+    deviceSQL = deviceSQL.replaceAll('\r\n', '\n').trim() + '\n'
+  }
+  if (last.device.length && equal(schema, last.schema) && !deviceSQL && !renames.length) return
+  if (baseline && (last.device.length || renames.length)) throw new Error('Import a baseline into an empty migrations folder')
+  const files = new Map([
+    ['schema.json', json({ schema, ...(baseline && { baseline }), ...(renames.length && { renames }) })],
+    ['device.sql', baseline ? sql(baseline.map((b) => b.sql)) : (deviceSQL ?? sql(difference(last.schema, schema, renames)))],
+  ])
+  for (const actor of actorNames(last.schema))
+    if (!actorNames(schema).includes(actor)) throw new Error(`Cannot silently remove actor "${actor}"`)
+  for (const actor of actorNames(schema)) {
+    const from = actorSchema(last.schema, actor)
+    const to = actorSchema(schema, actor)
+    files.set('actor-' + actor + '.sql', sql(difference(from, to)))
+  }
+  const name = String(last.device.length).padStart(4, '0') + '_' + label
+  append(last, name, file => files.get(file)!)
+  verify(schema, last.device)
+  for (const actor of actorNames(schema)) verify(actorSchema(schema, actor), last.actors[actor]!)
+  return { name, files, history: last }
+}
+
+export function saveMigration(dir: string, { name, files }: MigrationPlan) {
+  const path = resolve(dir, name)
+  mkdirSync(dir, { recursive: true })
+  const staging = mkdtempSync(join(dir, '.mofu-'))
+  try {
+    for (const [file, content] of files) writeFileSync(join(staging, file), content, { flag: 'wx' })
+    if (existsSync(path)) throw new Error('Migration already exists at ' + path)
+    renameSync(staging, path)
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+  return name
 }
 
 export function writeMigration(
@@ -173,43 +241,8 @@ export function writeMigration(
   baseline?: Migration['baseline'],
   deviceSQL?: string,
 ): string | undefined {
-  if (!/^[a-zA-Z0-9_-]+$/.test(label)) throw new Error('Use letters, digits, underscores or hyphens in the migration name')
-  validateSchema(schema)
-  const last = history(dir)
-  if (deviceSQL !== undefined) {
-    if (!deviceSQL.trim() || baseline) throw new Error('Supply nonempty device SQL after the baseline')
-    deviceSQL = deviceSQL.replaceAll('\r\n', '\n').trim() + '\n'
-  }
-  if (last.device.length && equal(schema, last.schema) && !deviceSQL) return
-  if (baseline && last.device.length) throw new Error('Import a baseline into an empty migrations folder')
-  const change = (next: SchemaIR, previous: SchemaIR = last.schema) => sql(difference(previous, next))
-  const files = new Map([
-    ['schema.json', json({ schema, ...(baseline && { baseline }) })],
-    ['device.sql', baseline ? sql(baseline.map((b) => b.sql)) : (deviceSQL ?? change(schema))],
-  ])
-  for (const actor of actorNames(last.schema))
-    if (!actorNames(schema).includes(actor)) throw new Error(`Cannot silently remove actor "${actor}"`)
-  for (const actor of actorNames(schema)) {
-    const from = actorSchema(last.schema, actor)
-    const to = actorSchema(schema, actor)
-    files.set('actor-' + actor + '.sql', change(to, from))
-  }
-  const name = String(last.device.length).padStart(4, '0') + '_' + label
-  // Catch malformed or incomplete rebuilds before publishing a new step.
-  const plan = (file: string): Migration => ({
-    name,
-    checksum: '',
-    statements: files.get(file)!.trim().split(delimiter).filter(Boolean),
-    ...(file === 'device.sql' && baseline && { baseline }),
-  })
-  verify(schema, [...last.device, plan('device.sql')])
-  for (const actor of actorNames(schema))
-    verify(actorSchema(schema, actor), [...(last.actors[actor] ?? []), plan('actor-' + actor + '.sql')])
-  const path = resolve(dir, name)
-  mkdirSync(dir, { recursive: true })
-  mkdirSync(path)
-  for (const [file, content] of files) writeFileSync(join(path, file), content, { flag: 'wx' })
-  return name
+  const plan = planMigration(dir, schema, label, { baseline, deviceSQL })
+  return plan && saveMigration(dir, plan)
 }
 
 /** Prove the committed migrations make the current physical projection

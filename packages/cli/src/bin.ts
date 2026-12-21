@@ -10,7 +10,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { breaks, manifestOf, type Manifest } from '@mofu-sync/definition'
 import { definitions } from '@mofu-sync/definition/schema'
-import { checkedHistory, writeMigration } from './migrations.ts'
+import { checkedHistory, planMigration, saveMigration, type History } from './migrations.ts'
+import { parseRenames } from './rename.ts'
 import { init } from './init.ts'
 import { pull } from './pull.ts'
 import { preview } from './preview.ts'
@@ -23,6 +24,10 @@ const usage = `mofu init [--local]    start a schema and project configuration, 
 mofu pull --from <db>  read SQLite and write an editable schema and a baseline
 mofu migrate --name <change> [--device-sql <file>]
                        write a migration for the device and each actor and generate SDKs
+mofu migrate --dry-run print proposed SQL and validate all targets without writing any files
+  --rename <old=new>   rename a local table or a column (table.old=new), repeat for each rename
+  --from <db> [--preserve-data]
+                       test the proposed migration on a private copy before writing it
 mofu generate          write the manifests and each platform's file
 mofu generate --check  fail if generated files are stale
 mofu generate --watch  regenerate when the configuration, imports or SQL files change
@@ -42,6 +47,8 @@ const { values, positionals } = parseArgs({
     local: { type: 'boolean', default: false },
     help: { type: 'boolean', short: 'h' },
     'device-sql': { type: 'string' },
+    'dry-run': { type: 'boolean', default: false },
+    rename: { type: 'string', multiple: true },
     from: { type: 'string' },
     'preserve-data': { type: 'boolean' },
     name: { type: 'string' },
@@ -59,14 +66,15 @@ if (values.help) {
 if (
   positionals.length !== 1 ||
   (values.local && positionals[0] !== 'init') ||
-  (values['device-sql'] !== undefined && positionals[0] !== 'migrate') ||
+  ((values['device-sql'] !== undefined || values['dry-run'] || values.rename || values.name !== undefined)
+    && positionals[0] !== 'migrate') ||
   (values.targets !== undefined && !['pull', 'init'].includes(positionals[0]!)) ||
   !['init', 'pull', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
   (positionals[0] === 'breaking') !== (values.against !== undefined) ||
   (positionals[0] === 'pull' && !values.from) ||
-  (values.from !== undefined && (!values.from || !['pull', 'check'].includes(positionals[0]!))) ||
-  (values['preserve-data'] && (positionals[0] !== 'check' || !values.from)) ||
-  (positionals[0] === 'migrate') !== !!values.name ||
+  (values.from !== undefined && (!values.from || !['pull', 'check', 'migrate'].includes(positionals[0]!))) ||
+  (values['preserve-data'] && (!['migrate', 'check'].includes(positionals[0]!) || !values.from)) ||
+  (positionals[0] === 'migrate' && !values.name && !values['dry-run']) ||
   (values.check && positionals[0] !== 'generate') ||
   (values.watch && (positionals[0] !== 'generate' || values.check))
 ) {
@@ -119,33 +127,54 @@ const app = (
 ).default
 if (!app?.schema || !app.generate) stop(`${values.config} must export default project({ schema, generate: { … } })`)
 const config = { definitions: attempt(() => definitions(app.schema)), manifests: app.manifests ?? 'sync' }
-if (values.name) {
-  const reviewed =
-    values['device-sql'] !== undefined ? await readFile(values['device-sql'], 'utf8').catch((e) => stop(e.message)) : undefined
-  const name = attempt(() =>
-    writeMigration(resolve(dir, app.migrations ?? 'migrations'), app.schema, values.name!, undefined, reviewed),
+async function inspectDatabase(history: History) {
+  if (!values.from) return
+  const preserveData = values['preserve-data']
+  const result = await preview(resolve(values.from), history, { preserveData }).catch((e: Error) => stop(e.message))
+  for (const { name, original, from, to } of result.tables) {
+    const label = original ? `"${original}" → "${name}"` : `"${name}"`
+    note(`${label} rows before ${from}, after ${to}`)
+  }
+  if (preserveData) ok('All original rows, column values and storage classes were preserved.')
+  ok(
+    `Verified ${result.applied.length} pending migrations on a temporary copy. Integrity and foreign keys passed. user_version remains ${result.userVersion}.`,
   )
-  if (name) ok('Wrote ' + name + '. Review the SQL before deploying.')
-  else ok('Schema unchanged')
+  note('The source is unchanged. Review data transformations and test the generated SDK before rollout.')
+}
+
+const migrations = resolve(dir, app.migrations ?? 'migrations')
+let outputs: Map<string, string> | undefined
+if (positionals[0] === 'migrate') {
+  const deviceSQL =
+    values['device-sql'] !== undefined ? await readFile(values['device-sql'], 'utf8').catch((e) => stop(e.message)) : undefined
+  const plan = attempt(() => planMigration(migrations, app.schema, values.name ?? 'preview', {
+    deviceSQL, renames: parseRenames(values.rename ?? []),
+  }))
+  const pending = plan?.history ?? attempt(() => checkedHistory(migrations, app.schema))
+  if (!plan) ok('Schema unchanged')
+  if (plan && values['dry-run']) {
+    for (const [file, text] of plan.files) {
+      if (file.endsWith('.sql')) console.log('-- ' + plan.name + '/' + file + '\n' + (text.trim() || '-- No SQL changes') + '\n')
+    }
+  }
+  // A stale SQL query or a failed preservation check must leave no half step.
+  outputs = attempt(() => sdkFiles(app, dir, pending))
+  await inspectDatabase(pending)
+  if (values['dry-run']) {
+    ok('Dry run complete. No migration or SDK files were written.')
+    process.exit(0)
+  }
+  if (plan) ok('Wrote ' + attempt(() => saveMigration(migrations, plan)) + '. Review the SQL before deploying.')
 }
 if (positionals[0] === 'check') {
-  const h = attempt(() => checkedHistory(resolve(dir, app.migrations ?? 'migrations'), app.schema))
+  const h = attempt(() => checkedHistory(migrations, app.schema))
   const plans = attempt(() => queries(dir, app.queries, h))
   if (plans.length) ok('Checked ' + plans.length + ' SQL statements against the migrated schema')
   const actors = Object.keys(h.actors).length
   ok(
     `Verified ${h.device.length} device migration${h.device.length === 1 ? '' : 's'} and schemas for ${actors} actor${actors === 1 ? '' : 's'}`,
   )
-  if (values.from) {
-    const preserveData = values['preserve-data']
-    const result = await preview(resolve(values.from), h, { preserveData }).catch((e: Error) => stop(e.message))
-    for (const { name, from, to } of result.tables) note(`"${name}" rows before ${from}, after ${to}`)
-    if (preserveData) ok('All original rows, column values and storage classes were preserved.')
-    ok(
-      `Verified ${result.applied.length} pending migrations on a temporary copy. Integrity and foreign keys passed. user_version remains ${result.userVersion}.`,
-    )
-    note('The source is unchanged. Review data transformations and test the generated SDK before rollout.')
-  }
+  await inspectDatabase(h)
   process.exit(0)
 }
 const shown = (path: string) => relative(process.cwd(), path) || '.'
@@ -205,8 +234,7 @@ if (positionals[0] === 'breaking') {
   process.exit(failed ? 1 : 0)
 }
 
-async function generate(project: Project) {
-  const files = sdkFiles(project, dir)
+async function generate(project: Project, files = sdkFiles(project, dir)) {
   const stale: string[] = []
 
   for (const [path, text] of files) {
@@ -275,5 +303,5 @@ if (process.env.MOFU_WATCH_QUERIES === '1' && app.queries && positionals[0] === 
   watcher.on('error', error => stop(error.message))
   run()
 } else {
-  await generate(app).catch((error: Error) => stop(error.message))
+  await generate(app, outputs).catch((error: Error) => stop(error.message))
 }

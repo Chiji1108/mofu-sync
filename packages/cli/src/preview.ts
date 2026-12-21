@@ -1,3 +1,4 @@
+import { renamed, type Rename } from './rename.ts'
 import { constraintErrors } from './constraints.ts'
 import { constants, copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -83,7 +84,7 @@ function rows(db: DatabaseSync) {
 // Compare multisets, including duplicates on tables without keys. SQLite
 // groups integer 1 with real 1.0 unless the storage class participates.
 // Explicit BINARY overrides NOCASE and other declared collations.
-function preservationErrors(db: DatabaseSync, original: string, before: Map<string, number>, after: Map<string, number>) {
+function preservationErrors(db: DatabaseSync, original: string, before: Map<string, number>, after: Map<string, number>, mappings: Rename[][]) {
   db.prepare('ATTACH DATABASE ? AS original').run(original)
   db.exec('PRAGMA query_only=ON')
   const fields = db.prepare('SELECT name FROM pragma_table_xinfo(?, ?) WHERE hidden <> 1 ORDER BY cid')
@@ -91,19 +92,21 @@ function preservationErrors(db: DatabaseSync, original: string, before: Map<stri
   const errors: string[] = []
   for (const [name, count] of before) {
     const table = quote(name)
-    if (!after.has(name)) {
+    const next = renamed(name, mappings)
+    if (!after.has(next.table)) {
       errors.push('Missing original table ' + table)
       continue
     }
     const old = columns(name, 'original')
-    const current = new Set(columns(name, 'main'))
-    const removed = old.filter((column) => !current.has(column))
+    const current = new Set(columns(next.table, 'main'))
+    const removed = old.filter((column) => !current.has(next.column(column)))
     if (removed.length) {
       errors.push(table + ' is missing original columns ' + removed.map(quote).join(', '))
       continue
     }
     if (!count) continue
     const select = old.map((column, i) => '+' + quote(column) + ' AS v' + i).join(', ')
+    const mapped = old.map((column, i) => '+' + quote(next.column(column)) + ' AS v' + i).join(', ')
     const group = old.map((_, i) => 'v' + i + ' COLLATE BINARY, typeof(v' + i + ')').join(', ')
     const missing = scalar(
       db,
@@ -111,7 +114,7 @@ function preservationErrors(db: DatabaseSync, original: string, before: Map<stri
       SELECT sum(weight) AS lost FROM (
         SELECT 1 AS weight, ${select} FROM original.${table}
         UNION ALL
-        SELECT -1 AS weight, ${select} FROM main.${table}
+        SELECT -1 AS weight, ${mapped} FROM main.${quote(next.table)}
       ) GROUP BY ${group} HAVING sum(weight) > 0
     )`,
     )
@@ -164,15 +167,18 @@ export async function preview(path: string, history: History, { preserveData = f
         errors.push('The migration changed user_version or application_id')
       if (db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check !== 'ok') errors.push('SQLite integrity_check failed')
       if (db.prepare('PRAGMA foreign_key_check').get()) errors.push('SQLite foreign_key_check found a broken reference')
-      if (preserveData) errors.push(...preservationErrors(db, original, before, after))
-      const tables = [...new Set([...before.keys(), ...after.keys()])].map((name) => {
-        const from = before.get(name) ?? 0,
+      const mappings = pending.map(m => history.renames[m.name] ?? [])
+      if (preserveData) errors.push(...preservationErrors(db, original, before, after, mappings))
+      const originalNames = new Map([...before.keys()].map(name => [renamed(name, mappings).table, name]))
+      const tables = [...new Set([...originalNames.keys(), ...after.keys()])].map((name) => {
+        const original = originalNames.get(name)
+        const from = original === undefined ? 0 : before.get(original)!,
           to = after.get(name) ?? 0
         if (from > to)
           errors.push(
             `${quote(name)} would lose ${from - to} ${from - to === 1 ? 'row' : 'rows'} (${from} to ${to}). Review the migration or explicit remapping.`,
           )
-        return { name, from, to }
+        return { name, from, to, ...(original && original !== name && { original }) }
       })
       if (errors.length) throw new Error('The migration preview found problems\n' + errors.join('\n'))
       return { applied: pending.map((m) => m.name), tables, userVersion }

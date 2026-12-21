@@ -14,11 +14,14 @@ Run `pnpm exec mofu` inside a package with `@mofu-sync/cli`. Pass `--config path
 | `mofu migrate --name change` | Plan device and actor SQL, record a migration and regenerate SDKs. |
 | `mofu migrate --name change --device-sql upgrade.sql` | Use reviewed SQL for the device side of a [manual migration](/docs/guides/existing-data). |
 | `mofu generate` | Generate selected SDKs, the Schema IR and per-actor contracts. Read the [extension dependency list](/docs/sdk/extensions) when present. |
+| `mofu migrate --dry-run` | Print proposed device and actor SQL. Verify migrations, named queries and code generation without writing outputs. |
+| `mofu migrate --name edit --from app.sqlite --preserve-data` | Rehearse the migration on a private copy before creating files. Combine with `--dry-run` to preview it. |
+| `--rename todos=tasks --rename todos.title=summary` | [Rename a local table or column](/docs/sdk/sqlite#rename-a-table-or-column). Pass one option per change to `mofu migrate`. |
 | `mofu generate --watch` | Regenerate on configuration, import and `.sql` changes. |
 | `mofu generate --check` | Compare configured outputs without overwriting them. |
 | `mofu check` | Execute migration history on fresh SQLite and validate the result for the device and every actor. |
 | `mofu check --from app.sqlite` | [Rehearse a device upgrade](/docs/sdk/sqlite#rehearse-the-upgrade) on a temporary SQLite backup. Compare row counts, values against the schema, integrity and foreign keys. |
-| `mofu check --from app.sqlite --preserve-data` | Verify that all original application rows and column values, including duplicates and SQLite storage classes, survive. Use this for additive migrations. |
+| `mofu check --from app.sqlite --preserve-data` | Verify that all original application rows and column values, including duplicates and SQLite storage classes, survive. Use this for additive migrations and declared renames. |
 | `mofu breaking --against COMMIT` | Compare the current schema's actor manifests against a Git revision. Use the same manifests directory. |
 
 `init` and `pull` accept `--targets server,typescript,swift,kotlin,rust`. Select any subset by name. Neither command installs platform dependencies. `--help` prints usage.
