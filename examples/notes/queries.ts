@@ -13,7 +13,11 @@ const live = request.watch()
 const stop = live.subscribe(() => {
   if (live.current.state === 'ready') console.table(live.current.value)
 })
-await home.insert(comments, { id: 'one', note: 'tea', body: 'Hello' })
+await home.transaction(async tx => {
+  await tx.insert(comments, { id: 'one', note: 'tea', body: 'Hello' })
+  const row = await queries.noteStats(tx, { minimum: 0, limit: 5 }).first()
+  assert.equal(row?.replies, 1)
+})
 const stats = await request.all()
 assert.equal(stats[0]?.replies, 1)
 stop()

@@ -45,7 +45,7 @@ import {
   quote,
 } from './table.ts'
 import { migrate } from './migrate.ts'
-import { bound, statement } from './statement.ts'
+import { reentry, bound, statement } from './statement.ts'
 export {
   defineTable,
   add,
@@ -364,6 +364,21 @@ export class Store<S extends object> extends Session {
     this.shutdown = shutdown
     this.localOnly = localOnly
   }
+  // Only hold the synchronous guard until the callback yields. Holding it
+  // across await would reject unrelated UI events on the same connection.
+  private invoking = false
+  private invoke<A extends unknown[], T>(body: (...args: A) => T, ...args: A): T {
+    const previous = this.invoking
+    this.invoking = true
+    try {
+      return body(...args)
+    } finally {
+      this.invoking = previous
+    }
+  }
+  private insideCallback() {
+    return this.invoking || this.db.inTransactionCallback?.()
+  }
   /** Generated SELECTs must coexist with a concurrent SQLite WAL writer. */
   override query(tables: string[], query: string, args?: SQLValue[], extra?: (tables: string[]) => void) {
     return this.snapshot(async (sql) => {
@@ -378,12 +393,13 @@ export class Store<S extends object> extends Session {
   }
   snapshot<T>(body: (sql: Run) => Promise<T>): Promise<T> {
     if (this.closed) throw new Error('Database closed')
+    if (this.insideCallback()) return Promise.reject(reentry())
     const run = async (sql: Run) => {
       let active = true
       const readOnly = Number((await sql('PRAGMA query_only'))[0]?.query_only) === 1
       if (!readOnly) await sql('PRAGMA query_only=ON')
       try {
-        return await body((query, params) => {
+        return await this.invoke(body, (query, params) => {
           if (!active) throw new Error('The read transaction ended')
           return sql(statement(query, true), params)
         })
@@ -445,12 +461,12 @@ export class Store<S extends object> extends Session {
     read: (reader: Reader<D>) => Promise<T>,
     scope?: { definition: D; id: string },
   ) {
-    return new ReadRequest<T, D>(this, read, scope, this.db.readTables?.bind(this.db), !!this.db.observe)
+    return new ReadRequest<T, D>(this, reader => this.invoke(read, reader), scope, this.db.readTables?.bind(this.db), !!this.db.observe)
   }
   /** Recover rejected edits in the transaction that consumes their outcome. */
   onFailedChange(listener: (failed: FailedChange<S>, tx: Session) => unknown) {
     if (!this.sync) throw new Error('Open this database with a server and identity to receive sync outcomes')
-    return this.sync.onFailedChange(listener)
+    return this.sync.onFailedChange((failed, tx) => this.invoke(listener, failed, tx))
   }
   actor<D extends Definition>(definition: D, id: string) {
     if (!this.sync) throw new Error('Open this database with a server and identity to sync')
@@ -461,10 +477,12 @@ export class Store<S extends object> extends Session {
   }
   transaction<T>(body: (tx: Session) => Promise<T>): Promise<T> {
     if (this.closed) throw new Error('Database closed')
+    if (this.insideCallback()) return Promise.reject(reentry())
     return this.db.transaction(async (sql) => {
       let active = true
       try {
-        return await body(
+        return await this.invoke(
+          body,
           new Session((q, args) => {
             if (!active) throw new Error('Transaction ended')
             return sql(statement(q), args)
@@ -479,7 +497,7 @@ export class Store<S extends object> extends Session {
     this.checkActor(definition, id)
     return this.transaction(async (tx) => {
       await tx.sql('INSERT INTO mofu_atomic SELECT 1,seq+1,?,0 FROM mofu_client', [definition.manifest.actor + '/' + id])
-      const result = await body(tx)
+      const result = await this.invoke(body, tx)
       await tx.sql('DELETE FROM mofu_atomic')
       return result
     })
@@ -488,12 +506,14 @@ export class Store<S extends object> extends Session {
    * Keep the image private. Do not use a backup as a second active replica. */
   async export(): Promise<Uint8Array<ArrayBuffer>> {
     if (this.closed) throw new Error('Database closed')
+    if (this.insideCallback()) throw reentry()
     if (!this.db.export) throw new Error('This SQLite adapter does not support exporting a backup')
     return this.db.export()
   }
   /** Release listeners immediately. A file opened by the SDK also drains
    * outstanding transactions and releases its SQLite connection. */
   close(options?: { force?: boolean }): Promise<void> {
+    if (this.insideCallback()) return Promise.reject(reentry())
     if (!this.closed) {
       this.closed = true
       this.sync?.close()

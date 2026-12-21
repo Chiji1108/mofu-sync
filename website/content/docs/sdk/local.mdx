@@ -170,6 +170,22 @@ An upsert without a generated key creates a new row each time. To update a speci
 
 SQLite may reuse deleted IDs. `mofu pull` preserves an existing `AUTOINCREMENT` declaration and its sequence on the original database. Different devices allocate IDs independently. For a shared table, use a [globally unique ID](/docs/sdk/relationships) or plan a [key migration](/docs/sdk/sqlite) first.
 
+## Read your writes in a transaction
+
+Pass the transaction to helpers that participate in the same operation. In TypeScript, both ORM methods and [checked SQL](/docs/sdk/sql) accept the scoped transaction.
+
+```ts title="notes/queries.ts"
+await home.transaction(async tx => {
+  await tx.insert(comments, { id: 'one', note: 'tea', body: 'Hello' })
+  const row = await queries.noteStats(tx, { minimum: 0, limit: 5 }).first()
+  assert.equal(row?.replies, 1)
+})
+```
+
+The transaction owns its connection until the callback settles. Use `tx` for every read and write inside it. In a [read request](/docs/sdk/requests), use `reader`. Wait for the callback to finish before syncing, exporting a backup or closing the database. Awaiting another operation on the outer database can make the callback wait for itself.
+
+The Node driver detects reentry across `await`. The browser ORM detects direct calls before the callback yields. After `await`, a browser cannot reliably distinguish a nested call from a different UI event. Keep passing `tx` or `reader` to async helpers. Independent operations can still queue normally.
+
 ## Select and aggregate
 
 Fetch only the fields a screen needs. For a breakdown by star status, sum the views and average the ratings in SQLite. Order the groups by total views. The same selection supports `.all()`, `.first()` and `.watch()`. Every example reads the current notebook, including offline edits.

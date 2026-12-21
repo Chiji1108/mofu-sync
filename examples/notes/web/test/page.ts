@@ -63,6 +63,16 @@ async function run() {
   const db = await open('notes.sqlite')
   try {
     const home = db.notebook('home')
+    // A mistake in one callback must not hold the transaction lock for all tabs.
+    for (const action of [
+      () => home.transaction(() => home.find(notes, '1')),
+      () => home.request(() => home.from(notes).all()).get(),
+      () => home.atomic(() => db.export()),
+      () => db.transaction(() => db.close()),
+    ]) {
+      const rejected = await action().then(() => false, error => /transaction callback.*tx.*reader/i.test(error.message))
+      if (!rejected) throw Error('A transaction queued work on itself')
+    }
     await db.sql`INSERT INTO notes(id, title, notebook) VALUES (${'1'}, ${'Apple'}, ${home.id})`
     await home.insert(comments, { id: 'c1', note: '1', body: 'Good' })
     const selections = queries.pickedNotes(home, { ids: ['1', ...Array<string>(50_000).fill('other')], minimum: 0, maximum: 5 })

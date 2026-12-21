@@ -55,6 +55,9 @@ export type Database<X = unknown> = Transactions<X> & {
    * no sooner than they are shown.
    */
   committed(listener: () => void): () => void
+  /** True only for work originating inside this connection's active callback.
+   * A busy connection alone is insufficient: independent callers may queue. */
+  inTransactionCallback?(): boolean
   /** An optional read snapshot that can coexist with WAL writers. */
   readTransaction?: Transactions<X>['transaction']
   /** Standalone SQLite image taken at a committed snapshot, if supported. */

@@ -1,6 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { constants, DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type { Database, Run } from '@mofu-sync/client'
-import { statement } from './statement.ts'
+import { reentry, statement } from './statement.ts'
 
 // Never replace the host's authorizer on a caller-supplied connection.
 // Preparing a SELECT reports reads in subqueries and views, including
@@ -27,6 +28,10 @@ export function sqlite(
   const db = typeof source === 'string' ? new DatabaseSync(source) : source
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON')
   const listeners = new Set<() => void>()
+  // Distinguish reentry through await from a concurrent task that should
+  // simply wait for this write. Descendants may still run after commit.
+  const callback = new AsyncLocalStorage<{ active: boolean }>()
+  const inTransactionCallback = () => callback.getStore()?.active === true
   let last: Promise<unknown> = Promise.resolve()
   const changes = db.prepare('SELECT total_changes() AS n')
   const data = db.prepare('PRAGMA data_version')
@@ -81,15 +86,16 @@ export function sqlite(
     }
   }
   function transaction<T>(begin: string, body: (sql: Run, db: DatabaseSync) => Promise<T>): Promise<T> {
+    if (inTransactionCallback()) return Promise.reject(reentry())
     if (closed) return Promise.reject(new Error('Database closed'))
     const run = last.then(async () => {
       db.exec(begin)
       const before = changes.get()!.n
       let result
-      let active = true
+      const state = { active: true }
       try {
-        result = await body(async (query, params = []) => {
-          if (!active) throw new Error('The transaction ended')
+        const sql: Run = async (query, params = []) => {
+          if (!state.active) throw new Error('The transaction ended')
           // An ON CONFLICT ROLLBACK constraint can end the transaction
           // even if the app catches the constraint error and keeps writing.
           if (!db.isTransaction) throw new Error('SQLite rolled back the transaction')
@@ -99,13 +105,14 @@ export function sqlite(
           if (s.columns().length) return s.all(...args)
           s.run(...args)
           return []
-        }, db)
+        }
+        result = await callback.run(state, body, sql, db)
         db.exec('COMMIT')
       } catch (e) {
         if (db.isTransaction) db.exec('ROLLBACK')
         throw e
       } finally {
-        active = false
+        state.active = false
       }
       const after = changes.get()!.n
       if (after !== before) {
@@ -126,10 +133,12 @@ export function sqlite(
     await new Promise<void>((done) => setImmediate(done))
     closed = true
     await last
+    callback.disable()
     if (typeof source === 'string') db.close()
   }
-  const close = () => closing ??= drain()
+  const close = () => inTransactionCallback() ? Promise.reject(reentry()) : (closing ??= drain())
   return {
+    inTransactionCallback,
     export: () => transaction('BEGIN DEFERRED', async (sql) => {
       // Pin a snapshot, including committed pages still in the WAL.
       await sql('SELECT count(*) FROM main.sqlite_schema')

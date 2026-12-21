@@ -92,3 +92,46 @@ test('the documented Node backup checks integrity and cannot overwrite earlier e
   await using restored = await open(file)
   assert.equal((await restored.find(notes, 'local'))?.title, 'Before')
 })
+
+test('a callback cannot enqueue a nested operation behind itself, including after await', { timeout: 4_000 }, async () => {
+  await using db = await open(':memory:')
+  const home = db.notebook('work')
+  const message = /transaction callback.*tx.*reader/i
+  await assert.rejects(home.transaction(async tx => {
+    await tx.insert(notes, { id: 'one', title: 'ROLLBACK' })
+    await home.find(notes, 'one')
+  }), message)
+  assert.equal(await home.find(notes, 'one'), undefined)
+  await assert.rejects(home.request(async reader => {
+    await reader.from(notes).count()
+    return home.from(notes).all()
+  }).get(), message)
+  await assert.rejects(home.atomic(async () => db.export()), message)
+  await assert.rejects(db.transaction(async () => db.close()), message)
+  await home.insert(notes, { id: 'two', title: 'Still usable' })
+  assert.equal((await home.find(notes, 'two'))?.title, 'Still usable')
+})
+
+test('calls from an independent task queue normally and a child can reenter after commit', { timeout: 4_000 }, async () => {
+  await using db = await open(':memory:')
+  await using peer = await open(':memory:')
+  const ready = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const after = Promise.withResolvers<void>()
+  const change = db.transaction(async tx => {
+    await peer.insert(notes, { id: '1', title: 'Other connection' })
+    assert.equal(await peer.from(notes).count(), 1)
+    const later = after.promise.then(() => db.find(notes, '1'))
+    ready.resolve()
+    await resume.promise
+    await tx.insert(notes, { id: '1', title: 'Now committed' })
+    return { later }
+  })
+  await Promise.race([ready.promise, change])
+  const waiting = db.find(notes, '1')
+  resume.resolve()
+  const { later } = await change
+  after.resolve()
+  assert.equal((await waiting)?.title, 'Now committed')
+  assert.deepEqual(await later, await waiting)
+})

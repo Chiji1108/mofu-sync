@@ -1,5 +1,9 @@
 import type { SQLValue } from './table.ts'
 
+export function reentry() {
+  return new Error('This operation would wait for its own transaction callback. Use the supplied tx or reader inside the callback. Export and close after it finishes.')
+}
+
 // Mofu owns transaction boundaries. Validate each app statement before
 // handing it to an adapter, even for a read transaction.
 const leading = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/
