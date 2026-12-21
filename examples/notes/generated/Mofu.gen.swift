@@ -57,6 +57,19 @@ public struct NotesRow: MofuRecord {
   public var draft: String?
   public var notebook: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.title) == SQLValue.text(rhs.title) else { return false }
+    guard lhs.starred == rhs.starred else { return false }
+    guard lhs.views == rhs.views else { return false }
+    guard lhs.tags == rhs.tags else { return false }
+    guard lhs.attributes == rhs.attributes else { return false }
+    guard lhs.preview == rhs.preview else { return false }
+    guard lhs.rating == rhs.rating else { return false }
+    guard lhs.draft.map(SQLValue.text) == rhs.draft.map(SQLValue.text) else { return false }
+    guard lhs.notebook.map(SQLValue.text) == rhs.notebook.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: String,
     title: String,
@@ -141,6 +154,13 @@ public struct CommentsRow: MofuRecord {
   public var body: String
   public var notebook: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.note) == SQLValue.text(rhs.note) else { return false }
+    guard SQLValue.text(lhs.body) == SQLValue.text(rhs.body) else { return false }
+    guard lhs.notebook.map(SQLValue.text) == rhs.notebook.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: String,
     note: String,
@@ -193,6 +213,13 @@ public struct ReactionsRow: MofuRecord {
   public var emoji: String
   public var notebook: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.comment) == SQLValue.text(rhs.comment) else { return false }
+    guard SQLValue.text(lhs.author) == SQLValue.text(rhs.author) else { return false }
+    guard SQLValue.text(lhs.emoji) == SQLValue.text(rhs.emoji) else { return false }
+    guard lhs.notebook.map(SQLValue.text) == rhs.notebook.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     comment: String,
     author: String,
@@ -243,6 +270,11 @@ public struct PreferencesRow: MofuRecord {
   public var id: Int64
   public var value: String
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard SQLValue.text(lhs.value) == SQLValue.text(rhs.value) else { return false }
+    return true
+  }
   public init(
     id: Int64,
     value: String
@@ -284,13 +316,20 @@ public enum Queries {
       public let id: String
       public let title: String
       public let rating: Double?
+      public static func == (lhs: Self, rhs: Self) -> Bool {
+        guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+        guard SQLValue.text(lhs.title) == SQLValue.text(rhs.title) else { return false }
+        guard lhs.rating == rhs.rating else { return false }
+        return true
+      }
     }
     public let term: String?
     public init(term: String?) {
       self.term = term
     }
     public static func == (lhs: Self, rhs: Self) -> Bool {
-      lhs.term.map(SQLValue.text) == rhs.term.map(SQLValue.text)
+      guard lhs.term.map(SQLValue.text) == rhs.term.map(SQLValue.text) else { return false }
+      return true
     }
     public func fetch(_ reader: MofuReader) throws -> [Row] {
       try reader.querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;", [self.term.sqlValue(), self.term.sqlValue()], actor: "notebook", bindings: 1, tables: ["notes"]).map { row in
@@ -307,6 +346,12 @@ public enum Queries {
       public let id: String
       public let title: String
       public let replies: Int64
+      public static func == (lhs: Self, rhs: Self) -> Bool {
+        guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+        guard SQLValue.text(lhs.title) == SQLValue.text(rhs.title) else { return false }
+        guard lhs.replies == rhs.replies else { return false }
+        return true
+      }
     }
     public let minimum: Int64
     public let limit: Int64
@@ -330,6 +375,13 @@ public enum Queries {
       public let title: String
       public let views: Int64
       public let preview: Data?
+      public static func == (lhs: Self, rhs: Self) -> Bool {
+        guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+        guard SQLValue.text(lhs.title) == SQLValue.text(rhs.title) else { return false }
+        guard lhs.views == rhs.views else { return false }
+        guard lhs.preview == rhs.preview else { return false }
+        return true
+      }
     }
     public let ids: [String]
     public let minimum: Int64
@@ -340,7 +392,10 @@ public enum Queries {
       self.maximum = maximum
     }
     public static func == (lhs: Self, rhs: Self) -> Bool {
-      lhs.ids.map(SQLValue.text) == rhs.ids.map(SQLValue.text) && lhs.minimum == rhs.minimum && lhs.maximum == rhs.maximum
+      guard lhs.ids.map(SQLValue.text) == rhs.ids.map(SQLValue.text) else { return false }
+      guard lhs.minimum == rhs.minimum else { return false }
+      guard lhs.maximum == rhs.maximum else { return false }
+      return true
     }
     public func fetch(_ reader: MofuReader) throws -> [Row] {
       try reader.querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, views, preview FROM notes\nWHERE id IN (SELECT value FROM json_each(?)) AND views BETWEEN ? AND ?\nORDER BY id;", [SQLValue.list(self.ids), self.minimum.sqlValue(), self.maximum.sqlValue()], actor: "notebook", bindings: 1, tables: ["notes"]).map { row in
@@ -366,6 +421,11 @@ public enum Queries {
     public struct Row: Equatable, Sendable {
       public let id: Int64
       public let value: String
+      public static func == (lhs: Self, rhs: Self) -> Bool {
+        guard lhs.id == rhs.id else { return false }
+        guard SQLValue.text(lhs.value) == SQLValue.text(rhs.value) else { return false }
+        return true
+      }
     }
     public let id: Int64
     public let value: String
@@ -386,6 +446,11 @@ public enum Queries {
     public struct Row: Equatable, Sendable {
       public let id: Int64
       public let value: String
+      public static func == (lhs: Self, rhs: Self) -> Bool {
+        guard lhs.id == rhs.id else { return false }
+        guard SQLValue.text(lhs.value) == SQLValue.text(rhs.value) else { return false }
+        return true
+      }
     }
     public init() {
     }

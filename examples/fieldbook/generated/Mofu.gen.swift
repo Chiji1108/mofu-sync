@@ -51,6 +51,16 @@ public struct PagesRow: MofuRecord {
   public var accent: ColorCode?
   public var space: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.title) == SQLValue.text(rhs.title) else { return false }
+    guard lhs.body == rhs.body else { return false }
+    guard lhs.checklist == rhs.checklist else { return false }
+    guard lhs.location == rhs.location else { return false }
+    guard lhs.accent == rhs.accent else { return false }
+    guard lhs.space.map(SQLValue.text) == rhs.space.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: String,
     title: String,
@@ -116,6 +126,12 @@ public struct StockRow: MofuRecord {
   public var quantity: Escrow
   public var space: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard lhs.quantity == rhs.quantity else { return false }
+    guard lhs.space.map(SQLValue.text) == rhs.space.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: String,
     quantity: Escrow,

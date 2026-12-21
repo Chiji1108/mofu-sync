@@ -49,7 +49,34 @@ data class NotesRow(
     val rating: Double? = null,
     val draft: String? = null,
     val notebook: String? = null,
-)
+) {
+    override fun equals(other: Any?): Boolean = this === other || (other is NotesRow
+        && this.id == other.id
+        && this.title == other.title
+        && this.starred == other.starred
+        && this.views == other.views
+        && this.tags == other.tags
+        && this.attributes == other.attributes
+        && this.preview.contentEquals(other.preview)
+        && (this.rating?.equals(other.rating) ?: (other.rating == null))
+        && this.draft == other.draft
+        && this.notebook == other.notebook
+    )
+    override fun hashCode(): Int {
+        var result = 1
+        result = 31 * result + this.id.hashCode()
+        result = 31 * result + this.title.hashCode()
+        result = 31 * result + this.starred.hashCode()
+        result = 31 * result + this.views.hashCode()
+        result = 31 * result + this.tags.hashCode()
+        result = 31 * result + this.attributes.hashCode()
+        result = 31 * result + this.preview.contentHashCode()
+        result = 31 * result + this.rating.hashCode()
+        result = 31 * result + this.draft.hashCode()
+        result = 31 * result + this.notebook.hashCode()
+        return result
+    }
+}
 
 object Notes : MofuTable<NotesRow>(
     "notes", listOf("id", "title", "starred", "views", "tags", "attributes", "preview", "rating", "draft", "notebook"), listOf("id"), "notebook",
@@ -253,7 +280,22 @@ object Queries {
         val title: String,
         val views: Long,
         val preview: ByteArray?,
-    )
+    ) {
+        override fun equals(other: Any?): Boolean = this === other || (other is PickedNotesRow
+            && this.id == other.id
+            && this.title == other.title
+            && this.views == other.views
+            && this.preview.contentEquals(other.preview)
+        )
+        override fun hashCode(): Int {
+            var result = 1
+            result = 31 * result + this.id.hashCode()
+            result = 31 * result + this.title.hashCode()
+            result = 31 * result + this.views.hashCode()
+            result = 31 * result + this.preview.contentHashCode()
+            return result
+        }
+    }
     fun pickedNotes(ids: List<String>, minimum: Long, maximum: Long): MofuRequest<List<PickedNotesRow>> {
         val _args = listOf<Any?>(Codecs.text.bindList(ids), Codecs.counter.toSql(minimum), Codecs.counter.toSql(maximum))
         return {

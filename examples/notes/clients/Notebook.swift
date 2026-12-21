@@ -139,3 +139,23 @@ func notebookWalkthrough() async throws {
   let ambiguous = home.from(Notes.table).select(Notes.title, Notes.views.sum())
   await #expect(throws: MofuError.self) { try await ambiguous.all() }
 }
+
+@Test(.timeLimit(.minutes(1))) func binaryTextInGeneratedRows() async throws {
+  let composed = "é"
+  let decomposed = "e\u{301}"
+  let before = NotesRow(id: "one", title: composed)
+  let after = NotesRow(id: "one", title: decomposed)
+  try #require(before != after)
+
+  let db = try MofuDatabase(schema: Sync.schema)
+  let home = try db.notebook("home")
+  try await home.insertNotes(id: "one", title: composed)
+  let request = Queries.PickedNotes(ids: ["one"], minimum: 0, maximum: 5)
+  var updates = home.watch(request).makeAsyncIterator()
+  let first = try #require(try await updates.next()?.first)
+  try await home.from(Notes.table).where(Notes.id.eq("one")).update(Notes.title.set(decomposed))
+  let next = try #require(try await home.fetch(request).first)
+  try #require(first != next)
+  let changed = try #require(try await updates.next()?.first)
+  #expect(changed.title.utf8.elementsEqual(decomposed.utf8))
+}

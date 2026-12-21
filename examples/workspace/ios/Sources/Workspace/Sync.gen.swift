@@ -118,6 +118,12 @@ public struct MembersRow: MofuRecord {
   public var userId: String
   public var role: String
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.userId) == SQLValue.text(rhs.userId) else { return false }
+    guard SQLValue.text(lhs.role) == SQLValue.text(rhs.role) else { return false }
+    return true
+  }
   public init(
     workspace: String,
     userId: String,
@@ -163,6 +169,12 @@ public struct ChannelsRow: MofuRecord {
   public var id: String
   public var name: String
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.name) == SQLValue.text(rhs.name) else { return false }
+    return true
+  }
   public init(
     workspace: String,
     id: String,
@@ -212,6 +224,16 @@ public struct TasksRow: MofuRecord {
   public var done: Bool
   public var votes: Int64
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.title) == SQLValue.text(rhs.title) else { return false }
+    guard lhs.assignee.map(SQLValue.text) == rhs.assignee.map(SQLValue.text) else { return false }
+    guard lhs.notes == rhs.notes else { return false }
+    guard lhs.done == rhs.done else { return false }
+    guard lhs.votes == rhs.votes else { return false }
+    return true
+  }
   public init(
     workspace: String,
     id: String,
@@ -279,6 +301,14 @@ public struct MessagesRow: MofuRecord {
   public var author: String
   public var body: String
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.channelId) == SQLValue.text(rhs.channelId) else { return false }
+    guard SQLValue.text(lhs.author) == SQLValue.text(rhs.author) else { return false }
+    guard SQLValue.text(lhs.body) == SQLValue.text(rhs.body) else { return false }
+    return true
+  }
   public init(
     workspace: String,
     id: String,
@@ -337,6 +367,13 @@ public struct ReactionsRow: MofuRecord {
   public var userId: String
   public var emoji: String
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.messageId) == SQLValue.text(rhs.messageId) else { return false }
+    guard SQLValue.text(lhs.userId) == SQLValue.text(rhs.userId) else { return false }
+    guard SQLValue.text(lhs.emoji) == SQLValue.text(rhs.emoji) else { return false }
+    return true
+  }
   public init(
     workspace: String,
     messageId: String,
@@ -391,6 +428,15 @@ public struct FilesRow: MofuRecord {
   public var file: MofuAttachment
   public var poster: MofuAttachment?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.messageId) == SQLValue.text(rhs.messageId) else { return false }
+    guard SQLValue.text(lhs.kind) == SQLValue.text(rhs.kind) else { return false }
+    guard lhs.file == rhs.file else { return false }
+    guard lhs.poster == rhs.poster else { return false }
+    return true
+  }
   public init(
     workspace: String,
     id: String,
@@ -453,6 +499,12 @@ public struct BlocksRow: MofuRecord {
   public var blocker: String
   public var blocked: String
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.blocker) == SQLValue.text(rhs.blocker) else { return false }
+    guard SQLValue.text(lhs.blocked) == SQLValue.text(rhs.blocked) else { return false }
+    return true
+  }
   public init(
     workspace: String,
     blocker: String,
@@ -499,6 +551,13 @@ public struct ReadsRow: MofuRecord {
   public var userId: String
   public var readTo: Int64
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.channelId) == SQLValue.text(rhs.channelId) else { return false }
+    guard SQLValue.text(lhs.userId) == SQLValue.text(rhs.userId) else { return false }
+    guard lhs.readTo == rhs.readTo else { return false }
+    return true
+  }
   public init(
     workspace: String,
     channelId: String,
@@ -551,6 +610,13 @@ public struct UnreadsRow: MofuRecord {
   public var userId: String
   public var unread: Int64
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.channelId) == SQLValue.text(rhs.channelId) else { return false }
+    guard SQLValue.text(lhs.userId) == SQLValue.text(rhs.userId) else { return false }
+    guard lhs.unread == rhs.unread else { return false }
+    return true
+  }
   public init(
     workspace: String,
     channelId: String,
@@ -604,6 +670,14 @@ public struct ProfilesRow: MofuRecord {
   public var image: String?
   public var suspended: Bool
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.person) == SQLValue.text(rhs.person) else { return false }
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.name) == SQLValue.text(rhs.name) else { return false }
+    guard lhs.image.map(SQLValue.text) == rhs.image.map(SQLValue.text) else { return false }
+    guard lhs.suspended == rhs.suspended else { return false }
+    return true
+  }
   public init(
     person: String,
     id: String,
@@ -662,6 +736,14 @@ public struct MyTasksRow: MofuRecord {
   public var title: String
   public var done: Bool
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.person) == SQLValue.text(rhs.person) else { return false }
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard SQLValue.text(lhs.taskId) == SQLValue.text(rhs.taskId) else { return false }
+    guard SQLValue.text(lhs.title) == SQLValue.text(rhs.title) else { return false }
+    guard lhs.done == rhs.done else { return false }
+    return true
+  }
   public init(
     person: String,
     workspace: String,
@@ -721,6 +803,14 @@ public struct UnsavedRow: MofuRecord {
   public var body: String
   public var reason: String
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.workspace) == SQLValue.text(rhs.workspace) else { return false }
+    guard lhs.channelId.map(SQLValue.text) == rhs.channelId.map(SQLValue.text) else { return false }
+    guard SQLValue.text(lhs.body) == SQLValue.text(rhs.body) else { return false }
+    guard SQLValue.text(lhs.reason) == SQLValue.text(rhs.reason) else { return false }
+    return true
+  }
   public init(
     id: String,
     workspace: String,

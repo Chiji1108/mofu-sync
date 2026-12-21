@@ -1,3 +1,4 @@
+import { kotlinRowEnd, swiftEquality } from './equality.ts'
 import { searchPlan } from './search.ts'
 import { queries } from './sql.ts'
 import { kotlinSQL, rustSQL, swiftSQL, typescriptSQL } from './sql-codegen.ts'
@@ -195,6 +196,7 @@ function swift(t: TableIR, tables: TableIR[]) {
     `public struct ${row}: MofuRecord {`,
     ...col.map((c) => `  public var ${member(c.name)}: ${type(c, 1)}`),
     '',
+    ...swiftEquality(col.map(type => ({ name: type.name, type })), '  '),
     '  public init(',
     col.map((c) => `    ${member(c.name)}: ${type(c, 1)}${initial(c, 'swift')}`).join(',\n'),
     '  ) {',
@@ -346,7 +348,7 @@ function kotlin(t: TableIR, tables: TableIR[]) {
     '',
     `data class ${row}(`,
     ...col.map((c) => `    val ${member(c.name)}: ${type(c, 2)}${initial(c, 'kt')},`),
-    ')',
+    ...kotlinRowEnd(row, col.map(type => ({ name: type.name, type }))),
     '',
     `object ${modelType(t.name)} : MofuTable<${row}>(`,
     `    ${kt(t.name)}, listOf(${col.map((c) => kt(c.name)).join(', ')}), listOf(${t.key.map(kt).join(', ')})${t.sync ? ', ' + kt(t.sync.actor) : ''},`,

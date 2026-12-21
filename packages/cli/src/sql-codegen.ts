@@ -1,3 +1,4 @@
+import { kotlinRowEnd, swiftEquality } from './equality.ts'
 import { codec, type as languageType } from './codecs.ts'
 import { kt, member, modelType, q, rustMember, sw, top } from './names.ts'
 import type { QueryIR, SqlField, SqlParameter } from './sql.ts'
@@ -58,23 +59,14 @@ export function swiftSQL(plans: QueryIR[]) {
         ...(plan.result.length ? [
           '    public struct Row: Equatable, Sendable {',
           ...plan.result.map(p => '      public let ' + member(p.name) + ': ' + languageType(p.type, 1)),
+          ...swiftEquality(plan.result, '      '),
           '    }',
         ] : []),
         ...plan.parameters.map(p => '    public let ' + member(p.name) + ': ' + inputType(p, 1)),
         '    public init(' + plan.parameters.map(p => member(p.name) + ': ' + inputType(p, 1)).join(', ') + ') {',
         ...plan.parameters.map(p => '      self.' + member(p.name) + ' = ' + member(p.name)),
         '    }',
-        ...(!plan.write && plan.parameters.some(p => !p.type.logical && p.type.kind === 'text') ? [
-          '    public static func == (lhs: Self, rhs: Self) -> Bool {',
-          '      ' + plan.parameters.map(p => {
-            const prop = member(p.name)
-            const key = (side: string) => !p.type.logical && p.type.kind === 'text'
-              ? (p.type.nullable || p.list ? side + '.' + prop + '.map(SQLValue.text)' : 'SQLValue.text(' + side + '.' + prop + ')')
-              : side + '.' + prop
-            return key('lhs') + ' == ' + key('rhs')
-          }).join(' && '),
-          '    }',
-        ] : []),
+        ...(!plan.write ? swiftEquality(plan.parameters, '    ') : []),
         '    public func ' + (plan.write ? 'execute(_ transaction: MofuTransaction)' : 'fetch(_ reader: MofuReader)') +
           ' throws -> ' + result + ' {',
         ...(plan.result.length ? [
@@ -115,7 +107,7 @@ export function kotlinSQL(plans: QueryIR[]) {
         ...(plan.result.length ? [
           '    data class ' + row + '(',
           ...plan.result.map(p => '        val ' + member(p.name) + ': ' + languageType(p.type, 2) + ','),
-          '    )',
+          ...kotlinRowEnd(row, plan.result, '    '),
         ] : []),
         '    fun ' + member(plan.name) + '(' + params.join(', ') + '): ' +
           (plan.write ? 'MofuTransaction.() -> ' + result : 'MofuRequest<' + result + '>') + ' {',

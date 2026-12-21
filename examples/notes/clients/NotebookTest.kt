@@ -166,3 +166,28 @@ class ProjectionTest {
         }
     }
 }
+
+class ResultEqualityTest {
+    @Test
+    fun compareGeneratedBlobsByContent() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            val home = db.notebook("home")
+            home.insertNotes("one", "Tea", preview = byteArrayOf(0, -1))
+            val query = home.from(Notes).where(Notes.id eq "one")
+            val row = checkNotNull(query.first())
+            assertEquals(row, query.first())
+            assertEquals(row.hashCode(), query.first().hashCode())
+
+            val selection = Queries.pickedNotes(listOf("one"), 0, 5)
+            val results = home.watch(selection).produceIn(this)
+            val first = results.receive()
+            query.update(Notes.draft.set("local"))
+            assertEquals(first, home.fetch(selection))
+            assertEquals(first.hashCode(), home.fetch(selection).hashCode())
+            query.update(Notes.preview.set(byteArrayOf(1, 2)))
+            val changed = results.receive().single()
+            assertEquals(listOf<Byte>(1, 2), changed.preview?.toList())
+            results.cancel()
+        }
+    }
+}

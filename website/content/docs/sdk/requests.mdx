@@ -47,6 +47,8 @@ Pass `let account = try client.account(userID)` to the screen. Use `try await ac
 - A database shares one active computation for equal requests of the same type and actor. Changing a parameter starts a different subscription. The last cancellation releases it.
 - SQLite reports the tables actually read, including reads through views. A commit to a tracked dependency can recompute the request. Unrelated tables can be skipped. A different row of the same table can cause a read. Equal results do not notify the UI. Use a deterministic sort with a unique tie breaker.
 
+Generated rows and named SQL use the stored UTF-8 spelling for plain text equality. This keeps two byte-distinct ids or edits visible even when Swift considers their strings canonically equivalent. Use a generated id type in a custom request when the exact spelling matters.
+
 ## SwiftUI
 
 Link the optional `MofuSwiftUI` product. Use `CalendarScreen(dates: range).mofu(account)`. Supply an unscoped database to `.mofu(db)` only when the screen deliberately spans actors. The view modifier supplies the environment. Run `account.hold()` separately in a cancellable task while the scene wants updates.
@@ -160,6 +162,8 @@ val screen = account.watch {
     all(shifts.include(Days.patternRelation)) to count(from(Repeats))
 }
 ```
+
+Generated rows, including named SQL results, compare `ByteArray` fields by content so reading the same BLOB again does not produce a new value. Treat observed byte arrays as immutable.
 
 The lambda is a non-suspending `MofuRequest`. Use `account.fetch { … }` for a single read. Each collection of the cold Flow starts observation. Use `stateIn` or `shareIn` with a lifecycle-bound scope to share it.
 

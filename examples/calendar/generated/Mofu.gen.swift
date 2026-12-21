@@ -93,6 +93,14 @@ public struct PatternsRow: MofuRecord {
   public var kind: ShiftKind
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard SQLValue.text(lhs.label) == SQLValue.text(rhs.label) else { return false }
+    guard lhs.start == rhs.start else { return false }
+    guard lhs.kind == rhs.kind else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: PatternID,
     label: String,
@@ -152,6 +160,15 @@ public struct DaysRow: MofuRecord {
   public var reminder: MofuTime?
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard lhs.date == rhs.date else { return false }
+    guard lhs.pattern == rhs.pattern else { return false }
+    guard lhs.updatedAt == rhs.updatedAt else { return false }
+    guard lhs.reminder == rhs.reminder else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: DayID,
     date: MofuDate,
@@ -214,6 +231,12 @@ public struct PatternOrderRow: MofuRecord {
   public var position: Int64
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.pattern == rhs.pattern else { return false }
+    guard lhs.position == rhs.position else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     pattern: PatternID,
     position: Int64,
@@ -262,6 +285,14 @@ public struct RepeatsRow: MofuRecord {
   public var intervalDays: Int64
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard lhs.pattern == rhs.pattern else { return false }
+    guard lhs.first == rhs.first else { return false }
+    guard lhs.intervalDays == rhs.intervalDays else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: RepeatID,
     pattern: PatternID,
@@ -321,6 +352,13 @@ public struct AssignmentsRow: MofuRecord {
   public var coworker: CoworkerID
   public var role: String
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.account) == SQLValue.text(rhs.account) else { return false }
+    guard lhs.day == rhs.day else { return false }
+    guard lhs.coworker == rhs.coworker else { return false }
+    guard SQLValue.text(lhs.role) == SQLValue.text(rhs.role) else { return false }
+    return true
+  }
   public init(
     account: String,
     day: DayID,
@@ -374,6 +412,12 @@ public struct CoworkersRow: MofuRecord {
   public var name: String
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard SQLValue.text(lhs.name) == SQLValue.text(rhs.name) else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: CoworkerID,
     name: String,
