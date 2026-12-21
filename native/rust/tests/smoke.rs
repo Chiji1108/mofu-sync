@@ -944,3 +944,106 @@ fn trace_only_a_single_read_request() -> Result<()> {
     assert_eq!(after.statements.len(), 1);
     Ok(())
 }
+
+#[tokio::test]
+async fn retry_transient_http_and_recover_committed_receipt() -> Result<()> {
+    use generated::MofuScopes;
+    use mofu_sync::Client;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+    };
+    let Ok(server) = std::env::var("MOFU_RETRY_SERVER") else {
+        return Ok(());
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    let db = Database::in_memory(SCHEMA, "demo")?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let attempts = calls.clone();
+    let home = Client::new(db.clone(), &server, move || {
+        let lose = attempts.fetch_add(1, SeqCst) == 1;
+        async move { Ok(if lose { "lose-reply" } else { "local-test" }.into()) }
+    })?
+    .notebook(&id)?;
+    let mut row = notes::Row::new("one", "Offline");
+    row.notebook = Some(id.clone());
+    row.views = 2;
+    db.insert(notes::TABLE, &row)?;
+    home.sync().await?;
+    assert!(calls.load(SeqCst) >= 3);
+    assert_eq!(home.actor()?.pending()?.count, 0);
+    assert!(db.failures()?.is_empty());
+    let copy = Client::new(Database::in_memory(SCHEMA, "demo")?, &server, || async {
+        Ok("local-test".into())
+    })?
+    .notebook(&id)?;
+    copy.sync().await?;
+    assert_eq!(copy.from(notes::TABLE).first()?.unwrap().views, 2);
+
+    for (token, retries, expected) in [
+        ("transient", 0, 1),
+        ("transient", 1, 2),
+        ("wait", 2, 1),
+        ("denied", 2, 1),
+    ] {
+        calls.store(0, SeqCst);
+        let attempts = calls.clone();
+        let home = Client::new(db.clone(), &server, move || {
+            attempts.fetch_add(1, SeqCst);
+            async move { Ok(token.into()) }
+        })?
+        .notebook(&id)?;
+        let failure = home.sync_with_retries(retries).await.unwrap_err();
+        assert_eq!(calls.load(SeqCst), expected);
+        match (token, failure) {
+            (
+                "transient",
+                Error::HttpStatus {
+                    status: 500,
+                    request_id,
+                    retry_after: None,
+                },
+            ) => assert_eq!(request_id.as_deref(), Some("0123456789abcdef-NRT")),
+            (
+                "wait",
+                Error::HttpStatus {
+                    status: 503,
+                    request_id: None,
+                    retry_after,
+                },
+            ) => assert_eq!(retry_after.as_deref(), Some("120")),
+            ("denied", Error::NotSignedIn) => {}
+            result => panic!("unexpected outcome: {result:?}"),
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn retry_held_actor_after_server_delay() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes};
+    use mofu_sync::Client;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let Ok(server) = std::env::var("MOFU_RETRY_SERVER") else {
+        return Ok(());
+    };
+    let first = AtomicBool::new(true);
+    let home = Client::new(Database::in_memory(SCHEMA, "demo")?, &server, move || {
+        let wait = first.swap(false, SeqCst);
+        async move { Ok(if wait { "short-delay" } else { "local-test" }.into()) }
+    })?
+    .notebook(&uuid::Uuid::new_v4().to_string())?;
+    home.insert_notes("one", "Offline")?;
+    let started = std::time::Instant::now();
+    let drained = async {
+        while home.actor()?.pending()?.count > 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(started.elapsed() >= Duration::from_secs(1));
+        Ok(())
+    };
+    tokio::select! {
+        result = home.hold(Duration::from_secs(30)) => panic!("hold ended: {result:?}"),
+        result = tokio::time::timeout(Duration::from_secs(10), drained) => result.unwrap(),
+    }
+}

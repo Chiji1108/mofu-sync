@@ -1,6 +1,7 @@
 // What an app is given: its sync actors, connected for as long as it wants them so. The rules are the device's
 // (device.ts); here are its sockets, and who is told what.
 
+import { retryDelay } from './retry.ts'
 import { relayed, relayMax, type Definition } from '@mofu-sync/definition'
 import { exchangeType, frame, frames } from '@mofu-sync/definition/exchange'
 import { encoder, fromActor } from '@mofu-sync/definition/wire'
@@ -518,6 +519,7 @@ export class Actor {
   private session?: Session
   private opening = false
   private tries = 0
+  private retryAt = 0
   private timer?: ReturnType<typeof setTimeout>
   private linger?: ReturnType<typeof setTimeout>
   /** Asks the connection whether it is there, and how many times it has asked since anything was heard. */
@@ -842,6 +844,14 @@ export class Actor {
     clearTimeout(this.timer)
     this.timer = undefined
     if (!this.mofu.options.realtime) {
+      // Another tab, a new hold or an explicit retry can wake the actor
+      // before the server's deadline. Keep the same deadline in this owner.
+      const wait = this.retryAt - this.mofu.timing.now()
+      if (wait > 0) {
+        this.timer = setTimeout(() => this.begin(), Math.min(wait, 2_147_483_647))
+        return
+      }
+      this.retryAt = 0
       const interval = this.mofu.options.pollInterval ?? 30_000
       if (!this.beat && interval !== false) {
         this.beat = setInterval(() => this.visit(), interval)
@@ -945,8 +955,11 @@ export class Actor {
       if (this.http !== flight) return
       if (response.status === 401) return stop('unauthenticated')
       if (response.status === 403) return stop('noAccess')
-      if (!response.ok || !response.body || response.headers.get('content-type')?.split(';')[0] !== exchangeType)
+      if (!response.ok || !response.body || response.headers.get('content-type')?.split(';')[0] !== exchangeType) {
+        const now = this.mofu.timing.now()
+        this.retryAt = now + retryDelay(response.headers.get('retry-after'), now)
         throw new Error('Mofu HTTP sync failed (' + response.status + ')')
+      }
       this.session = session
       let attached = false
       for await (const data of frames(response.body)) {
@@ -966,7 +979,9 @@ export class Actor {
       if (command?.type === 'attach' && !attached) this.announcements.unshift(command)
       this.http = undefined
       this.refreshing = false
-      this.tries = 0
+      // A successful hello may still be followed by the same failing push.
+      // Reset backoff after a completed command or a fully drained actor.
+      if (command) this.tries = 0
       this.mofu.look()
     }
     void post().catch(async (e) => {
@@ -995,6 +1010,7 @@ export class Actor {
         this.visit(command)
       } else if (this.requested.length) this.visit()
       else if (ready) {
+        this.tries = 0
         if (this.state.value !== 'synced') {
           this.set('synced')
           await this.mofu.device.sweep(this.name, now - (this.mofu.options.keepDays ?? 7) * 86_400_000)
@@ -1053,7 +1069,7 @@ export class Actor {
       return this.mofu.look()
     }
     if (!(await device.receive(session, m))) return ws && this.say(ws, { type: 'next' })
-    if (session.caughtUp) this.tries = 0
+    if (ws && session.caughtUp) this.tries = 0
     this.mofu.look()
   }
   private say(ws: WebSocket, m: Push | Next | Ask | Say | Attach) {

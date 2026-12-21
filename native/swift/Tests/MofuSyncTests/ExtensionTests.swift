@@ -77,9 +77,9 @@ func extensionRoundTrip() async throws {
     // The relay consumes the committed result and returns 503. The next
     // visit has to recover the receipt, including the atomic stock change.
     do {
-      try await actor.sync()
+      try await actor.sync(retries: 0)
       Issue.record("Expected the relay to lose the acknowledgement.")
-    } catch MofuError.unavailable {}
+    } catch MofuError.http(503, _, _) {}
     #expect(try await actor.pending().count == 2)
     try await actor.sync()
     let final = try #require(try await page.first())

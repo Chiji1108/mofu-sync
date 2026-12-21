@@ -42,7 +42,12 @@ struct HTTP: Sendable {
     case 401: throw MofuError.notSignedIn
     case 403: throw MofuError.accessDenied
     case 200: break
-    default: throw MofuError.unavailable("Sync returned HTTP \(response.statusCode).")
+    default:
+      let ray = response.value(forHTTPHeaderField: "CF-Ray").flatMap { id in
+        id.range(of: "^[a-fA-F0-9]{12,24}-[A-Z]{3}$", options: .regularExpression) == nil ? nil : id
+      }
+      throw MofuError.http(
+        status: response.statusCode, requestID: ray, retryAfter: response.value(forHTTPHeaderField: "Retry-After"))
     }
     guard response.mimeType == Self.type else { throw MofuError.invalidResponse("Unexpected sync content type.") }
     var length = 0

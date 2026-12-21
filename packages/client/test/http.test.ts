@@ -87,3 +87,42 @@ test('only POST, including a lost acknowledgement, a new token, a page and an of
   assert.equal(socketAttempts, 0)
   release()
 })
+
+test('a new sync ticket respects the HTTP retry deadline before making a second request', async () => {
+  const h = await host({})
+  const app = new App(h, 'alex')
+  const times: number[] = []
+  app.sync = (await mofu(
+    {
+      database: {
+        ...nodeDatabase(() => app.db),
+        committed: () => () => {},
+        alone: run => run(),
+      },
+      schema,
+      definitions: [definitionOf(manifest.tables)],
+      identity: 'alex',
+      server: 'http://' + h.at + '/sync',
+      token: async () => 'alex',
+      pollInterval: false,
+    },
+    {
+      timing: { linger: 0 },
+      async fetch(url, init) {
+        times.push(Date.now())
+        if (times.length === 1) return new Response(null, { status: 503, headers: { 'Retry-After': '1' } })
+        return fetch(url, init)
+      },
+    },
+  )) as unknown as Mofu
+  const actor = app.actor
+  const release = actor.hold()
+  try {
+    await until('server asks for time', () => actor.connection.current === 'offline')
+    await actor.sync({ signal: AbortSignal.timeout(5000) })
+    assert.ok(times.length >= 2)
+    assert.ok(times[1]! - times[0]! >= 1_000)
+  } finally {
+    release()
+  }
+})

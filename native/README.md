@@ -87,6 +87,6 @@ Two instrumentation tests install temporary packages. The Notes test uses `adb r
 
 ## Optional Cloudflare verification
 
-`node native/test/cloudflare.ts --deploy` uses the signed-in `cf` account. It creates a disposable Worker with a random name, token and Durable Object namespace. It runs HTTPS tests, then deletes the deployment and checks that it is gone. Set `MOFU_WATCH_UDID` to include a watch simulator. This creates real resources and may incur charges. Review the reported Worker name if a cleanup attempt fails.
+`node native/test/cloudflare.ts --deploy` uses the signed-in `cf` account. It creates a disposable Worker with a random name, token and Durable Object namespace. It checks scoped upserts, private fields, search, a recursive query and rejection recovery, runs native sync tests, then deletes the deployment and checks that it is gone. Set `MOFU_WATCH_UDID` to include a watch simulator. This creates real resources and may incur charges. Review the reported Worker name if a cleanup attempt fails.
 
-Add `--repeat-http` to run the Kotlin HTTPS round trip four more times on the same deployment. Each run uses a fresh actor. On HTTP failures the exception includes the status, Cloudflare ray id and response content type when available.
+Add `--repeat-http` to run the Kotlin HTTPS round trip four more times on the same deployment. Each run uses a fresh actor. A [one-shot sync](../website/content/docs/sdk/clients.mdx#retry-a-short-refresh) retries a transient HTTP status once. The local tests in `run.ts` also consume an accepted reply before returning a synthetic 503 to each native SDK and check the value on another replica.

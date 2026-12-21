@@ -1,6 +1,9 @@
 package dev.mofusync
 
 import java.io.IOException
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -49,6 +52,7 @@ internal constructor(
     val code: Int,
     val requestID: String?,
     val contentType: String?,
+    val retryAfter: String?,
 ) :
     IOException(
         "Sync returned HTTP $code" +
@@ -60,7 +64,24 @@ internal constructor(
         response.code,
         response.header("CF-Ray")?.takeIf { it.matches(Regex("[a-fA-F0-9]{12,24}-[A-Z]{3}")) },
         response.body.contentType()?.let { "${it.type}/${it.subtype}" },
+        response.header("Retry-After"),
     )
+}
+
+/** Retry-After in seconds or HTTP date format, limited to the portable timer range. */
+internal fun retryDelay(header: String?, now: Long = System.currentTimeMillis()): Long {
+    val value = header?.trim()?.takeIf { it.isNotEmpty() } ?: return 0
+    val max = Int.MAX_VALUE.toLong()
+    if (value.all { it in '0'..'9' }) {
+        val seconds = value.toLongOrNull() ?: return max
+        return if (seconds > max / 1000) max else seconds * 1000
+    }
+    return try {
+        val date = Instant.from(DateTimeFormatter.RFC_1123_DATE_TIME.parse(value))
+        (date.toEpochMilli() - now).coerceIn(0L, max)
+    } catch (_: DateTimeParseException) {
+        0L
+    }
 }
 
 /** Keep one client per account. The credential is read afresh on every request. */
@@ -118,9 +139,12 @@ internal constructor(
         state.value = SyncStatus.IDLE
     }
 
-    /** Pull a snapshot or a delta, and wait for writes pending at entry. */
-    suspend fun sync() {
-        perform(null)
+    /**
+     * Pull a snapshot or a delta, and wait for writes pending at entry.
+     * Retry a transient HTTP failure once by default. Use zero to fail immediately.
+     */
+    suspend fun sync(retries: Int = 1) {
+        perform(null, retries)
     }
 
     suspend fun waitForPendingWrites() {
@@ -192,7 +216,7 @@ internal constructor(
         try {
             while (isActive) {
                 try {
-                    sync()
+                    sync(retries = 0)
                     val pages =
                         synchronized(holds) {
                             hold.readers.values.filterNotNull().distinctBy { it.key }
@@ -204,7 +228,8 @@ internal constructor(
                     ensureActive()
                     if (error is SyncException || (error !is IOException && error !is OutOfStep))
                         throw error
-                    delay(Random.nextLong(250L, backoff))
+                    val server = retryDelay((error as? SyncHttpException)?.retryAfter)
+                    delay(maxOf(server, Random.nextLong(250L, backoff)))
                     backoff = minOf(backoff * 2, 30_000L)
                 }
             }
@@ -286,32 +311,11 @@ internal constructor(
         }
     }
 
-    internal suspend fun perform(ask: V1.Ask?): V1.Page? = lock.withLock {
+    internal suspend fun perform(ask: V1.Ask?, retries: Int = 1): V1.Page? = lock.withLock {
+        require(retries >= 0) { "Expected a nonnegative retry count." }
         state.value = SyncStatus.SYNCING
         try {
-            val work = pending()
-            // Every ask carries a hello. Let it pull the delta as well
-            // unless this call needs to send pending writes first.
-            if (ask == null || !work.isEmpty) visit(null)
-            if (!work.isEmpty) {
-                val through = work.last
-                registerFiles()
-                while (
-                    db.access { run(script("still-pending"), listOf(name, through)).isNotEmpty() }
-                ) {
-                    val batch = db.access { batch(name) } ?: throw OutOfStep()
-                    if (registerFiles(onlyNew = true)) continue
-                    visit(push(batch, projection))
-                }
-            }
-            var page: V1.Page? = null
-            if (ask != null) {
-                val command = V1.FromDevice.newBuilder().setAsk(ask).build()
-                do {
-                    page = visit(command).page
-                } while (page == null)
-            }
-            if (!work.isEmpty) sendFiles()
+            val page = exchange(ask, retries)
             state.value = SyncStatus.SYNCED
             page
         } catch (e: Throwable) {
@@ -325,6 +329,54 @@ internal constructor(
                 db.access { run("UPDATE mofu_actors SET cursor=NULL WHERE name=?", listOf(name)) }
             throw e
         }
+    }
+
+    private suspend fun exchange(ask: V1.Ask?, retries: Int): V1.Page? {
+        var attempt = 0
+        while (true) {
+            try {
+                // The last POST may have committed. Pull first and rebuild any
+                // remaining commands from the durable queue with fresh credentials.
+                return exchange(ask)
+            } catch (failure: SyncHttpException) {
+                if (attempt >= retries || failure.retryAfter != null) throw failure
+                when (failure.code) {
+                    408, 500, 502, 503, 504, in 520..524 -> {
+                        val cap = minOf(30_000L, 500L shl minOf(attempt, 6))
+                        attempt++
+                        delay(Random.nextLong(cap / 2, cap + 1))
+                    }
+                    else -> throw failure
+                }
+            }
+        }
+    }
+
+    private suspend fun exchange(ask: V1.Ask?): V1.Page? {
+        val work = pending()
+        // Every ask carries a hello. Let it pull the delta as well
+        // unless this call needs to send pending writes first.
+        if (ask == null || !work.isEmpty) visit(null)
+        if (!work.isEmpty) {
+            val through = work.last
+            registerFiles()
+            while (
+                db.access { run(script("still-pending"), listOf(name, through)).isNotEmpty() }
+            ) {
+                val batch = db.access { batch(name) } ?: throw OutOfStep()
+                if (registerFiles(onlyNew = true)) continue
+                visit(push(batch, projection))
+            }
+        }
+        var page: V1.Page? = null
+        if (ask != null) {
+            val command = V1.FromDevice.newBuilder().setAsk(ask).build()
+            do {
+                page = visit(command).page
+            } while (page == null)
+        }
+        if (!work.isEmpty) sendFiles()
+        return page
     }
 
     internal suspend fun <T> request(

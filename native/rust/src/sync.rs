@@ -152,7 +152,12 @@ impl Actor {
     }
     /// A complete HTTPS pass. Each command is reconstructed from committed SQLite state.
     pub async fn sync(&self) -> Result<()> {
-        self.perform(None).await.map(|_| ())
+        self.sync_with_retries(1).await
+    }
+
+    /// Limit retries of transient HTTP failures. Use zero to return the first error.
+    pub async fn sync_with_retries(&self, retries: u32) -> Result<()> {
+        self.perform(None, retries).await.map(|_| ())
     }
     pub async fn wait_for_pending_writes(&self) -> Result<()> {
         let pending = self.local(Database::pending).await?;
@@ -162,11 +167,28 @@ impl Actor {
         Ok(())
     }
 
-    async fn perform(&self, ask: Option<pb::Ask>) -> Result<Option<pb::Page>> {
+    async fn perform(&self, ask: Option<pb::Ask>, retries: u32) -> Result<Option<pb::Page>> {
         let _guard = self.0.gate.lock().await;
         self.0.status.send_replace(Status::Syncing);
         let _flight = hold::InFlight(&self.0.status);
-        let outcome = self.exchange(ask).await;
+        let mut attempt = 0;
+        let outcome = loop {
+            // Recover a lost receipt with a fresh hello before taking the
+            // next command from SQLite. Never blindly repeat a POST.
+            match self.exchange(ask.clone()).await {
+                Err(Error::HttpStatus {
+                    status: 408 | 500 | 502 | 503 | 504 | 520..=524,
+                    retry_after: None,
+                    ..
+                }) if attempt < retries => {
+                    let cap = (500_u64 << attempt.min(6)).min(30_000);
+                    attempt += 1;
+                    tokio::time::sleep(Duration::from_millis(rand::random_range(cap / 2..=cap)))
+                        .await;
+                }
+                result => break result,
+            }
+        };
         let status = match &outcome {
             Ok(_) => Status::Synced,
             Err(Error::NotSignedIn) => Status::NotSignedIn,
@@ -271,7 +293,27 @@ impl Actor {
             200 => {}
             401 => return Err(Error::NotSignedIn),
             403 => return Err(Error::AccessDenied),
-            code => return Err(Error::Protocol(format!("HTTP {code}"))),
+            status => {
+                let header = |key: &str| {
+                    response
+                        .headers()
+                        .get(key)
+                        .and_then(|value| value.to_str().ok())
+                };
+                let request_id = header("cf-ray").filter(|id| {
+                    id.split_once('-').is_some_and(|(hash, region)| {
+                        (12..=24).contains(&hash.len())
+                            && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                            && region.len() == 3
+                            && region.bytes().all(|b| b.is_ascii_uppercase())
+                    })
+                });
+                return Err(Error::HttpStatus {
+                    status,
+                    request_id: request_id.map(str::to_owned),
+                    retry_after: header("retry-after").map(str::to_owned),
+                });
+            }
         }
         if response
             .headers()
@@ -424,7 +466,7 @@ impl Actor {
                 })),
             };
             let page = self
-                .perform(Some(ask))
+                .perform(Some(ask), 1)
                 .await?
                 .ok_or_else(|| Error::Protocol("expected a page".into()))?;
             let mut read = page.gone;
@@ -478,7 +520,7 @@ impl Partition {
                 side,
             })),
         };
-        self.actor.perform(Some(ask)).await?;
+        self.actor.perform(Some(ask), 1).await?;
         Ok(())
     }
     pub async fn load_newest(&self) -> Result<()> {

@@ -116,7 +116,7 @@ extension SyncedActor {
     var backoff = 1
     while !Task.isCancelled {
       do {
-        try await sync()
+        try await sync(retries: 0)
         var checked: [Partition] = []
         for page in holds[policy]?.listeners.values.compactMap(\.page) ?? [] {
           try Task.checkCancellation()
@@ -128,13 +128,15 @@ extension SyncedActor {
       } catch {
         try Task.checkCancellation()
         if case .stopped = status { throw error }
+        var pause = Int.random(in: 250...backoff * 1000)
         if let e = error as? MofuError {
           switch e {
+          case .http(_, _, let header): pause = max(pause, retryDelay(header))
           case .unavailable, .invalidResponse, .outOfStep: break
           default: throw e
           }
         }
-        try await Task.sleep(for: .milliseconds(Int.random(in: 250...backoff * 1000)))
+        try await Task.sleep(for: .milliseconds(pause))
         backoff = min(30, backoff * 2)
         continue
       }
@@ -146,4 +148,22 @@ extension SyncedActor {
       if try await iterator.next() == nil { return }
     }
   }
+}
+
+/// A held sync waits for the longer of its own backoff and the server's
+/// Retry-After. Keep the interval within the timer range on 32-bit watches.
+func retryDelay(_ header: String?, now: Date = Date()) -> Int {
+  guard let value = header?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return 0 }
+  let seconds: Double
+  if value.utf8.allSatisfy({ (48...57).contains($0) }) {
+    seconds = Double(value) ?? 0
+  } else {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = TimeZone(secondsFromGMT: 0)
+    format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+    guard let date = format.date(from: value) else { return 0 }
+    seconds = date.timeIntervalSince(now)
+  }
+  return Int(min(Double(Int32.max), max(0, seconds * 1000)).rounded(.up))
 }

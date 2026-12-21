@@ -73,7 +73,7 @@ public struct MofuScope: Sendable {
     guard let actor else { throw MofuError.unavailable("Create this scope from a MofuClient to synchronize it.") }
     return actor
   }
-  public func sync() async throws { try await connected().sync() }
+  public func sync(retries: Int = 1) async throws { try await connected().sync(retries: retries) }
   #if os(watchOS)
     public func hold(pollEvery: Duration = .seconds(30)) async throws {
       try await connected().hold(pollEvery: pollEvery)

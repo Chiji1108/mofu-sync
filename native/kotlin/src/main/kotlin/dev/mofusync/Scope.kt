@@ -71,7 +71,7 @@ internal constructor(
     suspend fun <R> loadRows(table: MofuTable<R>, keys: List<MofuKey<R>>) =
         connected().loadRows(table, keys)
 
-    suspend fun sync() = connected().sync()
+    suspend fun sync(retries: Int = 1) = connected().sync(retries)
 
     suspend fun hold(pollEvery: Duration = 30.seconds, realtime: Boolean = false) =
         connected().hold(pollEvery, realtime)

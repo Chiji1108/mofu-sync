@@ -189,15 +189,29 @@ impl Actor {
         let mut changes = self.db().observe();
         loop {
             let pass = async {
-                self.sync().await?;
+                self.sync_with_retries(0).await?;
                 pages.ensure_loaded().await
             }
             .await;
             match pass {
                 Ok(()) => delay = 1000,
-                Err(Error::Http(_) | Error::OutOfStep | Error::Protocol(_)) => {
-                    tokio::time::sleep(Duration::from_millis(rand::random_range(250..=delay)))
-                        .await;
+                Err(
+                    error @ (Error::Http(_)
+                    | Error::HttpStatus { .. }
+                    | Error::OutOfStep
+                    | Error::Protocol(_)),
+                ) => {
+                    let wait = match error {
+                        Error::HttpStatus {
+                            retry_after: Some(header),
+                            ..
+                        } => retry_delay(&header, std::time::SystemTime::now()),
+                        _ => 0,
+                    };
+                    tokio::time::sleep(Duration::from_millis(
+                        wait.max(rand::random_range(250..=delay)),
+                    ))
+                    .await;
                     delay = (delay * 2).min(30000);
                     continue;
                 }
@@ -237,4 +251,36 @@ impl Drop for InFlight<'_> {
             true
         });
     }
+}
+
+// Accept delta seconds and HTTP dates, bounded by the same timer range as
+// the other clients. An invalid header leaves the normal backoff intact.
+fn retry_delay(header: &str, now: std::time::SystemTime) -> u64 {
+    const MAX: u64 = i32::MAX as u64;
+    let value = header.trim();
+    if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) {
+        return value
+            .parse::<u64>()
+            .unwrap_or(MAX)
+            .saturating_mul(1000)
+            .min(MAX);
+    }
+    httpdate::parse_http_date(value)
+        .ok()
+        .and_then(|date| date.duration_since(now).ok())
+        .map(|delay| delay.as_millis().min(MAX as u128) as u64)
+        .unwrap_or_default()
+}
+
+#[test]
+fn retry_delay_from_header() {
+    let now = std::time::UNIX_EPOCH;
+    assert_eq!(retry_delay(" 3 ", now), 3000);
+    assert_eq!(retry_delay("Thu, 01 Jan 1970 00:00:12 GMT", now), 12000);
+    assert_eq!(retry_delay("bad date", now), 0);
+    assert_eq!(retry_delay("-3", now), 0);
+    assert_eq!(
+        retry_delay("999999999999999999999999", now),
+        i32::MAX as u64
+    );
 }

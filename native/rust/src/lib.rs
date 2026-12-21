@@ -83,7 +83,13 @@ pub enum Error {
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]
-    Http(#[from] reqwest::Error),
+    Http(reqwest::Error),
+    #[error("Sync returned HTTP {status}.")]
+    HttpStatus {
+        status: u16,
+        request_id: Option<String>,
+        retry_after: Option<String>,
+    },
     #[error(transparent)]
     Url(#[from] url::ParseError),
     #[error(transparent)]
@@ -128,3 +134,10 @@ pub enum Error {
     Pending { writes: u64, uploads: u64 },
 }
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<reqwest::Error> for Error {
+    fn from(error: reqwest::Error) -> Self {
+        // URLs can contain the account and actor identifiers.
+        Self::Http(error.without_url())
+    }
+}

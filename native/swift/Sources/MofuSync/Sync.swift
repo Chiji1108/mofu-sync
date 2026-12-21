@@ -121,45 +121,36 @@ public actor SyncedActor {
 
   /// Pull a snapshot or difference, then drain the writes present at the
   /// start of this call. Each request is independent and safe to retry.
-  public func sync() async throws {
-    try await perform(nil)
+  /// Retry one transient HTTP failure by default. Pass zero to return immediately
+  /// on failure, e.g. near the end of a widget's execution window.
+  public func sync(retries: Int = 1) async throws {
+    try await perform(nil, retries: retries)
   }
   public func waitForPendingWrites() async throws {
     if try await !pending().isEmpty { try await sync() }
   }
   @discardableResult
-  func perform(_ ask: Mofu_V1_Ask?) async throws -> Mofu_V1_Page? {
+  func perform(_ ask: Mofu_V1_Ask?, retries: Int = 1) async throws -> Mofu_V1_Page? {
+    guard retries >= 0 else { throw MofuError.value("Expected a nonnegative retry count.") }
     try await acquire()
     defer { release() }
     try Task.checkCancellation()
     status = .syncing
     do {
-      let work = try await pending()
-      // An ask includes a complete incremental pull. When nothing is
-      // pending, let that single POST do both. A reset can defer the ask.
-      if ask == nil || !work.isEmpty { _ = try await visit(nil) }
-      if !work.isEmpty {
-        let target = work.last
-        try await registerFiles()
-        while try await store.notAnswered(name, target) {
-          try Task.checkCancellation()
-          guard let batch = try await store.batch(name) else { throw MofuError.outOfStep }
-          // A writer may have added a reference during the previous visit.
-          // Freeze the batch first. A grant may itself return new changes,
-          // so fetch the current batch again after any such exchange.
-          if try await registerFiles(onlyNew: true) { continue }
-          _ = try await visit(.push(batch, definition: definition))
+      var attempt = 0
+      while true {
+        do {
+          let page = try await exchange(ask)
+          status = .synced
+          return page
+        } catch MofuError.http(let code, _, nil)
+          where attempt < retries && ([408, 500, 502, 503, 504].contains(code) || (520...524).contains(code))
+        {
+          let cap = min(30_000, 500 << min(attempt, 6))
+          attempt += 1
+          try await Task.sleep(for: .milliseconds(Int.random(in: (cap / 2)...cap)))
         }
       }
-      var page: Mofu_V1_Page?
-      if let ask {
-        var message = Mofu_V1_FromDevice()
-        message.ask = ask
-        repeat { page = try await visit(message).page } while page == nil
-      }
-      if !work.isEmpty { try await sendFiles() }
-      status = .synced
-      return page
     } catch let failure as MofuError {
       switch failure {
       case .outOfStep:
@@ -175,6 +166,37 @@ public actor SyncedActor {
       throw error
     }
   }
+
+  // After a lost reply the actor may already have committed. Start with a
+  // fresh hello, then use SQLite's remaining queue and a fresh credential.
+  private func exchange(_ ask: Mofu_V1_Ask?) async throws -> Mofu_V1_Page? {
+    let work = try await pending()
+    // An ask includes a complete incremental pull. When nothing is
+    // pending, let that single POST do both. A reset can defer the ask.
+    if ask == nil || !work.isEmpty { _ = try await visit(nil) }
+    if !work.isEmpty {
+      let target = work.last
+      try await registerFiles()
+      while try await store.notAnswered(name, target) {
+        try Task.checkCancellation()
+        guard let batch = try await store.batch(name) else { throw MofuError.outOfStep }
+        // A writer may have added a reference during the previous visit.
+        // Freeze the batch first. A grant may itself return new changes,
+        // so fetch the current batch again after any such exchange.
+        if try await registerFiles(onlyNew: true) { continue }
+        _ = try await visit(.push(batch, definition: definition))
+      }
+    }
+    var page: Mofu_V1_Page?
+    if let ask {
+      var message = Mofu_V1_FromDevice()
+      message.ask = ask
+      repeat { page = try await visit(message).page } while page == nil
+    }
+    if !work.isEmpty { try await sendFiles() }
+    return page
+  }
+
   func visit(_ command: Mofu_V1_FromDevice?) async throws -> (page: Mofu_V1_Page?, attached: Mofu_V1_Attached?) {
     try Task.checkCancellation()
     let hello = try await store.open(name)

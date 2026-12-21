@@ -5,6 +5,8 @@ public enum MofuError: Error, Sendable, Equatable, LocalizedError {
   case schema(String)
   case value(String)
   case unavailable(String)
+  /// The response body and actor URL stay out of diagnostics.
+  case http(status: Int, requestID: String?, retryAfter: String?)
   case invalidResponse(String)
   case notSignedIn, accessDenied, ended, incompatible, differentAccount, outOfStep
   case replicaChanged
@@ -15,6 +17,8 @@ public enum MofuError: Error, Sendable, Equatable, LocalizedError {
     switch self {
     case .sqlite(let code, let message): "SQLite error \(code). \(message)"
     case .schema(let s), .value(let s), .unavailable(let s), .invalidResponse(let s): s
+    case .http(let status, let requestID, _):
+      "Sync returned HTTP \(status)." + (requestID.map { " Request \($0)" } ?? "")
     case .notSignedIn: "Sign in before connecting."
     case .accessDenied: "This account no longer has access."
     case .ended: "The actor was deleted."
