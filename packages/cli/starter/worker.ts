@@ -131,7 +131,9 @@ ${actors.map(a => `      ${a.binding}: bindings.durableObject({ worker: name, ex
       copyFileSync(join(import.meta.dirname, 'worker', file), join(stage, file))
     const write = (file: string, text: string) => writeFileSync(join(stage, file), text, { flag: 'wx' })
     write('.gitignore', 'node_modules/\ndist/\n.wrangler/\n.cloudflare/\n.env*\n.dev.vars*\n')
-    write('pnpm-workspace.yaml', 'packages: []\n')
+    // Use the platform package that ships workerd. No postinstall needs
+    // access to the developer's environment or deployment credentials.
+    write('pnpm-workspace.yaml', 'packages: []\nallowBuilds:\n  workerd: false\n')
     write('package.json', pkg)
     write('cloudflare.config.ts', config)
     write('worker.ts', source)

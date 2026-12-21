@@ -45,7 +45,7 @@ export default schema({
   assert.equal(spawnSync('pnpm', ['exec', 'mofu', ...flags], { cwd: dir, env }).status, 2)
   assert.equal(read('worker/worker.ts'), policy + '// Keep local policies.\n')
 
-  worker('install', '--prefer-offline', '--ignore-scripts', '--no-frozen-lockfile')
+  worker('install')
   worker('exec', 'node', 'key.ts', 'local')
   worker('key')
   const token = parseEnv(read('worker/.env.local')).MOFU_TOKEN
