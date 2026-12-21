@@ -12,6 +12,8 @@ pub struct Table<R> {
     pub columns: &'static [&'static str],
     pub key: &'static [&'static str],
     pub actor: Option<&'static str>,
+    pub(crate) rules: &'static [crate::FieldRule],
+    pub(crate) row_id: Option<&'static str>,
     marker: PhantomData<fn() -> R>,
 }
 impl<R> Clone for Table<R> {
@@ -32,8 +34,15 @@ impl<R> Table<R> {
             columns,
             key,
             actor,
+            rules: &[],
+            row_id: None,
             marker: PhantomData,
         }
+    }
+    #[doc(hidden)]
+    pub const fn with_row_id(mut self, name: &'static str) -> Self {
+        self.row_id = Some(name);
+        self
     }
     fn metadata(self) -> String {
         let Some(actor) = self.actor else {
@@ -94,7 +103,16 @@ impl<R> Table<R> {
             marker: PhantomData,
         }
     }
-    fn fields(self) -> String {
+    // Override REPLACE on shared tables, including secondary UNIQUE keys.
+    pub(crate) fn conflict_policy(&self) -> &'static str {
+        if self.actor.is_some() {
+            " OR ABORT"
+        } else {
+            ""
+        }
+    }
+
+    pub(crate) fn fields(self) -> String {
         self.columns
             .iter()
             .map(|s| quote(s))
@@ -104,7 +122,7 @@ impl<R> Table<R> {
 }
 
 pub struct Column<R, T> {
-    name: &'static str,
+    pub(crate) name: &'static str,
     marker: PhantomData<fn(R) -> T>,
 }
 impl<R, T> Copy for Column<R, T> {}
@@ -163,11 +181,7 @@ impl<R, T: ValueCodec> Column<R, T> {
         Order(format!("{} DESC", quote(self.name)), PhantomData)
     }
     pub fn set(self, v: impl Into<T>) -> Assignment<R> {
-        Assignment(
-            format!("{} = ?", quote(self.name)),
-            v.into().sql_value(),
-            PhantomData,
-        )
+        Assignment(self.name, false, v.into().sql_value(), PhantomData)
     }
 }
 impl<R> Column<R, String> {
@@ -179,8 +193,7 @@ impl<R> Column<R, String> {
 impl<R, T: ValueCodec + std::ops::Add<Output = T>> std::ops::Add<T> for Column<R, T> {
     type Output = Assignment<R>;
     fn add(self, v: T) -> Assignment<R> {
-        let q = quote(self.name);
-        Assignment(format!("{q} = {q} + ?"), v.sql_value(), PhantomData)
+        Assignment(self.name, true, v.sql_value(), PhantomData)
     }
 }
 #[derive(Clone, Debug)]
@@ -190,6 +203,27 @@ pub struct Filter<R> {
     marker: PhantomData<R>,
 }
 impl<R> Filter<R> {
+    /// Used by generated full-text filters. Never interpolate a user's
+    /// string as FTS syntax. Trigrams require at least three scalar values.
+    #[doc(hidden)]
+    pub fn search(term: &str, sql: &str, short: Option<(&str, usize)>) -> Self {
+        let build = |sql: &str, args| Self {
+            sql: sql.into(),
+            args,
+            marker: PhantomData,
+        };
+        if term.is_empty() || term.contains('\0') {
+            return build("0", vec![]);
+        }
+        if let Some((fallback, count)) = short
+            && term.chars().take(3).count() < 3
+        {
+            return build(fallback, vec![Ok(SqlValue::Text(term.into())); count]);
+        }
+        let suffix = if short.is_some() { "" } else { "*" };
+        let phrase = format!("\"{}\"{suffix}", term.replace('"', "\"\""));
+        build(sql, vec![Ok(SqlValue::Text(phrase))])
+    }
     fn combine(mut self, op: &str, other: Self) -> Self {
         self.sql = format!("({} {op} {})", self.sql, other.sql);
         self.args.extend(other.args);
@@ -209,8 +243,8 @@ impl<R> std::ops::Not for Filter<R> {
         self
     }
 }
-pub struct Order<R>(String, PhantomData<R>);
-pub struct Assignment<R>(String, Result<SqlValue>, PhantomData<R>);
+pub struct Order<R>(pub(crate) String, pub(crate) PhantomData<R>);
+pub struct Assignment<R>(&'static str, bool, Result<SqlValue>, PhantomData<R>);
 
 #[derive(Clone)]
 pub struct Query<R: Record> {
@@ -241,9 +275,11 @@ impl Database {
         table: Table<R>,
         values: Vec<SqlValue>,
     ) -> Result<()> {
+        table.validate_row(&values)?;
         let marks = vec!["?"; table.columns.len()].join(",");
         let sql = format!(
-            "INSERT INTO {} ({}) VALUES ({marks})",
+            "INSERT{} INTO {} ({}) VALUES ({marks})",
+            table.conflict_policy(),
             quote(table.name),
             table.fields()
         );
@@ -280,7 +316,7 @@ impl<R: Record> Query<R> {
         let mut query = self.clone();
         if let Some(column) = field {
             query = query.filter(Filter {
-                sql: format!("{} IS ?", quote(column)),
+                sql: format!("{} COLLATE BINARY IS ?", quote(column)),
                 args: vec![Ok(value)],
                 marker: PhantomData,
             });
@@ -299,12 +335,40 @@ impl<R: Record> Query<R> {
     fn clause(&self) -> Result<(String, Vec<SqlValue>)> {
         self.statement(&quote(self.table.name))
     }
+    // Keep the root order and page independent of the number of joined children.
+    pub(crate) fn parent_page(&self, rank: &str) -> Result<(String, Vec<SqlValue>)> {
+        let mut page = self.clone();
+        page.order.extend(
+            self.table
+                .key
+                .iter()
+                .map(|key| format!("{} COLLATE BINARY", quote(key))),
+        );
+        let head = format!(
+            "SELECT row_number() OVER (ORDER BY {}) AS {},{} FROM {}",
+            page.order.join(","),
+            quote(rank),
+            self.table.fields(),
+            quote(self.table.name)
+        );
+        if page.limit.is_none() {
+            page.order.clear();
+        }
+        page.statement(&head)
+    }
     pub(crate) fn statement(&self, head: &str) -> Result<(String, Vec<SqlValue>)> {
+        self.grouped_statement(head, &[])
+    }
+    pub(crate) fn grouped_statement(
+        &self,
+        head: &str,
+        groups: &[&str],
+    ) -> Result<(String, Vec<SqlValue>)> {
         let mut sql = head.to_string();
         let mut values = Vec::new();
         if let Some(scope) = &self.scope {
             scope.validate(self.table)?;
-            sql += &format!(" WHERE {} = ?", quote(scope.kind.name()));
+            sql += &format!(" WHERE {} COLLATE BINARY IS ?", quote(scope.kind.name()));
             values.push(SqlValue::Text(scope.id.to_string()));
         }
         if let Some(f) = &self.filter {
@@ -318,6 +382,14 @@ impl<R: Record> Query<R> {
             for v in &f.args {
                 values.push(v.clone().map_err(Error::Value)?);
             }
+        }
+        if !groups.is_empty() {
+            sql += " GROUP BY ";
+            sql += &groups
+                .iter()
+                .map(|c| quote(c))
+                .collect::<Vec<_>>()
+                .join(",");
         }
         if !self.order.is_empty() {
             sql += " ORDER BY ";
@@ -364,30 +436,86 @@ impl<R: Record> Query<R> {
         )?[0]
             .decode(0)
     }
-    pub fn update(&self, edits: impl IntoIterator<Item = Assignment<R>>) -> Result<usize> {
+    fn changes(
+        &self,
+        edits: impl IntoIterator<Item = Assignment<R>>,
+    ) -> Result<(String, Vec<SqlValue>)> {
         let (tail, args) = self.target()?;
         let mut columns = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         let mut values = Vec::new();
-        for Assignment(col, v, _) in edits {
+        let mut changed = Vec::new();
+        let mut fields = std::collections::BTreeMap::new();
+        for Assignment(name, increment, v, _) in edits {
             if self
                 .scope
                 .as_ref()
-                .is_some_and(|scope| col.starts_with(&format!("{} = ", quote(scope.kind.name()))))
+                .is_some_and(|scope| scope.kind.name() == name)
             {
                 return Err(Error::Value("cannot change actor in an actor scope".into()));
             }
-            columns.push(col);
-            values.push(v?);
+            if !seen.insert(name) {
+                return Err(Error::Value("assign each column only once".into()));
+            }
+            let col = quote(name);
+            let value = if increment {
+                format!("{col} + ?")
+            } else {
+                "?".into()
+            };
+            columns.push(format!("{col} = {value}"));
+            changed.push(format!("{col} COLLATE BINARY IS NOT ({value})"));
+            if !increment {
+                fields.insert(name, values.len());
+            }
+            values.push(v.map_err(|e| self.table.field_error(name, e))?);
         }
         if columns.is_empty() {
             return Err(Error::Value("update needs a column".into()));
         }
-        values.extend(args);
+        self.table
+            .validate_fields(false, false, |name| fields.get(name).map(|&i| &values[i]))?;
+        let mut bound = values.clone();
+        bound.extend(args);
+        bound.extend(values);
         let q = quote(self.table.name);
-        self.db.execute(
-            &format!("UPDATE {q} SET {}{}", columns.join(","), &tail[q.len()..]),
-            params_from_iter(values),
-        )
+        let sql = format!(
+            "UPDATE{} {q} SET {}{} AND ({})",
+            self.table.conflict_policy(),
+            columns.join(","),
+            &tail[q.len()..],
+            changed.join(" OR ")
+        );
+        Ok((sql, bound))
+    }
+    pub fn update(&self, edits: impl IntoIterator<Item = Assignment<R>>) -> Result<usize> {
+        let (sql, values) = self.changes(edits)?;
+        self.db
+            .execute(&sql, params_from_iter(values))
+            .map_err(|e| self.table.check_error(e))
+    }
+    pub fn update_returning(
+        &self,
+        edits: impl IntoIterator<Item = Assignment<R>>,
+    ) -> Result<Vec<R>> {
+        let (sql, args) = self.changes(edits)?;
+        self.returned(sql, args)
+            .map_err(|e| self.table.check_error(e))
+    }
+    pub fn delete_returning(&self) -> Result<Vec<R>> {
+        let (tail, args) = self.target()?;
+        self.returned(format!("DELETE FROM {tail}"), args)
+    }
+    fn returned(&self, sql: String, args: Vec<SqlValue>) -> Result<Vec<R>> {
+        self.db.with_write(|db| {
+            db.returning(
+                &format!("{sql} RETURNING {}", self.table.fields()),
+                params_from_iter(args),
+            )?
+            .iter()
+            .map(R::read)
+            .collect()
+        })
     }
     pub fn delete(&self) -> Result<usize> {
         let (tail, args) = self.target()?;

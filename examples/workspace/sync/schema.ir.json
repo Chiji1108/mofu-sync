@@ -87,7 +87,8 @@
           "name": "assignee",
           "kind": "text",
           "nullable": true,
-          "local": false
+          "local": false,
+          "resolve": "rejectConflict"
         },
         {
           "name": "notes",
@@ -113,7 +114,8 @@
           "kind": "boolean",
           "nullable": false,
           "local": false,
-          "default": false
+          "default": false,
+          "resolve": "any"
         },
         {
           "name": "votes",
@@ -351,7 +353,8 @@
           "name": "readTo",
           "kind": "integer",
           "nullable": false,
-          "local": false
+          "local": false,
+          "resolve": "max"
         }
       ],
       "key": [

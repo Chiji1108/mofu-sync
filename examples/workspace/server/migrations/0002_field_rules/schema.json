@@ -1,0 +1,533 @@
+{
+  "schema": {
+    "version": 1,
+    "tables": [
+      {
+        "name": "members",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "userId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "role",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "workspace",
+          "userId"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "workspace"
+        }
+      },
+      {
+        "name": "channels",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "name",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "workspace"
+        }
+      },
+      {
+        "name": "tasks",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "assignee",
+            "kind": "text",
+            "nullable": true,
+            "local": false,
+            "resolve": "rejectConflict"
+          },
+          {
+            "name": "notes",
+            "kind": "map",
+            "nullable": false,
+            "local": false,
+            "default": "{}",
+            "extension": {
+              "id": "mofu.rich-text",
+              "version": 1,
+              "storage": "operations",
+              "type": "RichText",
+              "empty": true,
+              "typescript": "@mofu-sync/rich-text",
+              "swift": "MofuRichText",
+              "kotlin": "dev.mofusync.richtext",
+              "artifact": "dev.mofusync:mofu-rich-text",
+              "rust": "mofu-rich-text"
+            }
+          },
+          {
+            "name": "done",
+            "kind": "boolean",
+            "nullable": false,
+            "local": false,
+            "default": false,
+            "resolve": "any"
+          },
+          {
+            "name": "votes",
+            "kind": "counter",
+            "nullable": false,
+            "local": false,
+            "default": 0
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [
+          {
+            "name": "assigned_tasks",
+            "columns": [
+              "assignee"
+            ]
+          }
+        ],
+        "sync": {
+          "actor": "workspace"
+        }
+      },
+      {
+        "name": "messages",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "channelId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "author",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "body",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [
+          {
+            "name": "messages_by_channel",
+            "columns": [
+              "channelId"
+            ]
+          }
+        ],
+        "sync": {
+          "actor": "workspace",
+          "partitionBy": "channelId",
+          "paged": true
+        }
+      },
+      {
+        "name": "reactions",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "messageId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "userId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "emoji",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "messageId",
+          "userId",
+          "emoji"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "workspace",
+          "parent": {
+            "table": "messages",
+            "by": [
+              "messageId"
+            ]
+          }
+        }
+      },
+      {
+        "name": "files",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "messageId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "kind",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "file",
+            "kind": "attachment",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "poster",
+            "kind": "attachment",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [
+          {
+            "name": "files_by_message",
+            "columns": [
+              "messageId"
+            ]
+          }
+        ],
+        "sync": {
+          "actor": "workspace",
+          "parent": {
+            "table": "messages",
+            "by": [
+              "messageId"
+            ]
+          }
+        }
+      },
+      {
+        "name": "blocks",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "blocker",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "blocked",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "workspace",
+          "blocker",
+          "blocked"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "workspace"
+        }
+      },
+      {
+        "name": "reads",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "channelId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "userId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "readTo",
+            "kind": "integer",
+            "nullable": false,
+            "local": false,
+            "resolve": "max"
+          }
+        ],
+        "key": [
+          "channelId",
+          "userId"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "workspace"
+        }
+      },
+      {
+        "name": "unreads",
+        "columns": [
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "channelId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "userId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "unread",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "channelId",
+          "userId"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "workspace"
+        }
+      },
+      {
+        "name": "profiles",
+        "columns": [
+          {
+            "name": "person",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "name",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "image",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          },
+          {
+            "name": "suspended",
+            "kind": "boolean",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "person"
+        }
+      },
+      {
+        "name": "my_tasks",
+        "columns": [
+          {
+            "name": "person",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "taskId",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "done",
+            "kind": "boolean",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "workspace",
+          "taskId"
+        ],
+        "indexes": [],
+        "sync": {
+          "actor": "person"
+        }
+      },
+      {
+        "name": "unsaved",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "workspace",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "channelId",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          },
+          {
+            "name": "body",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "reason",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": []
+      }
+    ]
+  }
+}

@@ -8,8 +8,8 @@ import { useActor, useLive, usePartition } from '../src/index.ts'
 test('rendered on a server, a component shows what is so and begins no hold and listens to nothing', () => {
   const w = world()
   const Case = () => {
-    const { connection } = useActor(w.actor as never)
-    const messages = usePartition(w.actor as never, 'messages' as never, 'general' as never)
+    const { connection } = useActor(w.actor)
+    const messages = usePartition(w.actor.partition('messages', 'general'))
     const count = useLive(w.count)
     return createElement('p', null, `${connection} ${messages.status} ${count}`)
   }

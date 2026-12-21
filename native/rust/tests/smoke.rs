@@ -315,6 +315,44 @@ async fn http_only() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn local_constraint_stops_sync_until_repaired() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes};
+    use mofu_sync::Status;
+    let Ok(server) = std::env::var("MOFU_TEST_SERVER") else {
+        return Ok(());
+    };
+    let space = uuid::Uuid::new_v4().to_string();
+    let create = || -> Result<_> {
+        let db = Database::in_memory(SCHEMA, "demo")?;
+        let client = mofu_sync::Client::new(db.clone(), &server, || async {
+            Ok(std::env::var("MOFU_TEST_TOKEN").unwrap_or_else(|_| "local-test".into()))
+        })?;
+        Ok((db, client.actor(NOTEBOOK, &space)?))
+    };
+    let (a, first) = create()?;
+    let (b, second) = create()?;
+    a.notebook(&space)?.insert_notes("remote", "Tea")?;
+    first.sync().await?;
+    b.execute("CREATE UNIQUE INDEX one_title ON notes(title)", [])?;
+    b.execute(
+        "INSERT INTO notes(id,title,draft) VALUES('local','Tea','private')",
+        [],
+    )?;
+    let stopped = tokio::time::timeout(Duration::from_secs(10), second.hold(Duration::from_secs(300)))
+        .await
+        .expect("a constraint violation must stop background sync");
+    assert!(matches!(stopped, Err(Error::LocalConflict)));
+    assert_eq!(*second.status().borrow(), Status::LocalConflict);
+    assert_eq!(b.from(notes::TABLE).count()?, 1);
+    assert_eq!(b.from(notes::TABLE).first()?.unwrap().draft.as_deref(), Some("private"));
+    b.execute("UPDATE notes SET title='Coffee' WHERE id='local'", [])?;
+    second.sync().await?;
+    assert_eq!(b.from(notes::TABLE).count()?, 2);
+    assert_eq!(*second.status().borrow(), Status::Synced);
+    Ok(())
+}
+
 #[cfg(feature = "realtime")]
 #[tokio::test]
 async fn realtime() -> Result<()> {
@@ -698,5 +736,403 @@ async fn a_view_tracks_base_tables_and_the_schema() -> Result<()> {
         ["blue", "green"]
     );
     assert_eq!(reads.load(Ordering::Relaxed), 3);
+    Ok(())
+}
+
+#[test]
+fn typed_inputs_keep_omitted_columns_and_return_local_changes() -> Result<()> {
+    use generated::{MofuScopes, preferences};
+
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("home")?;
+    let other = db.notebook("other")?;
+    let original = home.insert_returning(
+        notes::input("one", "Coffee")
+            .set(notes::VIEWS, 3)
+            .set(notes::DRAFT, Some("private".into())),
+    )?;
+    assert_eq!(db.find(notes::key("one"))?, Some(original));
+    assert!(other.find(notes::key("one"))?.is_none());
+    let saved = home.upsert(notes::input("one", "Tea"))?;
+    assert_eq!(saved.views, 3);
+    assert_eq!(saved.draft.as_deref(), Some("private"));
+    assert_eq!(saved, home.upsert(notes::input("one", "Tea"))?);
+    let query = home.from(notes::TABLE).filter(notes::ID.eq("one"));
+    assert!(query.update_returning([notes::VIEWS + 0])?.is_empty());
+    assert_eq!(query.update_returning([notes::VIEWS + 2])?[0].views, 5);
+    let cleared = home.upsert(notes::input("one", "Tea").set(notes::DRAFT, None))?;
+    assert_eq!(cleared.draft, None);
+    assert_eq!(cleared.views, 5);
+    assert!(other.upsert(notes::input("one", "Unsafe")).is_err());
+    assert_eq!(home.find(notes::key("one"))?, Some(cleared.clone()));
+    assert_eq!(query.delete_returning()?, vec![cleared]);
+    assert!(home.find(notes::key("one"))?.is_none());
+
+    let local = db.upsert(preferences::input("dark"))?;
+    assert_eq!(db.find(preferences::key(1))?, Some(local));
+    let update = "UPDATE preferences SET value=? RETURNING id,value";
+    let change = db.returning(update, ["light"])?;
+    assert_eq!(change[0].decode::<String>(1)?, "light");
+    assert!(db.fetch(|db| db.returning(update, ["bad"])).is_err());
+    Ok(())
+}
+
+#[test]
+fn bulk_rollback_and_result_order() -> Result<()> {
+    use generated::MofuScopes;
+
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("home")?;
+    let a = notes::input("z", "Coffee");
+    let b = notes::input("a", "Tea").set(notes::DRAFT, Some("private".into()));
+    assert!(home.insert_many([a.clone(), b.clone(), a.clone()]).is_err());
+    assert_eq!(home.from(notes::TABLE).count()?, 0);
+    assert!(db.sql("SELECT 1 FROM mofu_outbox", [])?.is_empty());
+    let rows = home.insert_many([a.clone(), b.clone()])?;
+    assert_eq!(rows[0].id, "z");
+    assert_eq!(rows[1].id, "a");
+    let saved = home.atomic(|tx| tx.upsert_many([b, a, notes::input("a", "Chai")]))?;
+    assert_eq!(
+        saved.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+        ["Tea", "Coffee", "Chai"]
+    );
+    assert_eq!(saved[2].draft.as_deref(), Some("private"));
+    assert_eq!(db.sql("SELECT 1 FROM mofu_outbox", [])?.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn form_validation_checks_unicode_and_omitted_fields() -> Result<()> {
+    use generated::{MofuScopes, preferences};
+    let first = preferences::input("🍵".repeat(50));
+    let too_long = preferences::input("🍵".repeat(49) + "e\u{0301}");
+    first.validate()?;
+    let Err(Error::Validation(error)) = too_long.validate() else {
+        panic!("expected maxLength");
+    };
+    let issue = &error.issues[0];
+    assert_eq!(
+        (issue.table, issue.field, issue.code, issue.limit),
+        ("preferences", "value", "maxLength", Some(50.0))
+    );
+    assert!(
+        mofu_sync::Input::new(preferences::TABLE)
+            .validate()
+            .is_err()
+    );
+    assert!(preferences::input("\0").validate().is_err());
+    assert!(
+        preferences::TABLE
+            .validate(&preferences::Row::new(1, ""))
+            .is_err()
+    );
+    notes::input("n", "Tea")
+        .set(notes::RATING, None)
+        .validate()?;
+    let db = SCHEMA.in_memory()?;
+    assert!(matches!(
+        db.upsert_many([first, too_long]),
+        Err(Error::Validation(_))
+    ));
+    assert_eq!(db.from(preferences::TABLE).count()?, 0);
+    let home = db.notebook("home")?;
+    let row = home.insert_returning(notes::input("n", "Tea").set(notes::RATING, Some(5.0)))?;
+    assert!(matches!(
+        home.from(notes::TABLE)
+            .filter(notes::ID.eq("n"))
+            .update([notes::RATING.set(Some(5.1))]),
+        Err(Error::Validation(_))
+    ));
+    assert_eq!(home.find(notes::key("n"))?, Some(row));
+    let mut bad = notes::Row::new("bad", "Coffee");
+    bad.rating = Some(f64::NAN);
+    assert!(matches!(
+        notes::TABLE.validate(&bad),
+        Err(Error::Validation(_))
+    ));
+    bad.rating = Some(-1.0);
+    assert!(matches!(
+        home.insert(notes::TABLE, &bad),
+        Err(Error::Validation(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn pages_use_exact_partition_ids_on_legacy_columns() -> Result<()> {
+    use generated::{MofuScopes, comments};
+    let db = SCHEMA.in_memory()?;
+    db.execute(
+        "CREATE TEMP TABLE comments(id TEXT, note TEXT COLLATE NOCASE, body TEXT, notebook TEXT)",
+        [],
+    )?;
+    db.execute(
+        "INSERT INTO comments VALUES('1','Room','Upper','home'),('2','room','Lower','home')",
+        [],
+    )?;
+    let page = db
+        .notebook("home")?
+        .from(comments::TABLE)
+        .page(1, "room".to_owned())?;
+    assert_eq!(page.rows[0].body, "Lower");
+    assert!(!page.has_more_local);
+    Ok(())
+}
+
+#[tokio::test]
+async fn full_text_search_reopens_and_tracks_external_changes() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes};
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("search.db");
+    let writer = SCHEMA.open(&file)?;
+    let home = writer.notebook("home")?;
+    home.insert_notes("one", "東京駅前")?;
+    writer.notebook("work")?.insert_notes("other", "東京駅")?;
+    home.from(notes::TABLE)
+        .filter(notes::ID.eq("one".to_string()))
+        .update([notes::DRAFT.set(Some("🦊A".into()))])?;
+    let reader = SCHEMA.open(&file)?;
+    let mine = reader.notebook("home")?;
+    let mut stream = mine
+        .from(notes::TABLE)
+        .filter(notes::search("東京駅"))
+        .watch();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let original = stream.next().await?;
+        assert_eq!(original.len(), 1);
+        assert_eq!(original[0].id, "one");
+        for term in ["東", "東京", "🦊a"] {
+            assert_eq!(
+                mine.from(notes::TABLE)
+                    .filter(notes::search(term))
+                    .count()?,
+                1
+            );
+        }
+        for term in ["", "東京駅\" OR \"", "\0"] {
+            assert_eq!(
+                mine.from(notes::TABLE)
+                    .filter(notes::search(term))
+                    .count()?,
+                0
+            );
+        }
+        let row = home
+            .from(notes::TABLE)
+            .filter(notes::ID.eq("one".to_string()));
+        row.update([notes::TITLE.set("Tea".to_string())])?;
+        assert!(stream.next().await?.is_empty());
+        writer.execute("UPDATE notes SET draft='東京駅' WHERE id='one'", [])?;
+        assert_eq!(stream.next().await?[0].title, "Tea");
+        row.delete()?;
+        assert!(stream.next().await?.is_empty());
+        Ok(())
+    })
+    .await
+    .unwrap()
+}
+
+#[test]
+fn trace_only_a_single_read_request() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes, queries};
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("sensitive-id")?;
+    home.insert_notes("one", "Private memo")?;
+    home.insert_comments("reply", "one", "Hello")?;
+    db.notebook("work")?.insert_notes("two", "Private memo")?;
+    let trace = home.profile(|snapshot| {
+        let matching = snapshot
+            .from(notes::TABLE)
+            .filter(notes::TITLE.eq("Private memo".to_owned()))
+            .all()?;
+        let n = snapshot
+            .from(notes::TABLE)
+            .filter(notes::search("Private"))
+            .count()?;
+        let stats = queries::note_stats(snapshot, 0, 5).all()?;
+        let raw = snapshot.database().sql("SELECT length(?)", ["hidden"])?;
+        Ok((matching.len(), n, stats.len(), raw.len()))
+    })?;
+    assert_eq!(trace.value, (1, 1, 1, 1));
+    assert_eq!(
+        trace
+            .statements
+            .iter()
+            .map(|s| s.parameter_count)
+            .collect::<Vec<_>>(),
+        [2, 2, 4, 1]
+    );
+    assert!(
+        trace
+            .statements
+            .iter()
+            .all(|s| s.row_count == 1 && !s.plan.is_empty())
+    );
+    assert!(
+        trace.statements[0]
+            .plan
+            .iter()
+            .any(|s| s.detail.contains("notes_by_title"))
+    );
+    assert!(!format!("{:?}", trace.statements).contains("sensitive-id"));
+    assert!(!format!("{:?}", trace.statements).contains("Private"));
+    assert!(db.profile(|s| s.execute("DELETE FROM notes", [])).is_err());
+    let after = db.profile(|s| s.from(notes::TABLE).count())?;
+    assert_eq!(after.value, 2);
+    assert_eq!(after.statements.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn retry_transient_http_and_recover_committed_receipt() -> Result<()> {
+    use generated::MofuScopes;
+    use mofu_sync::Client;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::SeqCst},
+    };
+    let Ok(server) = std::env::var("MOFU_RETRY_SERVER") else {
+        return Ok(());
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    let db = Database::in_memory(SCHEMA, "demo")?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let attempts = calls.clone();
+    let home = Client::new(db.clone(), &server, move || {
+        let lose = attempts.fetch_add(1, SeqCst) == 1;
+        async move { Ok(if lose { "lose-reply" } else { "local-test" }.into()) }
+    })?
+    .notebook(&id)?;
+    let mut row = notes::Row::new("one", "Offline");
+    row.notebook = Some(id.clone());
+    row.views = 2;
+    db.insert(notes::TABLE, &row)?;
+    home.sync().await?;
+    assert!(calls.load(SeqCst) >= 3);
+    assert_eq!(home.actor()?.pending()?.count, 0);
+    assert!(db.failures()?.is_empty());
+    let copy = Client::new(Database::in_memory(SCHEMA, "demo")?, &server, || async {
+        Ok("local-test".into())
+    })?
+    .notebook(&id)?;
+    copy.sync().await?;
+    assert_eq!(copy.from(notes::TABLE).first()?.unwrap().views, 2);
+
+    for (token, retries, expected) in [
+        ("transient", 0, 1),
+        ("transient", 1, 2),
+        ("wait", 2, 1),
+        ("denied", 2, 1),
+    ] {
+        calls.store(0, SeqCst);
+        let attempts = calls.clone();
+        let home = Client::new(db.clone(), &server, move || {
+            attempts.fetch_add(1, SeqCst);
+            async move { Ok(token.into()) }
+        })?
+        .notebook(&id)?;
+        let failure = home.sync_with_retries(retries).await.unwrap_err();
+        assert_eq!(calls.load(SeqCst), expected);
+        match (token, failure) {
+            (
+                "transient",
+                Error::HttpStatus {
+                    status: 500,
+                    request_id,
+                    retry_after: None,
+                },
+            ) => assert_eq!(request_id.as_deref(), Some("0123456789abcdef-NRT")),
+            (
+                "wait",
+                Error::HttpStatus {
+                    status: 503,
+                    request_id: None,
+                    retry_after,
+                },
+            ) => assert_eq!(retry_after.as_deref(), Some("120")),
+            ("denied", Error::NotSignedIn) => {}
+            result => panic!("unexpected outcome: {result:?}"),
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn retry_held_actor_after_server_delay() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes};
+    use mofu_sync::Client;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let Ok(server) = std::env::var("MOFU_RETRY_SERVER") else {
+        return Ok(());
+    };
+    let first = AtomicBool::new(true);
+    let home = Client::new(Database::in_memory(SCHEMA, "demo")?, &server, move || {
+        let wait = first.swap(false, SeqCst);
+        async move { Ok(if wait { "short-delay" } else { "local-test" }.into()) }
+    })?
+    .notebook(&uuid::Uuid::new_v4().to_string())?;
+    home.insert_notes("one", "Offline")?;
+    let started = std::time::Instant::now();
+    let drained = async {
+        while home.actor()?.pending()?.count > 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(started.elapsed() >= Duration::from_secs(1));
+        Ok(())
+    };
+    tokio::select! {
+        result = home.hold(Duration::from_secs(30)) => panic!("hold ended: {result:?}"),
+        result = tokio::time::timeout(Duration::from_secs(10), drained) => result.unwrap(),
+    }
+}
+
+#[test]
+fn local_row_ids() -> Result<()> {
+    use generated::preferences;
+
+    let db = SCHEMA.in_memory()?;
+    let first = db.insert_returning(preferences::input("light"))?;
+    let saved = db.upsert_many([
+        preferences::input("new"),
+        preferences::input("dark").set(preferences::ID, first.id),
+        preferences::input("zero").set(preferences::ID, 0),
+    ])?;
+    assert_eq!(saved.iter().map(|row| row.id).collect::<Vec<_>>(), [2, 1, 0]);
+    let row = db.find(preferences::key(first.id))?.unwrap();
+    assert_eq!(row.value, "dark");
+    Ok(())
+}
+
+#[test]
+fn scoped_writes_cannot_replace_another_notebook() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes, comments};
+    let db = SCHEMA.in_memory()?;
+    db.execute(
+        "CREATE TEMP TABLE comments(
+            id TEXT PRIMARY KEY ON CONFLICT REPLACE, note TEXT,
+            body TEXT UNIQUE ON CONFLICT REPLACE, notebook TEXT)",
+        [],
+    )?;
+    let home = db.notebook("home")?;
+    let other = db.notebook("HOME")?;
+    other.insert_comments("A", "n", "keep")?;
+    home.insert_returning(comments::input("a", "n", "first"))?;
+    assert!(matches!(
+        home.insert_comments("A", "n", "taken"),
+        Err(Error::Sqlite(_))
+    ));
+    assert!(matches!(
+        home.upsert(comments::input("b", "n", "keep")),
+        Err(Error::Sqlite(_))
+    ));
+    let row = home
+        .from(comments::TABLE)
+        .filter(comments::ID.eq("a".to_owned()));
+    assert!(matches!(
+        row.update([comments::BODY.set("keep".to_owned())]),
+        Err(Error::Sqlite(_))
+    ));
+    assert_eq!(row.first()?.unwrap().body, "first");
+    assert_eq!(other.from(comments::TABLE).first()?.unwrap().body, "keep");
     Ok(())
 }

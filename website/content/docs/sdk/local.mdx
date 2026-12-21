@@ -1,0 +1,268 @@
+---
+title: Use SQLite locally
+description: Find rows by primary key, save only supplied fields and return changed records in four languages.
+---
+
+The generated SDK runs migrations and observes local commits without a server or login. To keep a table private, omit `sync` in the [schema](/docs/sdk). To work offline on a shared table, select its actor as you would on a connected client.
+
+## Start from an empty directory
+
+From [the installed Mofu checkout](/docs/guides/set-up) run the following commands. The packages are unpublished.
+
+```sh
+pnpm starter ../tasks
+cd ../tasks
+pnpm start
+```
+
+Add `--native` to `pnpm starter ../tasks` to [run the same app in Swift, Kotlin and Rust](/docs/guides/set-up#run-the-native-clients). The starter runs `mofu init --local` and `mofu migrate --name initial`. In an existing package linked to `@mofu-sync/orm` and `@mofu-sync/cli`, run these two commands directly to choose your own schema before migrating.
+
+```ts title="starter/local.ts"
+import { open, todos } from './generated/mofu.ts'
+
+await using db = await open('tasks.sqlite')
+const task = await db.upsert(todos, { id: 'a', title: 'Buy tea', createdAt: Date.now() })
+console.log(task.done)
+```
+
+The first `open` applies the SQL. The generated table already includes [input validation](/docs/sdk/validation).
+
+To share rows later, add `sync: 'list'` to the table options, set `generate.server` to `'./generated/server.ts'` and run `pnpm exec mofu migrate --name share`. Existing rows stay private until you assign their `list`. See [Cloudflare setup](/docs/build/cloudflare) for authentication and deployment.
+
+For joins, recursive CTEs and updates with `RETURNING`, [generate typed SQL](/docs/sdk/sql) from one file for all four SDKs.
+
+## Run the example
+
+Run `pnpm --dir examples/notes local` from the checkout. The script opens a temporary database, saves two notes and changes one title without losing the draft. The native examples run as tests against the same generated schema.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/local.ts"
+import assert from 'node:assert/strict'
+import { add, avg, sum } from '@mofu-sync/orm'
+import { notes, open, preferences } from './generated/mofu.ts'
+
+await using db = await open(':memory:')
+const home = db.notebook('home')
+await home.insertMany(notes, [
+  { id: 'a', title: 'Coffee', draft: 'Buy filters' },
+  { id: 'b', title: 'Tea' },
+])
+const saved = await home.upsert(notes, { id: 'a', title: 'Espresso' })
+assert.equal(saved.draft, 'Buy filters')
+const changed = await home.byKey(notes, 'a').update({ views: add(1) }, { returning: true })
+assert.equal(changed[0]?.views, 1)
+const note = await home.find(notes, 'a')
+assert.equal(note?.title, 'Espresso')
+```
+
+For a persistent file, use `await open('notes.sqlite')` on Node or in a [browser](/docs/sdk/browser). Use `await db.close()` on platforms without `await using`.
+
+</Tab>
+<Tab value="Swift">
+
+```swift title="notes/clients/Notebook.swift"
+let db = try MofuDatabase(schema: Sync.schema)
+let home = try db.notebook("home")
+try await home.insertMany([
+  Notes.input(id: "a", title: "Coffee").set(Notes.draft, "Buy filters"),
+  Notes.input(id: "b", title: "Tea"),
+])
+let saved = try await home.upsert(Notes.input(id: "a", title: "Espresso"))
+#expect(saved.draft == "Buy filters")
+let changed = try await home.from(Notes.table).where(Notes.id.eq("a")).updateReturning(Notes.views.add(1))
+#expect(changed.first?.views == 1)
+let note = try await home.find(Notes.key(id: "a"))
+#expect(note?.title == "Espresso")
+```
+
+Pass a file URL as `file:` to persist changes. A key is also a `MofuRequest`. Use `home.watch(Notes.key(id: "a"))` for an asynchronous sequence, or pass the key to `@MofuQuery` in a scoped SwiftUI view.
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="notes/clients/NotebookTest.kt"
+MofuDatabase.open(Sync.schema).use { db ->
+    val home = db.notebook("home")
+    home.insertMany(listOf(
+        Notes.input("a", "Coffee").set(Notes.draft, "Buy filters"),
+        Notes.input("b", "Tea"),
+    ))
+    val saved = home.upsert(Notes.input("a", "Espresso"))
+    assertEquals("Buy filters", saved.draft)
+    val changed = home.from(Notes).where(Notes.id eq "a").updateReturning(Notes.views.add(1))
+    assertEquals(1, changed.single().views)
+    val note = home.find(Notes.key("a"))
+    assertEquals("Espresso", note?.title)
+}
+```
+
+Pass a `File` as the second argument to persist changes. `home.watch(Notes.key("a"))` returns a Flow. Use `home.fetch { find(key) }` to compose a larger snapshot.
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="notes/clients/notebook.rs"
+let db = SCHEMA.in_memory()?;
+let home = db.notebook("home")?;
+home.insert_many([
+    notes::input("a", "Coffee").set(notes::DRAFT, Some("Buy filters".into())),
+    notes::input("b", "Tea"),
+])?;
+let saved = home.upsert(notes::input("a", "Espresso"))?;
+assert_eq!(saved.draft.as_deref(), Some("Buy filters"));
+let changed = home
+    .from(notes::TABLE)
+    .filter(notes::ID.eq("a"))
+    .update_returning([notes::VIEWS + 1])?;
+assert_eq!(changed[0].views, 1);
+let note = home.find(notes::key("a"))?;
+assert_eq!(note.unwrap().title, "Espresso");
+```
+
+Import the generated `MofuScopes` trait and `notes` module. Use `SCHEMA.open(path)?` to persist changes. `home.watch(|s| s.find(notes::key("a")))` yields a subscription.
+
+</Tab>
+</Tabs>
+
+## Choose the write
+
+| Operation | What happens in SQLite |
+| --- | --- |
+| Insert | A primary key collision fails. SQLite supplies defaults for omitted fields. |
+| Upsert | Insert or update by primary key. Include all required insert fields. Only supplied non-key columns are candidates for update. |
+| Update | Apply the supplied assignments to rows selected by a filter. Unchanged rows are skipped. |
+| Insert many or upsert many | Run a sequence in one local transaction. Returned rows follow input order, including repeated keys. Let a failure escape the transaction to roll back every write. |
+
+Omission, null and a default are distinct. `Notes.input` and `notes::input` require fields you must supply on insert. SQLite can supply defaults and generate a local integer key. Add an optional value with `.set`. Omitting a draft preserves it on conflict. Supplying `null`, `nil` or `None` clears it. An omitted counter keeps its previous value. To count an event use an increment on the current row.
+
+For a composite key, supply every component in the generated key factory or pass a named object in TypeScript. An actor scope fills in its own part. If the primary key is globally unique, an upsert in another actor fails. To reuse identifiers across actors, include the required actor column in the physical primary key.
+
+Use `updateReturning` and `deleteReturning` on Swift and Kotlin, `update_returning` and `delete_returning` on Rust, or `{ returning: true }` on TypeScript. Returned values describe the local statement, before later trigger edits or a server decision. A multi-row update has no guaranteed return order.
+
+### Let SQLite assign a local ID
+
+Declare a single `rowId()` primary key on a local table. Leave it out of the input to let SQLite allocate the integer. Read the assigned ID from the returned row. An explicit `0` is a real key and `null` is invalid.
+
+```ts title="notes/mofu.schema.ts"
+preferences: table(
+  {
+    id: rowId(),
+    value: text().min(1).max(50),
+  },
+  { key: 'id' },
+),
+```
+
+```ts title="notes/local.ts"
+const created = await db.insert(preferences, { value: 'light' })
+const updated = await db.upsert(preferences, { id: created.id, value: 'dark' })
+```
+
+| SDK | Insert and return a row |
+| --- | --- |
+| Swift | `let created = try await db.insert(Preferences.input(value: "light"))` |
+| Kotlin | `val created = db.insert(Preferences.input("light"))` |
+| Rust | `let created = db.insert_returning(preferences::input("light"))?;` |
+
+An upsert without a generated key creates a new row each time. To update a specific row, supply the saved key in the input. For example, use `Preferences.input(value: "dark").set(Preferences.id, created.id)` in Swift. A batch can mix both kinds of input.
+
+SQLite may reuse deleted IDs. `mofu pull` preserves an existing `AUTOINCREMENT` declaration and its sequence on the original database. Different devices allocate IDs independently. For a shared table, use a [globally unique ID](/docs/sdk/relationships) or plan a [key migration](/docs/sdk/sqlite) first.
+
+## Read your writes in a transaction
+
+Pass the transaction to helpers that participate in the same operation. In TypeScript, both ORM methods and [checked SQL](/docs/sdk/sql) accept the scoped transaction.
+
+```ts title="notes/queries.ts"
+await home.transaction(async tx => {
+  await tx.insert(comments, { id: 'one', note: 'tea', body: 'Hello' })
+  const row = await queries.noteStats(tx, { minimum: 0, limit: 5 }).first()
+  assert.equal(row?.replies, 1)
+})
+```
+
+The transaction owns its connection until the callback settles. Use `tx` for every read and write inside it. In a [read request](/docs/sdk/requests), use `reader`. Wait for the callback to finish before syncing, exporting a backup or closing the database. Awaiting another operation on the outer database can make the callback wait for itself.
+
+The Node driver detects reentry across `await`. The browser ORM detects direct calls before the callback yields. After `await`, a browser cannot reliably distinguish a nested call from a different UI event. Keep passing `tx` or `reader` to async helpers. Independent operations can still queue normally.
+
+## Select and aggregate
+
+Fetch only the fields a screen needs. For a breakdown by star status, sum the views and average the ratings in SQLite. Order the groups by total views. The same selection supports `.all()`, `.first()` and `.watch()`. Every example reads the current notebook, including offline edits.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/local.ts"
+import { add, avg, sum } from '@mofu-sync/orm'
+// ...
+const { starred, views, rating } = notes.c
+const grouped = home.from(notes)
+  .select({ starred, views: sum(views), rating: avg(rating) })
+  .groupBy(starred)
+  .orderBy('views', 'desc')
+```
+
+The result has named fields. `.orderBy` after `.select` accepts one of those names. Pass the selection to `useQuery` in a [web app](/docs/sdk/browser).
+
+</Tab>
+<Tab value="Swift">
+
+```swift title="notes/clients/Notebook.swift"
+let grouped = home.from(Notes.table)
+  .select(Notes.starred, Notes.views.sum(), Notes.rating.avg())
+  .groupBy(Notes.starred)
+  .orderBy(Notes.views.sum().desc)
+var updates = grouped.watch().makeAsyncIterator()
+```
+
+One column returns its value, two return `MofuPair` and three return `MofuTriple`. Use the `first`, `second` and `third` properties. For SwiftUI, build the same selection on `Notes.table.all` and pass it to `@MofuQuery` in a scoped environment.
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="notes/clients/NotebookTest.kt"
+val grouped = home.from(Notes)
+    .select(Notes.starred, Notes.views.sum(), Notes.rating.avg())
+    .groupBy(Notes.starred)
+    .orderBy(Notes.views.sum().desc())
+```
+
+Collect `grouped.watch()` as a Flow. One field returns a scalar. Destructure a `Pair` or `Triple` for two or three fields.
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="notes/clients/notebook.rs"
+use notes::{RATING, STARRED, TABLE, TITLE, VIEWS};
+// ...
+let grouped = home
+    .from(TABLE)
+    .select((STARRED, VIEWS.sum(), RATING.avg()))
+    .group_by(STARRED)
+    .order_by(VIEWS.sum().desc());
+let mut updates = grouped.watch();
+```
+
+Select a single column or a tuple of two to six fields. This query yields `(bool, Option<i64>, Option<f64>)` per group.
+
+</Tab>
+</Tabs>
+
+`countRows()` counts rows, `column.count()` counts non-null values and `column.countDistinct()` counts distinct non-null values. In TypeScript use `countValues(column)` and `countDistinct(column)`. Rust uses `count_rows()` and `count_distinct()`. `sum`, `avg`, `min` and `max` return a nullable value. For example, a notebook can have views and no ratings yet.
+
+Include each plain selected column in `groupBy` when aggregating. Repeat the grouping method for multiple keys in Swift or Rust. Mofu checks the built-in expressions when preparing the query. Use [typed SQL](/docs/sdk/sql) for wider named results, computed grouping keys or `HAVING`.
+
+For fast local text matching across multiple fields, declare a [search index](/docs/sdk/search).
+
+[Inspect the SQLite file or profile a request](/docs/sdk/diagnostics) to see the indexes and statements used by a screen.
+
+## What a local file contains
+
+With no shared tables and no connection options, the generated client needs only your schema, the migration history and local change tracking. SQL triggers advance a revision when a table changes, even if a widget or another SQLite connection writes it. Native SDKs also keep a small catalog for the app and its extensions. A new local-only project has no outbox or sync replica id. In a browser build the transport loads on demand.
+
+Declaring the first shared table changes what happens at `open`. Mofu installs change capture and a replica id even when offline. This lets a [local edit reach another device later](/docs/sdk/delivery). Keep one active copy of a sync-enabled file and follow the [backup and recovery guidance](/docs/sdk/sqlite#recover-a-native-copy). Initializing the shared schema requires no network connection.
+
+## Add sync later
+
+Changes to scoped rows are tracked in the local transaction even without a client connection. A row with a null actor stays private. Choose the account, [assign existing rows intentionally](/docs/guides/existing-data) and open a [connected client](/docs/sdk/clients). Use a separate file for each account. A local transaction can sync as several changes. Use the scope's `atomic` operation when all shared changes need one server decision.

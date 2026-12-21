@@ -8,9 +8,8 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { cloudflare } from '@cloudflare/vite-plugin'
 import react from '@vitejs/plugin-react'
-import sqlocal from 'sqlocal/vite'
 import { createServer } from 'vite'
-import { inChrome } from '../../../packages/sqlocal/test/chrome.ts'
+import { inChrome } from '../../../packages/browser/test/chrome.ts'
 
 // The quickstart as its page says to do it, in a Chrome: the app's own page and its own Worker, run by the plugins `pnpm dev`
 // runs them by. What differs from `vite.config.ts` is where things are kept, so that a list from before is not in the way.
@@ -21,7 +20,7 @@ const start = async () =>
   (
     await createServer({
       configFile: false, root: resolve(here, '..'), logLevel: 'error', cacheDir: `${folder}/vite`,
-      plugins: [react(), sqlocal(), cloudflare({ persistState: { path: `${folder}/state` }, inspectorPort: false })],
+      plugins: [react(), cloudflare({ persistState: { path: `${folder}/state` }, inspectorPort: false })],
       optimizeDeps: { entries: ['index.html', 'test/page.ts'] },
       server: { port: 5196, strictPort: true, fs: { allow: [resolve(here, '../../..')] } },
     })

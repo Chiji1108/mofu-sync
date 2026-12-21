@@ -12,11 +12,21 @@ internal constructor(
     private val db: MofuDatabase,
     internal val scope: ScopeKey?,
 ) {
+    internal var trace: ReadTrace? = null
+
+    private fun run(sql: String, args: List<Any?>) =
+        trace?.run(db.storage, sql, args) ?: db.storage.run(sql, args)
+
     private val owner = Thread.currentThread()
     internal var active = true
     internal var dependencies: MutableSet<String>? = mutableSetOf()
     val actorID
         get() = scope?.id
+
+    internal fun hasSyncStorage(): Boolean {
+        checkActive()
+        return db.storage.hasSyncStorage
+    }
 
     private fun checkActive() {
         check(active && Thread.currentThread() === owner) {
@@ -32,7 +42,7 @@ internal constructor(
         checkActive()
         statement.checkStatement(read = true)
         dependencies = null
-        return db.storage.run(statement, args)
+        return run(statement, args)
     }
 
     internal fun metadata(
@@ -42,7 +52,7 @@ internal constructor(
     ): List<MofuRow> {
         checkActive()
         dependencies?.addAll(tables)
-        return db.storage.run(statement, args)
+        return run(statement, args)
     }
 
     internal fun rows(
@@ -58,16 +68,22 @@ internal constructor(
         target?.let { dependencies?.add(it.nameOfTable) }
         if (statement.contains("mofu_rows")) dependencies?.add("mofu_rows")
         if (query.external) dependencies = null
-        return db.storage.run(statement, query.args)
+        return run(statement, query.args)
     }
 
     fun <R> from(table: MofuTable<R>) = Query(db, table, scope = scope)
+
+    fun <R> find(key: MofuKey<R>): R? = first(from(key.table).where(key.filter(scope)))
 
     fun <R> all(table: MofuTable<R>): List<R> = all(from(table))
 
     fun <R> all(query: Query<R>): List<R> = rows(query).map(query.table::read)
 
     fun <R, T, I> all(query: JoinedQuery<R, T, I>): List<Joined<R, T, I>> = query.fetch(this)
+
+    fun <P, C> all(query: FamilyQuery<P, C>): List<Family<P, C>> = query.fetch(this)
+
+    fun <P, C> first(query: FamilyQuery<P, C>): Family<P, C>? = all(query.one()).firstOrNull()
 
     fun <R> first(query: Query<R>): R? = all(query.takeFirst()).firstOrNull()
 
@@ -92,8 +108,6 @@ private fun <T> Storage.snapshot(read: () -> T): T {
     }
 }
 
-suspend fun <T> MofuDatabase.fetch(request: MofuRequest<T>): T = fetch(null, request)
-
 internal suspend fun <T> MofuDatabase.fetch(scope: ScopeKey?, request: MofuRequest<T>): T = access {
     snapshot {
         val reader = MofuReader(this@fetch, scope)
@@ -104,9 +118,6 @@ internal suspend fun <T> MofuDatabase.fetch(scope: ScopeKey?, request: MofuReque
         }
     }
 }
-
-/** Cold flow. Use shareIn or stateIn at the lifetime of the owning screen. */
-fun <T> MofuDatabase.watch(request: MofuRequest<T>): Flow<T> = watch(null, request)
 
 internal fun <T> MofuDatabase.watch(scope: ScopeKey?, request: MofuRequest<T>): Flow<T> = flow {
     var previous: Map<String, Long>? = null

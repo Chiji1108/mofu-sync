@@ -1,4 +1,6 @@
 {
+  "generator": "mofu",
+  "version": 1,
   "typescript": [
     "@example/color",
     "@mofu-sync/escrow",

@@ -1,3 +1,7 @@
+import { defineExtension, specOf, text, type Declaration } from './field.ts'
+export { text, integer, rowId, real, boolean, id, ref, enumeration, dateOnly, timeOnly, instant, bytes, counter, set, map, attachment, local, defineExtension } from './field.ts'
+import { scalarPolicy, validatePolicy, type Constraints, type Resolution } from './constraints.ts'
+export { ValidationError, issue, keywords, violation, scalarPolicy, type Constraints, type Resolution, type ValidationIssue, type ValidationCode } from './constraints.ts'
 import { logicalFormat, validLogical, type Logical } from './logical.ts'
 export { logicalFormat, validLogical, type Logical } from './logical.ts'
 import { extensionFormat, portableData, validateExtension, type ExtensionIR } from './extensions.ts'
@@ -13,99 +17,47 @@ export type TableIR = {
   key: string[]
   indexes: { name: string; columns: string[] }[]
   sync?: Sync<string>
+  search?: { columns: string[]; tokenizer: 'unicode61' | 'trigram' }
 }
 export type ColumnKind = 'text' | 'integer' | 'real' | 'boolean' | 'bytes' | 'counter' | 'set' | 'map' | 'attachment'
 export type ColumnIR = {
   name: string
   kind: ColumnKind
+  generated?: 'rowid'
   extension?: ExtensionIR
   logical?: Logical
+  /** A join on a plain SQLite key. It does not change the column codec or DDL. */
+  references?: string
   payload?: string
+  constraints?: Constraints
+  resolve?: Resolution
   nullable: boolean
   local: boolean
   default?: string | number | boolean
 }
 type Sync<C extends string> = { actor: string; partitionBy?: C; paged?: boolean; parent?: { table: string; by: C[] } }
-type Options<T> = { nullable?: boolean; default?: T }
-type Column = Omit<ColumnIR, 'name'>
 type Table = Omit<TableIR, 'name'>
-
-const column = (kind: ColumnKind, options: Options<string | number | boolean> = {}): Column => ({
-  kind,
-  nullable: options.nullable ?? false,
-  local: false,
-  ...(options.default !== undefined && { default: options.default }),
-})
-export const text = (options?: Options<string>) => column('text', options)
-/** A nominal, nonempty text id. Use one name per identity domain. */
-export const id = (name: string): Column => ({ ...text(), logical: { type: 'id', name } })
-/** The referenced key type is resolved once all tables are known. This is
- * a relationship, not a SQL foreign key: the parent may be on another page. */
-export const ref = (table: string, options?: Options<never>): Column => ({
-  ...text(options),
-  logical: { type: 'ref', table, name: '' },
-})
-export const enumeration = <const V extends readonly string[]>(
-  name: string,
-  values: V,
-  options?: Options<NoInfer<V[number]>>,
-): Column => ({ ...text(options), logical: { type: 'enum', name, values: [...values] } })
-/** Gregorian YYYY-MM-DD without a time zone. */
-export const dateOnly = (options?: Options<never>): Column => ({ ...text(options), logical: { type: 'date' } })
-/** A wall clock time HH:mm:ss, independent of time zone and calendar date. */
-export const timeOnly = (options?: Options<never>): Column => ({ ...text(options), logical: { type: 'time' } })
-/** UTC milliseconds since the Unix epoch. */
-export const instant = (options?: Options<never>): Column => ({ ...column('integer', options), logical: { type: 'instant' } })
-export const integer = (options?: Options<number>) => column('integer', options)
-export const real = (options?: Options<number>) => column('real', options)
-export const boolean = (options?: Options<boolean>) => column('boolean', options)
-/** A named binary merge format is supplied separately by TypeScript hosts. */
-export const bytes = (options?: Options<never> & { format?: string }): Column => ({
-  ...column('bytes', options),
-  ...(options?.format !== undefined && { payload: options.format }),
-})
-/** Adds the difference made on each device. */
-export const counter = () => column('counter', { default: 0 })
-/** A JSON array of distinct strings and numbers. Changes sync per element. */
-export const set = () => column('set', { default: '[]' })
-/** A JSON object of scalar values. Changes sync per entry. */
-export const map = () => column('map', { default: '{}' })
-export const attachment = (options?: Options<never>) => column('attachment', options)
-/**
- * A portable type built on Mofu's merge rules. Implement the codec in the
- * named modules. A schema declaring no such column imports none of them.
- */
-export function defineExtension(spec: ExtensionIR) {
-  portableData(spec)
-  validateExtension(spec)
-  const extension: ExtensionIR = structuredClone(spec)
-  return (options: { nullable?: boolean } = {}): Column => {
-    const kind = extension.storage === 'operations' ? 'map' : extension.storage === 'value' ? 'text' : extension.storage
-    const base = column(kind, { nullable: options.nullable, ...(extension.empty && { default: kind === 'set' ? '[]' : '{}' }) })
-    return { ...base, extension }
-  }
-}
-
-/** Kept when a remote write changes the row, absent from actor storage and the wire. */
-export const local = (type: Column): Column => ({ ...type, local: true })
 
 /** A synced table has a TEXT column named after its actor. A NULL there
  * leaves a row on this device, including rows imported from another app. */
 export function table<C extends string, const A extends string = never>(
-  columns: Record<C, Column>,
+  columns: Record<C, Declaration>,
   options: {
     key: NoInfer<C> | NoInfer<C>[]
     indexes?: Record<string, NoInfer<C | A>[]>
+    /** Optional local full-text index. No search data is copied to an actor. */
+    search?: { columns: NoInfer<C>[]; tokenizer?: 'unicode61' | 'trigram' }
     sync?: A | (Sync<NoInfer<C>> & { actor: A })
   },
 ): Table {
   const sync = typeof options.sync === 'string' ? { actor: options.sync } : options.sync
-  const fields = Object.entries<Column>(columns).map(([name, c]) => ({ name, ...c }))
-  if (sync && !fields.some((c) => c.name === sync.actor)) fields.push({ name: sync.actor, ...text({ nullable: true }) })
+  const fields = Object.entries<Declaration>(columns).map(([name, c]) => ({ name, ...specOf(c) }))
+  if (sync && !fields.some((c) => c.name === sync.actor)) fields.push({ name: sync.actor, ...text().nullable().spec })
   return {
     columns: fields,
     key: Array.isArray(options.key) ? options.key : [options.key],
     indexes: Object.entries(options.indexes ?? {}).map(([name, columns]) => ({ name, columns })),
+    ...(options.search && { search: { columns: options.search.columns, tokenizer: options.search.tokenizer ?? 'unicode61' } }),
     ...(sync && { sync }),
   }
 }
@@ -122,22 +74,36 @@ const kinds: Record<ColumnKind, ColumnDefinition['type']> = {
   bytes: 'blob',
 }
 export const storage = (c: ColumnIR) => kinds[c.kind]
+/** A complete stored row always includes the key, even if SQLite assigns it on insert. */
+export const requiredOnInsert = (c: ColumnIR) => !c.nullable && !c.generated && c.default === undefined
 export function schema(tables: Record<string, Table>): SchemaIR {
   const ir: SchemaIR = { version: 1, tables: Object.entries(tables).map(([name, t]) => ({ name, ...t })) }
+  // Resolve from the original declarations so table order and self-references
+  // have the same meaning. Nominal ids retain their wire format. A plain
+  // integer or text key needs only local join metadata.
+  const targets = new Map(ir.tables.map(t => [t.name, referenceKey(t)]))
   for (const t of ir.tables) {
     t.columns = t.columns.map((c) => {
       if (c.logical?.type !== 'ref') return c
-      const ref = c.logical
-      const target = ir.tables.find((candidate) => candidate.name === ref.table)
-      const key = target?.key.filter((k) => k !== target.sync?.actor)
-      const id = target?.columns.find((column) => column.name === key?.[0])?.logical
-      if (key?.length !== 1 || id?.type !== 'id')
-        throw new Error(t.name + '.' + c.name + ': reference requires a single id() key on ' + ref.table)
-      return { ...c, logical: { ...ref, name: id.name } }
+      const { logical, ...column } = c
+      const target = targets.get(logical.table)
+      if (target?.logical?.type === 'id')
+        return { ...c, logical: { ...logical, name: target.logical.name } }
+      if (!target || !plainKey(target) || target.nullable)
+        throw new Error(t.name + '.' + c.name + ': reference requires a single non-null id(), text(), integer() or rowId() key on ' + logical.table)
+      return { ...column, kind: target.kind, references: logical.table }
     })
   }
   validateSchema(ir)
   return ir
+}
+
+function referenceKey(table: TableIR) {
+  const keys = table.key.filter(name => name !== table.sync?.actor)
+  return keys.length === 1 ? table.columns.find(c => c.name === keys[0]) : undefined
+}
+function plainKey(c: ColumnIR) {
+  return (c.kind === 'text' || c.kind === 'integer') && !c.extension && !c.logical && !c.payload && c.references === undefined
 }
 
 function distinct(names: string[], what: string) {
@@ -178,13 +144,45 @@ export function validateSchema(ir: SchemaIR) {
       distinct(names, t.name)
       names.forEach(field)
     }
+    if (t.search !== undefined) {
+      const search = t.search
+      if (!search || !Array.isArray(search.columns) || !search.columns.length ||
+          !['unicode61', 'trigram'].includes(search.tokenizer) ||
+          Object.keys(search).some(key => key !== 'columns' && key !== 'tokenizer'))
+        fail('search requires one or more text columns and a unicode61 or trigram tokenizer')
+      if (!t.key.length || t.key.some(k => field(k).nullable))
+        fail('full-text search requires a non-null primary key')
+      distinct(search.columns, t.name + ' search')
+      for (const name of search.columns) {
+        const c = field(name)
+        if (name === t.sync?.actor || c.kind !== 'text' || c.extension || c.logical)
+          fail('search column "' + name + '" must contain plain text')
+      }
+    }
     for (const i of t.indexes) if (!i.columns.length || /^_?mofu_|^sqlite_/i.test(i.name)) fail(`invalid index "${i.name}"`)
     for (const c of t.columns) {
+      if (c.generated !== undefined) {
+        if (c.generated !== 'rowid' || c.kind !== 'integer' || c.nullable || c.local || c.default !== undefined ||
+            c.logical || c.extension || c.constraints || c.resolve || t.key.length !== 1 || t.key[0] !== c.name)
+          fail('rowId() must be the sole, non-null INTEGER PRIMARY KEY on ' + c.name)
+        if (t.sync)
+          fail('rowId() allocates keys independently on each device. Use id() for new shared rows or migrate ' +
+            c.name + ' to a globally unique key before adding sync.')
+      }
       if (
         c.payload !== undefined &&
         (c.kind !== 'bytes' || c.local || !t.sync || !/^[a-zA-Z][a-zA-Z0-9._-]{0,63}$/.test(c.payload))
       )
         fail('invalid binary merge format')
+      if (c.references !== undefined) {
+        const other = byName.get(c.references)
+        const target = other && referenceKey(other)
+        if (!other || !target || !plainKey(target) || target.nullable || target.kind !== c.kind ||
+            c.logical || c.extension || c.generated || c.name === t.sync?.actor)
+          fail('reference ' + c.name + ' must match the single non-null text or integer key of ' + c.references)
+        if (other!.sync?.actor !== t.sync?.actor)
+          fail('references must stay within one actor kind. Use a copy for another actor.')
+      }
       const v = c.default
       if (c.logical) {
         const l = c.logical
@@ -212,9 +210,8 @@ export function validateSchema(ir: SchemaIR) {
         }
         if (l.type === 'ref') {
           const other = byName.get(l.table)
-          const key = other?.key.filter((name) => name !== other.sync?.actor)
-          const target = other?.columns.find((k) => k.name === key?.[0])
-          if (!other || key?.length !== 1 || target?.logical?.type !== 'id' || target.logical.name !== l.name || target.nullable)
+          const target = other && referenceKey(other)
+          if (!other || target?.logical?.type !== 'id' || target.logical.name !== l.name || target.nullable || c.name === t.sync?.actor)
             fail('reference ' + c.name + ' must match the id() key of ' + l.table)
           if (other!.sync?.actor !== t.sync?.actor)
             fail('references must stay within one actor kind. Use a copy for another actor.')
@@ -228,7 +225,7 @@ export function validateSchema(ir: SchemaIR) {
       if (c.extension) {
         const e = c.extension
         validateExtension(e)
-        const expected = defineExtension(e)({ nullable: c.nullable })
+        const expected = defineExtension(e)({ nullable: c.nullable }).spec
         if (c.kind !== expected.kind || v !== expected.default) fail('storage does not match extension ' + e.id)
         if (e.root && t.sync?.parent) fail(e.id + ' must not be deleted through a parent')
         const seen = extensions.get(e.id)
@@ -255,6 +252,7 @@ export function validateSchema(ir: SchemaIR) {
               : storage(c) === 'text' && typeof v === 'string' && !v.includes('\0'))
       )
         fail(`unsupported default on "${c.name}"`)
+      validatePolicy(t, c)
       if (['counter', 'set', 'map'].includes(c.kind) && c.nullable) fail(`"${c.name}" cannot be nullable`)
     }
     const sync = t.sync
@@ -320,6 +318,7 @@ export function definitions(ir: SchemaIR): Definition[] {
           type: storage(c),
           nullable: c.nullable,
           representation: c.payload ? 'payload' : c.kind === 'counter' || c.kind === 'set' || c.kind === 'map' ? c.kind : 'value',
+          ...((c.constraints || c.resolve) && { format: scalarPolicy(c) }),
           ...(c.payload && { format: c.payload }),
           ...(c.logical && { format: logicalFormat(c.logical) }),
           ...(c.extension && { format: extensionFormat(c.extension) }),

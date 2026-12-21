@@ -52,7 +52,8 @@ extension MofuTransaction {
     }
     let immutable = identity.filter { before[$0] != after[$0] }.map { table.columns[$0] }
     guard immutable.isEmpty else { throw MofuEditError.immutable(columns: immutable) }
-    let predicate = identity.map { quoted(table.columns[$0]) + " IS ?" }.joined(separator: " AND ")
+    let equal = table.actor == nil ? " IS ?" : " COLLATE BINARY IS ?"
+    let predicate = identity.map { quoted(table.columns[$0]) + equal }.joined(separator: " AND ")
     let args = identity.map { before[$0] }
     let source = quoted(table.name)
     func read() throws -> R {
@@ -68,7 +69,8 @@ extension MofuTransaction {
     guard conflicts.isEmpty else { throw MofuEditError.conflict(columns: conflicts) }
     if changes.isEmpty { return stored }
     let assignments = changes.map { quoted(table.columns[$0]) + " = ?" }.joined(separator: ", ")
-    try execute("UPDATE " + source + " SET " + assignments + " WHERE " + predicate, changes.map { after[$0] } + args)
+    try execute(
+      table.updatePrefix + source + " SET " + assignments + " WHERE " + predicate, changes.map { after[$0] } + args)
     return try read()
   }
 }

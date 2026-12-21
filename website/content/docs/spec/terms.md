@@ -99,8 +99,7 @@ reach another** ([Lifecycles](/docs/architecture/lifecycles)).
     of the app's. The actor's alone.
 - **Sync definition**: what the app writes: the synced tables, and a
   strategy for each column. **Sync contract**: the part of it a device
-  and an actor agree on, which is all of it but the resolutions, written
-  as a manifest. **Contract digest**, or **digest**: a fingerprint of
+  and an actor agree on. It includes schema-declared resolutions and constraints and excludes Worker functions. It is written as a manifest. **Contract digest**, or **digest**: a fingerprint of
   the contract ([Definition](/docs/spec/definition)).
 - **Merge format**, or **format**: what device and actor share for a
   merging column, from a library the app chose. It gives two things. To

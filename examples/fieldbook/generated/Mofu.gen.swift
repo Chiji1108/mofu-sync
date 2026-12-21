@@ -51,6 +51,16 @@ public struct PagesRow: MofuRecord {
   public var accent: ColorCode?
   public var space: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard SQLValue.text(lhs.title) == SQLValue.text(rhs.title) else { return false }
+    guard lhs.body == rhs.body else { return false }
+    guard lhs.checklist == rhs.checklist else { return false }
+    guard lhs.location == rhs.location else { return false }
+    guard lhs.accent == rhs.accent else { return false }
+    guard lhs.space.map(SQLValue.text) == rhs.space.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: String,
     title: String,
@@ -85,9 +95,22 @@ public struct PagesRow: MofuRecord {
 }
 
 public enum Pages {
-  public static let table = MofuTable<PagesRow>("pages", columns: ["id", "title", "body", "checklist", "location", "accent", "space"], key: ["id"], actor: "space")
+  public static let table = MofuTable<PagesRow>("pages", columns: ["id", "title", "body", "checklist", "location", "accent", "space"], key: ["id"], actor: "space", rules: [
+    .init("id", required: true, nullable: false),
+    .init("title", required: true, nullable: false),
+    .init("body", required: false, nullable: false),
+    .init("checklist", required: false, nullable: false),
+    .init("location", required: false, nullable: true),
+    .init("accent", required: false, nullable: true),
+    .init("space", required: false, nullable: true),
+  ])
+  public static func input(id: String, title: String) -> MofuInput<PagesRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.title, title)
+  }
   public static func key(id: String) -> MofuKey<PagesRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<PagesRow, String>("id")
   public static let title = MofuColumn<PagesRow, String>("title")
@@ -103,6 +126,12 @@ public struct StockRow: MofuRecord {
   public var quantity: Escrow
   public var space: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.id) == SQLValue.text(rhs.id) else { return false }
+    guard lhs.quantity == rhs.quantity else { return false }
+    guard lhs.space.map(SQLValue.text) == rhs.space.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: String,
     quantity: Escrow,
@@ -125,9 +154,18 @@ public struct StockRow: MofuRecord {
 }
 
 public enum Stock {
-  public static let table = MofuTable<StockRow>("stock", columns: ["id", "quantity", "space"], key: ["id"], actor: "space")
+  public static let table = MofuTable<StockRow>("stock", columns: ["id", "quantity", "space"], key: ["id"], actor: "space", rules: [
+    .init("id", required: true, nullable: false),
+    .init("quantity", required: true, nullable: false),
+    .init("space", required: false, nullable: true),
+  ])
+  public static func input(id: String, quantity: Escrow) -> MofuInput<StockRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.quantity, quantity)
+  }
   public static func key(id: String) -> MofuKey<StockRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<StockRow, String>("id")
   public static let quantity = MofuColumn<StockRow, Escrow>("quantity")

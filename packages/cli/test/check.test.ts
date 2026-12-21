@@ -3,9 +3,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { test, type TestContext } from 'node:test'
-import { boolean, integer, schema, table, text } from '@mofu-sync/definition/schema'
-import { checkedHistory, difference, history, writeMigration } from '../src/migrations.ts'
-import { pull } from '../src/pull.ts'
+import { boolean, integer, rowId, schema, table, text } from '@mofu-sync/definition/schema'
+import { checkedHistory, difference, history, verifyDatabase, writeMigration } from '../src/migrations.ts'
+import { introspect, pull } from '../src/pull.ts'
 
 function temp(t: TestContext) {
   const root = mkdtempSync(tmpdir() + '/mofu-migrate-')
@@ -199,4 +199,167 @@ test('the migration preview checks foreign keys and receipts', async (t) => {
     "CREATE TABLE mofu_migrations(name TEXT PRIMARY KEY, checksum TEXT); INSERT INTO mofu_migrations VALUES('other','different')",
   )
   await assert.rejects(preview(file, h), /Different migration history/)
+})
+
+test('portable CHECKs and incremental guards preserve app objects and diagnose existing rows privately', async t => {
+  const { preview } = await import('../src/preview.ts')
+  const root = temp(t)
+  const dir = root + '/migrations'
+  const file = root + '/work.sqlite'
+  const db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE items (id TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, qty INTEGER);
+    CREATE INDEX app_label ON items(label);
+    CREATE VIEW titles AS SELECT label FROM items;
+    CREATE TRIGGER touch AFTER INSERT ON items BEGIN UPDATE items SET label=trim(label) WHERE id=NEW.id; END;
+    INSERT INTO items VALUES ('a','private name',NULL),('b','another secret',1),('c','🐈🐈',0);
+  `)
+  db.close()
+  pull(file, root + '/mofu.config.ts')
+  const before = readFileSync(file)
+  const imported = history(dir).schema
+  const withRules = (max: number) => schema({ items: table({
+    id: text(), label: text().min(1).max(max), qty: integer().positive().nullable(),
+  }, { key: 'id', indexes: { app_label: ['label'] } }) })
+  const guarded = withRules(5)
+  writeMigration(dir, guarded, 'guards')
+  const h = checkedHistory(dir, guarded)
+  await assert.rejects(preview(file, h), e => {
+    assert.match(String(e), /"items"."label" violates maxLength in 2 rows/)
+    assert.match(String(e), /"qty" violates exclusiveMinimum in 1 row/)
+    assert.doesNotMatch(String(e), /private|secret/)
+    return true
+  })
+  assert.deepEqual(readFileSync(file), before)
+  const edit = new DatabaseSync(file)
+  edit.exec("UPDATE items SET label='猫', qty=1")
+  edit.close()
+  const good = readFileSync(file)
+  assert.deepEqual((await preview(file, h, { preserveData: true })).applied, ['0001_guards'])
+  assert.deepEqual(readFileSync(file), good)
+  for (const mode of ['existing', 'new']) {
+    using db = new DatabaseSync(mode === 'new' ? ':memory:' : file)
+    const statements = mode === 'new' ? difference({ version: 1, tables: [] }, guarded) : difference(imported, guarded)
+    for (const statement of statements) db.exec(statement)
+    if (mode === 'existing') {
+      assert.equal(db.prepare('SELECT count(*) AS n FROM titles').get()?.n, 3)
+      assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name IN ('touch','app_label')").get()?.n, 2)
+    } else assert.match(statements[0]!, /CONSTRAINT "mofu:maxLength:items.label" CHECK/)
+    db.exec("INSERT INTO items VALUES ('test','🐈🐈🐈🐈🐈',NULL)")
+    assert.throws(() => db.exec("UPDATE items SET label='🐈🐈🐈🐈🐈🐈'"), /mofu:maxLength:items.label/)
+    assert.throws(() => db.exec("INSERT INTO items VALUES ('n','ok',0)"), /mofu:exclusiveMinimum:items.qty/)
+    assert.throws(() => db.exec("UPDATE items SET label=char(0)"), /mofu:unicode:items.label/)
+    assert.throws(() => db.exec("UPDATE items SET qty=1.25"), /mofu:type:items.qty/)
+    db.exec("UPDATE items SET label='new'")
+    for (const statement of difference(guarded, withRules(3))) db.exec(statement)
+    assert.throws(() => db.exec("INSERT INTO items VALUES ('f','four',2)"), /mofu:maxLength/)
+  }
+  assert.throws(() => difference(guarded, withRules(6)), /reviewed table rebuild/)
+})
+
+test('pull calls out conflicting policies on imported tables and preserves their original DDL', t => {
+  const dir = temp(t)
+  const file = dir + '/conflicts.sqlite'
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE terms (
+      id TEXT PRIMARY KEY ON /* key */ CONFLICT replace NOT NULL,
+      term TEXT NOT NULL ON CONFLICT IGNORE UNIQUE ON CONFLICT REPLACE
+    );
+    CREATE TABLE emails (
+      id TEXT PRIMARY KEY NOT NULL,
+      value TEXT DEFAULT 'on conflict replace' -- ON CONFLICT REPLACE
+    );
+    INSERT INTO terms VALUES ('first','Tea');
+  `)
+  const { warnings } = pull(file, dir + '/mofu.config.ts')
+  const matches = warnings.filter(w => w.includes('OR ABORT'))
+  assert.equal(matches.length, 2)
+  assert.match(matches[0]!, /"terms" uses ON CONFLICT REPLACE/)
+  assert.match(matches[1]!, /"terms" uses ON CONFLICT IGNORE/)
+  assert.match(readFileSync(dir + '/migrations/0000_baseline/device.sql', 'utf8'), /UNIQUE ON CONFLICT REPLACE/)
+  assert.equal(db.prepare('SELECT term FROM terms').get()?.term, 'Tea')
+})
+
+test('pull explains when an existing primary key has different equality from sync', t => {
+  const dir = temp(t)
+  const file = dir + '/no-case.sqlite'
+  const db = new DatabaseSync(file)
+  db.exec('CREATE TABLE titles (id TEXT PRIMARY KEY NOT NULL COLLATE NOCASE, name TEXT NOT NULL)')
+  db.close()
+  const config = dir + '/mofu.config.ts'
+  const result = pull(file, config)
+  assert.ok(result.warnings.some(warning => warning.includes('NOCASE') && warning.includes('BINARY')))
+  assert.match(readFileSync(dir + '/migrations/0000_baseline/device.sql', 'utf8'), /COLLATE NOCASE/)
+})
+
+test('pull only recognizes a SQLite rowid alias and rejects false claims in reviewed SQL', t => {
+  const root = temp(t)
+  const file = root + '/ids.sqlite'
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE auto (id INTEGER PRIMARY KEY);
+    CREATE TABLE another (id INTEGER, PRIMARY KEY(id DESC));
+    CREATE TABLE descending (id INTEGER PRIMARY KEY DESC);
+    CREATE TABLE ordinary (id INT PRIMARY KEY NOT NULL);
+    CREATE TABLE composite (id INTEGER, stamp TEXT, PRIMARY KEY(id,stamp));
+    CREATE TABLE compact (id INTEGER PRIMARY KEY) WITHOUT ROWID;
+  `)
+  pull(file, root + '/mofu.config.ts')
+  const definition = readFileSync(root + '/mofu.schema.ts', 'utf8')
+  assert.equal(definition.match(/rowId\(\)/g)?.length, 2)
+  const description = history(root + '/migrations').schema
+  assert.deepEqual(description.tables.filter(t => t.columns[0]?.generated).map(t => t.name), ['auto', 'another'])
+  for (const name of ['descending', 'ordinary', 'compact']) {
+    const mismatch = schema({ [name]: table({ id: rowId() }, { key: 'id' }) })
+    assert.throws(() => verifyDatabase(db, mismatch, []), /alias for SQLite rowid/)
+  }
+})
+
+test('pull infers single-column references from SQLite without changing keys or database constraints', t => {
+  const root = temp(t)
+  const file = root + '/reading.sqlite'
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE reviews(id INTEGER PRIMARY KEY, writer TEXT NOT NULL DEFAULT 'anon' REFERENCES users(name),
+      book INTEGER REFERENCES Books ON DELETE CASCADE);
+    CREATE TABLE books(id INTEGER PRIMARY KEY, previous INTEGER REFERENCES books(id));
+    CREATE TABLE users(name TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID;
+    INSERT INTO books VALUES(0, NULL);
+    INSERT INTO users VALUES('anon');
+    INSERT INTO reviews(book) VALUES(0);
+  `)
+  const before = readFileSync(file)
+  pull(file, root + '/mofu.config.ts')
+  assert.deepEqual(readFileSync(file), before)
+  const text = readFileSync(root + '/mofu.schema.ts', 'utf8')
+  assert.match(text, /"book": ref\("books"\)\.nullable\(\)/)
+  assert.match(text, /"writer": ref\("users"\)\.default\("anon"\)/)
+  assert.match(text, /"previous": ref\("books"\)\.nullable\(\)/)
+  const baseline = history(root + '/migrations')
+  assert.match(baseline.device[0]!.statements.join(), /ON DELETE CASCADE/)
+  assert.equal(baseline.schema.tables[0]?.columns[2]?.kind, 'integer')
+  assert.equal(baseline.schema.tables[0]?.columns[2]?.references, 'books')
+  assert.equal(db.prepare('SELECT book FROM reviews').get()?.book, 0)
+})
+
+test('pull explains foreign keys that need review and leaves their DDL intact', t => {
+  const file = temp(t) + '/related.sqlite'
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE categories(id TEXT NOT NULL COLLATE NOCASE PRIMARY KEY);
+    CREATE TABLE names(id TEXT PRIMARY KEY);
+    CREATE TABLE sections(a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY(a,b));
+    CREATE TABLE books(id INTEGER PRIMARY KEY, code TEXT UNIQUE);
+    CREATE TABLE links(id INTEGER PRIMARY KEY, a TEXT, b TEXT,
+      code TEXT REFERENCES books(code), title TEXT REFERENCES names(id),
+      category TEXT REFERENCES categories, wrong TEXT REFERENCES books(id),
+      twice INTEGER REFERENCES books REFERENCES books,
+      FOREIGN KEY(a,b) REFERENCES sections(a,b));
+  `)
+  const { schema, warnings, baseline } = introspect(file)
+  assert.equal(schema.tables.at(-1)!.columns.some(c => c.references !== undefined), false)
+  for (const reason of [/composite/i, /multiple foreign keys/i, /collation/i, /nullable/i, /storage/i, /single primary key/i])
+    assert.match(warnings.join('\n'), reason)
+  assert.match(baseline.at(-1)!.sql, /REFERENCES sections/)
 })

@@ -14,6 +14,10 @@ export type ActorDelivery = {
 export type DeliverySummary = Omit<ActorDelivery, 'kind' | 'id'> & { actors: ActorDelivery[] }
 export type SyncAttempt = { actor: ActorDelivery; error?: unknown }
 
+export function emptyDelivery(): DeliverySummary {
+  return { actors: [], writes: 0, uploads: 0, failures: 0, rejectedUploads: 0, needsSync: false }
+}
+
 // Keep this read in sync with the native SQLite resource.
 const statement = `
 WITH queued(actor, writes, uploads, failures, rejected) AS (
@@ -35,7 +39,7 @@ GROUP BY actor ORDER BY actor
 
 export async function summary<D extends Definition>(reader: Reader<D>, filter: string | null): Promise<DeliverySummary> {
   const rows = await reader.metadata(['mofu_outbox', 'mofu_outcomes', 'mofu_files'], statement, [filter])
-  const total: DeliverySummary = { actors: [], writes: 0, uploads: 0, failures: 0, rejectedUploads: 0, needsSync: false }
+  const total = emptyDelivery()
   for (const row of rows) {
     const writes = Number(row.writes)
     const uploads = Number(row.uploads)

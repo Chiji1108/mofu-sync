@@ -5,7 +5,8 @@ import dev.mofusync.*
 
 object Sync {
     val schema = MofuSchema(listOf(
-        "{\"schema\":{\"version\":1,\"tables\":[{\"name\":\"notes\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"title\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"starred\",\"kind\":\"boolean\",\"nullable\":false,\"local\":false,\"default\":false},{\"name\":\"views\",\"kind\":\"counter\",\"nullable\":false,\"local\":false,\"default\":0},{\"name\":\"tags\",\"kind\":\"set\",\"nullable\":false,\"local\":false,\"default\":\"[]\"},{\"name\":\"attributes\",\"kind\":\"map\",\"nullable\":false,\"local\":false,\"default\":\"{}\"},{\"name\":\"preview\",\"kind\":\"bytes\",\"nullable\":true,\"local\":false},{\"name\":\"rating\",\"kind\":\"real\",\"nullable\":true,\"local\":false},{\"name\":\"draft\",\"kind\":\"text\",\"nullable\":true,\"local\":true},{\"name\":\"notebook\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"notes_by_title\",\"columns\":[\"title\"]}],\"sync\":{\"actor\":\"notebook\"}},{\"name\":\"comments\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"note\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"body\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"notebook\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"notebook\",\"partitionBy\":\"note\",\"paged\":true}},{\"name\":\"reactions\",\"columns\":[{\"name\":\"comment\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"author\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"emoji\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"notebook\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"comment\",\"author\"],\"indexes\":[],\"sync\":{\"actor\":\"notebook\",\"parent\":{\"table\":\"comments\",\"by\":[\"comment\"]}}},{\"name\":\"preferences\",\"columns\":[{\"name\":\"id\",\"kind\":\"integer\",\"nullable\":false,\"local\":false},{\"name\":\"value\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[]}]},\"definitions\":[{\"format\":1,\"digest\":\"93d59963e68fb5e6\",\"manifest\":{\"actor\":\"notebook\",\"tables\":[{\"name\":\"notes\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"title\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"starred\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"views\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"counter\"},{\"name\":\"tags\",\"type\":\"text\",\"nullable\":false,\"representation\":\"set\"},{\"name\":\"attributes\",\"type\":\"text\",\"nullable\":false,\"representation\":\"map\"},{\"name\":\"preview\",\"type\":\"blob\",\"nullable\":true,\"representation\":\"value\"},{\"name\":\"rating\",\"type\":\"real\",\"nullable\":true,\"representation\":\"value\"}]},{\"name\":\"comments\",\"key\":[\"id\"],\"paged\":true,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"note\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"body\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}],\"partitionBy\":\"note\"},{\"name\":\"reactions\",\"key\":[\"comment\",\"author\"],\"paged\":false,\"columns\":[{\"name\":\"comment\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"author\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"emoji\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}],\"parent\":{\"table\":\"comments\",\"by\":[\"comment\"]}}]}}],\"migrations\":[{\"name\":\"0000_baseline\",\"checksum\":\"f30291847384f1381cbdc07059580da7511484bd05549f6f28a8c48e6af9408f\",\"statements\":[\"CREATE TABLE notes (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL);\",\"CREATE INDEX notes_by_title ON notes(title);\",\"CREATE VIEW old_titles AS SELECT id, title FROM notes;\"],\"baseline\":[{\"name\":\"notes\",\"sql\":\"CREATE TABLE notes (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL)\"},{\"name\":\"notes_by_title\",\"sql\":\"CREATE INDEX notes_by_title ON notes(title)\"},{\"name\":\"old_titles\",\"sql\":\"CREATE VIEW old_titles AS SELECT id, title FROM notes\"}]},{\"name\":\"0001_share_notes\",\"checksum\":\"08fdca8bdffacd7ec4479557ebccf322c9b3e8490f256c8f22b0bbd971c53871\",\"statements\":[\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"starred\\\" INTEGER NOT NULL DEFAULT 0;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"views\\\" INTEGER NOT NULL DEFAULT 0;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"tags\\\" TEXT NOT NULL DEFAULT '[]';\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"attributes\\\" TEXT NOT NULL DEFAULT '{}';\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"preview\\\" BLOB;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"rating\\\" REAL;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"draft\\\" TEXT;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"notebook\\\" TEXT;\",\"CREATE TABLE \\\"comments\\\" (\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"note\\\" TEXT NOT NULL,\\n  \\\"body\\\" TEXT NOT NULL,\\n  \\\"notebook\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"reactions\\\" (\\n  \\\"comment\\\" TEXT NOT NULL,\\n  \\\"author\\\" TEXT NOT NULL,\\n  \\\"emoji\\\" TEXT NOT NULL,\\n  \\\"notebook\\\" TEXT,\\n  PRIMARY KEY (\\\"comment\\\", \\\"author\\\")\\n);\",\"CREATE TABLE \\\"preferences\\\" (\\n  \\\"id\\\" INTEGER NOT NULL,\\n  \\\"value\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\"]}]}",
+        "{\"schema\":{\"version\":1,\"tables\":[{\"name\":\"notes\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"title\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"constraints\":{\"maxLength\":200}},{\"name\":\"starred\",\"kind\":\"boolean\",\"nullable\":false,\"local\":false,\"default\":false},{\"name\":\"views\",\"kind\":\"counter\",\"nullable\":false,\"local\":false,\"default\":0},{\"name\":\"tags\",\"kind\":\"set\",\"nullable\":false,\"local\":false,\"default\":\"[]\"},{\"name\":\"attributes\",\"kind\":\"map\",\"nullable\":false,\"local\":false,\"default\":\"{}\"},{\"name\":\"preview\",\"kind\":\"bytes\",\"nullable\":true,\"local\":false},{\"name\":\"rating\",\"kind\":\"real\",\"nullable\":true,\"local\":false,\"constraints\":{\"minimum\":0,\"maximum\":5}},{\"name\":\"draft\",\"kind\":\"text\",\"nullable\":true,\"local\":true,\"constraints\":{\"maxLength\":2000}},{\"name\":\"notebook\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"notes_by_title\",\"columns\":[\"title\"]}],\"search\":{\"columns\":[\"title\",\"draft\"],\"tokenizer\":\"trigram\"},\"sync\":{\"actor\":\"notebook\"}},{\"name\":\"comments\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"note\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"references\":\"notes\"},{\"name\":\"body\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"notebook\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"notebook\",\"partitionBy\":\"note\",\"paged\":true}},{\"name\":\"reactions\",\"columns\":[{\"name\":\"comment\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"references\":\"comments\"},{\"name\":\"author\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"emoji\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"notebook\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"comment\",\"author\"],\"indexes\":[],\"sync\":{\"actor\":\"notebook\",\"parent\":{\"table\":\"comments\",\"by\":[\"comment\"]}}},{\"name\":\"preferences\",\"columns\":[{\"name\":\"id\",\"kind\":\"integer\",\"nullable\":false,\"local\":false,\"generated\":\"rowid\"},{\"name\":\"value\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"constraints\":{\"minLength\":1,\"maxLength\":50}}],\"key\":[\"id\"],\"indexes\":[]}]},\"definitions\":[{\"format\":1,\"digest\":\"149da14c3ec35579\",\"manifest\":{\"actor\":\"notebook\",\"tables\":[{\"name\":\"notes\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"title\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/v1/text//maxLength=200\"},{\"name\":\"starred\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"views\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"counter\"},{\"name\":\"tags\",\"type\":\"text\",\"nullable\":false,\"representation\":\"set\"},{\"name\":\"attributes\",\"type\":\"text\",\"nullable\":false,\"representation\":\"map\"},{\"name\":\"preview\",\"type\":\"blob\",\"nullable\":true,\"representation\":\"value\"},{\"name\":\"rating\",\"type\":\"real\",\"nullable\":true,\"representation\":\"value\",\"format\":\"scalar/v1/real//minimum=0,maximum=5\"}]},{\"name\":\"comments\",\"key\":[\"id\"],\"paged\":true,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"note\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"body\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}],\"partitionBy\":\"note\"},{\"name\":\"reactions\",\"key\":[\"comment\",\"author\"],\"paged\":false,\"columns\":[{\"name\":\"comment\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"author\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"emoji\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}],\"parent\":{\"table\":\"comments\",\"by\":[\"comment\"]}}]}}],\"migrations\":[{\"name\":\"0000_baseline\",\"checksum\":\"f30291847384f1381cbdc07059580da7511484bd05549f6f28a8c48e6af9408f\",\"statements\":[\"CREATE TABLE notes (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL);\",\"CREATE INDEX notes_by_title ON notes(title);\",\"CREATE VIEW old_titles AS SELECT id, title FROM notes;\"],\"baseline\":[{\"name\":\"notes\",\"sql\":\"CREATE TABLE notes (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL)\"},{\"name\":\"notes_by_title\",\"sql\":\"CREATE INDEX notes_by_title ON notes(title)\"},{\"name\":\"old_titles\",\"sql\":\"CREATE VIEW old_titles AS SELECT id, title FROM notes\"}]},{\"name\":\"0001_share_notes\",\"checksum\":\"08fdca8bdffacd7ec4479557ebccf322c9b3e8490f256c8f22b0bbd971c53871\",\"statements\":[\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"starred\\\" INTEGER NOT NULL DEFAULT 0;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"views\\\" INTEGER NOT NULL DEFAULT 0;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"tags\\\" TEXT NOT NULL DEFAULT '[]';\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"attributes\\\" TEXT NOT NULL DEFAULT '{}';\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"preview\\\" BLOB;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"rating\\\" REAL;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"draft\\\" TEXT;\",\"ALTER TABLE \\\"notes\\\" ADD COLUMN \\\"notebook\\\" TEXT;\",\"CREATE TABLE \\\"comments\\\" (\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"note\\\" TEXT NOT NULL,\\n  \\\"body\\\" TEXT NOT NULL,\\n  \\\"notebook\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"reactions\\\" (\\n  \\\"comment\\\" TEXT NOT NULL,\\n  \\\"author\\\" TEXT NOT NULL,\\n  \\\"emoji\\\" TEXT NOT NULL,\\n  \\\"notebook\\\" TEXT,\\n  PRIMARY KEY (\\\"comment\\\", \\\"author\\\")\\n);\",\"CREATE TABLE \\\"preferences\\\" (\\n  \\\"id\\\" INTEGER NOT NULL,\\n  \\\"value\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\"]},{\"name\":\"0002_field_rules\",\"checksum\":\"57cacf618064f5aa9e1d844b9521fa7970169365da85c42938be99b42c045b36\",\"statements\":[\"CREATE TABLE \\\"_mofu_validate\\\" (failed INTEGER, CONSTRAINT \\\"mofu:type:notes.title\\\" CHECK (failed<>0), CONSTRAINT \\\"mofu:unicode:notes.title\\\" CHECK (failed<>1), CONSTRAINT \\\"mofu:maxLength:notes.title\\\" CHECK (failed<>2));\",\"INSERT INTO \\\"_mofu_validate\\\" SELECT failed FROM (SELECT CASE WHEN NOT (\\\"title\\\" IS NULL OR (typeof(\\\"title\\\")='text')) THEN 0 WHEN NOT (\\\"title\\\" IS NULL OR (instr(\\\"title\\\",char(0))=0)) THEN 1 WHEN NOT (\\\"title\\\" IS NULL OR (length(\\\"title\\\")<=200)) THEN 2 END AS failed FROM \\\"notes\\\") WHERE failed IS NOT NULL LIMIT 1;\",\"DROP TABLE \\\"_mofu_validate\\\";\",\"CREATE TRIGGER \\\"_mofu_check_insert_d74b1a53c62da27fc0f1\\\" BEFORE INSERT ON \\\"notes\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"title\\\" IS NULL OR (typeof(NEW.\\\"title\\\")='text')) THEN RAISE(ABORT,'mofu:type:notes.title')\\n    WHEN NOT (NEW.\\\"title\\\" IS NULL OR (instr(NEW.\\\"title\\\",char(0))=0)) THEN RAISE(ABORT,'mofu:unicode:notes.title')\\n    WHEN NOT (NEW.\\\"title\\\" IS NULL OR (length(NEW.\\\"title\\\")<=200)) THEN RAISE(ABORT,'mofu:maxLength:notes.title')\\n  END;\\nEND;\",\"CREATE TRIGGER \\\"_mofu_check_update_d74b1a53c62da27fc0f1\\\" BEFORE UPDATE OF \\\"title\\\" ON \\\"notes\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"title\\\" IS NULL OR (typeof(NEW.\\\"title\\\")='text')) THEN RAISE(ABORT,'mofu:type:notes.title')\\n    WHEN NOT (NEW.\\\"title\\\" IS NULL OR (instr(NEW.\\\"title\\\",char(0))=0)) THEN RAISE(ABORT,'mofu:unicode:notes.title')\\n    WHEN NOT (NEW.\\\"title\\\" IS NULL OR (length(NEW.\\\"title\\\")<=200)) THEN RAISE(ABORT,'mofu:maxLength:notes.title')\\n  END;\\nEND;\",\"CREATE TABLE \\\"_mofu_validate\\\" (failed INTEGER, CONSTRAINT \\\"mofu:type:notes.rating\\\" CHECK (failed<>0), CONSTRAINT \\\"mofu:minimum:notes.rating\\\" CHECK (failed<>1), CONSTRAINT \\\"mofu:maximum:notes.rating\\\" CHECK (failed<>2));\",\"INSERT INTO \\\"_mofu_validate\\\" SELECT failed FROM (SELECT CASE WHEN NOT (\\\"rating\\\" IS NULL OR (typeof(\\\"rating\\\") IN ('integer','real') AND \\\"rating\\\" BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308)) THEN 0 WHEN NOT (\\\"rating\\\" IS NULL OR (\\\"rating\\\">=0)) THEN 1 WHEN NOT (\\\"rating\\\" IS NULL OR (\\\"rating\\\"<=5)) THEN 2 END AS failed FROM \\\"notes\\\") WHERE failed IS NOT NULL LIMIT 1;\",\"DROP TABLE \\\"_mofu_validate\\\";\",\"CREATE TRIGGER \\\"_mofu_check_insert_d3e68b81de13651e29a6\\\" BEFORE INSERT ON \\\"notes\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"rating\\\" IS NULL OR (typeof(NEW.\\\"rating\\\") IN ('integer','real') AND NEW.\\\"rating\\\" BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308)) THEN RAISE(ABORT,'mofu:type:notes.rating')\\n    WHEN NOT (NEW.\\\"rating\\\" IS NULL OR (NEW.\\\"rating\\\">=0)) THEN RAISE(ABORT,'mofu:minimum:notes.rating')\\n    WHEN NOT (NEW.\\\"rati",
+        "ng\\\" IS NULL OR (NEW.\\\"rating\\\"<=5)) THEN RAISE(ABORT,'mofu:maximum:notes.rating')\\n  END;\\nEND;\",\"CREATE TRIGGER \\\"_mofu_check_update_d3e68b81de13651e29a6\\\" BEFORE UPDATE OF \\\"rating\\\" ON \\\"notes\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"rating\\\" IS NULL OR (typeof(NEW.\\\"rating\\\") IN ('integer','real') AND NEW.\\\"rating\\\" BETWEEN -1.7976931348623157e308 AND 1.7976931348623157e308)) THEN RAISE(ABORT,'mofu:type:notes.rating')\\n    WHEN NOT (NEW.\\\"rating\\\" IS NULL OR (NEW.\\\"rating\\\">=0)) THEN RAISE(ABORT,'mofu:minimum:notes.rating')\\n    WHEN NOT (NEW.\\\"rating\\\" IS NULL OR (NEW.\\\"rating\\\"<=5)) THEN RAISE(ABORT,'mofu:maximum:notes.rating')\\n  END;\\nEND;\",\"CREATE TABLE \\\"_mofu_validate\\\" (failed INTEGER, CONSTRAINT \\\"mofu:type:notes.draft\\\" CHECK (failed<>0), CONSTRAINT \\\"mofu:unicode:notes.draft\\\" CHECK (failed<>1), CONSTRAINT \\\"mofu:maxLength:notes.draft\\\" CHECK (failed<>2));\",\"INSERT INTO \\\"_mofu_validate\\\" SELECT failed FROM (SELECT CASE WHEN NOT (\\\"draft\\\" IS NULL OR (typeof(\\\"draft\\\")='text')) THEN 0 WHEN NOT (\\\"draft\\\" IS NULL OR (instr(\\\"draft\\\",char(0))=0)) THEN 1 WHEN NOT (\\\"draft\\\" IS NULL OR (length(\\\"draft\\\")<=2000)) THEN 2 END AS failed FROM \\\"notes\\\") WHERE failed IS NOT NULL LIMIT 1;\",\"DROP TABLE \\\"_mofu_validate\\\";\",\"CREATE TRIGGER \\\"_mofu_check_insert_68480bed599692cb9702\\\" BEFORE INSERT ON \\\"notes\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"draft\\\" IS NULL OR (typeof(NEW.\\\"draft\\\")='text')) THEN RAISE(ABORT,'mofu:type:notes.draft')\\n    WHEN NOT (NEW.\\\"draft\\\" IS NULL OR (instr(NEW.\\\"draft\\\",char(0))=0)) THEN RAISE(ABORT,'mofu:unicode:notes.draft')\\n    WHEN NOT (NEW.\\\"draft\\\" IS NULL OR (length(NEW.\\\"draft\\\")<=2000)) THEN RAISE(ABORT,'mofu:maxLength:notes.draft')\\n  END;\\nEND;\",\"CREATE TRIGGER \\\"_mofu_check_update_68480bed599692cb9702\\\" BEFORE UPDATE OF \\\"draft\\\" ON \\\"notes\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"draft\\\" IS NULL OR (typeof(NEW.\\\"draft\\\")='text')) THEN RAISE(ABORT,'mofu:type:notes.draft')\\n    WHEN NOT (NEW.\\\"draft\\\" IS NULL OR (instr(NEW.\\\"draft\\\",char(0))=0)) THEN RAISE(ABORT,'mofu:unicode:notes.draft')\\n    WHEN NOT (NEW.\\\"draft\\\" IS NULL OR (length(NEW.\\\"draft\\\")<=2000)) THEN RAISE(ABORT,'mofu:maxLength:notes.draft')\\n  END;\\nEND;\",\"CREATE TABLE \\\"_mofu_validate\\\" (failed INTEGER, CONSTRAINT \\\"mofu:type:preferences.value\\\" CHECK (failed<>0), CONSTRAINT \\\"mofu:unicode:preferences.value\\\" CHECK (failed<>1), CONSTRAINT \\\"mofu:minLength:preferences.value\\\" CHECK (failed<>2), CONSTRAINT \\\"mofu:maxLength:preferences.value\\\" CHECK (failed<>3));\",\"INSERT INTO \\\"_mofu_validate\\\" SELECT failed FROM (SELECT CASE WHEN NOT (\\\"value\\\" IS NULL OR (typeof(\\\"value\\\")='text')) THEN 0 WHEN NOT (\\\"value\\\" IS NULL OR (instr(\\\"value\\\",char(0))=0)) THEN 1 WHEN NOT (\\\"value\\\" IS NULL OR (length(\\\"value\\\")>=1)) THEN 2 WHEN NOT (\\\"value\\\" IS NULL OR (length(\\\"value\\\")<=50)) THEN 3 END AS failed FROM \\\"preferences\\\") WHERE failed IS NOT NULL LIMIT 1;\",\"DROP TABLE \\\"_mofu_validate\\\";\",\"CREATE TRIGGER \\\"_mofu_check_insert_014af7e306ac01cacf2d\\\" BEFORE INSERT ON \\\"preferences\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"value\\\" IS NULL OR (typeof(NEW.\\\"value\\\")='text')) THEN RAISE(ABORT,'mofu:type:preferences.value')\\n    WHEN NOT (NEW.\\\"value\\\" IS NULL OR (instr(NEW.\\\"value\\\",char(0))=0)) THEN RAISE(ABORT,'mofu:unicode:preferences.value')\\n    WHEN NOT (NEW.\\\"value\\\" IS NULL OR (length(NEW.\\\"value\\\")>=1)) THEN RAISE(ABORT,'mofu:minLength:preferences.value')\\n    WHEN NOT (NEW.\\\"value\\\" IS NULL OR (length(NEW.\\\"value\\\")<=50)) THEN RAISE(ABORT,'mofu:maxLength:preferences.value')\\n  END;\\nEND;\",\"CREATE TRIGGER \\\"_mofu_check_update_014af7e306ac01cacf2d\\\" BEFORE UPDATE OF \\\"value\\\" ON \\\"preferences\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"value\\\" IS NULL OR (typeof(NEW.\\\"value\\\")='text')) THEN RAISE(ABORT,'mofu:type:preferences.value')\\n    WHEN NOT (NEW.\\\"value\\\" IS NULL OR (instr(NEW.\\\"value\\\",char(0))=0)) THEN RAISE(ABORT,'mofu:unicode:preferences.value')\\n    WHEN NOT (NEW.\\\"value\\\" IS NULL OR (length(NEW.\\\"value\\\")>=1)) THEN RAISE(ABORT,'mofu:minLength:preferences.value')\\n    WHEN NOT (NEW.\\\"value\\\" IS NULL OR (length(NEW.\\\"value\\\")<=50)) THEN RAISE(ABORT,'mofu:maxLength:preferences.value')\\n  END;\\nEND;\"]},{\"name\":\"0003_search_notes\",\"checksum\":\"20faf33f1d0770903f5c3c82fcd62b5f8b3178158e26e78389f39de20bedd318\",\"statements\":[\"CREATE TABLE _mofu_search_6e6f746573_keys (id INTEGER PRIMARY KEY, k0 NOT NULL, UNIQUE(k0));\",\"CREATE VIRTUAL TABLE _mofu_search_6e6f746573 USING fts5(v0,v1, tokenize='trigram');\",\"INSERT INTO _mofu_search_6e6f746573_keys(k0) SELECT t.\\\"id\\\" FROM \\\"notes\\\" t;\",\"INSERT INTO _mofu_search_6e6f746573(rowid,v0,v1) SELECT m.id,t.\\\"title\\\",t.\\\"draft\\\" FROM \\\"notes\\\" t JOIN _mofu_search_6e6f746573_keys m ON m.k0 COLLATE BINARY = t.\\\"id\\\";\",\"CREATE TRIGGER _mofu_search_6e6f746573_insert AFTER INSERT ON \\\"notes\\\"\\nBEGIN\\n  DELETE FROM _mofu_search_6e6f746573 WHERE rowid=(SELECT id FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = NEW.\\\"id\\\");\\n  INSERT INTO _mofu_search_6e6f746573_keys(k0) SELECT NEW.\\\"id\\\" WHERE NOT EXISTS (SELECT 1 FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = NEW.\\\"id\\\");\\n  INSERT INTO _mofu_search_6e6f746573(rowid,v0,v1) SELECT id,NEW.\\\"title\\\",NEW.\\\"draft\\\" FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = NEW.\\\"id\\\";\\nEND;\",\"CREATE TRIGGER _mofu_search_6e6f746573_update AFTER UPDATE ON \\\"notes\\\"\\nWHEN OLD.\\\"id\\\" COLLATE BINARY IS NOT NEW.\\\"id\\\" OR OLD.\\\"title\\\" COLLATE BINARY IS NOT NEW.\\\"title\\\" OR OLD.\\\"draft\\\" COLLATE BINARY IS NOT NEW.\\\"draft\\\"\\nBEGIN\\n  DELETE FROM _mofu_search_6e6f746573 WHERE rowid=(SELECT id FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = OLD.\\\"id\\\");\\n  DELETE FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = OLD.\\\"id\\\";\\n  DELETE FROM _mofu_search_6e6f746573 WHERE rowid=(SELECT id FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = NEW.\\\"id\\\");\\n  INSERT INTO _mofu_search_6e6f746573_keys(k0) SELECT NEW.\\\"id\\\" WHERE NOT EXISTS (SELECT 1 FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = NEW.\\\"id\\\");\\n  INSERT INTO _mofu_search_6e6f746573(rowid,v0,v1) SELECT id,NEW.\\\"title\\\",NEW.\\\"draft\\\" FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = NEW.\\\"id\\\";\\nEND;\",\"CREATE TRIGGER _mofu_search_6e6f746573_delete AFTER DELETE ON \\\"notes\\\"\\nBEGIN\\n  DELETE FROM _mofu_search_6e6f746573 WHERE rowid=(SELECT id FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = OLD.\\\"id\\\");\\n  DELETE FROM _mofu_search_6e6f746573_keys WHERE k0 COLLATE BINARY = OLD.\\\"id\\\";\\nEND;\"]},{\"name\":\"0004_local_row_ids\",\"checksum\":\"ca8d230eb5b8e4fdb3fd40988a6ae42b8f96688bd2e3047f59448f8df5da8d01\",\"statements\":[]},{\"name\":\"0005_join_comments\",\"checksum\":\"5bcc3675c20d8202e42763cdf6c13e179275497c9c490d2c7a739df98b209202\",\"statements\":[]}]}",
     ).joinToString(""))
     val notebook = MofuActor("notebook")
 }
@@ -48,11 +49,51 @@ data class NotesRow(
     val rating: Double? = null,
     val draft: String? = null,
     val notebook: String? = null,
-)
+) {
+    override fun equals(other: Any?): Boolean = this === other || (other is NotesRow
+        && this.id == other.id
+        && this.title == other.title
+        && this.starred == other.starred
+        && this.views == other.views
+        && this.tags == other.tags
+        && this.attributes == other.attributes
+        && this.preview.contentEquals(other.preview)
+        && (this.rating?.equals(other.rating) ?: (other.rating == null))
+        && this.draft == other.draft
+        && this.notebook == other.notebook
+    )
+    override fun hashCode(): Int {
+        var result = 1
+        result = 31 * result + this.id.hashCode()
+        result = 31 * result + this.title.hashCode()
+        result = 31 * result + this.starred.hashCode()
+        result = 31 * result + this.views.hashCode()
+        result = 31 * result + this.tags.hashCode()
+        result = 31 * result + this.attributes.hashCode()
+        result = 31 * result + this.preview.contentHashCode()
+        result = 31 * result + this.rating.hashCode()
+        result = 31 * result + this.draft.hashCode()
+        result = 31 * result + this.notebook.hashCode()
+        return result
+    }
+}
 
 object Notes : MofuTable<NotesRow>(
     "notes", listOf("id", "title", "starred", "views", "tags", "attributes", "preview", "rating", "draft", "notebook"), listOf("id"), "notebook",
+    rules = listOf(
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("title", required = true, nullable = false, limits = mapOf("maxLength" to 200.0)),
+        MofuFieldRule("starred", required = false, nullable = false),
+        MofuFieldRule("views", required = false, nullable = false),
+        MofuFieldRule("tags", required = false, nullable = false),
+        MofuFieldRule("attributes", required = false, nullable = false),
+        MofuFieldRule("preview", required = false, nullable = true),
+        MofuFieldRule("rating", required = false, nullable = true, limits = mapOf("minimum" to 0.0, "maximum" to 5.0)),
+        MofuFieldRule("draft", required = false, nullable = true, limits = mapOf("maxLength" to 2000.0)),
+        MofuFieldRule("notebook", required = false, nullable = true),
+    ),
 ) {
+    fun search(term: String) = fullText(term, "(\"id\" COLLATE BINARY) IN (SELECT k0 FROM _mofu_search_6e6f746573 JOIN _mofu_search_6e6f746573_keys ON _mofu_search_6e6f746573_keys.id=_mofu_search_6e6f746573.rowid WHERE _mofu_search_6e6f746573 MATCH ?)", "(instr(lower(coalesce(\"title\",'')),lower(?))>0 OR instr(lower(coalesce(\"draft\",'')),lower(?))>0)", 2)
     val id = column("id", Codecs.text)
     val title = column("title", Codecs.text)
     val starred = column("starred", Codecs.boolean)
@@ -63,7 +104,10 @@ object Notes : MofuTable<NotesRow>(
     val rating = column("rating", Codecs.real.nullable())
     val draft = column("draft", Codecs.text.nullable())
     val notebook = column("notebook", Codecs.text.nullable())
-    fun key(id: String) = MofuKey<NotesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, title: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.title, title)
+    fun key(id: String) = MofuKey<NotesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = NotesRow(
         id.read(row, 0),
         title.read(row, 1),
@@ -99,12 +143,23 @@ data class CommentsRow(
 
 object Comments : MofuTable<CommentsRow>(
     "comments", listOf("id", "note", "body", "notebook"), listOf("id"), "notebook",
+    rules = listOf(
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("note", required = true, nullable = false),
+        MofuFieldRule("body", required = true, nullable = false),
+        MofuFieldRule("notebook", required = false, nullable = true),
+    ),
 ) {
+    val noteRelation get() = MofuReference<CommentsRow, NotesRow, String>("SELECT \"comments\".\"id\",\"comments\".\"note\",\"comments\".\"body\",\"comments\".\"notebook\",_mofu_ref.* FROM \"comments\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"title\" AS \"_mofu_ref_1\",\"starred\" AS \"_mofu_ref_2\",\"views\" AS \"_mofu_ref_3\",\"tags\" AS \"_mofu_ref_4\",\"attributes\" AS \"_mofu_ref_5\",\"preview\" AS \"_mofu_ref_6\",\"rating\" AS \"_mofu_ref_7\",\"draft\" AS \"_mofu_ref_8\",\"notebook\" AS \"_mofu_ref_9\" FROM \"notes\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"comments\".\"note\" AND \"_mofu_ref_9\" COLLATE BINARY IS \"comments\".\"notebook\"", 1, 0, this, Notes, Codecs.text)
     val id = column("id", Codecs.text)
     val note = column("note", Codecs.text)
     val body = column("body", Codecs.text)
     val notebook = column("notebook", Codecs.text.nullable())
-    fun key(id: String) = MofuKey<CommentsRow>(listOf(this.id.bind(id)))
+    fun input(id: String, note: String, body: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.note, note)
+        .set(this.body, body)
+    fun key(id: String) = MofuKey<CommentsRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = CommentsRow(
         id.read(row, 0),
         note.read(row, 1),
@@ -128,12 +183,23 @@ data class ReactionsRow(
 
 object Reactions : MofuTable<ReactionsRow>(
     "reactions", listOf("comment", "author", "emoji", "notebook"), listOf("comment", "author"), "notebook",
+    rules = listOf(
+        MofuFieldRule("comment", required = true, nullable = false),
+        MofuFieldRule("author", required = true, nullable = false),
+        MofuFieldRule("emoji", required = true, nullable = false),
+        MofuFieldRule("notebook", required = false, nullable = true),
+    ),
 ) {
+    val commentRelation get() = MofuReference<ReactionsRow, CommentsRow, String>("SELECT \"reactions\".\"comment\",\"reactions\".\"author\",\"reactions\".\"emoji\",\"reactions\".\"notebook\",_mofu_ref.* FROM \"reactions\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"note\" AS \"_mofu_ref_1\",\"body\" AS \"_mofu_ref_2\",\"notebook\" AS \"_mofu_ref_3\" FROM \"comments\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"reactions\".\"comment\" AND \"_mofu_ref_3\" COLLATE BINARY IS \"reactions\".\"notebook\"", 0, 0, this, Comments, Codecs.text)
     val comment = column("comment", Codecs.text)
     val author = column("author", Codecs.text)
     val emoji = column("emoji", Codecs.text)
     val notebook = column("notebook", Codecs.text.nullable())
-    fun key(comment: String, author: String) = MofuKey<ReactionsRow>(listOf(this.comment.bind(comment), this.author.bind(author)))
+    fun input(comment: String, author: String, emoji: String) = MofuInput(this)
+        .set(this.comment, comment)
+        .set(this.author, author)
+        .set(this.emoji, emoji)
+    fun key(comment: String, author: String) = MofuKey<ReactionsRow>(this, listOf(this.comment.bind(comment), this.author.bind(author)))
     override fun read(row: MofuRow) = ReactionsRow(
         comment.read(row, 0),
         author.read(row, 1),
@@ -155,10 +221,17 @@ data class PreferencesRow(
 
 object Preferences : MofuTable<PreferencesRow>(
     "preferences", listOf("id", "value"), listOf("id"),
+    rowIdOfTable = "id",
+    rules = listOf(
+        MofuFieldRule("id", required = false, nullable = false),
+        MofuFieldRule("value", required = true, nullable = false, limits = mapOf("minLength" to 1.0, "maxLength" to 50.0)),
+    ),
 ) {
     val id = column("id", Codecs.integer)
     val value = column("value", Codecs.text)
-    fun key(id: Long) = MofuKey<PreferencesRow>(listOf(this.id.bind(id)))
+    fun input(value: String) = MofuInput(this)
+        .set(this.value, value)
+    fun key(id: Long) = MofuKey<PreferencesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = PreferencesRow(
         id.read(row, 0),
         value.read(row, 1),
@@ -167,4 +240,146 @@ object Preferences : MofuTable<PreferencesRow>(
         id.bind(row.id),
         value.bind(row.value),
     )
+}
+
+object Queries {
+    data class ByTitleRow(
+        val id: String,
+        val title: String,
+        val rating: Double?,
+    )
+    fun byTitle(term: String?): MofuRequest<List<ByTitleRow>> {
+        val _args = listOf<Any?>(Codecs.text.nullable().toSql(term), Codecs.text.nullable().toSql(term))
+        return {
+            querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;", _args, "notebook", 1, listOf("notes")).map { row ->
+                ByTitleRow(
+                    Codecs.text.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                    Codecs.real.nullable().fromSql(row.values[2]),
+                )
+            }
+        }
+    }
+    fun deleteNotes(ids: List<String>): MofuTransaction.() -> Unit {
+        val _args = listOf<Any?>(Codecs.text.bindList(ids))
+        return {
+            actorSQL("DELETE FROM notes WHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?)));", _args, "notebook", 0)
+        }
+    }
+    data class MarkNotesRow(
+        val id: String,
+        val starred: Boolean,
+    )
+    fun markNotes(starred: Boolean, ids: List<String>): MofuTransaction.() -> List<MarkNotesRow> {
+        val _args = listOf<Any?>(Codecs.boolean.toSql(starred), Codecs.text.bindList(ids))
+        return {
+            actorSQL("UPDATE OR ABORT notes SET starred = ?\nWHERE \"notebook\" COLLATE BINARY IS ? AND (id IN (SELECT value FROM json_each(?))) RETURNING id, starred;", _args, "notebook", 1).map { row ->
+                MarkNotesRow(
+                    Codecs.text.fromSql(row.values[0]),
+                    Codecs.boolean.fromSql(row.values[1]),
+                )
+            }
+        }
+    }
+    data class NoteStatsRow(
+        val id: String,
+        val title: String,
+        val replies: Long,
+    )
+    fun noteStats(minimum: Long, limit: Long): MofuRequest<List<NoteStatsRow>> {
+        val _args = listOf<Any?>(Codecs.counter.toSql(minimum), Codecs.integer.toSql(limit))
+        return {
+            querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;", _args, "notebook", 2, listOf("comments", "notes")).map { row ->
+                NoteStatsRow(
+                    Codecs.text.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                    Codecs.integer.fromSql(row.values[2]),
+                )
+            }
+        }
+    }
+    data class PickedNotesRow(
+        val id: String,
+        val title: String,
+        val views: Long,
+        val preview: ByteArray?,
+    ) {
+        override fun equals(other: Any?): Boolean = this === other || (other is PickedNotesRow
+            && this.id == other.id
+            && this.title == other.title
+            && this.views == other.views
+            && this.preview.contentEquals(other.preview)
+        )
+        override fun hashCode(): Int {
+            var result = 1
+            result = 31 * result + this.id.hashCode()
+            result = 31 * result + this.title.hashCode()
+            result = 31 * result + this.views.hashCode()
+            result = 31 * result + this.preview.contentHashCode()
+            return result
+        }
+    }
+    fun pickedNotes(ids: List<String>, minimum: Long, maximum: Long): MofuRequest<List<PickedNotesRow>> {
+        val _args = listOf<Any?>(Codecs.text.bindList(ids), Codecs.counter.toSql(minimum), Codecs.counter.toSql(maximum))
+        return {
+            querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, views, preview FROM notes\nWHERE id IN (SELECT value FROM json_each(?)) AND views BETWEEN ? AND ?\nORDER BY id;", _args, "notebook", 1, listOf("notes")).map { row ->
+                PickedNotesRow(
+                    Codecs.text.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                    Codecs.counter.fromSql(row.values[2]),
+                    Codecs.bytes.nullable().fromSql(row.values[3]),
+                )
+            }
+        }
+    }
+    fun removePreference(id: Long): MofuTransaction.() -> Unit {
+        val _args = listOf<Any?>(Codecs.integer.toSql(id))
+        return {
+            databaseSQL("DELETE FROM preferences WHERE id = ?;", _args)
+        }
+    }
+    data class SavePreferenceRow(
+        val id: Long,
+        val value: String,
+    )
+    fun savePreference(id: Long, value: String): MofuTransaction.() -> List<SavePreferenceRow> {
+        val _args = listOf<Any?>(Codecs.integer.toSql(id), Codecs.text.toSql(value))
+        return {
+            databaseSQL("INSERT INTO preferences (id, value)\nVALUES (?, ?)\nON CONFLICT (id) DO UPDATE SET value = excluded.value\nRETURNING id, value;", _args).map { row ->
+                SavePreferenceRow(
+                    Codecs.integer.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                )
+            }
+        }
+    }
+    data class SettingsRow(
+        val id: Long,
+        val value: String,
+    )
+    fun settings(): MofuRequest<List<SettingsRow>> {
+        return {
+            querySQL("SELECT id, value FROM preferences ORDER BY id;", emptyList(), null, 0, listOf("preferences")).map { row ->
+                SettingsRow(
+                    Codecs.integer.fromSql(row.values[0]),
+                    Codecs.text.fromSql(row.values[1]),
+                )
+            }
+        }
+    }
+    data class ViewBucketsRow(
+        val bucket: Long,
+        val total: Long,
+    )
+    fun viewBuckets(through: Long): MofuRequest<List<ViewBucketsRow>> {
+        val _args = listOf<Any?>(Codecs.integer.toSql(through))
+        return {
+            querySQL("WITH RECURSIVE \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), series(bucket) AS (\n  SELECT 0\n  UNION ALL\n  SELECT bucket + 1 FROM series WHERE bucket < ?\n)\nSELECT series.bucket, count(n.id) AS total\nFROM series\nLEFT JOIN notes AS n ON n.views = series.bucket\nGROUP BY series.bucket\nORDER BY series.bucket;", _args, "notebook", 1, listOf("notes")).map { row ->
+                ViewBucketsRow(
+                    Codecs.integer.fromSql(row.values[0]),
+                    Codecs.integer.fromSql(row.values[1]),
+                )
+            }
+        }
+    }
 }

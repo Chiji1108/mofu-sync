@@ -54,10 +54,24 @@ pub mod pages {
         }
     }
 
-    pub const TABLE: Table<Row> = Table::new("pages", &["id", "title", "body", "checklist", "location", "accent", "space"], &["id"], Some("space"));
+    pub const TABLE: Table<Row> = Table::new("pages", &["id", "title", "body", "checklist", "location", "accent", "space"], &["id"], Some("space")).with_rules(&[
+        mofu_sync::FieldRule { name: "id", required: true, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "title", required: true, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "body", required: false, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "checklist", required: false, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "location", required: false, nullable: true, limits: &[] },
+        mofu_sync::FieldRule { name: "accent", required: false, nullable: true, limits: &[] },
+        mofu_sync::FieldRule { name: "space", required: false, nullable: true, limits: &[] },
+    ]);
+    #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, title: impl Into<String>) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(TITLE, title.into())
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const ID: Column<Row, String> = Column::new("id");
     pub const TITLE: Column<Row, String> = Column::new("title");
@@ -106,10 +120,20 @@ pub mod stock {
         }
     }
 
-    pub const TABLE: Table<Row> = Table::new("stock", &["id", "quantity", "space"], &["id"], Some("space"));
+    pub const TABLE: Table<Row> = Table::new("stock", &["id", "quantity", "space"], &["id"], Some("space")).with_rules(&[
+        mofu_sync::FieldRule { name: "id", required: true, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "quantity", required: true, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "space", required: false, nullable: true, limits: &[] },
+    ]);
+    #[allow(clippy::too_many_arguments)]
+    pub fn input(id: impl Into<String>, quantity: mofu_escrow::Escrow) -> mofu_sync::Input<Row> {
+        mofu_sync::Input::new(TABLE)
+            .set(ID, id.into())
+            .set(QUANTITY, quantity)
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn key(id: impl Into<String>) -> mofu_sync::Key<Row> {
-        mofu_sync::Key::new(vec![Into::<String>::into(id).sql_value()])
+        mofu_sync::Key::new(TABLE, vec![Into::<String>::into(id).sql_value()])
     }
     pub const ID: Column<Row, String> = Column::new("id");
     pub const QUANTITY: Column<Row, mofu_escrow::Escrow> = Column::new("quantity");

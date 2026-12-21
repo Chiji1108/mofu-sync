@@ -18,6 +18,7 @@ android {
 dependencies {
     api("dev.mofusync:mofu-sync:0.0.0")
     api("dev.mofusync:mofu-rich-text:0.0.0")
+    implementation("dev.mofusync:mofu-compose:0.0.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")

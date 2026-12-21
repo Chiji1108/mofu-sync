@@ -15,7 +15,7 @@ export default schema({
       id: text(),
       listId: text(),
       title: text(),
-      done: boolean({ default: false }),
+      done: boolean().default(false).resolve('any'),
       createdAt: integer(),
     },
     { key: 'id', sync: 'person', indexes: { todos_by_list: ['listId'] } },

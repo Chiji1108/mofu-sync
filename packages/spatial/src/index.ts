@@ -1,5 +1,5 @@
 import { defineExtension, type ExtensionWrite } from '@mofu-sync/definition/schema'
-import type { Column } from '@mofu-sync/orm'
+import type { Column } from '@mofu-sync/orm/table'
 
 export const point = defineExtension({
   id: 'mofu.spatial.point',

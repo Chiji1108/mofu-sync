@@ -6,6 +6,8 @@ import {
   enumeration,
   id,
   instant,
+  integer,
+  rowId,
   local,
   ref,
   schema,
@@ -58,7 +60,7 @@ test('logical types survive JSON and references resolve forward to their target 
       }),
     /actor kind/,
   )
-  assert.throws(() => schema({ a: table({ id: text(), parent: ref('a') }, { key: 'id' }) }), /requires a single/)
+  assert.throws(() => schema({ a: table({ id: instant(), parent: ref('a') }, { key: 'id' }) }), /requires a single/)
   assert.throws(() => schema({ a: table({ id: id('Item'), kind: enumeration('Item', ['a']) }, { key: 'id' }) }), /conflicting/)
   assert.throws(() => schema({ a: table({ kind: enumeration('Item', ['a', 'A']) }, { key: 'kind' }) }), /duplicate/)
   assert.throws(() => schema({ a: table({ id: id('in valid') }, { key: 'id' }) }), /portable type/)
@@ -72,4 +74,34 @@ test('Gregorian days, wall times, instants and ids have explicit portable bounda
   for (const x of [-62135596800000, 0, 253402300799999]) assert(accepted('instant', x))
   for (const x of [-62135596800001, 253402300800000, 0.2, Infinity, NaN]) assert(!accepted('instant', x))
   for (const x of ['', '\0', 'a\0b', '\ud800']) assert(!validLogical({ type: 'id', name: 'ID' }, x))
+})
+
+test('references keep SQLite scalar keys and reject ambiguous or incompatible targets', () => {
+  const input = schema({
+    lines: table({ id: rowId(), book: ref('books').nullable(), editor: ref('users').default('guest') }, { key: 'id' }),
+    books: table({ id: rowId(), parent: ref('books').nullable() }, { key: 'id' }),
+    users: table({ name: text() }, { key: 'name' }),
+  })
+  const restored = JSON.parse(JSON.stringify(input))
+  validateSchema(restored)
+  const [, book, editor] = restored.tables[0].columns
+  assert.deepEqual(book, { name: 'book', kind: 'integer', nullable: true, local: false, references: 'books' })
+  assert.equal(editor.kind, 'text')
+  assert.equal(editor.references, 'users')
+  assert.equal(editor.default, 'guest')
+  book.kind = 'text'
+  assert.throws(() => validateSchema(restored), /book.*match/)
+  assert.throws(() => schema({
+    books: table({ id: integer(), parent: ref('books').default('wrong') }, { key: 'id' }),
+  }), /default/)
+  assert.throws(() => schema({
+    books: table({ id: integer().nullable(), parent: ref('books') }, { key: 'id' }),
+  }), /non-null/)
+  assert.throws(() => schema({
+    books: table({ id: integer(), parent: ref('books') }, { key: ['id', 'parent'] }),
+  }), /single/)
+  assert.throws(() => schema({
+    lines: table({ id: text(), book: ref('books') }, { key: 'id', sync: 'person' }),
+    books: table({ id: text() }, { key: 'id', sync: 'group' }),
+  }), /actor kind/)
 })

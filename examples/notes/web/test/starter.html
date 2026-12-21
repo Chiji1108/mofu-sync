@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <pre id="out"></pre>
+    <iframe src="/" title="Local tasks"></iframe>
+    <script type="module">
+      const out = document.querySelector('#out')
+      const frame = document.querySelector('iframe')
+      const find = selector => frame.contentDocument?.querySelector(selector)
+      const port = new URLSearchParams(location.search).get('report')
+      function report(message) {
+        out.textContent = message
+        if (port && /^\d+$/.test(port) && location.hostname === '127.0.0.1') {
+          fetch('http://127.0.0.1:' + port, { method: 'POST', body: message })
+        }
+      }
+      const until = async (what, condition) => {
+        const start = Date.now()
+        while (!condition()) {
+          if (Date.now() - start > 15000) throw Error(what + ' timed out. ' + frame.contentDocument?.body?.innerText)
+          await new Promise(r => setTimeout(r, 25))
+        }
+        report(what)
+      }
+      const remaining = n => find('output')?.textContent === n + ' remaining'
+      const saved = () => find('li')?.textContent.trim() === 'Buy tea' && find('li input')?.checked && remaining(0)
+      try {
+        await until('opened', () => remaining(0))
+        find('input').value = '   '
+        find('form').requestSubmit()
+        await until('field constraint', () => !!find('[role=alert]')?.textContent)
+        find('input').value = 'Buy tea'
+        find('form').requestSubmit()
+        await until('insert', () => remaining(1))
+        find('li input').click()
+        await until('update', saved)
+        const page = frame.contentDocument
+        frame.contentWindow.location.reload()
+        await until('reopened', () => frame.contentDocument !== page && saved())
+        report('all passed')
+      } catch (error) {
+        report(String(error) + ' failed')
+      }
+    </script>
+  </body>
+</html>

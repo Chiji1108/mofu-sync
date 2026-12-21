@@ -5,9 +5,9 @@ import { db, device } from './db.ts'
 import { todos } from './sync.gen.ts'
 import { everyone } from './sync.ts'
 
-const add = (title: string) => db.insert(todos, { list: everyone.id, id: crypto.randomUUID(), title, createdAt: Date.now() })
-const setDone = (id: string, done: boolean) => db.from(todos).where({ id }).update({ done })
-const remove = (id: string) => db.from(todos).where({ id }).delete()
+const add = (title: string) => everyone.insert(todos, { id: crypto.randomUUID(), title, createdAt: Date.now() })
+const setDone = (id: string, done: boolean) => everyone.from(todos).where({ id }).update({ done })
+const remove = (id: string) => everyone.from(todos).where({ id }).delete()
 
 const says = {
   connecting: 'Connecting…',
@@ -17,9 +17,9 @@ const says = {
 } as Record<string, string>
 
 function App() {
-  const { data } = useQuery(() => db.from(todos).where({ list: everyone.id }).orderBy(todos.c.createdAt.desc()), [])
+  const { data } = useQuery(everyone.from(todos).orderBy(todos.c.createdAt.desc()))
   const { connection } = useActor(everyone)
-  const waiting = useLive(db.sync!.pending).length > 0
+  const waiting = useLive(db.sync.pending).length > 0
   const [title, setTitle] = useState('')
   const other = device === 'a' ? 'b' : 'a'
 

@@ -33,7 +33,7 @@ internal constructor(
     val database: MofuDatabase,
     internal val key: ScopeKey,
     val actor: SyncedActor?,
-) {
+) : MofuStore {
     val id
         get() = key.id
 
@@ -44,11 +44,9 @@ internal constructor(
         require(kind.name in database.storage.definitions) { "Unknown actor " + kind.name }
     }
 
-    fun <R> from(table: MofuTable<R>) = Query(database, table, scope = key)
+    override fun <R> from(table: MofuTable<R>) = Query(database, table, scope = key)
 
-    suspend fun <R> insert(table: MofuTable<R>, row: R) = write { insert(table, row) }
-
-    suspend fun <T> write(body: MofuTransaction.() -> T): T = database.write {
+    override suspend fun <T> write(body: MofuTransaction.() -> T): T = database.write {
         scope = key
         body()
     }
@@ -59,9 +57,9 @@ internal constructor(
             body()
         }
 
-    suspend fun <T> fetch(request: MofuRequest<T>) = database.fetch(key, request)
+    override suspend fun <T> fetch(request: MofuRequest<T>) = database.fetch(key, request)
 
-    fun <T> watch(request: MofuRequest<T>) = database.watch(key, request)
+    override fun <T> watch(request: MofuRequest<T>) = database.watch(key, request)
 
     internal fun connected() =
         checkNotNull(actor) { "Create this scope from a MofuClient to synchronize it" }
@@ -71,7 +69,7 @@ internal constructor(
     suspend fun <R> loadRows(table: MofuTable<R>, keys: List<MofuKey<R>>) =
         connected().loadRows(table, keys)
 
-    suspend fun sync() = connected().sync()
+    suspend fun sync(retries: Int = 1) = connected().sync(retries)
 
     suspend fun hold(pollEvery: Duration = 30.seconds, realtime: Boolean = false) =
         connected().hold(pollEvery, realtime)

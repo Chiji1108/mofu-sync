@@ -45,7 +45,7 @@ fun <R> MofuReader.page(query: Query<R>, size: Int, partition: Any? = null): Pag
     val value = partition.reference()
     val filtered =
         if (field == null) query
-        else query.where(MofuFilter(quote(field) + " IS ?", listOf(partition)))
+        else query.where(MofuFilter(quote(field) + " COLLATE BINARY IS ?", listOf(partition)))
     val order =
         query.order.ifEmpty { listOf(table.byArrival(newestFirst = true)) } +
             table.keyOfTable.map { Order<R>(quote(it) + " ASC") }

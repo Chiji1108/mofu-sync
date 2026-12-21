@@ -1,22 +1,22 @@
-import type { Database, Definition, Live, Run } from '@mofu-sync/client'
+import { trace, type QueryProfile, type QueryTrace } from './profile.ts'
+import { bound } from './statement.ts'
+import type { Database, Definition, Run } from '@mofu-sync/client'
 import type { Bundle } from '@mofu-sync/definition/schema'
-import { type Query, Session, type Snapshot, type Store } from './index.ts'
+import { type Query, Session, type Watch, type Store } from './index.ts'
 import { ScopedSession } from './scope.ts'
-import { type Condition, type Order, type SQLValue, type Table, quote } from './table.ts'
+import { byPrimaryKey, type PrimaryKey } from './write.ts'
+import { type AnyTable, type Row, type Condition, type Order, type SQLValue, type Table, quote } from './table.ts'
 
 /** Keep schema tables and the metadata consumed by derived queries on the
  * same revision clock, including commits made through a different connection. */
-export async function installRevisions(sql: Run, bundle: Bundle) {
+export async function installRevisions(sql: Run, bundle: Bundle, sync: boolean) {
   await sql('CREATE TABLE IF NOT EXISTS mofu_versions (name TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL)')
-  await sql("CREATE INDEX IF NOT EXISTS mofu_outcomes_actor ON mofu_outcomes(outcome ->> 'actor',outcome ->> 'table')")
-  for (const name of [
-    ...bundle.schema.tables.map((t) => t.name),
-    'mofu_rows',
-    'mofu_partitions',
-    'mofu_outcomes',
-    'mofu_outbox',
-    'mofu_files',
-  ]) {
+  const names = bundle.schema.tables.map(t => t.name)
+  if (sync) {
+    await sql("CREATE INDEX IF NOT EXISTS mofu_outcomes_actor ON mofu_outcomes(outcome ->> 'actor',outcome ->> 'table')")
+    names.push('mofu_rows', 'mofu_partitions', 'mofu_outcomes', 'mofu_outbox', 'mofu_files')
+  }
+  for (const name of names) {
     await sql('INSERT OR IGNORE INTO mofu_versions(name,revision) VALUES(?,0)', [name])
     for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
       const id = quote('mofu_observe_' + event + '_' + name)
@@ -35,7 +35,7 @@ export async function installRevisions(sql: Run, bundle: Bundle) {
   }
 }
 
-type ReadQuery<R extends object, O extends keyof R> = Pick<Query<R, O>, 'all' | 'first' | 'count' | 'select' | 'include'> & {
+type ReadQuery<R extends object, O extends keyof R> = Pick<Query<R, O>, 'all' | 'first' | 'count' | 'select' | 'include' | 'includeMany'> & {
   where(condition: Condition<R>): ReadQuery<R, O>
   orderBy(...orders: Order<R>[]): ReadQuery<R, O>
   limit(count: number, offset?: number): ReadQuery<R, O>
@@ -49,6 +49,7 @@ export class Reader<D extends Definition = Definition> {
   private readonly session: Session
   private readonly scoped?: ScopedSession<D>
   readonly actorID?: string
+  readonly actorKind?: string
   private readonly reads = new Set<string>()
   private inspectNext = false
   private incomplete = false
@@ -80,6 +81,7 @@ export class Reader<D extends Definition = Definition> {
     )
     if (scope) this.scoped = new ScopedSession(this.session, scope.definition, scope.id)
     this.actorID = scope?.id
+    this.actorKind = scope?.definition.manifest.actor
   }
 
   from<R extends object, O extends keyof R, N extends D['manifest']['tables'][number]['name']>(
@@ -88,11 +90,17 @@ export class Reader<D extends Definition = Definition> {
     return this.scoped?.from(table) ?? this.session.from(table)
   }
 
+  find<T extends AnyTable & { name: D['manifest']['tables'][number]['name'] }>(
+    table: T, key: NoInfer<PrimaryKey<T, D['manifest']['actor']>>,
+  ): Promise<Row<T> | undefined> {
+    return this.from<Row<T>, keyof Row<T>, T['name']>(table).where(byPrimaryKey(table, key, this.scoped?.kind)).first()
+  }
+
   /** Bind actorID explicitly. Without dependency information, refresh on every commit. */
-  sql(query: string, args?: SQLValue[]) {
+  readonly sql = bound((query, args) => {
     this.inspectNext = true
     return this.session.sql(query, args)
-  }
+  })
 
   /** @internal */
   metadata(tables: string[], query: string, args: SQLValue[]) {
@@ -114,8 +122,8 @@ export class Reader<D extends Definition = Definition> {
 
 /** Reuse the request to share one live computation among subscribers. */
 export class ReadRequest<T, D extends Definition = Definition> {
-  private readonly live: Live<Snapshot<T>>
-  private readonly read: () => Promise<T>
+  private readonly live: Watch<T>
+  private readonly read: (statements?: QueryTrace[]) => Promise<T>
   constructor(
     db: Pick<Store<object>, 'snapshot' | 'observe'>,
     read: (reader: Reader<D>) => Promise<T>,
@@ -123,7 +131,7 @@ export class ReadRequest<T, D extends Definition = Definition> {
     inspect?: Database['readTables'],
     observeExtra = false,
   ) {
-    this.read = () => db.snapshot((sql) => read(new Reader(sql, scope)))
+    this.read = statements => db.snapshot(sql => read(new Reader(statements ? trace(sql, statements) : sql, scope)))
     let generation = 0
     let previous: { deps?: Versions; schema?: number; value: T } | undefined
     this.live = db.observe(
@@ -163,6 +171,11 @@ export class ReadRequest<T, D extends Definition = Definition> {
         previous = undefined
       },
     )
+  }
+  /** Evaluate once with timings and EXPLAIN QUERY PLAN in the same snapshot. */
+  async profile(): Promise<QueryProfile<T>> {
+    const statements: QueryTrace[] = []
+    return { value: await this.read(statements), statements }
   }
   get() {
     return this.read()

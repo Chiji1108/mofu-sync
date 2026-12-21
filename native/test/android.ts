@@ -9,34 +9,41 @@ const path = process.env.ANDROID_HOME ? resolve(process.env.ANDROID_HOME, 'platf
 const adb = (...args: string[]) => execFileSync(path, ['-s', serial, ...args], { encoding: 'utf8', timeout: 90_000 }).trim()
 if (adb('shell', 'getprop', 'ro.kernel.qemu') !== '1') throw new Error('Use an Android emulator')
 const app = 'dev.mofusync.notes.app.debug'
-if (adb('shell', 'pm', 'list', 'packages', app)) throw new Error('Use a fresh test emulator')
+const compose = 'dev.mofusync.compose.test'
+for (const name of [app, compose]) {
+  if (adb('shell', 'pm', 'list', 'packages', name)) throw new Error('Use a fresh test emulator')
+}
 const project = resolve(import.meta.dirname, '../../examples/notes/android')
-execFileSync('gradle', ['-p', project, 'assembleDebug', 'assembleDebugAndroidTest', '--console=plain'], { stdio: 'inherit' })
+const ui = resolve(import.meta.dirname, '../compose')
+for (const path of [project, ui]) {
+  execFileSync('gradle', ['-p', path, 'assembleDebug', 'assembleDebugAndroidTest', '--console=plain'], { stdio: 'inherit' })
+}
 const host = await notes()
 const port = 'tcp:' + new URL(host.server).port
 const installed: string[] = []
+let forwarded = false
 try {
   adb('reverse', '--no-rebind', port, port)
-  const install = (name: string, apk: string) => {
-    adb('install', '-t', resolve(project, 'build/outputs/apk', apk))
+  forwarded = true
+  const install = (folder: string, name: string, apk: string) => {
+    adb('install', '-t', resolve(folder, 'build/outputs/apk', apk))
     installed.push(name)
   }
-  install(app, 'debug/mofu-notes-debug.apk')
-  install(app + '.test', 'androidTest/debug/mofu-notes-debug-androidTest.apk')
-  const result = adb(
-    'shell',
-    'am',
-    'instrument',
-    '-w',
-    '-e',
-    'server',
-    host.server,
-    app + '.test/androidx.test.runner.AndroidJUnitRunner',
-  )
-  console.log(result)
-  if (!result.includes('OK (1 test)')) process.exitCode = 1
+  const run = (name: string, ...args: string[]) => {
+    const result = adb('shell', 'am', 'instrument', '-w', ...args, name + '/androidx.test.runner.AndroidJUnitRunner')
+    console.log(name, result)
+    if (!/OK \([1-9]\d* tests?\)/.test(result)) process.exitCode = 1
+  }
+  install(project, app, 'debug/mofu-notes-debug.apk')
+  install(project, app + '.test', 'androidTest/debug/mofu-notes-debug-androidTest.apk')
+  run(app + '.test', '-e', 'server', host.server)
+  install(ui, compose, 'androidTest/debug/mofu-compose-debug-androidTest.apk')
+  run(compose)
 } finally {
-  for (const name of installed.reverse()) adb('uninstall', name)
-  adb('reverse', '--remove', port)
-  await host.close()
+  try {
+    for (const name of installed.reverse()) adb('uninstall', name)
+  } finally {
+    await host.close()
+    if (forwarded) adb('reverse', '--remove', port)
+  }
 }

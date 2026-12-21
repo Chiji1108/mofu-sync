@@ -1,0 +1,96 @@
+---
+title: Inspect a database or profile a read
+description: Check local tables and delivery counts without a project. Trace a screen's SQL, timing and SQLite query plans from any SDK.
+---
+
+## Inspect a file
+
+Run the CLI against a local SQLite file before or after [adopting an existing database](/docs/sdk/sqlite). You can also inspect an [exported browser database](/docs/sdk/browser).
+
+```sh
+mofu inspect --from app.sqlite
+mofu inspect --from app.sqlite --json
+```
+
+The CLI opens the file read-only and takes one snapshot. It skips project configuration, migrations and network access. This works with files written by any of the four SDKs.
+
+- `userVersion` is the application's SQLite `user_version`.
+- `tables` lists ordinary application tables, row counts, primary keys, explicit indexes and whether a generated [search index](/docs/sdk/search) exists. Views, virtual tables and their shadow tables are excluded.
+- `migrations` lists applied Mofu migration names, or `null` before installation.
+- `delivery` includes the number of known actors, queued operations and uploads, unresolved write failures and rejected uploads. It is `null` without a device catalog. A table's `tracked` count includes synchronization metadata and may differ from the number of visible rows. Several pending writes can refer to a single row.
+
+The report includes schema names and counts. It omits row contents, record keys, actor IDs, session data and rejection messages. Use [delivery APIs](/docs/sdk/delivery) inside the authenticated app to investigate a particular write. For a schema upgrade, run [`mofu check --from`](/docs/sdk/sqlite#rehearse-the-upgrade) separately to verify the migration on a temporary copy.
+
+## Profile one request
+
+Run `pnpm --dir examples/notes run profile` from the checkout. The example reads a notebook and an aggregate in the same snapshot. The title lookup uses the `notes_by_title` index in the example database. The aggregate has its own plan.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/profile.ts"
+const request = home.request(async reader => ({
+  matches: await reader.from(notes).where({ title: 'Oolong' }).all(),
+  stats: await queries.noteStats.read(reader, { minimum: 0, limit: 5 }),
+}))
+const { value, statements } = await request.profile()
+for (const { sql, rowCount, milliseconds, plan } of statements) {
+  console.log(sql, { rowCount, milliseconds })
+  console.table(plan)
+}
+```
+
+For an individual query, `explain()` returns the plan without fetching results. It also works on projections, related rows and [named reads](/docs/sdk/sql).
+
+```ts title="notes/profile.ts"
+const plan = await home.from(notes).where({ title: 'Oolong' }).explain()
+```
+
+</Tab>
+<Tab value="Swift">
+
+```swift
+let request = Notes.table.where(Notes.search("Oolong"))
+let trace = try await home.profile(request)
+for statement in trace.statements {
+  print(statement.sql, statement.rowCount, statement.duration)
+  for step in statement.plan { print(step.detail) }
+}
+```
+
+Pass the same `MofuRequest` you use in SwiftUI to see the statements for a whole screen.
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin
+val trace = home.profile {
+    all(from(Notes).where(Notes.search("Oolong")))
+}
+for (statement in trace.statements) {
+    println(statement.sql)
+    println(statement.rowCount)
+    println(statement.duration)
+    statement.plan.forEach { println(it.detail) }
+}
+```
+
+</Tab>
+<Tab value="Rust">
+
+```rust
+let trace = home.profile(|reader| {
+    reader.from(notes::TABLE).filter(notes::search("Oolong")).all()
+})?;
+for statement in trace.statements {
+    println!("{} {} {:?}", statement.sql, statement.row_count, statement.duration);
+    for step in statement.plan { println!("{}", step.detail); }
+}
+```
+
+</Tab>
+</Tabs>
+
+`profile` executes the read once and returns its `value` with the individual `statements`. The same [snapshot and read-only rules](/docs/sdk/requests) apply. Each statement records the SQL template, number of parameters, returned row count, elapsed time and [SQLite query plan](https://www.sqlite.org/eqp.html). Timing excludes fetching the plan. A count query returns one row even when it counts thousands of records. Plan wording depends on SQLite and can change between releases.
+
+Profiling is opt-in for one request. Extra work to collect plans can affect timings. Bound parameter values stay out of the SQL template. Inline SQL literals and comments remain visible. Keep private data in parameters, and avoid logging the result `value`.

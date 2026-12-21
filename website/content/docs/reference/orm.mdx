@@ -7,7 +7,9 @@ Use `@mofu-sync/orm/schema` in `mofu.schema.ts`. Import tables, `open` and actor
 
 ## Open
 
-`await open(options)` applies pending migrations, installs tracking and returns a store. Pass a database alone for local use. Supply both `server` and `identity` for sync. `server` is the HTTP(S) base URL ending in `/sync`. `db.close()` releases subscriptions and sync. Close the underlying adapter separately.
+`await open(options)` applies pending migrations, installs tracking and returns a store. Pass `'notes.sqlite'` or `':memory:'` to open a local file or temporary database directly. Both Node and [browsers](/docs/sdk/browser) support `open(filename)` and `open({ file, ...options })`. Supply both `server` and `identity` for sync. `server` is the HTTP(S) base URL ending in `/sync`. `await db.close()` stops subscriptions and sync, then closes a driver created from a filename. If you pass `open({ database })`, close that adapter separately.
+
+`await db.export()` returns a standalone `Uint8Array` of the entire SQLite database in Node and browsers. Call it outside transactions. A custom adapter must implement `export()`. See [backup and restore](/docs/sdk/sqlite#back-up-a-typescript-database) before copying a live replica.
 
 <auto-type-table path="../../../../packages/orm/src/index.ts" name="OpenOptions" />
 
@@ -15,7 +17,11 @@ Use `@mofu-sync/orm/schema` in `mofu.schema.ts`. Import tables, `open` and actor
 
 A generated accessor such as `const group = db.workspace(id)` binds an actor id for the lifetime of an operation or screen. Use `group.from(tasks)` and `group.insert(tasks, { id, title })` to read and write inside that scope. `group.transaction` and `group.atomic` pass a scoped transaction to the callback. `group.sync({ signal })`, `group.hold()` and `group.partition(messages, channelId)` use the same actor. These operations require a store opened with the server and identity. Local operations also work with only a database.
 
-Use the underlying `db` for cross-actor and local-only tables. Include the actor predicate in raw SQL.
+Use the underlying `db` for cross-actor and local-only tables. Include the actor predicate in raw SQL. For [checked SQL files](/docs/sdk/sql), use `-- @actor notebook` for a scoped SELECT or a single-table UPDATE or DELETE with a WHERE clause. Replace `notebook` with your actor kind. The SDK binds its id.
+
+## Look up a primary key
+
+`await db.find(tasks, id)` returns the row or `undefined`. A single key can be a scalar or an object. For a composite key, use an object with all fields. A scope supplies the actor component. Use `group.byKey(tasks, id)` to get a query for `watchFirst()`, an update or a delete.
 
 ## Filter and select
 
@@ -27,8 +33,13 @@ Use the underlying `db` for cross-actor and local-only tables. Include the actor
 | `.orderBy(tasks.c.title.asc(), tasks.c.id.asc())` | Use a stable tie breaker. `nullsLast()` is useful for pending rows. |
 | `.limit(25, 50)` | Bound a local query. Server coverage is tracked by the [partition](/docs/reference/client#a-partition). |
 | `.select({ title: tasks.c.title })` | Decode just the chosen fields. A projection also supports grouping and `perGroup`. |
+| `.select({ done: tasks.c.done, n: countRows() }).groupBy(tasks.c.done).orderBy('n', 'desc')` | [Aggregate by a column](/docs/sdk/local#select-and-aggregate) and sort by a selected name. |
+| `countRows(filter)`, `countValues(column)`, `countDistinct(column)` | Count matching rows or non-null values. |
+| `sum(column)`, `avg(column)`, `min(column)`, `max(column)` | Return a nullable aggregate. Sum and average require numeric input. |
 | `.all()`, `.first()`, `.count()` | Execute a query locally. Count rows before projecting. |
-| `.watch()` | Observe a list of rows. Read `current` and register a callback with `subscribe`. The returned function cancels the subscription. |
+| `.watch()`, `.watchFirst()`, `.watchCount()` | Observe a list, the first result or the count before projection. Read `current` and register a callback with `subscribe`. The returned function cancels the subscription. |
+
+Every ORM watch also supports [async iteration](/docs/sdk/requests#async-iteration). Use `for await (const rows of query.watch())` or `.values({ signal })` with an `AbortSignal`. For callbacks, `subscribe(changed, closed)` optionally receives a separate store-close handler, including during the initial read. Calling the unsubscribe function yourself skips that handler.
 
 Use `group.request(async reader => …)` for [multi-table snapshots](/docs/sdk/requests). A request offers `.get()` and `.watch()`. Use `.include(relation)` on a source query for a [typed local join](/docs/sdk/relationships). Pass its results to `group.loadMissing(relation, rows, { signal })` to fetch missing targets in a paged table.
 
@@ -41,6 +52,10 @@ await db.insert(tasks, { id, workspace, title })
 await db.from(tasks).where({ id }).update({ votes: add(1) })
 await db.from(tasks).where({ id }).delete()
 ```
+
+`insert` returns the created row. `upsert` accepts the same input and returns the inserted or existing row after changing just the supplied fields. `insertMany` and `upsertMany` accept arrays of inputs. They share one local transaction. Use `.update(patch, { returning: true })` and `.delete({ returning: true })` to return the affected rows. [Write examples](/docs/sdk/local) cover all four languages.
+
+For a local [`rowId()` key](/docs/sdk/local#let-sqlite-assign-a-local-id), omit the ID to insert a fresh row with an assigned integer key. Supply the previous ID to upsert that row.
 
 Import `add` from `@mofu-sync/orm`. Use a third argument `{ onConflict: 'ignore' }` on insert to ignore a uniqueness conflict. Updates and deletes require a predicate. Only provided fields change.
 

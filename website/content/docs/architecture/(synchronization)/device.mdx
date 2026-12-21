@@ -287,9 +287,9 @@ API](/docs/reference/client#connection).
   or 5 minutes while the server answers `incompatible`. It also retries when the browser reports that it is online
   again.
 - **A server that does not answer counts as `offline` after ten seconds.** Mofu goes on trying.
-- **In four states Mofu has stopped**: `unauthenticated`, `noAccess`, `deleted` and `removed`. The server said no, or
-  the app removed the actor, and asking again would get the same answer. Mofu tries again when the app calls `retry()`,
-  or when the actor is held again after everything had released it and nothing waits to be sent. A screen that
+- **Sync stops** at `unauthenticated`, `noAccess`, `deleted`, `localConflict` and `removed`. The server refused access,
+  the app removed the actor or a local database constraint blocked an incoming change. Mofu tries again when the app
+  calls `retry()` or `sync()`, or when the actor is held again after everything had released it and nothing waits to be sent. A screen that
   immediately follows another does not count.
 - **A call that waits for the actor fails exactly where Mofu has stopped** ([Calls that wait for the
   actor](/docs/reference/client#calls-that-wait-for-the-actor)).
@@ -362,23 +362,12 @@ and names the table. The app sets the column after `mofu()` has returned.
 
 ## In a browser
 
-The browser client runs inside [SQLocal](https://sqlocal.dev): SQLite stored in the browser's own file system, with
-the generated Mofu ORM on top. It is a device like the others, with a few differences.
+The [browser driver](/docs/sdk/browser) runs the official SQLite WASM build in a dedicated module worker. Each named database has its own OPFS directory and pool of synchronous access handles.
 
-- **One file is one device.** Tabs that open the same file are one device seen several times: each tab writes, each sees
-  what arrives, and one of them, whichever holds a lock, sends and receives for all. An actor is connected while any tab
-  holds it. A tab that is closed or killed no longer holds anything, and if it was the connected tab, another takes
-  over. A tab given a different file is a different device, which is how two tabs show sync in a demo.
-- **Everything shared between tabs is a lock of the browser's or a message.** The tab that sends holds one exclusive
-  lock, named after the file. Each thing a tab holds is a shared lock, and the connected tab reads the list of locks to
-  learn what is held. The browser releases a tab's locks when the tab is gone, however it went. The tabs tell one
-  another of changes over a `BroadcastChannel`: the connected tab says the connection state of each actor, and the
-  others say what they hold, ask for a retry, or say that an actor was removed. Each tab also looks every 15 seconds,
-  for a tab that was killed and said nothing.
-- **SQLocal is opened with `reactive: true`.** That is how a tab learns of a commit, made in this tab or another. SQLite
-  reports no write to a `WITHOUT ROWID` table, so a query on such a table does not rerun by itself.
-- **Where the browser keeps no files**, the database is in memory and each tab has one of its own. Each tab is then a
-  device, and sends and receives for itself.
+- **Tabs sharing one file act as one device.** A Web Lock serializes transactions. The worker opens the SQLite file, commits or rolls back, closes the connection and releases the pool before handing off the lock. SQLite uses a rollback journal. The next open recovers an interrupted transaction. Each transaction must finish promptly.
+- **Observers follow commits.** SQLite's authorizer identifies affected tables, including trigger writes and `WITHOUT ROWID` tables. After commit, a `BroadcastChannel` informs other tabs. Schema changes and returning to a visible page trigger a refresh. The SDK can coalesce several commits into one snapshot.
+- **One tab syncs the file.** A separate lock elects the network owner. Tabs advertise actor and page holds through shared locks and coordinate retries and connection state through messages. Another tab can take over after the owner exits. A different filename represents a separate device.
+- **Persistence is explicit.** Opening a named file fails when persistent storage is unavailable. Use `:memory:` for an isolated temporary database.
 - **The browser may clear the database**, and unsent changes with it. The app asks the browser to keep the database,
   with the browser's own `navigator.storage.persist()` ([Keep a browser from clearing the
   database](/docs/guides/keep-browser-data)). A cleared database comes back empty and fetches its sync actors whole. What

@@ -29,6 +29,7 @@ pub struct Database {
 struct Storage {
     db: Connection,
     tracker: Tracker,
+    has_sync_storage: bool,
     projections: HashMap<String, Projection>,
     plans: Vec<Plan>,
 }
@@ -179,12 +180,14 @@ fn install(db: &Connection, schema: Schema, identity: &str) -> Result<StoragePar
         [],
         |r| r.get(0),
     )?;
+    let mut has_sync_storage = !defs.is_empty();
     if existing {
-        let (abi, account): (i64, String) = db.query_row(
-            "SELECT abi,account FROM mofu_catalog,mofu_client",
+        let (abi, account, active): (i64, String, bool) = db.query_row(
+            "SELECT abi,account,client<>'' FROM mofu_catalog,mofu_client",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
+        has_sync_storage |= active;
         if abi != 1 {
             return Err(Error::Schema("unknown storage version".into()));
         }
@@ -200,13 +203,47 @@ fn install(db: &Connection, schema: Schema, identity: &str) -> Result<StoragePar
         ));
     }
     migrate(db, &config)?;
-    for s in parts(sql!("schema")) {
-        db.execute(s, [])?;
-    }
-    let client = uuid::Uuid::new_v4().to_string();
+    let client = if has_sync_storage {
+        uuid::Uuid::new_v4().to_string()
+    } else {
+        String::new()
+    };
     let mut claim = parts(sql!("claim"));
     db.execute(claim.next().unwrap(), [&client, identity])?;
     db.execute(claim.next().unwrap(), [identity])?;
+    let plans = if has_sync_storage {
+        install_sync(db, schema)?
+    } else {
+        Vec::new()
+    };
+    let observers = db
+        .prepare(sql!("observe"))?
+        .query_map([schema.0], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for trigger in observers {
+        db.execute(&trigger, [])?;
+    }
+    db.execute(
+        "INSERT OR REPLACE INTO mofu_catalog VALUES(1,1,?)",
+        [revision],
+    )?;
+    Ok(StorageParts {
+        projections: defs,
+        plans,
+        has_sync_storage,
+    })
+}
+
+struct StorageParts {
+    projections: HashMap<String, Projection>,
+    plans: Vec<Plan>,
+    has_sync_storage: bool,
+}
+
+fn install_sync(db: &Connection, schema: Schema) -> Result<Vec<Plan>> {
+    for s in parts(sql!("schema")) {
+        db.execute(s, [])?;
+    }
     for s in parts(sql!("define")) {
         if s.contains("?1") {
             db.execute(s, [schema.0])?;
@@ -263,20 +300,8 @@ fn install(db: &Connection, schema: Schema, identity: &str) -> Result<StoragePar
     for trigger in triggers {
         db.execute(&trigger, [])?;
     }
-    let observers = db
-        .prepare(sql!("observe"))?
-        .query_map([schema.0], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    for trigger in observers {
-        db.execute(&trigger, [])?;
-    }
-    db.execute(
-        "INSERT OR REPLACE INTO mofu_catalog VALUES(1,1,?)",
-        [revision],
-    )?;
-    Ok((defs, plans))
+    Ok(plans)
 }
-type StorageParts = (HashMap<String, Projection>, Vec<Plan>);
 
 impl Database {
     pub fn open(path: impl AsRef<Path>, schema: Schema, identity: &str) -> Result<Self> {
@@ -306,13 +331,20 @@ impl Database {
         db.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
         db.pragma_update(None, "foreign_keys", true)?;
         let tx = Transaction::new_unchecked(&db, TransactionBehavior::Immediate)?;
-        let (projections, plans) = install(&tx, schema, identity)?;
-        options.bind(&tx, || restart(&tx, &plans))?;
+        let StorageParts {
+            projections,
+            plans,
+            has_sync_storage,
+        } = install(&tx, schema, identity)?;
+        if has_sync_storage {
+            options.bind(&tx, || restart(&tx, &plans))?;
+        }
         tx.commit()?;
         let tracker = Tracker::install(&mut db)?;
         let inner = Arc::new(ReentrantMutex::new(Storage {
             db,
             tracker,
+            has_sync_storage,
             projections,
             plans,
         }));
@@ -346,15 +378,55 @@ impl Database {
         let db = self.clone();
         tokio::task::spawn_blocking(move || f(&db)).await?
     }
-    pub fn sql(&self, sql: &str, args: impl Params) -> Result<Vec<SqlRow>> {
+    pub(crate) fn depend_on(&self, tables: &[&str]) {
+        self.inner.lock().tracker.depend_on(tables);
+    }
+
+    pub fn sql(&self, sql: &str, args: impl Params + Clone) -> Result<Vec<SqlRow>> {
         let storage = self.inner.lock();
         let _guard = storage.tracker.application(&storage.db)?;
+        // Only a profiled read needs to bind the arguments a second time.
+        let trace = storage
+            .tracker
+            .profiling()
+            .then(|| (args.clone(), std::time::Instant::now()));
         // A cached statement would miss authorizer reads when a later
         // subscription executes an already compiled SELECT.
         let mut stmt = storage.db.prepare(sql)?;
         if !stmt.readonly() {
             return Err(Error::ReadOnly);
         }
+        let rows = Self::rows(&mut stmt, args)?;
+        if let Some((parameters, start)) = trace {
+            let duration = start.elapsed();
+            let plan = if stmt.is_explain() == 0 {
+                crate::profile::explain(&storage.db, sql, parameters)?
+            } else {
+                vec![]
+            };
+            storage.tracker.record(crate::QueryTrace {
+                sql: sql.into(),
+                parameter_count: stmt.parameter_count(),
+                row_count: rows.len(),
+                duration,
+                plan,
+            });
+        }
+        Ok(rows)
+    }
+    /// Execute a mutation with RETURNING. A read request cannot upgrade its snapshot to a write.
+    pub fn returning(&self, sql: &str, args: impl Params) -> Result<Vec<SqlRow>> {
+        self.with_write(|db| {
+            let storage = db.inner.lock();
+            let _guard = storage.tracker.application(&storage.db)?;
+            let mut stmt = storage.db.prepare(sql)?;
+            if stmt.readonly() || stmt.column_count() == 0 {
+                return Err(Error::Value("expected a write with RETURNING".into()));
+            }
+            Self::rows(&mut stmt, args)
+        })
+    }
+    fn rows(stmt: &mut rusqlite::Statement<'_>, args: impl Params) -> Result<Vec<SqlRow>> {
         let names: Vec<_> = stmt.column_names().map(str::to_owned).collect();
         let rows = stmt.query_map(args, |row| {
             Ok(SqlRow {
@@ -382,6 +454,18 @@ impl Database {
             self.notify();
         }
         Ok(changed)
+    }
+    /// Run a single read-only request with timings and query plans.
+    /// The trace does not record the values of bound parameters.
+    pub fn profile<T>(
+        &self,
+        read: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<crate::QueryProfile<T>> {
+        let storage = self.inner.lock();
+        let tx = Transaction::new_unchecked(&storage.db, TransactionBehavior::Deferred)?;
+        let profile = storage.tracker.profile(|| read(self))?;
+        tx.commit()?;
+        Ok(profile)
     }
     /// Evaluate one read-only request without taking the WAL writer lock.
     pub fn fetch<T>(&self, read: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
@@ -503,7 +587,13 @@ impl Database {
             Ok(output)
         })
     }
+    pub(crate) fn has_sync_storage(&self) -> bool {
+        self.inner.lock().has_sync_storage
+    }
     pub fn failures(&self) -> Result<Vec<FailedChange>> {
+        if !self.has_sync_storage() {
+            return Ok(Vec::new());
+        }
         self.sql(
             "SELECT json_set(outcome,'$.id',id) FROM mofu_outcomes ORDER BY id",
             [],
@@ -513,6 +603,9 @@ impl Database {
         .collect()
     }
     pub fn acknowledge(&self, id: i64) -> Result<()> {
+        if !self.has_sync_storage() {
+            return Ok(());
+        }
         self.execute("DELETE FROM mofu_outcomes WHERE id=?", [id])?;
         Ok(())
     }
@@ -653,6 +746,9 @@ impl Database {
         })
     }
     pub(crate) fn restore(&self) -> Result<()> {
+        if !self.has_sync_storage() {
+            return Ok(());
+        }
         self.commit(|s| restart(&s.db, &s.plans))
     }
     pub(crate) fn remove(&self, name: &str, discard: bool) -> Result<()> {
@@ -712,6 +808,14 @@ impl Database {
                 apply(&s.db, &s.plans, name, mode, &info)?;
             }
             Ok(())
+        })
+        .map_err(|error| match error {
+            Error::Sqlite(ref e)
+                if e.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) =>
+            {
+                Error::LocalConflict
+            }
+            other => other,
         })
     }
 }

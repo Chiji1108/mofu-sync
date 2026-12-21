@@ -23,6 +23,7 @@ test('what is written away from the server is sent on connecting, and reaches th
   await b.synced()
   await a.one.connect()
   await a.one.waitForPendingWrites()
+  assert.deepEqual(a.pending, [], 'the acknowledgement is visible when the wait completes')
   await until('it reaches the other', () => b.rows.length === 1)
   b.write(`update tasks set votes = votes + 2, title = 'theirs'`)
   await b.one.waitForPendingWrites()
@@ -142,14 +143,14 @@ test('a write heard of just as the outbox has been looked at is sent', async () 
   await a.one.connect()
   await a.synced()
   const { device } = a.sync
-  const pending = device.pending.bind(device)
+  const pending = device.queues.bind(device)
   for (let gap = 0; gap < 20; gap++) {
     await until('all is sent', () => a.pending.length === 0)
     await new Promise((r) => setTimeout(r, 5))
     // So many microtasks after the outbox was found empty, and once.
-    device.pending = async () => {
+    device.queues = async () => {
       const found = await pending()
-      device.pending = pending
+      device.queues = pending
       void (async () => {
         for (let i = 0; i < gap; i++) await null
         a.write('update tasks set votes = votes + 1')
@@ -439,13 +440,9 @@ test('the app\'s part of a transaction that is long is said once, and one that e
 test('an operation is in the outbox or its outcome is kept: never both, and never neither', async () => {
   const b = await refused()
   b.db.exec(`create trigger cut before insert on mofu_outcomes begin select raise(abort, 'the power is cut'); end`)
-  const said = console.error
-  let errors = 0
-  console.error = () => errors++
   await b.one.connect()
-  await until('it could not be taken in', () => errors > 0)
+  await until('the abort stops sync and leaves the write in the outbox', () => b.now === 'localConflict')
   await b.one.disconnect()
-  console.error = said
   assert.deepEqual([b.kept, b.db.prepare('select count(*) as n from mofu_outbox').get()!.n, b.rows[0]!.state], [0, 1, 'doing'])
   b.db.exec('drop trigger cut')
   await b.open()

@@ -12,6 +12,7 @@ realtime = ["dep:tokio-tungstenite", "futures-util/sink"]
 bytes = "1"
 futures-util = "0.3"
 hex = "0.4"
+httpdate = "1"
 parking_lot = "0.12"
 prost = "0.14"
 rand = "0.10"

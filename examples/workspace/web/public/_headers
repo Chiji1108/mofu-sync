@@ -1,4 +1,0 @@
-# The page is cross-origin isolated, which SQLite in a browser needs to keep its database. In development SQLocal's plugin says the same.
-/*
-  Cross-Origin-Opener-Policy: same-origin
-  Cross-Origin-Embedder-Policy: require-corp

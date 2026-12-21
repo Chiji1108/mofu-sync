@@ -4,6 +4,19 @@ Build a local-first app with SQLite on each device and a Cloudflare Durable Obje
 
 **Pre-release.** Use this checkout. Packages have not been published.
 
+## Start a local app
+
+From the checkout with Node 26 and pnpm 12, create a standalone project next to the repository.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm starter ../tasks
+cd ../tasks
+pnpm start
+```
+
+This saves a task to SQLite without login or a server. Add `--native` to generate runnable SwiftPM, Gradle and Cargo projects too. In the new directory, run `pnpm swift`, `pnpm kotlin` or `pnpm rust` with the corresponding [toolchain](native/README.md). For a browser app, use `pnpm starter ../board --ui vue` and run `pnpm dev` inside the new directory. [Choose React, Vue, Svelte, Solid or an existing SQLite file](website/content/docs/guides/set-up.mdx). Keep the checkout alongside the app while packages are linked locally.
+
 ## Try two devices
 
 With Node 26 and pnpm 12, run these commands from the repository root.
@@ -16,14 +29,14 @@ pnpm --filter @mofu-sync/example-notes demo
 The [demo](examples/notes/demo.ts) opens two independent SQLite databases and a local Durable Object. Write a note before sign-in, watch it appear on the other device, then add two and three views concurrently. Both devices end at five. The draft stays on the first device. No Cloudflare account is needed.
 
 ```ts
-import { counter, local, schema, table, text } from '@mofu-sync/orm/schema'
+import { counter, schema, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table({
     id: text(),
     title: text(),
     views: counter(),
-    draft: local(text({ nullable: true })),
+    draft: text().nullable().local(),
   }, { key: 'id', sync: 'notebook' }),
 })
 ```
@@ -33,12 +46,16 @@ A row with a null `notebook` stays local. Assign a notebook id to share it. SQLi
 ## Start building
 
 - [Define a schema, generate SDKs and deploy a Worker](website/content/docs/sdk/index.mdx) with the [Notes example](examples/notes).
-- [Open an existing SQLite database](website/content/docs/sdk/sqlite.mdx) with `mofu pull --from app.sqlite`. Try `pnpm --dir examples/notes adopt` to migrate a temporary app, keep two notes and share just one.
+- [Open an existing SQLite database](website/content/docs/sdk/sqlite.mdx) with `mofu pull --from app.sqlite`. Use `pnpm preview --from ../app.sqlite` in an imported starter to test a typed query on a temporary copy. Try `pnpm --dir examples/notes adopt` to migrate an example app, keep two notes and share just one.
+- [Browse a backup locally](website/content/docs/sdk/sqlite.mdx#preview-in-a-browser) with `pnpm starter ../viewer --ui vue --from ../app.sqlite`. The generated app starts empty. Pick a backup to read it in memory.
+- [Generate typed SQL](website/content/docs/sdk/sql.mdx) from [named queries](examples/notes/queries). Use joins, recursive CTEs and `RETURNING` across all four clients.
 - [Query, observe and sync](website/content/docs/sdk/clients.mdx) with TypeScript, Swift, Kotlin or Rust. Each SDK performs full and incremental sync, sends offline edits and recovers lost responses over HTTPS. Realtime WebSockets are optional.
-- [Observe a complete screen](website/content/docs/sdk/requests.mdx) in one transaction. The [Calendar example](examples/calendar) combines typed dates and references, a partial join, a SwiftUI editor and scoped subscriptions.
+- [Observe a complete screen](website/content/docs/sdk/requests.mdx) in one transaction. The [Calendar example](examples/calendar) combines typed dates, [nested collections and many-to-many joins](website/content/docs/sdk/relationships.mdx), a SwiftUI editor and scoped subscriptions.
+- [Inspect a SQLite file and profile queries](website/content/docs/sdk/diagnostics.mdx) with `mofu inspect --from app.sqlite` and `pnpm --dir examples/notes run profile`.
 - [Track per-record delivery and pages](website/content/docs/sdk/delivery.mdx), or [send files through R2](website/content/docs/sdk/files.mdx).
 - [Share a file with a widget](website/content/docs/sdk/widgets.mdx). See the [WidgetKit and App Intents](examples/notes/apple) and [Android app widget](examples/notes/android) examples. watchOS uses URLSession over HTTPS exclusively.
-- [Choose extensions](website/content/docs/sdk/extensions.mdx) for bounded counters, collaborative rich text, ordered lists and geospatial queries, or [build your own](website/content/docs/sdk/custom.mdx). [Fieldbook](examples/fieldbook) uses all four.
+- [Generate a private Cloudflare Worker](website/content/docs/guides/deploy.mdx) with `pnpm exec mofu worker --name my-private-tasks` after adding sync. Preview the policies with `--dry-run`.
+- [Choose extensions](website/content/docs/sdk/extensions.mdx) for bounded counters, collaborative rich text, ordered lists and geospatial queries, or [build your own](website/content/docs/sdk/custom.mdx). In a starter, `pnpm exec mofu add rich-text spatial` links two of them. [Fieldbook](examples/fieldbook) uses all four.
 
 The [protocol](website/content/docs/spec/index.md) is shared. Each language uses its own networking and SQLite APIs. Swift, Kotlin and Rust share [SQLite scripts](native/sql/mofu) and have no cross-language runtime dependency. Sync between SDKs through an actor. Keep each runtime's private storage in its own file.
 
@@ -50,6 +67,8 @@ The [protocol](website/content/docs/spec/index.md) is shared. Each language uses
 - [Todos](examples/todos) upgrades an existing SQLite database, preserves links between lists and items and keeps local rows private until sign-in.
 
 ## Verify
+
+To try your own generated server module with two in-memory SQLite devices, [start a temporary Worker in a Node test](website/content/docs/guides/set-up.mdx#test-two-devices-locally). Run `node --test examples/notes/sync.test.ts` for a complete example.
 
 Use [the local network test tools](website/content/docs/sdk/testing.mdx) to reproduce offline edits, reversed requests, lost replies and retransmission against a real Worker.
 

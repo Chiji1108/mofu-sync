@@ -10,8 +10,22 @@ abstract class MofuTable<R>(
     val columnsOfTable: List<String>,
     val keyOfTable: List<String>,
     val actorOfTable: String? = null,
+    rules: List<MofuFieldRule> = emptyList(),
+    internal val rowIdOfTable: String? = null,
 ) {
-    protected fun <T> column(name: String, codec: Codec<T>) = MofuColumn<R, T>(name, codec)
+    internal val fieldRules = rules
+    protected fun <T> column(name: String, codec: Codec<T>) = MofuColumn<R, T>(nameOfTable, name, codec)
+
+    /** Called by a generated table with a local FTS5 index. */
+    protected fun fullText(
+        term: String, match: String, short: String? = null, columns: Int = 1,
+    ): MofuFilter<R> {
+        if (term.isEmpty() || '\u0000' in term) return MofuFilter("0", emptyList())
+        if (short != null && term.length < 6 && term.codePointCount(0, term.length) < 3)
+            return MofuFilter(short, List(columns) { term })
+        val phrase = "\"" + term.replace("\"", "\"\"") + if (short == null) "\"*" else "\""
+        return MofuFilter(match, listOf(phrase))
+    }
 
     abstract fun read(row: MofuRow): R
 
@@ -54,8 +68,12 @@ abstract class MofuTable<R>(
         )
 
     internal val fields = columnsOfTable.joinToString(",") { quote(it) }
+    // Override imported conflict policies on shared tables. REPLACE can
+    // otherwise remove a row owned by a different actor.
+    internal val insertInto = if (actorOfTable == null) "INSERT INTO " else "INSERT OR ABORT INTO "
+    internal val updatePrefix = if (actorOfTable == null) "UPDATE " else "UPDATE OR ABORT "
     internal val insertSql =
-        "INSERT INTO " +
+        insertInto +
             quote(nameOfTable) +
             " (" +
             fields +
@@ -81,15 +99,27 @@ internal constructor(
 
 class Order<R> internal constructor(internal val sql: String)
 
-class Assignment<R> internal constructor(internal val sql: String, internal val value: Any?)
+class Assignment<R>
+internal constructor(internal val name: String, internal val increment: Boolean, internal val value: Any?) {
+    private val expression = if (increment) quote(name) + " + ?" else "?"
+    internal val sql = quote(name) + " = " + expression
+    internal val changed = quote(name) + " COLLATE BINARY IS NOT ($expression)"
+}
 
-class MofuColumn<R, T> internal constructor(val name: String, private val codec: Codec<T>) {
+class MofuColumn<R, T> internal constructor(
+    private val tableName: String,
+    val name: String,
+    codec: Codec<T>,
+) : MofuExpression<R, T>(quote(name), codec, name) {
     /** Use in a typed extension. Only bound arguments contain values. */
     fun predicate(sql: String, args: List<Any?>) = MofuFilter<R>(sql, args, external = true)
 
-    fun read(row: MofuRow, index: Int): T = codec.decode(row.values[index])
-
-    fun bind(value: T) = codec.encode(value)
+    fun bind(value: T): Any? {
+        if (value is Double && !value.isFinite()) {
+            throw MofuValidationException(listOf(MofuValidationIssue(tableName, name, "type")))
+        }
+        return codec.encode(value)
+    }
 
     private fun test(op: String, value: T) =
         MofuFilter<R>(quote(name) + " $op ?", listOf(bind(value)))
@@ -106,18 +136,14 @@ class MofuColumn<R, T> internal constructor(val name: String, private val codec:
 
     infix fun lte(value: T) = test("<=", value)
 
-    fun asc() = Order<R>(quote(name) + " ASC")
-
-    fun desc() = Order<R>(quote(name) + " DESC")
-
-    fun set(value: T) = Assignment<R>(quote(name) + " = ?", bind(value))
+    fun set(value: T) = Assignment<R>(name, false, bind(value))
 }
 
 fun <R> MofuColumn<R, String>.like(value: String) =
     MofuFilter<R>(quote(name) + " LIKE ?", listOf(value))
 
 fun <R, N : Number> MofuColumn<R, N>.add(amount: N) =
-    Assignment<R>(quote(name) + " = " + quote(name) + " + ?", bind(amount))
+    Assignment<R>(name, true, bind(amount))
 
 class Query<R>
 internal constructor(
@@ -151,14 +177,16 @@ internal constructor(
             scope != null ->
                 " WHERE " +
                     quote(scope.kind.name) +
-                    " = ?" +
+                    " COLLATE BINARY IS ?" +
                     (filter?.let { " AND (" + it.sql + ")" } ?: "")
             filter != null -> " WHERE " + filter.sql
             else -> ""
         }
     internal val args = listOfNotNull(scope?.id) + filter?.args.orEmpty()
-    internal val suffix = buildString {
+    internal val suffix = suffix(emptyList())
+    internal fun suffix(groups: List<String>) = buildString {
         append(clause)
+        if (groups.isNotEmpty()) append(" GROUP BY ").append(groups.joinToString(",") { quote(it) })
         if (order.isNotEmpty()) append(" ORDER BY ").append(order.joinToString(",") { it.sql })
         if (limit != null) append(" LIMIT $limit OFFSET $offset")
     }
@@ -167,6 +195,8 @@ internal constructor(
     internal fun takeFirst() = limit(minOf(1, limit ?: 1), offset)
 
     fun <Target, ID> include(reference: MofuReference<R, Target, ID>) = JoinedQuery(this, reference)
+
+    fun <C> includeMany(path: ChildSet<R, C>) = FamilyQuery(this, path.many)
 
     internal fun target(): String {
         require(filter != null && limit == null && order.isEmpty()) {
@@ -191,6 +221,11 @@ internal constructor(
 
     suspend fun update(vararg edits: Assignment<R>) = database.write { update(this@Query, *edits) }
 
+    suspend fun updateReturning(vararg edits: Assignment<R>) =
+        database.write { updateReturning(this@Query, *edits) }
+
+    suspend fun deleteReturning() = database.write { deleteReturning(this@Query) }
+
     suspend fun delete() = database.write { delete(this@Query) }
 }
 
@@ -205,6 +240,9 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
         requireNotNull(scope?.takeIf { it.kind == kind }) { "Use the matching actor scope" }.id
 
     fun <R> from(table: MofuTable<R>) = Query(db, table, scope = scope)
+
+    fun <R> find(key: MofuKey<R>): R? =
+        all(from(key.table).where(key.filter(scope)).takeFirst()).firstOrNull()
 
     private fun validate(query: Query<*>) {
         require(db === query.database && (scope == null || query.scope == scope)) {
@@ -233,6 +271,7 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
             }
             values[i] = it.id
         }
+        table.validateFields(table.columnsOfTable.zip(values).toMap(), inserting = true)
         execute(table.insertSql, values)
     }
 
@@ -241,25 +280,54 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
         return sql(query.sql, query.args).map(query.table::read)
     }
 
+    fun <R, T> all(projection: MofuProjection<R, T>): List<T> {
+        validate(projection.query)
+        return sql(projection.sql, projection.query.args).map(projection.decode)
+    }
+
+    fun <R> insert(input: MofuInput<R>): R = save(input, upsert = false)
+
+    fun <R> upsert(input: MofuInput<R>): R = save(input, upsert = true)
+
+    fun <R> insertMany(inputs: List<MofuInput<R>>): List<R> = inputs.map { insert(it) }
+
+    fun <R> upsertMany(inputs: List<MofuInput<R>>): List<R> = inputs.map { upsert(it) }
+
     fun <R> delete(query: Query<R>) {
-        validate(query)
-        execute("DELETE FROM " + quote(query.table.nameOfTable) + query.target(), query.args)
+        modify(query, null, false)
     }
 
     fun <R> update(query: Query<R>, vararg edits: Assignment<R>) {
+        modify(query, edits, false)
+    }
+
+    fun <R> deleteReturning(query: Query<R>) = modify(query, null, true)
+
+    fun <R> updateReturning(query: Query<R>, vararg edits: Assignment<R>) = modify(query, edits, true)
+
+    private fun <R> modify(
+        query: Query<R>,
+        edits: Array<out Assignment<R>>?,
+        returning: Boolean,
+    ): List<R> {
         validate(query)
-        require(edits.isNotEmpty())
-        query.scope?.let { key ->
-            require(edits.none { it.sql.startsWith(quote(key.kind.name) + " = ") }) {
-                "Cannot change actor in an actor scope"
-            }
+        val table = quote(query.table.nameOfTable)
+        val suffix = if (returning) " RETURNING " + query.table.fields else ""
+        if (edits == null) {
+            return sql("DELETE FROM " + table + query.target() + suffix, query.args).map(query.table::read)
         }
-        val sql =
-            "UPDATE " +
-                quote(query.table.nameOfTable) +
-                " SET " +
-                edits.joinToString(",") { it.sql } +
-                query.target()
-        execute(sql, edits.map { it.value } + query.args)
+        require(edits.isNotEmpty() && edits.map { it.name }.distinct().size == edits.size) {
+            "Set at least one column and each only once"
+        }
+        query.scope?.let { key ->
+            require(edits.none { it.name == key.kind.name }) { "Cannot change actor in an actor scope" }
+        }
+        query.table.validate(*edits)
+        val values = edits.map { it.value }
+        val filter = query.target().removePrefix(" WHERE ")
+        val changed = edits.joinToString(" OR ") { it.changed }
+        val update = query.table.updatePrefix + "$table SET " + edits.joinToString(",") { it.sql }
+        val statement = "$update WHERE ($filter) AND ($changed)$suffix"
+        return query.table.reportChecks { sql(statement, values + query.args + values).map(query.table::read) }
     }
 }

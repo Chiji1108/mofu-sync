@@ -10,7 +10,14 @@ public struct MofuTable<Row: MofuRecord>: Hashable, Sendable {
   public let columns: [String]
   public let key: [String]
   public let actor: String?
-  public init(_ name: String, columns: [String], key: [String], actor: String? = nil) {
+  let rules: [MofuFieldRule]
+  let rowID: String?
+  public init(
+    _ name: String, columns: [String], key: [String], actor: String? = nil,
+    rowID: String? = nil, rules: [MofuFieldRule] = []
+  ) {
+    self.rowID = rowID
+    self.rules = rules
     self.name = name
     self.columns = columns
     self.key = key
@@ -40,8 +47,12 @@ public struct MofuTable<Row: MofuRecord>: Hashable, Sendable {
   }
 
   var fields: String { columns.map(quoted).joined(separator: ", ") }
+  // An imported REPLACE policy must never silently delete another
+  // actor's row on a primary key or secondary UNIQUE conflict.
+  var insertInto: String { actor == nil ? "INSERT INTO " : "INSERT OR ABORT INTO " }
+  var updatePrefix: String { actor == nil ? "UPDATE " : "UPDATE OR ABORT " }
   var insertSQL: String {
-    "INSERT INTO " + quoted(name) + " (" + fields + ") VALUES ("
+    insertInto + quoted(name) + " (" + fields + ") VALUES ("
       + Array(repeating: "?", count: columns.count).joined(separator: ",") + ")"
   }
 }
@@ -63,9 +74,9 @@ public struct MofuColumn<Row: MofuRecord, Value: MofuValue>: Sendable {
   public func gt(_ value: Value) -> MofuFilter<Row> { test(">", value) }
   public func gte(_ value: Value) -> MofuFilter<Row> { test(">=", value) }
   public func like(_ value: String) -> MofuFilter<Row> where Value == String { test("LIKE", value) }
-  public func set(_ value: Value) -> MofuAssignment<Row> { .init(sql: quoted(name) + " = ?", value: value) }
+  public func set(_ value: Value) -> MofuAssignment<Row> { .init(name: name, increment: false, value: value) }
   public func add(_ amount: Value) -> MofuAssignment<Row> where Value: Numeric {
-    .init(sql: quoted(name) + " = " + quoted(name) + " + ?", value: amount)
+    .init(name: name, increment: true, value: amount)
   }
   public var asc: MofuOrder<Row> { .init(sql: quoted(name) + " ASC") }
   public var desc: MofuOrder<Row> { .init(sql: quoted(name) + " DESC") }
@@ -107,8 +118,12 @@ public struct MofuFilter<Row: MofuRecord>: Hashable, Sendable {
 
 public struct MofuOrder<Row: MofuRecord>: Hashable, Sendable { let sql: String }
 public struct MofuAssignment<Row: MofuRecord>: Sendable {
-  let sql: String
+  let name: String
+  let increment: Bool
   let value: any MofuValue
+  private var expression: String { increment ? quoted(name) + " + ?" : "?" }
+  var sql: String { quoted(name) + " = " + expression }
+  var changed: String { quoted(name) + " COLLATE BINARY IS NOT (" + expression + ")" }
 }
 
 extension MofuTable {
@@ -151,14 +166,15 @@ public struct MofuSelection<Row: MofuRecord>: MofuRequest {
   func predicate(_ scope: ScopeKey?) throws -> MofuFilter<Row>? {
     guard let scope else { return filter }
     try scope.validate(table)
-    let match = MofuFilter<Row>(sql: quoted(scope.kind.name) + " = ?", bound: [.text(scope.id)])
+    let match = MofuFilter<Row>(sql: quoted(scope.kind.name) + " COLLATE BINARY IS ?", bound: [.text(scope.id)])
     return filter.map { match && $0 } ?? match
   }
 
-  func select(_ scope: ScopeKey?, first: Bool = false, joined: String? = nil) throws -> (String, [SQLValue]) {
+  func select(_ scope: ScopeKey?, first: Bool = false, joined: String? = nil, groups: [String] = []) throws -> (String, [SQLValue]) {
     let whereClause = try predicate(scope)
     var sql = joined ?? ("SELECT " + table.fields + " FROM " + quoted(table.name))
     if let whereClause { sql += " WHERE " + whereClause.sql }
+    if !groups.isEmpty { sql += " GROUP BY " + groups.map(quoted).joined(separator: ",") }
     if !order.isEmpty { sql += " ORDER BY " + order.map(\.sql).joined(separator: ",") }
     if let n = first ? min(1, limit ?? 1) : limit {
       guard n >= 0, offset >= 0 else { throw MofuError.value("Negative limit or offset.") }
@@ -225,17 +241,35 @@ public struct MofuRows<Row: MofuRecord>: Sendable {
     let args = try predicate.arguments()
     if let assignments {
       guard !assignments.isEmpty else { throw MofuError.value("Update needs a column.") }
-      if let scope, assignments.contains(where: { $0.sql.hasPrefix(quoted(scope.kind.name) + " = ") }) {
+      if let scope, assignments.contains(where: { $0.name == scope.kind.name }) {
         throw MofuError.value("Cannot assign an actor column inside an actor scope.")
       }
-      let sql = "UPDATE " + quoted(table.name) + " SET " + assignments.map(\.sql).joined(separator: ",") + clause
-      return (sql, try assignments.map { try $0.value.sqlValue() } + args)
+      guard Set(assignments.map(\.name)).count == assignments.count else {
+        throw MofuError.value("Assign a column only once.")
+      }
+      let values = try table.encoded(assignments)
+      let sql =
+        table.updatePrefix + quoted(table.name) + " SET " + assignments.map(\.sql).joined(separator: ",")
+        + " WHERE (" + predicate.sql + ") AND (" + assignments.map(\.changed).joined(separator: " OR ") + ")"
+      return (sql, values + args + values)
     }
     return ("DELETE FROM " + quoted(table.name) + clause, args)
   }
   public func update(_ assignments: MofuAssignment<Row>...) async throws {
     let (sql, args) = try modify(assignments)
-    try await store.write { tx in try tx.execute(sql, args) }
+    try await store.write { tx in try table.reportingChecks { try tx.execute(sql, args) } }
+  }
+  public func updateReturning(_ assignments: MofuAssignment<Row>...) async throws -> [Row] {
+    let (query, args) = try modify(assignments)
+    return try await store.write { tx in
+      try table.reportingChecks { try tx.sql(query + " RETURNING " + table.fields, args).map(Row.init(mofuRow:)) }
+    }
+  }
+  public func deleteReturning() async throws -> [Row] {
+    let (query, args) = try modify(nil)
+    return try await store.write { tx in
+      try tx.sql(query + " RETURNING " + table.fields, args).map(Row.init(mofuRow:))
+    }
   }
   public func delete() async throws {
     let (sql, args) = try modify(nil)
@@ -278,7 +312,7 @@ public final class MofuTransaction {
   public func from<R>(_ table: MofuTable<R>) -> MofuRows<R> {
     MofuRows(owner, table, scope: scope)
   }
-  private func validated<R>(_ query: MofuRows<R>) throws -> MofuRows<R> {
+  func validated<R>(_ query: MofuRows<R>) throws -> MofuRows<R> {
     guard query.store === owner, scope == nil || scope == query.scope else {
       throw MofuError.value("A transaction cannot use a query from a different database or scope.")
     }
@@ -308,6 +342,7 @@ public final class MofuTransaction {
       }
       values[i] = .text(scope.id)
     }
+    try table.validateRow(values)
     try execute(table.insertSQL, values)
   }
   public func all<R: MofuRecord>(_ query: MofuRows<R>) throws -> [R] {
@@ -316,10 +351,30 @@ public final class MofuTransaction {
   }
   public func update<R: MofuRecord>(_ query: MofuRows<R>, _ assignments: MofuAssignment<R>...) throws {
     let (sql, args) = try validated(query).modify(assignments)
-    try execute(sql, args)
+    try query.table.reportingChecks { try execute(sql, args) }
+  }
+  public func updateReturning<R>(_ query: MofuRows<R>, _ assignments: MofuAssignment<R>...) throws -> [R] {
+    let (text, args) = try validated(query).modify(assignments)
+    return try query.table.reportingChecks { try sql(text + " RETURNING " + query.table.fields, args).map(R.init(mofuRow:)) }
+  }
+  public func deleteReturning<R>(_ query: MofuRows<R>) throws -> [R] {
+    let (text, args) = try validated(query).modify(nil)
+    return try sql(text + " RETURNING " + query.table.fields, args).map(R.init(mofuRow:))
   }
   public func delete<R: MofuRecord>(_ query: MofuRows<R>) throws {
     let (sql, args) = try validated(query).modify(nil)
     try execute(sql, args)
+  }
+}
+
+extension MofuFilter {
+  /// Called by a generated table with a local FTS5 index.
+  public static func search(_ term: String, matching sql: String, short: String? = nil, columns: Int = 1) -> Self {
+    guard !term.isEmpty && !term.utf8.contains(0) else { return .init(sql: "0", bound: []) }
+    if let short, term.unicodeScalars.prefix(3).count < 3 {
+      return .init(sql: short, bound: Array(repeating: .text(term), count: columns))
+    }
+    let phrase = "\"" + term.replacingOccurrences(of: "\"", with: "\"\"") + (short == nil ? "\"*" : "\"")
+    return .init(sql: sql, bound: [.text(phrase)])
   }
 }

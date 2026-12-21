@@ -28,7 +28,7 @@ export default defineConfig({
           if (body.includes('<!--$!-->') || !/<h1\b/.test(body)) {
             throw new Error(`Missing prerendered page content at ${page.path}`);
           }
-          if (page.path === '/' && (!body.includes('mofu.schema.ts') || !body.includes('href="/docs/sdk"'))) {
+          if (page.path === '/' && (!body.includes('mofu.schema.ts') || !body.includes('href="/docs/guides/set-up"'))) {
             throw new Error('The home page is missing the walkthrough or the getting started link');
           }
         },

@@ -41,13 +41,13 @@ function Home() {
             Local-first sync for <span className="text-orange-700 dark:text-orange-400">SQLite.</span>
           </h1>
           <p className="max-w-xl text-lg leading-relaxed text-balance text-fd-muted-foreground">
-            One schema for TypeScript, Swift, Kotlin and Rust. Read and write offline. Sync with Durable Objects in your own
-            Cloudflare account.
+            One schema, a typed ORM for TypeScript, Swift, Kotlin and Rust. Start with local SQLite. Add sync with Durable
+            Objects in your Cloudflare account.
           </p>
           <div className="flex flex-wrap justify-center gap-3 text-sm font-medium">
             <Link
               to="/docs/$"
-              params={{ _splat: 'sdk' }}
+              params={{ _splat: 'guides/set-up' }}
               className="inline-flex items-center gap-2 rounded-lg bg-fd-primary px-5 py-2.5 text-fd-primary-foreground hover:opacity-85"
             >
               Get Started <ArrowRight className="size-4" aria-hidden />

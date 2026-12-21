@@ -62,6 +62,6 @@ let home = try client.actor(Sync.notebook, "home")
 try await home.sync()
 ```
 
-Use a single pass for a short refresh. In an active view, `try await home.hold(pollEvery: .seconds(60))` refreshes on a timer and wakes for local writes. Cancel on expiration and let the next run continue from the committed cursor. The OS controls background opportunities.
+Use a single pass for a short refresh. Near an execution deadline, `try await home.sync(retries: 0)` skips the [automatic retry](/docs/sdk/clients#retry-a-short-refresh). In an active view, `try await home.hold(pollEvery: .seconds(60))` refreshes on a timer and wakes for local writes. Cancel on expiration and let the next run continue from the committed cursor. The OS controls background opportunities.
 
 The Swift product compiles out the WebSocket code on watchOS, including the simulator. The simulator can permit low-level networking that ordinary watch apps cannot use on hardware. See [Apple TN3135](https://developer.apple.com/documentation/Technotes/tn3135-low-level-networking-on-watchOS). The same HTTPS exchange handles initial data, pages, deltas, uploads of edits and recovery of a lost reply.

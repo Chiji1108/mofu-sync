@@ -1,4 +1,6 @@
 {
+  "generator": "mofu",
+  "version": 1,
   "typescript": [
     "@mofu-sync/rich-text"
   ],

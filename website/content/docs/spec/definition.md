@@ -41,7 +41,7 @@ A column:
 | type | what SQLite stores: integer, real, text or blob |
 | nullable | whether it may be null |
 | representation | what a device sends of a write to the column: *value*, *counter*, *set*, *map* or *payload* |
-| format | for *payload*: the name of the merge format |
+| format | A merge format, a logical type or extension, or a canonical scalar descriptor covering the primitive, declared resolver and constraint keywords |
 | attachment | whether the column holds a reference to an attachment ([Attachments](/docs/spec/attachments#a-reference)). Such a column is text, and a *value* column |
 
 A manifest is a protobuf message, `mofu.v1.Manifest`
@@ -118,9 +118,7 @@ stands, and that every device ends with it.
 A resolution is asked for every write of the column a device sends, in
 conflict or not. It is not asked where a row is made, nor for a write of
 the app's on the server ([A write of the app's on the server](/docs/spec/sending#a-write-of-the-apps-on-the-server)).
-An actor's resolutions may change, with its code, while devices hold
-writes still to send. Nothing is asked of those devices: a value write
-is sent as it was made, whatever will be made of it.
+Custom resolutions configured only on the Worker may change while devices hold writes still to send. Built-in policies declared on a column are part of its manifest. The descriptor `scalar/v1/<kind>/<resolver>/<rules>` uses an empty resolver for the default behavior and comma-separated `keyword=value` pairs in canonical order. It is absent when both the resolver and the rules are unspecified. See [input validation](/docs/sdk/validation).
 
 ## What each side does with it
 
@@ -142,6 +140,4 @@ is sent as it was made, whatever will be made of it.
 An actor may take an older manifest beside its own only where the two
 differ by: tables the older lacks; and columns the older lacks, each
 nullable. With any other difference the device and
-the actor would read the same row change differently. A column's
-resolution is in neither manifest, so changing it makes no difference
-here at all.
+the actor would read the same row change differently. Changing a declared resolver or constraints changes the field format. Worker-only resolution functions stay outside the manifest.

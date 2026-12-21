@@ -6,8 +6,8 @@ import dev.mofusync.richtext.RichText
 
 object Sync {
     val schema = MofuSchema(listOf(
-        "{\"schema\":{\"version\":1,\"tables\":[{\"name\":\"members\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"userId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"role\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"workspace\",\"userId\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"channels\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"name\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"tasks\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"title\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"assignee\",\"kind\":\"text\",\"nullable\":true,\"local\":false},{\"name\":\"notes\",\"kind\":\"map\",\"nullable\":false,\"local\":false,\"default\":\"{}\",\"extension\":{\"id\":\"mofu.rich-text\",\"version\":1,\"storage\":\"operations\",\"type\":\"RichText\",\"empty\":true,\"typescript\":\"@mofu-sync/rich-text\",\"swift\":\"MofuRichText\",\"kotlin\":\"dev.mofusync.richtext\",\"artifact\":\"dev.mofusync:mofu-rich-text\",\"rust\":\"mofu-rich-text\"}},{\"name\":\"done\",\"kind\":\"boolean\",\"nullable\":false,\"local\":false,\"default\":false},{\"name\":\"votes\",\"kind\":\"counter\",\"nullable\":false,\"local\":false,\"default\":0}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"assigned_tasks\",\"columns\":[\"assignee\"]}],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"messages\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"channelId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"author\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"body\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"messages_by_channel\",\"columns\":[\"channelId\"]}],\"sync\":{\"actor\":\"workspace\",\"partitionBy\":\"channelId\",\"paged\":true}},{\"name\":\"reactions\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"messageId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"userId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"emoji\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"messageId\",\"userId\",\"emoji\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\",\"parent\":{\"table\":\"messages\",\"by\":[\"messageId\"]}}},{\"name\":\"files\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"messageId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"kind\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"file\",\"kind\":\"attachment\",\"nullable\":false,\"local\":false},{\"name\":\"poster\",\"kind\":\"attachment\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"files_by_message\",\"columns\":[\"messageId\"]}],\"sync\":{\"actor\":\"workspace\",\"parent\":{\"table\":\"messages\",\"by\":[\"messageId\"]}}},{\"name\":\"blocks\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"blocker\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"blocked\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"workspace\",\"blocker\",\"blocked\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"reads\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"channelId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"userId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"readTo\",\"kind\":\"integer\",\"nullable\":false,\"local\":false}],\"key\":[\"channelId\",\"userId\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"unreads\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"channelId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"userId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"unread\",\"kind\":\"integer\",\"nullable\":false,\"local\":false}],\"key\":[\"channelId\",\"userId\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"profiles\",\"columns\":[{\"name\":\"person\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"name\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"image\",\"kind\":\"text\",\"nullable\":true,\"local\":false},{\"name\":\"suspended\",\"kind\":\"boolean\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"person\"}},{\"name\":\"my_tasks\",\"columns\":[{\"name\":\"person\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"taskId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"title\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"done\",\"kind\":\"boolean\",\"nullable\":false,\"local\":false}],\"key\":[\"workspace\",\"taskId\"],\"indexes\":[],\"sync\":{\"actor\":\"person\"}},{\"name\":\"unsaved\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"channelId\",\"kind\":\"text\",\"nullable\":true,\"local\":false},{\"name\":\"body\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"reason\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[]}]},\"definitions\":[{\"format\":1,\"digest\":\"89dbc609a051d84e\",\"manifest\":{\"actor\":\"workspace\",\"tables\":[{\"name\":\"members\",\"key\":[\"userId\"],\"paged\":false,\"columns\":[{\"name\":\"userId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"role\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"channels\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"name\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"tasks\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"title\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"assignee\",\"type\":\"text\",\"nullable\":true,\"representation\":\"value\"},{\"name\":\"notes\",\"type\":\"text\",\"nullable\":false,\"representation\":\"map\",\"format\":\"mofu/operations/mofu.rich-text@1\"},{\"name\":\"done\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"votes\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"counter\"}]},{\"name\":\"messages\",\"key\":[\"id\"],\"paged\":true,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"channelId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"author\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"body\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}],\"partitionBy\":\"channelId\"},{\"name\":\"reactions\",\"key\":[\"messageId\",\"userId\",\"emoji\"],\"paged\":false,\"columns\":[{\"name\":\"messageId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"userId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"emoji\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}],\"parent\":{\"table\":\"messages\",\"by\":[\"messageId\"]}},{\"name\":\"files\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"messageId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"kind\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"file\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"attachment\":true},{\"name\":\"poster\",\"type\":\"text\",\"nullable\":true,\"representation\":\"value\",\"attachment\":true}],\"parent\":{\"table\":\"messages\",\"by\":[\"messageId\"]}},{\"name\":\"blocks\",\"key\":[\"blocker\",\"blocked\"],\"paged\":false,\"columns\":[{\"name\":\"blocker\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"blocked\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"reads\",\"key\":[\"channelId\",\"userId\"],\"paged\":false,\"columns\":[{\"name\":\"channelId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"userId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"readTo\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"unreads",
-        "\",\"key\":[\"channelId\",\"userId\"],\"paged\":false,\"columns\":[{\"name\":\"channelId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"userId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"unread\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]}]}},{\"format\":1,\"digest\":\"21a68419707b73c4\",\"manifest\":{\"actor\":\"person\",\"tables\":[{\"name\":\"profiles\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"name\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"image\",\"type\":\"text\",\"nullable\":true,\"representation\":\"value\"},{\"name\":\"suspended\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"my_tasks\",\"key\":[\"workspace\",\"taskId\"],\"paged\":false,\"columns\":[{\"name\":\"workspace\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"taskId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"title\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"done\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]}]}}],\"migrations\":[{\"name\":\"0000_initial\",\"checksum\":\"9817bfaedc09c7c934ffd0ded7fcf43851354f59fdb77f2651d9d2293c78701c\",\"statements\":[\"CREATE TABLE \\\"members\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"userId\\\" TEXT NOT NULL,\\n  \\\"role\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"workspace\\\", \\\"userId\\\")\\n);\",\"CREATE TABLE \\\"channels\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"name\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"tasks\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"title\\\" TEXT NOT NULL,\\n  \\\"assignee\\\" TEXT,\\n  \\\"notes\\\" TEXT NOT NULL DEFAULT '{}',\\n  \\\"done\\\" INTEGER NOT NULL DEFAULT 0,\\n  \\\"votes\\\" INTEGER NOT NULL DEFAULT 0,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"messages\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"channelId\\\" TEXT NOT NULL,\\n  \\\"author\\\" TEXT NOT NULL,\\n  \\\"body\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"reactions\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"messageId\\\" TEXT NOT NULL,\\n  \\\"userId\\\" TEXT NOT NULL,\\n  \\\"emoji\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"messageId\\\", \\\"userId\\\", \\\"emoji\\\")\\n);\",\"CREATE TABLE \\\"files\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"messageId\\\" TEXT NOT NULL,\\n  \\\"kind\\\" TEXT NOT NULL,\\n  \\\"file\\\" TEXT NOT NULL,\\n  \\\"poster\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"blocks\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"blocker\\\" TEXT NOT NULL,\\n  \\\"blocked\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"workspace\\\", \\\"blocker\\\", \\\"blocked\\\")\\n);\",\"CREATE TABLE \\\"reads\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"channelId\\\" TEXT NOT NULL,\\n  \\\"userId\\\" TEXT NOT NULL,\\n  \\\"readTo\\\" INTEGER NOT NULL,\\n  PRIMARY KEY (\\\"channelId\\\", \\\"userId\\\")\\n);\",\"CREATE TABLE \\\"unreads\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"channelId\\\" TEXT NOT NULL,\\n  \\\"userId\\\" TEXT NOT NULL,\\n  \\\"unread\\\" INTEGER NOT NULL,\\n  PRIMARY KEY (\\\"channelId\\\", \\\"userId\\\")\\n);\",\"CREATE TABLE \\\"my_tasks\\\" (\\n  \\\"person\\\" TEXT NOT NULL,\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"taskId\\\" TEXT NOT NULL,\\n  \\\"title\\\" TEXT NOT NULL,\\n  \\\"done\\\" INTEGER NOT NULL,\\n  PRIMARY KEY (\\\"workspace\\\", \\\"taskId\\\")\\n);\",\"CREATE TABLE \\\"unsaved\\\" (\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"channelId\\\" TEXT,\\n  \\\"body\\\" TEXT NOT NULL,\\n  \\\"reason\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE INDEX \\\"assigned_tasks\\\" ON \\\"tasks\\\" (\\\"assignee\\\");\",\"CREATE INDEX \\\"messages_by_channel\\\" ON \\\"messages\\\" (\\\"channelId\\\");\",\"CREATE INDEX \\\"files_by_message\\\" ON \\\"files\\\" (\\\"messageId\\\");\"]},{\"name\":\"0001_profiles\",\"checksum\":\"3a261bb11f1c0f3036d6c4440fd087d420c3f233e85ff137a414f5bcfc28b78a\",\"statements\":[\"CREATE TABLE \\\"profiles\\\" (\\n  \\\"person\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"name\\\" TEXT NOT NULL,\\n  \\\"image\\\" TEXT,\\n  \\\"suspended\\\" INTEGER NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\"]}]}",
+        "{\"schema\":{\"version\":1,\"tables\":[{\"name\":\"members\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"userId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"role\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"workspace\",\"userId\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"channels\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"name\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"tasks\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"title\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"assignee\",\"kind\":\"text\",\"nullable\":true,\"local\":false,\"resolve\":\"rejectConflict\"},{\"name\":\"notes\",\"kind\":\"map\",\"nullable\":false,\"local\":false,\"default\":\"{}\",\"extension\":{\"id\":\"mofu.rich-text\",\"version\":1,\"storage\":\"operations\",\"type\":\"RichText\",\"empty\":true,\"typescript\":\"@mofu-sync/rich-text\",\"swift\":\"MofuRichText\",\"kotlin\":\"dev.mofusync.richtext\",\"artifact\":\"dev.mofusync:mofu-rich-text\",\"rust\":\"mofu-rich-text\"}},{\"name\":\"done\",\"kind\":\"boolean\",\"nullable\":false,\"local\":false,\"default\":false,\"resolve\":\"any\"},{\"name\":\"votes\",\"kind\":\"counter\",\"nullable\":false,\"local\":false,\"default\":0}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"assigned_tasks\",\"columns\":[\"assignee\"]}],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"messages\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"channelId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"author\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"body\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"messages_by_channel\",\"columns\":[\"channelId\"]}],\"sync\":{\"actor\":\"workspace\",\"partitionBy\":\"channelId\",\"paged\":true}},{\"name\":\"reactions\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"messageId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"userId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"emoji\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"messageId\",\"userId\",\"emoji\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\",\"parent\":{\"table\":\"messages\",\"by\":[\"messageId\"]}}},{\"name\":\"files\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"messageId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"kind\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"file\",\"kind\":\"attachment\",\"nullable\":false,\"local\":false},{\"name\":\"poster\",\"kind\":\"attachment\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"files_by_message\",\"columns\":[\"messageId\"]}],\"sync\":{\"actor\":\"workspace\",\"parent\":{\"table\":\"messages\",\"by\":[\"messageId\"]}}},{\"name\":\"blocks\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"blocker\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"blocked\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"workspace\",\"blocker\",\"blocked\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"reads\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"channelId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"userId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"readTo\",\"kind\":\"integer\",\"nullable\":false,\"local\":false,\"resolve\":\"max\"}],\"key\":[\"channelId\",\"userId\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"unreads\",\"columns\":[{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"channelId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"userId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"unread\",\"kind\":\"integer\",\"nullable\":false,\"local\":false}],\"key\":[\"channelId\",\"userId\"],\"indexes\":[],\"sync\":{\"actor\":\"workspace\"}},{\"name\":\"profiles\",\"columns\":[{\"name\":\"person\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"name\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"image\",\"kind\":\"text\",\"nullable\":true,\"local\":false},{\"name\":\"suspended\",\"kind\":\"boolean\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"person\"}},{\"name\":\"my_tasks\",\"columns\":[{\"name\":\"person\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"taskId\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"title\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"done\",\"kind\":\"boolean\",\"nullable\":false,\"local\":false}],\"key\":[\"workspace\",\"taskId\"],\"indexes\":[],\"sync\":{\"actor\":\"person\"}},{\"name\":\"unsaved\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"workspace\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"channelId\",\"kind\":\"text\",\"nullable\":true,\"local\":false},{\"name\":\"body\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"reason\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"id\"],\"indexes\":[]}]},\"definitions\":[{\"format\":1,\"digest\":\"246705818feaf47a\",\"manifest\":{\"actor\":\"workspace\",\"tables\":[{\"name\":\"members\",\"key\":[\"userId\"],\"paged\":false,\"columns\":[{\"name\":\"userId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"role\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"channels\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"name\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"tasks\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"title\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"assignee\",\"type\":\"text\",\"nullable\":true,\"representation\":\"value\",\"format\":\"scalar/v1/text/rejectConflict/\"},{\"name\":\"notes\",\"type\":\"text\",\"nullable\":false,\"representation\":\"map\",\"format\":\"mofu/operations/mofu.rich-text@1\"},{\"name\":\"done\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/v1/boolean/any/\"},{\"name\":\"votes\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"counter\"}]},{\"name\":\"messages\",\"key\":[\"id\"],\"paged\":true,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"channelId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"author\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"body\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}],\"partitionBy\":\"channelId\"},{\"name\":\"reactions\",\"key\":[\"messageId\",\"userId\",\"emoji\"],\"paged\":false,\"columns\":[{\"name\":\"messageId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"userId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"emoji\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}],\"parent\":{\"table\":\"messages\",\"by\":[\"messageId\"]}},{\"name\":\"files\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"messageId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"kind\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"file\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"attachment\":true},{\"name\":\"poster\",\"type\":\"text\",\"nullable\":true,\"representation\":\"value\",\"attachment\":true}],\"parent\":{\"table\":\"messages\",\"by\":[\"messageId\"]}},{\"name\":\"blocks\",\"key\":[\"blocker\",\"blocked\"],\"paged\":false,\"columns\":[{\"name\":\"blocker\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"blocked\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"reads\",\"key\":[\"channelId\",\"userId\"],\"paged\":false,\"columns\":[{\"name\":\"channelId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"userId\",\"type\":\"text\",\"nu",
+        "llable\":false,\"representation\":\"value\"},{\"name\":\"readTo\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/v1/integer/max/\"}]},{\"name\":\"unreads\",\"key\":[\"channelId\",\"userId\"],\"paged\":false,\"columns\":[{\"name\":\"channelId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"userId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"unread\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]}]}},{\"format\":1,\"digest\":\"21a68419707b73c4\",\"manifest\":{\"actor\":\"person\",\"tables\":[{\"name\":\"profiles\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"name\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"image\",\"type\":\"text\",\"nullable\":true,\"representation\":\"value\"},{\"name\":\"suspended\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"my_tasks\",\"key\":[\"workspace\",\"taskId\"],\"paged\":false,\"columns\":[{\"name\":\"workspace\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"taskId\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"title\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"done\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]}]}}],\"migrations\":[{\"name\":\"0000_initial\",\"checksum\":\"9817bfaedc09c7c934ffd0ded7fcf43851354f59fdb77f2651d9d2293c78701c\",\"statements\":[\"CREATE TABLE \\\"members\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"userId\\\" TEXT NOT NULL,\\n  \\\"role\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"workspace\\\", \\\"userId\\\")\\n);\",\"CREATE TABLE \\\"channels\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"name\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"tasks\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"title\\\" TEXT NOT NULL,\\n  \\\"assignee\\\" TEXT,\\n  \\\"notes\\\" TEXT NOT NULL DEFAULT '{}',\\n  \\\"done\\\" INTEGER NOT NULL DEFAULT 0,\\n  \\\"votes\\\" INTEGER NOT NULL DEFAULT 0,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"messages\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"channelId\\\" TEXT NOT NULL,\\n  \\\"author\\\" TEXT NOT NULL,\\n  \\\"body\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"reactions\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"messageId\\\" TEXT NOT NULL,\\n  \\\"userId\\\" TEXT NOT NULL,\\n  \\\"emoji\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"messageId\\\", \\\"userId\\\", \\\"emoji\\\")\\n);\",\"CREATE TABLE \\\"files\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"messageId\\\" TEXT NOT NULL,\\n  \\\"kind\\\" TEXT NOT NULL,\\n  \\\"file\\\" TEXT NOT NULL,\\n  \\\"poster\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"blocks\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"blocker\\\" TEXT NOT NULL,\\n  \\\"blocked\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"workspace\\\", \\\"blocker\\\", \\\"blocked\\\")\\n);\",\"CREATE TABLE \\\"reads\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"channelId\\\" TEXT NOT NULL,\\n  \\\"userId\\\" TEXT NOT NULL,\\n  \\\"readTo\\\" INTEGER NOT NULL,\\n  PRIMARY KEY (\\\"channelId\\\", \\\"userId\\\")\\n);\",\"CREATE TABLE \\\"unreads\\\" (\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"channelId\\\" TEXT NOT NULL,\\n  \\\"userId\\\" TEXT NOT NULL,\\n  \\\"unread\\\" INTEGER NOT NULL,\\n  PRIMARY KEY (\\\"channelId\\\", \\\"userId\\\")\\n);\",\"CREATE TABLE \\\"my_tasks\\\" (\\n  \\\"person\\\" TEXT NOT NULL,\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"taskId\\\" TEXT NOT NULL,\\n  \\\"title\\\" TEXT NOT NULL,\\n  \\\"done\\\" INTEGER NOT NULL,\\n  PRIMARY KEY (\\\"workspace\\\", \\\"taskId\\\")\\n);\",\"CREATE TABLE \\\"unsaved\\\" (\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"workspace\\\" TEXT NOT NULL,\\n  \\\"channelId\\\" TEXT,\\n  \\\"body\\\" TEXT NOT NULL,\\n  \\\"reason\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE INDEX \\\"assigned_tasks\\\" ON \\\"tasks\\\" (\\\"assignee\\\");\",\"CREATE INDEX \\\"messages_by_channel\\\" ON \\\"messages\\\" (\\\"channelId\\\");\",\"CREATE INDEX \\\"files_by_message\\\" ON \\\"files\\\" (\\\"messageId\\\");\"]},{\"name\":\"0001_profiles\",\"checksum\":\"3a261bb11f1c0f3036d6c4440fd087d420c3f233e85ff137a414f5bcfc28b78a\",\"statements\":[\"CREATE TABLE \\\"profiles\\\" (\\n  \\\"person\\\" TEXT NOT NULL,\\n  \\\"id\\\" TEXT NOT NULL,\\n  \\\"name\\\" TEXT NOT NULL,\\n  \\\"image\\\" TEXT,\\n  \\\"suspended\\\" INTEGER NOT NULL,\\n  PRIMARY KEY (\\\"id\\\")\\n);\"]},{\"name\":\"0002_field_rules\",\"checksum\":\"37fdd42ac48722f7831517e2639a37f10a9cc7506ed2aa41433c0e89284e7d10\",\"statements\":[]}]}",
     ).joinToString(""))
     val workspace = MofuActor("workspace")
     val person = MofuActor("person")
@@ -115,11 +115,19 @@ data class MembersRow(
 
 object Members : MofuTable<MembersRow>(
     "members", listOf("workspace", "userId", "role"), listOf("workspace", "userId"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("userId", required = true, nullable = false),
+        MofuFieldRule("role", required = true, nullable = false),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val userId = column("userId", Codecs.text)
     val role = column("role", Codecs.text)
-    fun key(userId: String) = MofuKey<MembersRow>(listOf(this.userId.bind(userId)))
+    fun input(userId: String, role: String) = MofuInput(this)
+        .set(this.userId, userId)
+        .set(this.role, role)
+    fun key(userId: String) = MofuKey<MembersRow>(this, listOf(this.userId.bind(userId)))
     override fun read(row: MofuRow) = MembersRow(
         workspace.read(row, 0),
         userId.read(row, 1),
@@ -140,11 +148,19 @@ data class ChannelsRow(
 
 object Channels : MofuTable<ChannelsRow>(
     "channels", listOf("workspace", "id", "name"), listOf("id"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("name", required = true, nullable = false),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val id = column("id", Codecs.text)
     val name = column("name", Codecs.text)
-    fun key(id: String) = MofuKey<ChannelsRow>(listOf(this.id.bind(id)))
+    fun input(id: String, name: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.name, name)
+    fun key(id: String) = MofuKey<ChannelsRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = ChannelsRow(
         workspace.read(row, 0),
         id.read(row, 1),
@@ -169,6 +185,15 @@ data class TasksRow(
 
 object Tasks : MofuTable<TasksRow>(
     "tasks", listOf("workspace", "id", "title", "assignee", "notes", "done", "votes"), listOf("id"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("title", required = true, nullable = false),
+        MofuFieldRule("assignee", required = false, nullable = true),
+        MofuFieldRule("notes", required = false, nullable = false),
+        MofuFieldRule("done", required = false, nullable = false),
+        MofuFieldRule("votes", required = false, nullable = false),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val id = column("id", Codecs.text)
@@ -177,7 +202,10 @@ object Tasks : MofuTable<TasksRow>(
     val notes = column("notes", RichText.codec)
     val done = column("done", Codecs.boolean)
     val votes = column("votes", Codecs.counter)
-    fun key(id: String) = MofuKey<TasksRow>(listOf(this.id.bind(id)))
+    fun input(id: String, title: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.title, title)
+    fun key(id: String) = MofuKey<TasksRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = TasksRow(
         workspace.read(row, 0),
         id.read(row, 1),
@@ -208,13 +236,25 @@ data class MessagesRow(
 
 object Messages : MofuTable<MessagesRow>(
     "messages", listOf("workspace", "id", "channelId", "author", "body"), listOf("id"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("channelId", required = true, nullable = false),
+        MofuFieldRule("author", required = true, nullable = false),
+        MofuFieldRule("body", required = true, nullable = false),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val id = column("id", Codecs.text)
     val channelId = column("channelId", Codecs.text)
     val author = column("author", Codecs.text)
     val body = column("body", Codecs.text)
-    fun key(id: String) = MofuKey<MessagesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, channelId: String, author: String, body: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.channelId, channelId)
+        .set(this.author, author)
+        .set(this.body, body)
+    fun key(id: String) = MofuKey<MessagesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = MessagesRow(
         workspace.read(row, 0),
         id.read(row, 1),
@@ -240,12 +280,22 @@ data class ReactionsRow(
 
 object Reactions : MofuTable<ReactionsRow>(
     "reactions", listOf("workspace", "messageId", "userId", "emoji"), listOf("messageId", "userId", "emoji"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("messageId", required = true, nullable = false),
+        MofuFieldRule("userId", required = true, nullable = false),
+        MofuFieldRule("emoji", required = true, nullable = false),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val messageId = column("messageId", Codecs.text)
     val userId = column("userId", Codecs.text)
     val emoji = column("emoji", Codecs.text)
-    fun key(messageId: String, userId: String, emoji: String) = MofuKey<ReactionsRow>(listOf(this.messageId.bind(messageId), this.userId.bind(userId), this.emoji.bind(emoji)))
+    fun input(messageId: String, userId: String, emoji: String) = MofuInput(this)
+        .set(this.messageId, messageId)
+        .set(this.userId, userId)
+        .set(this.emoji, emoji)
+    fun key(messageId: String, userId: String, emoji: String) = MofuKey<ReactionsRow>(this, listOf(this.messageId.bind(messageId), this.userId.bind(userId), this.emoji.bind(emoji)))
     override fun read(row: MofuRow) = ReactionsRow(
         workspace.read(row, 0),
         messageId.read(row, 1),
@@ -271,6 +321,14 @@ data class FilesRow(
 
 object Files : MofuTable<FilesRow>(
     "files", listOf("workspace", "id", "messageId", "kind", "file", "poster"), listOf("id"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("messageId", required = true, nullable = false),
+        MofuFieldRule("kind", required = true, nullable = false),
+        MofuFieldRule("file", required = true, nullable = false),
+        MofuFieldRule("poster", required = false, nullable = true),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val id = column("id", Codecs.text)
@@ -278,7 +336,12 @@ object Files : MofuTable<FilesRow>(
     val kind = column("kind", Codecs.text)
     val file = column("file", Codecs.attachment)
     val poster = column("poster", Codecs.attachment.nullable())
-    fun key(id: String) = MofuKey<FilesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, messageId: String, kind: String, file: MofuAttachment) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.messageId, messageId)
+        .set(this.kind, kind)
+        .set(this.file, file)
+    fun key(id: String) = MofuKey<FilesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = FilesRow(
         workspace.read(row, 0),
         id.read(row, 1),
@@ -305,11 +368,19 @@ data class BlocksRow(
 
 object Blocks : MofuTable<BlocksRow>(
     "blocks", listOf("workspace", "blocker", "blocked"), listOf("workspace", "blocker", "blocked"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("blocker", required = true, nullable = false),
+        MofuFieldRule("blocked", required = true, nullable = false),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val blocker = column("blocker", Codecs.text)
     val blocked = column("blocked", Codecs.text)
-    fun key(blocker: String, blocked: String) = MofuKey<BlocksRow>(listOf(this.blocker.bind(blocker), this.blocked.bind(blocked)))
+    fun input(blocker: String, blocked: String) = MofuInput(this)
+        .set(this.blocker, blocker)
+        .set(this.blocked, blocked)
+    fun key(blocker: String, blocked: String) = MofuKey<BlocksRow>(this, listOf(this.blocker.bind(blocker), this.blocked.bind(blocked)))
     override fun read(row: MofuRow) = BlocksRow(
         workspace.read(row, 0),
         blocker.read(row, 1),
@@ -331,12 +402,22 @@ data class ReadsRow(
 
 object Reads : MofuTable<ReadsRow>(
     "reads", listOf("workspace", "channelId", "userId", "readTo"), listOf("channelId", "userId"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("channelId", required = true, nullable = false),
+        MofuFieldRule("userId", required = true, nullable = false),
+        MofuFieldRule("readTo", required = true, nullable = false),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val channelId = column("channelId", Codecs.text)
     val userId = column("userId", Codecs.text)
     val readTo = column("readTo", Codecs.integer)
-    fun key(channelId: String, userId: String) = MofuKey<ReadsRow>(listOf(this.channelId.bind(channelId), this.userId.bind(userId)))
+    fun input(channelId: String, userId: String, readTo: Long) = MofuInput(this)
+        .set(this.channelId, channelId)
+        .set(this.userId, userId)
+        .set(this.readTo, readTo)
+    fun key(channelId: String, userId: String) = MofuKey<ReadsRow>(this, listOf(this.channelId.bind(channelId), this.userId.bind(userId)))
     override fun read(row: MofuRow) = ReadsRow(
         workspace.read(row, 0),
         channelId.read(row, 1),
@@ -360,12 +441,22 @@ data class UnreadsRow(
 
 object Unreads : MofuTable<UnreadsRow>(
     "unreads", listOf("workspace", "channelId", "userId", "unread"), listOf("channelId", "userId"), "workspace",
+    rules = listOf(
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("channelId", required = true, nullable = false),
+        MofuFieldRule("userId", required = true, nullable = false),
+        MofuFieldRule("unread", required = true, nullable = false),
+    ),
 ) {
     val workspace = column("workspace", Codecs.text)
     val channelId = column("channelId", Codecs.text)
     val userId = column("userId", Codecs.text)
     val unread = column("unread", Codecs.integer)
-    fun key(channelId: String, userId: String) = MofuKey<UnreadsRow>(listOf(this.channelId.bind(channelId), this.userId.bind(userId)))
+    fun input(channelId: String, userId: String, unread: Long) = MofuInput(this)
+        .set(this.channelId, channelId)
+        .set(this.userId, userId)
+        .set(this.unread, unread)
+    fun key(channelId: String, userId: String) = MofuKey<UnreadsRow>(this, listOf(this.channelId.bind(channelId), this.userId.bind(userId)))
     override fun read(row: MofuRow) = UnreadsRow(
         workspace.read(row, 0),
         channelId.read(row, 1),
@@ -390,13 +481,24 @@ data class ProfilesRow(
 
 object Profiles : MofuTable<ProfilesRow>(
     "profiles", listOf("person", "id", "name", "image", "suspended"), listOf("id"), "person",
+    rules = listOf(
+        MofuFieldRule("person", required = true, nullable = false),
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("name", required = true, nullable = false),
+        MofuFieldRule("image", required = false, nullable = true),
+        MofuFieldRule("suspended", required = true, nullable = false),
+    ),
 ) {
     val person = column("person", Codecs.text)
     val id = column("id", Codecs.text)
     val name = column("name", Codecs.text)
     val image = column("image", Codecs.text.nullable())
     val suspended = column("suspended", Codecs.boolean)
-    fun key(id: String) = MofuKey<ProfilesRow>(listOf(this.id.bind(id)))
+    fun input(id: String, name: String, suspended: Boolean) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.name, name)
+        .set(this.suspended, suspended)
+    fun key(id: String) = MofuKey<ProfilesRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = ProfilesRow(
         person.read(row, 0),
         id.read(row, 1),
@@ -423,13 +525,25 @@ data class MyTasksRow(
 
 object MyTasks : MofuTable<MyTasksRow>(
     "my_tasks", listOf("person", "workspace", "taskId", "title", "done"), listOf("workspace", "taskId"), "person",
+    rules = listOf(
+        MofuFieldRule("person", required = true, nullable = false),
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("taskId", required = true, nullable = false),
+        MofuFieldRule("title", required = true, nullable = false),
+        MofuFieldRule("done", required = true, nullable = false),
+    ),
 ) {
     val person = column("person", Codecs.text)
     val workspace = column("workspace", Codecs.text)
     val taskId = column("taskId", Codecs.text)
     val title = column("title", Codecs.text)
     val done = column("done", Codecs.boolean)
-    fun key(workspace: String, taskId: String) = MofuKey<MyTasksRow>(listOf(this.workspace.bind(workspace), this.taskId.bind(taskId)))
+    fun input(workspace: String, taskId: String, title: String, done: Boolean) = MofuInput(this)
+        .set(this.workspace, workspace)
+        .set(this.taskId, taskId)
+        .set(this.title, title)
+        .set(this.done, done)
+    fun key(workspace: String, taskId: String) = MofuKey<MyTasksRow>(this, listOf(this.workspace.bind(workspace), this.taskId.bind(taskId)))
     override fun read(row: MofuRow) = MyTasksRow(
         person.read(row, 0),
         workspace.read(row, 1),
@@ -456,13 +570,25 @@ data class UnsavedRow(
 
 object Unsaved : MofuTable<UnsavedRow>(
     "unsaved", listOf("id", "workspace", "channelId", "body", "reason"), listOf("id"),
+    rules = listOf(
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("workspace", required = true, nullable = false),
+        MofuFieldRule("channelId", required = false, nullable = true),
+        MofuFieldRule("body", required = true, nullable = false),
+        MofuFieldRule("reason", required = true, nullable = false),
+    ),
 ) {
     val id = column("id", Codecs.text)
     val workspace = column("workspace", Codecs.text)
     val channelId = column("channelId", Codecs.text.nullable())
     val body = column("body", Codecs.text)
     val reason = column("reason", Codecs.text)
-    fun key(id: String) = MofuKey<UnsavedRow>(listOf(this.id.bind(id)))
+    fun input(id: String, workspace: String, body: String, reason: String) = MofuInput(this)
+        .set(this.id, id)
+        .set(this.workspace, workspace)
+        .set(this.body, body)
+        .set(this.reason, reason)
+    fun key(id: String) = MofuKey<UnsavedRow>(this, listOf(this.id.bind(id)))
     override fun read(row: MofuRow) = UnsavedRow(
         id.read(row, 0),
         workspace.read(row, 1),

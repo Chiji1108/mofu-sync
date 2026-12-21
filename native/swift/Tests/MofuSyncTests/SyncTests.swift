@@ -14,6 +14,25 @@ private func device(
 }
 
 @Test(.enabled(if: base != nil), .timeLimit(.minutes(1)))
+func localConstraintStopsSyncUntilRepaired() async throws {
+  let space = UUID().uuidString
+  let (a, sender) = try device(space)
+  let (b, receiver) = try device(space)
+  try await a.insert(NotesRow(id: "remote", title: "Tea", notebook: space), into: Notes.table)
+  try await sender.sync()
+  try await b.execute("CREATE UNIQUE INDEX one_title ON notes(title)")
+  try await b.execute("INSERT INTO notes(id,title,draft) VALUES('local','Tea','private')")
+  await #expect(throws: MofuError.localConflict) { try await receiver.hold(pollEvery: .seconds(300)) }
+  #expect(await receiver.status == .stopped(.localConflict))
+  #expect(try await b.from(Notes.table).count() == 1)
+  #expect(try await b.from(Notes.table).first()?.draft == "private")
+  try await b.execute("UPDATE notes SET title='Coffee' WHERE id='local'")
+  try await receiver.sync()
+  #expect(try await b.from(Notes.table).count() == 2)
+  #expect(await receiver.status == .synced)
+}
+
+@Test(.enabled(if: base != nil), .timeLimit(.minutes(1)))
 func httpOnly() async throws {
   let space = "team/東京 " + UUID().uuidString
   let (a, first) = try device(space)
@@ -399,4 +418,40 @@ func flushWithoutOpeningScreens() async throws {
   #expect(try await client.syncPending().isEmpty)
   let final = try await db.fetch(request)
   #expect(!final.needsSync && final.actors.map(\.id) == [b.id] && final.failures == 1)
+}
+
+@Test func pagesUseExactPartitionIDsOnLegacyColumns() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  try await db.execute("CREATE TEMP TABLE comments(id TEXT, note TEXT COLLATE NOCASE, body TEXT, notebook TEXT)")
+  try await db.execute("INSERT INTO comments VALUES('1','Room','Upper','home'),('2','room','Lower','home')")
+  let home = try db.notebook("home")
+  let page = try await home.fetch(Comments.table.all.page(size: 1, partition: "room"))
+  #expect(page.rows.first?.body == "Lower")
+  #expect(!page.hasMoreLocal)
+}
+
+@Test func scopedWritesCannotReplaceAnotherNotebook() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  try await db.execute(
+    """
+    CREATE TEMP TABLE comments(
+      id TEXT COLLATE NOCASE, note TEXT, body TEXT UNIQUE ON CONFLICT REPLACE, notebook TEXT COLLATE NOCASE,
+      PRIMARY KEY(id COLLATE BINARY) ON CONFLICT REPLACE)
+    """)
+  let home = try db.notebook("home")
+  let other = try db.notebook("HOME")
+  try await other.insertComments(id: "A", note: "n", body: "keep")
+  let original = try await home.insert(Comments.input(id: "a", note: "n", body: "first"))
+  await #expect(throws: MofuError.self) { try await home.insertComments(id: "A", note: "n", body: "taken") }
+  await #expect(throws: MofuError.self) { try await home.upsert(Comments.input(id: "b", note: "n", body: "keep")) }
+  await #expect(throws: MofuError.self) {
+    try await home.from(Comments.table).where(Comments.id.eq("a")).update(Comments.body.set("keep"))
+  }
+  let saved = try await home.write { tx in
+    var edit = original
+    edit.body = "last"
+    return try tx.saveChanges(in: Comments.table, from: original, to: edit)
+  }
+  #expect(saved.body == "last")
+  #expect(try await other.from(Comments.table).first()?.body == "keep")
 }

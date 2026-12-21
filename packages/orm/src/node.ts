@@ -1,6 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { constants, DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import type { Database, Run } from '@mofu-sync/client'
-import { statement } from './statement.ts'
+import { backupBytes } from '@mofu-sync/client/backup'
+import { reentry, statement } from './statement.ts'
 
 // Never replace the host's authorizer on a caller-supplied connection.
 // Preparing a SELECT reports reads in subqueries and views, including
@@ -23,10 +25,30 @@ function readTables(db: DatabaseSync, query: string): string[] {
 /** Use a new database, a path on disk, or an open connection owned by the app. */
 export function sqlite(
   source: string | DatabaseSync = ':memory:',
-): Database<DatabaseSync> & { close(): Promise<void>; notify(): void } {
-  const db = typeof source === 'string' ? new DatabaseSync(source) : source
+): Database<DatabaseSync> & AsyncDisposable & { close(): Promise<void>; notify(): void; export(): Promise<Uint8Array<ArrayBuffer>> } {
+  return typeof source === 'string' ? adapter(new DatabaseSync(source), true) : adapter(source, false)
+}
+
+export async function snapshot(backup: Uint8Array | Blob) {
+  const bytes = await backupBytes(backup)
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.deserialize(bytes)
+    if (db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok') throw new Error('Invalid SQLite backup')
+    return adapter(db, true)
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+function adapter(db: DatabaseSync, owned: boolean): ReturnType<typeof sqlite> {
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON')
   const listeners = new Set<() => void>()
+  // Distinguish reentry through await from a concurrent task that should
+  // simply wait for this write. Descendants may still run after commit.
+  const callback = new AsyncLocalStorage<{ active: boolean }>()
+  const inTransactionCallback = () => callback.getStore()?.active === true
   let last: Promise<unknown> = Promise.resolve()
   const changes = db.prepare('SELECT total_changes() AS n')
   const data = db.prepare('PRAGMA data_version')
@@ -59,7 +81,10 @@ export function sqlite(
     version = v
     notify()
   }
+  let closing: Promise<void> | undefined
+  let closed = false
   const committed = (listener: () => void) => {
+    if (closing) throw new Error('Database closed')
     if (!timer) {
       previous = changes.get()!.n
       version = revision()
@@ -78,12 +103,16 @@ export function sqlite(
     }
   }
   function transaction<T>(begin: string, body: (sql: Run, db: DatabaseSync) => Promise<T>): Promise<T> {
+    if (inTransactionCallback()) return Promise.reject(reentry())
+    if (closed) return Promise.reject(new Error('Database closed'))
     const run = last.then(async () => {
       db.exec(begin)
       const before = changes.get()!.n
       let result
+      const state = { active: true }
       try {
-        result = await body(async (query, params = []) => {
+        const sql: Run = async (query, params = []) => {
+          if (!state.active) throw new Error('The transaction ended')
           // An ON CONFLICT ROLLBACK constraint can end the transaction
           // even if the app catches the constraint error and keeps writing.
           if (!db.isTransaction) throw new Error('SQLite rolled back the transaction')
@@ -93,11 +122,14 @@ export function sqlite(
           if (s.columns().length) return s.all(...args)
           s.run(...args)
           return []
-        }, db)
+        }
+        result = await callback.run(state, body, sql, db)
         db.exec('COMMIT')
       } catch (e) {
         if (db.isTransaction) db.exec('ROLLBACK')
         throw e
+      } finally {
+        state.active = false
       }
       const after = changes.get()!.n
       if (after !== before) {
@@ -109,21 +141,38 @@ export function sqlite(
     last = run.catch(() => {})
     return run
   }
+  async function drain() {
+    listeners.clear()
+    clearInterval(timer)
+    timer = undefined
+    // Allow internal reads queued by an earlier commit to finish on the
+    // borrowed connection before the application closes it.
+    await new Promise<void>((done) => setImmediate(done))
+    closed = true
+    await last
+    callback.disable()
+    if (owned) db.close()
+  }
+  const close = () => inTransactionCallback() ? Promise.reject(reentry()) : (closing ??= drain())
   return {
-    readTables: typeof source === 'string' ? async (_sql, query) => readTables(db, query) : undefined,
+    inTransactionCallback,
+    export: () => transaction('BEGIN DEFERRED', async (sql) => {
+      // Pin a snapshot, including committed pages still in the WAL.
+      await sql('SELECT count(*) FROM main.sqlite_schema')
+      const bytes = db.serialize()
+      // A detached SQLite image has no sidecars. sqlite3_deserialize
+      // requires rollback format for an in-memory reader. The connection
+      // and the source database keep their original journal mode.
+      if (bytes[18] === 2 && bytes[19] === 2) bytes[18] = bytes[19] = 1
+      return bytes
+    }),
+    readTables: owned ? async (_sql, query) => readTables(db, query) : undefined,
     transaction: (body) => transaction('BEGIN IMMEDIATE', body),
     readTransaction: (body) => transaction('BEGIN DEFERRED', body),
     committed,
     alone: (run) => run(),
     notify,
-    async close() {
-      listeners.clear()
-      clearInterval(timer)
-      timer = undefined
-      // Let reads started by an earlier commit queue their final statements.
-      await new Promise<void>((done) => setImmediate(done))
-      await last
-      if (typeof source === 'string') db.close()
-    },
+    close,
+    [Symbol.asyncDispose]: close,
   }
 }

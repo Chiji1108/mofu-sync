@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SQLite preview · Mofu</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main>
+      <header><h1>SQLite preview</h1><span>In memory</span></header>
+      <p>Choose a trusted SQLite backup to try the generated schema. Rows stay in this tab. Clear the preview to discard the copy.</p>
+      <section aria-label="Source">
+        <label for="file">Open a backup</label>
+        <input id="file" type="file" />
+        <span id="source"></span>
+        <button id="reset" type="button" hidden>Clear</button>
+      </section>
+      <p role="alert"></p>
+      <div id="app"></div>
+    </main>
+    <script type="module" src="/app.ts"></script>
+  </body>
+</html>

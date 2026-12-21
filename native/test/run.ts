@@ -11,7 +11,12 @@ const field = await notes(true).catch(async (error) => {
   throw error
 })
 try {
-  const env = { ...process.env, MOFU_TEST_SERVER: host.server, MOFU_TEST_FIELD: field.server }
+  const env = {
+    ...process.env,
+    MOFU_TEST_SERVER: host.server,
+    MOFU_RETRY_SERVER: host.server + '/retry',
+    MOFU_TEST_FIELD: field.server,
+  }
   const child = spawn(program, args, { env, stdio: 'inherit' })
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => child.kill(signal))
   const [code] = await once(child, 'exit')

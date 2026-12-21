@@ -13,9 +13,9 @@ export default schema({
       workspace,
       id: text(),
       title: text(),
-      assignee: text({ nullable: true }),
+      assignee: text().nullable().resolve('rejectConflict'),
       notes: richText(),
-      done: boolean({ default: false }),
+      done: boolean().default(false).resolve('any'),
       votes: counter(),
     },
     { key: 'id', sync, indexes: { assigned_tasks: ['assignee'] } },
@@ -44,7 +44,7 @@ export default schema({
     },
   ),
   blocks: table({ workspace, blocker: text(), blocked: text() }, { key: ['workspace', 'blocker', 'blocked'], sync }),
-  reads: table({ workspace, channelId: text(), userId: text(), readTo: integer() }, { key: ['channelId', 'userId'], sync }),
+  reads: table({ workspace, channelId: text(), userId: text(), readTo: integer().resolve('max') }, { key: ['channelId', 'userId'], sync }),
   unreads: table({ workspace, channelId: text(), userId: text(), unread: integer() }, { key: ['channelId', 'userId'], sync }),
   profiles: table(
     {

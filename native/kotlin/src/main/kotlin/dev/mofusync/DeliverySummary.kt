@@ -38,6 +38,7 @@ data class DeliverySummary(val actors: List<ActorDelivery>) {
  * unresolved outcomes.
  */
 fun MofuReader.delivery(): DeliverySummary {
+    if (!hasSyncStorage()) return DeliverySummary(emptyList())
     val filter = scope?.let { it.kind.name + "/" + it.id }
     val rows =
         metadata(script("delivery"), listOf(filter), "mofu_outbox", "mofu_outcomes", "mofu_files")

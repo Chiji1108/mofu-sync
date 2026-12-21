@@ -3,7 +3,11 @@
   "private": true,
   "type": "module",
   "description": "A device: what Mofu keeps in the app's own SQLite, and its connections",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./options": "./src/options.ts",
+    "./backup": "./src/backup.ts"
+  },
   "scripts": {
     "test": "node --test --test-timeout=60000 'test/*.test.ts'",
     "check": "tsc --noEmit"

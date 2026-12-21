@@ -29,6 +29,11 @@ private fun String.skipTrivia(at: Int = 0): Int {
     return position
 }
 
+internal fun String.isExplainable(): Boolean {
+    val start = substring(skipTrivia())
+    return !start.startsWith("EXPLAIN", ignoreCase = true) && !start.startsWith("PRAGMA", ignoreCase = true)
+}
+
 internal fun String.checkStatement(read: Boolean = false) {
     val start = substring(skipTrivia())
     require(start.isNotEmpty() && '\u0000' !in this && !controls.containsMatchIn(start)) {
@@ -43,4 +48,36 @@ internal fun String.checkStatement(read: Boolean = false) {
         val end = token.findAll(this).firstOrNull { it.value == ";" }?.range?.first ?: return
         require(end > 0 && skipTrivia(end + 1) == length) { "Expected one SQLite statement" }
     }
+}
+
+/** Called by generated queries. The compiler inspects the base tables
+ * with SQLite before emitting the dependency set and actor CTEs. */
+fun MofuReader.querySQL(
+    text: String,
+    args: List<Any?>,
+    actor: String?,
+    bindings: Int,
+    tables: List<String>,
+): List<MofuRow> {
+    require(scope?.kind?.name == actor) { "Wrong actor scope for SQL request" }
+    text.checkStatement(read = true)
+    val owners = List(bindings) { requireNotNull(actorID) }
+    return metadata(text, owners + args, *tables.toTypedArray())
+}
+
+fun MofuTransaction.databaseSQL(text: String, args: List<Any?>): List<MofuRow> {
+    require(scope == null) { "Run a whole-file statement outside the actor scope" }
+    return sql(text, args)
+}
+
+/** The generated SQL places its owner binding immediately before the original predicate. */
+fun MofuTransaction.actorSQL(
+    text: String,
+    args: List<Any?>,
+    actor: String,
+    index: Int,
+): List<MofuRow> {
+    val owner = requireNotNull(scope) { "Run this statement inside the actor scope" }
+    require(owner.kind.name == actor) { "Expected a $actor scope for this mutation" }
+    return sql(text, args.toMutableList().apply { add(index, owner.id) })
 }

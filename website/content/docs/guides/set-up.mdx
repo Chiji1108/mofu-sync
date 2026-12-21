@@ -1,44 +1,218 @@
 ---
 title: Start a project
-description: Create a schema and generate SDKs from a new folder.
+description: Create a local SQLite app in Node, React, Vue, Svelte or Solid. Generate Swift, Kotlin and Rust clients from the same schema.
 ---
 
-Mofu is pre-release. Use this checkout with Node 26 and pnpm 12. For the quickest experiment, run the [two-tab demo](/docs/quickstart). For a database with existing rows, start with [`mofu pull`](/docs/sdk/sqlite).
+Use Node 26 and pnpm 12. While the packages are unpublished, the starter links them from a local checkout. You can keep your app in its own repository. No Cloudflare account, API key or login is required.
 
-## Start with a new schema
-
-Run these commands from the repository root. The new folder sits inside the Notes example so it can resolve the workspace packages. It does not replace the example's configuration.
+## Create a local app
 
 ```sh
+git clone https://github.com/Chiji1108/mofu-sync.git
+cd mofu-sync
 pnpm install --frozen-lockfile
-cd examples/notes
-mkdir playground && cd playground
-pnpm exec mofu init --targets server,typescript,swift,kotlin,rust
-pnpm exec mofu migrate --name initial
-pnpm exec mofu check
-pnpm exec mofu generate --check
+pnpm starter ../tasks
+cd ../tasks
+pnpm start
 ```
 
-`init` writes a schema with a todo table and a project configuration. By default it selects `server,typescript`. Specify only the targets you use. Set the Kotlin package name and output paths in `mofu.config.ts`. Relative paths resolve from that file.
+You should see “Buy tea”. The first run creates `tasks.sqlite` and applies the migration. Run it again to update the same row. The app is just a schema, a configuration, the generated files and this entry point.
 
-## Open the generated database
-
-Create `play.ts` in the new folder and run `node play.ts`. No network connection is needed.
-
-```ts
-import { sqlite } from '@mofu-sync/orm/node'
+```ts title="starter/local.ts"
 import { open, todos } from './generated/mofu.ts'
 
-const database = sqlite()
-const db = await open({ database })
-await db.insert(todos, { id: crypto.randomUUID(), title: 'Get milk', createdAt: Date.now() })
-console.log(await db.from(todos).where({ done: false }).all())
-db.close()
-await database.close()
+await using db = await open('tasks.sqlite')
+const task = await db.upsert(todos, { id: 'a', title: 'Buy tea', createdAt: Date.now() })
+console.log(task.done)
+
+const pending = db.from(todos).where({ done: false }).orderBy(todos.c.createdAt.asc())
+console.table(await pending.all())
 ```
 
-`sqlite()` opens an in-memory database. Provide a file path to persist it. This row is private because its list id is null. For a shared list, add a server and identity at open and assign the row to an actor id.
+Run `pnpm exec mofu inspect --from tasks.sqlite` to [inspect the file](/docs/sdk/diagnostics). Try `':memory:'` for a disposable database.
 
-## Add a runtime
+## Choose a starter
 
-Use [the SDK setup for your language](/docs/sdk/clients). The browser example uses SQLocal and React. The Worker imports the generated server file and `@mofu-sync/durable-objects`. [Give it an access policy](/docs/build/cloudflare), then [deploy it](/docs/guides/deploy). See the [package list](/docs/reference/packages) for dependencies.
+Run one command from the Mofu checkout. Each creates a **new directory**, installs its dependencies with pnpm, generates the selected SDKs and checks the TypeScript project.
+
+| Command | Result | Run inside the new directory |
+| --- | --- | --- |
+| `pnpm starter ../tasks` | Node with persistent SQLite | `pnpm start` |
+| `pnpm starter ../board --ui react` | React and `@mofu-sync/react` | `pnpm dev` |
+| `pnpm starter ../board --ui vue` | Vue and `@mofu-sync/vue` | `pnpm dev` |
+| `pnpm starter ../board --ui svelte` | Svelte and `@mofu-sync/svelte` | `pnpm dev` |
+| `pnpm starter ../board --ui solid` | Solid and `@mofu-sync/solid` | `pnpm dev` |
+| `pnpm starter ../imported --from ../app.sqlite` | [Existing SQLite schema and a baseline](/docs/sdk/sqlite) | `pnpm start` |
+| `pnpm starter ../viewer --ui vue --from ../app.sqlite` | [Browse a private copy in memory](/docs/sdk/sqlite#preview-in-a-browser) | `pnpm dev` |
+
+Add `--native` to any command to [run Swift, Kotlin and Rust](#run-the-native-clients) from the same schema. Choose package names and output paths in `mofu.config.ts`. Relative paths resolve from that file.
+
+The [task apps](/docs/sdk/browser) open a database by filename. Try adding a task, changing its checkbox and reloading the page. Look in `tasks.ts` for the insert and partial update. The component observes the ordered query with `useQuery`. Use `pnpm build` for a static build. Browser storage belongs to the origin. Applications on the same host and port should use different filenames if they have different schemas.
+
+`--from` reads the existing schema and runs `mofu check --from … --preserve-data` on a temporary copy. The Node entry point opens the imported schema in memory with no rows. Add `--ui` with any of the four frameworks to generate a table viewer alongside the Node example. Review the imported SQL, warnings and inferred types. Run `pnpm preview --from ../app.sqlite` inside the project to try its typed query on a temporary copy of your data.
+
+Keep the checkout at the same relative path as the app. The `link:` dependencies in `package.json` refer to it. Use the same revision on other machines, or update the links and reinstall after moving a folder. To run the CLI in an existing TypeScript package, link `@mofu-sync/orm` from `packages/orm` and `@mofu-sync/cli` from `packages/cli`. Start with `pnpm exec mofu init --local` or [`mofu pull`](/docs/sdk/sqlite).
+
+## Run the native clients
+
+```sh
+pnpm starter ../tasks --native
+cd ../tasks
+```
+
+Run just the client you want. Each entry point opens its own database, saves the task by primary key and prints the pending titles. Run it again to see a single “Buy tea”. A local run needs no network after the build dependencies are cached.
+
+| Command | Build tools used in this checkout | File |
+| --- | --- | --- |
+| `pnpm start` | Node 26 and pnpm 12 | `tasks.sqlite` |
+| `pnpm swift` | SwiftPM with Swift 6.1+ on macOS 14+ | `tasks-swift.sqlite` |
+| `pnpm kotlin` | Gradle 9.9.4 and JDK 25 | `tasks-kotlin.sqlite` |
+| `pnpm rust` | Cargo and Rust 1.100 | `tasks-rust.sqlite` |
+
+<Tabs items={['Swift', 'Kotlin', 'Rust']}>
+<Tab value="Swift">
+
+```swift title="starter/tasks/swift/main.swift"
+import AppModels
+import Foundation
+import MofuSync
+
+let db = try MofuDatabase(schema: Sync.schema, file: URL(fileURLWithPath: "tasks-swift.sqlite"))
+let now = Int64(Date().timeIntervalSince1970 * 1000)
+let task = try await db.upsert(Todos.input(id: "a", title: "Buy tea", createdAt: now))
+print(task.done)
+
+let pending = db.from(Todos.table).where(Todos.done.eq(false)).orderBy(Todos.createdAt.asc)
+for row in try await pending.all() {
+  print(row.title)
+}
+```
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="starter/tasks/kotlin/Main.kt"
+import app.generated.Sync
+import app.generated.Todos
+import dev.mofusync.*
+import java.io.File
+
+suspend fun main() {
+    MofuDatabase.open(Sync.schema, File("tasks-kotlin.sqlite")).use { db ->
+        val task = db.upsert(Todos.input("a", "Buy tea", System.currentTimeMillis()))
+        println(task.done)
+
+        val pending = db.from(Todos).where(Todos.done eq false).orderBy(Todos.createdAt.asc())
+        for (row in pending.all()) println(row.title)
+    }
+}
+```
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="starter/tasks/rust/main.rs"
+#[path = "../generated/mofu.rs"]
+mod generated;
+
+use generated::{SCHEMA, todos};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let db = SCHEMA.open("tasks-rust.sqlite")?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+    let task = db.upsert(todos::input("a", "Buy tea", now.try_into()?))?;
+    println!("{}", task.done);
+
+    let pending = db
+        .from(todos::TABLE)
+        .filter(todos::DONE.eq(false))
+        .order_by(todos::CREATED_AT.asc());
+    for row in pending.all()? {
+        println!("{}", row.title);
+    }
+    Ok(())
+}
+```
+
+</Tab>
+</Tabs>
+
+For an existing SQLite app use `pnpm starter ../imported --native --from ../app.sqlite`. In that project the same commands run a typed query against the imported schema in memory. Try `pnpm preview --from ../app.sqlite --client swift` to query a [populated copy](/docs/sdk/sqlite#preview-your-own-data), or choose `kotlin` or `rust`.
+
+The native examples are command-line programs. For an app or widget, [link the runtime and generated models](/docs/sdk/clients) in your project. Keep the checkout at the same relative path or update the local paths in `Package.swift`, `settings.gradle.kts` and `Cargo.toml`.
+
+## Evolve the schema
+
+Edit `mofu.schema.ts`. For example, add `priority: integer().default(0)` to the fields of `todos`. From your Node app, preview the change against the saved database before writing it.
+
+```sh
+pnpm exec mofu migrate --dry-run --from tasks.sqlite --preserve-data
+pnpm exec mofu migrate --name priority
+pnpm check
+pnpm start
+```
+
+Open `migrations` to see the SQL. The next `open` applies it and records the migration. The existing task has priority zero. Learn about [typed queries and writes](/docs/sdk/local), [reactive requests](/docs/sdk/requests) and [named SQL files](/docs/sdk/sql).
+
+You can [add rich text and a location](/docs/sdk/extensions#add-types-to-a-starter) with `pnpm exec mofu add rich-text spatial`. This prepares the dependencies for the fields you choose to add.
+
+## Add sync
+
+When you want to share rows, keep the starter and add two settings.
+
+1. In `mofu.schema.ts`, add `sync: 'list'` next to `key: 'id'` in the `todos` table options.
+2. In `mofu.config.ts`, add `server: './generated/server.ts'` next to `typescript` under `generate`.
+
+```sh
+pnpm exec mofu migrate --name share
+pnpm check
+```
+
+The migration adds a nullable `list` column. Existing rows stay private until [you assign them a list](/docs/guides/existing-data). To check your Node file before writing the migration, add `--from tasks.sqlite --preserve-data` to the migrate command.
+
+### Test two devices locally
+
+Save this as `sync.test.ts` beside `mofu.config.ts`. The starter links `@mofu-sync/testing` as a development dependency. Run `node --test sync.test.ts` from your project directory.
+
+```ts title="starter/sync.test.ts"
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { testWorker } from '@mofu-sync/testing/worker'
+import { open, todos } from './generated/mofu.ts'
+
+test('share a task and keep a private one', async () => {
+  await using worker = await testWorker()
+  await using phone = await open(worker.device())
+  await using laptop = await open(worker.device())
+  const home = phone.list('home')
+  const copy = laptop.list('home')
+  const pass = { signal: AbortSignal.timeout(10_000) }
+
+  await phone.insert(todos, { id: 'private', title: 'Journal', createdAt: 1 })
+  await home.insert(todos, { id: 'a', title: 'Buy tea', createdAt: 2 })
+  await home.sync(pass)
+  await copy.sync(pass)
+  assert.equal((await copy.find(todos, 'a'))?.title, 'Buy tea')
+  assert.equal(await laptop.find(todos, 'private'), undefined)
+
+  await copy.byKey(todos, 'a').update({ done: true })
+  await copy.sync(pass)
+  await home.sync(pass)
+  assert.equal((await home.find(todos, 'a'))?.done, true)
+})
+```
+
+The test opens two independent databases in memory. It runs your generated migrations on a temporary local Durable Object, without touching `tasks.sqlite`. The test Worker accepts one temporary account and goes away when the test exits. Try [dropping a reply or reordering writes](/docs/sdk/testing) next.
+
+### Create your Worker
+
+Use the same generated server module to [run your own Worker and deploy it to Cloudflare](/docs/guides/deploy). Choose a name you control. The example starts with one private development account.
+
+```sh
+pnpm exec mofu worker --name my-private-tasks
+pnpm --dir worker install
+pnpm --dir worker dev
+```
+
+Open `worker/worker.ts` to see the class, binding and write rules for `list`. [Test two devices](/docs/guides/deploy#try-two-devices) using the local credential. Before sharing the app, [verify each caller and set an access policy](/docs/build/cloudflare). Never ship a development key in a client.

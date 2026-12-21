@@ -18,17 +18,17 @@ export type PagesRow = {
   "accent": ColorCode | null
   "space": string | null
 }
-export const pages = defineTable<PagesRow, "body" | "checklist" | "location" | "accent" | "space", "pages", "id">(schema, "pages", { "body": RichText, "checklist": OrderedList, "location": GeoPoint, "accent": ColorCode })
+export const pages = defineTable<PagesRow, "body" | "checklist" | "location" | "accent" | "space", "pages", "id", "space">(schema, "pages", { "body": RichText, "checklist": OrderedList, "location": GeoPoint, "accent": ColorCode })
 
 export type StockRow = {
   "id": string
   "quantity": Escrow
   "space": string | null
 }
-export const stock = defineTable<StockRow, "space", "stock", "id">(schema, "stock", { "quantity": Escrow })
+export const stock = defineTable<StockRow, "space", "stock", "id", "space">(schema, "stock", { "quantity": Escrow })
 
 export const tables = { pages, stock }
-export async function open(options: OpenOptions) {
+export async function open<O extends OpenOptions>(options: O) {
   const db = await openDatabase(schema, tables, options)
   return Object.assign(db, {
     space: (id: string) => db.scope(space, id),

@@ -40,6 +40,7 @@ test('what an app built at another commit could not live with is said, and where
   write([column('id'), column('body')])
   assert.equal(mofu('migrate', '--name', 'initial').status, 0)
   writeFileSync(folder + '/sync/dependencies.json', '{}')
+  writeFileSync(folder + '/sync/queries.ir.json', '{"generator":"mofu","version":1,"queries":[]}')
   rmSync(`${folder}/sync/person.json`)
   git('add', '-A')
   git('commit', '-q', '-m', 'one')

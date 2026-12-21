@@ -1,12 +1,15 @@
 // What an app is given: its sync actors, connected for as long as it wants them so. The rules are the device's
 // (device.ts); here are its sockets, and who is told what.
 
+import { retryDelay } from './retry.ts'
 import { relayed, relayMax, type Definition } from '@mofu-sync/definition'
 import { exchangeType, frame, frames } from '@mofu-sync/definition/exchange'
 import { encoder, fromActor } from '@mofu-sync/definition/wire'
 import type { Ask, Attach, Next, Push, Say, Value, Values } from '@mofu-sync/server'
+import { checkInterval, PendingChangesError, UnavailableError } from './options.ts'
+export { PendingChangesError, UnavailableError } from './options.ts'
 import { Attachments } from './attachments.ts'
-import { ClientUnconfirmed, Device, type Run, type Transactions, type OperationOutcome, type Part, type Session } from './device.ts'
+import { ClientUnconfirmed, Device, type Run, type Transactions, type OperationOutcome, type Part, type Pending, type Session } from './device.ts'
 import { OutOfStep, type Place, type Ranges } from './rows.ts'
 import { Tables } from './schema.ts'
 import type * as Api from './types.ts'
@@ -41,24 +44,7 @@ export type Internals = {
 /** How long a connection is kept after the last who held it, how often it is looked what is still held, how often a connection is asked whether it is there, the clock, and how long the app's part of a transaction may take before it is said. */
 type Timing = { linger: number; look: number; beat: number; now(): number; slow: number }
 
-const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed'])
-/** What was waited for does not come by waiting. Nothing on the device was changed by it. */
-export class UnavailableError extends Error {
-  readonly reason: Stopped
-  constructor(reason: Stopped) {
-    super(`it cannot come: ${reason}`)
-    this.reason = reason
-  }
-}
-
-/** What only this device has would be lost. Nothing was changed. */
-export class PendingChangesError extends Error {
-  /** A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it. */
-  readonly writes: boolean = true
-  /** A file the server is not known to have: on its way, or rejected, for which no wait helps. `uploads` says which. */
-  readonly uploads: boolean = false
-}
-
+const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed', 'localConflict'])
 class Watched<T> {
   value: T
   constructor(value: T) {
@@ -84,11 +70,6 @@ class Watched<T> {
       subscribe: own.hear,
     }
   }
-}
-
-function checkInterval(interval: number | false | undefined) {
-  if (typeof interval === 'number' && (!Number.isSafeInteger(interval) || interval < 1 || interval > 2147483647))
-    throw new Error('pollInterval must be a positive timer interval in milliseconds')
 }
 
 /** Resolve relative paths once, before installing migrations or claiming a file.
@@ -169,7 +150,7 @@ export class Mofu {
   /** @internal */ readonly internals: Internals
   /** @internal This one, of those that have the database open, sends and receives. */ sends = false
   private actors = new Map<string, Actor>()
-  private waiting = new Set<() => Promise<void>>()
+  private waiting = new Set<(pending: Pending) => Promise<void>>()
   /** What is told of rows, looked at when the app's queries are. */
   private showing = new Set<() => Promise<void>>()
   private shown = false
@@ -382,10 +363,10 @@ export class Mofu {
     void (async () => {
       while (this.again && !this.closed) {
         this.again = false
-        const pending = await this.device.pending()
-        if (this.closed) return
-        // A file the server is not known to have is on this device alone, as a change it has not answered is.
-        const files = await this.device.filesWaiting()
+        // Only complete waits that existed before this snapshot. Acknowledgements
+        // committed after it will be published and delivered in the next pass.
+        const waiting = [...this.waiting]
+        const { pending, files } = await this.device.queues()
         if (this.closed) return
         this.waits.set([...new Set([...pending.keys(), ...files.keys()])].map(refOf))
         const held = await this.tabs.held()
@@ -422,9 +403,9 @@ export class Mofu {
               parts.filter((p) => p.actor === name),
             )
         }
-        for (const w of [...this.waiting]) {
+        for (const w of waiting) {
           if (this.closed) return
-          await w()
+          await w(pending)
         }
         if (this.shown) {
           this.shown = false
@@ -470,7 +451,7 @@ export class Mofu {
     }
   }
   /** @internal Waits until there is something to say, which is looked for now and each time something was written or received. */
-  until<T>(find: () => Promise<T | undefined>, deadline?: AbortSignal): Promise<T> {
+  until<T>(find: (pending: Pending) => Promise<T | undefined>, deadline?: AbortSignal): Promise<T> {
     const signal = deadline ? AbortSignal.any([deadline, this.lifetime.signal]) : this.lifetime.signal
     return new Promise((resolve, reject) => {
       const end = () => {
@@ -478,10 +459,10 @@ export class Mofu {
         signal.removeEventListener('abort', aborted)
       }
       const aborted = () => (end(), reject(signal.reason))
-      const look = async () => {
+      const look = async (pending: Pending) => {
         if (signal.aborted) return
         try {
-          const found = await find()
+          const found = await find(pending)
           if (found !== undefined) (end(), resolve(found))
         } catch (e) {
           ;(end(), reject(e))
@@ -538,6 +519,7 @@ export class Actor {
   private session?: Session
   private opening = false
   private tries = 0
+  private retryAt = 0
   private timer?: ReturnType<typeof setTimeout>
   private linger?: ReturnType<typeof setTimeout>
   /** Asks the connection whether it is there, and how many times it has asked since anything was heard. */
@@ -603,7 +585,7 @@ export class Actor {
   // Given to others on their own, these need no `this`.
   /** Keeps it connected, from now until the function it gives is called. Nothing to wait for. */
   readonly hold = (): (() => void) => this.mofu.hold([JSON.stringify([this.name])])
-  /** Tries again, where the server said no. */
+  /** Tries again after a refusal or after resolving a local conflict. */
   readonly retry = (): void => {
     // What is asked for from here on does not fail for what was so before.
     if (stops.has(this.state.value)) this.state.set('connecting')
@@ -666,10 +648,10 @@ export class Actor {
     const release = this.mofu.hold([JSON.stringify([this.name, null, null, ticket])])
     try {
       if (stops.has(this.state.value) || this.state.value === 'offline' || this.state.value === 'incompatible') this.retry()
-      await this.wait(async () => {
+      await this.wait(async (pending) => {
         if (!this.waitingForRefresh.get(ticket)) return
-        const pending = last === undefined ? undefined : (await this.mofu.device.pending()).get(this.name)
-        return !pending || pending.first > last! || undefined
+        const left = pending.get(this.name)
+        return last === undefined || !left || left.first > last || undefined
       }, signal)
     } finally {
       this.waitingForRefresh.delete(ticket)
@@ -682,10 +664,9 @@ export class Actor {
     signal?.throwIfAborted()
     const { device } = this.mofu
     const last = (await device.pending()).get(this.name)?.last
-    if (last === undefined) return
-    await this.wait(async () => {
-      const left = (await device.pending()).get(this.name)
-      return !left || left.first > last || undefined
+    await this.wait(async (pending) => {
+      const left = pending.get(this.name)
+      return last === undefined || !left || left.first > last || undefined
     }, signal)
   }
   /** One partition of a table, or the whole of one that is held by the page and not partitioned. */
@@ -823,9 +804,9 @@ export class Actor {
     this.drop('removed')
   }
   /** @internal Waits for what only the actor can bring. What is here already needs no actor; nor is it waited for where it was said that it will not come. */
-  wait<T>(find: () => Promise<T | undefined>, signal?: AbortSignal): Promise<T> {
-    return this.mofu.until(async () => {
-      const found = await find()
+  wait<T>(find: (pending: Pending) => Promise<T | undefined>, signal?: AbortSignal): Promise<T> {
+    return this.mofu.until(async (pending) => {
+      const found = await find(pending)
       const c = this.state.value
       if (found === undefined && stops.has(c)) throw new UnavailableError(c as Stopped)
       return found
@@ -863,6 +844,14 @@ export class Actor {
     clearTimeout(this.timer)
     this.timer = undefined
     if (!this.mofu.options.realtime) {
+      // Another tab, a new hold or an explicit retry can wake the actor
+      // before the server's deadline. Keep the same deadline in this owner.
+      const wait = this.retryAt - this.mofu.timing.now()
+      if (wait > 0) {
+        this.timer = setTimeout(() => this.begin(), Math.min(wait, 2_147_483_647))
+        return
+      }
+      this.retryAt = 0
       const interval = this.mofu.options.pollInterval ?? 30_000
       if (!this.beat && interval !== false) {
         this.beat = setInterval(() => this.visit(), interval)
@@ -966,8 +955,11 @@ export class Actor {
       if (this.http !== flight) return
       if (response.status === 401) return stop('unauthenticated')
       if (response.status === 403) return stop('noAccess')
-      if (!response.ok || !response.body || response.headers.get('content-type')?.split(';')[0] !== exchangeType)
+      if (!response.ok || !response.body || response.headers.get('content-type')?.split(';')[0] !== exchangeType) {
+        const now = this.mofu.timing.now()
+        this.retryAt = now + retryDelay(response.headers.get('retry-after'), now)
         throw new Error('Mofu HTTP sync failed (' + response.status + ')')
+      }
       this.session = session
       let attached = false
       for await (const data of frames(response.body)) {
@@ -987,7 +979,9 @@ export class Actor {
       if (command?.type === 'attach' && !attached) this.announcements.unshift(command)
       this.http = undefined
       this.refreshing = false
-      this.tries = 0
+      // A successful hello may still be followed by the same failing push.
+      // Reset backoff after a completed command or a fully drained actor.
+      if (command) this.tries = 0
       this.mofu.look()
     }
     void post().catch(async (e) => {
@@ -1016,6 +1010,7 @@ export class Actor {
         this.visit(command)
       } else if (this.requested.length) this.visit()
       else if (ready) {
+        this.tries = 0
         if (this.state.value !== 'synced') {
           this.set('synced')
           await this.mofu.device.sweep(this.name, now - (this.mofu.options.keepDays ?? 7) * 86_400_000)
@@ -1034,6 +1029,22 @@ export class Actor {
     await this.accept(fromActor(new Uint8Array(data)), this.session!, ws)
   }
   private async accept(m: ReturnType<typeof fromActor>, session: Session, ws?: WebSocket) {
+    try {
+      return await this.applyMessage(m, session, ws)
+    } catch (error) {
+      // A failed SQLite constraint (including extended codes) rolls back
+      // the apply transaction. Polling harder cannot repair the same row.
+      // Only send the category to other tabs, never row values or SQL.
+      const { errcode, code } = (error ?? {}) as { errcode?: number; code?: string }
+      const constraint = (typeof errcode === 'number' && (errcode & 255) === 19) ||
+        (typeof code === 'string' && /^SQLITE_CONSTRAINT(?:_|$)/.test(code))
+      if (!constraint || session !== this.session) throw error
+      this.stopped = true
+      this.tries = 0
+      this.drop('localConflict')
+    }
+  }
+  private async applyMessage(m: ReturnType<typeof fromActor>, session: Session, ws?: WebSocket) {
     const { device } = this.mofu
     if (m.type === 'attached') return this.attachments.attached(m)
     if (m.type === 'stored') {
@@ -1074,7 +1085,7 @@ export class Actor {
       return this.mofu.look()
     }
     if (!(await device.receive(session, m))) return ws && this.say(ws, { type: 'next' })
-    if (session.caughtUp) this.tries = 0
+    if (ws && session.caughtUp) this.tries = 0
     this.mofu.look()
   }
   private say(ws: WebSocket, m: Push | Next | Ask | Say | Attach) {

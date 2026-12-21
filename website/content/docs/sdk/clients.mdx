@@ -3,11 +3,13 @@ title: Query, watch and sync
 description: Open an account database and work with one actor at a time in TypeScript, Swift, Kotlin and Rust.
 ---
 
-A **database** belongs to one signed-in account. An **actor** holds one shared data set. One account can belong to many actors. The [Notes schema](/docs/sdk) names the actor `notebook`. The generated `notebook(name)` scope applies its id to reads, inserts, updates, subscriptions, atomic changes and sync.
+Try [the four command-line clients](/docs/guides/set-up#run-the-native-clients) with `pnpm starter ../tasks --native` to [use the database entirely locally](/docs/sdk/local).
+
+For sync, keep a separate file per signed-in account. An **actor** holds one shared data set. One account can belong to many actors. The [Notes schema](/docs/sdk) names the actor `notebook`. The generated `notebook(name)` scope applies its id to reads, inserts, updates, subscriptions, atomic changes and sync.
 
 Pass a stable account id in place of `demo` and choose a different file for each account. On sign-out, cancel the old subscriptions and sync tasks, discard the old credentials and switch the database. Give each new screen its new scope. A scope makes ordinary queries simpler. A Worker still has to [authenticate the caller and authorize access to the actor](/docs/build/cloudflare).
 
-Each native database file also has a [local replica marker](/docs/sdk/sqlite#recover-a-native-copy). Exclude this file from transferable backups.
+A native database with sync enabled also has a [local replica marker](/docs/sdk/sqlite#recover-a-native-copy). Exclude this file from transferable backups.
 
 Use an HTTPS base URL such as `https://example.org/sync`, without a username, password, query or fragment. A browser can use a relative path. Plain HTTP is accepted only on `localhost`, `127.0.0.1` or `[::1]` for development. On Android forward a local port with `adb reverse`. Keep real credentials on HTTPS.
 
@@ -61,19 +63,16 @@ await Promise.all([
 
 The demo uses a local Worker and a test token. Supply your signed-in account and a fresh bearer token in an app. Call `stop()` when the screen closes. Use `db.close()` before closing the adapter. `sqlite(path)` also accepts a `DatabaseSync` you own. Call `database.notify()` after external writes to wake observers immediately.
 
-For a browser use [SQLocal](/docs/build/local) with its Vite plugin and cross-origin isolation. A Web Lock elects one tab to sync the file. Use [React subscriptions](/docs/build/subscriptions) to drive the component from SQLite.
-
-Keep the adapter if the screen owns the SQLocal worker. Stop subscriptions and finish any SQL you issued directly through the SQLocal client. Then close the store and await the adapter outside a transaction.
+For both Node and [browsers](/docs/sdk/browser), `await open('notes.sqlite')` opens a persistent local database. Pass `':memory:'` for a temporary one. Add `server` and `identity` in the options object when you want to sync.
 
 ```ts
-const database = sqlocal(client)
-const db = await open({ database })
-// Use the local store.
-db.close()
-await database.close()
+const db = await open({ file: 'notes.sqlite', server: '/sync', identity: user.id })
+const home = db.notebook('home')
+await home.sync()
+await db.close()
 ```
 
-`db.close()` leaves the underlying file open. `database.close()` rejects new transactions, waits for transactions already submitted through this adapter and shuts down the SQLocal worker. Await each write to handle its own errors. If other code still uses the same client, let its owner close it after all stores finish.
+A relative server path uses the page origin in a browser. On Node supply an absolute URL. With a filename, `await db.close()` releases subscriptions, drains accepted transactions and closes the underlying driver. With `open({ database })` the caller owns the adapter. Close it separately after all stores using it have closed.
 
 ## Swift
 
@@ -144,12 +143,26 @@ Use `db.notebook(&name)?` for local work alone. `watch()` produces a subscriptio
 | Task | Behavior |
 | --- | --- |
 | Save locally | SQLite records the edit and wakes local observers on commit. You can display the change immediately. |
-| `sync()` | Fetch a snapshot or delta over HTTPS and wait for decisions on writes pending at entry. A native call throws on network failure. Retry the call. TypeScript retries transient failures until success or cancellation, so give it an `AbortSignal` for a deadline. |
+| `sync()` | Fetch a snapshot or delta over HTTPS and wait for decisions on writes pending at entry. Native clients retry a transient HTTP status once. TypeScript retries transient failures until success or cancellation. Supply an `AbortSignal` for a deadline. |
 | `hold()` | Keep refreshing while the screen needs it. Local writes wake the loop. Swift, Kotlin and TypeScript poll every 30 seconds by default. Rust takes an interval. TypeScript returns a release callback and drains writes even without a hold. |
 | Realtime | Opt in with `realtime: true` at TypeScript open or Swift hold, `realtime = true` at Kotlin hold, or the Rust `realtime` feature and `hold_realtime(interval)`. Native sockets wake HTTPS. TypeScript's full socket also carries presence and broadcasts. watchOS uses HTTPS exclusively. |
 
 Use `scope.atomic` when one actor must decide on several changes together. Use `scope.transaction` in TypeScript or Rust and `scope.write` in Swift or Kotlin to commit only the local operation as a unit. For SQL on the underlying database bind the actor id explicitly.
 
 In TypeScript, `db.close()` rejects outstanding sync, page and write receipt waits with `AbortError`. Handle cancellation when a screen or account goes away. A cancelled wait leaves committed data and pending edits in SQLite. Reopen that account to resume. In Swift, cancelling a visit queued behind another one releases the waiting task without interrupting the active exchange.
+
+### Retry a short refresh
+
+Swift, Kotlin and Rust retry a sync POST after 250–500 ms of jitter for HTTP 408, 500, 502–504 and 520–524. Each new attempt sends a fresh hello with current credentials and the last committed cursor. If the server already accepted the batch, the client can recover its receipt. The app does not need to perform the edit again.
+
+| Platform | Return the first failure | Allow up to two retries |
+| --- | --- | --- |
+| Swift | `try await home.sync(retries: 0)` | `try await home.sync(retries: 2)` |
+| Kotlin | `home.sync(retries = 0)` | `home.sync(retries = 2)` |
+| Rust | `home.sync_with_retries(0).await?` | `home.sync_with_retries(2).await?` |
+
+A one-shot native sync returns authentication failures, network errors, responses with a `Retry-After` header and other HTTP errors to the app. Schedule the next attempt when appropriate. Inspect `MofuError.http`, `SyncHttpException` or `Error::HttpStatus` for the HTTP status, server-requested delay and Cloudflare request id when present. Authorization failures have separate errors. A retry count limits attempts. Use task cancellation to enforce an execution deadline.
+
+Continuous refresh has its own backoff. Native `hold` and the TypeScript HTTPS loop wait at least the server's `Retry-After` interval for a failed request, in seconds or standard HTTP date format, up to the platform timer limit. A new app process or a different tab taking over the connection can start a new attempt. [Check delivery](/docs/sdk/delivery) for individual edits the server refused.
 
 Next, [observe a snapshot of several tables](/docs/sdk/requests), [load a relationship](/docs/sdk/relationships), or [inspect delivery and fetch pages](/docs/sdk/delivery).

@@ -33,7 +33,7 @@ The workspace is the authorization boundary. A partition narrows the data a memb
 ## Load a page and observe the rows
 
 ```tsx title="web/src/Channel.tsx"
-const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
+const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace.partition(messages, id))
 // ...
 const { data: rows, status: read } = useQuery(
   () =>

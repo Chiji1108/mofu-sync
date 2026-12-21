@@ -10,6 +10,37 @@ import kotlinx.coroutines.flow.*
 import org.junit.Assume.assumeTrue
 
 class SyncTest {
+    @Test
+    fun scopedWritesCannotReplaceAnotherNotebook() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            db.execute(
+                """CREATE TEMP TABLE comments(
+                    id TEXT PRIMARY KEY ON CONFLICT REPLACE, note TEXT,
+                    body TEXT UNIQUE ON CONFLICT REPLACE, notebook TEXT)"""
+            )
+            val home = db.notebook("home")
+            val other = db.notebook("HOME")
+            other.insertComments("A", "n", "keep")
+            home.insert(Comments.input("a", "n", "first"))
+            assertFails { home.insertComments("A", "n", "taken") }
+            assertFails { home.upsert(Comments.input("b", "n", "keep")) }
+            assertFails { home.from(Comments).where(Comments.id eq "a").update(Comments.body.set("keep")) }
+            assertEquals("first", home.from(Comments).all().single().body)
+            assertEquals("keep", other.from(Comments).all().single().body)
+        }
+    }
+
+    @Test
+    fun pagesUseExactPartitionIdsOnLegacyColumns() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            db.execute("CREATE TEMP TABLE comments(id TEXT, note TEXT COLLATE NOCASE, body TEXT, notebook TEXT)")
+            db.execute("INSERT INTO comments VALUES('1','Room','Upper','home'),('2','room','Lower','home')")
+            val page = db.notebook("home").from(Comments).page(1, "room")
+            assertEquals("Lower", page.rows.single().body)
+            assertFalse(page.hasMoreLocal)
+        }
+    }
+
     private val base = System.getenv("MOFU_TEST_SERVER")
     private val space = "team/東京 " + UUID.randomUUID()
 
@@ -142,6 +173,23 @@ class SyncTest {
             first.watchPending().first { it.isEmpty }
             hold.cancelAndJoin()
         }
+    }
+
+    @Test
+    fun localConstraintStopsSyncUntilRepaired() = pair { sender, receiver ->
+        sender.insert(Notes, NotesRow("remote", "Tea", notebook = space))
+        sender.actor().sync()
+        receiver.execute("CREATE UNIQUE INDEX one_title ON notes(title)")
+        receiver.execute("INSERT INTO notes(id,title,draft) VALUES('local','Tea','private')")
+        val actor = receiver.actor()
+        val failure = assertFailsWith<SyncException> { actor.hold(5.minutes) }
+        assertEquals(SyncStatus.LOCAL_CONFLICT, failure.status)
+        assertEquals(failure.status, actor.status.value)
+        assertEquals("private", receiver.from(Notes).all().single().draft)
+        receiver.execute("UPDATE notes SET title='Coffee' WHERE id='local'")
+        actor.sync()
+        assertEquals(2, receiver.from(Notes).all().size)
+        assertEquals(SyncStatus.SYNCED, actor.status.value)
     }
 
     @Test

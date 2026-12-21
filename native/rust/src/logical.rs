@@ -114,11 +114,11 @@ impl ValueCodec for Instant {
     }
 }
 
-/// Implemented by generated nominal ids. Unknown and missing references
-/// retain the same identity type as rows fetched from their target table.
-pub trait Id: ValueCodec + Clone + Eq + std::hash::Hash {
-    fn as_str(&self) -> &str;
-}
+/// An identity in a relationship. An unavailable row retains its key type.
+pub trait Id: ValueCodec + Clone + Eq + std::hash::Hash {}
+
+impl Id for String {}
+impl Id for i64 {}
 
 /// A fresh, locally-generated UUID for generated id types.
 pub fn new_id() -> String {

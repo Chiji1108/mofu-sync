@@ -3,14 +3,14 @@
   "private": true,
   "type": "module",
   "description": "The client's values and holds for Svelte",
-  "exports": "./src/index.ts",
+  "exports": "./src/index.svelte.ts",
   "scripts": {
-    "check": "tsc --noEmit",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "node --test --test-timeout=120000 'test/*.test.ts'"
   },
   "dependencies": {
     "@mofu-sync/client": "workspace:*",
-    "@mofu-sync/definition": "workspace:*"
+    "@mofu-sync/orm": "workspace:*"
   },
   "peerDependencies": {
     "svelte": "^5.7.0"
@@ -19,7 +19,8 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^26.6.12",
     "svelte": "^5.61.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2"
+    "typescript": "6.0.3",
+    "vite": "^8.4.2",
+    "svelte-check": "^4.8.1"
   }
 }

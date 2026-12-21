@@ -11,6 +11,8 @@ public protocol MofuRequest<Value>: Hashable, Sendable {
 /// the request's fetch method. Read dependencies are collected by SQLite.
 public final class MofuReader {
   private var connection: SQLite?
+  private var trace: ReadTrace?
+  var dependencies: Set<String> = []
   let scope: ScopeKey?
 
   init(_ connection: SQLite, scope: ScopeKey?) {
@@ -20,11 +22,16 @@ public final class MofuReader {
 
   public var actorID: String? { scope?.id }
 
+  func hasSyncStorage() throws -> Bool {
+    guard let connection else { throw MofuError.value("The read transaction has ended.") }
+    return connection.hasSyncStorage
+  }
+
   /// Raw SQL is explicit and is never rewritten. Bind actorID yourself when
   /// crossing actor boundaries or querying application-specific views.
   public func sql(_ sql: String, _ values: [SQLValue] = []) throws -> [MofuRow] {
     guard let connection else { throw MofuError.value("The read transaction has ended.") }
-    return try connection.run(sql, values, reading: true)
+    return try connection.run(sql, values, reading: true, trace: trace)
   }
 
   public func fetch<R: MofuRequest>(_ request: R) throws -> R.Value { try request.fetch(self) }
@@ -46,11 +53,13 @@ public final class MofuReader {
   }
 
   static func run<R: MofuRequest>(
-    _ request: R, in db: SQLite, scope: ScopeKey?
+    _ request: R, in db: SQLite, scope: ScopeKey?, trace: ReadTrace? = nil
   ) throws -> (R.Value, Set<String>) {
     let reader = MofuReader(db, scope: scope)
+    reader.trace = trace
     defer { reader.connection = nil }
-    return try db.tracking { try request.fetch(reader) }
+    let (value, reads) = try db.tracking { try request.fetch(reader) }
+    return (value, reads.union(reader.dependencies))
   }
 }
 

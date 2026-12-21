@@ -3,7 +3,7 @@ title: Generate your first SDK
 description: Build a local-first notes app with one TypeScript schema and a SQLite-backed Durable Object.
 ---
 
-The fastest way to try Mofu is to run two devices on your machine. This example starts a local Worker with a real SQLite-backed Durable Object. Use Node 26 and pnpm 12 in the repository checkout. Nothing is published yet.
+For a local app without a server, [try the ORM in your language](/docs/sdk/local) or [open a SQLite file in the browser](/docs/sdk/browser). To try sync, run two devices on your machine. This example starts a local Worker with a real SQLite-backed Durable Object. Use Node 26 and pnpm 12 in the repository checkout. Nothing is published yet.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -17,22 +17,27 @@ The phone writes a note before signing in. The laptop subscribes to its own SQLi
 Open `examples/notes/mofu.schema.ts`. Column types describe both the local value and what to do when devices disagree.
 
 ```ts title="notes/mofu.schema.ts"
-import { boolean, bytes, counter, integer, local, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
+import { boolean, bytes, counter, map, real, ref, rowId, schema, set, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table(
     {
       id: text(),
-      title: text(),
-      starred: boolean({ default: false }),
+      title: text().max(200),
+      starred: boolean().default(false),
       views: counter(),
       tags: set(),
       attributes: map(),
       preview: bytes({ nullable: true }),
-      rating: real({ nullable: true }),
-      draft: local(text({ nullable: true })),
+      rating: real().min(0).max(5).nullable(),
+      draft: text().max(2000).nullable().local(),
     },
-    { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } },
+    {
+      key: 'id',
+      sync: 'notebook',
+      indexes: { notes_by_title: ['title'] },
+      search: { columns: ['title', 'draft'], tokenizer: 'trigram' },
+    },
   ),
   // ...
 })
@@ -41,15 +46,18 @@ export default schema({
 | Declaration | Local representation | Sync behavior |
 | --- | --- | --- |
 | `text()`, `integer()`, `real()`, `boolean()`, `bytes()` | SQLite scalar or blob | Each column resolves independently. The last change the actor accepts wins by default. |
+| [`rowId()`](/docs/sdk/local#let-sqlite-assign-a-local-id) | SQLite assigns the integer primary key when omitted. | Local tables only. |
 | `counter()` | Integer starting at zero | Merge increments and decrements. For inventory with a lower bound use [Escrow](/docs/sdk/extensions#escrow). |
 | `set()` | Array of distinct numbers or strings | Merge changes to individual elements. |
 | `map()` | Object with scalar values | Merge changes to individual entries. A null value differs from an absent key. |
-| `local(type)` | A column with a default or a nullable column | Omit it from the actor database and wire contract. Keep it across ordinary remote updates. |
+| `type.local()` | A column with a default or a nullable column | Omit it from the actor database and wire contract. Keep it across ordinary remote updates. |
 | No `sync` on a table | An ordinary SQLite table | Keep all its rows on this device. |
 
 Each `notebook` id addresses one Durable Object. Mofu adds a nullable text column called `notebook` to the device table. Set it when inserting a shared note or leave it null for a private note. Choose ids that are unique on the device. If two notebooks can contain the same note id, declare a required `notebook: text()` column and use `key: ['notebook', 'id']`.
 
 Use a stable primary key. For large histories, look at the example's `comments` table. It partitions rows by note and loads them by page. A `reactions` row follows its comment. [Queries and sync](/docs/sdk/clients) shows how to load a page.
+
+The limits on `rating` and `title` apply on the client, in SQLite and on the actor. Use the [generated input schemas](/docs/sdk/validation) to show errors before saving.
 
 For domain-specific values, see [typed ids, dates, times, enums and references](/docs/sdk/relationships).
 
@@ -61,6 +69,7 @@ import schema from './mofu.schema.ts'
 
 export default project({
   schema,
+  queries: './queries',
   generate: {
     server: './generated/server.ts',
     typescript: './generated/mofu.ts',
@@ -80,7 +89,7 @@ pnpm exec mofu generate --check
 pnpm exec mofu check
 ```
 
-Commit the schema, configuration, migrations, manifests and generated files. Native builds use the generated code directly. The generator reads plain JSON data, called the **Schema IR**, from the TypeScript declaration. You can inspect the result in `sync/schema.ir.json`. It drives the SDKs, device and actor SQL, indexes, change tracking and the digest each client presents at sync time. [Custom types](/docs/sdk/custom) can extend that data without shipping JavaScript functions to devices.
+The optional `queries` folder holds [typed SQL statements](/docs/sdk/sql). Omit that option if you only use the query builder. Commit the schema, configuration, queries, migrations, manifests and generated files. Native builds use the generated code directly. The generator reads plain JSON data, called the **Schema IR**, from the TypeScript declaration. You can inspect the result in `sync/schema.ir.json`. It drives the SDKs, device and actor SQL, indexes, change tracking and the digest each client presents at sync time. [Custom types](/docs/sdk/custom) can extend that data without shipping JavaScript functions to devices.
 
 ## Give the actor its rules
 
@@ -113,4 +122,5 @@ The example uses a single private test account. For local development put a new 
 - [Share files through R2](/docs/sdk/files)
 - [Adopt an existing database without copying its rows](/docs/sdk/sqlite)
 - [Connect widgets and watchOS](/docs/sdk/widgets)
+- [Search titles and device-only drafts](/docs/sdk/search) with a local text index.
 - [Add collaborative editing, stock limits or spatial search](/docs/sdk/extensions)

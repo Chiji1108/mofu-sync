@@ -134,7 +134,7 @@ export declare type Column = Message<"mofu.v1.Column"> & {
   representation: Representation;
 
   /**
-   * For REPRESENTATION_PAYLOAD: the name of the format.
+   * Payload codec name, extension id, or scalar/<...> domain and policy.
    *
    * @generated from field: optional string format = 5;
    */

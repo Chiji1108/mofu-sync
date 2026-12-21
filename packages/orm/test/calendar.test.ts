@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { calendar } from '../../../native/test/host.ts'
 import {
   account,
+  assignments,
   days,
   DayID,
   patterns,
@@ -380,4 +381,65 @@ test('the external commit monitor retries a transient exclusive SQLite lock', as
   assert.equal(changes, 0)
   writer.exec('COMMIT')
   await until(() => changes === 1)
+})
+
+test('reverse paths page parents, preserve missing children and refresh on nested writes', async (t) => {
+  await using db = await open(':memory:')
+  const mine = db.account('mine')
+  const other = db.account('Mine')
+  const first = CoworkerID('a')
+  const absent = CoworkerID('b')
+  const later = { ...day, id: DayID('next') }
+  const extra = { ...morning, id: PatternID('extra'), label: 'Evening' }
+  await mine.insertMany(patterns, [extra, morning])
+  await mine.insertMany(days, [later, day, { ...day, id: DayID('none'), pattern: null }])
+  await mine.insertMany(assignments, [
+    { day: day.id, coworker: absent, role: 'Backup' },
+    { day: day.id, coworker: first, role: 'Lead' },
+  ])
+  await other.insert(assignments, { day: day.id, coworker: first, role: 'Private' })
+  await other.insert(coworkers, { id: first, name: 'Secret' })
+  const crew = relations.assignments.day.including(relations.assignments.coworker)
+  const path = relations.days.pattern.includingMany(crew)
+  const base = mine.from(patterns).orderBy(patterns.c.label.desc())
+  const week = base.limit(1).includeMany(path)
+  const event = (await week.all())[0]!
+  assert.deepEqual(event.children.map(d => d.row.id), [day.id, later.id])
+  assert.deepEqual(event.children[0]!.children.map(c => c.row.role), ['Lead', 'Backup'])
+  assert.deepEqual(event.children[0]!.children.map(c => c.related), [
+    { state: 'unavailable', id: first },
+    { state: 'unavailable', id: absent },
+  ])
+  assert.deepEqual(event.children[1]!.children, [])
+  assert.deepEqual(await week.first(), event)
+  assert.deepEqual((await base.limit(1, 1).includeMany(path).first())?.children, [])
+  assert.equal(await base.limit(0).includeMany(path).first(), undefined)
+  assert.deepEqual((await base.includeMany(relations.days.pattern).all()).map(r => r.children.length), [2, 0])
+  const loaded = await mine.request(tx => tx.from(days).where({ id: day.id }).includeMany(crew).first()).get()
+  assert.deepEqual(loaded, event.children[0])
+  const live = week.watchFirst()
+  let events = 0
+  const stop = live.subscribe(() => events++)
+  t.after(stop)
+  await until(() => events === 1)
+  assert.strictEqual(base.limit(1).includeMany(path).watchFirst().current, live.current)
+  assert.equal(other.from(patterns).includeMany(path).watchFirst().current.state, 'loading')
+  await other.from(coworkers).where({ id: first }).delete()
+  await mine.insert(coworkers, { id: first, name: 'Ada' })
+  await until(() => events === 2)
+  assert.ok(live.current.state === 'ready')
+  const person = live.current.value!.children[0]!.children[0]!.related
+  assert.equal(person.state === 'loaded' && person.value.name, 'Ada')
+  await mine.from(assignments).where({ coworker: absent }).delete()
+  await until(() => events === 3)
+  assert.equal(live.current.value!.children[0]!.children.length, 1)
+  stop()
+  // @ts-expect-error a day points at a pattern, not a coworker
+  assert.throws(() => mine.from(coworkers).includeMany(relations.days.pattern), /reference to/)
+  if (false) {
+    // @ts-expect-error the second edge must start on assignments
+    relations.assignments.day.including(relations.days.pattern)
+    // @ts-expect-error use a reference to days after the pattern
+    relations.days.pattern.includingMany(relations.assignments.coworker)
+  }
 })

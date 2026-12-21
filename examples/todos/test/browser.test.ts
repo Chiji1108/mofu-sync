@@ -3,10 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import sqlocal from 'sqlocal/vite'
 import { createServer } from 'vite'
 import { Host } from '../../../packages/durable-objects/test/host.ts'
-import { inChrome } from '../../../packages/sqlocal/test/chrome.ts'
+import { inChrome } from '../../../packages/browser/test/chrome.ts'
 
 // Databases from before there was sync, opened by the app that has it: in a Chrome, with the example's own migrations, its
 // own `startSync`, and its actor in workerd.
@@ -16,7 +15,6 @@ const folder = mkdtempSync(`${tmpdir()}/mofu-todos-`)
 const host = await new Host(mkdtempSync(`${folder}/h-`), { entry: `${here}/actor.ts` }).start()
 const server = await createServer({
   configFile: false, root: resolve(here, '..'), logLevel: 'error', cacheDir: `${folder}/vite`,
-  plugins: [sqlocal()],
   optimizeDeps: { entries: ['test/page.ts', 'test/app.ts'] },
   server: { port: 5197, fs: { allow: [resolve(here, '../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
 })

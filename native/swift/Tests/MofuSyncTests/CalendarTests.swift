@@ -106,3 +106,59 @@ private let calendarServer = ProcessInfo.processInfo.environment["MOFU_CALENDAR"
   }
   try await account.sync()
 }
+
+@Test func numericChecksApplyToComputedResults() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  let id = RepeatID.random()
+  let item = Repeats.input(id: id, pattern: .random(), first: try MofuDate("2026-01-01"), intervalDays: 2)
+  _ = try await db.insert(item)
+  let repeatRow = db.from(Repeats.table).where(Repeats.id.eq(id))
+  try await repeatRow.update(Repeats.intervalDays.add(-1))
+  do {
+    _ = try await repeatRow.updateReturning(Repeats.intervalDays.add(-1))
+    Issue.record("Expected exclusiveMinimum")
+  } catch let error as MofuValidationError {
+    #expect(error.issues.first?.code == "exclusiveMinimum")
+    #expect(error.issues.first?.limit == 0)
+  }
+  #expect(try await repeatRow.first()?.intervalDays == 1)
+}
+
+@Test(.timeLimit(.minutes(1))) func reverseRelationsObserveEachLevelInOneScope() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  let home = try db.account("home")
+  let other = try db.account("Home")
+  let pattern = PatternID.random()
+  let day = DayID.random()
+  let person = CoworkerID.random()
+  try await home.insertPatterns(id: pattern, label: "Morning", start: MofuTime("07:30:00"))
+  try await home.insertPatterns(id: .random(), label: "Evening", start: MofuTime("17:00:00"))
+  try await home.insertDays(id: day, date: MofuDate("2028-01-03"), pattern: pattern, updatedAt: Date())
+  try await home.insertDays(id: .random(), date: MofuDate("2028-01-04"), pattern: pattern, updatedAt: Date())
+  try await home.insertAssignments(day: day, coworker: person, role: "Lead")
+  try await other.insertAssignments(day: day, coworker: person, role: "Private")
+  try await other.insertCoworkers(id: person, name: "Secret")
+
+  let crew = Assignments.dayRelation.including(Assignments.coworkerRelation)
+  let shifts = Days.patternRelation.includingMany(crew)
+  let query = home.from(Patterns.table).orderBy(Patterns.label.desc)
+  let page = query.limit(1).includeMany(shifts)
+  let result = try #require(try await page.first())
+  #expect(result.row.id == pattern)
+  #expect(result.children.count == 2)
+  #expect(result.children.flatMap(\.children).map(\.row.role) == ["Lead"])
+  #expect(result.children.flatMap(\.children).first?.related == .unavailable(person))
+  #expect(try await query.limit(1, offset: 1).includeMany(shifts).first()?.children.isEmpty == true)
+  #expect(try await query.limit(0).includeMany(shifts).first() == nil)
+  #expect(try await query.includeMany(Days.patternRelation).all().map(\.children.count) == [2, 0])
+  let request = Patterns.table.orderBy(Patterns.label.desc).limit(1).includeMany(shifts)
+  #expect(try await home.fetch(request) == [result])
+  var changes = page.watch().makeAsyncIterator()
+  #expect(try await changes.next() == [result])
+  try await other.from(Coworkers.table).where(Coworkers.id.eq(person)).delete()
+  try await home.insertCoworkers(id: person, name: "Ada")
+  let update = try #require(try await changes.next())
+  let people = update.flatMap(\.children).flatMap(\.children)
+  let ada = try #require(try await home.from(Coworkers.table).first())
+  #expect(people.first?.related == .loaded(ada))
+}

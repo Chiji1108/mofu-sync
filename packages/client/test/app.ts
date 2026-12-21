@@ -143,7 +143,7 @@ export class App {
       loadRows: actor.loadRows.bind(actor),
       connect: async () => {
         this.away = false
-        if (['noAccess', 'deleted', 'unauthenticated'].includes(this.now!)) actor.retry()
+        if (['noAccess', 'deleted', 'unauthenticated', 'localConflict'].includes(this.now!)) actor.retry()
         this.holding ??= actor.hold()
         globalThis.dispatchEvent(new Event('online'))
       },

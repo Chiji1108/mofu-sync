@@ -23,6 +23,19 @@ Use a generated key without the actor id. The [scope](/docs/sdk/clients) supplie
 
 The [SwiftUI editor](/docs/sdk/requests#edit-without-saving-every-keystroke) watches this request directly. For a whole list use `isPending` or the generated table's equivalent to avoid opening a subscription per row.
 
+## Resolve a local constraint
+
+Suppose an imported database has `UNIQUE(title)`. A private draft and a teammate's new note both use the title `Tea`. SQLite cannot store both rows. Mofu rolls back the failed apply transaction, keeps the draft and leaves the actor cursor at its last successful position. The server can still have accepted the teammate's note, so there is no rejected edit to resolve in `failures`.
+
+| SDK | How to detect the stop |
+| --- | --- |
+| TypeScript | `connection` becomes `localConflict`. A waiting `sync()` rejects with `UnavailableError` and `reason === 'localConflict'`. |
+| Swift | `status` becomes `.stopped(.localConflict)`. Catch `MofuError.localConflict`. |
+| Kotlin | `status.value` becomes `SyncStatus.LOCAL_CONFLICT`. Catch `SyncException` and check `status`. |
+| Rust | `status()` reports `Status::LocalConflict`. Match `Error::LocalConflict`. |
+
+Check [the imported constraints](/docs/sdk/sqlite#check-key-comparisons) and existing rows. In this example, rename the private draft after confirming the user's intent, or migrate the index if titles only have to be unique within an actor. Retry `sync()` on the same file. Restart a native `hold` that exited with this error. In TypeScript, a held actor also accepts `retry()`. Avoid a polling loop that repeatedly tries to insert the same row.
+
 ## Resolve a failure
 
 After a network error, call `sync` again with the same file. The durable outbox keeps the original change identity. After an explicit refusal, ask the person to correct the input. `resolve` consumes one failure and commits a replacement in a single local transaction. Return without writing to dismiss it. The call returns false if another screen or process already handled the same failure.

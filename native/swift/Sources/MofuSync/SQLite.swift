@@ -54,6 +54,9 @@ private func recordReads(
     let tables = Unmanaged<TablesRead>.fromOpaque(context).takeUnretainedValue()
     tables.names.insert(String(cString: first))
     return SQLITE_OK
+  // FTS5 checks this read-only pragma when it opens a virtual table.
+  case SQLITE_PRAGMA where second == nil && first.map({ String(cString: $0) }) == "data_version":
+    return SQLITE_OK
   case SQLITE_SELECT, SQLITE_FUNCTION, SQLITE_RECURSIVE:
     return SQLITE_OK
   default:
@@ -67,6 +70,7 @@ private func recordReads(
 final class SQLite {
   private let db: OpaquePointer
   let readOnly: Bool
+  var hasSyncStorage = false
   init(file: URL?, readOnly: Bool) throws {
     self.readOnly = readOnly
     var opened: OpaquePointer?
@@ -137,7 +141,10 @@ final class SQLite {
   }
 
   @discardableResult
-  func run(_ sql: String, _ args: [SQLValue] = [], reading: Bool = false) throws -> [MofuRow] {
+  func run(
+    _ sql: String, _ args: [SQLValue] = [], reading: Bool = false, trace: ReadTrace? = nil
+  ) throws -> [MofuRow] {
+    let start = trace == nil ? nil : ContinuousClock.now
     var stmt: OpaquePointer?
     var extra = false
     let rc = sql.withCString { text in
@@ -180,7 +187,14 @@ final class SQLite {
     var rows: [MofuRow] = []
     while true {
       let step = sqlite3_step(stmt)
-      if step == SQLITE_DONE { return rows }
+      if step == SQLITE_DONE {
+        if let trace, let start {
+          let duration = start.duration(to: .now)
+          let plan = sqlite3_stmt_isexplain(stmt) == 0 ? try run("EXPLAIN QUERY PLAN " + sql, args, reading: true) : []
+          try trace.record(sql, parameters: args.count, rows: rows.count, duration: duration, plan: plan)
+        }
+        return rows
+      }
       if step != SQLITE_ROW { throw error(step) }
       let values = columns.map { i -> SQLValue in
         switch sqlite3_column_type(stmt, i) {

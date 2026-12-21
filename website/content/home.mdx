@@ -1,157 +1,151 @@
 <Stage n="1" title="Define a notebook once">
 
-In the [Notes example](/docs/sdk), each notebook syncs separately. The title, view count and tags travel with a note. Its draft stays on this device.
+The [Notes app](/docs/sdk) shares a title, view count and tags within a notebook. Each device keeps its own draft, which it can [search locally](/docs/sdk/search).
 
 ```ts title="notes/mofu.schema.ts"
-import { boolean, bytes, counter, integer, local, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
+import { boolean, bytes, counter, map, real, ref, rowId, schema, set, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table(
     {
       id: text(),
-      title: text(),
-      starred: boolean({ default: false }),
+      title: text().max(200),
+      starred: boolean().default(false),
       views: counter(),
       tags: set(),
       attributes: map(),
       preview: bytes({ nullable: true }),
-      rating: real({ nullable: true }),
-      draft: local(text({ nullable: true })),
+      rating: real().min(0).max(5).nullable(),
+      draft: text().max(2000).nullable().local(),
     },
-    { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } },
+    {
+      key: 'id',
+      sync: 'notebook',
+      indexes: { notes_by_title: ['title'] },
+      search: { columns: ['title', 'draft'], tokenizer: 'trigram' },
+    },
   ),
   // ...
 })
 ```
 
-With Node 26 and pnpm 12, run these commands from the repository root. `mofu generate` reads the schema and writes four SDKs and the Worker contract. The demo opens two SQLite databases and starts a local Durable Object.
+Run the example from [the repository](https://github.com/Chiji1108/mofu-sync) with Node 26 and pnpm 12. The CLI generates four SDKs, [form validators](/docs/sdk/validation) and a Worker contract from this schema.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm --dir examples/notes exec mofu generate
-pnpm --dir examples/notes demo
+pnpm --dir examples/notes observe
 ```
+
+To [start your own app](/docs/guides/set-up), run `pnpm starter ../tasks`. Add `--ui vue` for a browser app or `--native` for [runnable Swift, Kotlin and Rust projects](/docs/guides/set-up#run-the-native-clients).
 
 </Stage>
 
 <Stage n="2" title="Write offline and watch a query">
 
-Pick a notebook to scope reads, writes and subscriptions. Each [client walkthrough](/docs/sdk/clients) saves a coffee note and observes its local SQLite database.
+Open SQLite in memory and choose a notebook. The first result is empty. Write **Coffee** and the same subscription delivers the note. All four clients do this without a server.
 
 <Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
 <Tab value="TypeScript">
 
-```ts title="notes/demo.ts"
-const local = await open({ database: phone })
-const home = local.notebook('home')
-await home.insert(notes, { id: 'first', title: 'Coffee', draft: 'Only here' })
-console.log('Before sign-in', (await home.from(notes).first())?.title)
-local.close()
+```ts title="notes/observe.ts"
+import assert from 'node:assert/strict'
+import { open, notes } from './generated/mofu.ts'
 
-// ...
-const laptopApp = await open({ ...config, database: laptop })
-const second = laptopApp.notebook('home')
-const live = second.from(notes).orderBy(notes.c.title.asc()).watch()
-const stop = live.subscribe(() => {
-  if (live.current.state === 'ready') console.table(live.current.value, ['title', 'views'])
-})
+await using db = await open(':memory:')
+const home = db.notebook('home')
+const query = home.from(notes)
+await using updates = query.watch().values()
+assert.deepEqual((await updates.next()).value, [])
+
+await home.insert(notes, { id: 'a', title: 'Coffee' })
+const rows = (await updates.next()).value
+assert.equal(rows?.[0]?.title, 'Coffee')
 ```
 
-The phone writes before sign-in. The laptop observes its own database. Call `stop()` when the screen closes.
+In a loop, [use `for await (const rows of query.watch())`](/docs/sdk/requests#async-iteration). Pass a filename to `open` to persist data in Node or the browser.
 
 </Tab>
 <Tab value="Swift">
 
 ```swift title="notes/clients/Notebook.swift"
-let home = try client.notebook(name)
-let query = home.from(Notes.table).orderBy(Notes.title.asc)
+let db = try MofuDatabase(schema: Sync.schema)
+let home = try db.notebook("home")
+let query = home.from(Notes.table)
 var updates = query.watch().makeAsyncIterator()
 #expect(try await updates.next() == [])
 
-try await home.insertNotes(id: "first", title: "Coffee")
-try await home.from(Notes.table).where(Notes.id.eq("first")).update(Notes.views.add(1))
-#expect(try await query.first()?.views == 1)
-try await home.sync()
+try await home.insertNotes(id: "a", title: "Coffee")
+let rows = try await updates.next()
+#expect(rows?.first?.title == "Coffee")
 ```
 
-Use `for try await rows in query.watch()` to receive each snapshot in a task.
+The Swift test reads two snapshots. Use `for try await rows in query.watch()` in a task.
 
 </Tab>
 <Tab value="Kotlin">
 
 ```kotlin title="notes/clients/NotebookTest.kt"
-val home = MofuClient(db, server, token = token).notebook(name)
-val query = home.from(Notes).orderBy(Notes.title.asc())
-val updates = query.watch()
-assertEquals(emptyList(), updates.first())
+MofuDatabase.open(Sync.schema).use { db ->
+    val home = db.notebook("home")
+    val query = home.from(Notes)
+    val updates = query.watch().produceIn(this)
+    assertEquals(emptyList(), updates.receive())
 
-home.insertNotes("first", "Coffee")
-home.from(Notes).where(Notes.id eq "first").update(Notes.views.add(1))
-assertEquals(1L, updates.first().single().views)
-home.sync()
+    home.insertNotes("a", "Coffee")
+    val rows = updates.receive()
+    assertEquals("Coffee", rows.single().title)
+    updates.cancel()
+}
 ```
 
-Collect the `Flow` in a coroutine tied to your screen.
+The Kotlin test runs inside a coroutine scope. In a screen, collect the `Flow` with [Compose](/docs/sdk/requests#bind-a-compose-screen).
 
 </Tab>
 <Tab value="Rust">
 
 ```rust title="notes/clients/notebook.rs"
-let home = Client::new(db, &server, token)?.notebook(&name)?;
-let query = home.from(notes::TABLE).order_by(notes::TITLE.asc());
+let db = SCHEMA.in_memory()?;
+let home = db.notebook("home")?;
+let query = home.from(notes::TABLE);
 let mut updates = query.watch();
 assert!(updates.next().await?.is_empty());
 
-home.insert_notes("first", "Coffee")?;
-home.from(notes::TABLE)
-    .filter(notes::ID.eq("first"))
-    .update([notes::VIEWS + 1])?;
-assert_eq!(query.first()?.unwrap().views, 1);
-home.sync().await?;
+home.insert_notes("a", "Coffee")?;
+let rows = updates.next().await?;
+assert_eq!(rows[0].title, "Coffee");
 ```
 
-Await `updates.next()` for the next snapshot. Drop the subscription when the consumer is done.
+The Rust test awaits the next snapshot. You can also use the subscription as a `Stream`. Drop it to unsubscribe.
 
 </Tab>
 </Tabs>
 
-`sync()` sends pending edits and fetches changes over HTTPS. A later call retries outstanding edits. WebSockets are optional for live updates. [Widgets and watchOS](/docs/sdk/widgets) can work without a socket.
-
 </Stage>
 
-<Stage n="3" title="Render the same notes in React and SwiftUI">
+<Stage n="3" title="Connect a screen to SQLite">
 
-Bind the view to a local query. A local edit, a committed SQL write or a change from another device updates the list.
+Change notebooks or type a search term. The screen follows the new query. [All four web views](/docs/sdk/browser) use this function, including the same local search index.
 
-<Tabs items={['React', 'SwiftUI']}>
-<Tab value="React">
-
-```tsx title="notes/react/NotesList.tsx"
-import type { ScopedSession } from '@mofu-sync/orm'
-import { useQuery } from '@mofu-sync/react'
-import { notes, type notebook } from '../generated/mofu.ts'
-
-type Notebook = ScopedSession<typeof notebook>
-
-export function NotesList({ home }: { home: Notebook }) {
-  const { data, status } = useQuery(
-    () => home.from(notes).orderBy(notes.c.title.asc()),
-    [home],
-  )
-  if (status === 'loading') return <p>Loading…</p>
-  return (
-    <ul>
-      {data.map((note) => (
-        <li key={note.id}>
-          {note.title} · {note.views}
-        </li>
-      ))}
-    </ul>
-  )
+```ts title="notes/web/notebook.ts"
+export function matchingNotes(home: Notebook | null, term: string) {
+  const rows = home?.from(notes).orderBy(notes.c.title.asc())
+  return term ? rows?.where(notes.search(term)) : rows
 }
 ```
 
-Pass the notebook as a prop. `useQuery` resubscribes when `home` changes.
+<Tabs items={['React', 'SwiftUI', 'Vue', 'Svelte', 'Solid']}>
+<Tab value="React">
+
+```tsx title="notes/web/react/Notes.tsx"
+const [book, select] = useState('home')
+const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
+const [term, search] = useState('')
+const { data, status } = useQuery(matchingNotes(home, term))
+const summary = useRequest(() => home?.request(overview), [home])
+```
+
+Pass the query inline. `data` holds the rows, and `summary` reads notes and comments in one transaction.
 
 </Tab>
 <Tab value="SwiftUI">
@@ -163,7 +157,20 @@ import NotesSchema
 import SwiftUI
 
 struct NotesList: View {
-  @MofuQuery(Notes.table.orderBy(Notes.title.asc)) private var notes
+  @State private var term = ""
+
+  var body: some View {
+    Results(term).searchable(text: $term)
+  }
+}
+
+private struct Results: View {
+  @MofuQuery private var notes: [NotesRow]
+
+  init(_ term: String) {
+    let rows = Notes.table.orderBy(Notes.title.asc)
+    _notes = MofuQuery(term.isEmpty ? rows : rows.where(Notes.search(term)))
+  }
 
   var body: some View {
     if let error = $notes.error {
@@ -179,7 +186,52 @@ struct NotesList: View {
 }
 ```
 
-Pass the notebook through the environment with `NotesList().mofu(home)`. Link the optional `MofuSwiftUI` product in the app.
+Pass the notebook through the environment with `NotesList().mofu(home).id(home)`. Link the optional `MofuSwiftUI` product in the app.
+
+</Tab>
+<Tab value="Vue">
+
+```vue title="notes/web/vue/Notes.vue"
+const props = defineProps<{ db: Database }>()
+const book = ref('home')
+const home = computed(() => book.value ? props.db.notebook(book.value) : null)
+const term = ref('')
+const { data, status } = useQuery(
+  () => matchingNotes(home.value, term.value),
+)
+const summary = useRequest(() => home.value?.request(overview))
+```
+
+Read `data.value` in script, or `data` in the template. Vue follows the computed notebook.
+
+</Tab>
+<Tab value="Svelte">
+
+```svelte title="notes/web/svelte/Notes.svelte"
+const { db }: { db: Database } = $props()
+let book = $state('home')
+const home = $derived(book ? db.notebook(book) : null)
+let term = $state('')
+const list = useQuery(() => matchingNotes(home, term))
+const summary = useRequest(() => home?.request(overview))
+```
+
+Use `list.data` and `list.status` in the template. Each getter reads the current value.
+
+</Tab>
+<Tab value="Solid">
+
+```tsx title="notes/web/solid/Notes.tsx"
+const [book, select] = createSignal('home')
+const home = createMemo(() => book() ? props.db.notebook(book()) : null)
+const [term, search] = createSignal('')
+const { data, status } = useQuery(
+  () => matchingNotes(home(), term()),
+)
+const summary = useRequest(() => home()?.request(overview))
+```
+
+Use `data()` and `status()`. The query follows the signal that selects a notebook.
 
 </Tab>
 </Tabs>
@@ -189,6 +241,8 @@ For a screen built from several tables, [subscribe to one consistent snapshot](/
 </Stage>
 
 <Stage n="4" title="Choose how offline edits merge">
+
+Now [connect two devices](/docs/sdk/clients) to a local Worker. Run `pnpm --dir examples/notes demo`. Each device sends offline edits and fetches changes over HTTPS. [Widgets and watchOS](/docs/sdk/widgets) can sync without a WebSocket.
 
 In the demo the phone adds two views and the laptop adds three. Both devices end up with **five views**. `counter()` merges the increments. `set()` merges edits to individual tags.
 
@@ -214,7 +268,7 @@ pages: table(
 
 <Stage n="5" title="Deploy to your Cloudflare account">
 
-A Worker verifies the request and routes each notebook to a SQLite-backed Durable Object. The object decides who can connect and which writes to accept. Here it rejects empty titles.
+A Worker verifies the request and routes each notebook to a SQLite-backed Durable Object. The object decides who can connect and which writes to accept. Here it rejects empty titles. For your own schema, [generate the Worker and bindings](/docs/guides/deploy) with `mofu worker --name my-private-tasks`.
 
 <Tabs items={['Durable Object', 'Worker', 'Bindings']}>
 <Tab value="Durable Object">
@@ -271,7 +325,7 @@ export default defineConfig({
 </Tab>
 </Tabs>
 
-Choose a unique Worker name and [configure a secret](/docs/guides/deploy) for this private demo. Replace the shared test account with [session verification](/docs/guides/sign-in) before inviting users. See [actor delivery](/docs/build/inbox) to send unread counts from a group to each member.
+Choose a unique Worker name and [configure a secret](/docs/guides/deploy#configure-a-worker-by-hand) for this private demo. Replace the shared test account with [session verification](/docs/guides/sign-in) before inviting users. See [actor delivery](/docs/build/inbox) to send unread counts from a group to each member.
 
 </Stage>
 

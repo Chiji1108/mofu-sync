@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "generate": "mofu generate",
+    "test": "node relations.ts",
     "check": "mofu generate --check && mofu check && tsc --noEmit"
   },
   "dependencies": {

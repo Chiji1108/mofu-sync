@@ -120,6 +120,8 @@ private constructor(
     val definitions =
         config.list("definitions").map { Projection(it.jsonObject) }.associateBy { it.name }
     private val plans: List<Plan>
+    var hasSyncStorage = false
+        private set
 
     companion object {
         fun open(
@@ -153,13 +155,14 @@ private constructor(
             if (shared)
                 transaction(snapshot = true) {
                     verify(identity)
-                    replica?.checkShared(this)
+                    check(definitions.isEmpty() || hasSyncStorage) { "Open the database with the main app first" }
+                    if (hasSyncStorage) replica?.checkShared(this)
                     emptyList()
                 }
             else
                 transaction {
                     val installed = install(schema, identity)
-                    replica?.bind(this, recoverCopy) { restart(installed) }
+                    if (hasSyncStorage) replica?.bind(this, recoverCopy) { restart(installed) }
                     installed
                 }
     }
@@ -167,8 +170,9 @@ private constructor(
     private fun verify(identity: String?): Boolean {
         val exists = run("SELECT 1 FROM sqlite_schema WHERE name='mofu_catalog'").isNotEmpty()
         if (exists) {
-            val row = run("SELECT abi,revision,account FROM mofu_catalog,mofu_client").single()
+            val row = run("SELECT abi,revision,account,client FROM mofu_catalog,mofu_client").single()
             check(row.long("abi") == 1L)
+            hasSyncStorage = row.text("client").isNotEmpty()
             if (shared)
                 check(
                     row.text("revision") ==
@@ -216,10 +220,22 @@ private constructor(
             if (action != "adopt") for (s in step.list("statements")) run(s.jsonPrimitive.content)
             run(script("migrate"), listOf(step.string("name"), step.string("checksum")))
         }
-        for (s in scripts("schema")) run(s)
+        hasSyncStorage = hasSyncStorage || definitions.isNotEmpty()
+        val client = if (hasSyncStorage) UUID.randomUUID().toString() else ""
         val claim = scripts("claim")
-        run(claim[0], listOf(UUID.randomUUID().toString(), identity.orEmpty()))
+        run(claim[0], listOf(client, identity.orEmpty()))
         run(claim[1], listOf(identity.orEmpty()))
+        val plans = if (hasSyncStorage) installSync(schema) else emptyList()
+        for (trigger in run(script("observe"), listOf(schema.json))) run(trigger.text("statement"))
+        run(
+            "INSERT OR REPLACE INTO mofu_catalog VALUES(1,1,?)",
+            listOf(migrations.last().string("checksum")),
+        )
+        return plans
+    }
+
+    private fun installSync(schema: MofuSchema): List<Plan> {
+        for (s in scripts("schema")) run(s)
         for (s in scripts("define")) run(s, if ("?1" in s) listOf(schema.json) else emptyList())
         run("CREATE VIEW mofu_columns AS " + script("columns"))
         run(script("validate")).firstOrNull()?.let { error(it.text("error")) }
@@ -231,11 +247,6 @@ private constructor(
             }
             for (s in plan.triggers) run(s)
         }
-        for (trigger in run(script("observe"), listOf(schema.json))) run(trigger.text("statement"))
-        run(
-            "INSERT OR REPLACE INTO mofu_catalog VALUES(1,1,?)",
-            listOf(migrations.last().string("checksum")),
-        )
         return plans
     }
 
@@ -327,6 +338,7 @@ private constructor(
     fun restore() = transaction { restart(plans) }
 
     private fun restart(installed: List<Plan>) {
+        if (!hasSyncStorage) return
         for (row in run("SELECT name FROM mofu_actors")) applyPass(
             row.text("name"),
             "copy",
@@ -353,17 +365,33 @@ private constructor(
         info: JsonObject,
         changes: JsonArray,
         more: Boolean = false,
-    ) = transaction {
-        val cursor =
-            run("SELECT cursor FROM mofu_actors WHERE name=?", listOf(name)).firstOrNull()
-                ?: throw OutOfStep()
-        if (
-            mode == "changes" && cursor["cursor"] != info.optLong("after") ||
-                mode == "page" && cursor["cursor"] != info.long("version")
-        )
-            throw OutOfStep()
-        run(script("stage"), listOf(name, changes.toString()))
-        if (!more) applyPass(name, mode, info)
+    ) = try {
+        transaction {
+            val cursor =
+                run("SELECT cursor FROM mofu_actors WHERE name=?", listOf(name)).firstOrNull()
+                    ?: throw OutOfStep()
+            if (
+                mode == "changes" && cursor["cursor"] != info.optLong("after") ||
+                    mode == "page" && cursor["cursor"] != info.long("version")
+            )
+                throw OutOfStep()
+            run(script("stage"), listOf(name, changes.toString()))
+            if (!more) applyPass(name, mode, info)
+        }
+    } catch (e: RuntimeException) {
+        // BundledSQLiteDriver throws androidx.sqlite.SQLiteException on JVM
+        // and android.database.SQLException on Android. Both expose the
+        // extended SQLite result code only in the driver message prefix.
+        val code =
+            e.message
+                ?.takeIf { it.startsWith("Error code: ") }
+                ?.removePrefix("Error code: ")
+                ?.substringBefore(", message: ", "")
+                ?.toIntOrNull()
+        if (code != null && (code and 0xff) == 19) {
+            throw SyncException(SyncStatus.LOCAL_CONFLICT).also { it.initCause(e) }
+        }
+        throw e
     }
 
     private fun applyPass(

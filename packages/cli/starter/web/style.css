@@ -1,0 +1,16 @@
+:root { color-scheme: light dark; font: 100%/1.55 system-ui, sans-serif; --line: color-mix(in srgb, CanvasText 19%, Canvas); }
+body { margin: 0; }
+main { max-width: 36rem; margin: max(3rem, 12vh) auto; padding: 0 1.25rem; }
+header, form, label { display: flex; align-items: center; gap: .75rem; }
+header { justify-content: space-between; margin-bottom: 1.5rem; }
+h1 { font-size: 2rem; letter-spacing: -.04em; margin: 0; }
+header span, output { opacity: .73; font-size: .9rem; }
+button, input { border: 1px solid var(--line); border-radius: .5rem; font: inherit; padding: .65rem .9rem; }
+input[type=text] { flex: 1; min-width: 0; }
+button { background: CanvasText; color: Canvas; cursor: pointer; }
+ul { padding: 0; margin: 1rem 0; list-style: none; }
+label { border-bottom: 1px solid var(--line); padding: .85rem 0; cursor: pointer; overflow-wrap: anywhere; }
+input[type=checkbox] { flex: none; width: 1.15rem; height: 1.15rem; }
+input:checked + span { text-decoration: line-through; opacity: .65; }
+[role=alert]:empty { display: none; }
+#app:empty::before { content: "Opening database…"; }

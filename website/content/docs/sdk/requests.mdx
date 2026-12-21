@@ -47,6 +47,8 @@ Pass `let account = try client.account(userID)` to the screen. Use `try await ac
 - A database shares one active computation for equal requests of the same type and actor. Changing a parameter starts a different subscription. The last cancellation releases it.
 - SQLite reports the tables actually read, including reads through views. A commit to a tracked dependency can recompute the request. Unrelated tables can be skipped. A different row of the same table can cause a read. Equal results do not notify the UI. Use a deterministic sort with a unique tie breaker.
 
+Generated rows and named SQL use the stored UTF-8 spelling for plain text equality. This keeps two byte-distinct ids or edits visible even when Swift considers their strings canonically equivalent. Use a generated id type in a custom request when the exact spelling matters.
+
 ## SwiftUI
 
 Link the optional `MofuSwiftUI` product. Use `CalendarScreen(dates: range).mofu(account)`. Supply an unscoped database to `.mofu(db)` only when the screen deliberately spans actors. The view modifier supplies the environment. Run `account.hold()` separately in a cancellable task while the scene wants updates.
@@ -151,7 +153,24 @@ const live = screen.watch()
 
 Reuse the same request to share a subscription. `watch()` returns a Live value. Call `live.subscribe(onChange)` and keep the returned unsubscribe function, or use [`useLive` in React](/docs/build/subscriptions). The `@mofu-sync/react` hook `useRequest(() => screen, [screen])` returns the loading, ready or error state directly. Memoize the request with the database, actor id and filters as dependencies. Use plain immutable results. A request can use `await reader.sql(statement, args)` with an explicit actor predicate.
 
+### Async iteration
+
+Without a framework, use `for await` on a query, `watchFirst()`, `watchCount()` or a request. The loop receives an initial result and then changed results. A missing first row is a result with the value `undefined`. Errors reject the pending read. If the consumer falls behind, the next read delivers the most recent result.
+
+```ts title="notes/observe.ts"
+for await (const rows of query.watch()) {
+  console.log(rows.map(note => note.title))
+  break
+}
+```
+
+This short example stops after one result. A `break` or `return` releases the subscription. To stop a loop while it waits, pass `query.watch().values({ signal })` to `for await` and handle the abort reason. Closing the store ends the loop, even before the first result, and discards buffered rows. A loop and a UI component watching the same query share a database read.
+
+Use `await using updates = query.watch().values()` if you prefer to call `await updates.next()` directly. Check `done` for the end of the subscription. Run `pnpm --dir examples/notes observe` to see an insert and its next snapshot.
+
 ## Kotlin and Compose
+
+Both `MofuDatabase` and `MofuScope` implement `MofuStore`. Pass a store into a reusable function to use `from`, `find`, `fetch`, `watch`, `profile`, `write` and the typed insert and upsert methods. Each call uses the file or the selected actor the caller provided. You can call these methods without importing individual Kotlin extensions.
 
 ```kotlin
 val account = db.account(userID)
@@ -161,7 +180,77 @@ val screen = account.watch {
 }
 ```
 
-The lambda is a non-suspending `MofuRequest`. Use `account.fetch { … }` for a single read. Each collection of the cold Flow starts observation. Use `stateIn` or `shareIn` with a lifecycle-bound scope to share it, and key Compose state by the file, actor and request inputs.
+Generated rows, including named SQL results, compare `ByteArray` fields by content so reading the same BLOB again does not produce a new value. Treat observed byte arrays as immutable.
+
+The lambda is a non-suspending `MofuRequest`. Use `account.fetch { … }` for a single read. Each collection of the cold Flow starts observation. Use `stateIn` or `shareIn` with a lifecycle-bound scope to share it.
+
+### Bind a Compose screen
+
+The optional Android module lives next to `native/kotlin`. Add `includeBuild("path/to/mofu-sync/native/compose")` in `settings.gradle.kts` and `implementation("dev.mofusync:mofu-compose:0.0.0")` in the app. Use the same checkout as the core. Import `dev.mofusync.compose.*` and `androidx.compose.runtime.getValue`.
+
+For a local-only app, wrap a screen in `MofuProvider(db) { … }` and read `LocalMofuStore.current`. The same screen can run inside `MofuProvider(db.account(userID)) { … }` later. A database sees **every row in the file**, including private rows and other actors. When the screen requires one account, provide that scope and read `LocalMofuScope.current`. It reports a missing scope instead of falling back to the unfiltered file.
+
+```kotlin title="calendar/android/CalendarState.kt"
+@Composable
+fun patternLabelsAsState(): State<MofuQueryState<List<String>>> =
+    LocalMofuStore.current.queryAsState {
+        all(from(Patterns).orderBy(Patterns.label.asc())).map { it.label }
+    }
+```
+
+`MofuProvider` resets remembered state in its subtree when the file, actor or client changes. You can also call `db.queryAsState` or `account.queryAsState` directly. For an unscoped local database, `db.queryAsState` reads the entire file.
+
+```kotlin title="calendar/android/CalendarState.kt"
+@Composable
+fun calendarAsState(
+    start: LocalDate,
+    endExclusive: LocalDate,
+): State<MofuQueryState<CalendarSnapshot>> {
+    val account = LocalMofuScope.current
+    return account.queryAsState(start, endExclusive) {
+        val days = from(Days)
+            .where((Days.date gte start) and (Days.date lt endExclusive))
+            .orderBy(Days.date.asc(), Days.id.asc())
+            .include(Days.patternRelation)
+        CalendarSnapshot(
+            days = all(days),
+            patterns = all(from(Patterns).orderBy(Patterns.id.asc())),
+            order = all(from(PatternOrder).orderBy(PatternOrder.position.asc(), PatternOrder.pattern.asc())),
+            repeats = all(from(Repeats).orderBy(Repeats.first.asc(), Repeats.id.asc())),
+            coworkers = all(from(Coworkers).orderBy(Coworkers.name.asc(), Coworkers.id.asc())),
+        )
+    }
+}
+```
+
+Read `val month by calendarAsState(start, endExclusive)` in the screen. Handle `MofuQueryState.Loading`, `Ready(value)` and `Failed(error)`. An empty list or a missing row is a successful result. Pass **every input** that changes the query as an immutable key, as with `remember`. A changed date range starts with loading on the very first composition. Increment a retry key to start another read after an error.
+
+For paged results or another generated Flow, use `flowAsState`. `syncStatusAsState` observes a connected actor and returns null for a local scope. Only the explicit `HoldSync` effect below starts sync. Both collection and this effect stop below the Android lifecycle's `STARTED` state and resume when the screen returns. Keep one owner for a foreground sync task.
+
+```kotlin title="android/src/main/kotlin/ChannelScreen.kt"
+@Composable
+fun ChannelScreen(session: WorkspaceSession, workspace: String, channel: String) {
+    MofuProvider(session.client.workspace(workspace)) {
+        key(channel) { ChannelMessages(channel) }
+    }
+}
+
+@Composable
+private fun ChannelMessages(channel: String) {
+    val scope = LocalMofuScope.current
+    val partition = remember { scope.partition(Messages, channel) }
+    val jobs = rememberCoroutineScope()
+    var size by remember { mutableIntStateOf(50) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val history by scope.flowAsState(channel, size) { from(Messages).watchPage(size, channel) }
+    val connection by scope.syncStatusAsState()
+
+    scope.HoldSync(channel, onFailure = { failure = it.message }) { partition.hold() }
+    // ...
+}
+```
+
+Run the [Android emulator test](https://github.com/Chiji1108/mofu-sync/tree/main/native#android-emulator) to exercise actor, file and filter changes, stop and restart the screen and check a separate widget process.
 
 ## Rust
 
@@ -178,8 +267,8 @@ Import the generated `MofuScopes` trait. `account.fetch` evaluates the closure o
 
 ## Writes from another connection
 
-Mofu installs table revision triggers alongside change tracking. Swift and Rust discover reads through SQLite. Kotlin and TypeScript track generated queries. SQLocal and SQLite connections opened by the Node adapter also discover the dependencies of raw SQL. A managed query over a view can skip unrelated table changes and still pick up a replacement view at the next refresh.
+Mofu installs table revision triggers alongside change tracking. Swift and Rust discover reads through SQLite. Kotlin and TypeScript track generated queries. The browser driver and SQLite connections opened by the Node adapter also discover the dependencies of raw SQL. A managed query over a view can skip unrelated table changes and still pick up a replacement view at the next refresh.
 
 The Kotlin driver and a Node connection supplied by the app take a conservative approach to arbitrary SQL. They can recompute a raw query on any commit. Mofu leaves an existing Node connection's authorizer in place. Tables without revision triggers can also require extra reads. Keep request results equatable and pass inputs such as the current date explicitly.
 
-While observing a file, native clients and Node check for external commits about every 500 ms. SQLocal uses browser notifications. In a request, SQLocal also watches application tables discovered in a raw query, including a view served by a covering index. Keep all readers on the same main database. Several commits can coalesce into the latest snapshot. A suspended widget cannot observe in the background. Open the same file and read a fresh snapshot on the next [timeline or app widget update](/docs/sdk/widgets).
+While observing a file, native clients and Node check for external commits about every 500 ms. The browser driver uses commit notifications. In a request, it also watches application tables discovered in a raw query, including a view served by a covering index. Keep all readers on the same main database. Several commits can coalesce into the latest snapshot. A suspended widget cannot observe in the background. Open the same file and read a fresh snapshot on the next [timeline or app widget update](/docs/sdk/widgets).

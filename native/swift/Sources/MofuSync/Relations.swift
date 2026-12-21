@@ -96,7 +96,8 @@ extension MofuScope {
     guard let index = link.source.columns.firstIndex(of: kind.name) else {
       throw MofuError.schema("Missing actor column.")
     }
-    var seen = Set<ID>()
+    // SQLite compares text keys byte for byte, including normalization forms.
+    var seen = Set<SQLValue>()
     var keys: [MofuKey<T>] = []
     for item in rows {
       guard case .unavailable(let missing) = item.related else { continue }
@@ -104,7 +105,7 @@ extension MofuScope {
       guard fields.indices.contains(index), case .text(let owner) = fields[index], owner.utf8.elementsEqual(id.utf8) else {
         throw MofuError.value("The reference belongs to another actor.")
       }
-      if seen.insert(missing).inserted { keys.append(MofuKey([missing])) }
+      if try seen.insert(missing.sqlValue()).inserted { keys.append(MofuKey(link.target, [missing])) }
     }
     if !keys.isEmpty { try await loadRows(link.target, keys: keys) }
     return keys.count

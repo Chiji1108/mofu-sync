@@ -6,7 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 
-class MofuDatabase private constructor(internal val storage: Storage, disk: Boolean) : Closeable {
+class MofuDatabase private constructor(internal val storage: Storage, disk: Boolean) : Closeable, MofuStore {
     companion object {
         /**
          * A null file opens an in-memory database. For a backed up Android file, supply a
@@ -65,7 +65,11 @@ class MofuDatabase private constructor(internal val storage: Storage, disk: Bool
 
     internal fun changes(): Flow<Unit> = revisions.listen()
 
-    fun <R> from(table: MofuTable<R>) = Query(this, table)
+    override suspend fun <T> fetch(request: MofuRequest<T>): T = fetch(null, request)
+
+    override fun <T> watch(request: MofuRequest<T>): Flow<T> = watch(null, request)
+
+    override fun <R> from(table: MofuTable<R>) = Query(this, table)
 
     suspend fun read(sql: String, args: List<Any?> = emptyList()): List<MofuRow> = access {
         sql.checkStatement(read = true)
@@ -82,9 +86,7 @@ class MofuDatabase private constructor(internal val storage: Storage, disk: Bool
     fun watch(sql: String, args: List<Any?> = emptyList()): Flow<List<MofuRow>> =
         changes().map { read(sql, args) }.distinctUntilChanged()
 
-    suspend fun <R> insert(table: MofuTable<R>, row: R) = write { insert(table, row) }
-
-    suspend fun <T> write(body: MofuTransaction.() -> T): T =
+    override suspend fun <T> write(body: MofuTransaction.() -> T): T =
         access(changed = true) {
             transaction {
                 val tx = MofuTransaction(this@MofuDatabase, this)
@@ -105,15 +107,18 @@ class MofuDatabase private constructor(internal val storage: Storage, disk: Bool
         result
     }
 
-    fun failures(): Flow<List<FailedChange>> =
-        watch("SELECT id,outcome FROM mofu_outcomes ORDER BY id").map { rows ->
+    fun failures(): Flow<List<FailedChange>> {
+        if (!storage.hasSyncStorage) return flowOf(emptyList())
+        return watch("SELECT id,outcome FROM mofu_outcomes ORDER BY id").map { rows ->
             rows.map { row ->
                 parse(row.text("outcome")).jsonObject.failure(row.long("id"))
             }
         }
+    }
 
-    suspend fun acknowledge(change: FailedChange) =
-        execute("DELETE FROM mofu_outcomes WHERE id=?", listOf(change.id))
+    suspend fun acknowledge(change: FailedChange) {
+        if (storage.hasSyncStorage) execute("DELETE FROM mofu_outcomes WHERE id=?", listOf(change.id))
+    }
 
     override fun close() =
         synchronized(storage) {

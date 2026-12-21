@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@mofu-sync/client": "workspace:*",
-    "@mofu-sync/definition": "workspace:*"
+    "@mofu-sync/orm": "workspace:*"
   },
   "peerDependencies": {
     "react": "^19.0.0"

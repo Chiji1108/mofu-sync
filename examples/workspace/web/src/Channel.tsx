@@ -25,7 +25,7 @@ const intoView = (line: HTMLLIElement | null) => line?.scrollIntoView({ block: '
 export function Channel({ id, at }: { id: string; at?: number }) {
   const workspace = useWorkspace()
   // While the channel is on screen the device keeps its newest page, and every new message.
-  const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
+  const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace.partition(messages, id))
   const [start, setStart] = useState<string | null>()
   const [changing, setChanging] = useState<string>()
   const connection = useLive(workspace.connection)

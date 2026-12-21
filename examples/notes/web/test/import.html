@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <body>
+    <pre id="out"></pre>
+    <iframe src="/" title="Backup preview"></iframe>
+    <script type="module">
+      const frame = document.querySelector('iframe')
+      const find = selector => frame.contentDocument?.querySelector(selector)
+      const port = new URLSearchParams(location.search).get('report')
+      function report(message) {
+        document.querySelector('#out').textContent = message
+        if (port && /^\d+$/.test(port) && location.hostname === '127.0.0.1')
+          fetch('http://127.0.0.1:' + port, { method: 'POST', body: message })
+      }
+      const until = async (what, condition) => {
+        const start = Date.now()
+        while (!condition()) {
+          if (Date.now() - start > 12000) throw Error(what + ' timed out. ' + frame.contentDocument?.body?.innerText)
+          await new Promise(r => setTimeout(r, 20))
+        }
+        report(what)
+      }
+      function choose(contents) {
+        const w = frame.contentWindow
+        const data = new w.DataTransfer()
+        data.items.add(new w.File([contents], 'example.sqlite'))
+        const input = find('#file')
+        input.files = data.files
+        input.dispatchEvent(new w.Event('change', { bubbles: true }))
+      }
+      function select(table) {
+        const menu = find('select')
+        const i = Array.from(menu.options).findIndex(o => o.textContent.trim() === table)
+        if (i < 0) throw new Error('No table named ' + table)
+        menu.selectedIndex = i
+        menu.dispatchEvent(new frame.contentWindow.Event('change', { bubbles: true }))
+      }
+      const text = () => frame.contentDocument.body.innerText
+      const empty = () => find('output')?.textContent.trim() === '0 rows'
+      try {
+        await until('empty schema', empty)
+        if (text().includes('private-copy')) throw Error('shipped a private value')
+        const valid = Uint8Array.from(atob('__FIXTURE__'), c => c.charCodeAt(0))
+        choose(valid)
+        await until('first read', () => find('output')?.textContent.includes('row') && !empty())
+        select('books')
+        await until('limited grid', () => find('output')?.textContent.includes('21 rows') &&
+          find('tbody')?.children.length === 20 && text().includes('private-copy'))
+        select('authors')
+        await until('related table', () => text().includes('3 bytes') && find('output').textContent.trim() === '1 row')
+        choose(valid.slice(0, -1))
+        await until('failed closed', () => find('[role=alert]')?.textContent.includes('backup') && !find('tbody'))
+        choose(valid)
+        await until('reopened', () => !!find('tbody tr'))
+        find('#reset').click()
+        await until('clear', () => empty() && !text().includes('private-copy') && !find('tbody tr'))
+        report('all passed')
+      } catch (error) {
+        report(String(error) + '\nfailed')
+      }
+    </script>
+  </body>
+</html>

@@ -19,7 +19,7 @@ public struct MofuRecordRequest<R: MofuRecord>: MofuRequest {
   init(_ table: MofuTable<R>, _ key: MofuKey<R>) {
     self.table = table
     do {
-      self.key = try key.values.map { try $0.sqlValue() }
+      self.key = try key.checked(table)
       self.error = nil
     } catch {
       self.key = []

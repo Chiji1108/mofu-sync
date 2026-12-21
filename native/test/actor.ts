@@ -12,8 +12,25 @@ export class Sessions extends SessionDirectory<Env> {
   }
 }
 export default {
-  fetch(request: Parameters<typeof worker.fetch>[0], env: Env) {
+  async fetch(request: Parameters<typeof worker.fetch>[0], env: Env) {
     const { pathname } = new URL(request.url)
+    // The local test client chooses each fault when it refreshes credentials.
+    // Drop a real actor response only after consuming its committed result.
+    if (pathname.startsWith('/sync/retry/')) {
+      const token = request.headers.get('authorization')
+      if (token === 'Bearer transient')
+        return new Response('private details', { status: 500, headers: { 'CF-Ray': '0123456789abcdef-NRT' } })
+      if (token === 'Bearer short-delay')
+        return new Response(null, { status: 503, headers: { 'Retry-After': '1' } })
+      if (token === 'Bearer wait')
+        return new Response(null, { status: 503, headers: { 'Retry-After': '120', 'CF-Ray': 'invalid' } })
+      if (token === 'Bearer lose-reply') {
+        const reply = await worker.fetch(request, { ...env, DEMO_TOKEN: 'lose-reply' })
+        if (reply.status !== 200) return reply
+        await reply.arrayBuffer()
+        return new Response(null, { status: 503 })
+      }
+    }
     if (pathname.startsWith('/protected/') || pathname === '/credential') {
       const tokens = syncTokens({
         secret: 'localhost-only-test-credential-secret',

@@ -14,10 +14,6 @@ extension SQLValue {
   }
 }
 
-public struct MofuKey<Row: MofuRecord>: Sendable {
-  let values: [any MofuValue]
-  public init(_ values: [any MofuValue]) { self.values = values }
-}
 
 extension SyncedActor {
   public nonisolated func partition<R: MofuRecord>(_ table: MofuTable<R>, _ value: SQLValue = .null) throws -> Partition {
@@ -42,7 +38,7 @@ extension SyncedActor {
     var remaining = try keys.map { key -> Mofu_V1_Key in
       guard key.values.count == spec["key"].list.count else { throw MofuError.value("Wrong key size for " + table.name) }
       var item = Mofu_V1_Key()
-      item.values = try key.values.map { try $0.sqlValue().keyValue.wire() }
+      item.values = try key.checked(table).map { try $0.keyValue.wire() }
       return item
     }
     while !remaining.isEmpty {

@@ -7,5 +7,5 @@ SELECT d."table",d."key",
   END
 FROM mofu_dirty d CROSS JOIN mofu_pass p
 LEFT JOIN mofu_rows r ON r.actor=p.actor AND r."table"=d."table" AND r."key"=d."key"
-LEFT JOIN {{tab}} t ON t.{{owner}}=substr(p.actor,length({{prefix}})+1) AND {{lookup}}
+LEFT JOIN {{tab}} t ON t.{{owner}} COLLATE BINARY = substr(p.actor,length({{prefix}})+1) AND {{lookup}}
 WHERE d."table"={{literal}}

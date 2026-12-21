@@ -9,8 +9,8 @@ test('rendered on a server, a component shows what is so and begins no hold and 
   const w = world()
   const Case = defineComponent({
     setup() {
-      const { connection } = useActor(w.actor as never)
-      const messages = usePartition(w.actor as never, 'messages' as never, 'general' as never)
+      const { connection } = useActor(w.actor)
+      const messages = usePartition(w.actor.partition('messages', 'general'))
       const count = useLive(w.count)
       return () => h('p', `${connection.value} ${messages.status.value} ${count.value}`)
     },

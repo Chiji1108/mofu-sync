@@ -18,7 +18,8 @@
           "name": "title",
           "type": "text",
           "nullable": false,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/text//maxLength=200"
         },
         {
           "name": "starred",
@@ -54,7 +55,8 @@
           "name": "rating",
           "type": "real",
           "nullable": true,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/real//minimum=0,maximum=5"
         }
       ]
     },

@@ -13,3 +13,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "workspace-android"
 includeBuild("../../../native/kotlin")
+includeBuild("../../../native/compose")

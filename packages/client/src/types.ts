@@ -55,8 +55,13 @@ export type Database<X = unknown> = Transactions<X> & {
    * no sooner than they are shown.
    */
   committed(listener: () => void): () => void
+  /** True only for work originating inside this connection's active callback.
+   * A busy connection alone is insufficient: independent callers may queue. */
+  inTransactionCallback?(): boolean
   /** An optional read snapshot that can coexist with WAL writers. */
   readTransaction?: Transactions<X>['transaction']
+  /** Standalone SQLite image taken at a committed snapshot, if supported. */
+  export?(): Promise<Uint8Array<ArrayBuffer>>
   /** Optional fine-grained notifications for local ORM queries. */
   observe?(tables: string[], changed: () => void): () => void
   /** For drivers with table notifications, discover dependencies outside
@@ -146,13 +151,14 @@ export type Options<S, D extends readonly Definition[], X = unknown> = {
 export type Status = 'loading' | 'ready' | 'unavailable'
 
 /**
- * Why Mofu has stopped trying by itself. The rows, the changes and the files
- * are kept, and nothing is tried again until the app calls `retry()`.
+ * Why Mofu stopped trying by itself. Except at `removed`, the rows, changes
+ * and files are kept. After fixing the cause, call `retry()` or `sync()`.
  */
 export type Stopped =
   | 'unauthenticated' // nobody is signed in at the server, or another than this database's
   | 'noAccess' // the person may not connect to this sync actor
   | 'deleted' // the sync actor is no more
+  | 'localConflict' // SQLite rejected an incoming change. Resolve the local constraint before retrying.
   | 'removed' // the app took it off this device, in this tab or another
 
 /** How this device stands with a sync actor. */

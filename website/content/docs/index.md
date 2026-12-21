@@ -5,13 +5,14 @@ description: Build local-first apps with SQLite, Cloudflare Durable Objects and 
 
 Mofu gives your app typed SQLite queries, live results and offline writes. A Durable Object coordinates changes for each shared notebook, workspace or account. Define the tables once in TypeScript and generate the SDKs you need.
 
-**Pre-release.** The packages are in the repository. Start with [two local devices](/docs/sdk). The example needs no Cloudflare account.
+**Pre-release.** The packages are in the repository. Start with [a local SQLite app](/docs/guides/set-up) or [try sync on two devices](/docs/sdk). Both run without a Cloudflare account.
 
 ## Build an app
 
 | Goal | Guide |
 | --- | --- |
 | Decide whether Mofu fits | [Introduction](/docs/introduction) and [How it works](/docs/how-it-works) |
+| Build a local app without a server | [Node, React, Vue, Svelte or Solid](/docs/guides/set-up) and [local ORM](/docs/sdk/local) |
 | Define tables and a Worker | [Generate your first SDK](/docs/sdk) |
 | Query local SQLite, subscribe and sync | [TypeScript, Swift, Kotlin and Rust](/docs/sdk/clients) |
 | Keep existing SQLite data | [Import and migrate](/docs/sdk/sqlite) |

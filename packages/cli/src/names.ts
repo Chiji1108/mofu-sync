@@ -32,8 +32,8 @@ export const camel = (s: string) => pascal(s).replace(/^./, (c) => c.toLowerCase
 export const builtins = new Set(
   (
     'Self Any AnyObject Never Unit Int Set String Data Date Instant TimeOnly DateOnly Int64 Double Bool Boolean Long ByteArray List Map ' +
-    'MofuDate MofuTime MofuID MofuEnum MofuRecord MofuTable MofuKey MofuColumn MofuActor MofuScope MofuSchema MofuRow MofuDatabase MofuClient MofuReference MofuInserts MofuScopes MofuSelection MofuFilter MofuValue MofuRequest MofuTransaction MofuReader MofuPage MofuRows MofuActor MofuOrder MofuUpload MofuError JSONValue MofuRecordStatus MofuRelated MofuIDTag ' +
-    'Codec Codecs SQLValue Bundle OpenOptions Uint8Array Record Element Scalar Attachment MofuSet MofuMap MofuElement MofuScalar MofuAttachment ' +
+    'MofuDate MofuTime MofuID MofuEnum MofuRecord MofuTable MofuKey MofuColumn MofuActor MofuScope MofuSchema MofuRow MofuDatabase MofuClient MofuReference MofuFamily MofuMany MofuFamilies MofuFamilyFirst MofuFamilyRows MofuChildSet MofuPlanStep MofuQueryProfile MofuQueryTrace MofuJoined MofuJoinedRows MofuJoinedFirst MofuInserts MofuScopes MofuSelectable MofuExpression MofuPair MofuTriple MofuProjection MofuProjectionFirst MofuProjectedRows MofuSelection MofuFilter MofuValue MofuRequest MofuTransaction MofuReader MofuPage MofuRows MofuActor MofuOrder MofuUpload MofuError MofuFieldRule MofuMutation MofuScopedMutation MofuInput MofuValidationIssue MofuValidationException MofuValidationError JSONValue MofuRecordStatus MofuRelated MofuIDTag ' +
+    'Queries Codec Codecs SQLValue Bundle OpenOptions Uint8Array Record Element Scalar Attachment MofuSet MofuMap MofuElement MofuScalar MofuAttachment ' +
     'Option None Some Ok Err Send Sync Result Clone Debug Eq PartialEq Ord PartialOrd Hash ValueCodec Row ReturnType'
   ).split(' '),
 )
@@ -49,7 +49,7 @@ export const reserved = new Set(
   (
     'Self abstract actorOfTable and arguments as associatedtype async await become bind box break by case ' +
     'catch class column columnsOfTable companion const constructor continue copy crate debugger decode ' +
-    'default defer deinit delete do dyn else encode enum equals eval export extension extern fallthrough ' +
+    'default defer deinit delete do dyn else encode enum equals eval export extension extern fallthrough fieldRules ' +
     'false fileprivate final finally fn for fun func function gen get guard hashCode if impl implements ' +
     'import in init inout instanceof interface internal is keyOfTable let loop macro match mod mofuTable ' +
     'mofuValues move mut nameOfTable new nil not null object open operator or override package precedencegroup ' +
@@ -72,10 +72,13 @@ export const top = (s: string) =>
     'tables',
     'bundle',
     'defineTable',
+    'searchable',
     'openDatabase',
     'actors',
     'serverTable',
     'ids',
+    'queries',
+    'mofuSql',
     'reference',
     'relations',
   ].includes(member(s))
@@ -86,7 +89,7 @@ export const distinct = (keys: string[], where: string) => {
 }
 
 const methods = new Set(
-  'actor scope sql request delivery watchDelivery syncPending readRequest snapshot query definitions tracking stop closed open tables db from insert observe fetch watch onFailedChange transaction atomic close sync hold write execute read file status clear failures key remove init shared changes access notify run projection'.split(
+  'actor scope sql request profile delivery watchDelivery syncPending readRequest snapshot query definitions tracking stop closing shutdown closed open tables db from find byKey insert insertMany upsert upsertMany writing writeRows observe observeRows reads fetch watch onFailedChange transaction atomic close sync hold write execute read file status clear failures key remove init shared changes access notify run projection'.split(
     ' ',
   ),
 )

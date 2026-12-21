@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { test } from 'node:test'
-import { database, scripts, sql } from './sql.ts'
+import { claim, database, scripts, sql } from './sql.ts'
 
 test('a widget writes with no SDK, with no outbox residue from a rolled-back transaction', (t) => {
   const dir = mkdtempSync(tmpdir() + '/mofu-widget-')
@@ -73,4 +73,27 @@ test('only an empty file replays a baseline. Adoption checks full DDL even when 
   assert.equal(check.get(baseline)?.action, 'adopt')
   db.exec('DROP TRIGGER notes; CREATE TRIGGER notes AFTER DELETE ON notes BEGIN SELECT 1; END')
   assert.equal(check.get(baseline)?.action, 'mismatch')
+})
+
+test('a local file acquires one replica id on the first committed sync migration', t => {
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  for (const statement of scripts('catalog')) db.exec(statement)
+  db.exec('CREATE TABLE tasks(title TEXT)')
+  const observer = db.prepare(sql('observe'))
+  for (const row of observer.all(JSON.stringify({ schema: { tables: [{ name: 'tasks' }] } }))) db.exec(String(row.statement))
+  db.exec("INSERT INTO tasks VALUES ('local')")
+  assert.equal(db.prepare("SELECT revision FROM mofu_versions WHERE name='tasks'").get()?.revision, 1)
+  const identity = () => ({ ...db.prepare('SELECT client,account FROM mofu_client').get() })
+  claim(db, '', 'me')
+  db.exec('BEGIN')
+  claim(db, 'attempt', 'me')
+  for (const statement of scripts('schema')) db.exec(statement)
+  db.exec('ROLLBACK')
+  assert.deepEqual(identity(), { client: '', account: 'me' })
+  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='mofu_outbox'").get(), undefined)
+  claim(db, 'original', 'me')
+  claim(db, 'another', 'me')
+  claim(db, '', 'me')
+  assert.deepEqual(identity(), { client: 'original', account: 'me' })
 })

@@ -3,7 +3,7 @@ import Foundation
 import MofuSync
 
 public enum Sync {
-  public static let schema = MofuSchema("{\"schema\":{\"version\":1,\"tables\":[{\"name\":\"patterns\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"id\",\"name\":\"PatternID\"}},{\"name\":\"label\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"start\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"time\"}},{\"name\":\"kind\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"default\":\"work\",\"logical\":{\"type\":\"enum\",\"name\":\"ShiftKind\",\"values\":[\"work\",\"leave\"]}},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"account\",\"paged\":true}},{\"name\":\"days\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"id\",\"name\":\"DayID\"}},{\"name\":\"date\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"date\"}},{\"name\":\"pattern\",\"kind\":\"text\",\"nullable\":true,\"local\":false,\"logical\":{\"type\":\"ref\",\"table\":\"patterns\",\"name\":\"PatternID\"}},{\"name\":\"updatedAt\",\"kind\":\"integer\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"instant\"}},{\"name\":\"reminder\",\"kind\":\"text\",\"nullable\":true,\"local\":true,\"logical\":{\"type\":\"time\"}},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"days_by_date\",\"columns\":[\"account\",\"date\"]}],\"sync\":{\"actor\":\"account\"}},{\"name\":\"patternOrder\",\"columns\":[{\"name\":\"pattern\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"ref\",\"table\":\"patterns\",\"name\":\"PatternID\"}},{\"name\":\"position\",\"kind\":\"integer\",\"nullable\":false,\"local\":false},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"pattern\"],\"indexes\":[],\"sync\":{\"actor\":\"account\"}},{\"name\":\"repeats\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"id\",\"name\":\"RepeatID\"}},{\"name\":\"pattern\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"ref\",\"table\":\"patterns\",\"name\":\"PatternID\"}},{\"name\":\"first\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"date\"}},{\"name\":\"intervalDays\",\"kind\":\"integer\",\"nullable\":false,\"local\":false},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"account\"}},{\"name\":\"coworkers\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"id\",\"name\":\"CoworkerID\"}},{\"name\":\"name\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"account\"}}]},\"definitions\":[{\"format\":1,\"digest\":\"8bc670d420fdc510\",\"manifest\":{\"actor\":\"account\",\"tables\":[{\"name\":\"patterns\",\"key\":[\"id\"],\"paged\":true,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/id/PatternID\"},{\"name\":\"label\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"},{\"name\":\"start\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/time\"},{\"name\":\"kind\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/enum/ShiftKind/work,leave\"}]},{\"name\":\"days\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/id/DayID\"},{\"name\":\"date\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/date\"},{\"name\":\"pattern\",\"type\":\"text\",\"nullable\":true,\"representation\":\"value\",\"format\":\"scalar/ref/PatternID/patterns\"},{\"name\":\"updatedAt\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/instant\"}]},{\"name\":\"patternOrder\",\"key\":[\"pattern\"],\"paged\":false,\"columns\":[{\"name\":\"pattern\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/ref/PatternID/patterns\"},{\"name\":\"position\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"repeats\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/id/RepeatID\"},{\"name\":\"pattern\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/ref/PatternID/patterns\"},{\"name\":\"first\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/date\"},{\"name\":\"intervalDays\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"coworkers\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/id/CoworkerID\"},{\"name\":\"name\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]}]}}],\"migrations\":[{\"name\":\"0000_initial\",\"checksum\":\"79fbb5b88329abf031b977db0f353aad2bb67f84fe569e79db4c4b4463f9e3e4\",\"statements\":[\"CREATE TABLE \\\"patterns\\\" (\\n  \\\"id\\\" TEXT NOT NULL CHECK (\\\"id\\\" IS NULL OR (typeof(\\\"id\\\")='text' AND instr(\\\"id\\\",char(0))=0 AND length(\\\"id\\\")>0)),\\n  \\\"label\\\" TEXT NOT NULL,\\n  \\\"start\\\" TEXT NOT NULL CHECK (\\\"start\\\" IS NULL OR (typeof(\\\"start\\\")='text' AND instr(\\\"start\\\",char(0))=0 AND \\\"start\\\" GLOB '[0-2][0-9]:[0-5][0-9]:[0-5][0-9]' AND \\\"start\\\"<'24')),\\n  \\\"kind\\\" TEXT NOT NULL DEFAULT 'work' CHECK (\\\"kind\\\" IS NULL OR (typeof(\\\"kind\\\")='text' AND instr(\\\"kind\\\",char(0))=0 AND \\\"kind\\\" IN ('work', 'leave'))),\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"days\\\" (\\n  \\\"id\\\" TEXT NOT NULL CHECK (\\\"id\\\" IS NULL OR (typeof(\\\"id\\\")='text' AND instr(\\\"id\\\",char(0))=0 AND length(\\\"id\\\")>0)),\\n  \\\"date\\\" TEXT NOT NULL CHECK (\\\"date\\\" IS NULL OR (typeof(\\\"date\\\")='text' AND instr(\\\"date\\\",char(0))=0 AND length(\\\"date\\\")=10 AND substr(\\\"date\\\",1,4)>='0001' AND date(\\\"date\\\",'+0 days') IS \\\"date\\\")),\\n  \\\"pattern\\\" TEXT CHECK (\\\"pattern\\\" IS NULL OR (typeof(\\\"pattern\\\")='text' AND instr(\\\"pattern\\\",char(0))=0 AND length(\\\"pattern\\\")>0)),\\n  \\\"updatedAt\\\" INTEGER NOT NULL CHECK (\\\"updatedAt\\\" IS NULL OR (typeof(\\\"updatedAt\\\")='integer' AND \\\"updatedAt\\\" BETWEEN -62135596800000 AND 253402300799999)),\\n  \\\"reminder\\\" TEXT CHECK (\\\"reminder\\\" IS NULL OR (typeof(\\\"reminder\\\")='text' AND instr(\\\"reminder\\\",char(0))=0 AND \\\"reminder\\\" GLOB '[0-2][0-9]:[0-5][0-9]:[0-5][0-9]' AND \\\"reminder\\\"<'24')),\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"patternOrder\\\" (\\n  \\\"pattern\\\" TEXT NOT NULL CHECK (\\\"pattern\\\" IS NULL OR (typeof(\\\"pattern\\\")='text' AND instr(\\\"pattern\\\",char(0))=0 AND length(\\\"pattern\\\")>0)),\\n  \\\"position\\\" INTEGER NOT NULL,\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"pattern\\\")\\n);\",\"CREATE TABLE \\\"repeats\\\" (\\n  \\\"id\\\" TEXT NOT NULL CHECK (\\\"id\\\" IS NULL OR (typeof(\\\"id\\\")='text' AND instr(\\\"id\\\",char(0))=0 AND length(\\\"id\\\")>0)),\\n  \\\"pattern\\\" TEXT NOT NULL CHECK (\\\"pattern\\\" IS NULL OR (typeof(\\\"pattern\\\")='text' AND instr(\\\"pattern\\\",char(0))=0 AND length(\\\"pattern\\\")>0)),\\n  \\\"first\\\" TEXT NOT NULL CHECK (\\\"first\\\" IS NULL OR (typeof(\\\"first\\\")='text' AND instr(\\\"first\\\",char(0))=0 AND length(\\\"first\\\")=10 AND substr(\\\"first\\\",1,4)>='0001' AND date(\\\"first\\\",'+0 days') IS \\\"first\\\")),\\n  \\\"intervalDays\\\" INTEGER NOT NULL,\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"coworkers\\\" (\\n  \\\"id\\\" TEXT NOT NULL CHECK (\\\"id\\\" IS NULL OR (typeof(\\\"id\\\")='text' AND instr(\\\"id\\\",char(0))=0 AND length(\\\"id\\\")>0)),\\n  \\\"name\\\" TEXT NOT NULL,\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE INDEX \\\"days_by_date\\\" ON \\\"days\\\" (\\\"account\\\", \\\"date\\\");\"]}]}")
+  public static let schema = MofuSchema("{\"schema\":{\"version\":1,\"tables\":[{\"name\":\"patterns\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"id\",\"name\":\"PatternID\"}},{\"name\":\"label\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"constraints\":{\"minLength\":1,\"maxLength\":80}},{\"name\":\"start\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"time\"}},{\"name\":\"kind\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"default\":\"work\",\"logical\":{\"type\":\"enum\",\"name\":\"ShiftKind\",\"values\":[\"work\",\"leave\"]}},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"account\",\"paged\":true}},{\"name\":\"days\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"id\",\"name\":\"DayID\"}},{\"name\":\"date\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"date\"}},{\"name\":\"pattern\",\"kind\":\"text\",\"nullable\":true,\"local\":false,\"logical\":{\"type\":\"ref\",\"table\":\"patterns\",\"name\":\"PatternID\"}},{\"name\":\"updatedAt\",\"kind\":\"integer\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"instant\"}},{\"name\":\"reminder\",\"kind\":\"text\",\"nullable\":true,\"local\":true,\"logical\":{\"type\":\"time\"}},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[{\"name\":\"days_by_date\",\"columns\":[\"account\",\"date\"]},{\"name\":\"days_by_pattern\",\"columns\":[\"account\",\"pattern\"]}],\"sync\":{\"actor\":\"account\"}},{\"name\":\"patternOrder\",\"columns\":[{\"name\":\"pattern\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"ref\",\"table\":\"patterns\",\"name\":\"PatternID\"}},{\"name\":\"position\",\"kind\":\"integer\",\"nullable\":false,\"local\":false},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"pattern\"],\"indexes\":[],\"sync\":{\"actor\":\"account\"}},{\"name\":\"repeats\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"id\",\"name\":\"RepeatID\"}},{\"name\":\"pattern\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"ref\",\"table\":\"patterns\",\"name\":\"PatternID\"}},{\"name\":\"first\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"date\"}},{\"name\":\"intervalDays\",\"kind\":\"integer\",\"nullable\":false,\"local\":false,\"constraints\":{\"exclusiveMinimum\":0}},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"account\"}},{\"name\":\"assignments\",\"columns\":[{\"name\":\"account\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"day\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"ref\",\"table\":\"days\",\"name\":\"DayID\"}},{\"name\":\"coworker\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"ref\",\"table\":\"coworkers\",\"name\":\"CoworkerID\"}},{\"name\":\"role\",\"kind\":\"text\",\"nullable\":false,\"local\":false}],\"key\":[\"account\",\"day\",\"coworker\"],\"indexes\":[{\"name\":\"by_coworker\",\"columns\":[\"account\",\"coworker\"]}],\"sync\":{\"actor\":\"account\"}},{\"name\":\"coworkers\",\"columns\":[{\"name\":\"id\",\"kind\":\"text\",\"nullable\":false,\"local\":false,\"logical\":{\"type\":\"id\",\"name\":\"CoworkerID\"}},{\"name\":\"name\",\"kind\":\"text\",\"nullable\":false,\"local\":false},{\"name\":\"account\",\"kind\":\"text\",\"nullable\":true,\"local\":false}],\"key\":[\"id\"],\"indexes\":[],\"sync\":{\"actor\":\"account\"}}]},\"definitions\":[{\"format\":1,\"digest\":\"fd4de8548fcf82a4\",\"manifest\":{\"actor\":\"account\",\"tables\":[{\"name\":\"patterns\",\"key\":[\"id\"],\"paged\":true,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/id/PatternID\"},{\"name\":\"label\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/v1/text//minLength=1,maxLength=80\"},{\"name\":\"start\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/time\"},{\"name\":\"kind\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/enum/ShiftKind/work,leave\"}]},{\"name\":\"days\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/id/DayID\"},{\"name\":\"date\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/date\"},{\"name\":\"pattern\",\"type\":\"text\",\"nullable\":true,\"representation\":\"value\",\"format\":\"scalar/ref/PatternID/patterns\"},{\"name\":\"updatedAt\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/instant\"}]},{\"name\":\"patternOrder\",\"key\":[\"pattern\"],\"paged\":false,\"columns\":[{\"name\":\"pattern\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/ref/PatternID/patterns\"},{\"name\":\"position\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"repeats\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/id/RepeatID\"},{\"name\":\"pattern\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/ref/PatternID/patterns\"},{\"name\":\"first\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/date\"},{\"name\":\"intervalDays\",\"type\":\"integer\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/v1/integer//exclusiveMinimum=0\"}]},{\"name\":\"assignments\",\"key\":[\"day\",\"coworker\"],\"paged\":false,\"columns\":[{\"name\":\"day\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/ref/DayID/days\"},{\"name\":\"coworker\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/ref/CoworkerID/coworkers\"},{\"name\":\"role\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]},{\"name\":\"coworkers\",\"key\":[\"id\"],\"paged\":false,\"columns\":[{\"name\":\"id\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\",\"format\":\"scalar/id/CoworkerID\"},{\"name\":\"name\",\"type\":\"text\",\"nullable\":false,\"representation\":\"value\"}]}]}}],\"migrations\":[{\"name\":\"0000_initial\",\"checksum\":\"79fbb5b88329abf031b977db0f353aad2bb67f84fe569e79db4c4b4463f9e3e4\",\"statements\":[\"CREATE TABLE \\\"patterns\\\" (\\n  \\\"id\\\" TEXT NOT NULL CHECK (\\\"id\\\" IS NULL OR (typeof(\\\"id\\\")='text' AND instr(\\\"id\\\",char(0))=0 AND length(\\\"id\\\")>0)),\\n  \\\"label\\\" TEXT NOT NULL,\\n  \\\"start\\\" TEXT NOT NULL CHECK (\\\"start\\\" IS NULL OR (typeof(\\\"start\\\")='text' AND instr(\\\"start\\\",char(0))=0 AND \\\"start\\\" GLOB '[0-2][0-9]:[0-5][0-9]:[0-5][0-9]' AND \\\"start\\\"<'24')),\\n  \\\"kind\\\" TEXT NOT NULL DEFAULT 'work' CHECK (\\\"kind\\\" IS NULL OR (typeof(\\\"kind\\\")='text' AND instr(\\\"kind\\\",char(0))=0 AND \\\"kind\\\" IN ('work', 'leave'))),\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"days\\\" (\\n  \\\"id\\\" TEXT NOT NULL CHECK (\\\"id\\\" IS NULL OR (typeof(\\\"id\\\")='text' AND instr(\\\"id\\\",char(0))=0 AND length(\\\"id\\\")>0)),\\n  \\\"date\\\" TEXT NOT NULL CHECK (\\\"date\\\" IS NULL OR (typeof(\\\"date\\\")='text' AND instr(\\\"date\\\",char(0))=0 AND length(\\\"date\\\")=10 AND substr(\\\"date\\\",1,4)>='0001' AND date(\\\"date\\\",'+0 days') IS \\\"date\\\")),\\n  \\\"pattern\\\" TEXT CHECK (\\\"pattern\\\" IS NULL OR (typeof(\\\"pattern\\\")='text' AND instr(\\\"pattern\\\",char(0))=0 AND length(\\\"pattern\\\")>0)),\\n  \\\"updatedAt\\\" INTEGER NOT NULL CHECK (\\\"updatedAt\\\" IS NULL OR (typeof(\\\"updatedAt\\\")='integer' AND \\\"updatedAt\\\" BETWEEN -62135596800000 AND 253402300799999)),\\n  \\\"reminder\\\" TEXT CHECK (\\\"reminder\\\" IS NULL OR (typeof(\\\"reminder\\\")='text' AND instr(\\\"reminder\\\",char(0))=0 AND \\\"reminder\\\" GLOB '[0-2][0-9]:[0-5][0-9]:[0-5][0-9]' AND \\\"reminder\\\"<'24')),\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"patternOrder\\\" (\\n  \\\"pattern\\\" TEXT NOT NULL CHECK (\\\"pattern\\\" IS NULL OR (typeof(\\\"pattern\\\")='text' AND instr(\\\"pattern\\\",char(0))=0 AND length(\\\"pattern\\\")>0)),\\n  \\\"position\\\" INTEGER NOT NULL,\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"pattern\\\")\\n);\",\"CREATE TABLE \\\"repeats\\\" (\\n  \\\"id\\\" TEXT NOT NULL CHECK (\\\"id\\\" IS NULL OR (typeof(\\\"id\\\")='text' AND instr(\\\"id\\\",char(0))=0 AND length(\\\"id\\\")>0)),\\n  \\\"pattern\\\" TEXT NOT NULL CHECK (\\\"pattern\\\" IS NULL OR (typeof(\\\"pattern\\\")='text' AND instr(\\\"pattern\\\",char(0))=0 AND length(\\\"pattern\\\")>0)),\\n  \\\"first\\\" TEXT NOT NULL CHECK (\\\"first\\\" IS NULL OR (typeof(\\\"first\\\")='text' AND instr(\\\"first\\\",char(0))=0 AND length(\\\"first\\\")=10 AND substr(\\\"first\\\",1,4)>='0001' AND date(\\\"first\\\",'+0 days') IS \\\"first\\\")),\\n  \\\"intervalDays\\\" INTEGER NOT NULL,\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE TABLE \\\"coworkers\\\" (\\n  \\\"id\\\" TEXT NOT NULL CHECK (\\\"id\\\" IS NULL OR (typeof(\\\"id\\\")='text' AND instr(\\\"id\\\",char(0))=0 AND length(\\\"id\\\")>0)),\\n  \\\"name\\\" TEXT NOT NULL,\\n  \\\"account\\\" TEXT,\\n  PRIMARY KEY (\\\"id\\\")\\n);\",\"CREATE INDEX \\\"days_by_date\\\" ON \\\"days\\\" (\\\"account\\\", \\\"date\\\");\"]},{\"name\":\"0001_field_rules\",\"checksum\":\"a50c5d78fdfb9ca015bd8f6831df381ad5dcfb603d1360b7c5e30ebde6853201\",\"statements\":[\"CREATE TABLE \\\"_mofu_validate\\\" (failed INTEGER, CONSTRAINT \\\"mofu:type:patterns.label\\\" CHECK (failed<>0), CONSTRAINT \\\"mofu:unicode:patterns.label\\\" CHECK (failed<>1), CONSTRAINT \\\"mofu:minLength:patterns.label\\\" CHECK (failed<>2), CONSTRAINT \\\"mofu:maxLength:patterns.label\\\" CHECK (failed<>3));\",\"INSERT INTO \\\"_mofu_validate\\\" SELECT failed FROM (SELECT CASE WHEN NOT (\\\"label\\\" IS NULL OR (typeof(\\\"label\\\")='text')) THEN 0 WHEN NOT (\\\"label\\\" IS NULL OR (instr(\\\"label\\\",char(0))=0)) THEN 1 WHEN NOT (\\\"label\\\" IS NULL OR (length(\\\"label\\\")>=1)) THEN 2 WHEN NOT (\\\"label\\\" IS NULL OR (length(\\\"label\\\")<=80)) THEN 3 END AS failed FROM \\\"patterns\\\") WHERE failed IS NOT NULL LIMIT 1;\",\"DROP TABLE \\\"_mofu_validate\\\";\",\"CREATE TRIGGER \\\"_mofu_check_insert_e69216fe124f6b586bea\\\" BEFORE INSERT ON \\\"patterns\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"label\\\" IS NULL OR (typeof(NEW.\\\"label\\\")='text')) THEN RAISE(ABORT,'mofu:type:patterns.label')\\n    WHEN NOT (NEW.\\\"label\\\" IS NULL OR (instr(NEW.\\\"label\\\",char(0))=0)) THEN RAISE(ABORT,'mofu:unicode:patterns.label')\\n    WHEN NOT (NEW.\\\"label\\\" IS NULL OR (length(NEW.\\\"label\\\")>=1)) THEN RAISE(ABORT,'mofu:minLength:patterns.label')\\n    WHEN NOT (NEW.\\\"label\\\" IS NULL OR (length(NEW.\\\"label\\\")<=80)) THEN RAISE(ABORT,'mofu:maxLength:patterns.label')\\n  END;\\nEND;\",\"CREATE TRIGGER \\\"_mofu_check_update_e69216fe124f6b586bea\\\" BEFORE UPDATE OF \\\"label\\\" ON \\\"patterns\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"label\\\" IS NULL OR (typeof(NEW.\\\"label\\\")='text')) THEN RAISE(ABORT,'mofu:type:patterns.label')\\n    WHEN NOT (NEW.\\\"label\\\" IS NULL OR (instr(NEW.\\\"label\\\",char(0))=0)) THEN RAISE(ABORT,'mofu:unicode:patterns.label')\\n    WHEN NOT (NEW.\\\"label\\\" IS NULL OR (length(NEW.\\\"label\\\")>=1)) THEN RAISE(ABORT,'mofu:minLength:patterns.label')\\n    WHEN NOT (NEW.\\\"label\\\" IS NULL OR (length(NEW.\\\"label\\\")<=80)) THEN RAISE(ABORT,'mofu:maxLength:patterns.label')\\n  END;\\nEND;\",\"CREATE TABLE \\\"_mofu_validate\\\" (failed INTEGER, CONSTRAINT \\\"mofu:type:repeats.intervalDays\\\" CHECK (failed<>0), CONSTRAINT \\\"mofu:exclusiveMinimum:repeats.intervalDays\\\" CHECK (failed<>1));\",\"INSERT INTO \\\"_mofu_validate\\\" SELECT failed FROM (SELECT CASE WHEN NOT (\\\"intervalDays\\\" IS NULL OR (typeof(\\\"intervalDays\\\")='integer' AND \\\"intervalDays\\\" BETWEEN -9007199254740991 AND 9007199254740991)) THEN 0 WHEN NOT (\\\"intervalDays\\\" IS NULL OR (\\\"intervalDays\\\">0)) THEN 1 END AS failed FROM \\\"repeats\\\") WHERE failed IS NOT NULL LIMIT 1;\",\"DROP TABLE \\\"_mofu_validate\\\";\",\"CREATE TRIGGER \\\"_mofu_check_insert_ddde0c523b2c76ba7f34\\\" BEFORE INSERT ON \\\"repeats\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"intervalDays\\\" IS NULL OR (typeof(NEW.\\\"intervalDays\\\")='integer' AND NEW.\\\"intervalDays\\\" BETWEEN -9007199254740991 AND 9007199254740991)) THEN RAISE(ABORT,'mofu:type:repeats.intervalDays')\\n    WHEN NOT (NEW.\\\"intervalDays\\\" IS NULL OR (NEW.\\\"intervalDays\\\">0)) THEN RAISE(ABORT,'mofu:exclusiveMinimum:repeats.intervalDays')\\n  END;\\nEND;\",\"CREATE TRIGGER \\\"_mofu_check_update_ddde0c523b2c76ba7f34\\\" BEFORE UPDATE OF \\\"intervalDays\\\" ON \\\"repeats\\\"\\nBEGIN\\n  SELECT CASE\\n    WHEN NOT (NEW.\\\"intervalDays\\\" IS NULL OR (typeof(NEW.\\\"intervalDays\\\")='integer' AND NEW.\\\"intervalDays\\\" BETWEEN -9007199254740991 AND 9007199254740991)) THEN RAISE(ABORT,'mofu:type:repeats.intervalDays')\\n    WHEN NOT (NEW.\\\"intervalDays\\\" IS NULL OR (NEW.\\\"intervalDays\\\">0)) THEN RAISE(ABORT,'mofu:exclusiveMinimum:repeats.intervalDays')\\n  END;\\nEND;\"]},{\"name\":\"0002_assignments\",\"checksum\":\"9d57563ed95cf71dda8f4e3d7192ad6e7d52051bf4171d42876bfe46167a8c96\",\"statements\":[\"CREATE TABLE \\\"assignments\\\" (\\n  \\\"account\\\" TEXT NOT NULL,\\n  \\\"day\\\" TEXT NOT NULL CHECK (\\\"day\\\" IS NULL OR (typeof(\\\"day\\\")='text' AND instr(\\\"day\\\",char(0))=0 AND length(\\\"day\\\")>0)),\\n  \\\"coworker\\\" TEXT NOT NULL CHECK (\\\"coworker\\\" IS NULL OR (typeof(\\\"coworker\\\")='text' AND instr(\\\"coworker\\\",char(0))=0 AND length(\\\"coworker\\\")>0)),\\n  \\\"role\\\" TEXT NOT NULL,\\n  PRIMARY KEY (\\\"account\\\", \\\"day\\\", \\\"coworker\\\")\\n);\",\"CREATE INDEX \\\"days_by_pattern\\\" ON \\\"days\\\" (\\\"account\\\", \\\"pattern\\\");\",\"CREATE INDEX \\\"by_coworker\\\" ON \\\"assignments\\\" (\\\"account\\\", \\\"coworker\\\");\"]}]}")
   public static let account = MofuActor("account")
 }
 
@@ -49,6 +49,10 @@ public extension MofuScope {
     let record = RepeatsRow(id: id, pattern: pattern, first: first, intervalDays: intervalDays, account: self.id)
     try await self.insert(record, into: Repeats.table)
   }
+  func insertAssignments(day: DayID, coworker: CoworkerID, role: String) async throws {
+    let record = AssignmentsRow(account: self.id, day: day, coworker: coworker, role: role)
+    try await self.insert(record, into: Assignments.table)
+  }
   func insertCoworkers(id: CoworkerID, name: String) async throws {
     let record = CoworkersRow(id: id, name: name, account: self.id)
     try await self.insert(record, into: Coworkers.table)
@@ -72,6 +76,10 @@ public extension MofuTransaction {
     let record = RepeatsRow(id: id, pattern: pattern, first: first, intervalDays: intervalDays, account: try self.actorID(Sync.account))
     try self.insert(record, into: Repeats.table)
   }
+  func insertAssignments(day: DayID, coworker: CoworkerID, role: String) throws {
+    let record = AssignmentsRow(account: try self.actorID(Sync.account), day: day, coworker: coworker, role: role)
+    try self.insert(record, into: Assignments.table)
+  }
   func insertCoworkers(id: CoworkerID, name: String) throws {
     let record = CoworkersRow(id: id, name: name, account: try self.actorID(Sync.account))
     try self.insert(record, into: Coworkers.table)
@@ -85,6 +93,14 @@ public struct PatternsRow: MofuRecord {
   public var kind: ShiftKind
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard SQLValue.text(lhs.label) == SQLValue.text(rhs.label) else { return false }
+    guard lhs.start == rhs.start else { return false }
+    guard lhs.kind == rhs.kind else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: PatternID,
     label: String,
@@ -113,9 +129,21 @@ public struct PatternsRow: MofuRecord {
 }
 
 public enum Patterns {
-  public static let table = MofuTable<PatternsRow>("patterns", columns: ["id", "label", "start", "kind", "account"], key: ["id"], actor: "account")
+  public static let table = MofuTable<PatternsRow>("patterns", columns: ["id", "label", "start", "kind", "account"], key: ["id"], actor: "account", rules: [
+    .init("id", required: true, nullable: false),
+    .init("label", required: true, nullable: false, limits: ["minLength": 1, "maxLength": 80]),
+    .init("start", required: true, nullable: false),
+    .init("kind", required: false, nullable: false),
+    .init("account", required: false, nullable: true),
+  ])
+  public static func input(id: PatternID, label: String, start: MofuTime) -> MofuInput<PatternsRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.label, label)
+      .set(Self.start, start)
+  }
   public static func key(id: PatternID) -> MofuKey<PatternsRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<PatternsRow, PatternID>("id")
   public static let label = MofuColumn<PatternsRow, String>("label")
@@ -132,6 +160,15 @@ public struct DaysRow: MofuRecord {
   public var reminder: MofuTime?
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard lhs.date == rhs.date else { return false }
+    guard lhs.pattern == rhs.pattern else { return false }
+    guard lhs.updatedAt == rhs.updatedAt else { return false }
+    guard lhs.reminder == rhs.reminder else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: DayID,
     date: MofuDate,
@@ -163,11 +200,24 @@ public struct DaysRow: MofuRecord {
 }
 
 public enum Days {
-  public static let table = MofuTable<DaysRow>("days", columns: ["id", "date", "pattern", "updatedAt", "reminder", "account"], key: ["id"], actor: "account")
-  public static func key(id: DayID) -> MofuKey<DaysRow> {
-    MofuKey([id])
+  public static let table = MofuTable<DaysRow>("days", columns: ["id", "date", "pattern", "updatedAt", "reminder", "account"], key: ["id"], actor: "account", rules: [
+    .init("id", required: true, nullable: false),
+    .init("date", required: true, nullable: false),
+    .init("pattern", required: false, nullable: true),
+    .init("updatedAt", required: true, nullable: false),
+    .init("reminder", required: false, nullable: true),
+    .init("account", required: false, nullable: true),
+  ])
+  public static func input(id: DayID, date: MofuDate, updatedAt: Date) -> MofuInput<DaysRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.date, date)
+      .set(Self.updatedAt, updatedAt)
   }
-  public static let patternRelation = MofuReference<DaysRow, PatternsRow, PatternID>("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"days\".\"pattern\" AND \"_mofu_ref_4\" IS \"days\".\"account\"", column: 2, key: 0, source: table, target: Patterns.table)
+  public static func key(id: DayID) -> MofuKey<DaysRow> {
+    MofuKey(Self.table, [id])
+  }
+  public static let patternRelation = MofuReference<DaysRow, PatternsRow, PatternID>("SELECT \"days\".\"id\",\"days\".\"date\",\"days\".\"pattern\",\"days\".\"updatedAt\",\"days\".\"reminder\",\"days\".\"account\",_mofu_ref.* FROM \"days\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"days\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"days\".\"account\"", column: 2, key: 0, source: table, target: Patterns.table)
   public static let id = MofuColumn<DaysRow, DayID>("id")
   public static let date = MofuColumn<DaysRow, MofuDate>("date")
   public static let pattern = MofuColumn<DaysRow, PatternID?>("pattern")
@@ -181,6 +231,12 @@ public struct PatternOrderRow: MofuRecord {
   public var position: Int64
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.pattern == rhs.pattern else { return false }
+    guard lhs.position == rhs.position else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     pattern: PatternID,
     position: Int64,
@@ -203,11 +259,20 @@ public struct PatternOrderRow: MofuRecord {
 }
 
 public enum PatternOrder {
-  public static let table = MofuTable<PatternOrderRow>("patternOrder", columns: ["pattern", "position", "account"], key: ["pattern"], actor: "account")
-  public static func key(pattern: PatternID) -> MofuKey<PatternOrderRow> {
-    MofuKey([pattern])
+  public static let table = MofuTable<PatternOrderRow>("patternOrder", columns: ["pattern", "position", "account"], key: ["pattern"], actor: "account", rules: [
+    .init("pattern", required: true, nullable: false),
+    .init("position", required: true, nullable: false),
+    .init("account", required: false, nullable: true),
+  ])
+  public static func input(pattern: PatternID, position: Int64) -> MofuInput<PatternOrderRow> {
+    MofuInput(Self.table)
+      .set(Self.pattern, pattern)
+      .set(Self.position, position)
   }
-  public static let patternRelation = MofuReference<PatternOrderRow, PatternsRow, PatternID>("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" IS \"patternOrder\".\"account\"", column: 0, key: 0, source: table, target: Patterns.table)
+  public static func key(pattern: PatternID) -> MofuKey<PatternOrderRow> {
+    MofuKey(Self.table, [pattern])
+  }
+  public static let patternRelation = MofuReference<PatternOrderRow, PatternsRow, PatternID>("SELECT \"patternOrder\".\"pattern\",\"patternOrder\".\"position\",\"patternOrder\".\"account\",_mofu_ref.* FROM \"patternOrder\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"patternOrder\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"patternOrder\".\"account\"", column: 0, key: 0, source: table, target: Patterns.table)
   public static let pattern = MofuColumn<PatternOrderRow, PatternID>("pattern")
   public static let position = MofuColumn<PatternOrderRow, Int64>("position")
   public static let account = MofuColumn<PatternOrderRow, String?>("account")
@@ -220,6 +285,14 @@ public struct RepeatsRow: MofuRecord {
   public var intervalDays: Int64
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard lhs.pattern == rhs.pattern else { return false }
+    guard lhs.first == rhs.first else { return false }
+    guard lhs.intervalDays == rhs.intervalDays else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: RepeatID,
     pattern: PatternID,
@@ -248,11 +321,24 @@ public struct RepeatsRow: MofuRecord {
 }
 
 public enum Repeats {
-  public static let table = MofuTable<RepeatsRow>("repeats", columns: ["id", "pattern", "first", "intervalDays", "account"], key: ["id"], actor: "account")
-  public static func key(id: RepeatID) -> MofuKey<RepeatsRow> {
-    MofuKey([id])
+  public static let table = MofuTable<RepeatsRow>("repeats", columns: ["id", "pattern", "first", "intervalDays", "account"], key: ["id"], actor: "account", rules: [
+    .init("id", required: true, nullable: false),
+    .init("pattern", required: true, nullable: false),
+    .init("first", required: true, nullable: false),
+    .init("intervalDays", required: true, nullable: false, limits: ["exclusiveMinimum": 0]),
+    .init("account", required: false, nullable: true),
+  ])
+  public static func input(id: RepeatID, pattern: PatternID, first: MofuDate, intervalDays: Int64) -> MofuInput<RepeatsRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.pattern, pattern)
+      .set(Self.first, first)
+      .set(Self.intervalDays, intervalDays)
   }
-  public static let patternRelation = MofuReference<RepeatsRow, PatternsRow, PatternID>("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" IS \"repeats\".\"account\"", column: 1, key: 0, source: table, target: Patterns.table)
+  public static func key(id: RepeatID) -> MofuKey<RepeatsRow> {
+    MofuKey(Self.table, [id])
+  }
+  public static let patternRelation = MofuReference<RepeatsRow, PatternsRow, PatternID>("SELECT \"repeats\".\"id\",\"repeats\".\"pattern\",\"repeats\".\"first\",\"repeats\".\"intervalDays\",\"repeats\".\"account\",_mofu_ref.* FROM \"repeats\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"label\" AS \"_mofu_ref_1\",\"start\" AS \"_mofu_ref_2\",\"kind\" AS \"_mofu_ref_3\",\"account\" AS \"_mofu_ref_4\" FROM \"patterns\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"repeats\".\"pattern\" AND \"_mofu_ref_4\" COLLATE BINARY IS \"repeats\".\"account\"", column: 1, key: 0, source: table, target: Patterns.table)
   public static let id = MofuColumn<RepeatsRow, RepeatID>("id")
   public static let pattern = MofuColumn<RepeatsRow, PatternID>("pattern")
   public static let first = MofuColumn<RepeatsRow, MofuDate>("first")
@@ -260,11 +346,78 @@ public enum Repeats {
   public static let account = MofuColumn<RepeatsRow, String?>("account")
 }
 
+public struct AssignmentsRow: MofuRecord {
+  public var account: String
+  public var day: DayID
+  public var coworker: CoworkerID
+  public var role: String
+
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard SQLValue.text(lhs.account) == SQLValue.text(rhs.account) else { return false }
+    guard lhs.day == rhs.day else { return false }
+    guard lhs.coworker == rhs.coworker else { return false }
+    guard SQLValue.text(lhs.role) == SQLValue.text(rhs.role) else { return false }
+    return true
+  }
+  public init(
+    account: String,
+    day: DayID,
+    coworker: CoworkerID,
+    role: String
+  ) {
+    self.account = account
+    self.day = day
+    self.coworker = coworker
+    self.role = role
+  }
+
+  public init(mofuRow: MofuRow) throws {
+    self.account = try mofuRow.decode(0)
+    self.day = try mofuRow.decode(1)
+    self.coworker = try mofuRow.decode(2)
+    self.role = try mofuRow.decode(3)
+  }
+
+  public func mofuValues() throws -> [SQLValue] {
+    try [self.account.sqlValue(), self.day.sqlValue(), self.coworker.sqlValue(), self.role.sqlValue()]
+  }
+}
+
+public enum Assignments {
+  public static let table = MofuTable<AssignmentsRow>("assignments", columns: ["account", "day", "coworker", "role"], key: ["account", "day", "coworker"], actor: "account", rules: [
+    .init("account", required: true, nullable: false),
+    .init("day", required: true, nullable: false),
+    .init("coworker", required: true, nullable: false),
+    .init("role", required: true, nullable: false),
+  ])
+  public static func input(day: DayID, coworker: CoworkerID, role: String) -> MofuInput<AssignmentsRow> {
+    MofuInput(Self.table)
+      .set(Self.day, day)
+      .set(Self.coworker, coworker)
+      .set(Self.role, role)
+  }
+  public static func key(day: DayID, coworker: CoworkerID) -> MofuKey<AssignmentsRow> {
+    MofuKey(Self.table, [day, coworker])
+  }
+  public static let dayRelation = MofuReference<AssignmentsRow, DaysRow, DayID>("SELECT \"assignments\".\"account\",\"assignments\".\"day\",\"assignments\".\"coworker\",\"assignments\".\"role\",_mofu_ref.* FROM \"assignments\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"date\" AS \"_mofu_ref_1\",\"pattern\" AS \"_mofu_ref_2\",\"updatedAt\" AS \"_mofu_ref_3\",\"reminder\" AS \"_mofu_ref_4\",\"account\" AS \"_mofu_ref_5\" FROM \"days\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"assignments\".\"day\" AND \"_mofu_ref_5\" COLLATE BINARY IS \"assignments\".\"account\"", column: 1, key: 0, source: table, target: Days.table)
+  public static let coworkerRelation = MofuReference<AssignmentsRow, CoworkersRow, CoworkerID>("SELECT \"assignments\".\"account\",\"assignments\".\"day\",\"assignments\".\"coworker\",\"assignments\".\"role\",_mofu_ref.* FROM \"assignments\" LEFT JOIN (SELECT \"id\" AS \"_mofu_ref_0\",\"name\" AS \"_mofu_ref_1\",\"account\" AS \"_mofu_ref_2\" FROM \"coworkers\") AS _mofu_ref ON \"_mofu_ref_0\" COLLATE BINARY = \"assignments\".\"coworker\" AND \"_mofu_ref_2\" COLLATE BINARY IS \"assignments\".\"account\"", column: 2, key: 0, source: table, target: Coworkers.table)
+  public static let account = MofuColumn<AssignmentsRow, String>("account")
+  public static let day = MofuColumn<AssignmentsRow, DayID>("day")
+  public static let coworker = MofuColumn<AssignmentsRow, CoworkerID>("coworker")
+  public static let role = MofuColumn<AssignmentsRow, String>("role")
+}
+
 public struct CoworkersRow: MofuRecord {
   public var id: CoworkerID
   public var name: String
   public var account: String?
 
+  public static func == (lhs: Self, rhs: Self) -> Bool {
+    guard lhs.id == rhs.id else { return false }
+    guard SQLValue.text(lhs.name) == SQLValue.text(rhs.name) else { return false }
+    guard lhs.account.map(SQLValue.text) == rhs.account.map(SQLValue.text) else { return false }
+    return true
+  }
   public init(
     id: CoworkerID,
     name: String,
@@ -287,11 +440,47 @@ public struct CoworkersRow: MofuRecord {
 }
 
 public enum Coworkers {
-  public static let table = MofuTable<CoworkersRow>("coworkers", columns: ["id", "name", "account"], key: ["id"], actor: "account")
+  public static let table = MofuTable<CoworkersRow>("coworkers", columns: ["id", "name", "account"], key: ["id"], actor: "account", rules: [
+    .init("id", required: true, nullable: false),
+    .init("name", required: true, nullable: false),
+    .init("account", required: false, nullable: true),
+  ])
+  public static func input(id: CoworkerID, name: String) -> MofuInput<CoworkersRow> {
+    MofuInput(Self.table)
+      .set(Self.id, id)
+      .set(Self.name, name)
+  }
   public static func key(id: CoworkerID) -> MofuKey<CoworkersRow> {
-    MofuKey([id])
+    MofuKey(Self.table, [id])
   }
   public static let id = MofuColumn<CoworkersRow, CoworkerID>("id")
   public static let name = MofuColumn<CoworkersRow, String>("name")
   public static let account = MofuColumn<CoworkersRow, String?>("account")
+}
+
+public enum Queries {
+  public struct Agenda: MofuRequest {
+    public struct Row: Equatable, Sendable {
+      public let id: DayID
+      public let date: MofuDate
+      public let pattern: PatternID?
+      public let reminder: MofuTime?
+    }
+    public let start: MofuDate
+    public let end: MofuDate
+    public init(start: MofuDate, end: MofuDate) {
+      self.start = start
+      self.end = end
+    }
+    public func fetch(_ reader: MofuReader) throws -> [Row] {
+      try reader.querySQL("WITH \"days\" AS (SELECT * FROM main.\"days\" WHERE \"account\" COLLATE BINARY IS ?) SELECT d.id, d.date, d.pattern, d.reminder\nFROM days AS d\nWHERE d.date >= ? AND d.date <= ?\nORDER BY d.date, d.id;", [self.start.sqlValue(), self.end.sqlValue()], actor: "account", bindings: 1, tables: ["days"]).map { row in
+        Row(
+          id: try row.decode(0),
+          date: try row.decode(1),
+          pattern: try row.decode(2),
+          reminder: try row.decode(3)
+        )
+      }
+    }
+  }
 }

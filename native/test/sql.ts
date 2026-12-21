@@ -5,9 +5,16 @@ import { DatabaseSync } from 'node:sqlite'
 export const sql = (name: string) => readFileSync(new URL(`../sql/mofu/${name}.sql`, import.meta.url), 'utf8').trim()
 export const scripts = (name: string) => sql(name).split('\n-- next\n')
 
+export function claim(db: DatabaseSync, client: string, owner: string) {
+  const [create, account] = scripts('claim')
+  db.prepare(create!).run(client, owner)
+  db.prepare(account!).run(owner)
+}
+
 export function install(db: DatabaseSync, spec: any, owner = 'me') {
+  for (const s of scripts('catalog')) db.exec(s)
+  claim(db, 'device', owner)
   for (const s of scripts('schema')) db.exec(s)
-  db.prepare('INSERT OR IGNORE INTO mofu_client(one,client,account) VALUES(1,?,?)').run('device', owner)
   db.exec('delete from mofu_schema')
   for (const t of spec.tables) db.prepare('insert into mofu_schema values(?,?,?)').run(t.name, spec.actor, JSON.stringify(t))
   for (const { name } of db.prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'mofu_*'").all())
@@ -56,9 +63,9 @@ export const schema = {
     },
   ],
 }
-export function database(file = ':memory:') {
+export function database(file = ':memory:', titleConstraint = '') {
   const db = new DatabaseSync(file)
-  db.exec(`create table tasks (workspace text, id text primary key not null, title text not null, done integer not null default 0, score integer not null default 0, tags text not null default '[]', details text not null default '{}', data blob, draft text);
+  db.exec(`create table tasks (workspace text, id text primary key not null, title text not null ${titleConstraint}, done integer not null default 0, score integer not null default 0, tags text not null default '[]', details text not null default '{}', data blob, draft text);
     create table notes (workspace text, id text not null, locale text not null, content text not null, primary key(workspace,id,locale));`)
   const plans = install(db, schema)
   return { db, plans }

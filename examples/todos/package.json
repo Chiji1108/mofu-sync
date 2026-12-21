@@ -14,10 +14,9 @@
     "@mofu-sync/cli": "workspace:*",
     "@mofu-sync/durable-objects": "workspace:*",
     "@mofu-sync/orm": "workspace:*",
-    "@mofu-sync/sqlocal": "workspace:*",
+    "@mofu-sync/browser": "workspace:*",
     "@types/node": "^26.6.12",
     "esbuild": "^0.28.0",
-    "sqlocal": "*",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "workerd": "^1.20261208.1"

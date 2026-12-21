@@ -3,7 +3,9 @@
 Use [one account scope](../../website/content/docs/sdk/clients.mdx) for a calendar. A local day can have no pattern, point to a pattern that has not arrived yet, or have a loaded pattern. A device-only reminder stays on its original device.
 
 - [mofu.schema.ts](mofu.schema.ts) declares the ids, date, wall time, instant, optional reference, enum, index and sync rules.
+- [relations.ts](relations.ts) observes patterns, days, assignments and coworkers in one local query. Run `pnpm --dir examples/calendar test` to follow a missing coworker as it arrives.
 - [CalendarRequest.swift](apple/CalendarRequest.swift) reads the visible days and related data in a single SQLite snapshot. Its input date range also identifies the subscription.
+- [CalendarState.kt](android/CalendarState.kt) observes the same calendar snapshot from a Compose screen. The Android instrumentation suite exercises it on a local database.
 - [CalendarScreen.swift](apple/CalendarScreen.swift) consumes a request with the optional `MofuSwiftUI` package. Supply `CalendarScreen(dates: range).mofu(account)` in the host. Start `account.hold()` separately while foregrounded.
 - [PatternEditor.swift](apple/PatternEditor.swift) commits a draft and displays local, delivery and connection state separately.
 - [CalendarPreview.swift](apple/CalendarPreview.swift) creates a fresh in-memory database. Open the root Swift package in Xcode and use the preview canvas to edit the morning shift. The other dates show an unassigned shift and a missing reference. The preview uses no account credentials or network.

@@ -104,6 +104,10 @@ impl Scope {
         self.actor()?.sync().await
     }
 
+    pub async fn sync_with_retries(&self, retries: u32) -> Result<()> {
+        self.actor()?.sync_with_retries(retries).await
+    }
+
     /// Raw SQL through the underlying connection must bind the actor id explicitly.
     pub fn database(&self) -> &Database {
         &self.db

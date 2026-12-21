@@ -27,10 +27,6 @@ app.all('/sync/*', (c) =>
 ```ts title="server/workspace.ts"
 export class WorkspaceActor extends SyncActor<Env> {
   mofu = actor(this.ctx, workspace, {
-    resolutions: {
-      tasks: { assignee: resolve.rejectConflict(), done: resolve.any() },
-      reads: { readTo: resolve.max() },
-    },
     // Whoever has a row in `members`, for as long as it is there.
     connect: memberOf(members.c.userId),
     writes: {
@@ -49,7 +45,7 @@ export class WorkspaceActor extends SyncActor<Env> {
 
 The actor accepts members through `memberOf`. Only server code can change membership. A member can write tasks. A message may be edited by its own author, and the actor can reject an edit or normalize the body. The first insert sets row visibility. Keep visibility rules aligned with your product's treatment of history.
 
-The example uses three conflict policies. A concurrent reassignment may fail, concurrent completion uses the logical OR rule, and read progress keeps the largest marker. [Conflicts](/docs/concepts/conflicts) explains the defaults.
+The schema declares three conflict policies that the actor enforces. A concurrent reassignment may fail, concurrent completion uses the logical OR rule, and read progress keeps the largest marker. [Conflicts](/docs/concepts/conflicts) explains the defaults.
 
 ## Bootstrap a workspace
 
@@ -72,9 +68,8 @@ The Worker maintains a D1 directory for enumerating workspaces. Its write and th
 
 ```ts title="web/src/sync.ts"
 const token = syncToken({ endpoint: '/api/mofu/token', identity: me })
-export const database = sqlocal(client)
 export const db = await open({
-  database,
+  file,
   identity: me,
   server: location.origin + '/sync',
   token,

@@ -123,3 +123,62 @@ test('composite keys stay in declared order even when an automatic covering inde
   client.receive([{ kind: 'delete', key: op.key, table: t.name, gen: op.gen }], 2)
   assert.equal(db.prepare('select * from reactions').get(), undefined)
 })
+
+test('native snapshots, deltas and cascades isolate identical keys under NOCASE owner and key columns', () => {
+  const original = database()
+  const { db } = original
+  db.exec(`
+    DROP TABLE tasks;
+    DROP TABLE notes;
+    CREATE TABLE tasks (
+      workspace TEXT COLLATE NOCASE NOT NULL, id TEXT COLLATE NOCASE NOT NULL, title TEXT COLLATE NOCASE NOT NULL,
+      done INTEGER NOT NULL DEFAULT 0, score INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '[]',
+      details TEXT NOT NULL DEFAULT '{}', data BLOB, draft TEXT,
+      PRIMARY KEY(workspace COLLATE BINARY, id COLLATE BINARY)
+    );
+    CREATE TABLE notes (
+      workspace TEXT COLLATE NOCASE NOT NULL, id TEXT COLLATE NOCASE NOT NULL, locale TEXT NOT NULL, content TEXT NOT NULL,
+      PRIMARY KEY(workspace COLLATE BINARY, id COLLATE BINARY, locale)
+    );
+  `)
+  const plans = install(db, schema)
+  const home = device({ db, plans }, 'workspace/home')
+  const other = device({ db, plans }, 'workspace/HOME')
+  home.full([insert, note], 2)
+  other.full([{ ...insert, values: { ...values, title: 'other' } }, note], 2)
+  const titles = () => db.prepare('SELECT title FROM tasks ORDER BY workspace COLLATE BINARY').all().map(r => r.title)
+  assert.deepEqual(titles(), ['other', 'first'])
+  assert.throws(() => db.exec("UPDATE tasks SET workspace='Home'"), /cannot change/)
+  assert.throws(() => db.exec("UPDATE tasks SET id='A'"), /cannot change/)
+  home.receive([{ ...update({ title: 'second' }), versions: { title: 3 } }], 3)
+  assert.deepEqual(titles(), ['other', 'second'])
+  home.receive([{ ...task, kind: 'delete' }], 4)
+  assert.deepEqual(titles(), ['other'])
+  assert.deepEqual(db.prepare('SELECT workspace FROM notes').all().map(r => r.workspace), ['HOME'])
+  db.exec("UPDATE tasks SET title='OTHER'")
+  assert.ok(other.push())
+  assert.equal(home.push(), undefined)
+  db.close()
+})
+
+test('applying remote rows cannot replace a private row or advance its cursor on a local conflict', () => {
+  const { db, hello, full, receive } = device(database(':memory:', 'UNIQUE ON CONFLICT REPLACE'))
+  db.exec("INSERT INTO tasks(id, title, draft) VALUES('local', 'first', 'private')")
+  const before = hello().cursor
+  assert.throws(() => full([insert]), /UNIQUE/)
+  assert.equal(hello().cursor, before)
+  assert.equal(db.prepare("SELECT draft FROM tasks WHERE id='local'").get()?.draft, 'private')
+  db.exec("UPDATE tasks SET title='mine' WHERE id='local'")
+  full([insert])
+  assert.equal(hello().cursor, 1)
+  const change = { ...update({ title: 'mine' }), versions: { title: 2 } }
+  assert.throws(() => receive([change], 2), /UNIQUE/)
+  assert.equal(hello().cursor, 1)
+  assert.equal(db.prepare("SELECT title FROM tasks WHERE id='a'").get()?.title, 'first')
+  db.exec("UPDATE tasks SET title='kept' WHERE id='local'")
+  receive([change], 2)
+  assert.equal(hello().cursor, 2)
+  assert.equal(db.prepare("SELECT title FROM tasks WHERE id='a'").get()?.title, 'mine')
+  assert.equal(db.prepare("SELECT draft FROM tasks WHERE id='local'").get()?.draft, 'private')
+  db.close()
+})

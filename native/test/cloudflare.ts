@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { open, notebook, notes } from '../../examples/notes/generated/mofu.ts'
+import { open, notes, queries } from '../../examples/notes/generated/mofu.ts'
 import { sqlite } from '../../packages/orm/src/node.ts'
 
 if (!process.argv.includes('--deploy')) throw new Error('Pass --deploy to create a temporary Cloudflare Worker using cf auth.')
@@ -37,29 +37,100 @@ function missing() {
   if (!result.log.includes('[10007]')) throw new Error('Could not check test Worker. ' + result.log.slice(-500))
   return true
 }
-async function check(server: string) {
-  for (let n = 0; ; n++) {
+async function waitForRoute(server: string, signal: AbortSignal) {
+  // A fresh workers.dev route can return 404 (1042) for up to two minutes.
+  // https://developers.cloudflare.com/workers/observability/errors/
+  // A single 401 can come from one ready edge while other clients still
+  // reach an old route. Keep this wait out of normal SDK sync requests.
+  const started = performance.now()
+  const rollout = started + 120_000
+  const deadline = rollout + 15_000
+  let previous: number | undefined
+  for (;;) {
     const status = await fetch(server + '/notebook/test', {
       method: 'POST',
       redirect: 'error',
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
     }).then(
-      (r) => r.status,
+      async r => {
+        await r.body?.cancel()
+        return r.status
+      },
       () => 0,
     )
-    if (status === 401) break
-    if (n === 19) throw new Error('Worker did not become ready. HTTP ' + status)
-    await delay(1500)
+    signal.throwIfAborted()
+    if (status === 401) {
+      const remaining = rollout - performance.now()
+      if (remaining <= 0) break
+      console.log('Worker answered. Allowing ' + Math.ceil(remaining / 1000) + 's for workers.dev routing across clients.')
+      await delay(remaining, undefined, { signal })
+      continue
+    }
+    if (status && status !== 404 && status !== 429 && status < 500)
+      throw new Error('Expected an unauthenticated request to return 401. HTTP ' + status)
+    const remaining = deadline - performance.now()
+    const outcome = status ? 'HTTP ' + status : 'network unavailable'
+    if (remaining <= 0) throw new Error('Worker did not become ready. Last response was ' + outcome)
+    if (previous !== status) console.log('Waiting for the new Worker route (' + outcome + ').')
+    previous = status
+    await delay(Math.min(3000, remaining), undefined, { signal })
   }
-  console.log('Unauthenticated requests rejected.')
+  console.log('Unauthenticated requests rejected after ' + Math.round((performance.now() - started) / 1000) + 's.')
+}
+
+async function check(server: string) {
+  const stop = new AbortController()
+  const cancel = () => stop.abort()
+  process.once('SIGINT', cancel)
+  process.once('SIGTERM', cancel)
+  try {
+    await waitForRoute(server, stop.signal)
+  } finally {
+    process.off('SIGINT', cancel)
+    process.off('SIGTERM', cancel)
+  }
   const room = crypto.randomUUID()
   for (const first of [true, false]) {
     const database = sqlite()
     const db = await open({ database, identity: 'demo', server, token: async () => token, pollInterval: false })
     try {
-      if (first) await db.insert(notes, { id: 'one', title: 'Cloudflare', notebook: room, views: 2 })
-      await db.actor(notebook, room).sync({ signal: AbortSignal.timeout(25_000) })
-      assert.equal((await db.from(notes).first())?.views, 2)
+      const home = db.notebook(room)
+      if (first) {
+        await home.insert(notes, { id: 'one', title: 'Draft', draft: 'Private', views: 2 })
+        const saved = await home.upsert(notes, { id: 'one', title: 'Cloudflare' })
+        assert.equal(saved.draft, 'Private')
+        const marked = await queries.markNotes(home, { ids: ['one'], starred: true })
+        assert.deepEqual(marked, [{ id: 'one', starred: true }])
+        assert.equal((await home.delivery().get()).needsSync, true)
+      }
+      const sync = () => home.sync({ signal: AbortSignal.timeout(25_000) })
+      if (!first) {
+        await db.sql('CREATE UNIQUE INDEX one_title ON notes(title)')
+        await db.insert(notes, { id: 'local', title: 'Cloudflare', draft: 'untouched' })
+        await assert.rejects(sync(), { reason: 'localConflict' })
+        assert.equal(await home.find(notes, 'one'), undefined)
+        assert.equal((await db.find(notes, 'local'))?.draft, 'untouched')
+        await db.byKey(notes, 'local').update({ title: 'Personal' })
+      }
+      await sync()
+      const copy = await home.find(notes, 'one')
+      assert.equal(copy?.title, 'Cloudflare')
+      assert.equal(copy?.views, 2)
+      assert.equal(copy?.starred, true)
+      assert.equal(copy?.draft, first ? 'Private' : null)
+      assert.equal(await home.from(notes).where(notes.search('Private')).count(), first ? 1 : 0)
+      const { value } = await home.profile(reader => queries.viewBuckets.read(reader, { through: 2 }))
+      assert.deepEqual(value.map(row => row.total), [0, 0, 1])
+      assert.equal((await home.delivery().get()).needsSync, false)
+      if (!first) {
+        // A server rejection can leave the actor version unchanged.
+        await home.byKey(notes, 'one').update({ title: ' ' })
+        await sync()
+        const delivery = await home.delivery().get()
+        assert.equal(delivery.failures, 1)
+        assert.equal(delivery.needsSync, false)
+        assert.equal((await home.find(notes, 'one'))?.title, 'Cloudflare')
+      }
     } finally {
       db.close()
       await database.close()
@@ -94,7 +165,9 @@ async function check(server: string) {
       )
     // The testing frameworks can exit successfully when no matching case ran.
     if (command === 'gradle') assert.ok(lines.some((line) => line.includes('SyncTest > httpOnly PASSED')))
-    if (command === 'cargo') assert.ok(lines.some((line) => /test .*http_only .* ok/.test(line)))
+    if (command === 'cargo') {
+      for (const name of rustTests) assert.ok(lines.some(line => line.includes(name + ' ... ok')), 'Missing Rust test ' + name)
+    }
     if (command === 'swift') {
       for (const name of swiftTests)
         assert.ok(
@@ -107,14 +180,15 @@ async function check(server: string) {
       lines.filter((l) => l.match(/Test run with|test result:|SyncTest > .*PASSED|TEST SUCCEEDED/)).join(' '),
     )
   }
-  const swiftTests = ['httpOnly', 'widgetReopensOfflineQueue', 'partitions', 'restoredReplica']
+  const swiftTests = ['httpOnly', 'widgetReopensOfflineQueue', 'partitions', 'restoredReplica', 'localConstraintStopsSyncUntilRepaired']
+  const rustTests = ['http_only', 'local_constraint_stops_sync_until_repaired']
   run('swift', ['test', '--filter', swiftTests.join('|')])
   run('gradle', ['-p', 'native/kotlin', ':test', '--tests', 'dev.mofusync.SyncTest', '--console=plain'])
   if (process.argv.includes('--repeat-http')) {
     for (let i = 0; i < 4; i++)
       run('gradle', ['-p', 'native/kotlin', ':test', '--rerun', '--tests', 'dev.mofusync.SyncTest.httpOnly', '--console=plain'])
   }
-  run('cargo', ['test', '--manifest-path', 'native/Cargo.toml', '-p', 'mofu-sync', '--test', 'smoke', 'http_only'])
+  run('cargo', ['test', '--manifest-path', 'native/Cargo.toml', '-p', 'mofu-sync', '--test', 'smoke', '--', ...rustTests])
   if (process.env.MOFU_WATCH_UDID) {
     const results = resolve(folder, 'watch.xcresult')
     run(
@@ -152,7 +226,7 @@ async function check(server: string) {
     summary.testNodes.forEach(visit)
     for (const name of [...swiftTests, 'notebookWalkthrough', 'flushWithoutOpeningScreens'])
       assert.ok(passed.has(name + '()'), 'Missing watchOS test ' + name)
-    console.log('watchOS HTTPS, offline queue, backup recovery, partial sync and pending write flush passed.')
+    console.log('watchOS HTTPS, offline queue, local conflicts, backup recovery, partial sync and pending write flush passed.')
   }
 }
 const folder = mkdtempSync(resolve(tmpdir(), 'mofu-https-'))

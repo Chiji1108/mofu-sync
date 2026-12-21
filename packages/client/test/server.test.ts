@@ -77,6 +77,7 @@ const step = fc.oneof(
   { weight: 1, arbitrary: fc.record({ do: fc.constant('restart' as const), d }) },
   { weight: 1, arbitrary: fc.record({ do: fc.constant('wait' as const), ms: fc.constantFrom(10, 60) }) },
 )
+const readFrom = (...devices: number[]) => devices.map(d => ({ do: 'read' as const, d }))
 const runs = Number(process.env.RUNS ?? 500)
 
 test('whatever is written while a device is sent parts, it holds what the actor held, and each change is applied once', async () => {
@@ -107,9 +108,10 @@ test('whatever is written while a device is sent parts, it holds what the actor 
       }
       const push = async (p: Phone) => {
         const m = await p.push()
-        if (!m) return
+        if (!m) return false
         if (p.line!.place) seen.behind++
         acts(() => core.push(p.line!, m))
+        return true
       }
       for (const s of list) {
         now++
@@ -151,9 +153,9 @@ test('whatever is written while a device is sent parts, it holds what the actor 
         quiet = true
         for (const p of phones) {
           if (p.inbox.length > 0) (quiet = false), await read(p)
-          const before = core.version
-          await push(p)
-          if (core.version !== before) quiet = false
+          // A refused edit gets a reply at the same actor version.
+          // Drain that message before deciding the device is quiescent.
+          if (await push(p)) quiet = false
         }
       }
       for (const p of phones) {
@@ -167,7 +169,22 @@ test('whatever is written while a device is sent parts, it holds what the actor 
       assert.equal(actor.prepare(`select n from t where id = 'votes'`).get()!.n, votes, 'each vote is counted once')
       assert.equal(actor.prepare('select count(*) as n from mofu_copies').get()!.n, 0, 'no copy is left')
     }),
-    { numRuns: runs },
+    {
+      numRuns: runs + 1,
+      // A phone edits p while its initial snapshot is still arriving.
+      // The actor already deleted p. Only the acknowledgement is left.
+      examples: [[[
+        { do: 'server', writes: [
+          { what: 'delete', key: 'p', a: 0, text: 'x' },
+          { what: 'delete', key: 's', a: 0, text: 'x' },
+        ] },
+        { do: 'connect', d: 2 },
+        ...readFrom(0, 0, 0, 0, 0),
+        { do: 'app', d: 0, writes: [{ what: 'insert', key: 'p', a: 0, text: 'x' }] },
+        { do: 'restart', d: 1 },
+        ...readFrom(0, 0, 2, 1, 2, 0, 1, 2, 1, 1, 2),
+      ], 1]],
+    },
   )
   console.log(JSON.stringify(seen))
   for (const [what, n] of Object.entries(seen)) assert.ok(n > runs / 100, `${what}: ${n}`)

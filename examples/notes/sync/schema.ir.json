@@ -14,7 +14,10 @@
           "name": "title",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "constraints": {
+            "maxLength": 200
+          }
         },
         {
           "name": "starred",
@@ -54,13 +57,20 @@
           "name": "rating",
           "kind": "real",
           "nullable": true,
-          "local": false
+          "local": false,
+          "constraints": {
+            "minimum": 0,
+            "maximum": 5
+          }
         },
         {
           "name": "draft",
           "kind": "text",
           "nullable": true,
-          "local": true
+          "local": true,
+          "constraints": {
+            "maxLength": 2000
+          }
         },
         {
           "name": "notebook",
@@ -80,6 +90,13 @@
           ]
         }
       ],
+      "search": {
+        "columns": [
+          "title",
+          "draft"
+        ],
+        "tokenizer": "trigram"
+      },
       "sync": {
         "actor": "notebook"
       }
@@ -97,7 +114,8 @@
           "name": "note",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "references": "notes"
         },
         {
           "name": "body",
@@ -129,7 +147,8 @@
           "name": "comment",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "references": "comments"
         },
         {
           "name": "author",
@@ -172,13 +191,18 @@
           "name": "id",
           "kind": "integer",
           "nullable": false,
-          "local": false
+          "local": false,
+          "generated": "rowid"
         },
         {
           "name": "value",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "constraints": {
+            "minLength": 1,
+            "maxLength": 50
+          }
         }
       ],
       "key": [

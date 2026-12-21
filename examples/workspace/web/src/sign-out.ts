@@ -1,9 +1,10 @@
 import { flushSync } from 'react-dom'
 import { create } from 'zustand'
-import { client, letGo, open } from './db.ts'
+import { deleteDatabase } from '@mofu-sync/browser'
+import { file } from './storage.ts'
 import { say } from './notices.ts'
 import { authClient, me } from './session.ts'
-import { closeAccount, database, sync } from './sync.ts'
+import { closeAccount, db, sync } from './sync.ts'
 
 export const useExitMessage = create<string | null>(() => null)
 
@@ -19,8 +20,7 @@ export async function closeTab({ discardUncommitted = false } = {}) {
   leave()
   // Remote sign-out must also release a tab blocked by an unfinished
   // application transaction. Terminating its worker rolls that transaction back.
-  if (discardUncommitted) await client.destroy(true)
-  else await database.close()
+  await db.close({ force: discardUncommitted })
 }
 
 // Signed out in another tab, or someone else signed in there: this one shows nothing of theirs any more.
@@ -61,18 +61,16 @@ export async function signOut(discard = false): Promise<'confirm' | 'retry' | 'd
   // stopped, or in the middle of something, has not heard yet.
   leave()
   if (localStorage.getItem('me') === me) localStorage.removeItem('me')
-  letGo()
   const waiting = setTimeout(() => useExitMessage.setState('Close the other tabs of this app to remove your local data.'), 2000)
   try {
-    await navigator.locks.request(open, async () => {
-      await client.deleteDatabaseFile(undefined, true)
-      const kept = await navigator.storage.getDirectory()
-      try {
-        await kept.removeEntry(`files-${me}`, { recursive: true })
-      } catch (error) {
-        if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
-      }
-    })
+    await db.close()
+    await deleteDatabase(file, { wait: true })
+    const kept = await navigator.storage.getDirectory()
+    try {
+      await kept.removeEntry(`files-${me}`, { recursive: true })
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'NotFoundError')) throw error
+    }
     location.replace('/')
   } catch {
     useExitMessage.setState('Signed out. Some local data could not be removed. Clear site data before sharing this browser.')

@@ -1,64 +1,65 @@
-// The client in Vue. Each composable is a few lines over the client, which knows nothing of Vue.
-//
-// They are for a component's setup: what they begin, they begin when the component is mounted. Called anywhere else (a store,
-// an effect scope) they begin nothing. There, subscribe to the `Live` itself.
+import type { Live, Partition } from '@mofu-sync/client'
+import { actions, actorOf, list, observe, type ActorSource, type Optional, type Request } from '@mofu-sync/orm/live'
+import { computed, onActivated, onDeactivated, onMounted, onUnmounted, shallowRef, toValue, watch, type MaybeRefOrGetter } from 'vue'
 
-import type { Actor, Connection, HeldRange, Live, Partition, PartitionOf, Status, Table } from '@mofu-sync/client'
-import type { Definition } from '@mofu-sync/definition'
-import { computed, onMounted, onUnmounted, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
-
-/** From when the component is put on a page until it is taken off. On a server it never is, and nothing is begun there to be left behind. */
-function whileMounted(begin: () => () => void) {
-  let end: (() => void) | undefined
-  onMounted(() => (end = begin()))
-  onUnmounted(() => end?.())
+// Start only on the client. KeepAlive can take a component out of the
+// visible tree without unmounting it. Do not hold that actor while away.
+function mounted<T>(source: () => T, start: (value: T) => () => void) {
+  let stop: (() => void) | undefined
+  const begin = () => {
+    stop ??= watch(source, (value, _, cleanup) => cleanup(start(value)), { immediate: true, flush: 'sync' })
+  }
+  const end = () => {
+    stop?.()
+    stop = undefined
+  }
+  onMounted(begin)
+  onActivated(begin)
+  onDeactivated(end)
+  onUnmounted(end)
 }
 
-/** What something is now, and again whenever it changes. */
-export function useLive<T>(live: Live<T>): Readonly<ShallowRef<T>> {
-  const value = shallowRef(live.current)
-  const read = () => (value.value = live.current)
-  // Read again as it begins to listen: it may have changed since the component was set up.
-  whileMounted(() => (read(), live.subscribe(read)))
-  return value
+/** Pass a Live, ref or getter. Generated records stay plain, including BLOBs. */
+export function useLive<T>(source: MaybeRefOrGetter<Live<T>>) {
+  const current = computed(() => toValue(source))
+  const revision = shallowRef(0)
+  const update = () => { revision.value++ }
+  mounted(() => current.value, live => {
+    const stop = live.subscribe(update)
+    update()
+    return stop
+  })
+  return computed(() => {
+    void revision.value
+    return current.value.current
+  })
 }
 
-/** Holds a sync actor while the component is: the device stays connected to it. */
-export function useActor<D extends Definition>(
-  actor: Actor<D>,
-): { status: Readonly<ShallowRef<Status>>; connection: Readonly<ShallowRef<Connection>> } {
-  whileMounted(() => actor.hold())
-  return { status: useLive(actor.status), connection: useLive(actor.connection) }
+export function useRequest<T>(source: MaybeRefOrGetter<Optional<Request<T>>>) {
+  return useLive(() => observe(toValue(source)))
 }
 
-/**
- * Holds a partition while the component is, and its actor with it. The functions are the partition's own, and may be taken
- * off it. The partition is the one the arguments named as the component was set up: a component that shows another is given
- * a `key`, and so set up again.
- */
-export function usePartition<D extends Definition, T extends Table>(
-  actor: Actor<D>,
-  ...of: PartitionOf<D, T>
-): Pick<Partition, 'loadNewest' | 'loadOlder' | 'loadNewer' | 'loadAround'> & {
-  status: Readonly<ShallowRef<Status>>
-  ranges: Readonly<ShallowRef<HeldRange[]>>
-  /** Whether there are older rows than the newest held: of the range `loadOlder()` goes on from. */
-  hasOlder: ComputedRef<boolean>
-  /** The partition itself, for what is not a component. */
-  partition: Partition
-} {
-  const partition = actor.partition<T>(...of)
-  whileMounted(() => partition.hold())
-  const { loadNewest, loadOlder, loadNewer, loadAround } = partition
-  const ranges = useLive(partition.ranges)
+export function useQuery<T>(source: MaybeRefOrGetter<Optional<Request<T[]>>>) {
+  const snapshot = useRequest(source)
+  const result = computed(() => list(snapshot.value))
+  return { data: computed(() => result.value.data), status: computed(() => result.value.status) }
+}
+
+export function useActor(source: MaybeRefOrGetter<ActorSource>) {
+  const actor = computed(() => actorOf(toValue(source)))
+  mounted(() => actor.value, value => value.hold())
+  return { status: useLive(() => actor.value.status), connection: useLive(() => actor.value.connection) }
+}
+
+export function usePartition(source: MaybeRefOrGetter<Partition>) {
+  const partition = computed(() => toValue(source))
+  mounted(() => partition.value, value => value.hold())
+  const ranges = useLive(() => partition.value.ranges)
   return {
-    status: useLive(partition.status),
+    status: useLive(() => partition.value.status),
     ranges,
     hasOlder: computed(() => ranges.value.at(-1)?.hasOlder ?? false),
-    loadNewest,
-    loadOlder,
-    loadNewer,
-    loadAround,
+    ...actions(() => partition.value),
     partition,
   }
 }

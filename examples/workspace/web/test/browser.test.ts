@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import sqlocal from 'sqlocal/vite'
 import { createServer, type Plugin } from 'vite'
-import { inChrome } from '../../../../packages/sqlocal/test/chrome.ts'
+import { inChrome } from '../../../../packages/browser/test/chrome.ts'
 import { worker } from './worker.ts'
 
 // The example app in a Chrome, several devices of it side by side, and its actors in workerd, with the R2 that Miniflare runs.
@@ -31,10 +30,10 @@ const folder = mkdtempSync(`${tmpdir()}/mofu-workspace-`)
 const host = await worker(`${here}/actor.ts`, { WORKSPACES: 'TestWorkspace', PEOPLE: 'PersonActor' })
 const server = await createServer({
   configFile: false, root: resolve(here, '..'), logLevel: 'error', cacheDir: `${folder}/vite`,
-  plugins: [instead, react(), tailwindcss(), sqlocal()],
+  plugins: [instead, react(), tailwindcss()],
   resolve: { alias: { '@': src, '@mofu-sync/opfs': resolve(here, '../../../../packages/opfs/src/index.ts') } },
   optimizeDeps: { entries: ['src/main.tsx', 'test/page.ts'] },
-  server: { port: 5198, fs: { allow: [resolve(here, '../../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
+  server: { hmr: false, watch: null, port: 5198, fs: { allow: [resolve(here, '../../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
 })
 await server.listen()
 const at = server.resolvedUrls!.local[0]!

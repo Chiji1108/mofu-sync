@@ -7,19 +7,32 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./node": "./src/node.ts",
+    "./search": "./src/search.ts",
+    "./sql": "./src/sql.ts",
     "./select": "./src/select.ts",
-    "./table": "./src/table.ts"
+    "./table": "./src/table.ts",
+    "./live": "./src/live.ts"
   },
   "scripts": {
     "test": "node --test --test-timeout=60000 'test/*.test.ts'",
     "check": "tsc --noEmit"
   },
   "dependencies": {
+    "@mofu-sync/browser": "workspace:*",
     "@mofu-sync/client": "workspace:*",
-    "@mofu-sync/definition": "workspace:*"
+    "@mofu-sync/definition": "workspace:*",
+    "@standard-schema/spec": "^1.1.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^7.0.2"
+  },
+  "imports": {
+    "#sqlite": {
+      "types": "./src/driver.d.ts",
+      "browser": "./src/browser.ts",
+      "node": "./src/node.ts",
+      "default": "./src/browser.ts"
+    }
   }
 }

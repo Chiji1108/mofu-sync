@@ -40,6 +40,9 @@ impl DeliverySummary {
     }
 
     fn read(db: &Database, actor: Option<String>) -> Result<Self> {
+        if !db.has_sync_storage() {
+            return Ok(Self::default());
+        }
         let rows = db.sql(include_str!("../../../sql/mofu/delivery.sql"), [actor])?;
         let actors = rows
             .into_iter()

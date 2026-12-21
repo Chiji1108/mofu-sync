@@ -9,7 +9,7 @@ export type MembersRow = {
   "group": string
   "member": string
 }
-export const members = defineTable<MembersRow, never, "members", "group" | "member">(schema, "members")
+export const members = defineTable<MembersRow, never, "members", "group" | "member", "group">(schema, "members")
 
 export type MessagesRow = {
   "group": string
@@ -18,14 +18,14 @@ export type MessagesRow = {
   "body": string
   "sentAt": number
 }
-export const messages = defineTable<MessagesRow, "sentAt", "messages", "group" | "id">(schema, "messages")
+export const messages = defineTable<MessagesRow, "sentAt", "messages", "group" | "id", "group">(schema, "messages")
 
 export type ReadsRow = {
   "group": string
   "member": string
   "through": number
 }
-export const reads = defineTable<ReadsRow, never, "reads", "group" | "member">(schema, "reads")
+export const reads = defineTable<ReadsRow, never, "reads", "group" | "member", "group">(schema, "reads")
 
 export type SummariesRow = {
   "group": string
@@ -36,7 +36,7 @@ export type SummariesRow = {
   "sentAt": number
   "unread": number
 }
-export const summaries = defineTable<SummariesRow, never, "summaries", "group" | "member">(schema, "summaries")
+export const summaries = defineTable<SummariesRow, never, "summaries", "group" | "member", "group">(schema, "summaries")
 
 export type ProfilesRow = {
   "id": string
@@ -45,7 +45,7 @@ export type ProfilesRow = {
   "suspended": boolean
   "user": string | null
 }
-export const profiles = defineTable<ProfilesRow, "image" | "user", "profiles", "id">(schema, "profiles")
+export const profiles = defineTable<ProfilesRow, "image" | "user", "profiles", "id", "user">(schema, "profiles")
 
 export type InboxRow = {
   "user": string
@@ -56,10 +56,10 @@ export type InboxRow = {
   "sentAt": number
   "unread": number
 }
-export const inbox = defineTable<InboxRow, never, "inbox", "user" | "groupId">(schema, "inbox")
+export const inbox = defineTable<InboxRow, never, "inbox", "user" | "groupId", "user">(schema, "inbox")
 
 export const tables = { members, messages, reads, summaries, profiles, inbox }
-export async function open(options: OpenOptions) {
+export async function open<O extends OpenOptions>(options: O) {
   const db = await openDatabase(schema, tables, options)
   return Object.assign(db, {
     group: (id: string) => db.scope(group, id),

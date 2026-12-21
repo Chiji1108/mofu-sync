@@ -1,0 +1,22 @@
+{
+  "name": "@mofu-sync/browser",
+  "private": true,
+  "type": "module",
+  "description": "SQLite in a dedicated browser worker with persistent OPFS storage and cross-tab transactions",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit",
+    "test": "node --test --test-timeout=120000 'test/*.test.ts'",
+    "open": "OPEN=1 node test/sync.test.ts"
+  },
+  "dependencies": {
+    "@mofu-sync/client": "workspace:*",
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "@mofu-sync/definition": "workspace:*"
+  }
+}

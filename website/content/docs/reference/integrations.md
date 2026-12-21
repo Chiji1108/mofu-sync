@@ -7,7 +7,7 @@ description: Supported runtimes, user interfaces and service boundaries.
 
 | Platform | Storage | Reactive results | Network |
 | --- | --- | --- | --- |
-| Browser | SQLocal and OPFS | Live values and React queries | HTTPS, optional full WebSocket |
+| Browser | SQLite WASM and OPFS | [React, Vue, Svelte and Solid](/docs/sdk/browser), live values | HTTPS, optional full WebSocket |
 | Node 26 | `node:sqlite` | Live values | HTTPS, optional WebSocket |
 | Apple platforms | System SQLite | Swift asynchronous sequences | URLSession HTTPS, optional change notifications outside watchOS |
 | Android and JVM | AndroidX bundled SQLite | Kotlin Flow | OkHttp HTTPS, optional change notifications |

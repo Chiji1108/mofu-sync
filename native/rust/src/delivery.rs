@@ -1,27 +1,27 @@
 use crate::{Actor, Error, FailedChange, Record, Result, Scope, SqlValue, Subscription, Table};
 use rusqlite::{params, params_from_iter};
 use serde::Deserialize;
-use std::marker::PhantomData;
 
 /// A generated row key, excluding the actor id even for a composite key.
 #[derive(Debug, Clone)]
 pub struct Key<R> {
     values: std::result::Result<Vec<SqlValue>, String>,
-    marker: PhantomData<fn() -> R>,
+    pub(crate) table: Table<R>,
 }
 impl<R> Key<R> {
-    pub fn new(values: Vec<Result<SqlValue>>) -> Self {
+    pub fn new(table: Table<R>, values: Vec<Result<SqlValue>>) -> Self {
         Self {
             values: values
                 .into_iter()
                 .collect::<Result<Vec<_>>>()
                 .map_err(|e| e.to_string()),
-            marker: PhantomData,
+            table,
         }
     }
-    fn values(&self, table: Table<R>) -> Result<Vec<SqlValue>> {
+    pub(crate) fn values(&self, table: Table<R>) -> Result<Vec<SqlValue>> {
         let values = self.values.clone().map_err(Error::Value)?;
-        if values.is_empty()
+        if self.table.name != table.name
+            || values.is_empty()
             || values.contains(&SqlValue::Null)
             || values.len()
                 != table
