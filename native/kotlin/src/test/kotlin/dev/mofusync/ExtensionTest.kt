@@ -7,6 +7,7 @@ import dev.mofusync.orderedlist.*
 import dev.mofusync.richtext.*
 import dev.mofusync.spatial.*
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -44,7 +45,12 @@ class ExtensionTest {
             OkHttpClient().newCall(request).execute().use { check(it.isSuccessful) }
         }
         MofuDatabase.open(Sync.schema, identity = "demo").use { db ->
-            val actor = MofuClient(db, base!!) { "tablet" }.actor(Sync.space, room)
+            // The concurrent test holds this request until the other native test binaries start.
+            // Allow the full sync call budget while the relay deliberately withholds a response.
+            val http =
+                if (concurrent == null) OkHttpClient()
+                else OkHttpClient.Builder().readTimeout(120, TimeUnit.SECONDS).build()
+            val actor = MofuClient(db, base!!, http) { "tablet" }.actor(Sync.space, room)
             val page = db.from(Pages).where(Pages.id eq "one")
             val supply = db.from(Stock).where(Stock.id eq "coffee")
             if (shared == null) {

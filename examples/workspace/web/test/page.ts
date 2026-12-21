@@ -246,8 +246,11 @@ const tests: Record<string, () => Promise<void>> = {
 
     // A device that has never been used opens there too: the mark is another's, and comes before the channel is shown from it.
     const tablet = await w.device('alice-tablet').open(w.channelId)
-    await until('the tablet shows the newest', () => tablet.line('line 319'))
-    await new Promise((r) => setTimeout(r, 500))
+    // The newest page can render before the separate load around the other device's mark.
+    await until(
+      'the tablet shows both the newest page and the unread boundary',
+      () => tablet.line('line 319') && tablet.lines.includes('New') && tablet.line('line 120'),
+    )
     is(
       [tablet.lines[tablet.lines.indexOf('New') + 1]?.includes('line 120'), (await w.reads())[0]!.readTo],
       [true, readTo],

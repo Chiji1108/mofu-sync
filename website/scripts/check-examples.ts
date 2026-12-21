@@ -11,7 +11,7 @@ const lines = (s: string) =>
     .join('\n')
 let blocks = 0
 let bad = 0
-for (const name of readdirSync(docs, { recursive: true }) as string[]) {
+for (const name of ['../home.mdx', ...readdirSync(docs, { recursive: true, encoding: 'utf8' })]) {
   if (!/\.mdx?$/.test(name)) continue
   const text = readFileSync(join(docs, name), 'utf8')
   for (const [, lang, file, body] of text.matchAll(/^ *```(tsx|ts|rust|swift|kotlin|diff) title="([^"]+)"\n([\s\S]*?)^ *```$/gm)) {

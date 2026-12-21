@@ -21,6 +21,17 @@ export default defineConfig({
         // /docs/x is written as /docs/x.html, so it is served at the
         // address the links use, without a redirect to /docs/x/
         autoSubfolderIndex: false,
+        // A failed React boundary can still return HTTP 200 and an empty shell.
+        failOnError: true,
+        onSuccess({ page, html }) {
+          const body = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+          if (body.includes('<!--$!-->') || !/<h1\b/.test(body)) {
+            throw new Error(`Missing prerendered page content at ${page.path}`);
+          }
+          if (page.path === '/' && (!body.includes('mofu.schema.ts') || !body.includes('href="/docs/sdk"'))) {
+            throw new Error('The home page is missing the walkthrough or the getting started link');
+          }
+        },
       },
     }),
     react(),

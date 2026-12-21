@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "es2024", "module": "nodenext", "strict": true, "noEmit": true,
     "allowImportingTsExtensions": true, "noUncheckedIndexedAccess": true,
-    "skipLibCheck": true, "types": ["node","@cloudflare/workers-types"]
+    "skipLibCheck": true, "types": ["node","@cloudflare/workers-types"], "jsx": "react-jsx"
   },
-  "include": ["*.ts","generated/*.ts"]
+  "include": ["*.ts","generated/*.ts","react"]
 }

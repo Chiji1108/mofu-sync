@@ -8,7 +8,7 @@ const docs = join(import.meta.dirname, '../content/docs')
 const pages = new Map<string, Set<string>>()
 const links: { name: string; path: string; id?: string }[] = []
 const errors: string[] = []
-for (const name of readdirSync(docs, { recursive: true, encoding: 'utf8' })) {
+for (const name of ['../home.mdx', ...readdirSync(docs, { recursive: true, encoding: 'utf8' })]) {
   if (name.endsWith('meta.json')) {
     const { pages = [] } = JSON.parse(readFileSync(join(docs, name), 'utf8')) as { pages?: string[] }
     for (const item of pages) {
@@ -20,11 +20,13 @@ for (const name of readdirSync(docs, { recursive: true, encoding: 'utf8' })) {
   }
   if (!/\.mdx?$/.test(name)) continue
   const path =
-    '/docs/' +
-    name
-      .replace(/\([^/]+\)\//g, '')
-      .replace(/\.mdx?$/, '')
-      .replace(/(?:^|\/)index$/, '')
+    name === '../home.mdx'
+      ? '/'
+      : '/docs/' +
+        name
+          .replace(/\([^/]+\)\//g, '')
+          .replace(/\.mdx?$/, '')
+          .replace(/(?:^|\/)index$/, '')
   const source = readFileSync(join(docs, name), 'utf8').replace(/^ *```.*?^ *```[^\n]*$/gmsu, '')
   const slugger = new Slugger()
   const ids = new Set<string>()
@@ -33,7 +35,7 @@ for (const name of readdirSync(docs, { recursive: true, encoding: 'utf8' })) {
     ids.add(/\[#([\w-]+)\]$/.exec(heading)?.[1] ?? slugger.slug(plain))
   }
   if (pages.has(path)) errors.push('Duplicate page ' + path)
-  pages.set(path.replace(/\/$/, ''), ids)
+  pages.set(path.replace(/\/$/, '') || '/', ids)
   for (const [, href] of source.matchAll(/\]\(((?:\/docs\b|#)[^\s)]*)\)/g)) {
     const [address, id] = href.split('#')
     links.push({ name, path: (address || path).replace(/\/$/, ''), id })

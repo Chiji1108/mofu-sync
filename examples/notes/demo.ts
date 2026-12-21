@@ -16,19 +16,15 @@ console.log('Before sign-in', (await home.from(notes).first())?.title)
 local.close()
 
 const config = { server, identity: 'demo', token: async () => 'local-test' }
-const a = await open({ ...config, database: phone })
-const b = await open({ ...config, database: laptop })
-const first = a.notebook('home')
-const second = b.notebook('home')
-const signal = AbortSignal.timeout(10_000)
+const phoneApp = await open({ ...config, database: phone })
+const first = phoneApp.notebook('home')
+const laptopApp = await open({ ...config, database: laptop })
+const second = laptopApp.notebook('home')
 const live = second.from(notes).orderBy(notes.c.title.asc()).watch()
 const stop = live.subscribe(() => {
-  if (live.current.state === 'ready')
-    console.log(
-      'Laptop',
-      live.current.value.map((n) => [n.title, n.views]),
-    )
+  if (live.current.state === 'ready') console.table(live.current.value, ['title', 'views'])
 })
+const signal = AbortSignal.timeout(10_000)
 try {
   await first.sync({ signal })
   await second.sync({ signal })
@@ -48,10 +44,11 @@ try {
   await Promise.all([first.sync({ signal }), second.sync({ signal })])
   assert.equal((await first.from(notes).first())?.views, 5)
   assert.equal((await second.from(notes).first())?.views, 5)
+  assert.equal((await first.from(notes).first())?.draft, 'Only here')
   console.log('Both devices have 5 views. The draft stayed on the phone.')
 } finally {
   stop()
-  a.close()
-  b.close()
+  phoneApp.close()
+  laptopApp.close()
   await Promise.all([phone.close(), laptop.close()])
 }

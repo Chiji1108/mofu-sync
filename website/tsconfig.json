@@ -7,7 +7,7 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "lib": ["DOM", "DOM.Iterable", "ES2023"],
-    "types": ["vite/client"],
+    "types": ["vite/client", "mdx"],
     "isolatedModules": true,
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,

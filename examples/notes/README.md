@@ -27,6 +27,12 @@ Run `pnpm --dir examples/notes adopt` at the repository root. Add `--native` to 
 
 For your own app, follow the [SQLite import guide](../../website/content/docs/sdk/sqlite.mdx) with a backup in a new project.
 
+## Show the same list in two apps
+
+The [React view](react/NotesList.tsx) takes a notebook prop. The [SwiftUI view](clients/NotesList.swift) gets it through the environment. Both show the title and view count in title order. The underlying database is local, so a screen can keep reading while offline.
+
+Run `pnpm --dir examples/notes test` to exercise the React view with real SQLite in Chrome. The test inserts a note, increments a counter, writes through SQL and switches notebooks. The Swift command below also compiles the SwiftUI view. Only that view needs the optional `MofuSwiftUI` product.
+
 ## Run a native client
 
 Each walkthrough creates a second replica to read the original write. The runner starts a local Worker and supplies its URL to the client. See [toolchain requirements](../../native/README.md).

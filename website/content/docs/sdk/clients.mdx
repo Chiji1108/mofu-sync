@@ -33,19 +33,15 @@ This first commit stays in SQLite while the phone is offline. The notebook id is
 
 ```ts title="notes/demo.ts"
 const config = { server, identity: 'demo', token: async () => 'local-test' }
-const a = await open({ ...config, database: phone })
-const b = await open({ ...config, database: laptop })
-const first = a.notebook('home')
-const second = b.notebook('home')
-const signal = AbortSignal.timeout(10_000)
+const phoneApp = await open({ ...config, database: phone })
+const first = phoneApp.notebook('home')
+const laptopApp = await open({ ...config, database: laptop })
+const second = laptopApp.notebook('home')
 const live = second.from(notes).orderBy(notes.c.title.asc()).watch()
 const stop = live.subscribe(() => {
-  if (live.current.state === 'ready')
-    console.log(
-      'Laptop',
-      live.current.value.map((n) => [n.title, n.views]),
-    )
+  if (live.current.state === 'ready') console.table(live.current.value, ['title', 'views'])
 })
+const signal = AbortSignal.timeout(10_000)
 // ...
 await first.sync({ signal })
 await second.sync({ signal })

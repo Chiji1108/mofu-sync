@@ -44,8 +44,7 @@ function RootComponent() {
       </head>
       <body className="flex flex-col min-h-screen">
         <RootProvider>
-          {/* Said on every page: the site describes a design. Closing it is remembered. */}
-          <Banner id="design-stage">Mofu Sync is pre-release. Try the SDKs from the repository. APIs may change.</Banner>
+          <Banner id="pre-release">Pre-release · Run the examples from source.</Banner>
           <Outlet />
         </RootProvider>
         <Scripts />

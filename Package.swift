@@ -52,7 +52,7 @@ let package = Package(
       path: "examples/notes/generated", exclude: ["Mofu.kt", "mofu.rs", "mofu.ts", "server.ts"]
     ),
     .testTarget(
-      name: "NotesWalkthrough", dependencies: ["MofuSync", "NotesSchema"],
+      name: "NotesWalkthrough", dependencies: ["MofuSync", "MofuSwiftUI", "NotesSchema"],
       path: "examples/notes/clients", exclude: ["NotebookTest.kt", "notebook.rs"]
     ),
     .testTarget(

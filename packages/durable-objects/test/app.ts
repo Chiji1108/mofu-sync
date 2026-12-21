@@ -124,6 +124,10 @@ export class AppActor extends SyncActor {
     if (what === 'fields') return this.mofu.update(tasks, { id: a.id }, { fields: a.fields })
     if (what === 'reset') return this.mofu.reset(tasks, { id: a.id }, { votes: 0 })
     if (what === 'db') return 'insert' in db
+    if (what === 'task window') {
+      const query = db.from(tasks).orderBy(arrival(tasks).asc()).limit(a.limit, a.offset)
+      return { first: query.first()?.id ?? null, ids: query.all().map((row) => row.id), count: query.count() }
+    }
     // @ts-expect-error Check the runtime validation for an invalid key too.
     if (what === 'no key') return this.mofu.delete(tasks, { title: 'x' })
     if (what === 'tasks')

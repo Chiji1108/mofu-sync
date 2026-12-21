@@ -378,6 +378,15 @@ test('whoever has a row among the members is let in, for as long as it is there,
   assert.notEqual(again.heard[0].identity, b.heard[0].identity)
 })
 
+test('actor first() respects a zero limit and the offset of a nonempty window', async () => {
+  const w = await world()
+  await w.tell('insert', { id: 'a', title: 'first' })
+  await w.tell('insert', { id: 'b', title: 'second' })
+  assert.deepEqual(await w.tell('task window', { limit: 0 }), { first: null, ids: [], count: 0 })
+  assert.deepEqual(await w.tell('task window', { limit: 0, offset: 1 }), { first: null, ids: [], count: 0 })
+  assert.deepEqual(await w.tell('task window', { limit: 2, offset: 1 }), { first: 'b', ids: ['b'], count: 1 })
+})
+
 test("whom a row is for is said by the check or the server, and the app's own queries can ask it", async () => {
   const w = await world()
   for (const who of ['alice', 'bob']) await w.tell('join', { who })

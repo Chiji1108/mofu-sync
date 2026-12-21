@@ -80,7 +80,7 @@ export class Query<R extends object, D extends keyof R> {
       .map((r) => this.table.read(r))
   }
   first(): R | undefined {
-    return this.limit(1, this.options.offset).all()[0]
+    return this.limit(Math.min(1, this.options.limit ?? 1), this.options.offset).all()[0]
   }
   count() {
     return Number(this.rows('1', true).one().n)
