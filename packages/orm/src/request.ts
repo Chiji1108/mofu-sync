@@ -9,17 +9,14 @@ import { type AnyTable, type Row, type Condition, type Order, type SQLValue, typ
 
 /** Keep schema tables and the metadata consumed by derived queries on the
  * same revision clock, including commits made through a different connection. */
-export async function installRevisions(sql: Run, bundle: Bundle) {
+export async function installRevisions(sql: Run, bundle: Bundle, sync: boolean) {
   await sql('CREATE TABLE IF NOT EXISTS mofu_versions (name TEXT PRIMARY KEY NOT NULL, revision INTEGER NOT NULL)')
-  await sql("CREATE INDEX IF NOT EXISTS mofu_outcomes_actor ON mofu_outcomes(outcome ->> 'actor',outcome ->> 'table')")
-  for (const name of [
-    ...bundle.schema.tables.map((t) => t.name),
-    'mofu_rows',
-    'mofu_partitions',
-    'mofu_outcomes',
-    'mofu_outbox',
-    'mofu_files',
-  ]) {
+  const names = bundle.schema.tables.map(t => t.name)
+  if (sync) {
+    await sql("CREATE INDEX IF NOT EXISTS mofu_outcomes_actor ON mofu_outcomes(outcome ->> 'actor',outcome ->> 'table')")
+    names.push('mofu_rows', 'mofu_partitions', 'mofu_outcomes', 'mofu_outbox', 'mofu_files')
+  }
+  for (const name of names) {
     await sql('INSERT OR IGNORE INTO mofu_versions(name,revision) VALUES(?,0)', [name])
     for (const event of ['INSERT', 'UPDATE', 'DELETE']) {
       const id = quote('mofu_observe_' + event + '_' + name)

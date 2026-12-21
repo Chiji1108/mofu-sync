@@ -5,6 +5,8 @@ import { relayed, relayMax, type Definition } from '@mofu-sync/definition'
 import { exchangeType, frame, frames } from '@mofu-sync/definition/exchange'
 import { encoder, fromActor } from '@mofu-sync/definition/wire'
 import type { Ask, Attach, Next, Push, Say, Value, Values } from '@mofu-sync/server'
+import { checkInterval, PendingChangesError, UnavailableError } from './options.ts'
+export { PendingChangesError, UnavailableError } from './options.ts'
 import { Attachments } from './attachments.ts'
 import { ClientUnconfirmed, Device, type Run, type Transactions, type OperationOutcome, type Part, type Pending, type Session } from './device.ts'
 import { OutOfStep, type Place, type Ranges } from './rows.ts'
@@ -42,23 +44,6 @@ export type Internals = {
 type Timing = { linger: number; look: number; beat: number; now(): number; slow: number }
 
 const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed'])
-/** What was waited for does not come by waiting. Nothing on the device was changed by it. */
-export class UnavailableError extends Error {
-  readonly reason: Stopped
-  constructor(reason: Stopped) {
-    super(`it cannot come: ${reason}`)
-    this.reason = reason
-  }
-}
-
-/** What only this device has would be lost. Nothing was changed. */
-export class PendingChangesError extends Error {
-  /** A change the actor has not answered, sent or not. `waitForPendingWrites` waits for it. */
-  readonly writes: boolean = true
-  /** A file the server is not known to have: on its way, or rejected, for which no wait helps. `uploads` says which. */
-  readonly uploads: boolean = false
-}
-
 class Watched<T> {
   value: T
   constructor(value: T) {
@@ -84,11 +69,6 @@ class Watched<T> {
       subscribe: own.hear,
     }
   }
-}
-
-function checkInterval(interval: number | false | undefined) {
-  if (typeof interval === 'number' && (!Number.isSafeInteger(interval) || interval < 1 || interval > 2147483647))
-    throw new Error('pollInterval must be a positive timer interval in milliseconds')
 }
 
 /** Resolve relative paths once, before installing migrations or claiming a file.

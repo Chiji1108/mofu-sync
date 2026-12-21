@@ -25,6 +25,7 @@ test('a separate project starts with one linked runtime and can add sync later',
   assert.match(run('start'), /Buy tea/)
   const inspect = () => JSON.parse(run('exec', 'mofu', 'inspect', '--from', 'tasks.sqlite', '--json'))
   assert.equal(inspect().tables[0].rows, 1)
+  assert.equal(inspect().delivery, null)
   const file = join(dir, 'mofu.schema.ts')
   const local = readFileSync(file, 'utf8')
   const shared = local.replace("key: 'id'", "key: 'id', sync: 'list'")

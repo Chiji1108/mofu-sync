@@ -4,6 +4,8 @@
 // Built: tables held whole, by the partition and by the page, values, counters and documents, rows that follow others, many sync
 // actors of several kinds.
 
+import { AnotherIdentityError } from './options.ts'
+export { AnotherIdentityError } from './options.ts'
 import { adds, type Definition, type Manifest, type TableDefinition } from '@mofu-sync/definition'
 import type { Merged } from '@mofu-sync/definition/merge'
 import type { Ask, Change, ChangeResult, Changes, Hello, Key, Operation, Own, Page, Push, Value, Welcome } from '@mofu-sync/server'
@@ -95,9 +97,6 @@ const headOf = (ranges: Ranges) => ranges.find(([, through]) => through === null
 const KEYS = 500
 /** How large a batch is let grow, as text. */
 const BATCH = 1_000_000
-
-/** The database is another person's. Nothing of it was changed, and the app's migrations were not run on it. */
-export class AnotherIdentityError extends Error {}
 
 const utf8 = new TextEncoder()
 

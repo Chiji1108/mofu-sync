@@ -45,6 +45,18 @@ test('pull, baseline adoption, a fresh database and an additive migration retain
   const source = sqlite(dbFile)
   const old = await local.open({ database: source })
   assert.equal((await old.from(local.entries).first()).label, 'private data')
+  assert.deepEqual((await old.sql("SELECT name FROM sqlite_schema WHERE type='table' AND name GLOB 'mofu_*' ORDER BY name"))
+    .map((r: { name: string }) => r.name), ['mofu_migrations', 'mofu_versions'])
+  assert.equal((await old.delivery().get()).needsSync, false)
+  await assert.rejects(local.open({ database: source, pollInterval: -1 }), /pollInterval/)
+  const settings = await local.open({ file: resolve(root, 'account.db'), identity: 'one' })
+  await settings.close()
+  await assert.rejects(local.open(resolve(root, 'account.db')), /another identity/)
+  await assert.rejects(local.open({ file: resolve(root, 'account.db'), identity: 'two' }), /another identity/)
+  const native = new DatabaseSync(resolve(root, 'native.db'))
+  native.exec('CREATE TABLE mofu_catalog (abi INTEGER)')
+  native.close()
+  await assert.rejects(local.open(resolve(root, 'native.db')), /native Mofu storage/)
   old.close()
   writeFileSync(
     file,

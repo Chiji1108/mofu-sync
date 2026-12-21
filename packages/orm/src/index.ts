@@ -6,7 +6,7 @@ export type { PrimaryKey } from './write.ts'
 import { ActiveReads, first, project, rows, total } from './observe.ts'
 import { equalResult } from './equal.ts'
 import { ActorScope } from './scope.ts'
-import { summary, type SyncAttempt } from './summary.ts'
+import { emptyDelivery, summary, type SyncAttempt } from './summary.ts'
 export type { ActorDelivery, DeliverySummary, SyncAttempt } from './summary.ts'
 import { installRevisions, ReadRequest, type Reader } from './request.ts'
 export type { Page, PageOptions } from './page.ts'
@@ -17,7 +17,6 @@ import { JoinedQuery, FamilyQuery, type Reference, type ChildSet } from './relat
 export { Reference, JoinedQuery, FamilyQuery, type Family, type ChildSet, type Many, type Joined, type Related } from './relations.ts'
 import { Projection, type Selected } from './select.ts'
 import {
-  installSchema,
   type Database,
   type Definition,
   type FailedChange,
@@ -62,7 +61,8 @@ export { ValidationError, type ValidationIssue, type ValidationCode, type Bundle
 export type { InputSchema } from './validation.ts'
 export type { Element, Scalar } from '@mofu-sync/definition/merge'
 export type Attachment = import('@mofu-sync/definition').Reference<unknown>
-export { PendingChangesError, UnavailableError, AnotherIdentityError } from '@mofu-sync/client'
+import { checkInterval } from '@mofu-sync/client/options'
+export { PendingChangesError, UnavailableError, AnotherIdentityError } from '@mofu-sync/client/options'
 
 type Storage = { file: string; database?: never } | { database: Database; file?: never }
 type Remote = { server: string; identity: string }
@@ -332,7 +332,11 @@ export class Store<S extends object> extends Session {
   private closed = false
   private readonly shutdown?: Shutdown
   private closing?: Promise<void>
-  constructor(db: Database, tables: S, definitions: readonly Definition[], sync?: Mofu<S, readonly Definition[], Session>, shutdown?: Shutdown) {
+  private readonly localOnly: boolean
+  constructor(
+    db: Database, tables: S, definitions: readonly Definition[],
+    sync?: Mofu<S, readonly Definition[], Session>, shutdown?: Shutdown, localOnly = false,
+  ) {
     super(
       (q, args) => this.transaction((tx) => tx.sql(q, args)),
       (tables, changed, dispose) => {
@@ -351,6 +355,7 @@ export class Store<S extends object> extends Session {
     this.sync = sync
     this.db = db
     this.shutdown = shutdown
+    this.localOnly = localOnly
   }
   /** Generated SELECTs must coexist with a concurrent SQLite WAL writer. */
   override query(tables: string[], query: string, args?: SQLValue[], extra?: (tables: string[]) => void) {
@@ -399,7 +404,7 @@ export class Store<S extends object> extends Session {
   }
   /** Outstanding writes, file transfers and decisions across this file. */
   delivery() {
-    return this.request((reader) => summary(reader, null))
+    return this.request(async reader => this.localOnly ? emptyDelivery() : summary(reader, null))
   }
   /** A connected store already sends in the background. Use this to request
    * an explicit pass, with a deadline, for actors with work at entry. */
@@ -504,13 +509,28 @@ export async function openDatabase<S extends object>(bundle: Bundle, tables: S, 
     shutdown = owned.close.bind(owned)
   } else database = config.database
   try {
+    // Shared tables always need change capture, even with no server or
+    // credentials. Leave account checks and prior outboxes to the device
+    // installer. Inspect and migrate the file under the same writer lock.
+    if (!bundle.definitions.length && config.server === undefined && config.identity === undefined) {
+      checkInterval(config.pollInterval)
+      const local = await database.transaction(async sql => {
+        if ((await sql("SELECT 1 FROM sqlite_schema WHERE name IN ('mofu_catalog','mofu_client') LIMIT 1")).length)
+          return false
+        await migrate(sql, bundle)
+        await installRevisions(sql, bundle, false)
+        return true
+      })
+      if (local) return new Store(database, tables, bundle.definitions, undefined, shutdown, true)
+    }
+    const { installSchema } = await import('@mofu-sync/client')
     const sync = await installSchema({
       ...config,
       database: withSessions(database),
       schema: tables,
       definitions: bundle.definitions,
       migrate: (sql) => migrate(sql, bundle),
-      installed: (sql) => installRevisions(sql, bundle),
+      installed: (sql) => installRevisions(sql, bundle, true),
     })
     return new Store(database, tables, bundle.definitions, sync, shutdown)
   } catch (error) {

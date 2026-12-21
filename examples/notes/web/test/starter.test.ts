@@ -23,7 +23,25 @@ for (const ui of frameworks) {
     copyFileSync(join(import.meta.dirname, 'starter.html'), join(root, 'public/starter.html'))
     const config = { root, logLevel: 'error' as const }
     for (const production of [false, true]) {
-      if (production) await build(config)
+      if (production) {
+        // A generated local-only project must not eagerly load the transport.
+        const output = await build(config)
+        for (const bundle of Array.isArray(output) ? output : [output]) {
+          if (!('output' in bundle)) throw new Error('Expected a production build')
+          const chunks = new Map(bundle.output.flatMap(c => c.type === 'chunk' ? [[c.fileName, c] as const] : []))
+          const checked = new Set<string>()
+          const visit = (name: string) => {
+            const chunk = chunks.get(name)
+            if (!chunk || checked.has(name)) return
+            checked.add(name)
+            assert.ok(!chunk.moduleIds.some(id => id.endsWith('/client/src/mofu.ts')), 'eager sync import from ' + name)
+            for (const file of chunk.imports) visit(file)
+          }
+          const view = [...chunks.values()].find(c => c.moduleIds.some(id => id.endsWith('/tasks.ts')))
+          assert.ok(view)
+          visit(view.fileName)
+        }
+      }
       const server = production
         ? await preview({ ...config, preview: { host: '127.0.0.1', port: 0 } })
         : await (await createServer({ ...config, server: { host: '127.0.0.1', port: 0 } })).listen()
