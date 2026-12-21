@@ -33,7 +33,7 @@ const server = await createServer({
   plugins: [instead, react(), tailwindcss()],
   resolve: { alias: { '@': src, '@mofu-sync/opfs': resolve(here, '../../../../packages/opfs/src/index.ts') } },
   optimizeDeps: { entries: ['src/main.tsx', 'test/page.ts'] },
-  server: { port: 5198, fs: { allow: [resolve(here, '../../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
+  server: { hmr: false, watch: null, port: 5198, fs: { allow: [resolve(here, '../../../..')] }, proxy: { '/server': { target: `http://${host.at}`, ws: true, rewrite: (path) => path.slice('/server'.length) } } },
 })
 await server.listen()
 const at = server.resolvedUrls!.local[0]!

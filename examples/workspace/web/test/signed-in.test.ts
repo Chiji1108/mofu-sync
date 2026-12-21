@@ -23,6 +23,9 @@ const server = await createServer({
   resolve: { alias: { '@': resolve(here, '../src'), '@mofu-sync/opfs': resolve(here, '../../../../packages/opfs/src/index.ts') } },
   optimizeDeps: { entries: ['src/main.tsx', 'src/sign-in.tsx', 'test/signed-in.ts'] },
   server: {
+    // A full-page reload would rerun the signed-out assertion with the
+    // session just created by the test. Ignore edits in this test server.
+    hmr: false, watch: null,
     port: 5195, strictPort: true, fs: { allow: [resolve(here, '../../../..')] },
     proxy: { '^/(api|sync)/': to, '^/workspaces(\\?|$)': to, '^/workspaces/[^/]+/(members/|search(\\?|$))': to, '^/search([/?]|$)': to },
   },
