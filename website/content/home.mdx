@@ -268,7 +268,7 @@ pages: table(
 
 <Stage n="5" title="Deploy to your Cloudflare account">
 
-A Worker verifies the request and routes each notebook to a SQLite-backed Durable Object. The object decides who can connect and which writes to accept. Here it rejects empty titles.
+A Worker verifies the request and routes each notebook to a SQLite-backed Durable Object. The object decides who can connect and which writes to accept. Here it rejects empty titles. For your own schema, [generate the Worker and bindings](/docs/guides/deploy) with `mofu worker --name my-private-tasks`.
 
 <Tabs items={['Durable Object', 'Worker', 'Bindings']}>
 <Tab value="Durable Object">
@@ -325,7 +325,7 @@ export default defineConfig({
 </Tab>
 </Tabs>
 
-Choose a unique Worker name and [configure a secret](/docs/guides/deploy) for this private demo. Replace the shared test account with [session verification](/docs/guides/sign-in) before inviting users. See [actor delivery](/docs/build/inbox) to send unread counts from a group to each member.
+Choose a unique Worker name and [configure a secret](/docs/guides/deploy#configure-a-worker-by-hand) for this private demo. Replace the shared test account with [session verification](/docs/guides/sign-in) before inviting users. See [actor delivery](/docs/build/inbox) to send unread counts from a group to each member.
 
 </Stage>
 

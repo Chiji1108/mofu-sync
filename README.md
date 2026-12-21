@@ -53,7 +53,8 @@ A row with a null `notebook` stays local. Assign a notebook id to share it. SQLi
 - [Inspect a SQLite file and profile queries](website/content/docs/sdk/diagnostics.mdx) with `mofu inspect --from app.sqlite` and `pnpm --dir examples/notes run profile`.
 - [Track per-record delivery and pages](website/content/docs/sdk/delivery.mdx), or [send files through R2](website/content/docs/sdk/files.mdx).
 - [Share a file with a widget](website/content/docs/sdk/widgets.mdx). See the [WidgetKit and App Intents](examples/notes/apple) and [Android app widget](examples/notes/android) examples. watchOS uses URLSession over HTTPS exclusively.
-- [Choose extensions](website/content/docs/sdk/extensions.mdx) for bounded counters, collaborative rich text, ordered lists and geospatial queries, or [build your own](website/content/docs/sdk/custom.mdx). [Fieldbook](examples/fieldbook) uses all four.
+- [Generate a private Cloudflare Worker](website/content/docs/guides/deploy.mdx) with `pnpm exec mofu worker --name my-private-tasks` after adding sync. Preview the policies with `--dry-run`.
+- [Choose extensions](website/content/docs/sdk/extensions.mdx) for bounded counters, collaborative rich text, ordered lists and geospatial queries, or [build your own](website/content/docs/sdk/custom.mdx). In a starter, `pnpm exec mofu add rich-text spatial` links two of them. [Fieldbook](examples/fieldbook) uses all four.
 
 The [protocol](website/content/docs/spec/index.md) is shared. Each language uses its own networking and SQLite APIs. Swift, Kotlin and Rust share [SQLite scripts](native/sql/mofu) and have no cross-language runtime dependency. Sync between SDKs through an actor. Keep each runtime's private storage in its own file.
 

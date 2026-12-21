@@ -13,6 +13,7 @@ import { definitions } from '@mofu-sync/definition/schema'
 import { checkedHistory, planMigration, saveMigration, type History } from './migrations.ts'
 import { parseRenames } from './rename.ts'
 import { init } from './init.ts'
+import { worker } from '../starter/worker.ts'
 import { addExtensions, missingExtension } from '../starter/extensions.ts'
 import { inspect, describe } from './inspect.ts'
 import { pull } from './pull.ts'
@@ -34,6 +35,8 @@ mofu migrate --dry-run print proposed SQL and validate all targets without writi
   --rename <old=new>   rename a local table or a column (table.old=new), repeat for each rename
   --from <db> [--preserve-data]
                        test the proposed migration on a private copy before writing it
+mofu worker --name <worker> [--dry-run]
+                       create an editable private Cloudflare Worker for the generated server
 mofu generate          write the manifests and each platform's file
 mofu generate --check  fail if generated files are stale
 mofu generate --watch  regenerate when the configuration, imports or SQL files change
@@ -74,12 +77,13 @@ if (
   (positionals.length !== 1 && positionals[0] !== 'add') ||
   (positionals[0] === 'add' && values.config !== 'mofu.config.ts') ||
   (values.local && positionals[0] !== 'init') ||
-  ((values['device-sql'] !== undefined || values.rename || values.name !== undefined)
-    && positionals[0] !== 'migrate') ||
-  (values['dry-run'] && !['migrate', 'add'].includes(positionals[0]!)) ||
+  ((values['device-sql'] !== undefined || values.rename) && positionals[0] !== 'migrate') ||
+  (values.name !== undefined && !['migrate', 'worker'].includes(positionals[0]!)) ||
+  (positionals[0] === 'worker' && !values.name) ||
+  (values['dry-run'] && !['migrate', 'add', 'worker'].includes(positionals[0]!)) ||
   (values.targets !== undefined && !['pull', 'init'].includes(positionals[0]!)) ||
   (values.json && positionals[0] !== 'inspect') ||
-  !['init', 'add', 'pull', 'inspect', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
+  !['init', 'add', 'worker', 'pull', 'inspect', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
   (positionals[0] === 'breaking') !== (values.against !== undefined) ||
   (['pull', 'inspect'].includes(positionals[0]!) && !values.from) ||
   (values.from !== undefined && (!values.from || !['pull', 'inspect', 'check', 'migrate'].includes(positionals[0]!))) ||
@@ -146,6 +150,10 @@ const app = (
   }
 ).default
 if (!app?.schema || !app.generate) stop(`${values.config} must export default project({ schema, generate: { … } })`)
+if (positionals[0] === 'worker') {
+  attempt(() => worker(dir, app, values.name!, values['dry-run']))
+  process.exit(0)
+}
 const config = { definitions: attempt(() => definitions(app.schema)), manifests: app.manifests ?? 'sync' }
 async function inspectDatabase(history: History) {
   if (!values.from) return

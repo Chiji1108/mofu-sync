@@ -35,6 +35,12 @@ export type Project<S extends Schema = Schema> = {
   readonly tables: S
   readonly migrations: readonly { name: string; checksum: string; statements: readonly string[] }[]
 }
+/** Require the Worker to route every actor exported by one generated
+ * server module. A new actor makes a missing binding a type error. */
+export type ActorBindings<Server> = Record<
+  Extract<Server[keyof Server], Project>['definition']['manifest']['actor'],
+  DurableObjectNamespace
+>
 export type Resolution<V> = 'latestEdit' | ((change: { current: V; incoming: V; conflict: boolean }) => V | Rejected)
 
 /** Resolve competing value writes after decoding, before applying the write policy. */

@@ -17,6 +17,7 @@ To start outside the checkout, use [`pnpm starter`](/docs/guides/set-up). This r
 | `mofu pull --from file.sqlite` | Read the SQLite schema, report ambiguities and write a [baseline](/docs/sdk/sqlite). Defaults to all targets. |
 | `mofu migrate --name change` | Plan device and actor SQL, record a migration and regenerate SDKs. |
 | `mofu migrate --name change --device-sql upgrade.sql` | Use reviewed SQL for the device side of a [manual migration](/docs/guides/existing-data). |
+| `mofu worker --name my-private-tasks` | Create a [private Worker](/docs/guides/deploy) beside the configuration. Requires an up-to-date server target. Use `--dry-run` to preview the source without writing files. |
 | `mofu generate` | Generate selected SDKs, the Schema IR and per-actor contracts. Read the [extension dependency list](/docs/sdk/extensions) when present. |
 | `mofu migrate --dry-run` | Print proposed device and actor SQL. Verify migrations, named queries and code generation without writing outputs. |
 | `mofu migrate --name edit --from app.sqlite --preserve-data` | Rehearse the migration on a private copy before creating files. Combine with `--dry-run` to preview it. |

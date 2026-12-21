@@ -88,7 +88,7 @@ export function credentials(request: Request): Headers {
     const bytes = (
       Uint8Array as unknown as { fromBase64(text: string, options: { alphabet: 'base64url' }): Uint8Array }
     ).fromBase64(said.slice(TOKEN.length), { alphabet: 'base64url' })
-    headers.set('authorization', `Bearer ${new TextDecoder('utf-8', { fatal: true }).decode(bytes)}`)
+    headers.set('authorization', `Bearer ${new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)}`)
   } catch {
     // No token that anyone gave: nobody is signed in by it.
   }

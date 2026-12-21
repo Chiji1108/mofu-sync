@@ -204,6 +204,14 @@ test('share a task and keep a private one', async () => {
 
 The test opens two independent databases in memory. It runs your generated migrations on a temporary local Durable Object, without touching `tasks.sqlite`. The test Worker accepts one temporary account and goes away when the test exits. Try [dropping a reply or reordering writes](/docs/sdk/testing) next.
 
-### Connect a deployed Worker
+### Create your Worker
 
-Use the same generated server module with `@mofu-sync/durable-objects`. [Verify the caller and set an access policy](/docs/build/cloudflare) in your own Worker, then [deploy to Cloudflare](/docs/guides/deploy). Connect [a signed-in client](/docs/sdk/clients) with the server URL, identity and token provider. Keep the test Worker in Node tests.
+Use the same generated server module to [run your own Worker and deploy it to Cloudflare](/docs/guides/deploy). Choose a name you control. The example starts with one private development account.
+
+```sh
+pnpm exec mofu worker --name my-private-tasks
+pnpm --dir worker install
+pnpm --dir worker dev
+```
+
+Open `worker/worker.ts` to see the class, binding and write rules for `list`. [Test two devices](/docs/guides/deploy#try-two-devices) using the local credential. Before sharing the app, [verify each caller and set an access policy](/docs/build/cloudflare). Never ship a development key in a client.

@@ -3,7 +3,80 @@ title: Deploy to Cloudflare
 description: Run migrations and check a Worker before connecting clients.
 ---
 
-## Start with a single actor kind
+## Start from your schema
+
+In your [starter app](/docs/guides/set-up#add-sync), add `sync` to a table, set `generate.server` and run your migration first. Choose a unique Worker name in your own account. Preview the generated policies, then create an editable `worker/` directory beside `mofu.config.ts`.
+
+```sh
+pnpm check
+pnpm exec mofu worker --name my-private-tasks --dry-run
+pnpm exec mofu worker --name my-private-tasks
+pnpm --dir worker install
+pnpm --dir worker dev
+```
+
+The generator makes no changes to your Cloudflare account. The dev server listens on `http://127.0.0.1:8787` and creates a random local credential in `worker/.env.local`. The Worker verifies the caller. Each actor then checks `connect` and a write rule for each shared table.
+
+This starter gives the **single private account** named `owner` access to every actor id. Anyone holding its token can read and write those rows. Keep it on trusted development machines. Never embed it in a web bundle or distribute it with a mobile app. For multiple users, replace `auth.ts` and the actor policies together. [Authenticate and revoke sessions](/docs/guides/sign-in) covers revocation, including open sockets. Changing a static secret alone does not close existing connections.
+
+### Try two devices
+
+For the unmodified task schema with `sync: 'list'`, save this as `roundtrip.ts` in the app root. It opens two fresh databases and writes a task to a new list. The original `tasks.sqlite` stays untouched.
+
+```ts title="starter/roundtrip.ts"
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { parseEnv } from 'node:util'
+import { open, todos } from './generated/mofu.ts'
+
+const token = parseEnv(readFileSync('worker/.env.local', 'utf8')).MOFU_TOKEN
+if (!token) throw new Error('Start the Worker with pnpm --dir worker dev.')
+const options = {
+  file: ':memory:', server: 'http://127.0.0.1:8787/sync',
+  identity: 'owner', token: async () => token,
+}
+await using phone = await open(options)
+await using laptop = await open(options)
+const id = crypto.randomUUID()
+const home = phone.list(id)
+const copy = laptop.list(id)
+const pass = { signal: AbortSignal.timeout(15_000) }
+
+await home.insert(todos, { id: 'a', title: 'Buy tea', createdAt: Date.now() })
+await home.sync(pass)
+await copy.sync(pass)
+assert.equal((await copy.find(todos, 'a'))?.title, 'Buy tea')
+
+await copy.byKey(todos, 'a').update({ done: true })
+await copy.sync(pass)
+await home.sync(pass)
+assert.equal((await home.find(todos, 'a'))?.done, true)
+console.log('Both devices have the completed task.')
+```
+
+Run `node roundtrip.ts` in a second terminal at the app root. Both devices should have the completed task. The test goes through the Worker you can edit. To test on every commit without a dev server, [run a temporary actor in a Node test](/docs/sdk/testing).
+
+### Review before deploying
+
+- `worker/worker.ts` imports your generated server module. There is a separate SQLite Durable Object class and namespace per actor kind. Review who can connect and which tables those writers may change.
+- Attachment fields add an R2 binding called `FILES` and a 20 MiB file limit in the sample. Review the bucket name and storage costs. Escrow tables start with server-only writes. Configure [installation credentials](/docs/sdk/extensions#escrow) before permitting device spends.
+- Run `pnpm check` at the app root after changing the schema. Then run `pnpm --dir worker check`. Missing write rules or an actor missing from `ActorBindings<typeof schema>` fail type checking. Rerun `mofu worker --name my-private-tasks --dry-run` to see the new classes and bindings. Copy the additions into your files and keep existing class names stable to retain their data. The generator refuses to overwrite `worker/`.
+- A private test deployment uses a separate credential. The following commands build without uploading and create `worker/.env.cloud.json` if absent. Both key files are ignored by Git. Keep them out of deployable assets, logs and backups that others can read.
+
+```sh
+pnpm --dir worker build
+pnpm --dir worker key
+```
+
+Inspect the dry run and your selected Cloudflare account. With a new name, the next command creates a Worker with a public URL that requires your credential. Reusing a name can replace an existing Worker. Run it only when you want to publish the reviewed build.
+
+```sh
+pnpm --dir worker exec cf deploy --prebuilt --secrets-file .env.cloud.json
+```
+
+From a trusted Node process use the HTTPS URL ending in `/sync` and the cloud file's `MOFU_TOKEN` instead of the local credential. Allow a new [workers.dev route to propagate](https://developers.cloudflare.com/workers/observability/errors/) before checking it. For a public app, connect [a signed-in client](/docs/sdk/clients) with its own account and a token provider.
+
+## Configure a Worker by hand
 
 Notes uses a SQLite Durable Object and a secret for local testing. Choose a unique Worker name. Before sharing a deployment replace its single demo identity with a [session verifier](/docs/guides/sign-in) and add an access policy for each notebook.
 
