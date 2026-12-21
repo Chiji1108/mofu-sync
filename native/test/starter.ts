@@ -2,7 +2,7 @@
 // its own, including when the output path contains a space.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -19,7 +19,7 @@ const env = { ...process.env, CARGO_TARGET_DIR: join(temp, 'build') }
 function app(name: string, ...flags: string[]) {
   const cwd = join(temp, name)
   execFileSync(process.execPath, [starter, cwd, '--native', ...flags], { cwd: temp, env })
-  return (script: string, ...args: string[]) => execFileSync('pnpm', ['run', script, ...args], { cwd, env, encoding: 'utf8' })
+  return (script: string, ...args: string[]) => execFileSync('pnpm', script === 'exec' ? [script, ...args] : ['run', script, ...args], { cwd, env, encoding: 'utf8' })
 }
 
 try {
@@ -31,6 +31,22 @@ try {
     using db = new DatabaseSync(join(temp, 'New tasks', file), { readOnly: true })
     assert.equal(db.prepare('SELECT count(*) AS n FROM todos').get()?.n, 1)
     console.log(language, 'upserted and reopened its own SQLite file')
+  }
+
+  // Add two optional columns to the existing files. This exercises the
+  // actual SwiftPM, Gradle composite and Cargo path dependencies.
+  const schema = join(temp, 'New tasks', 'mofu.schema.ts')
+  tasks('exec', 'mofu', 'add', 'rich-text', 'spatial')
+  copyFileSync(join(root, 'packages/cli/starter/extended.schema.ts'), schema)
+  tasks('exec', 'mofu', 'migrate', '--name', 'body')
+  tasks('check')
+  for (const language of ['start', ...selected]) {
+    assert.match(tasks(language), /Buy tea/)
+    const file = language === 'start' ? 'tasks.sqlite' : 'tasks-' + language + '.sqlite'
+    using db = new DatabaseSync(join(temp, 'New tasks', file), { readOnly: true })
+    const rows = db.prepare('SELECT body, location FROM todos').all()
+    assert.deepEqual(rows.map(({ body, location }) => [JSON.parse(String(body)), location]), [[{}, null]])
+    console.log(language, 'opened its existing file with rich text and spatial columns')
   }
 
   const source = join(temp, 'old app.sqlite')

@@ -13,6 +13,7 @@ import { definitions } from '@mofu-sync/definition/schema'
 import { checkedHistory, planMigration, saveMigration, type History } from './migrations.ts'
 import { parseRenames } from './rename.ts'
 import { init } from './init.ts'
+import { addExtensions, missingExtension } from '../starter/extensions.ts'
 import { inspect, describe } from './inspect.ts'
 import { pull } from './pull.ts'
 import { preview } from './preview.ts'
@@ -22,6 +23,8 @@ import type { Project } from './index.ts'
 import { note, ok, stop, verdict, wrong } from './say.ts'
 
 const usage = `mofu init [--local]    start a schema and project configuration, optionally without sync
+mofu add <extensions...> [--dry-run]
+                       link optional types in a starter (escrow, ordered-list, rich-text, spatial)
 mofu inspect --from <db> [--json]
                        show local tables, migrations and delivery counts, without loading a project
 mofu pull --from <db>  read SQLite and write an editable schema and a baseline
@@ -68,13 +71,15 @@ if (values.help) {
   process.exit(0)
 }
 if (
-  positionals.length !== 1 ||
+  (positionals.length !== 1 && positionals[0] !== 'add') ||
+  (positionals[0] === 'add' && values.config !== 'mofu.config.ts') ||
   (values.local && positionals[0] !== 'init') ||
-  ((values['device-sql'] !== undefined || values['dry-run'] || values.rename || values.name !== undefined)
+  ((values['device-sql'] !== undefined || values.rename || values.name !== undefined)
     && positionals[0] !== 'migrate') ||
+  (values['dry-run'] && !['migrate', 'add'].includes(positionals[0]!)) ||
   (values.targets !== undefined && !['pull', 'init'].includes(positionals[0]!)) ||
   (values.json && positionals[0] !== 'inspect') ||
-  !['init', 'pull', 'inspect', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
+  !['init', 'add', 'pull', 'inspect', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
   (positionals[0] === 'breaking') !== (values.against !== undefined) ||
   (['pull', 'inspect'].includes(positionals[0]!) && !values.from) ||
   (values.from !== undefined && (!values.from || !['pull', 'inspect', 'check', 'migrate'].includes(positionals[0]!))) ||
@@ -95,6 +100,10 @@ function attempt<T>(run: () => T): T {
   } catch (e) {
     return stop((e as Error).message)
   }
+}
+if (positionals[0] === 'add') {
+  await addExtensions(dir, positionals.slice(1), values['dry-run']).catch((e: Error) => stop(e.message))
+  process.exit(0)
 }
 if (positionals[0] === 'inspect') {
   const report = attempt(() => inspect(resolve(values.from!)))
@@ -132,7 +141,7 @@ if (values.watch) {
   process.exit(await new Promise<number>((done) => again.on('exit', (code) => done(code ?? 0))))
 }
 const app = (
-  (await import(pathToFileURL(file).href).catch((error: Error) => stop(`${values.config}: ${error.message}`))) as {
+  (await import(pathToFileURL(file).href).catch((error: Error) => stop(`${values.config}: ${missingExtension(error, dir)}`))) as {
     default?: Project
   }
 ).default
@@ -250,7 +259,8 @@ async function generate(project: Project, files = sdkFiles(project, dir)) {
 
   for (const [path, text] of files) {
     if (path.endsWith('/dependencies.json') && !values.check) {
-      for (const [target, items] of Object.entries<string[]>(JSON.parse(text))) {
+      for (const [target, items] of Object.entries(JSON.parse(text))) {
+        if (!Array.isArray(items)) continue
         if (target in project.generate || (target === 'typescript' && project.generate.server))
           note(target + ' dependencies — ' + items.join(', '))
       }
@@ -269,17 +279,20 @@ async function generate(project: Project, files = sdkFiles(project, dir)) {
     }
   }
 
-  // Remove only the query IR this generator owns. A missing SQL directory
-  // or a compilation error aborts before we touch the previous outputs.
-  const manifest = resolve(dir, config.manifests, 'queries.ir.json')
-  if (![...files.keys()].some(path => resolve(dir, path) === manifest)) {
-    const previous = await readFile(manifest, 'utf8').then(text => JSON.parse(text)).catch(() => null)
-    if (previous?.generator === 'mofu' && previous.version === 1 && Array.isArray(previous.queries)) {
-      if (values.check) stale.push(shown(manifest))
-      else {
-        await rm(manifest)
-        ok('removed ' + shown(manifest))
-      }
+  // Only remove generated sidecars with the expected ownership marker.
+  // Failed compilation never reaches this step.
+  const emitted = new Set([...files.keys()].map(path => resolve(dir, path)))
+  for (const name of ['queries.ir.json', 'dependencies.json']) {
+    const path = resolve(dir, config.manifests, name)
+    if (emitted.has(path)) continue
+    const previous = await readFile(path, 'utf8').then(text => JSON.parse(text)).catch(() => null)
+    if (previous?.generator !== 'mofu' || previous.version !== 1) continue
+    const sections = name === 'queries.ir.json' ? ['queries'] : ['typescript', 'swift', 'kotlin', 'rust']
+    if (!sections.every(key => Array.isArray(previous[key]))) continue
+    if (values.check) stale.push(shown(path))
+    else {
+      await rm(path)
+      ok('removed ' + shown(path))
     }
   }
 

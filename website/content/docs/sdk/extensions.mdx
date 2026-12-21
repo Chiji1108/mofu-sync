@@ -5,6 +5,40 @@ description: Use bounded inventory, rich text, ordered lists and spatial queries
 
 Each extension is an independent package. The [Notes example](/docs/sdk) uses none. `examples/fieldbook` declares all four and a [custom color type](/docs/sdk/custom) implemented entirely in the example. Use the ones you need and regenerate.
 
+## Add types to a starter
+
+Inside an app created with [`pnpm starter`](/docs/guides/set-up), choose one or more of `escrow`, `rich-text`, `ordered-list` and `spatial`. You can try these two on the local task list before setting up sync.
+
+```sh
+pnpm exec mofu add rich-text spatial --dry-run
+pnpm exec mofu add rich-text spatial
+```
+
+The second command links the selected packages from your checkout using pnpm. With `--native` starters it also adds the Swift products, Gradle modules and Cargo paths. Mofu only changes a native manifest that still matches the starter template. For a customized file, it prints the lines to add by hand. You own the schema and the migration.
+
+Add the imports to `mofu.schema.ts` and the two fields to `todos`.
+
+```ts title="starter/extended.schema.ts"
+import { boolean, integer, schema, table, text } from '@mofu-sync/orm/schema'
+import { richText } from '@mofu-sync/rich-text'
+import { point } from '@mofu-sync/spatial'
+
+export default schema({
+  todos: table({
+    id: text(),
+    title: text().min(1).max(200),
+    done: boolean().default(false),
+    createdAt: integer(),
+    body: richText(),
+    location: point({ nullable: true }),
+  }, { key: 'id', indexes: { todos_by_time: ['createdAt'] } }),
+})
+```
+
+Run `pnpm exec mofu migrate --name body` and `pnpm check`. Open the database again. Existing tasks have an empty body and no location. The local file works offline. Add an actor when other devices should be able to edit the same task.
+
+## Use your own build
+
 ```ts title="fieldbook/mofu.schema.ts"
 import { schema, table, text } from '@mofu-sync/orm/schema'
 import { escrow } from '@mofu-sync/escrow'

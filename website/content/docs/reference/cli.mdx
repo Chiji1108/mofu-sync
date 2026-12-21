@@ -13,6 +13,7 @@ To start outside the checkout, use [`pnpm starter`](/docs/guides/set-up). This r
 | --- | --- |
 | `mofu init` | Create an editable todo schema and configuration for TypeScript and the server in a fresh folder. |
 | `mofu init --local` | Create a local schema with no actor and a TypeScript target. Select more clients with `--targets`. |
+| `mofu add rich-text spatial` | Link [optional types](/docs/sdk/extensions#add-types-to-a-starter) in a starter app. Also accepts `escrow` and `ordered-list`. Use `--dry-run` to preview file changes. |
 | `mofu pull --from file.sqlite` | Read the SQLite schema, report ambiguities and write a [baseline](/docs/sdk/sqlite). Defaults to all targets. |
 | `mofu migrate --name change` | Plan device and actor SQL, record a migration and regenerate SDKs. |
 | `mofu migrate --name change --device-sql upgrade.sql` | Use reviewed SQL for the device side of a [manual migration](/docs/guides/existing-data). |

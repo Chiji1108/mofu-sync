@@ -84,7 +84,7 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
   } else if (!source) cpSync(join(import.meta.dirname, 'local.ts'), join(dir, 'main.ts'))
   if (native) {
     if (!source) files('tasks')
-    nativeFiles(relative(dir, root).split(sep).join('/'), write)
+    nativeFiles(relative(dir, root).split(sep).join('/')).forEach((text, name) => write(name, text))
   }
   const targets = native ? 'typescript,swift,kotlin,rust' : 'typescript'
   if (source) mofu('pull', '--from', source, '--targets', targets)

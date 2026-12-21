@@ -566,6 +566,7 @@ export function sdkFiles(config: Project, dir: string, preview?: History): Map<s
       out + '/dependencies.json',
       JSON.stringify(
         {
+          generator: 'mofu', version: 1,
           typescript: [...new Set(extra.map((e) => e.typescript))],
           swift: [...new Set(extra.map((e) => e.swift))],
           kotlin: [...new Set(extra.map((e) => e.artifact))],
