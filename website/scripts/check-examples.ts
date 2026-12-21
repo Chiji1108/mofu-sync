@@ -14,7 +14,7 @@ let bad = 0
 for (const name of ['../home.mdx', ...readdirSync(docs, { recursive: true, encoding: 'utf8' })]) {
   if (!/\.mdx?$/.test(name)) continue
   const text = readFileSync(join(docs, name), 'utf8')
-  for (const [, lang, file, body] of text.matchAll(/^ *```(tsx|ts|rust|swift|kotlin|diff) title="([^"]+)"\n([\s\S]*?)^ *```$/gm)) {
+  for (const [, lang, file, body] of text.matchAll(/^ *```(tsx|ts|rust|swift|kotlin|vue|svelte|sql|diff) title="([^"]+)"\n([\s\S]*?)^ *```$/gm)) {
     blocks++
     // Of a diff, what is checked is the file as it is after: the lines put in and those left alone.
     const code =

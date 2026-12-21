@@ -61,19 +61,16 @@ await Promise.all([
 
 The demo uses a local Worker and a test token. Supply your signed-in account and a fresh bearer token in an app. Call `stop()` when the screen closes. Use `db.close()` before closing the adapter. `sqlite(path)` also accepts a `DatabaseSync` you own. Call `database.notify()` after external writes to wake observers immediately.
 
-For a browser use [SQLocal](/docs/build/local) with its Vite plugin and cross-origin isolation. A Web Lock elects one tab to sync the file. Use [React subscriptions](/docs/build/subscriptions) to drive the component from SQLite.
-
-Keep the adapter if the screen owns the SQLocal worker. Stop subscriptions and finish any SQL you issued directly through the SQLocal client. Then close the store and await the adapter outside a transaction.
+For both Node and [browsers](/docs/sdk/browser), `await open('notes.sqlite')` opens a persistent local database. Pass `':memory:'` for a temporary one. Add `server` and `identity` in the options object when you want to sync.
 
 ```ts
-const database = sqlocal(client)
-const db = await open({ database })
-// Use the local store.
-db.close()
-await database.close()
+const db = await open({ file: 'notes.sqlite', server: '/sync', identity: user.id })
+const home = db.notebook('home')
+await home.sync()
+await db.close()
 ```
 
-`db.close()` leaves the underlying file open. `database.close()` rejects new transactions, waits for transactions already submitted through this adapter and shuts down the SQLocal worker. Await each write to handle its own errors. If other code still uses the same client, let its owner close it after all stores finish.
+A relative server path uses the page origin in a browser. On Node supply an absolute URL. With a filename, `await db.close()` releases subscriptions, drains accepted transactions and closes the underlying driver. With `open({ database })` the caller owns the adapter. Close it separately after all stores using it have closed.
 
 ## Swift
 

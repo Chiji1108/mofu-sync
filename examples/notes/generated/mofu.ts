@@ -41,7 +41,7 @@ export type PreferencesRow = {
 export const preferences = defineTable<PreferencesRow, never, "preferences", "id">(schema, "preferences")
 
 export const tables = { notes, comments, reactions, preferences }
-export async function open(options: OpenOptions) {
+export async function open<O extends OpenOptions>(options: O) {
   const db = await openDatabase(schema, tables, options)
   return Object.assign(db, {
     notebook: (id: string) => db.scope(notebook, id),

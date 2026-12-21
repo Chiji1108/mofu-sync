@@ -109,7 +109,7 @@ export type UnsavedRow = {
 export const unsaved = defineTable<UnsavedRow, "channelId", "unsaved", "id">(schema, "unsaved")
 
 export const tables = { members, channels, tasks, messages, reactions, files, blocks, reads, unreads, profiles, myTasks, unsaved }
-export async function open(options: OpenOptions) {
+export async function open<O extends OpenOptions>(options: O) {
   const db = await openDatabase(schema, tables, options)
   return Object.assign(db, {
     workspace: (id: string) => db.scope(workspace, id),

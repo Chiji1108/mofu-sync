@@ -3,7 +3,7 @@ title: Sync two browser tabs
 description: Build a todo list with SQLite, React and a local Cloudflare Worker.
 ---
 
-The demo uses two separate SQLite files. Try a write offline and reconnect. You need Node 26, pnpm 12 and Chrome. No Cloudflare account is required. Mofu is pre-release and the packages are in this repository.
+The demo uses two separate SQLite files. Try a write offline and reconnect. Use Node 26, pnpm 12 and a browser with persistent storage. For a local app with no Worker, try the [React, Vue, Svelte and Solid example](/docs/sdk/browser). No Cloudflare account is required. Mofu is pre-release and the packages are in this repository.
 
 ```sh
 git clone https://github.com/Chiji1108/mofu-sync.git
@@ -51,34 +51,32 @@ The initial migration is already in the example. From `examples/quickstart` run 
 ## 3. Write to SQLite
 
 ```ts title="quickstart/src/db.ts"
-import { sqlocal } from '@mofu-sync/sqlocal'
-import { SQLocal } from 'sqlocal'
 import { open } from './sync.gen.ts'
 
 // Open ?device=b in another tab to try a second, independent SQLite file.
-export const device = new URLSearchParams(location.search).get('device') ?? 'a'
-const client = new SQLocal({ databasePath: `quickstart-${device}.sqlite3`, reactive: true })
+export const device = new URLSearchParams(location.search).get('device') === 'b' ? 'b' : 'a'
 export const db = await open({
-  database: sqlocal(client),
+  file: `quickstart-${device}.sqlite3`,
   identity: 'guest',
-  server: `${location.origin}/sync`,
+  server: '/sync',
   pollInterval: 1_000, // Short for the local demo. The SDK default is 30 seconds.
 })
 ```
 
-The Vite configuration includes `sqlocal/vite` for cross-origin isolation and `@cloudflare/vite-plugin` for the Worker. A device id selects the file. Both devices use the same list.
+The filename selects the device. The generated SDK starts SQLite in a browser worker and keeps it in this origin's storage. The Cloudflare Vite plugin runs the server. To try the same database offline without running a Worker, use `await open('todos.sqlite')` and omit `useActor` and `db.sync`.
 
 ```ts title="quickstart/src/sync.ts"
 import { db } from './db.ts'
-import { list } from './sync.gen.ts'
 
-export const everyone = db.actor(list, 'everyone')
+export const everyone = db.list('everyone')
 ```
 
+The scope fills in the list on insert and limits every query to that list.
+
 ```tsx title="quickstart/src/main.tsx"
-const add = (title: string) => db.insert(todos, { list: everyone.id, id: crypto.randomUUID(), title, createdAt: Date.now() })
-const setDone = (id: string, done: boolean) => db.from(todos).where({ id }).update({ done })
-const remove = (id: string) => db.from(todos).where({ id }).delete()
+const add = (title: string) => everyone.insert(todos, { id: crypto.randomUUID(), title, createdAt: Date.now() })
+const setDone = (id: string, done: boolean) => everyone.from(todos).where({ id }).update({ done })
+const remove = (id: string) => everyone.from(todos).where({ id }).delete()
 ```
 
 The promises resolve at the local commit. The SDK stores pending work in the same file. Neither tab needs to be online to edit a row.
@@ -86,9 +84,9 @@ The promises resolve at the local commit. The SDK stores pending work in the sam
 ## 4. Subscribe to the query
 
 ```tsx title="quickstart/src/main.tsx"
-const { data } = useQuery(() => db.from(todos).where({ list: everyone.id }).orderBy(todos.c.createdAt.desc()), [])
+const { data } = useQuery(everyone.from(todos).orderBy(todos.c.createdAt.desc()))
 const { connection } = useActor(everyone)
-const waiting = useLive(db.sync!.pending).length > 0
+const waiting = useLive(db.sync.pending).length > 0
 ```
 
 `useQuery` reruns the query when local data changes. `useActor` keeps the list up to date until the component unmounts. This example polls every second over HTTP on localhost. The default interval is 30 seconds.

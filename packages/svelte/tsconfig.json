@@ -5,7 +5,8 @@
       "es2024",
       "dom"
     ],
-    "module": "nodenext",
+    "module": "esnext",
+    "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,

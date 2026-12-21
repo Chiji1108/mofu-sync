@@ -17,7 +17,6 @@
     "@mofu-sync/durable-objects": "workspace:*",
     "@mofu-sync/orm": "workspace:*",
     "@mofu-sync/react": "workspace:*",
-    "@mofu-sync/sqlocal": "workspace:*",
     "@types/node": "^26.6.12",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.3.0",
@@ -25,7 +24,6 @@
     "cf": "^1.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.3.1",
-    "sqlocal": "*",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
   }

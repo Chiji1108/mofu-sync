@@ -113,6 +113,10 @@ export class Projection<R, F extends Selected<R>> {
       args: [...args, ...filter.args, ...suffix.args],
     }
   }
+  one() {
+    const { sql, args } = this.statement()
+    return { sql: 'SELECT * FROM (' + sql + ') LIMIT 1', args }
+  }
   read(rows: Record<string, unknown>[]): Result<F>[] {
     const fields = Object.entries(this.fields)
     return rows.map((row) => Object.fromEntries(fields.map(([key, value], i) => [key, value.read(row['_m' + i])])) as Result<F>)

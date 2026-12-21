@@ -28,7 +28,7 @@ export type StockRow = {
 export const stock = defineTable<StockRow, "space", "stock", "id">(schema, "stock", { "quantity": Escrow })
 
 export const tables = { pages, stock }
-export async function open(options: OpenOptions) {
+export async function open<O extends OpenOptions>(options: O) {
   const db = await openDatabase(schema, tables, options)
   return Object.assign(db, {
     space: (id: string) => db.scope(space, id),

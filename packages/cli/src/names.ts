@@ -86,7 +86,7 @@ export const distinct = (keys: string[], where: string) => {
 }
 
 const methods = new Set(
-  'actor scope sql request delivery watchDelivery syncPending readRequest snapshot query definitions tracking stop closed open tables db from insert observe fetch watch onFailedChange transaction atomic close sync hold write execute read file status clear failures key remove init shared changes access notify run projection'.split(
+  'actor scope sql request delivery watchDelivery syncPending readRequest snapshot query definitions tracking stop closing shutdown closed open tables db from insert observe observeRows reads fetch watch onFailedChange transaction atomic close sync hold write execute read file status clear failures key remove init shared changes access notify run projection'.split(
     ' ',
   ),
 )

@@ -1,0 +1,77 @@
+import '../../../../packages/browser/test/report.ts'
+import { comments, open } from '../../generated/mofu.ts'
+
+const out = document.querySelector('#out')!
+const frameworks = ['React', 'Vue', 'Svelte', 'Solid']
+const pages = frameworks.map(name => {
+  const frame = document.createElement('iframe')
+  frame.src = '/?framework=' + name
+  document.body.append(frame)
+  const element = <T extends keyof HTMLElementTagNameMap>(tag: T) => frame.contentDocument?.querySelector(tag)
+  const rows = () => Array.from(frame.contentDocument?.querySelectorAll('li') ?? [], li => li.textContent!.trim())
+  const status = () => element('ul')?.dataset.status
+  const summary = () => element('output')?.textContent
+  return {
+    name,
+    text: () => frame.contentDocument?.body?.innerText,
+    matches: (expected: string[], count = 0) =>
+      JSON.stringify(rows()) === JSON.stringify(expected) && status() === 'ready' &&
+      summary() === `${expected.length} notes · ${count} comments`,
+    idle: () => !rows().length && status() === 'idle' && summary() === 'idle',
+    add: (title: string) => {
+      element('input')!.value = title
+      element('form')!.requestSubmit()
+    },
+    visit: () => element('li')!.querySelector('button')!.click(),
+    select: (book: string) => {
+      const select = element('select')!
+      select.value = book
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    },
+  }
+})
+
+async function until(label: string, check: () => boolean) {
+  const start = Date.now()
+  while (!check()) {
+    if (Date.now() - start > 20_000)
+      throw Error(label + ' ' + JSON.stringify(pages.map(page => [page.name, page.text()])))
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  out.textContent += label + '\n'
+}
+
+async function run() {
+  await until('four live notebooks', () => pages.every(page => page.matches([])))
+  for (const page of pages) page.add(page.name)
+  const all = frameworks.toSorted().map(name => name + ' 0')
+  await until('insert in each tab', () => pages.every(page => page.matches(all)))
+  for (const page of pages) page.visit()
+  all[0] = 'React 4'
+  await until('all increments survive', () => pages.every(page => page.matches(all)))
+  const db = await open('notes.sqlite')
+  try {
+    const home = db.notebook('home')
+    await db.sql`INSERT INTO notes(id, title, notebook) VALUES (${'1'}, ${'Apple'}, ${home.id})`
+    await home.insert(comments, { id: 'c1', note: '1', body: 'Good' })
+    all.unshift('Apple 0')
+    await until('raw SQL and a second table', () => pages.every(page => page.matches(all, 1)))
+    for (const page of pages) {
+      page.select('work')
+      await until(page.name + ' changes scope', () => page.matches([]))
+      page.select('')
+      await until(page.name + ' pauses', () => page.idle())
+    }
+    await db.sql`UPDATE notes SET views = 3 WHERE id = ${'1'}`
+    all[0] = 'Apple 3'
+    for (const page of pages) page.select('home')
+    await until('all re-subscribe to the latest commit', () => pages.every(page => page.matches(all, 1)))
+  } finally {
+    await db.close()
+  }
+}
+
+run().then(
+  () => out.textContent += 'all passed',
+  error => out.textContent += String(error) + ' failed',
+)

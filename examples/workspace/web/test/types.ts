@@ -19,7 +19,7 @@ void group.loadRows(messages, [{ body: 'm' }])
 // @ts-expect-error Unsaved drafts stay on this device.
 void group.loadRows(unsaved, [{ id: 'm' }])
 
-const channel = usePartition(group, messages, 'development')
+const channel = usePartition(group.partition(messages, 'development'))
 void channel.loadNewest()
 // @ts-expect-error A range is required.
 void channel.loadNewer()

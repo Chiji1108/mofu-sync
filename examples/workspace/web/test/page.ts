@@ -1,4 +1,5 @@
-import type { SQLocal } from 'sqlocal'
+import { databaseExists } from '@mofu-sync/browser'
+import type { db } from './instead/sync.ts'
 import { workspace as definition } from '../src/sync.gen.ts'
 import type { sync } from './instead/sync.ts'
 
@@ -16,7 +17,7 @@ const is = (found: unknown, wanted: unknown, what: string) => {
     throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
 }
 
-type App = Window & { sync: typeof sync; sqlite: SQLocal; network(on: boolean, late?: number): void }
+type App = Window & { sync: typeof sync; sqlite: typeof db; network(on: boolean, late?: number): void }
 class Device {
   frame = document.createElement('iframe')
   id: string
@@ -153,7 +154,7 @@ async function together(w: Awaited<ReturnType<typeof workspace>>, count: number,
     sessionStorage.removeItem('deaf')
   }
   for (const tab of tabs) await until('it is shown', () => tab.line('line 2'))
-  is((await bytes(tabs[0]!.id)) > 0, true, 'a database')
+  is(await exists(tabs[0]!.id), true, 'a database')
   // Asked with something unsent, it would say so and stay.
   for (const tab of tabs) await until('the mark is sent', () => tab.app.sync.pending.current.length === 0)
   return tabs as [Device, Device]
@@ -164,18 +165,8 @@ const leaves = (tab: Device) => {
   tab.frame.addEventListener('load', () => (left.done = true), { once: true })
   return left
 }
-/** What the files of a device take. SQLocal makes an empty one again for a tab that had it open. */
-async function bytes(device: string) {
-  let n = 0
-  for await (const [name, file] of (
-    (await navigator.storage.getDirectory()) as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }
-  ).entries())
-    if (name.includes(device))
-      n += await file.getFile().then(
-        (f) => f.size,
-        () => 0,
-      ) // it may be gone by now
-  return n
+function exists(device: string) {
+  return databaseExists(`workspace-${device.split('-')[1]}-${device}.sqlite3`)
 }
 
 type Cases = Record<string, () => Promise<void>>
@@ -293,7 +284,7 @@ const messages: Cases = {
       await w.device('alice-phone').open(),
       await w.device('bob-laptop').open(w.channelId),
     ]
-    const marks = (d: Device) => d.app.sqlite.sql<{ userId: string; readTo: number }>`select userId, readTo from reads`
+    const marks = (d: Device) => d.app.sqlite.sql`select userId, readTo from reads`
     await until('both have a mark', async () => (await w.reads()).length === 2)
     const high = (await w.reads()).find((r) => r.userId === 'alice')!.readTo
     await until('the phone has it', async () => (await marks(phone))[0]?.readTo === high)
@@ -500,16 +491,16 @@ const collaboration: Cases = {
     const title = `Water the plants ${w.channelId.slice(0, 4)}`
     await alice.write(title, '[placeholder="A task"]')
     await until('Bob has it', () => bob.text.includes(title))
-    const [task] = await alice.app.sqlite.sql<{ id: string }>`select id from tasks where title = ${title}`
+    const [task] = await alice.app.sqlite.sql`select id from tasks where title = ${title}`
     const { assign } = await alice.module<typeof import('../src/tasks.ts')>('tasks.ts')
-    await assign(task!.id, 'bob')
+    await assign(String(task!.id), 'bob')
     await until('it is on his list, on a device that does not hold the workspace', () => home.text.includes(title))
     is((await home.app.sqlite.sql`select 1 from tasks`).length, 0, 'what that device has of the workspace')
     alice.doc.querySelector<HTMLElement>('[role=checkbox]')!.click()
     for (const d of [alice, bob]) await until('it is cheered', () => d.text.includes('A task is done'))
     await until('it is done on his list', () => home.text.includes(`✓ ${title}`))
     await until('the cheer is over', () => !bob.text.includes('A task is done'))
-    await assign(task!.id, 'alice')
+    await assign(String(task!.id), 'alice')
     await until('it is his no more', () => !home.text.includes(title))
     for (const d of [alice, bob, home]) await d.close()
   },
@@ -518,8 +509,8 @@ const collaboration: Cases = {
     const [alice, bob] = [await w.device('alice-laptop').open(), await w.device('bob-laptop').open()]
     await alice.write('A task with notes', '[placeholder="A task"]')
     await until('Bob has the task', () => bob.text.includes('A task with notes'))
-    const [task] = await alice.app.sqlite.sql<{ id: string }>`select id from tasks`
-    const open = async (d: Device) => (await d.module<typeof import('../src/notes.ts')>('notes.ts')).openNotes(task!.id)
+    const [task] = await alice.app.sqlite.sql`select id from tasks`
+    const open = async (d: Device) => (await d.module<typeof import('../src/notes.ts')>('notes.ts')).openNotes(String(task!.id))
     const [hers, his] = [await open(alice), await open(bob)]
     const words = (notes: typeof hers) => notes.text
     hers.change('milk')
@@ -647,8 +638,8 @@ const collaboration: Cases = {
     const [alice, bob] = [await w.device('alice-laptop').open(w.channelId), await w.device('bob-laptop').open(w.channelId)]
     await until('both show the channel', () => alice.line('line 119') && bob.line('line 119'))
     const kept = async (d: Device) =>
-      (await d.app.sqlite.sql<{ n: string }>`select messageId || ' ' || userId as n from reactions order by n`).map((r) =>
-        r.n.replace(`${w.channelId}-`, ''),
+      (await d.app.sqlite.sql`select messageId || ' ' || userId as n from reactions order by n`).map((r) =>
+        String(r.n).replace(`${w.channelId}-`, ''),
       )
     is([await kept(alice), (await w.reactions()).length], [[], 1], 'a reaction to a message that is not here')
     await alice.press('👍', 'line 119')
@@ -860,17 +851,11 @@ const searchAndAccounts: Cases = {
     await w.say(0, 3)
     const alice = await w.device('alice-laptop').open(w.channelId)
     await until('it is shown', () => alice.line('line 2'))
-    const files = async () => {
-      const names: string[] = []
-      for await (const name of ((await navigator.storage.getDirectory()) as unknown as { keys(): AsyncIterable<string> }).keys())
-        names.push(name)
-      return names.filter((name) => name.includes(alice.id))
-    }
-    is((await files()).length > 0, true, 'a file')
+    is(await exists(alice.id), true, 'a file')
     const left = new Promise((done) => alice.frame.addEventListener('load', done, { once: true }))
     await alice.press('Sign out')
     await left
-    is(await files(), [], 'the files')
+    is(await exists(alice.id), false, 'the database was removed')
     alice.frame.remove()
   },
   async 'signing out in one tab: the others show nothing of it any more, and nothing of it is on the device'() {
@@ -884,7 +869,7 @@ const searchAndAccounts: Cases = {
     await second.press('Sign out')
     await w.say(3, 2)
     await until('both have left', () => left.every((l) => l.done))
-    is(await bytes(first.id), 0, 'what is in the files')
+    is(await exists(first.id), false, 'what is in the files')
     for (const tab of tabs) tab.frame.remove()
   },
   async 'signing out while another tab is stopped: nothing is deleted beneath it, that is said, and it is done once the tab is gone'() {
@@ -897,14 +882,14 @@ const searchAndAccounts: Cases = {
     await until('it is said', () => second.text.includes('Close the other tabs of this app'))
     is(!!second.line('line 2'), false, 'the signing-out tab hides the old account while deletion waits')
     is(
-      [left.map((l) => l.done), (await bytes(second.id)) > 0, !!stopped.line('line 2')],
+      [left.map((l) => l.done), await exists(second.id), !!stopped.line('line 2')],
       [[false, false], true, true],
       'who has left, and whether the file is there',
     )
     // It was not told. Shown again, it looks for itself.
     stopped.doc.dispatchEvent(new Event('visibilitychange'))
     await until('both have left', () => left.every((l) => l.done))
-    is(await bytes(second.id), 0, 'what is in the files')
+    is(await exists(second.id), false, 'what is in the files')
     for (const tab of tabs) tab.frame.remove()
   },
   async 'another signs in, in another tab: nothing of hers is sent as him, and it is there when she signs in again'() {

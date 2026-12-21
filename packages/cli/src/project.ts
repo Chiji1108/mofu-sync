@@ -158,7 +158,7 @@ function typescript(b: Bundle) {
     `export const tables = { ${tables.map((t) => top(t.name)).join(', ')} }`,
     ...(b.definitions.length
       ? [
-          'export async function open(options: OpenOptions) {',
+          'export async function open<O extends OpenOptions>(options: O) {',
           '  const db = await openDatabase(schema, tables, options)',
           '  return Object.assign(db, {',
           ...b.definitions.map(
@@ -168,7 +168,7 @@ function typescript(b: Bundle) {
           '  })',
           '}',
         ]
-      : ['export const open = (options: OpenOptions) => openDatabase(schema, tables, options)']),
+      : ['export const open = <O extends OpenOptions>(options: O) => openDatabase(schema, tables, options)']),
     '',
   ].join('\n')
 }

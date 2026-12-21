@@ -1,0 +1,34 @@
+import { useQuery, useRequest } from '@mofu-sync/react'
+import { useMemo, useState } from 'react'
+import { notes } from '../../generated/mofu.ts'
+import { overview, save, visit, type Database } from '../notebook.ts'
+
+export function Notes({ db }: { db: Database }) {
+  const [book, select] = useState('home')
+  const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
+  const { data, status } = useQuery(home?.from(notes).orderBy(notes.c.title.asc()))
+  const summary = useRequest(() => home?.request(overview), [home])
+  return (
+    <>
+      <select aria-label="Notebook" value={book} onChange={e => select(e.target.value)}>
+        <option value="home">Home</option>
+        <option value="work">Work</option>
+        <option value="">Close notebook</option>
+      </select>
+      <form onSubmit={e => save(e, home)}>
+        <input aria-label="Note title" placeholder="Write a note" disabled={!home} required />
+        <button disabled={!home}>Add</button>
+      </form>
+      <output>{summary.state === 'ready' ? summary.value : summary.state}</output>
+      <ul data-status={status}>
+        {data.map(note => (
+          <li key={note.id}>
+            <button onClick={() => visit(home, note.id)}>
+              {note.title} <span>{note.views}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}

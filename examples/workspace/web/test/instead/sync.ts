@@ -1,9 +1,8 @@
 import { opfs } from '@mofu-sync/opfs'
-import { sqlocal } from '@mofu-sync/sqlocal'
 import { defineTable, openDatabase, type Bundle } from '@mofu-sync/orm'
 import { digest, type Definition } from '@mofu-sync/definition'
 import { RichText } from '@mofu-sync/rich-text'
-import { client } from '../../src/storage.ts'
+import { file } from '../../src/storage.ts'
 import { schema, tables, workspace, person } from '../../src/sync.gen.ts'
 import { me } from './session.ts'
 
@@ -24,14 +23,13 @@ function previous() {
 }
 
 const build = sessionStorage.getItem('build') === 'old' ? previous() : { bundle: schema, tables }
-export const database = sqlocal(client)
 export const db = await openDatabase(build.bundle, build.tables, {
-  database,
+  file,
   identity: me,
   realtime: true,
   server: location.origin + '/sync',
   attachments: opfs({ directory: 'files-' + new URLSearchParams(location.search).get('device'), maxBytes: 1024 ** 3 }),
 })
-export const sync = db.sync!
+export const sync = db.sync
 export const closeAccount = () => db.close()
-Object.assign(window, { sync, sqlite: client })
+Object.assign(window, { sync, sqlite: db })

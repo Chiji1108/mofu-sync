@@ -74,7 +74,7 @@ export const relations = {
 } as const
 
 export const tables = { patterns, days, patternOrder, repeats, coworkers }
-export async function open(options: OpenOptions) {
+export async function open<O extends OpenOptions>(options: O) {
   const db = await openDatabase(schema, tables, options)
   return Object.assign(db, {
     account: (id: string) => db.scope(account, id),

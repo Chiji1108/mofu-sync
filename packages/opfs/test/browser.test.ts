@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createServer } from 'vite'
-import { inChrome } from '../../sqlocal/test/chrome.ts'
+import { inChrome } from '../../browser/test/chrome.ts'
 
 // The page in a Chrome of its own, with an empty profile and no window. With `OPEN=1` it is only served, to be looked at in any browser.
 

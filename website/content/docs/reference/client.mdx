@@ -21,13 +21,13 @@ Use [generated `open`](/docs/reference/orm) in an application. These lower-level
 | Function | Package | Returns |
 | --- | --- | --- |
 | `mofu(options)` | `@mofu-sync/client` | The client, once the app's database is open |
-| `sqlocal(client)` | `@mofu-sync/sqlocal` | The `database` option, from a SQLocal client |
+| `browser(filename)` | `@mofu-sync/browser` | A database adapter for manual ownership. Generated `open(filename)` manages one for you. |
 | `opfs(options)` | `@mofu-sync/opfs` | The `attachments` option: a directory in the browser's own file system |
 | `yjs()` | `@mofu-sync/yjs` | For the `formats` option: the library for columns that merge as Yjs documents |
 | `arrival(table)` | `@mofu-sync/orm` | An expression for the app's own queries: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
 | `isPending(table)` | `@mofu-sync/orm` | An expression for the app's own queries: whether the server has yet to answer a write to the row ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)) |
-| `usePartition`, `useActor`, `useLive` | `@mofu-sync/react` | [For a React screen](#in-react) |
-| The same three | `@mofu-sync/vue`, `@mofu-sync/svelte`, `@mofu-sync/solid` | [For a screen in Vue, Svelte or Solid](#in-vue-svelte-and-solid) |
+| `useQuery`, `useRequest`, `usePartition`, `useActor`, `useLive` | `@mofu-sync/react` | [For a React screen](#in-react) |
+| The same five | `@mofu-sync/vue`, `@mofu-sync/svelte`, `@mofu-sync/solid` | [For a screen in Vue, Svelte or Solid](#in-vue-svelte-and-solid) |
 
 ## `mofu(options)`
 
@@ -198,14 +198,16 @@ cause is a query made without `tx`: it waits for the transaction, and the transa
 
 ```ts title="web/src/Channel.tsx"
 // While the channel is on screen the device keeps its newest page, and every new message.
-const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
+const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace.partition(messages, id))
 ```
 
 | Hook | Holds while the component is shown | Returns |
 | --- | --- | --- |
-| `usePartition(actor, table, value)` | The partition, and its actor with it | `status`, `ranges`, `hasOlder`; `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`; and the `partition` itself |
+| `usePartition(actor.partition(table, value))` | The partition, and its actor with it | `status`, `ranges`, `hasOlder`; `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`; and the `partition` itself |
 | `useActor(actor)` | The actor | `status`, `connection` |
 | `useLive(live)` | Nothing | The current value of a `Live` |
+| `useQuery(query)` | Nothing | Rows in `data` and `status`. Pass `null` to pause. |
+| `useRequest(factory, deps)` | Nothing | An idle, loading, error or ready snapshot. [Examples](/docs/sdk/browser) |
 
 The functions are the partition's own and can be destructured from it. Catching their rejections is up to the app, and
 they do not take an event as an argument, so a button calls one from a handler of its own:
@@ -223,68 +225,18 @@ export function unlessStopped(error: unknown) {
 
 ## In Vue, Svelte and Solid
 
-The same three functions hold the same things and return the same values. The difference is how each framework reads
-a value that changes.
+For [generated queries and multi-table requests](/docs/sdk/browser), pass a getter when inputs can change. The same rule applies to actors, partitions and live values. Passing a value directly keeps that source for the component lifetime.
 
-| Package | Framework | A value is | Read as |
-| --- | --- | --- | --- |
-| `@mofu-sync/vue` | Vue 3.5 | A ref | `connection` in a template, `connection.value` in a script |
-| `@mofu-sync/svelte` | Svelte 5 | A property | `workspace.connection`, and `.current` on what `useLive` returns |
-| `@mofu-sync/solid` | Solid 2 | An accessor | `connection()` |
-
-```vue
-<script setup lang="ts">
-import { useActor, useLive, usePartition } from '@mofu-sync/vue'
-
-const { connection } = useActor(workspace)
-const { status, hasOlder, loadOlder } = usePartition(workspace, messages, channelId)
-const waiting = useLive(sync.pending)
-</script>
-
-<template>
-  <p>{{ connection }} · {{ waiting.length }} to send</p>
-  <button v-if="hasOlder" @click="loadOlder()">Older</button>
-</template>
+```ts
+const room = useActor(() => props.workspace)
+const messagesPage = usePartition(() => props.workspace.partition(messages, props.channelId))
 ```
 
-```svelte
-<script lang="ts">
-  import { useActor, useLive, usePartition } from '@mofu-sync/svelte'
-
-  // Not taken apart: a property read here would be read once.
-  const actor = useActor(workspace)
-  const channel = usePartition(workspace, messages, channelId)
-  const waiting = useLive(sync.pending)
-</script>
-
-<p>{actor.connection} · {waiting.current.length} to send</p>
-{#if channel.hasOlder}<button onclick={() => channel.loadOlder()}>Older</button>{/if}
-```
-
-```tsx
-import { useActor, useLive, usePartition } from '@mofu-sync/solid'
-
-function Channel() {
-  const { connection } = useActor(workspace)
-  const { hasOlder, loadOlder } = usePartition(workspace, messages, channelId)
-  const waiting = useLive(sync.pending)
-  return (
-    <>
-      <p>{connection()} · {waiting().length} to send</p>
-      <Show when={hasOlder()}><button onClick={() => loadOlder()}>Older</button></Show>
-    </>
-  )
-}
-```
-
-In React, the held partition follows the arguments from one render to the next. In these three frameworks a
-component's script runs once, so the partition is the one named at that point. To show another channel, create the
-component again: with a `key` in Vue, a `{#key}` block in Svelte, or a keyed `<Show>` in Solid.
+In Vue read `room.status.value` in script. In Svelte read `room.status` without destructuring. In Solid use `room.status()`. A change of channel releases the old hold and acquires the new one. Actions such as `messagesPage.loadOlder()` follow the latest channel even when destructured. If a value depends on props, read those props inside the getter.
 
 ## Interfaces for another SQLite
 
-What the core needs from the SQLite an app runs on. `sqlocal()` provides one, and a package for another SQLite
-provides the same.
+The browser and Node drivers implement this interface. Supply your own adapter as `open({ database })` to integrate another SQLite runtime.
 
 <auto-type-table path="../../../../packages/client/src/types.ts" name="Database" />
 

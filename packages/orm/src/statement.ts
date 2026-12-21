@@ -1,6 +1,7 @@
-// The app provides SQL. Mofu owns transaction boundaries. In particular,
-// SQLocal's exec() accepts a whole script and SQLite considers COMMIT
-// read-only. Validate the app statement before handing it to any adapter.
+import type { SQLValue } from './table.ts'
+
+// Mofu owns transaction boundaries. Validate each app statement before
+// handing it to an adapter, even for a read transaction.
 const leading = /^(?:\s+|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*/
 const control = /^(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|ATTACH|DETACH)\b/i
 const inspection =
@@ -23,4 +24,23 @@ export function statement(sql: string, read = false): string {
     }
   }
   return sql
+}
+
+/** Keep raw SQL usable in transactions and requests. Tagged substitutions
+ * are bound values, including strings containing quotes and semicolons. */
+export function bound<T>(execute: (sql: string, args?: SQLValue[]) => T) {
+  function run(statement: string, args?: SQLValue[]): T
+  function run(parts: TemplateStringsArray, ...args: SQLValue[]): T
+  function run(statement: string | TemplateStringsArray, ...args: (SQLValue | SQLValue[] | undefined)[]): T {
+    if (typeof statement === 'string') {
+      const values = args[0]
+      if (values !== undefined && !Array.isArray(values)) throw new Error('Pass SQL arguments in an array')
+      return execute(statement, values)
+    }
+    return execute(statement.join('?'), args.map(value => {
+      if (value === undefined || Array.isArray(value)) throw new Error('Only bind SQLite values')
+      return value
+    }))
+  }
+  return run
 }

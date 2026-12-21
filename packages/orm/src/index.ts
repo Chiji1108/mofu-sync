@@ -1,3 +1,4 @@
+import { ActiveReads, first, project, rows, total } from './observe.ts'
 import { equalResult } from './equal.ts'
 import { ActorScope } from './scope.ts'
 import { summary, type SyncAttempt } from './summary.ts'
@@ -37,7 +38,7 @@ import {
   quote,
 } from './table.ts'
 import { migrate } from './migrate.ts'
-import { statement } from './statement.ts'
+import { bound, statement } from './statement.ts'
 export {
   defineTable,
   add,
@@ -55,10 +56,9 @@ export type { Element, Scalar } from '@mofu-sync/definition/merge'
 export type Attachment = import('@mofu-sync/definition').Reference<unknown>
 export { PendingChangesError, UnavailableError, AnotherIdentityError } from '@mofu-sync/client'
 
-export type OpenOptions = {
-  database: Database
-  server?: string
-  identity?: string
+type Storage = { file: string; database?: never } | { database: Database; file?: never }
+type Remote = { server: string; identity: string }
+type Configuration = Storage & (Remote | { server?: never; identity?: string }) & {
   token?(): Promise<string | null>
   realtime?: boolean
   pollInterval?: number | false
@@ -66,11 +66,25 @@ export type OpenOptions = {
   formats?: import('@mofu-sync/definition/merge').Merged[]
   keepDays?: number
 }
+export type OpenOptions = string | Configuration
+type Opened<S extends object, O> = Store<S> & (O extends Remote ? { readonly sync: NonNullable<Store<S>['sync']> } : {})
+type Shutdown = (options?: { force?: boolean }) => Promise<void>
 type Row = Record<string, unknown>
 type Execute = (sql: string, args?: SQLValue[]) => Promise<Row[]>
 type ObserveRead<T> = (watchExtra: (tables: string[]) => void) => Promise<T>
 type Observe = (tables: string[], changed: () => void, dispose?: () => void) => () => void
 export type Snapshot<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; error: unknown }
+
+function notify(listeners: Iterable<() => void>) {
+  // A failed UI observer must not prevent another screen from invalidating,
+  // especially during sign-out when every observer needs to hide its rows.
+  for (const listener of listeners) {
+    try { listener() } catch (error) {
+      if (typeof globalThis.reportError === 'function') globalThis.reportError(error)
+      else console.error(error)
+    }
+  }
+}
 
 /** Share one read across subscribers. Coalesce invalidations while reading
  * and never publish a result from before the most recent commit. */
@@ -104,7 +118,7 @@ function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?
         }
         if (dirty || !listeners.size) continue
         current = next
-        for (const listener of listeners) listener()
+        notify([...listeners])
       }
     } finally {
       running = false
@@ -113,6 +127,7 @@ function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?
   // Closing an account must also discard cached rows and any read that
   // finishes after the underlying database observer is detached.
   const dispose = () => {
+    const invalidate = current.state === 'loading' ? [] : [...listeners]
     listeners.clear()
     dirty = false
     unsubscribe?.()
@@ -121,6 +136,7 @@ function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?
     unsubscribe = undefined
     current = { state: 'loading' }
     idle?.()
+    notify(invalidate)
   }
   return {
     get current() {
@@ -183,31 +199,37 @@ export class Query<R extends object, D extends keyof R = never, A extends keyof 
   private clause() {
     return clause(this.table.name, this.selection())
   }
-  async all(): Promise<R[]> {
+  private statement() {
     const { sql, args } = this.clause()
     const fields = this.table.spec.columns.map((c) => quote(c.name)).join(',')
-    return (await this.db.query(this.tables, 'SELECT ' + fields + ' FROM ' + quote(this.table.name) + sql, args)).map((row) =>
-      this.table.read(row),
-    )
+    return { sql: 'SELECT ' + fields + ' FROM ' + quote(this.table.name) + sql, args }
+  }
+  private one() {
+    return this.limit(Math.min(1, this.options.limit ?? 1), this.options.offset)
+  }
+  private countStatement() {
+    const { sql, args } = this.clause()
+    return { sql: 'SELECT count(*) AS n FROM (SELECT 1 FROM ' + quote(this.table.name) + sql + ')', args }
+  }
+  async all(): Promise<R[]> {
+    const { sql, args } = this.statement()
+    return (await this.db.query(this.tables, sql, args)).map((row) => this.table.read(row))
   }
   async first() {
-    return (await this.limit(Math.min(1, this.options.limit ?? 1), this.options.offset).all())[0]
+    return (await this.one().all())[0]
   }
   async count() {
-    const { sql, args } = this.clause()
-    return Number(
-      (await this.db.query(this.tables, 'SELECT count(*) AS n FROM (SELECT 1 FROM ' + quote(this.table.name) + sql + ')', args))[0]!
-        .n,
-    )
+    const { sql, args } = this.countStatement()
+    return total(await this.db.query(this.tables, sql, args))
   }
   watch() {
-    return this.db.observe(this.tables, () => this.all())
+    return rows(this.db.observeRows(this.tables, this.statement()), this.table)
   }
   watchFirst() {
-    return this.db.observe(this.tables, () => this.first())
+    return first(this.db.observeRows(this.tables, this.one().statement()), this.table)
   }
   watchCount() {
-    return this.db.observe(this.tables, () => this.count())
+    return project(this.db.observeRows(this.tables, this.countStatement()), total)
   }
   private target() {
     if (!this.options.where || this.options.limit !== undefined || this.options.order?.length)
@@ -234,15 +256,16 @@ export class Query<R extends object, D extends keyof R = never, A extends keyof 
 }
 
 export class Session {
-  readonly sql: Execute
+  readonly sql: ReturnType<typeof bound<Promise<Row[]>>>
+  private reads?: ActiveReads
   private readonly changes?: Observe
   private readonly tracking?: (tables: string[], query: string) => void
   constructor(execute: Execute, observe?: Observe, tracking?: (tables: string[], query: string) => void) {
     this.tracking = tracking
-    this.sql = execute
+    this.sql = bound(execute)
     this.changes = observe
   }
-  query(tables: string[], sql: string, args?: SQLValue[]) {
+  query(tables: string[], sql: string, args?: SQLValue[], _extra?: (tables: string[]) => void) {
     this.tracking?.(tables, sql)
     return this.sql(sql, args)
   }
@@ -267,6 +290,10 @@ export class Session {
       fields.map((f) => f.value),
     )
   }
+  /** @internal */
+  observeRows(tables: string[], statement: { sql: string; args: SQLValue[] }) {
+    return (this.reads ??= new ActiveReads()).watch(this, tables, statement)
+  }
   observe<T>(tables: string[], read: ObserveRead<T>, idle?: () => void) {
     if (!this.changes) throw new Error('Subscribe outside a transaction')
     return live(this.changes, tables, read, idle)
@@ -280,7 +307,9 @@ export class Store<S extends object> extends Session {
   private readonly db: Database
   private readonly stop = new Set<() => void>()
   private closed = false
-  constructor(db: Database, tables: S, definitions: readonly Definition[], sync?: Mofu<S, readonly Definition[], Session>) {
+  private readonly shutdown?: Shutdown
+  private closing?: Promise<void>
+  constructor(db: Database, tables: S, definitions: readonly Definition[], sync?: Mofu<S, readonly Definition[], Session>, shutdown?: Shutdown) {
     super(
       (q, args) => this.transaction((tx) => tx.sql(q, args)),
       (tables, changed, dispose) => {
@@ -298,10 +327,19 @@ export class Store<S extends object> extends Session {
     this.tables = tables
     this.sync = sync
     this.db = db
+    this.shutdown = shutdown
   }
   /** Generated SELECTs must coexist with a concurrent SQLite WAL writer. */
-  override query(_tables: string[], query: string, args?: SQLValue[]) {
-    return this.snapshot((sql) => sql(query, args))
+  override query(tables: string[], query: string, args?: SQLValue[], extra?: (tables: string[]) => void) {
+    return this.snapshot(async (sql) => {
+      // A custom expression can also read a view or table that predates Mofu.
+      // Install that watch before releasing the snapshot to another writer.
+      if (extra && tables.includes('mofu_versions') && this.db.observe && this.db.readTables) {
+        const names = await this.db.readTables(sql, query)
+        extra(names.filter((name) => !tables.includes(name)))
+      }
+      return sql(query, args)
+    })
   }
   snapshot<T>(body: (sql: Run) => Promise<T>): Promise<T> {
     if (this.closed) throw new Error('Database closed')
@@ -405,24 +443,51 @@ export class Store<S extends object> extends Session {
       return result
     })
   }
-  close() {
-    this.closed = true
-    this.sync?.close()
-    for (const release of this.stop) release()
-    this.stop.clear()
+  /** Release listeners immediately. A file opened by the SDK also drains
+   * outstanding transactions and releases its SQLite connection. */
+  close(options?: { force?: boolean }): Promise<void> {
+    if (!this.closed) {
+      this.closed = true
+      this.sync?.close()
+      for (const release of this.stop) release()
+      this.stop.clear()
+    }
+    if (options?.force && this.closing && this.shutdown) return this.shutdown(options)
+    return this.closing ??= this.shutdown?.(options) ?? Promise.resolve()
+  }
+  async [Symbol.asyncDispose]() {
+    await this.close()
   }
 }
 
+export function openDatabase<S extends object, O extends OpenOptions>(bundle: Bundle, tables: S, options: O): Promise<Opened<S, O>>
 export async function openDatabase<S extends object>(bundle: Bundle, tables: S, options: OpenOptions): Promise<Store<S>> {
-  const sync = await installSchema({
-    ...options,
-    database: withSessions(options.database),
-    schema: tables,
-    definitions: bundle.definitions,
-    migrate: (sql) => migrate(sql, bundle),
-    installed: (sql) => installRevisions(sql, bundle),
-  })
-  return new Store(options.database, tables, bundle.definitions, sync)
+  const config: Configuration = typeof options === 'string' ? { file: options } : options
+  if ((config.file === undefined) === (config.database === undefined))
+    throw new Error('Pass either a file name or an existing database adapter')
+  let database: Database
+  let shutdown: Shutdown | undefined
+  if (config.file !== undefined) {
+    if (!config.file || config.file.includes('\0')) throw new Error('Expected a database filename or :memory:')
+    const { sqlite } = await import('#sqlite')
+    const owned = sqlite(config.file)
+    database = owned
+    shutdown = owned.close.bind(owned)
+  } else database = config.database
+  try {
+    const sync = await installSchema({
+      ...config,
+      database: withSessions(database),
+      schema: tables,
+      definitions: bundle.definitions,
+      migrate: (sql) => migrate(sql, bundle),
+      installed: (sql) => installRevisions(sql, bundle),
+    })
+    return new Store(database, tables, bundle.definitions, sync, shutdown)
+  } catch (error) {
+    await shutdown?.()
+    throw error
+  }
 }
 export { copy, type Copy, type Bound } from './copy.ts'
 export { sql, countRows, type Expression } from './select.ts'
@@ -448,10 +513,16 @@ export class Selection<R, F extends Selected<R>> {
     return this.query.read(await this.db.query(this.query.tables, sql, args))
   }
   async first() {
-    return (await this.all())[0]
+    const { sql, args } = this.query.one()
+    return this.query.read(await this.db.query(this.query.tables, sql, args))[0]
+  }
+  watchFirst() {
+    const source = this.db.observeRows(this.query.tables, this.query.one())
+    return project(source, values => this.query.read(values)[0])
   }
   watch() {
-    return this.db.observe(this.query.tables, () => this.all())
+    const source = this.db.observeRows(this.query.tables, this.query.statement())
+    return project(source, values => this.query.read(values), this.query)
   }
 }
 

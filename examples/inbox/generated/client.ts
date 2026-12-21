@@ -59,7 +59,7 @@ export type InboxRow = {
 export const inbox = defineTable<InboxRow, never, "inbox", "user" | "groupId">(schema, "inbox")
 
 export const tables = { members, messages, reads, summaries, profiles, inbox }
-export async function open(options: OpenOptions) {
+export async function open<O extends OpenOptions>(options: O) {
   const db = await openDatabase(schema, tables, options)
   return Object.assign(db, {
     group: (id: string) => db.scope(group, id),

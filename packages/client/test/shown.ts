@@ -1,7 +1,7 @@
 // What a package for a UI framework is tried with, in a browser: an actor and a partition that are not the client's, a
 // component of the framework's that shows them, and whether what is shown follows them and lets go of them.
 
-import type { Live } from '../src/types.ts'
+import type { Connection, HeldRange, Live, Status } from '../src/types.ts'
 
 type Kept<T> = Live<T> & { set(value: T): void; readonly heard: number; readonly everHeard: number }
 export const live = <T>(value: T): Kept<T> => {
@@ -30,13 +30,21 @@ const held = () => {
   return { hold: () => (n++, ever++, () => void n--), get held() { return n }, get everHeld() { return ever } }
 }
 export const world = () => {
-  const partition = Object.assign(held(), { status: live('loading'), ranges: live<{ after: number; through: number | null; hasOlder: boolean }[]>([]), loadNewest() {}, loadOlder() {}, loadNewer() {}, loadAround() {} })
+  let loaded = 0
+  const partition = Object.assign(held(), {
+    status: live<Status>('loading'),
+    ranges: live<HeldRange[]>([]),
+    async loadNewest() { loaded++ },
+    async loadOlder() {},
+    async loadNewer() {},
+    async loadAround() {},
+  })
   const asked: unknown[][] = []
-  const actor = Object.assign(held(), { status: live('loading'), connection: live('connecting'), partition: (...of: unknown[]) => (asked.push(of), partition) })
+  const actor = Object.assign(held(), { status: live<Status>('loading'), connection: live<Connection>('connecting'), partition: (...of: unknown[]) => (asked.push(of), partition) })
   const count = live(0)
   /** How many holds and listeners there have been in all: none, of what was only rendered on a server. */
   const begun = () => [actor.everHeld, partition.everHeld, actor.connection.everHeard, actor.status.everHeard, partition.status.everHeard, partition.ranges.everHeard, count.everHeard]
-  return { actor, partition, asked, count, begun }
+  return { actor, partition, asked, count, begun, loads: () => loaded }
 }
 export type World = ReturnType<typeof world>
 
@@ -44,9 +52,9 @@ const settled = () => new Promise((done) => setTimeout(done, 50))
 /**
  * `mount` shows, in `#shown`, the connection and status of the actor, the status of its partition `messages` of `general`,
  * how many ranges that has and whether there are older rows, and the count: each read through the package. It gives back
- * what takes the component away.
+ * how to change its props in place and how to unmount it.
  */
-export async function shows(mount: (target: HTMLElement, world: World) => () => unknown): Promise<void> {
+export async function shows(mount: (target: HTMLElement, world: World) => { switchTo(next: World): void; unmount(): unknown }): Promise<void> {
   const out = document.querySelector('#out')!
   try {
     const w = world()
@@ -55,24 +63,42 @@ export async function shows(mount: (target: HTMLElement, world: World) => () => 
     const is = (what: string, a: unknown, b: unknown) => {
       if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: ${JSON.stringify(a)}, and not ${JSON.stringify(b)}`)
     }
-    const unmount = mount(target, w)
+    const { switchTo, unmount } = mount(target, w)
     await settled()
     is('as it is first shown', shown(), 'connecting loading loading 0 false 0')
     is('what is held', [w.actor.held, w.partition.held, w.asked], [1, 1, [['messages', 'general']]])
     w.actor.connection.set('synced')
     w.actor.status.set('ready')
-    w.partition.ranges.set([{ after: 0, through: null, hasOlder: true }])
+    w.partition.ranges.set([{ after: 0, through: null, hasOlder: true, hasNewer: false }])
     w.count.set(5)
     await settled()
     is('after each changed', shown(), 'synced ready loading 1 true 5')
     w.partition.status.set('ready')
-    w.partition.ranges.set([{ after: 0, through: 4, hasOlder: true }, { after: 9, through: null, hasOlder: false }])
+    w.partition.ranges.set([{ after: 0, through: 4, hasOlder: true, hasNewer: false }, { after: 9, through: null, hasOlder: false, hasNewer: false }])
     await settled()
     is('after the partition changed', shown(), 'synced ready ready 2 false 5')
+    const released = (value: World) => {
+      const { actor, partition, count } = value
+      is('released holds', [actor.held, partition.held], [0, 0])
+      is('released listeners', [actor.status.heard, actor.connection.heard, partition.status.heard, partition.ranges.heard, count.heard], [0, 0, 0, 0, 0])
+    }
+    const next = world()
+    next.count.set(8)
+    switchTo(next)
+    await settled()
+    released(w)
+    is('after switching owners', shown(), 'connecting loading loading 0 false 8')
+    is('the new holds', [next.actor.held, next.partition.held], [1, 1])
+    target.querySelector('button')!.click()
+    is('load the new partition', [w.loads(), next.loads()], [0, 1])
+    w.count.set(10)
+    next.actor.connection.set('offline')
+    next.count.set(9)
+    await settled()
+    is('only the new subscriptions remain', shown(), 'offline loading loading 0 false 9')
     await unmount()
     await settled()
-    is('held once it is gone', [w.actor.held, w.partition.held], [0, 0])
-    is('listened to once it is gone', [w.actor.status.heard, w.actor.connection.heard, w.partition.status.heard, w.partition.ranges.heard, w.count.heard], [0, 0, 0, 0, 0])
+    released(next)
     out.textContent = 'all passed'
   } catch (e) {
     out.textContent = `${e instanceof Error ? e.message : e}: failed`

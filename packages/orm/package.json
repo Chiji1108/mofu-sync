@@ -8,7 +8,8 @@
     "./schema": "./src/schema.ts",
     "./node": "./src/node.ts",
     "./select": "./src/select.ts",
-    "./table": "./src/table.ts"
+    "./table": "./src/table.ts",
+    "./live": "./src/live.ts"
   },
   "scripts": {
     "test": "node --test --test-timeout=60000 'test/*.test.ts'",
@@ -16,10 +17,19 @@
   },
   "dependencies": {
     "@mofu-sync/client": "workspace:*",
-    "@mofu-sync/definition": "workspace:*"
+    "@mofu-sync/definition": "workspace:*",
+    "@mofu-sync/browser": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "typescript": "^7.0.2"
+  },
+  "imports": {
+    "#sqlite": {
+      "types": "./src/driver.d.ts",
+      "browser": "./src/browser.ts",
+      "node": "./src/node.ts",
+      "default": "./src/browser.ts"
+    }
   }
 }

@@ -23,6 +23,7 @@ test('what is written away from the server is sent on connecting, and reaches th
   await b.synced()
   await a.one.connect()
   await a.one.waitForPendingWrites()
+  assert.deepEqual(a.pending, [], 'the acknowledgement is visible when the wait completes')
   await until('it reaches the other', () => b.rows.length === 1)
   b.write(`update tasks set votes = votes + 2, title = 'theirs'`)
   await b.one.waitForPendingWrites()
@@ -142,14 +143,14 @@ test('a write heard of just as the outbox has been looked at is sent', async () 
   await a.one.connect()
   await a.synced()
   const { device } = a.sync
-  const pending = device.pending.bind(device)
+  const pending = device.queues.bind(device)
   for (let gap = 0; gap < 20; gap++) {
     await until('all is sent', () => a.pending.length === 0)
     await new Promise((r) => setTimeout(r, 5))
     // So many microtasks after the outbox was found empty, and once.
-    device.pending = async () => {
+    device.queues = async () => {
       const found = await pending()
-      device.pending = pending
+      device.queues = pending
       void (async () => {
         for (let i = 0; i < gap; i++) await null
         a.write('update tasks set votes = votes + 1')

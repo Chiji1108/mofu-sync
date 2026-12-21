@@ -7,7 +7,7 @@ Use `@mofu-sync/orm/schema` in `mofu.schema.ts`. Import tables, `open` and actor
 
 ## Open
 
-`await open(options)` applies pending migrations, installs tracking and returns a store. Pass a database alone for local use. Supply both `server` and `identity` for sync. `server` is the HTTP(S) base URL ending in `/sync`. `db.close()` releases subscriptions and sync. Close the underlying adapter separately.
+`await open(options)` applies pending migrations, installs tracking and returns a store. Pass `'notes.sqlite'` or `':memory:'` to open a local file or temporary database directly. Both Node and [browsers](/docs/sdk/browser) support `open(filename)` and `open({ file, ...options })`. Supply both `server` and `identity` for sync. `server` is the HTTP(S) base URL ending in `/sync`. `await db.close()` stops subscriptions and sync, then closes a driver created from a filename. If you pass `open({ database })`, close that adapter separately.
 
 <auto-type-table path="../../../../packages/orm/src/index.ts" name="OpenOptions" />
 
@@ -28,7 +28,7 @@ Use the underlying `db` for cross-actor and local-only tables. Include the actor
 | `.limit(25, 50)` | Bound a local query. Server coverage is tracked by the [partition](/docs/reference/client#a-partition). |
 | `.select({ title: tasks.c.title })` | Decode just the chosen fields. A projection also supports grouping and `perGroup`. |
 | `.all()`, `.first()`, `.count()` | Execute a query locally. Count rows before projecting. |
-| `.watch()` | Observe a list of rows. Read `current` and register a callback with `subscribe`. The returned function cancels the subscription. |
+| `.watch()`, `.watchFirst()`, `.watchCount()` | Observe a list, the first result or the count before projection. Read `current` and register a callback with `subscribe`. The returned function cancels the subscription. |
 
 Use `group.request(async reader => …)` for [multi-table snapshots](/docs/sdk/requests). A request offers `.get()` and `.watch()`. Use `.include(relation)` on a source query for a [typed local join](/docs/sdk/relationships). Pass its results to `group.loadMissing(relation, rows, { signal })` to fetch missing targets in a paged table.
 

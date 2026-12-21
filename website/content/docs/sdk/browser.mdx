@@ -1,0 +1,162 @@
+---
+title: Browser apps
+description: Open a local SQLite file and build a live view in React, Vue, Svelte or Solid. Add sync when you need it.
+---
+
+## Run a local notebook
+
+Use Node 26 and pnpm 12. The packages are in the checkout while Mofu is in development.
+
+```sh
+git clone https://github.com/Chiji1108/mofu-sync.git
+cd mofu-sync
+pnpm install --frozen-lockfile
+pnpm --dir examples/notes exec mofu generate
+pnpm --dir examples/notes/web dev
+```
+
+Open the URL printed by Vite. Add a note in **React**. Open **Vue** in another tab and click the same note. Both tabs show one more view. Switch to **Work** to change notebooks, or **Close notebook** to pause the queries. Reload to see the saved rows.
+
+## Open a file
+
+[Generate the SDK](/docs/sdk) from `mofu.schema.ts`. The same TypeScript API works in Node and in a browser.
+
+```ts
+import { notes, open } from './generated/mofu.ts'
+
+const db = await open('notes.sqlite')
+const home = db.notebook('home')
+await home.insert(notes, { id: crypto.randomUUID(), title: 'Coffee' })
+const list = await home.from(notes).orderBy(notes.c.title.asc()).all()
+```
+
+`open` runs migrations before it returns. A local database needs no server, session or API key. Use `':memory:'` to try a fresh, disposable database. Call `await db.close()` when the app is finished with the file.
+
+The example uses Vite and each framework's normal compiler. Mofu starts a dedicated module worker and loads SQLite WASM. It requires no SQLite plugin or cross-origin isolation headers. Keep the emitted JavaScript and WASM assets together when deploying.
+
+## Subscribe in your framework
+
+The [four views](https://github.com/Chiji1108/mofu-sync/tree/main/examples/notes/web) share a schema and the following multi-table request. Mofu reads the two counts at the same SQLite snapshot.
+
+```ts title="notes/web/notebook.ts"
+export async function overview(tx: Reader<typeof notebook>) {
+  const total = await tx.from(notes).count()
+  const replies = await tx.from(comments).count()
+  return `${total} notes · ${replies} comments`
+}
+```
+
+<Tabs items={['React', 'Vue', 'Svelte', 'Solid']}>
+<Tab value="React">
+
+```tsx title="notes/web/react/Notes.tsx"
+import { useQuery, useRequest } from '@mofu-sync/react'
+// ...
+const [book, select] = useState('home')
+const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
+const { data, status } = useQuery(home?.from(notes).orderBy(notes.c.title.asc()))
+const summary = useRequest(() => home?.request(overview), [home])
+```
+
+Pass a generated query directly. To construct a custom request, supply a factory and all of its dependencies. `summary.state === 'ready'` gives you `summary.value`.
+
+</Tab>
+<Tab value="Vue">
+
+```vue title="notes/web/vue/Notes.vue"
+import { useQuery, useRequest } from '@mofu-sync/vue'
+// ...
+const props = defineProps<{ db: Database }>()
+const book = ref('home')
+const home = computed(() => book.value ? props.db.notebook(book.value) : null)
+const { data, status } = useQuery(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
+const summary = useRequest(() => home.value?.request(overview))
+```
+
+Use `data.value` and `summary.value` in script. Templates unwrap the refs. A cached component inside `KeepAlive` releases subscriptions while deactivated and refreshes when activated.
+
+</Tab>
+<Tab value="Svelte">
+
+```svelte title="notes/web/svelte/Notes.svelte"
+import { useQuery, useRequest } from '@mofu-sync/svelte'
+// ...
+const { db }: { db: Database } = $props()
+let book = $state('home')
+const home = $derived(book ? db.notebook(book) : null)
+const list = useQuery(() => home?.from(notes).orderBy(notes.c.title.asc()))
+const summary = useRequest(() => home?.request(overview))
+```
+
+Read `list.data`, `list.status` and `summary.current` in the template or a derived expression. Destructuring a getter once captures its value at that time. Use the Svelte 5 compiler for the package's `.svelte.ts` entry point.
+
+</Tab>
+<Tab value="Solid">
+
+```tsx title="notes/web/solid/Notes.tsx"
+import { useQuery, useRequest } from '@mofu-sync/solid'
+// ...
+const [book, select] = createSignal('home')
+const home = createMemo(() => book() ? props.db.notebook(book()) : null)
+const { data, status } = useQuery(() => home()?.from(notes).orderBy(notes.c.title.asc()))
+const summary = useRequest(() => home()?.request(overview))
+```
+
+Read `data()`, `status()` and `summary()` in the reactive context. The binding uses Solid 2.
+
+</Tab>
+</Tabs>
+
+`useQuery` returns an empty list during the initial read. Use `status` to distinguish `loading`, `ready` and `idle`. A null or undefined source pauses the subscription and hides the previous rows. Read failures propagate to the framework's error handler. Use `useRequest` for explicit `error` snapshots, [multi-table reads](/docs/sdk/requests), `watchFirst()` or `watchCount()`.
+
+A live query observes local commits, including raw SQL and changes received from another tab. Identical queries on the same open store share the underlying read while they have subscribers. Server rendering holds no actors and starts no observations. Open the browser file on the client and pass the store to the views once it is ready.
+
+## Add sync
+
+Before enabling sync, decide who owns the existing rows. A scoped insert already names its destination actor. Rows with a null actor remain private until the app assigns them. Review [adopting existing data](/docs/guides/existing-data) before associating a shared browser with an account.
+
+```ts
+await db.close()
+const connected = await open({
+  file: 'notes.sqlite',
+  identity: user.id,
+  server: '/sync',
+  token: getFreshToken,
+})
+await connected.notebook('home').sync()
+```
+
+Use a separate file for each account and close the previous store on account switch. The Worker [authenticates the request](/docs/guides/sign-in) and the actor authorizes access. Prefer the same origin for session cookies. Call `useActor` on a connected scope for regular refreshes while a screen is visible. WebSockets are optional. The [two-device tutorial](/docs/quickstart) exercises initial download, offline edits and retry.
+
+## Back up or adopt an existing file
+
+Named databases use browser storage private to this origin. Use HTTPS or localhost. Persistent files require OPFS, Web Locks and BroadcastChannel. Storage access can fail in embedded or private contexts. A failed open reports an error. Mofu never silently switches a named database to memory. [Request persistent storage](/docs/guides/keep-browser-data) where appropriate.
+
+Use [`mofu pull`](/docs/sdk/sqlite) against a copy of the original database to build the schema and baseline. Stop writers and obtain a standalone SQLite backup containing all committed changes. To import it, pass a `Blob` or `Uint8Array` to `importDatabase` before opening the generated client.
+
+```ts
+import { importDatabase } from '@mofu-sync/browser'
+
+await importDatabase('notes.sqlite', backup)
+const db = await open('notes.sqlite')
+```
+
+For a plain file already at the root of OPFS, including an earlier SQLocal database, `await importOPFS('notes.sqlite')` from the same package copies it into Mofu's storage. Close the previous driver in every tab first. A nonempty journal or WAL requires a consistent backup from the original driver. Keep the original until you have verified your data. An existing Mofu database cannot be overwritten by import.
+
+To export, own the adapter explicitly. Await its close after the store has stopped using it.
+
+```ts
+import { browser } from '@mofu-sync/browser'
+
+const database = browser('notes.sqlite')
+const db = await open({ database })
+try {
+  const bytes = await database.export()
+  // Save the standalone SQLite backup.
+} finally {
+  await db.close()
+  await database.close()
+}
+```
+
+Never sync a backup and its original as two active devices. Both may contain the same device identity, pending batches or spending rights. Start a fresh replica and fetch from the server for a second device. `deleteDatabase(filename)` refuses to remove a database with open handles. Verify pending writes and attachments before deleting local data.

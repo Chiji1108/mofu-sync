@@ -1,3 +1,4 @@
+import { bound } from './statement.ts'
 import type { Database, Definition, Live, Run } from '@mofu-sync/client'
 import type { Bundle } from '@mofu-sync/definition/schema'
 import { type Query, Session, type Snapshot, type Store } from './index.ts'
@@ -89,10 +90,10 @@ export class Reader<D extends Definition = Definition> {
   }
 
   /** Bind actorID explicitly. Without dependency information, refresh on every commit. */
-  sql(query: string, args?: SQLValue[]) {
+  readonly sql = bound((query, args) => {
     this.inspectNext = true
     return this.session.sql(query, args)
-  }
+  })
 
   /** @internal */
   metadata(tables: string[], query: string, args: SQLValue[]) {

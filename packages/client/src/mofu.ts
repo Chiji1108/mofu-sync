@@ -6,7 +6,7 @@ import { exchangeType, frame, frames } from '@mofu-sync/definition/exchange'
 import { encoder, fromActor } from '@mofu-sync/definition/wire'
 import type { Ask, Attach, Next, Push, Say, Value, Values } from '@mofu-sync/server'
 import { Attachments } from './attachments.ts'
-import { ClientUnconfirmed, Device, type Run, type Transactions, type OperationOutcome, type Part, type Session } from './device.ts'
+import { ClientUnconfirmed, Device, type Run, type Transactions, type OperationOutcome, type Part, type Pending, type Session } from './device.ts'
 import { OutOfStep, type Place, type Ranges } from './rows.ts'
 import { Tables } from './schema.ts'
 import type * as Api from './types.ts'
@@ -169,7 +169,7 @@ export class Mofu {
   /** @internal */ readonly internals: Internals
   /** @internal This one, of those that have the database open, sends and receives. */ sends = false
   private actors = new Map<string, Actor>()
-  private waiting = new Set<() => Promise<void>>()
+  private waiting = new Set<(pending: Pending) => Promise<void>>()
   /** What is told of rows, looked at when the app's queries are. */
   private showing = new Set<() => Promise<void>>()
   private shown = false
@@ -382,10 +382,10 @@ export class Mofu {
     void (async () => {
       while (this.again && !this.closed) {
         this.again = false
-        const pending = await this.device.pending()
-        if (this.closed) return
-        // A file the server is not known to have is on this device alone, as a change it has not answered is.
-        const files = await this.device.filesWaiting()
+        // Only complete waits that existed before this snapshot. Acknowledgements
+        // committed after it will be published and delivered in the next pass.
+        const waiting = [...this.waiting]
+        const { pending, files } = await this.device.queues()
         if (this.closed) return
         this.waits.set([...new Set([...pending.keys(), ...files.keys()])].map(refOf))
         const held = await this.tabs.held()
@@ -422,9 +422,9 @@ export class Mofu {
               parts.filter((p) => p.actor === name),
             )
         }
-        for (const w of [...this.waiting]) {
+        for (const w of waiting) {
           if (this.closed) return
-          await w()
+          await w(pending)
         }
         if (this.shown) {
           this.shown = false
@@ -470,7 +470,7 @@ export class Mofu {
     }
   }
   /** @internal Waits until there is something to say, which is looked for now and each time something was written or received. */
-  until<T>(find: () => Promise<T | undefined>, deadline?: AbortSignal): Promise<T> {
+  until<T>(find: (pending: Pending) => Promise<T | undefined>, deadline?: AbortSignal): Promise<T> {
     const signal = deadline ? AbortSignal.any([deadline, this.lifetime.signal]) : this.lifetime.signal
     return new Promise((resolve, reject) => {
       const end = () => {
@@ -478,10 +478,10 @@ export class Mofu {
         signal.removeEventListener('abort', aborted)
       }
       const aborted = () => (end(), reject(signal.reason))
-      const look = async () => {
+      const look = async (pending: Pending) => {
         if (signal.aborted) return
         try {
-          const found = await find()
+          const found = await find(pending)
           if (found !== undefined) (end(), resolve(found))
         } catch (e) {
           ;(end(), reject(e))
@@ -666,10 +666,10 @@ export class Actor {
     const release = this.mofu.hold([JSON.stringify([this.name, null, null, ticket])])
     try {
       if (stops.has(this.state.value) || this.state.value === 'offline' || this.state.value === 'incompatible') this.retry()
-      await this.wait(async () => {
+      await this.wait(async (pending) => {
         if (!this.waitingForRefresh.get(ticket)) return
-        const pending = last === undefined ? undefined : (await this.mofu.device.pending()).get(this.name)
-        return !pending || pending.first > last! || undefined
+        const left = pending.get(this.name)
+        return last === undefined || !left || left.first > last || undefined
       }, signal)
     } finally {
       this.waitingForRefresh.delete(ticket)
@@ -682,10 +682,9 @@ export class Actor {
     signal?.throwIfAborted()
     const { device } = this.mofu
     const last = (await device.pending()).get(this.name)?.last
-    if (last === undefined) return
-    await this.wait(async () => {
-      const left = (await device.pending()).get(this.name)
-      return !left || left.first > last || undefined
+    await this.wait(async (pending) => {
+      const left = pending.get(this.name)
+      return last === undefined || !left || left.first > last || undefined
     }, signal)
   }
   /** One partition of a table, or the whole of one that is held by the page and not partitioned. */
@@ -823,9 +822,9 @@ export class Actor {
     this.drop('removed')
   }
   /** @internal Waits for what only the actor can bring. What is here already needs no actor; nor is it waited for where it was said that it will not come. */
-  wait<T>(find: () => Promise<T | undefined>, signal?: AbortSignal): Promise<T> {
-    return this.mofu.until(async () => {
-      const found = await find()
+  wait<T>(find: (pending: Pending) => Promise<T | undefined>, signal?: AbortSignal): Promise<T> {
+    return this.mofu.until(async (pending) => {
+      const found = await find(pending)
       const c = this.state.value
       if (found === undefined && stops.has(c)) throw new UnavailableError(c as Stopped)
       return found

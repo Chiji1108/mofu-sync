@@ -55,7 +55,7 @@ channel's partition and gets what it needs to load more:
 
 ```tsx title="web/src/Channel.tsx"
 // While the channel is on screen the device keeps its newest page, and every new message.
-const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
+const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace.partition(messages, id))
 ```
 
 The rows land in your app's own table, and your app reads them with its own queries. `status` tells you whether the

@@ -13,9 +13,8 @@ Mofu is pre-release. Resolve the TypeScript packages from this repository's pnpm
 | `@mofu-sync/testing` | [Control network delivery in local tests](/docs/sdk/testing) from Node, including native clients. A development dependency. |
 | `@mofu-sync/cli` | [Generation, migrations and introspection](/docs/reference/cli). A development dependency. |
 | `@mofu-sync/durable-objects` | [Actor, routes, SQL and authorization](/docs/reference/server), hibernating sockets, cross-actor delivery and optional R2. |
-| `@mofu-sync/sqlocal` | Browser SQLite adapter for SQLocal with cross-tab coordination. |
-| `@mofu-sync/react` | `useQuery` for generated queries, `useActor`, `usePartition` and `useLive`. |
-| `@mofu-sync/vue`, `@mofu-sync/svelte`, `@mofu-sync/solid` | Actor, partition and live value bindings for each framework. |
+| `@mofu-sync/browser` | [SQLite WASM driver](/docs/sdk/browser). The SDK starts it automatically in the browser. Includes backup and import utilities. |
+| `@mofu-sync/react`, `@mofu-sync/vue`, `@mofu-sync/svelte`, `@mofu-sync/solid` | [View bindings](/docs/sdk/browser) for queries, requests, actors, partitions and live values. |
 | `MofuSync`, `dev.mofusync:mofu-sync`, `mofu-sync` | [Swift, Kotlin and Rust clients](/docs/sdk/clients) with local SQLite, generated APIs, migrations and HTTPS. |
 
 ## Optional features

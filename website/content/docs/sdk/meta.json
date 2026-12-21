@@ -2,6 +2,7 @@
   "title": "Generated SDKs",
   "pages": [
     "index",
+    "browser",
     "clients",
     "requests",
     "relationships",

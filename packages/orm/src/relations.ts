@@ -1,3 +1,4 @@
+import { first, rows } from './observe.ts'
 import { clause, dependencies, type Select, type Table } from './table.ts'
 import type { Session } from './index.ts'
 
@@ -42,20 +43,27 @@ export class JoinedQuery<R extends object, T extends object, ID> {
     this.ref = ref
     this.options = options
   }
-  async all() {
+  private statement() {
     const { sql, args } = clause(this.ref.source.name, this.options)
-    return (await this.db.query(this.dependencies, this.ref.sql + sql, args)).map((row) => this.ref.read(row))
+    return { sql: this.ref.sql + sql, args }
+  }
+  private one() {
+    return new JoinedQuery(this.db, this.ref, { ...this.options, limit: Math.min(1, this.options.limit ?? 1) })
+  }
+  async all() {
+    const { sql, args } = this.statement()
+    return (await this.db.query(this.dependencies, sql, args)).map((row) => this.ref.read(row))
   }
   async first() {
-    return (await new JoinedQuery(this.db, this.ref, { ...this.options, limit: Math.min(1, this.options.limit ?? 1) }).all())[0]
+    return (await this.one().all())[0]
   }
   private get dependencies() {
     return dependencies([this.ref.source.name, this.ref.target.name], this.options)
   }
   watch() {
-    return this.db.observe(this.dependencies, () => this.all())
+    return rows(this.db.observeRows(this.dependencies, this.statement()), this.ref)
   }
   watchFirst() {
-    return this.db.observe(this.dependencies, () => this.first())
+    return first(this.db.observeRows(this.dependencies, this.one().statement()), this.ref)
   }
 }

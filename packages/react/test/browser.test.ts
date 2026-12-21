@@ -1,3 +1,3 @@
-import { inBrowser } from '../../sqlocal/test/framework.ts'
+import { inBrowser } from '../../browser/test/framework.ts'
 
 inBrowser('React', import.meta.dirname, [])

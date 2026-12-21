@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import sqlocal from 'sqlocal/vite'
 import { createServer } from 'vite'
-import { inChrome } from '../../../../packages/sqlocal/test/chrome.ts'
+import { inChrome } from '../../../../packages/browser/test/chrome.ts'
 import { worker } from './worker.ts'
 
 // The example app in a Chrome with nothing of it replaced, from the sign-in page on: `browser.test.ts` says who is signed in
@@ -20,7 +19,7 @@ const host = await worker()
 const to = { target: `http://${host.at}`, ws: true }
 const server = await createServer({
   configFile: false, root: resolve(here, '..'), logLevel: 'error', cacheDir: `${folder}/vite`,
-  plugins: [react(), tailwindcss(), sqlocal()],
+  plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': resolve(here, '../src'), '@mofu-sync/opfs': resolve(here, '../../../../packages/opfs/src/index.ts') } },
   optimizeDeps: { entries: ['src/main.tsx', 'src/sign-in.tsx', 'test/signed-in.ts'] },
   server: {

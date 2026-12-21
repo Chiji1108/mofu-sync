@@ -119,39 +119,21 @@ Await `updates.next()` for the next snapshot. Drop the subscription when the con
 
 </Stage>
 
-<Stage n="3" title="Render the same notes in React and SwiftUI">
+<Stage n="3" title="Connect a screen to SQLite">
 
-Bind the view to a local query. A local edit, a committed SQL write or a change from another device updates the list.
+Change the selected notebook and the view follows it. Each framework reads the same generated tables. [Try the four web views](/docs/sdk/browser) side by side, without a server.
 
-<Tabs items={['React', 'SwiftUI']}>
+<Tabs items={['React', 'SwiftUI', 'Vue', 'Svelte', 'Solid']}>
 <Tab value="React">
 
-```tsx title="notes/react/NotesList.tsx"
-import type { ScopedSession } from '@mofu-sync/orm'
-import { useQuery } from '@mofu-sync/react'
-import { notes, type notebook } from '../generated/mofu.ts'
-
-type Notebook = ScopedSession<typeof notebook>
-
-export function NotesList({ home }: { home: Notebook }) {
-  const { data, status } = useQuery(
-    () => home.from(notes).orderBy(notes.c.title.asc()),
-    [home],
-  )
-  if (status === 'loading') return <p>Loading…</p>
-  return (
-    <ul>
-      {data.map((note) => (
-        <li key={note.id}>
-          {note.title} · {note.views}
-        </li>
-      ))}
-    </ul>
-  )
-}
+```tsx title="notes/web/react/Notes.tsx"
+const [book, select] = useState('home')
+const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
+const { data, status } = useQuery(home?.from(notes).orderBy(notes.c.title.asc()))
+const summary = useRequest(() => home?.request(overview), [home])
 ```
 
-Pass the notebook as a prop. `useQuery` resubscribes when `home` changes.
+Pass a generated query inline. `data` holds the rows, and `summary` reads notes and comments in one transaction.
 
 </Tab>
 <Tab value="SwiftUI">
@@ -180,6 +162,44 @@ struct NotesList: View {
 ```
 
 Pass the notebook through the environment with `NotesList().mofu(home)`. Link the optional `MofuSwiftUI` product in the app.
+
+</Tab>
+<Tab value="Vue">
+
+```vue title="notes/web/vue/Notes.vue"
+const props = defineProps<{ db: Database }>()
+const book = ref('home')
+const home = computed(() => book.value ? props.db.notebook(book.value) : null)
+const { data, status } = useQuery(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
+const summary = useRequest(() => home.value?.request(overview))
+```
+
+Read `data.value` in script, or `data` in the template. Vue follows the computed notebook.
+
+</Tab>
+<Tab value="Svelte">
+
+```svelte title="notes/web/svelte/Notes.svelte"
+const { db }: { db: Database } = $props()
+let book = $state('home')
+const home = $derived(book ? db.notebook(book) : null)
+const list = useQuery(() => home?.from(notes).orderBy(notes.c.title.asc()))
+const summary = useRequest(() => home?.request(overview))
+```
+
+Use `list.data` and `list.status` in the template. Each getter reads the current value.
+
+</Tab>
+<Tab value="Solid">
+
+```tsx title="notes/web/solid/Notes.tsx"
+const [book, select] = createSignal('home')
+const home = createMemo(() => book() ? props.db.notebook(book()) : null)
+const { data, status } = useQuery(() => home()?.from(notes).orderBy(notes.c.title.asc()))
+const summary = useRequest(() => home()?.request(overview))
+```
+
+Use `data()` and `status()`. The query follows the signal that selects a notebook.
 
 </Tab>
 </Tabs>

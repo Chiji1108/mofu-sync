@@ -1,0 +1,36 @@
+{
+  "name": "@mofu-sync/example-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "vue-tsc --noEmit && svelte-check --tsconfig tsconfig.svelte.json --fail-on-warnings",
+    "test": "node --test --test-timeout=120000 test/*.test.ts"
+  },
+  "dependencies": {
+    "@mofu-sync/orm": "workspace:*",
+    "@mofu-sync/react": "workspace:*",
+    "@mofu-sync/solid": "workspace:*",
+    "@mofu-sync/svelte": "workspace:*",
+    "@mofu-sync/vue": "workspace:*",
+    "@solidjs/web": "^2.0.5",
+    "react": "^19.0.0",
+    "react-dom": "^19.3.1",
+    "solid-js": "^2.0.5",
+    "svelte": "^5.61.1",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "svelte-check": "^4.8.1",
+    "typescript": "6.0.3",
+    "vite": "^8.4.2",
+    "vue-tsc": "3.4.3"
+  }
+}

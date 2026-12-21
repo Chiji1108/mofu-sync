@@ -10,6 +10,7 @@ import type { Ask, Change, ChangeResult, Changes, Hello, Key, Operation, Own, Pa
 import { OutOfStep, confirm, join, mapKey, reaches, visible, type Lives, type Place, type Ranges, type Row } from './rows.ts'
 import { Table, toHex, type SyncedTable } from './table.ts'
 
+export type Pending = Map<string, { first: number; last: number }>
 export type Run = (query: string, params?: unknown[]) => Promise<Record<string, unknown>[]>
 export type Transactions<X = unknown> = {
   /**
@@ -1140,18 +1141,17 @@ export class Device {
       ).map((f) => ({ ...f, marks: JSON.parse(f.marks as string) }) as Sending),
     )
   }
-  /** The actors with an attachment made here that the server is not known to have, and whether one of them is still to be sent. */
-  filesWaiting(): Promise<Map<string, boolean>> {
-    return this.db.transaction(
-      async (sql) =>
-        new Map(
-          (
-            await sql(
-              `select actor, max(state = 'unsent') as unsent from mofu_files where made = 1 and state <> 'stored' group by actor`,
-            )
-          ).map((f) => [f.actor as string, f.unsent === 1]),
-        ),
-    )
+  /** Read both queues at the same commit. An unanswered upload can outlive the row that referred to it. */
+  queues() {
+    return this.db.transaction(async (sql) => {
+      const pending = await this.outbox(sql)
+      const files = new Map(
+        (await sql(
+          `select actor, max(state = 'unsent') as unsent from mofu_files where made = 1 and state <> 'stored' group by actor`,
+        )).map((f) => [f.actor as string, f.unsent === 1]),
+      )
+      return { pending, files }
+    })
   }
   /** What the actor answered. Told of another upload than the one it has, the device has no marks: they are of that one. */
   async fileAttached(
@@ -1216,14 +1216,14 @@ export class Device {
   }
 
   /** The actors with something not answered, and the last seq of each. */
-  pending(): Promise<Map<string, { first: number; last: number }>> {
-    return this.db.transaction(
-      async (sql) =>
-        new Map(
-          (await sql('select actor, min(seq) as first, max(seq) as last from mofu_outbox group by actor order by actor')).map(
-            (r) => [r.actor as string, { first: r.first as number, last: r.last as number }],
-          ),
-        ),
+  pending(): Promise<Pending> {
+    return this.db.transaction((sql) => this.outbox(sql))
+  }
+  private async outbox(sql: Run): Promise<Pending> {
+    return new Map(
+      (await sql('select actor, min(seq) as first, max(seq) as last from mofu_outbox group by actor order by actor')).map(
+        (r) => [r.actor as string, { first: r.first as number, last: r.last as number }],
+      ),
     )
   }
 

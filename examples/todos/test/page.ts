@@ -1,4 +1,4 @@
-import { SQLocal } from 'sqlocal'
+import { browser } from '@mofu-sync/browser'
 import before from './before.sql?raw'
 import type { app as App } from './app.ts'
 
@@ -16,14 +16,16 @@ const is = (found: unknown, wanted: unknown, what: string) => {
 const name = (what: string) => `${what}-${crypto.randomUUID().slice(0, 8)}`
 /** A device whose app has had no sync until now: its file, with what its person wrote there. The numbers are SQLite's own. */
 async function old(file: string, lists: Record<string, string[]>) {
-  const was = new SQLocal({ databasePath: file })
-  await was.batch((sql) => before.split('-- mofu:next').map((s) => sql(s)))
-  for (const [list, titles] of Object.entries(lists)) {
-    const [made] = await was.sql<{ id: number }>`insert into lists (name) values (${list}) returning id`
-    await was.sql`insert into todos (listId, title, createdAt) select ${made!.id}, value, key from json_each(${JSON.stringify(titles)})`
-  }
-  await was.sql('PRAGMA user_version = 1')
-  await was.destroy()
+  const was = browser(file)
+  await was.transaction(async sql => {
+    for (const statement of before.split('-- mofu:next')) await sql(statement.trim())
+    for (const [list, titles] of Object.entries(lists)) {
+      const [made] = await sql('INSERT INTO lists(name) VALUES(?) RETURNING id', [list])
+      await sql('INSERT INTO todos(listId, title, createdAt) SELECT ?, value, key FROM json_each(?)', [made!.id, JSON.stringify(titles)])
+    }
+    await sql('PRAGMA user_version = 1')
+  })
+  await was.close()
   return file
 }
 /** A tab with the app in it. */
@@ -42,9 +44,7 @@ async function open(file: string) {
     /** What its screen shows: each todo beneath its list. */
     shown: async () =>
       (
-        await app.client.sql<{
-          line: string
-        }>`select lists.name || ': ' || title || iif(done, ' ✓', '') as line from todos join lists on lists.id = todos.listId order by 1`
+        await app.db.sql`select lists.name || ': ' || title || iif(done, ' ✓', '') as line from todos join lists on lists.id = todos.listId order by 1`
       ).map((r) => r.line),
     kill: () => frame.remove(),
   })
@@ -74,8 +74,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     for (const device of [phone, laptop])
       await until('each shows what both had', async () => JSON.stringify(await device.shown()) === JSON.stringify(both))
     // What was there before is now a row as any other.
-    const [milk] = await laptop.client.sql<{ id: string }>`select id from todos where title = 'milk'`
-    await laptop.todos.finish(milk!.id)
+    const [milk] = await laptop.db.sql`select id from todos where title = 'milk'`
+    await laptop.todos.finish(String(milk!.id))
     await until('the phone shows it done', async () => (await phone.shown()).includes('Home: milk ✓'))
     for (const device of [phone, laptop]) device.kill()
   },
@@ -85,7 +85,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     for (let i = 0; i < 3; i++) {
       const phone = await open(file)
       await (await phone.startSync(who)).waitForPendingWrites()
-      is(await phone.client.sql`select count(*) as n from mofu_outbox`, [{ n: 0 }], 'what is left to send')
+      is(await phone.db.sql`select count(*) as n from mofu_outbox`, [{ n: 0 }], 'what is left to send')
       phone.kill()
     }
     const { lists, todos } = await server(who)

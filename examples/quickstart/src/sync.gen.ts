@@ -14,7 +14,7 @@ export type TodosRow = {
 export const todos = defineTable<TodosRow, "done" | "list", "todos", "id">(schema, "todos")
 
 export const tables = { todos }
-export async function open(options: OpenOptions) {
+export async function open<O extends OpenOptions>(options: O) {
   const db = await openDatabase(schema, tables, options)
   return Object.assign(db, {
     list: (id: string) => db.scope(list, id),

@@ -40,15 +40,7 @@ The optional `native/test/cloudflare.ts --deploy` smoke test creates a uniquely 
 
 ## Serve a browser client
 
-A single-page app needs the Worker to receive `/sync/*` before the SPA fallback. Workspace also routes authentication and application endpoints first. The SQLocal browser adapter uses a cross-origin isolated page. Supply the same isolation headers as the development plugin in the deployed assets.
-
-```text
-/*
-  Cross-Origin-Opener-Policy: same-origin
-  Cross-Origin-Embedder-Policy: require-corp
-```
-
-Check `crossOriginIsolated` in the deployed page. Cross-origin resources also need appropriate response headers.
+A single-page app needs the Worker to receive `/sync/*` before the SPA fallback. Workspace also routes authentication and application endpoints first. The [browser driver](/docs/sdk/browser) needs a secure origin. Serve the generated module worker as JavaScript and the SQLite asset as `application/wasm`. Check restrictive content security policies for worker and WebAssembly support. Cross-origin isolation headers are optional.
 
 ## Add Workspace services
 
