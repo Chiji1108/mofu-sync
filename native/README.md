@@ -81,7 +81,9 @@ Use a fresh emulator and set `ANDROID_HOME`. Pass its exact serial as shown by `
 node native/test/android.ts emulator-5554
 ```
 
-The instrumentation test installs its own package, uses `adb reverse` for the local Worker, exercises a widget in a separate process and checks that a second database receives the write.
+Two instrumentation tests install temporary packages. The Notes test uses `adb reverse` for the local Worker, exercises a widget in its own process and checks that a second database receives the write. The Compose test observes the calendar and checks the first frame after an account, file or filter change, error recovery, lifecycle pause, resume and cancellation.
+
+[Compose](compose) is optional. Include `native/compose` in the app’s Gradle build and depend on `dev.mofusync:mofu-compose:0.0.0`. See the [local calendar](../examples/calendar/android/CalendarState.kt) and the [connected channel](../examples/workspace/android/src/main/kotlin/ChannelScreen.kt). The widget stays on the core library.
 
 ## Optional Cloudflare verification
 

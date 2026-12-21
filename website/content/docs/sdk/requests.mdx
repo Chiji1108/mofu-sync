@@ -161,7 +161,65 @@ val screen = account.watch {
 }
 ```
 
-The lambda is a non-suspending `MofuRequest`. Use `account.fetch { … }` for a single read. Each collection of the cold Flow starts observation. Use `stateIn` or `shareIn` with a lifecycle-bound scope to share it, and key Compose state by the file, actor and request inputs.
+The lambda is a non-suspending `MofuRequest`. Use `account.fetch { … }` for a single read. Each collection of the cold Flow starts observation. Use `stateIn` or `shareIn` with a lifecycle-bound scope to share it.
+
+### Bind a Compose screen
+
+The optional Android module lives next to `native/kotlin`. Add `includeBuild("path/to/mofu-sync/native/compose")` in `settings.gradle.kts` and `implementation("dev.mofusync:mofu-compose:0.0.0")` in the app. Use the same checkout as the core. Import `dev.mofusync.compose.*` and `androidx.compose.runtime.getValue`.
+
+Pass the active scope to `MofuProvider(db.account(userID)) { … }` or call `account.queryAsState` directly. `MofuProvider` resets remembered state in its subtree when the file, actor or client changes. For an unscoped local database, `db.queryAsState` reads the entire file.
+
+```kotlin title="calendar/android/CalendarState.kt"
+@Composable
+fun calendarAsState(
+    start: LocalDate,
+    endExclusive: LocalDate,
+): State<MofuQueryState<CalendarSnapshot>> {
+    val account = LocalMofuScope.current
+    return account.queryAsState(start, endExclusive) {
+        val days = from(Days)
+            .where((Days.date gte start) and (Days.date lt endExclusive))
+            .orderBy(Days.date.asc(), Days.id.asc())
+            .include(Days.patternRelation)
+        CalendarSnapshot(
+            days = all(days),
+            patterns = all(from(Patterns).orderBy(Patterns.id.asc())),
+            order = all(from(PatternOrder).orderBy(PatternOrder.position.asc(), PatternOrder.pattern.asc())),
+            repeats = all(from(Repeats).orderBy(Repeats.first.asc(), Repeats.id.asc())),
+            coworkers = all(from(Coworkers).orderBy(Coworkers.name.asc(), Coworkers.id.asc())),
+        )
+    }
+}
+```
+
+Read `val month by calendarAsState(start, endExclusive)` in the screen. Handle `MofuQueryState.Loading`, `Ready(value)` and `Failed(error)`. An empty list or a missing row is a successful result. Pass **every input** that changes the query as an immutable key, as with `remember`. A changed date range starts with loading on the very first composition. Increment a retry key to start another read after an error.
+
+For paged results or another generated Flow, use `flowAsState`. `syncStatusAsState` observes a connected actor and returns null for a local scope. Only the explicit `HoldSync` effect below starts sync. Both collection and this effect stop below the Android lifecycle's `STARTED` state and resume when the screen returns. Keep one owner for a foreground sync task.
+
+```kotlin title="android/src/main/kotlin/ChannelScreen.kt"
+@Composable
+fun ChannelScreen(session: WorkspaceSession, workspace: String, channel: String) {
+    MofuProvider(session.client.workspace(workspace)) {
+        key(channel) { ChannelMessages(channel) }
+    }
+}
+
+@Composable
+private fun ChannelMessages(channel: String) {
+    val scope = LocalMofuScope.current
+    val partition = remember { scope.partition(Messages, channel) }
+    val jobs = rememberCoroutineScope()
+    var size by remember { mutableIntStateOf(50) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    val history by scope.flowAsState(channel, size) { from(Messages).watchPage(size, channel) }
+    val connection by scope.syncStatusAsState()
+
+    scope.HoldSync(channel, onFailure = { failure = it.message }) { partition.hold() }
+    // ...
+}
+```
+
+Run the [Android emulator test](https://github.com/Chiji1108/mofu-sync/tree/main/native#android-emulator) to exercise actor, file and filter changes, stop and restart the screen and check a separate widget process.
 
 ## Rust
 

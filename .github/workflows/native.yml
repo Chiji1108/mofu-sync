@@ -47,6 +47,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: mise exec java@25 gradle@9.9.4 -- node native/test/run.ts gradle -p native/kotlin test --console=plain
       - run: mise exec java@25 gradle@9.9.4 -- gradle -p examples/workspace/android assembleDebug lintDebug --console=plain
+      - run: mise exec java@25 gradle@9.9.4 -- gradle -p native/compose assembleDebugAndroidTest lintDebug --console=plain
       - run: mise exec java@25 gradle@9.9.4 -- gradle -p examples/notes/android assembleDebug assembleDebugAndroidTest lintDebug --console=plain
 
   interop:
