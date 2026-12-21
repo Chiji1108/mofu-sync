@@ -1,172 +1,34 @@
 ---
 title: The sync definition
+description: How a TypeScript declaration becomes native code, SQLite migrations and a wire contract.
 ---
-
-<Callout title="Not released" type="warn">
-The code comes from [the example app](/docs/build) and may change before the first release. The TypeScript packages are built, except
-for [what is listed as missing](/docs/reference/packages#not-there-yet). Nothing is built in Swift, Kotlin or Rust.
-</Callout>
-
-An app that syncs defines three things, and each has one owner.
-
-| | What it is | Owner | Where it lives |
-| --- | --- | --- | --- |
-| **The tables** | columns, keys, defaults | the app, in each library it uses: Drizzle, SQLiteData, Room, SeaORM | on every platform, in that platform's own terms |
-| **The sync definition** | which tables are synced and how: partitions, which rows follow which, a strategy for each column | Mofu defines the shape, the app supplies the content | written once, on the server's tables; the part a device needs is generated for every device |
-| **The policy** | who may connect, what each may write | the server alone | in the sync actor, as code |
-
-The three are separate on purpose. The tables remain the app's: nothing is
-generated into them. The policy remains on the server: no device can read
-it, and none needs to. What is left is small, and it is the part where a
-server and a device that disagree fail silently. So it is written
-once, and every platform receives it as generated code.
-
-## What it contains
-
-For each kind of sync actor (a workspace, a person), the synced tables,
-and for each table:
-
-- its name, its key, and its columns with what SQLite stores in each;
-- the **partition** column, and whether the table is **paged**
-  ([Where a row belongs](/docs/architecture/placement));
-- the row its rows **follow**, their `parent`. A row that follows another is held where
-  that row is held, by partition and by page; excludes whoever that
-  row excludes; and is deleted with it;
-- for each column, its **strategy**: how a write to it is represented
-  (a value, a **counter**'s amount, what was added to and removed from a
-  **set** or a **map**, a payload in a named **merge format**), and for
-  a value, how the server resolves it
-  ([Column strategies](/docs/architecture/conflicts#column-strategies)).
-
-**Only part of it is agreed on.** A device needs to know how a write is
-represented: that is what it records, sends, and shows on top of the
-confirmed state. It does not need to know how the server resolves a value, so
-it is not told. What a device and a sync actor agree on is the **sync
-contract**: the definition minus its resolutions. That is what
-`mofu generate` writes, and what the digest is computed from. Changing
-a column from a plain value to `resolve.max()` changes no generated file and needs
-no client release.
-
-What it does not contain:
-
-- **The app's checks, and who may connect.** Those are the policy. A function that resolves a value
-  (`resolve`) is written with the column but is not part of the contract: no generated file contains it.
-- **The page size.** The server sets it; nothing a device does
-  depends on it.
-- **The column in which a device stores a row's sync actor.** It belongs to the device
-  ([Synced tables](/docs/concepts/synced-tables)).
 
 ## Writing it
 
-The definition is written once, in TypeScript, on the server's Drizzle tables: `synced` marks a table and says how it
-is synced, and `define` builds one definition from a schema, for one kind of sync actor
-([Synced tables](/docs/concepts/synced-tables), [the reference](/docs/reference/server#the-sync-definition)).
-
-- **`synced` returns the table it was given**, so Drizzle and Drizzle Kit see no difference. A table that is not passed
-  to it belongs to the actor alone.
-- **The server is always TypeScript** (a Durable Object), so every app has a place for the definition, whatever language
-  its clients are written in.
-- **`define` rejects what cannot be synced**, when the file is loaded: a table with no key, a counter that is not an
-  integer, a strategy on a key column, a parent that is not synced. The types reject the part of this they can see:
-  text as a counter, a column of another table.
-
-The server receives the definition alongside its policy. What goes where:
-
-| In `synced()` | In `mofu()` |
-| --- | --- |
-| what a table is, wherever it is used: its partition, its parent, whether it is paged, its columns' strategies | what this actor does with it: who may connect and write, whom a row is hidden from, what happens after a change |
-| every device is told it, except how a value is resolved | no device is told it |
+`mofu.schema.ts` uses the [Mofu schema API](/docs/sdk). It declares stored values and their sync semantics. A Worker separately defines authorization, write checks, custom conflict resolution and side effects. Platform runtimes implement the SQLite and network operations.
 
 ## Generating it
 
-No client imports the server's file. `mofu generate` writes the definition out, and each client receives the output
-([CLI](/docs/reference/cli)):
+The CLI validates one language-neutral intermediate representation (Schema IR). It also accepts the same representation from [SQLite introspection](/docs/sdk/sqlite). The shared data contains no executable JavaScript.
 
-- **A manifest for each kind of sync actor**: the definition as data,
-  with nothing specific to Drizzle or TypeScript in it. It is what
-  reviewers read, and what is compared between one build's definition and another's.
-- **A code file for each platform** (TypeScript, Swift, Kotlin, Rust): the same data as a value in that
-  language, with its digest computed. It depends on Mofu's client
-  for that platform and on nothing else: not on Drizzle, and not on the
-  server's tables.
+| Output | What it includes |
+| --- | --- |
+| `schema.ir.json` | Tables, storage types, defaults, keys, indexes, local fields, partition and parent rules, extension descriptors |
+| Device migration | Tables retaining local columns and actor ids, plus ordinary indexes |
+| Actor migration | Just this actor's shared columns, omitting the actor id |
+| Generated clients | Typed rows and columns, configuration, device migration history and actor definitions for the selected language |
+| Generated server | Synchronous typed actor tables, per-actor migrations, digest and manifest |
+| Actor manifest | Ordered table and column descriptions, keys, representations and relationships |
+| Extension dependencies | Packages required by each selected target when optional types are used |
 
-```ts title="web/src/sync.gen.ts"
-export const person = {
-  format: 1,
-  digest: '4b8512bf7ec83205',
-  manifest: {
-    actor: 'person',
-    tables: [
-      {
-        name: 'my_tasks',
-        key: ['workspace', 'taskId'],
-```
-
-What is generated, and what is not:
-
-- **Only the sync definition.** Not the app's tables, its
-  migrations or its types. Those remain the app's, in the library it
-  chose. The TypeScript client is given the app's whole schema, and stops when a table the definition syncs is
-  missing from it.
-- **The same definitions produce the same files**, byte for byte, with no
-  network access.
-- **The files are committed.** An iPhone or Android build needs neither
-  Node nor the `mofu` command, and `mofu generate --check` fails in CI when the
-  committed files differ from what would be written.
-- **No one installs `buf` or reads a `.proto`.** The manifest's shape is
-  a protobuf message, like the protocol's own messages, and the file is
-  that message as JSON. That is Mofu's concern, not the app's.
-- **The digest is the first 8 bytes of the SHA-256 of that message.** A Worker and Node compute the same one.
-- **The generated value states its format** (`format: 1`). A client refuses
-  a value written for another format.
-
-The example's manifests and its four generated files are what the command writes: the example's check runs
-`mofu generate --check`. Only the TypeScript client reads its file. Nothing is built in Swift, Kotlin or Rust.
+The runtimes install change tracking from these definitions. Store operations and raw SQL use the same persistent triggers. The TypeScript and native runtimes use separate private layouts. They interoperate over the wire.
 
 ## How agreement is known
 
-Agreement is checked in three places, earliest first.
-
-- **In CI.** `mofu check` runs each device's migrations on an empty database, reads the shape of
-  the synced tables as SQLite reports it, and compares that with the manifest. The database has no rows, so the check
-  does not catch what a migration does to existing rows, such as a migration that rejects a null
-  some row holds. It reads SQL files: Room's and SQLiteData's migrations are code, and are not read.
-  `mofu breaking` compares the definitions with the manifests committed at another git commit. It reads
-  manifests only, so it does not know when the server's table gives a new column a default, with which the actor
-  accepts the older app.
-- **When the client starts.** The TypeScript client compares the app's tables, as its schema declares them, with its
-  generated definition, by the names of their columns. A synced table has the definition's columns and one column
-  for the sync actor's name, and no other. The client stops and reports what differs. It does not compare types:
-  that is `mofu check`.
-- **When a device connects.** Hello carries the digest from the device's
-  generated definition ([hello](/docs/spec/connecting#hello)). The sync actor accepts
-  its own digest, and those of earlier builds the app lists for it (`alsoAccept`). A device with
-  any other digest is told *incompatible*: it keeps its changes, sends nothing, and tries again
-  ([Contracts that differ](/docs/spec/connecting#contracts-that-differ)). This replaces a
-  schema number that the app would raise by hand, and hello carries no other number.
+The client presents a digest of the actor contract when synchronizing. The actor compares the digest with the definitions it knows. A digest detects mismatched definitions. It grants no access. The Worker and actor separately authenticate and authorize each caller.
 
 ## What may change between two manifests
 
-Some devices always run an older build
-([Change a synced table](/docs/guides/change-tables)).
-A device on an older manifest can keep working if the newer manifest only:
+`mofu breaking` compares a Git revision with the current declarations. A device-only change can leave the manifest untouched. Reinterpreting a key or payload, changing how children follow a parent or removing a required field needs a compatibility plan. `alsoAccept` on the actor can explicitly admit supported earlier definitions. A migration by itself does not authorize an unknown contract.
 
-- adds a table;
-- adds a column that is nullable or has a default, under any strategy;
-- removes a column or a table, once the server has stopped accepting the
-  manifests that had it.
-
-It cannot keep working if the newer manifest changes a key, a partition
-column, what a table follows or whether it is paged, or a column's type, or
-if it makes a column a counter, a set, a map or a merging column, or stops
-it being one. For those changes, a new table or column is added and the old
-one removed.
-
-How the server resolves a value column is not in a manifest at all, so
-it is on neither list: a plain value can become `resolve.max()`, or a function,
-and no manifest changes. A device with writes still to send sends
-them as it made them, and the server resolves them as it does now.
-
-The actor applies this list to `alsoAccept` when it starts, and refuses to start with a manifest that differs by
-more. The [model](/docs/architecture/confirmed-and-pending#how-it-is-checked) has contracts that only add to one
-another and contracts that do not, as numbers. It does not run this list with tables that change.
+See [change a schema](/docs/guides/change-tables) and the [wire definition](/docs/spec/definition).

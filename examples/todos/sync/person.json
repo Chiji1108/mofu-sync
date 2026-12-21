@@ -6,6 +6,7 @@
       "key": [
         "id"
       ],
+      "paged": false,
       "columns": [
         {
           "name": "id",
@@ -19,14 +20,14 @@
           "nullable": false,
           "representation": "value"
         }
-      ],
-      "paged": false
+      ]
     },
     {
       "name": "todos",
       "key": [
         "id"
       ],
+      "paged": false,
       "columns": [
         {
           "name": "id",
@@ -58,8 +59,7 @@
           "nullable": false,
           "representation": "value"
         }
-      ],
-      "paged": false
+      ]
     }
   ]
 }

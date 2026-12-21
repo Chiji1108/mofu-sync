@@ -1,0 +1,265 @@
+package dev.mofusync
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+internal fun quote(name: String) = "\"" + name.replace("\"", "\"\"") + "\""
+
+abstract class MofuTable<R>(
+    val nameOfTable: String,
+    val columnsOfTable: List<String>,
+    val keyOfTable: List<String>,
+    val actorOfTable: String? = null,
+) {
+    protected fun <T> column(name: String, codec: Codec<T>) = MofuColumn<R, T>(name, codec)
+
+    abstract fun read(row: MofuRow): R
+
+    abstract fun write(row: R): List<Any?>
+
+    // Match the capture triggers, including actor-scoped composite keys.
+    private fun metadata(): String {
+        val actor = actorOfTable ?: return "0"
+        fun literal(value: String) = "'" + value.replace("'", "''") + "'"
+        fun field(column: String) = quote(nameOfTable) + "." + quote(column)
+        val keys = keyOfTable.filterNot { it == actor }.joinToString(",") { field(it) }
+        return "actor = " +
+            literal("$actor/") +
+            " || " +
+            field(actor) +
+            " AND [table] = " +
+            literal(nameOfTable) +
+            " AND [key] = json_array($keys)"
+    }
+
+    fun isPending() =
+        MofuFilter<R>(
+            "EXISTS(SELECT 1 FROM mofu_rows WHERE " + metadata() + " AND pending IS NOT NULL)",
+            emptyList(),
+        )
+
+    /** Server insertion order. Unconfirmed inserts appear at the newest end. */
+    fun byArrival(newestFirst: Boolean = false) =
+        Order<R>(
+            "(SELECT arrival FROM mofu_rows WHERE " +
+                metadata() +
+                ") " +
+                (if (newestFirst) "DESC NULLS FIRST" else "ASC NULLS LAST")
+        )
+
+    fun arrivedAfter(version: Long) =
+        MofuFilter<R>(
+            "(SELECT arrival FROM mofu_rows WHERE " + metadata() + ") > ?",
+            listOf(version),
+        )
+
+    internal val fields = columnsOfTable.joinToString(",") { quote(it) }
+    internal val insertSql =
+        "INSERT INTO " +
+            quote(nameOfTable) +
+            " (" +
+            fields +
+            ") VALUES (" +
+            columnsOfTable.joinToString(",") { "?" } +
+            ")"
+}
+
+class MofuFilter<R>
+internal constructor(
+    internal val sql: String,
+    internal val args: List<Any?>,
+    internal val external: Boolean = false,
+) {
+    infix fun and(other: MofuFilter<R>) =
+        MofuFilter<R>("($sql AND ${other.sql})", args + other.args, external || other.external)
+
+    infix fun or(other: MofuFilter<R>) =
+        MofuFilter<R>("($sql OR ${other.sql})", args + other.args, external || other.external)
+
+    operator fun not() = MofuFilter<R>("NOT ($sql)", args, external)
+}
+
+class Order<R> internal constructor(internal val sql: String)
+
+class Assignment<R> internal constructor(internal val sql: String, internal val value: Any?)
+
+class MofuColumn<R, T> internal constructor(val name: String, private val codec: Codec<T>) {
+    /** Use in a typed extension. Only bound arguments contain values. */
+    fun predicate(sql: String, args: List<Any?>) = MofuFilter<R>(sql, args, external = true)
+
+    fun read(row: MofuRow, index: Int): T = codec.decode(row.values[index])
+
+    fun bind(value: T) = codec.encode(value)
+
+    private fun test(op: String, value: T) =
+        MofuFilter<R>(quote(name) + " $op ?", listOf(bind(value)))
+
+    infix fun eq(value: T) = test("IS", value)
+
+    infix fun ne(value: T) = test("IS NOT", value)
+
+    infix fun gt(value: T) = test(">", value)
+
+    infix fun gte(value: T) = test(">=", value)
+
+    infix fun lt(value: T) = test("<", value)
+
+    infix fun lte(value: T) = test("<=", value)
+
+    fun asc() = Order<R>(quote(name) + " ASC")
+
+    fun desc() = Order<R>(quote(name) + " DESC")
+
+    fun set(value: T) = Assignment<R>(quote(name) + " = ?", bind(value))
+}
+
+fun <R> MofuColumn<R, String>.like(value: String) =
+    MofuFilter<R>(quote(name) + " LIKE ?", listOf(value))
+
+fun <R, N : Number> MofuColumn<R, N>.add(amount: N) =
+    Assignment<R>(quote(name) + " = " + quote(name) + " + ?", bind(amount))
+
+class Query<R>
+internal constructor(
+    internal val database: MofuDatabase,
+    internal val table: MofuTable<R>,
+    private val filter: MofuFilter<R>? = null,
+    internal val order: List<Order<R>> = emptyList(),
+    internal val limit: Int? = null,
+    private val offset: Int = 0,
+    internal val scope: ScopeKey? = null,
+) {
+    init {
+        scope?.validate(table)
+    }
+
+    internal val external = filter?.external == true
+
+    fun where(condition: MofuFilter<R>) =
+        Query(database, table, filter?.and(condition) ?: condition, order, limit, offset, scope)
+
+    fun orderBy(vararg columns: Order<R>) =
+        Query(database, table, filter, columns.toList(), limit, offset, scope)
+
+    fun limit(count: Int, offset: Int = 0): Query<R> {
+        require(count >= 0 && offset >= 0)
+        return Query(database, table, filter, order, count, offset, scope)
+    }
+
+    private val clause =
+        when {
+            scope != null ->
+                " WHERE " +
+                    quote(scope.kind.name) +
+                    " = ?" +
+                    (filter?.let { " AND (" + it.sql + ")" } ?: "")
+            filter != null -> " WHERE " + filter.sql
+            else -> ""
+        }
+    internal val args = listOfNotNull(scope?.id) + filter?.args.orEmpty()
+    internal val suffix = buildString {
+        append(clause)
+        if (order.isNotEmpty()) append(" ORDER BY ").append(order.joinToString(",") { it.sql })
+        if (limit != null) append(" LIMIT $limit OFFSET $offset")
+    }
+    internal val sql = "SELECT " + table.fields + " FROM " + quote(table.nameOfTable) + suffix
+
+    internal fun takeFirst() = limit(minOf(1, limit ?: 1), offset)
+
+    fun <Target, ID> include(reference: MofuReference<R, Target, ID>) = JoinedQuery(this, reference)
+
+    internal fun target(): String {
+        require(filter != null && limit == null && order.isEmpty()) {
+            "Change rows with a filter without limit or orderBy. Use SQL explicitly for a whole table."
+        }
+        return clause
+    }
+
+    suspend fun all(): List<R> = database.read(sql, args).map(table::read)
+
+    suspend fun first(): R? = takeFirst().all().firstOrNull()
+
+    suspend fun count(): Long =
+        database.read("SELECT count(*) AS n FROM ($sql)", args).single().long("n")
+
+    fun watch(): Flow<List<R>> =
+        database.watch(scope) { rows(this@Query) }.map { rows -> rows.map(table::read) }
+
+    fun watchFirst(): Flow<R?> = takeFirst().watch().map { it.firstOrNull() }
+
+    fun watchCount(): Flow<Long> = database.watch(scope) { count(this@Query) }
+
+    suspend fun update(vararg edits: Assignment<R>) = database.write { update(this@Query, *edits) }
+
+    suspend fun delete() = database.write { delete(this@Query) }
+}
+
+/** The body is synchronous. Network suspension never holds a SQLite write lock. */
+class MofuTransaction
+internal constructor(private val db: MofuDatabase, private val storage: Storage) {
+    private val owner = Thread.currentThread()
+    internal var active = true
+    internal var scope: ScopeKey? = null
+
+    fun actorID(kind: MofuActor): String =
+        requireNotNull(scope?.takeIf { it.kind == kind }) { "Use the matching actor scope" }.id
+
+    fun <R> from(table: MofuTable<R>) = Query(db, table, scope = scope)
+
+    private fun validate(query: Query<*>) {
+        require(db === query.database && (scope == null || query.scope == scope)) {
+            "Different database or scope"
+        }
+    }
+
+    fun sql(statement: String, args: List<Any?> = emptyList()): List<MofuRow> {
+        check(active && Thread.currentThread() === owner) {
+            "Transaction has ended or changed threads"
+        }
+        return storage.runInTransaction(statement, args)
+    }
+
+    fun execute(statement: String, args: List<Any?> = emptyList()) {
+        sql(statement, args)
+    }
+
+    fun <R> insert(table: MofuTable<R>, row: R) {
+        val values = table.write(row).toMutableList()
+        scope?.let {
+            it.validate(table)
+            val i = table.columnsOfTable.indexOf(it.kind.name)
+            require(i in values.indices && (values[i] == null || values[i] == it.id)) {
+                "Cannot insert into a different actor"
+            }
+            values[i] = it.id
+        }
+        execute(table.insertSql, values)
+    }
+
+    fun <R> all(query: Query<R>): List<R> {
+        validate(query)
+        return sql(query.sql, query.args).map(query.table::read)
+    }
+
+    fun <R> delete(query: Query<R>) {
+        validate(query)
+        execute("DELETE FROM " + quote(query.table.nameOfTable) + query.target(), query.args)
+    }
+
+    fun <R> update(query: Query<R>, vararg edits: Assignment<R>) {
+        validate(query)
+        require(edits.isNotEmpty())
+        query.scope?.let { key ->
+            require(edits.none { it.sql.startsWith(quote(key.kind.name) + " = ") }) {
+                "Cannot change actor in an actor scope"
+            }
+        }
+        val sql =
+            "UPDATE " +
+                quote(query.table.nameOfTable) +
+                " SET " +
+                edits.joinToString(",") { it.sql } +
+                query.target()
+        execute(sql, edits.map { it.value } + query.args)
+    }
+}

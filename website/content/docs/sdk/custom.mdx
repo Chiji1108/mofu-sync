@@ -1,0 +1,187 @@
+---
+title: Create a sync type
+description: Define a portable representation, implement its codecs and validate writes in the Durable Object.
+---
+
+An extension consists of a versioned declaration and the implementations used by each target. The declaration is plain data. Only applications that use the type import its runtime. Put executable merge helpers and encoders in the package, and authorization in the Worker.
+
+## Choose a representation
+
+| Storage | SQLite | What merges |
+| --- | --- | --- |
+| `value` | Text | One scalar. Use a canonical encoding if equality matters. |
+| `set` | JSON array | Distinct numbers and strings, per element. |
+| `map` | JSON object | Scalar values, per key. |
+| `operations` | JSON object | Immutable operation ids mapped to encoded strings. An application codec materializes the result. |
+
+Choose `operations` when the order in which edits arrive should not affect the result. Each operation needs a unique id, a deterministic interpretation and an idempotent application rule. The client captures entry deltas and the actor rejects mutation or removal of existing entries. The type must validate references, bound memory and define the meaning of deleting the entire row. Use `root: true` to prohibit placement under a parent whose deletion would cascade. Use `empty: true` only for collections whose empty JSON representation and zero-argument SDK initializer agree.
+
+## Declare the package
+
+Open `examples/fieldbook/color`. The package implements a value type for opaque RGB colors. All four clients store exactly seven ASCII bytes, a `#` and six uppercase hex digits. One edit replaces the color as a unit. The example lives outside the runtime and requires no changes to the generator.
+
+```ts title="fieldbook/color/index.ts"
+import { defineExtension, type ExtensionWrite } from '@mofu-sync/orm/schema'
+
+export const color = defineExtension({
+  id: 'example.color',
+  version: 1,
+  type: 'ColorCode',
+  storage: 'value',
+  typescript: '@example/color',
+  swift: 'ExampleColor',
+  kotlin: 'dev.example.color',
+  artifact: 'dev.example:color',
+  rust: 'example-color',
+})
+
+export class ColorCode {
+  readonly hex: string
+  constructor(hex: string) {
+    if (typeof hex !== 'string' || !/^#[0-9A-F]{6}$/.test(hex)) throw new Error('Expected #RRGGBB')
+    this.hex = hex
+  }
+  static encode(value: ColorCode) {
+    return new ColorCode(value.hex).hex
+  }
+  static decode(text: string) {
+    return new ColorCode(text)
+  }
+  static validate({ after }: ExtensionWrite) {
+    if (after !== null) ColorCode.decode(after)
+  }
+}
+```
+
+The function returned by `defineExtension` creates the column. The module also exports `ColorCode` for the generated SDK and Worker. Its static methods encode, decode and validate the value. The declaration in the portable schema contains only names and format metadata.
+
+```ts title="fieldbook/mofu.schema.ts"
+import { color } from '@example/color'
+// ...
+accent: color({ nullable: true }),
+```
+
+Add the color package to your app's dependencies. For a new field, generate the migration and SDKs after editing the schema.
+
+```sh
+pnpm exec mofu migrate --name page_accent
+pnpm exec mofu check
+```
+
+Fieldbook already has this migration. Both `migrations/0001_page_accent/device.sql` and `actor-space.sql` add a nullable `TEXT` column. Existing pages start with no accent. Check `sync/dependencies.json` for the required packages on each target. You can omit the native app targets you do not use from `mofu.config.ts`.
+
+Use `color()` to require a value. Throwing from `validate` rejects a device change. Check `change` to distinguish row deletion from setting a field to null. The validator also receives the prior and proposed column values, table, column, identity and verified installation when supplied. Server-side writes are trusted, so use the same encoder there.
+
+## Supply the native types
+
+Use the same text representation in each language. The generated code depends on the names in your declaration.
+
+| Target | Implement |
+| --- | --- |
+| Swift | A public `MofuValue` with `static func read(_ value: SQLValue) throws -> Self` and `func sqlValue() throws -> SQLValue`. Generated rows also need equality and Sendable conformance. |
+| Kotlin | A value class or data class with `companion object` exposing `val codec: Codec<ColorCode>`. Pass the encoder and decoder to `Codec`. |
+| Rust | A public `ColorCode` implementing `mofu_sync::ValueCodec`, `Clone`, `Debug` and `PartialEq`. For a type with `empty` provide `Default` as well. |
+
+### Swift
+
+Add `ExampleColor` to the schema target and import it when constructing a color. The validator rejects non-ASCII lookalikes.
+
+```swift title="fieldbook/color/swift/ColorCode.swift"
+import MofuSync
+
+public struct ColorCode: MofuValue, Equatable {
+  public let hex: String
+
+  public init(_ hex: String) throws {
+    guard hex.utf8.count == 7, hex.hasPrefix("#"),
+      hex.utf8.dropFirst().allSatisfy({ "0123456789ABCDEF".utf8.contains($0) })
+    else { throw MofuError.value("Expected #RRGGBB") }
+    self.hex = hex
+  }
+
+  public static func read(_ value: SQLValue) throws -> Self {
+    try Self(String.read(value))
+  }
+
+  public func sqlValue() throws -> SQLValue { .text(hex) }
+}
+```
+
+### Kotlin
+
+Fieldbook includes `dev.example:color` as a local Gradle project. Keep the decoder strict even when a row came from raw SQL.
+
+```kotlin title="fieldbook/color/kotlin/src/main/kotlin/ColorCode.kt"
+package dev.example.color
+
+import dev.mofusync.Codec
+
+data class ColorCode(val hex: String) {
+    init {
+        require(format.matches(hex)) { "Expected #RRGGBB" }
+    }
+
+    companion object {
+        private val format = Regex("#[0-9A-F]{6}")
+        val codec = Codec<ColorCode>({ it.hex }, { ColorCode(it as String) })
+    }
+}
+```
+
+### Rust
+
+Add the `example-color` crate as a path dependency. Its public constructor validates the input. The generated row contains `Option<example_color::ColorCode>`.
+
+```rust title="fieldbook/color/rust/src/lib.rs"
+use mofu_sync::{Error, Result, SqlValue, ValueCodec};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColorCode(String);
+
+impl ColorCode {
+    pub fn new(hex: &str) -> Result<Self> {
+        if hex.len() != 7
+            || !hex.starts_with('#')
+            || !hex[1..]
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'A'..=b'F').contains(&c))
+        {
+            return Err(Error::Value("Expected #RRGGBB".into()));
+        }
+        Ok(Self(hex.to_owned()))
+    }
+
+    pub fn hex(&self) -> &str {
+        &self.0
+    }
+}
+
+impl ValueCodec for ColorCode {
+    fn decode(value: &SqlValue) -> Result<Self> {
+        Self::new(&String::decode(value)?)
+    }
+
+    fn sql_value(&self) -> Result<SqlValue> {
+        Ok(SqlValue::Text(self.0.clone()))
+    }
+}
+```
+
+## Add query helpers
+
+An extension may expose query predicates. The column's `predicate` helper takes SQL and bound arguments. Keep SQL fragments under package control. For a JSON tuple with numeric entries, declare `tupleIndex` with the zero-based positions to index. See the spatial package in `packages/spatial` and its matching native sources in `native/extensions/spatial`.
+
+## Verify compatibility
+
+Run the following from the repository root with the [native test tools](/docs/project/contributing). The ORM test sends an invalid raw value, checks the rejection and reads the previous color again. The interop test passes a page through TypeScript, Swift, Kotlin, Rust and back to TypeScript. Each step constructs the new color with its own codec.
+
+```sh
+pnpm --dir examples/fieldbook check
+pnpm --dir packages/orm test
+node native/test/interop.ts
+node native/test/concurrent.ts
+```
+
+The id, storage mode and version enter the sync contract. Use one definition per id. Reject unknown or malformed operations before exposing them to a reader. Keep a set of common fixtures for every language. Include an empty value, invalid data, duplicate delivery and concurrent offline updates in both orders. Test writes from plain SQL as well as typed writes.
+
+The schema cannot embed callbacks. A new wire representation needs a deliberate version and migration. Add a new column for an incompatible encoding, migrate the data and update the actor's accepted contracts after checking older clients. `mofu generate` lists the modules to add to each platform. It does not write or install third-party codecs.

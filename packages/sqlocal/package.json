@@ -18,11 +18,11 @@
   "devDependencies": {
     "@mofu-sync/definition": "workspace:*",
     "@types/node": "^24.0.0",
-    "drizzle-orm": "^0.44.0",
     "esbuild": "^0.28.0",
     "sqlocal": "^0.18.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
-    "workerd": "^1.20261208.1"
+    "workerd": "^1.20261208.1",
+    "@mofu-sync/orm": "workspace:*"
   }
 }

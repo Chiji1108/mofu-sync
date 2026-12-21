@@ -1,25 +1,25 @@
-import { useLive } from '@mofu-sync/react'
-import { desc, eq } from 'drizzle-orm'
+import { useActor, useLive, useQuery } from '@mofu-sync/react'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { useReactiveQuery } from 'sqlocal/react'
-import { client, db, device } from './db.ts'
-import { todos } from './schema.ts'
-import { everyone, sync } from './sync.ts'
+import { db, device } from './db.ts'
+import { todos } from './sync.gen.ts'
+import { everyone } from './sync.ts'
 
-// Ordinary writes with Drizzle. Nothing here is Mofu's but the name of the list a row is in.
-const add = async (title: string) => void (await db.insert(todos).values({ list: everyone.id, id: crypto.randomUUID(), title, createdAt: Date.now() }))
-const setDone = async (id: string, done: boolean) => void (await db.update(todos).set({ done }).where(eq(todos.id, id)))
-const remove = async (id: string) => void (await db.delete(todos).where(eq(todos.id, id)))
+const add = (title: string) => db.insert(todos, { list: everyone.id, id: crypto.randomUUID(), title, createdAt: Date.now() })
+const setDone = (id: string, done: boolean) => db.from(todos).where({ id }).update({ done })
+const remove = (id: string) => db.from(todos).where({ id }).delete()
 
-const says = { connecting: 'Connecting…', offline: 'Offline: changes are kept, and sent later', syncing: 'Syncing…', synced: 'Up to date' } as Record<string, string>
+const says = {
+  connecting: 'Connecting…',
+  offline: 'Offline: changes are kept, and sent later',
+  syncing: 'Syncing…',
+  synced: 'Up to date',
+} as Record<string, string>
 
 function App() {
-  // An ordinary read too. SQLocal runs it again whenever the table changes, whoever changed it: this tab, or the server.
-  const { data } = useReactiveQuery(client, db.select().from(todos).orderBy(desc(todos.createdAt)))
-  const connection = useLive(everyone.connection)
-  // Whether something written here has not been answered by the server yet.
-  const waiting = useLive(sync.pending).length > 0
+  const { data } = useQuery(() => db.from(todos).where({ list: everyone.id }).orderBy(todos.c.createdAt.desc()), [])
+  const { connection } = useActor(everyone)
+  const waiting = useLive(db.sync!.pending).length > 0
   const [title, setTitle] = useState('')
   const other = device === 'a' ? 'b' : 'a'
 

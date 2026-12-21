@@ -1,5 +1,5 @@
 /** No sign-in: `?device=3f9c-alice-phone` is a phone of Alice's. */
-export const me = new URLSearchParams(location.search).get('device')!.split('-')[1]!
+export const me = new URLSearchParams(location.search).get('device')?.split('-')[1] ?? 'guest'
 
 /** Who the server takes a request to be from: one for the whole browser, as a cookie is. Where no test says, whoever the tab is of. */
 export const cookie = () => localStorage.getItem('cookie') ?? me
@@ -15,7 +15,7 @@ window.fetch = (to, init) => {
 // So are its sockets. The device's network is taken away as the system would, or is slow: what is sent leaves so much later.
 const { WebSocket } = window
 const sockets = new Set<WebSocket>()
-let offline = false
+let offline = sessionStorage.getItem('syncPaused') === 'yes'
 let late = 0
 window.WebSocket = class extends WebSocket {
   constructor(to: string | URL) {

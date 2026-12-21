@@ -1,21 +1,68 @@
 # Mofu Sync
 
-**The missing sync layer for Durable Objects.**
+Build a local-first app with SQLite on each device and a Cloudflare Durable Object for each shared workspace, document or account. Define the data once in TypeScript. Generate a typed ORM for TypeScript, Swift, Kotlin and Rust, including local migrations and the sync contract. Keep using SQL where it helps.
 
-A local-first sync engine: server-authoritative, one sync actor at a
-time.
+**Pre-release.** Use this checkout. Packages have not been published.
 
-Mofu Sync keeps the SQLite on a device in step with a sync actor: a
-Cloudflare Durable Object with a SQLite of its own. The app reads and
-writes on the device, with or without a connection, and Mofu carries the
-changes between the two.
+## Try two devices
 
-On the device Mofu is not a database and brings no query API of its own.
-It sits inside the data library the app already uses (Drizzle, SQLiteData,
-Room or SeaORM), so the models and the queries stay as they are.
+With Node 26 and pnpm 12, run these commands from the repository root.
 
-Nothing is released yet. The server and the browser's client are built in part
-([what is there](website/content/docs/reference/packages.md#built)). [The design](website/content/docs/index.md) and
-[the protocol](website/content/docs/spec/index.md), which says what a
-device and a sync actor say to each other, are the pages of the site in
-[`website/`](website/), published at <https://mofusync.dev>.
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @mofu-sync/example-notes demo
+```
+
+The [demo](examples/notes/demo.ts) opens two independent SQLite databases and a local Durable Object. Write a note before sign-in, watch it appear on the other device, then add two and three views concurrently. Both devices end at five. The draft stays on the first device. No Cloudflare account is needed.
+
+```ts
+import { counter, local, schema, table, text } from '@mofu-sync/orm/schema'
+
+export default schema({
+  notes: table({
+    id: text(),
+    title: text(),
+    views: counter(),
+    draft: local(text({ nullable: true })),
+  }, { key: 'id', sync: 'notebook' }),
+})
+```
+
+A row with a null `notebook` stays local. Assign a notebook id to share it. SQLite triggers record changes in the same transaction as the write, including changes from raw SQL and app widgets. The Worker decides who can connect and which writes to accept.
+
+## Start building
+
+- [Define a schema, generate SDKs and deploy a Worker](website/content/docs/sdk/index.mdx) with the [Notes example](examples/notes).
+- [Open an existing SQLite database](website/content/docs/sdk/sqlite.mdx) with `mofu pull --from app.sqlite`. Try `pnpm --dir examples/notes adopt` to migrate a temporary app, keep two notes and share just one.
+- [Query, observe and sync](website/content/docs/sdk/clients.mdx) with TypeScript, Swift, Kotlin or Rust. Each SDK performs full and incremental sync, sends offline edits and recovers lost responses over HTTPS. Realtime WebSockets are optional.
+- [Observe a complete screen](website/content/docs/sdk/requests.mdx) in one transaction. The [Calendar example](examples/calendar) combines typed dates and references, a partial join, a SwiftUI editor and scoped subscriptions.
+- [Track per-record delivery and pages](website/content/docs/sdk/delivery.mdx), or [send files through R2](website/content/docs/sdk/files.mdx).
+- [Share a file with a widget](website/content/docs/sdk/widgets.mdx). See the [WidgetKit and App Intents](examples/notes/apple) and [Android app widget](examples/notes/android) examples. watchOS uses URLSession over HTTPS exclusively.
+- [Choose extensions](website/content/docs/sdk/extensions.mdx) for bounded counters, collaborative rich text, ordered lists and geospatial queries, or [build your own](website/content/docs/sdk/custom.mdx). [Fieldbook](examples/fieldbook) uses all four.
+
+The [protocol](website/content/docs/spec/index.md) is shared. Each language uses its own networking and SQLite APIs. Swift, Kotlin and Rust share [SQLite scripts](native/sql/mofu) and have no cross-language runtime dependency. Sync between SDKs through an actor. Keep each runtime's private storage in its own file.
+
+## Build a multi-user app
+
+- [Workspace](examples/workspace) uses the [same generated schema](examples/workspace/server/mofu.schema.ts) on the web, Apple platforms, Android and desktop. [Follow the tutorial](website/content/docs/build/index.mdx) from local queries through worker authorization and per-person copies.
+- [Better Auth with D1](website/content/docs/guides/sign-in.mdx) is optional. Verify your own credentials or use short-lived sync tokens with per-session revocation and a durable profile queue.
+- [Inbox](examples/inbox) connects Better Auth, D1 and the User and Group actors. It computes the latest visible message and unread count for each member. One subscription to the user's actor covers many groups. Run `pnpm --dir examples/inbox test`.
+- [Todos](examples/todos) upgrades an existing SQLite database, preserves links between lists and items and keeps local rows private until sign-in.
+
+## Verify
+
+Use [the local network test tools](website/content/docs/sdk/testing.mdx) to reproduce offline edits, reversed requests, lost replies and retransmission against a real Worker.
+
+```sh
+pnpm -r check
+pnpm -r test
+node native/test/run.ts swift test
+node native/test/run.ts gradle -p native/kotlin test --console=plain
+node native/test/run.ts cargo test --manifest-path native/Cargo.toml --all-features
+node native/test/interop.ts
+node native/test/concurrent.ts
+node native/test/calendar.ts
+pnpm --dir examples/workspace/web run test:native
+```
+
+The browser tests use Chrome. The [native test guide](native/README.md) covers toolchains, simulators, widgets and the opt-in Cloudflare smoke test. The interop test passes one shared document and an inventory ledger through all four SDKs with WebSocket upgrades disabled.

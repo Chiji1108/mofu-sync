@@ -24,7 +24,9 @@ export function useLive<T>(live: Live<T>): Readonly<ShallowRef<T>> {
 }
 
 /** Holds a sync actor while the component is: the device stays connected to it. */
-export function useActor<D extends Definition>(actor: Actor<D>): { status: Readonly<ShallowRef<Status>>; connection: Readonly<ShallowRef<Connection>> } {
+export function useActor<D extends Definition>(
+  actor: Actor<D>,
+): { status: Readonly<ShallowRef<Status>>; connection: Readonly<ShallowRef<Connection>> } {
   whileMounted(() => actor.hold())
   return { status: useLive(actor.status), connection: useLive(actor.connection) }
 }
@@ -45,9 +47,18 @@ export function usePartition<D extends Definition, T extends Table>(
   /** The partition itself, for what is not a component. */
   partition: Partition
 } {
-  const partition = actor.partition(...of)
+  const partition = actor.partition<T>(...of)
   whileMounted(() => partition.hold())
   const { loadNewest, loadOlder, loadNewer, loadAround } = partition
   const ranges = useLive(partition.ranges)
-  return { status: useLive(partition.status), ranges, hasOlder: computed(() => ranges.value.at(-1)?.hasOlder ?? false), loadNewest, loadOlder, loadNewer, loadAround, partition }
+  return {
+    status: useLive(partition.status),
+    ranges,
+    hasOlder: computed(() => ranges.value.at(-1)?.hasOlder ?? false),
+    loadNewest,
+    loadOlder,
+    loadNewer,
+    loadAround,
+    partition,
+  }
 }

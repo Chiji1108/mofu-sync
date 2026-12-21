@@ -10,7 +10,11 @@ import { Host, heard as read, plain } from '../../durable-objects/test/host.ts'
 
 const all: Host[] = []
 const world = async () => {
-  const w = new Host(mkdtempSync(join(tmpdir(), 'mofu-')), { entry: new URL('./app.ts', import.meta.url).pathname, actors: { WORKSPACES: 'WorkspaceActor', PEOPLE: 'PersonActor', WRONG: 'WrongActor' }, flags: ['nodejs_compat'] })
+  const w = new Host(mkdtempSync(join(tmpdir(), 'mofu-')), {
+    entry: new URL('./app.ts', import.meta.url).pathname,
+    actors: { WORKSPACES: 'WorkspaceActor', PEOPLE: 'PersonActor', WRONG: 'WrongActor' },
+    flags: ['nodejs_compat'],
+  })
   all.push(w)
   await w.start()
   const ask = async (path: string, about: object = {}) => {
@@ -47,7 +51,10 @@ test('aggregate: how many of each reaction a message has, and how much of a list
   await tell('react', { id: 'm', who: 'ann', emoji: '+' })
   await tell('react', { id: 'm', who: 'bob', emoji: '+' })
   await tell('react', { id: 'm', who: 'bob', emoji: '!' })
-  assert.deepEqual(await tell('counts'), [{ messageId: 'm', emoji: '!', count: 1 }, { messageId: 'm', emoji: '+', count: 2 }])
+  assert.deepEqual(await tell('counts'), [
+    { messageId: 'm', emoji: '!', count: 1 },
+    { messageId: 'm', emoji: '+', count: 2 },
+  ])
   await tell('unreact', { id: 'm', who: 'bob', emoji: '!' })
   assert.deepEqual(await tell('counts'), [{ messageId: 'm', emoji: '+', count: 2 }])
   // Its reactions are deleted with a message without a word, and so do their counts: they are that message's too.
@@ -59,7 +66,10 @@ test('aggregate: how many of each reaction a message has, and how much of a list
   assert.deepEqual(await tell('progress'), [{ list: 'now', done: 1, total: 3 }])
   // From one list to another: both are worked out again.
   await tell('move', { id: '1', list: 'later' })
-  assert.deepEqual(await tell('progress'), [{ list: 'later', done: 1, total: 1 }, { list: 'now', done: 0, total: 2 }])
+  assert.deepEqual(await tell('progress'), [
+    { list: 'later', done: 1, total: 1 },
+    { list: 'now', done: 0, total: 2 },
+  ])
   await tell('drop', { id: '1' })
   assert.deepEqual(await tell('progress'), [{ list: 'now', done: 0, total: 2 }])
   assert.deepEqual(await tell('check'), [])
@@ -80,7 +90,10 @@ test('aggregate, the first row of a group: the last message of a channel, with i
   await tell('say', { id: '1', channel: 'general', who: 'bob', body: 'hello' })
   await tell('say', { id: '2', channel: 'general', who: 'ann', body: 'again' })
   await tell('say', { id: '9', channel: 'random', who: 'bob', body: 'elsewhere' })
-  assert.deepEqual(await last(), [{ channel: 'general', body: 'again', author: 'ann' }, { channel: 'random', body: 'elsewhere', author: 'bob' }])
+  assert.deepEqual(await last(), [
+    { channel: 'general', body: 'again', author: 'ann' },
+    { channel: 'random', body: 'elsewhere', author: 'bob' },
+  ])
   await tell('edit', { id: '2', body: 'once again' })
   assert.deepEqual((await last())[0], { channel: 'general', body: 'once again', author: 'ann' })
   // One that is not sent to everyone is not the last for everyone.
@@ -135,7 +148,10 @@ test('aggregate, first with values and where: who has the most points, the same 
   assert.equal((await tell('rebuild')).written, 6)
   assert.deepEqual([await tell('top'), await tell('latest'), await tell('fastest'), await tell('high')], before)
   assert.deepEqual(before[3], [{ game: 'k', n: 1, rows: 1 }])
-  assert.deepEqual(before[0], [{ game: 'h', leader: 'ann', points: 10, players: 2, strong: 0 }, { game: 'k', leader: 'cy', points: 200, players: 1, strong: 1 }])
+  assert.deepEqual(before[0], [
+    { game: 'h', leader: 'ann', points: 10, players: 2, strong: 0 },
+    { game: 'k', leader: 'cy', points: 200, players: 1, strong: 1 },
+  ])
 })
 
 test('the first rows of a group, each a row of its own: the last three messages of a channel, as they come, change and go', async () => {
@@ -149,7 +165,11 @@ test('the first rows of a group, each a row of its own: the last three messages 
   assert.equal(await said(), '4 3 2')
   assert.deepEqual((await tell('written', { table: 'recent' })).filter((v: number) => written.includes(v)).length, 2)
   await tell('edit', { id: '3', body: 'line three' })
-  assert.deepEqual(await tell('recent'), [{ channel: 'general', id: '4', body: 'line 4' }, { channel: 'general', id: '3', body: 'line three' }, { channel: 'general', id: '2', body: 'line 2' }])
+  assert.deepEqual(await tell('recent'), [
+    { channel: 'general', id: '4', body: 'line 4' },
+    { channel: 'general', id: '3', body: 'line three' },
+    { channel: 'general', id: '2', body: 'line 2' },
+  ])
   // One that is not sent to everyone is not among them, and one deleted makes room for the one before.
   await tell('say', { id: '5', channel: 'general', who: 'bob', body: 'not for ann', hiddenFrom: ['ann'] })
   assert.equal(await said(), '4 3 2')
@@ -161,7 +181,13 @@ test('the first rows of a group, each a row of its own: the last three messages 
 
   const before = await tell('recent')
   await tell('spoil recent')
-  assert.deepEqual((await tell('check')).filter((d: any) => d.table === 'recent').map((d: any) => d.key.id).sort(), ['1', '2', 'ghost'])
+  assert.deepEqual(
+    (await tell('check'))
+      .filter((d: any) => d.table === 'recent')
+      .map((d: any) => d.key.id)
+      .sort(),
+    ['1', '2', 'ghost'],
+  )
   await tell('rebuild')
   assert.deepEqual(await tell('recent'), before)
   assert.deepEqual(await tell('check'), [])
@@ -185,10 +211,21 @@ test('the first rows of a group, where two are alike in the order: the one whose
 test('the first rows of a group whose key has the column they are grouped by, and of rows that have a parent', async () => {
   const { tell } = await world()
   await tell('say', { id: 'm', channel: 'general', who: 'bob', body: 'hello' })
-  for (const [who, emoji] of [['ann', '+'], ['bob', '+'], ['bob', '!']]) await tell('react', { id: 'm', who, emoji })
-  assert.deepEqual(await tell('last reactions'), [{ messageId: 'm', userId: 'bob', emoji: '!' }, { messageId: 'm', userId: 'bob', emoji: '+' }])
+  for (const [who, emoji] of [
+    ['ann', '+'],
+    ['bob', '+'],
+    ['bob', '!'],
+  ])
+    await tell('react', { id: 'm', who, emoji })
+  assert.deepEqual(await tell('last reactions'), [
+    { messageId: 'm', userId: 'bob', emoji: '!' },
+    { messageId: 'm', userId: 'bob', emoji: '+' },
+  ])
   await tell('unreact', { id: 'm', who: 'bob', emoji: '!' })
-  assert.deepEqual(await tell('last reactions'), [{ messageId: 'm', userId: 'ann', emoji: '+' }, { messageId: 'm', userId: 'bob', emoji: '+' }])
+  assert.deepEqual(await tell('last reactions'), [
+    { messageId: 'm', userId: 'ann', emoji: '+' },
+    { messageId: 'm', userId: 'bob', emoji: '+' },
+  ])
   assert.deepEqual(await tell('check'), [])
   // They are the message's, and are deleted with it.
   await tell('unsay', { id: 'm' })
@@ -217,7 +254,10 @@ const full = async () => {
   assert.deepEqual(await tell('passed over'), [])
   // This one has room, at 1.9 MB, and what is worked out of it has none.
   await tell('note', { id: '2', message: 'm', size: 200_000 })
-  assert.deepEqual(await tell('passed over'), ['last_notes {"messageId":"m","id":"2"}: more would follow a row than is sent with it', 'digests {"messageId":"m"}: more would follow a row than is sent with it'])
+  assert.deepEqual(await tell('passed over'), [
+    'last_notes {"messageId":"m","id":"2"}: more would follow a row than is sent with it',
+    'digests {"messageId":"m"}: more would follow a row than is sent with it',
+  ])
   return w
 }
 
@@ -226,22 +266,34 @@ test('a row that has room, and what is worked out of it has none: the row stands
   // No row held is another than its rule says: the note that is still among the last two is there, and the text of the notes, which
   // would be of both, is not the text of one. What is worked out of that text has no row either.
   assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('digest marks')], [['1'], [], []])
-  assert.deepEqual((await tell('check')).map((d: any) => d.table), ['last_notes', 'digests'])
+  assert.deepEqual(
+    (await tell('check')).map((d: any) => d.table),
+    ['last_notes', 'digests'],
+  )
   assert.equal(await tell('waiting'), 0)
   // What is changed after it is told, of this message and of anything else.
   await tell('task', { id: 't', list: 'now' })
   await tell('react', { id: 'm', who: 'bob', emoji: '+' })
-  assert.deepEqual([await tell('progress'), await tell('counts')], [[{ list: 'now', done: 0, total: 1 }], [{ messageId: 'm', emoji: '+', count: 1 }]])
+  assert.deepEqual(
+    [await tell('progress'), await tell('counts')],
+    [[{ list: 'now', done: 0, total: 1 }], [{ messageId: 'm', emoji: '+', count: 1 }]],
+  )
   // Room made by what the rows are worked out of: they are worked out again with it.
   await tell('unnote', { id: '1' })
-  assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('digest marks')], [['2'], [{ messageId: 'm', size: 200_000 }], [{ messageId: 'm', digests: 1 }]])
+  assert.deepEqual(
+    [await tell('last notes'), await tell('digests'), await tell('digest marks')],
+    [['2'], [{ messageId: 'm', size: 200_000 }], [{ messageId: 'm', digests: 1 }]],
+  )
   assert.deepEqual([await tell('check'), await tell('passed over')], [[], []])
 })
 
 test('room made by rows that nothing is worked out of touches nothing: what was passed over is found, and written where all is worked out again', async () => {
   const { tell } = await full()
   await tell('unpaper', { id: 'p' })
-  assert.deepEqual((await tell('check')).map((d: any) => d.table), ['last_notes', 'digests'])
+  assert.deepEqual(
+    (await tell('check')).map((d: any) => d.table),
+    ['last_notes', 'digests'],
+  )
   assert.equal((await tell('rebuild')).written, 2)
   assert.deepEqual([await tell('last notes'), await tell('digests')], [['1', '2'], [{ messageId: 'm', size: 500_000 }]])
   assert.deepEqual([await tell('check'), await tell('passed over')], [[], []])
@@ -270,7 +322,10 @@ test('a row worked out that is too large for a row, of a table with no parent: p
 
 test('a value over what SQLite itself holds is too large, as a row over its bound is, and not a mistake', async () => {
   const { tell } = await world()
-  await assert.rejects(tell('shout', { id: '1', channel: 'general', who: 'bob', size: 16_000_000 }), /the row would be over 2,000,000 bytes/)
+  await assert.rejects(
+    tell('shout', { id: '1', channel: 'general', who: 'bob', size: 16_000_000 }),
+    /the row would be over 2,000,000 bytes/,
+  )
   assert.deepEqual([await tell('shouts'), await tell('waiting')], [[], 0])
 })
 
@@ -279,11 +334,18 @@ test('a mistake in a rule is not passed over: `onChange` waits, and is told agai
   await tell('shout', { id: '1', channel: 'general', who: 'bob', size: 10 })
   await tell('broken', { on: true })
   await tell('shout', { id: '2', channel: 'general', who: 'bob', size: 10 })
-  assert.deepEqual([await tell('shouts'), await tell('passed over'), (await tell('waiting')) > 0], [[{ channel: 'general', size: 14 }], [], true])
+  assert.deepEqual(
+    [await tell('shouts'), await tell('passed over'), (await tell('waiting')) > 0],
+    [[{ channel: 'general', size: 14 }], [], true],
+  )
   await tell('broken', { on: false })
   await tell('task', { id: 't', list: 'now' })
-  for (const end = Date.now() + 5000; (await tell('waiting')) > 0; await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end)
-  assert.deepEqual([await tell('shouts'), await tell('progress'), await tell('check')], [[{ channel: 'general', size: 28 }], [{ list: 'now', done: 0, total: 1 }], []])
+  for (const end = Date.now() + 5000; (await tell('waiting')) > 0; await new Promise((r) => setTimeout(r, 20)))
+    assert.ok(Date.now() < end)
+  assert.deepEqual(
+    [await tell('shouts'), await tell('progress'), await tell('check')],
+    [[{ channel: 'general', size: 28 }], [{ list: 'now', done: 0, total: 1 }], []],
+  )
 })
 
 const LONG = 'L'.repeat(300)
@@ -297,7 +359,8 @@ const tooLargeForOne = async () => {
   assert.equal((await tell('passed over')).filter((p: string) => p.startsWith('talks')).length, 1)
   return w
 }
-const of = (rows: any[], userId: string) => rows.filter((t) => t.userId === userId).map((t) => [t.last.length > 20 ? 'large' : t.last, t.unread])
+const of = (rows: any[], userId: string) =>
+  rows.filter((t) => t.userId === userId).map((t) => [t.last.length > 20 ? 'large' : t.last, t.unread])
 
 test('a row that is added to what is held, after one that could not be written: worked out whole, and not counted from the row of before', async () => {
   const { tell } = await tooLargeForOne()
@@ -327,8 +390,17 @@ test('rows made again for whom their rule says now, where one of them cannot be 
   await tell('passed over')
   await tell('wide', { on: true })
   await tell('rebuild')
-  assert.deepEqual((await tell('seen', { who: 'ann' })).map((u: string) => u.slice(0, 3)).sort(), ['LLL', 'ann', 'ann', 'bob', 'bob'])
-  assert.deepEqual((await tell('check')).map((d: any) => [d.key.channel, d.key.userId.slice(0, 3), d.held ?? null]), [['random', 'LLL', null]])
+  assert.deepEqual((await tell('seen', { who: 'ann' })).map((u: string) => u.slice(0, 3)).sort(), [
+    'LLL',
+    'ann',
+    'ann',
+    'bob',
+    'bob',
+  ])
+  assert.deepEqual(
+    (await tell('check')).map((d: any) => [d.key.channel, d.key.userId.slice(0, 3), d.held ?? null]),
+    [['random', 'LLL', null]],
+  )
   await tell('wide', { on: false })
 })
 
@@ -337,14 +409,23 @@ test('one of the first rows takes the place of another and cannot be written: th
   await tell('say', { id: 'm', channel: 'general', who: 'ann', body: 'hello' })
   await tell('paper', { id: 'p', message: 'm', size: 1_200_000 })
   for (const id of ['1', '2']) await tell('note', { id, message: 'm', size: 100_000 })
-  assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('passed over')], [['1', '2'], [{ messageId: 'm', size: 200_000 }], []])
+  assert.deepEqual(
+    [await tell('last notes'), await tell('digests'), await tell('passed over')],
+    [['1', '2'], [{ messageId: 'm', size: 200_000 }], []],
+  )
   await tell('note', { id: '3', message: 'm', size: 160_000 })
   // Of the last two notes, 2 and 3, the one that could be written is held; 1 is not among them, and is not held.
   assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('waiting')], [['2'], [], 0])
-  assert.deepEqual((await tell('check')).map((d: any) => `${d.table} ${d.held ? 'held' : 'missing'}`), ['last_notes missing', 'digests missing'])
+  assert.deepEqual(
+    (await tell('check')).map((d: any) => `${d.table} ${d.held ? 'held' : 'missing'}`),
+    ['last_notes missing', 'digests missing'],
+  )
   await tell('unpaper', { id: 'p' })
   await tell('rebuild')
-  assert.deepEqual([await tell('last notes'), await tell('digests'), await tell('check')], [['2', '3'], [{ messageId: 'm', size: 360_000 }], []])
+  assert.deepEqual(
+    [await tell('last notes'), await tell('digests'), await tell('check')],
+    [['2', '3'], [{ messageId: 'm', size: 360_000 }], []],
+  )
 })
 
 test('the first rows of a group, after the rule says more of them or fewer: found, and made or deleted', async () => {
@@ -352,10 +433,17 @@ test('the first rows of a group, after the rule says more of them or fewer: foun
   for (const id of ['1', '2', '3', '4', '5']) await tell('say', { id, channel: 'general', who: 'bob', body: `line ${id}` })
   const said = async () => (await tell('recent')).map((r: any) => r.id).join(' ')
   assert.equal(await said(), '5 4 3')
-  assert.deepEqual(await tell('relimit', { limit: 5 }), [['2', 'missing'], ['1', 'missing']])
+  assert.deepEqual(await tell('relimit', { limit: 5 }), [
+    ['2', 'missing'],
+    ['1', 'missing'],
+  ])
   assert.equal(await tell('relimit', { limit: 5, rebuild: true }), 2)
   assert.equal(await said(), '5 4 3 2 1')
-  assert.deepEqual(await tell('relimit', { limit: 2 }), [['3', 'not among them'], ['2', 'not among them'], ['1', 'not among them']])
+  assert.deepEqual(await tell('relimit', { limit: 2 }), [
+    ['3', 'not among them'],
+    ['2', 'not among them'],
+    ['1', 'not among them'],
+  ])
   assert.equal(await tell('relimit', { limit: 2, rebuild: true }), 3)
   assert.equal(await said(), '5 4')
   assert.deepEqual(await tell('relimit', { limit: 2 }), [])
@@ -394,13 +482,13 @@ test('a rule that cannot be kept is refused where the rules are said', async () 
 
 test('an actor whose `write` lets a device write a table that is worked out does not start', async () => {
   const { ask } = await world()
-  await assert.rejects(ask('wrong/anyone/counts'), /"item_counts" is written by one of `writers`, and by the server alone: `write` says `'server'` of it/)
+  await assert.rejects(ask('wrong/anyone/counts'), /Only the server may write derived table "item_counts"/)
 })
 
-test('a table is written by one writer, and is not the copy of another actor\'s table too: such an actor does not start', async () => {
+test("a table is written by one writer, and is not the copy of another actor's table too: such an actor does not start", async () => {
   const { ask } = await world()
-  await assert.rejects(ask('wrong/twice/counts'), /"item_counts" is written by two of `writers`: a table is one writer's/)
-  await assert.rejects(ask('wrong/copied/counts'), /"my_talks" is written by one of `writers`, and is the copy of another actor's table: it is one or the other/)
+  await assert.rejects(ask('wrong/twice/counts'), /Only one writer or copy may own .item_counts./)
+  await assert.rejects(ask('wrong/copied/counts'), /Only one writer or copy may own .my_talks./)
 })
 
 test('an `onChange` or a writer that is asynchronous is refused, beside other writers too: nothing of any of them is kept, and the change waits', async () => {
@@ -408,7 +496,10 @@ test('an `onChange` or a writer that is asynchronous is refused, beside other wr
   for (const as of ['asynchronous', 'promise', 'asynchronous writer']) {
     await ask(`wrong/${as}/add`, { id: '1', kind: 'pen' })
     // The row stands; what the writer before wrote for it is undone with the rest.
-    assert.deepEqual([as, await ask(`wrong/${as}/items`), await ask(`wrong/${as}/counts`), await ask(`wrong/${as}/waiting`)], [as, 1, [], 1])
+    assert.deepEqual(
+      [as, await ask(`wrong/${as}/items`), await ask(`wrong/${as}/counts`), await ask(`wrong/${as}/waiting`)],
+      [as, 1, [], 1],
+    )
   }
 })
 
@@ -422,8 +513,15 @@ test('the second of two writers throws: what the first wrote is undone, and both
   assert.deepEqual([await to('items'), await to('counts'), await to('waiting')], [2, [{ kind: 'pen', count: 1 }], 1])
   await to('stumble', { times: 0 })
   await to('add', { id: '3', kind: 'ink' })
-  for (const end = Date.now() + 5000; (await to('waiting')) > 0; await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end)
-  assert.deepEqual((await to('counts')).sort((a: any, b: any) => a.kind.localeCompare(b.kind)), [{ kind: 'ink', count: 1 }, { kind: 'pen', count: 2 }])
+  for (const end = Date.now() + 5000; (await to('waiting')) > 0; await new Promise((r) => setTimeout(r, 20)))
+    assert.ok(Date.now() < end)
+  assert.deepEqual(
+    (await to('counts')).sort((a: any, b: any) => a.kind.localeCompare(b.kind)),
+    [
+      { kind: 'ink', count: 1 },
+      { kind: 'pen', count: 2 },
+    ],
+  )
 })
 
 test('a rule that says otherwise whom its rows are sent to: the rows made before are found, and made again', async () => {
@@ -431,7 +529,16 @@ test('a rule that says otherwise whom its rows are sent to: the rows made before
   await tell('say', { id: '1', channel: 'general', who: 'bob', body: 'hello' })
   assert.deepEqual(await tell('seen', { who: 'ann' }), ['ann'])
   await tell('wide', { on: true })
-  assert.deepEqual(await tell('check'), ['ann', 'bob'].map((userId) => ({ table: 'talks', key: { channel: 'general', userId }, held: talk(userId, 'hello', userId === 'ann' ? 1 : 0), now: { last: 'hello', unread: userId === 'ann' ? 1 : 0 }, sentTo: { held: { visibleTo: [userId] }, now: { hiddenFrom: [] } } })))
+  assert.deepEqual(
+    await tell('check'),
+    ['ann', 'bob'].map((userId) => ({
+      table: 'talks',
+      key: { channel: 'general', userId },
+      held: talk(userId, 'hello', userId === 'ann' ? 1 : 0),
+      now: { last: 'hello', unread: userId === 'ann' ? 1 : 0 },
+      sentTo: { held: { visibleTo: [userId] }, now: { hiddenFrom: [] } },
+    })),
+  )
   assert.equal((await tell('rebuild')).written, 2)
   assert.deepEqual(await tell('seen', { who: 'ann' }), ['ann', 'bob'])
   assert.deepEqual(await tell('check'), [])
@@ -447,7 +554,10 @@ test('whom a row is sent to is said where it is made: a row made again for fewer
   const { tell } = await world()
   await tell('say', { id: '1', channel: 'general', who: 'bob', body: 'hello' })
   assert.deepEqual(await tell('sizes'), [{ channel: 'general', messages: 1 }])
-  assert.deepEqual((await tell('talks')).map((t: any) => t.userId), ['ann', 'bob'])
+  assert.deepEqual(
+    (await tell('talks')).map((t: any) => t.userId),
+    ['ann', 'bob'],
+  )
   await tell('hide', { id: '1', from: ['ann'] })
   assert.deepEqual(await tell('sizes'), [])
   assert.deepEqual(await tell('latest'), [])
@@ -492,12 +602,13 @@ test('a change `onChange` threw on is told again later, when more has changed: w
   // The edit is kept for later, and the message after it behind it: by then the table has both.
   await tell('edit', { id: '1', body: 'hello there' })
   await tell('say', { id: '2', channel: 'general', who: 'bob', body: 'anyone?' })
-  for (const end = Date.now() + 5000; (await tell('talks'))[0]?.last !== 'anyone?'; await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end)
+  for (const end = Date.now() + 5000; (await tell('talks'))[0]?.last !== 'anyone?'; await new Promise((r) => setTimeout(r, 20)))
+    assert.ok(Date.now() < end)
   assert.deepEqual(await tell('talks'), [talk('ann', 'anyone?', 2), talk('bob', 'anyone?', 0)])
   assert.deepEqual(await tell('check'), [])
 })
 
-test('worked out in the workspace and copied to each person\'s own actor: a list of channels out of every workspace', async () => {
+test("worked out in the workspace and copied to each person's own actor: a list of channels out of every workspace", async () => {
   const { ask, tell, comes } = await world()
   for (const who of ['ann', 'bob']) await ask('workspace/b/join', { who })
   await tell('say', { id: '1', channel: 'general', who: 'bob', body: 'hello' })
@@ -527,18 +638,36 @@ test('a device is sent what is worked out as rows, and what was spoiled is found
   ws.binaryType = 'arraybuffer'
   ws.addEventListener('message', (e) => heard.push(read(e)))
   await new Promise((open, no) => (ws.addEventListener('open', open), ws.addEventListener('error', no)))
-  ws.send(plain.fromDevice({ type: 'hello', contract: await tell('digest'), client: 'd', account: 'ann', actor: null, cursor: null, syncedIdentity: null }))
+  ws.send(
+    plain.fromDevice({
+      type: 'hello',
+      contract: await tell('digest'),
+      client: 'd',
+      account: 'ann',
+      actor: null,
+      cursor: null,
+      syncedIdentity: null,
+    }),
+  )
   const until = async (is: () => boolean) => {
-    for (const end = Date.now() + 5000; !is(); await new Promise((r) => setTimeout(r, 5))) assert.ok(Date.now() < end, JSON.stringify(heard))
+    for (const end = Date.now() + 5000; !is(); await new Promise((r) => setTimeout(r, 5)))
+      assert.ok(Date.now() < end, JSON.stringify(heard))
   }
-  const of = (table: string) => heard.flatMap((m) => (m.type === 'changes' ? m.changes : [])).filter((c) => c.table === table).map((c) => c.values)
+  const of = (table: string) =>
+    heard
+      .flatMap((m) => (m.type === 'changes' ? m.changes : []))
+      .filter((c) => c.table === table)
+      .map((c) => c.values)
   await until(() => of('progress').length === 1)
-  assert.deepEqual(of('talks'), [{ channel: 'general', user_id: 'ann', last: 'hello', unread: 1 }])
+  assert.deepEqual(of('talks'), [{ channel: 'general', userId: 'ann', last: 'hello', unread: 1 }])
   assert.deepEqual(of('progress'), [{ list: 'now', done: 0, total: 1 }])
   // The counts of a message are sent with it, where its channel is asked for.
   ws.send(plain.fromDevice({ type: 'ask', request: 1, table: 'messages', partition: 'general' }))
   await until(() => heard.some((m) => m.type === 'page'))
-  assert.deepEqual(heard.find((m) => m.type === 'page').rows.map((r: any) => r.table), ['messages', 'reactions', 'reaction_counts', 'last_reactions'])
+  assert.deepEqual(
+    heard.find((m) => m.type === 'page').rows.map((r: any) => r.table),
+    ['messages', 'reactions', 'reaction_counts', 'last_reactions'],
+  )
   ws.close()
 
   const before = [await tell('counts'), await tell('talks'), await tell('progress'), await tell('sizes')]
@@ -562,26 +691,38 @@ test('what it costs: rows read and written, and all of it worked out again', asy
   for (let from = 0; from < 6000; from += 2000) await tell('react many', { id: 'm', from, rows: 2000, emoji: '+' })
   await cost('a reaction, where 6,000 are of its kind', () => tell('react', { id: 'm', who: 'bob', emoji: '+' }))
   await tell('score many', { game: 'g', rows: 5000 })
-  await cost('a score, where 5,000 play the game: how many play, who leads, how many have a hundred', () => tell('score', { who: 'ann', game: 'g', points: 5 }))
+  await cost('a score, where 5,000 play the game: how many play, who leads, how many have a hundred', () =>
+    tell('score', { who: 'ann', game: 'g', points: 5 }),
+  )
   await tell('lap many', { track: 'ring', rows: 5000 })
-  await cost('a lap, where the track has 5,000: the fastest, with no index', () => tell('lap', { id: 'slow', track: 'ring', ms: 9000 }))
+  await cost('a lap, where the track has 5,000: the fastest, with no index', () =>
+    tell('lap', { id: 'slow', track: 'ring', ms: 9000 }),
+  )
   await tell('index laps')
-  await cost('a lap, where the track has 5,000: the fastest, with an index on track, ms, id', () => tell('lap', { id: 'slower', track: 'ring', ms: 9001 }))
+  await cost('a lap, where the track has 5,000: the fastest, with an index on track, ms, id', () =>
+    tell('lap', { id: 'slower', track: 'ring', ms: 9001 }),
+  )
   await cost('the fastest lap of them deleted, with the index', () => tell('unlap', { id: 'l00000' }))
-  await cost('a lap that is not among the hundred fastest, with the index', () => tell('lap', { id: 'slowest', track: 'ring', ms: 9002 }))
+  await cost('a lap that is not among the hundred fastest, with the index', () =>
+    tell('lap', { id: 'slowest', track: 'ring', ms: 9002 }),
+  )
   await cost('a lap that is among the hundred fastest, with the index', () => tell('lap', { id: 'quick', track: 'ring', ms: 1 }))
   await tell('join many', { rows: 48 })
   for (let from = 0; from < 10; from++) await tell('say many', { id: `x${from}-`, channel: 'general', who: 'bob', rows: 1000 })
   for (const quick of [false, true]) {
     await tell('quick', { on: quick })
     const how = quick ? 'added to what is held' : 'worked out whole'
-    await cost(`a message, to 50 members with 10,000 unread each: ${how}`, () => tell('say', { id: `one ${how}`, channel: 'general', who: 'bob', body: 'one more' }))
+    await cost(`a message, to 50 members with 10,000 unread each: ${how}`, () =>
+      tell('say', { id: `one ${how}`, channel: 'general', who: 'bob', body: 'one more' }),
+    )
   }
   await tell('read all', { channel: 'general' })
   for (const quick of [false, true]) {
     await tell('quick', { on: quick })
     const how = quick ? 'added to what is held' : 'worked out whole'
-    await cost(`a message, to 50 members who have read it all: ${how}`, () => tell('say', { id: `two ${how}`, channel: 'general', who: 'bob', body: 'and another' }))
+    await cost(`a message, to 50 members who have read it all: ${how}`, () =>
+      tell('say', { id: `two ${how}`, channel: 'general', who: 'bob', body: 'and another' }),
+    )
   }
   assert.deepEqual(await tell('check'), [])
   console.table(out)

@@ -1,0 +1,81 @@
+{
+  "actor": "person",
+  "tables": [
+    {
+      "name": "my_talks",
+      "key": [
+        "workspace",
+        "channel"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "workspace",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "last",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "unread",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "items",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "item_counts",
+      "key": [
+        "kind"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    }
+  ]
+}

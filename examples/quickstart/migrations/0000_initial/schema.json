@@ -1,0 +1,57 @@
+{
+  "schema": {
+    "version": 1,
+    "tables": [
+      {
+        "name": "todos",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "done",
+            "kind": "boolean",
+            "nullable": false,
+            "local": false,
+            "default": false
+          },
+          {
+            "name": "createdAt",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "list",
+            "kind": "text",
+            "nullable": true,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [
+          {
+            "name": "todos_by_time",
+            "columns": [
+              "createdAt"
+            ]
+          }
+        ],
+        "sync": {
+          "actor": "list"
+        }
+      }
+    ]
+  }
+}

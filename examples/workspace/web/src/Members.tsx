@@ -1,9 +1,8 @@
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { eq } from 'drizzle-orm'
 import { useState } from 'react'
-import { useReactiveQuery } from 'sqlocal/react'
-import { client, db } from './db.ts'
+import { useQuery } from '@mofu-sync/react'
+import { db } from './db.ts'
 import { invite, removeMember } from './members.ts'
 import { say } from './notices.ts'
 import { members } from './schema.ts'
@@ -14,7 +13,7 @@ import { useWorkspace } from './workspace.ts'
 // write, and an owner's to ask for.
 export function Members() {
   const { id } = useWorkspace()
-  const { data } = useReactiveQuery(client, db.select().from(members).where(eq(members.workspace, id)))
+  const { data } = useQuery(() => db.from(members).where({ workspace: id }), [id])
   const owner = data.some((member) => member.userId === me && member.role === 'owner')
   const [userId, setUserId] = useState('')
 
@@ -27,7 +26,11 @@ export function Members() {
               <code>{member.userId}</code> {member.userId === me && '(you)'} {member.role === 'owner' && '· owner'}
             </span>
             {owner && member.userId !== me && (
-              <Button variant="ghost" size="sm" onClick={() => void removeMember(id, member.userId).catch((error: Error) => say(error.message))}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void removeMember(id, member.userId).catch((error: Error) => say(error.message))}
+              >
                 Remove
               </Button>
             )}
@@ -39,10 +42,18 @@ export function Members() {
           onSubmit={(event) => {
             event.preventDefault()
             if (!userId.trim()) return
-            void invite(id, userId.trim()).then(() => setUserId(''), (error: Error) => say(error.message))
+            void invite(id, userId.trim()).then(
+              () => setUserId(''),
+              (error: Error) => say(error.message),
+            )
           }}
         >
-          <Input value={userId} onChange={(event) => setUserId(event.target.value)} placeholder="Invite someone by their id" aria-label="Invite someone by their id" />
+          <Input
+            value={userId}
+            onChange={(event) => setUserId(event.target.value)}
+            placeholder="Invite someone by their id"
+            aria-label="Invite someone by their id"
+          />
         </form>
       )}
     </section>

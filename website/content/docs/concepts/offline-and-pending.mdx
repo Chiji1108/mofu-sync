@@ -12,7 +12,7 @@ Your app writes to its own SQLite database with its own data library:
 
 ```ts title="web/src/tasks.ts"
 export async function rename(id: string, title: string) {
-  await db.update(tasks).set({ title }).where(eq(tasks.id, id))
+  await db.from(tasks).where({ id }).update({ title })
 }
 ```
 
@@ -37,7 +37,10 @@ What Alice sees before the actor responds is a prediction. The actor makes the d
 Your app can find the rows that have a write the server hasn't responded to yet, using an ordinary query:
 
 ```tsx title="web/src/Waiting.tsx"
-db.select({ title: tasks.title }).from(tasks).where(and(eq(tasks.workspace, id), isPending(tasks, tasks.workspace))),
+const { data: waiting } = useQuery(
+  () => db.from(tasks).where({ workspace: id }).where(isPending(tasks)).select({ title: tasks.c.title }),
+  [id],
+)
 ```
 
 The device's connection state with an actor is a reactive value, `connection`: `offline`, `syncing` and `synced`, among

@@ -1,0 +1,293 @@
+<Stage n="1" title="Define a notebook once">
+
+In the [Notes example](/docs/sdk), each notebook syncs separately. The title, view count and tags travel with a note. Its draft stays on this device.
+
+```ts title="notes/mofu.schema.ts"
+import { boolean, bytes, counter, integer, local, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
+
+export default schema({
+  notes: table(
+    {
+      id: text(),
+      title: text(),
+      starred: boolean({ default: false }),
+      views: counter(),
+      tags: set(),
+      attributes: map(),
+      preview: bytes({ nullable: true }),
+      rating: real({ nullable: true }),
+      draft: local(text({ nullable: true })),
+    },
+    { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } },
+  ),
+  // ...
+})
+```
+
+With Node 26 and pnpm 12, run these commands from the repository root. `mofu generate` reads the schema and writes four SDKs and the Worker contract. The demo opens two SQLite databases and starts a local Durable Object.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --dir examples/notes exec mofu generate
+pnpm --dir examples/notes demo
+```
+
+</Stage>
+
+<Stage n="2" title="Write offline and watch a query">
+
+Pick a notebook to scope reads, writes and subscriptions. Each [client walkthrough](/docs/sdk/clients) saves a coffee note and observes its local SQLite database.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/demo.ts"
+const local = await open({ database: phone })
+const home = local.notebook('home')
+await home.insert(notes, { id: 'first', title: 'Coffee', draft: 'Only here' })
+console.log('Before sign-in', (await home.from(notes).first())?.title)
+local.close()
+
+// ...
+const laptopApp = await open({ ...config, database: laptop })
+const second = laptopApp.notebook('home')
+const live = second.from(notes).orderBy(notes.c.title.asc()).watch()
+const stop = live.subscribe(() => {
+  if (live.current.state === 'ready') console.table(live.current.value, ['title', 'views'])
+})
+```
+
+The phone writes before sign-in. The laptop observes its own database. Call `stop()` when the screen closes.
+
+</Tab>
+<Tab value="Swift">
+
+```swift title="notes/clients/Notebook.swift"
+let home = try client.notebook(name)
+let query = home.from(Notes.table).orderBy(Notes.title.asc)
+var updates = query.watch().makeAsyncIterator()
+#expect(try await updates.next() == [])
+
+try await home.insertNotes(id: "first", title: "Coffee")
+try await home.from(Notes.table).where(Notes.id.eq("first")).update(Notes.views.add(1))
+#expect(try await query.first()?.views == 1)
+try await home.sync()
+```
+
+Use `for try await rows in query.watch()` to receive each snapshot in a task.
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="notes/clients/NotebookTest.kt"
+val home = MofuClient(db, server, token = token).notebook(name)
+val query = home.from(Notes).orderBy(Notes.title.asc())
+val updates = query.watch()
+assertEquals(emptyList(), updates.first())
+
+home.insertNotes("first", "Coffee")
+home.from(Notes).where(Notes.id eq "first").update(Notes.views.add(1))
+assertEquals(1L, updates.first().single().views)
+home.sync()
+```
+
+Collect the `Flow` in a coroutine tied to your screen.
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="notes/clients/notebook.rs"
+let home = Client::new(db, &server, token)?.notebook(&name)?;
+let query = home.from(notes::TABLE).order_by(notes::TITLE.asc());
+let mut updates = query.watch();
+assert!(updates.next().await?.is_empty());
+
+home.insert_notes("first", "Coffee")?;
+home.from(notes::TABLE)
+    .filter(notes::ID.eq("first"))
+    .update([notes::VIEWS + 1])?;
+assert_eq!(query.first()?.unwrap().views, 1);
+home.sync().await?;
+```
+
+Await `updates.next()` for the next snapshot. Drop the subscription when the consumer is done.
+
+</Tab>
+</Tabs>
+
+`sync()` sends pending edits and fetches changes over HTTPS. A later call retries outstanding edits. WebSockets are optional for live updates. [Widgets and watchOS](/docs/sdk/widgets) can work without a socket.
+
+</Stage>
+
+<Stage n="3" title="Render the same notes in React and SwiftUI">
+
+Bind the view to a local query. A local edit, a committed SQL write or a change from another device updates the list.
+
+<Tabs items={['React', 'SwiftUI']}>
+<Tab value="React">
+
+```tsx title="notes/react/NotesList.tsx"
+import type { ScopedSession } from '@mofu-sync/orm'
+import { useQuery } from '@mofu-sync/react'
+import { notes, type notebook } from '../generated/mofu.ts'
+
+type Notebook = ScopedSession<typeof notebook>
+
+export function NotesList({ home }: { home: Notebook }) {
+  const { data, status } = useQuery(
+    () => home.from(notes).orderBy(notes.c.title.asc()),
+    [home],
+  )
+  if (status === 'loading') return <p>Loading…</p>
+  return (
+    <ul>
+      {data.map((note) => (
+        <li key={note.id}>
+          {note.title} · {note.views}
+        </li>
+      ))}
+    </ul>
+  )
+}
+```
+
+Pass the notebook as a prop. `useQuery` resubscribes when `home` changes.
+
+</Tab>
+<Tab value="SwiftUI">
+
+```swift title="notes/clients/NotesList.swift"
+import MofuSwiftUI
+import MofuSync
+import NotesSchema
+import SwiftUI
+
+struct NotesList: View {
+  @MofuQuery(Notes.table.orderBy(Notes.title.asc)) private var notes
+
+  var body: some View {
+    if let error = $notes.error {
+      Text(error.localizedDescription)
+    } else if $notes.isLoading {
+      ProgressView()
+    } else {
+      List(notes, id: \.id) { note in
+        Text("\(note.title) · \(note.views)")
+      }
+    }
+  }
+}
+```
+
+Pass the notebook through the environment with `NotesList().mofu(home)`. Link the optional `MofuSwiftUI` product in the app.
+
+</Tab>
+</Tabs>
+
+For a screen built from several tables, [subscribe to one consistent snapshot](/docs/sdk/requests).
+
+</Stage>
+
+<Stage n="4" title="Choose how offline edits merge">
+
+In the demo the phone adds two views and the laptop adds three. Both devices end up with **five views**. `counter()` merges the increments. `set()` merges edits to individual tags.
+
+For a shared document, the [Fieldbook example](/docs/sdk/extensions) uses optional types to merge text edits and list moves.
+
+```ts title="fieldbook/mofu.schema.ts"
+pages: table(
+  {
+    id: text(),
+    title: text(),
+    body: richText(),
+    checklist: orderedList(),
+    location: point({ nullable: true }),
+    accent: color({ nullable: true }),
+  },
+  { key: 'id', sync: 'space' },
+),
+```
+
+[Step through two conflicting edits](/docs/concepts/conflicts) or [build your own sync type](/docs/sdk/custom).
+
+</Stage>
+
+<Stage n="5" title="Deploy to your Cloudflare account">
+
+A Worker verifies the request and routes each notebook to a SQLite-backed Durable Object. The object decides who can connect and which writes to accept. Here it rejects empty titles.
+
+<Tabs items={['Durable Object', 'Worker', 'Bindings']}>
+<Tab value="Durable Object">
+
+```ts title="notes/worker.ts"
+export class Notebook extends SyncActor<Env> {
+  protected mofu = actor(this.ctx, notebook, {
+    connect: (identity) => (identity === 'demo' ? 'write' : null),
+    writes: {
+      notes: ({ after }) => {
+        if (after && !after.title.trim()) return reject('Give this note a title')
+      },
+      comments: 'anyone',
+      reactions: 'anyone',
+    },
+  })
+}
+```
+
+</Tab>
+<Tab value="Worker">
+
+```ts title="notes/worker.ts"
+export default {
+  fetch(request, env) {
+    if (!new URL(request.url).pathname.startsWith('/sync/')) return new Response(null, { status: 404 })
+    // This example has one private account. In an app use your session verifier.
+    const bearer = credentials(request).get('authorization')
+    const identity = env.DEMO_TOKEN && bearer === `Bearer ${env.DEMO_TOKEN}` ? 'demo' : null
+    return routeSync(request, { actors: { notebook: env.NOTEBOOKS }, identity })
+  },
+} satisfies ExportedHandler<Env>
+```
+
+</Tab>
+<Tab value="Bindings">
+
+```ts title="notes/cloudflare.config.ts"
+export default defineConfig({
+  worker: {
+    name,
+    entrypoint: './worker.ts',
+    compatibilityDate: '2026-12-01',
+    workersDev: true,
+    exports: { Notebook: exports.durableObject({ storage: 'sqlite' }) },
+    env: {
+      DEMO_TOKEN: bindings.secret(),
+      NOTEBOOKS: bindings.durableObject({ worker: name, exportName: 'Notebook' }),
+    },
+  },
+})
+```
+
+</Tab>
+</Tabs>
+
+Choose a unique Worker name and [configure a secret](/docs/guides/deploy) for this private demo. Replace the shared test account with [session verification](/docs/guides/sign-in) before inviting users. See [actor delivery](/docs/build/inbox) to send unread counts from a group to each member.
+
+</Stage>
+
+<Stage n="6" title="Keep your existing SQLite data">
+
+In a fresh project, point `mofu pull` at a consistent backup. It reads the schema and writes an editable definition and a migration baseline. Review inferred types, select what to sync, then [verify the migration on a copy](/docs/sdk/sqlite).
+
+```sh
+pnpm exec mofu pull --from ./app.sqlite
+```
+
+Keep using SQL alongside generated queries. The [migration example](/docs/sdk/sqlite#try-a-populated-file) shares just one existing note. The original view still reads both.
+
+```ts title="notes/adopt.ts"
+await db.sql('UPDATE notes SET notebook = ? WHERE id = ? AND notebook IS NULL', [room, 'chosen'])
+await shared.sync({ signal: AbortSignal.timeout(10_000) })
+```
+
+</Stage>

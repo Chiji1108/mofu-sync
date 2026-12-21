@@ -7,7 +7,11 @@ people's documents and can be wrong or out of date. What Mofu takes from
 them is written, with its reason, in the design pages and in
 `website/content/docs/project/decisions.md`.
 
-Each note says what was read and when. All were read on 2026-12-12
+The [native SDK design note](native-sdk.md) connects the four-language
+ORM, reactive requests, domain types and HTTPS transport to their sources
+and to working examples in this checkout.
+
+The comparative readings below were made on 2026-12-12
 through an agent that fetched and summarised the pages, so wording is not
 quoted and details should be checked against the source before being
 relied on.

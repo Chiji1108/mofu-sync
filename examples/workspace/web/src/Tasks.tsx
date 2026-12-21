@@ -1,10 +1,9 @@
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
-import { eq } from 'drizzle-orm'
 import { useState } from 'react'
-import { useReactiveQuery } from 'sqlocal/react'
-import { client, db } from './db.ts'
+import { useQuery } from '@mofu-sync/react'
+import { db } from './db.ts'
 import { Notes } from './Notes.tsx'
 import { tasks } from './schema.ts'
 import { addTask, remove, setDone, vote } from './tasks.ts'
@@ -14,7 +13,7 @@ export function Tasks() {
   const { id } = useWorkspace()
   // Reading is the app's own. The query runs again whenever the table
   // changes, whoever changed it.
-  const { data } = useReactiveQuery(client, db.select().from(tasks).where(eq(tasks.workspace, id)))
+  const { data } = useQuery(() => db.from(tasks).where({ workspace: id }), [id])
   const [title, setTitle] = useState('')
   const [open, setOpen] = useState<string>()
 

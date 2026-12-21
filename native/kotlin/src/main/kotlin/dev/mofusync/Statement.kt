@@ -1,0 +1,46 @@
+package dev.mofusync
+
+// The AndroidX driver prepares one statement but does not expose SQLite's
+// authorizer. Keep application SQL from changing the connection or the
+// transaction managed by this SDK. This is not a sandbox for untrusted SQL.
+private val trivia = Regex("""(?:[\s\uFEFF]|--[^\n]*(?:\n|$)|/\*[\s\S]*?\*/)""")
+private val controls =
+    Regex(
+        """^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE|ATTACH|DETACH)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+private val select = Regex("""^(SELECT|WITH|VALUES|EXPLAIN|PRAGMA)\b""", RegexOption.IGNORE_CASE)
+private val inspection =
+    Regex(
+        """PRAGMA\s+(main\.)?([a-z_]+|(table_info|table_xinfo|index_list|index_info|index_xinfo|foreign_key_list)\s*\([^)]*\))\s*;?\s*""",
+        RegexOption.IGNORE_CASE,
+    )
+private val token =
+    Regex(
+        """'(?:''|[^'])*+'|"(?:""|[^"])*+"|`(?:``|[^`])*+`|\[[^\]]*\]|--[^\n]*|/\*[\s\S]*?\*/|;"""
+    )
+
+private fun String.skipTrivia(at: Int = 0): Int {
+    var position = at
+    while (position < length) {
+        val item = trivia.matchAt(this, position) ?: break
+        position = item.range.last + 1
+    }
+    return position
+}
+
+internal fun String.checkStatement(read: Boolean = false) {
+    val start = substring(skipTrivia())
+    require(start.isNotEmpty() && '\u0000' !in this && !controls.containsMatchIn(start)) {
+        "Mofu manages SQLite transaction boundaries"
+    }
+    if (read)
+        require(select.containsMatchIn(start)) { "Read requests accept SELECT or WITH statements" }
+    if (start.startsWith("PRAGMA", ignoreCase = true)) {
+        require(inspection.matches(start)) { "Mofu manages SQLite connection settings" }
+    }
+    if (';' in this) {
+        val end = token.findAll(this).firstOrNull { it.value == ";" }?.range?.first ?: return
+        require(end > 0 && skipTrivia(end + 1) == length) { "Expected one SQLite statement" }
+    }
+}

@@ -1,21 +1,19 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.1
 import PackageDescription
 
-// The example app on an iPhone: Bob's. It compiles against the proposed API; nothing runs yet.
 let package = Package(
   name: "Workspace",
-  platforms: [.iOS(.v17), .macOS(.v14)],
-  dependencies: [
-    .package(url: "https://github.com/pointfreeco/sqlite-data", from: "1.0.0"),
-    .package(path: "../../../packages/api/swift"),
-  ],
+  platforms: [.iOS(.v17), .macOS(.v14), .watchOS(.v10)],
+  products: [.library(name: "Workspace", targets: ["Workspace"])],
+  dependencies: [.package(name: "MofuSync", path: "../../..")],
   targets: [
     .target(
       name: "Workspace",
       dependencies: [
-        .product(name: "SQLiteData", package: "sqlite-data"),
-        .product(name: "MofuSQLiteData", package: "swift"),
-      ]
-    )
+        .product(name: "MofuSync", package: "MofuSync"),
+        .product(name: "MofuSwiftUI", package: "MofuSync"),
+        .product(name: "MofuRichText", package: "MofuSync"),
+      ]),
+    .testTarget(name: "WorkspaceTests", dependencies: ["Workspace"]),
   ]
 )

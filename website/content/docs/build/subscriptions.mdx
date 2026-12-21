@@ -1,0 +1,62 @@
+---
+title: Subscribe to local queries
+description: Keep the screen current across writes, remote changes and reconnects.
+---
+
+A query observes SQLite. A hold requests fresh data for one actor. You can use them independently. For example, a widget can render saved rows immediately without starting a connection.
+
+## Keep the current workspace fresh
+
+The route loader constructs a handle for the id in the URL. While this component is mounted, `useActor` holds the workspace. `useQuery` observes its channels.
+
+```tsx title="web/src/routes/workspaces.$id.tsx"
+loader: ({ params }) => sync.actor(workspace, params.id),
+// ...
+function Workspace() {
+  const workspace = useWorkspace()
+  const { id } = workspace
+  // While it is on the screen, this device stays connected to it.
+  useActor(workspace)
+  const { data } = useQuery(() => db.from(channels).where({ workspace: id }), [id])
+  const unread = useUnread(id)
+```
+
+When the id changes, the hook replaces the previous query. Include every value from the component that changes the query in the dependency list.
+
+## Render a task list
+
+```tsx title="web/src/Tasks.tsx"
+const { data } = useQuery(() => db.from(tasks).where({ workspace: id }), [id])
+// ...
+{data.map((task) => (
+  <li key={task.id} className="flex flex-wrap items-center gap-2 text-sm">
+    <Checkbox checked={Boolean(task.done)} onCheckedChange={(done) => void setDone(task.id, done)} />
+    <span className="flex-1">{task.title}</span>
+```
+
+The query sees the same commits whether they came from the current form, another tab or the server. Reconciliation of a refused edit also updates the list. Display [failed writes](/docs/guides/show-sync-status) separately if users need to recover their input.
+
+## Observe one field outside React
+
+The text editor subscribes to the note on just one task.
+
+```ts title="web/src/notes.ts"
+const query = db.from(tasks).where({ id: taskId })
+const updates = query.select({ notes: tasks.c.notes }).watch()
+let draft = new RichText()
+let saved = Promise.resolve()
+const unsubscribe = updates.subscribe(() => {
+  const next = updates.current
+  if (next.state === 'error') {
+    say(String(next.error))
+    return
+  }
+  if (next.state !== 'ready' || !next.value[0]) return
+  draft = draft.merge(next.value[0].notes)
+  show(draft.text)
+})
+```
+
+Read `updates.current` for an existing snapshot when attaching to a previously used subscription. Stop the subscription when leaving the screen. The editor saves a merge with the current stored value in a transaction so a remote edit arriving during typing survives.
+
+[Native queries](/docs/sdk/clients) expose the same pattern through Swift asynchronous sequences, Kotlin Flow and a Rust subscription. Next, [connect to Cloudflare](/docs/build/cloudflare).

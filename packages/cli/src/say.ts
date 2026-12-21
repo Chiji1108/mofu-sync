@@ -24,10 +24,12 @@ export const wrong = (text: string, under: readonly string[] = []) => out.line('
 /** The answer in a sentence, after the lines: to standard error where it is a failure. */
 export const verdict = (failed: boolean, text: string, more = '') => {
   const { styled, named } = failed ? err : out
-  ;(failed ? process.stderr : process.stdout).write(`\n${styled(['bold', failed ? 'red' : 'green'], named(text))}\n${more && `${styled('dim', more)}\n`}`)
+  ;(failed ? process.stderr : process.stdout).write(
+    `\n${styled(['bold', failed ? 'red' : 'green'], named(text))}\n${more && `${styled('dim', more)}\n`}`,
+  )
 }
 /** The command could not do what was asked: no answer, and it ends with 2. */
-export const stop = (why: string): never => {
+export function stop(why: string): never {
   err.line('✗', 'red', why)
   process.exit(2)
 }

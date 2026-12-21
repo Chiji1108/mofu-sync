@@ -1,15 +1,11 @@
-import { mofu, SyncActor } from '@mofu-sync/durable-objects'
-import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
-import migrations from './drizzle/migrations.js'
-import { list } from './sync.ts'
+import { actor, SyncActor } from '@mofu-sync/durable-objects'
+import { list } from './schema.ts'
 
-// One list is one Durable Object: its rows, the order they arrived in, and whoever is connected.
+// This local demo has one shared list. Use your own authorization rule
+// before publishing an application with private data.
 export class ListActor extends SyncActor {
-  mofu = mofu(this.ctx, {
-    definition: list,
-    migrate: (db) => migrate(db, migrations),
-    // Who may connect, and who may write each table. Here anyone may, as there is no sign-in.
+  mofu = actor(this.ctx, list, {
     connect: () => 'write',
-    write: { todos: 'anyone' },
+    writes: { todos: 'anyone' },
   })
 }

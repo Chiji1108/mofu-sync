@@ -18,12 +18,25 @@ table by table how much of each table a device holds.
 
 You set the mode next to the table, on the server. A table can be both partitioned and paged:
 
-```ts title="server/schema.ts"
-export const messages = synced(sqliteTable('messages', columns.message), (t) => ({ partitionBy: t.channelId, paged: true }))
-export const reactions = synced(
-  sqliteTable('reactions', columns.reaction, (t) => [primaryKey({ columns: [t.messageId, t.userId, t.emoji] })]),
-  (t) => ({ parent: { table: messages, by: t.messageId } }),
-)
+```ts title="server/mofu.schema.ts"
+const child = { actor: sync, parent: { table: 'messages', by: ['messageId'] as 'messageId'[] } }
+// ...
+messages: table(
+  { workspace, id: text(), channelId: text(), author: text(), body: text() },
+  {
+    key: 'id',
+    sync: { actor: sync, partitionBy: 'channelId', paged: true },
+    indexes: { messages_by_channel: ['channelId'] },
+  },
+),
+// ...
+reactions: table(
+  { workspace, messageId: text(), userId: text(), emoji: text() },
+  {
+    key: ['messageId', 'userId', 'emoji'],
+    sync: child,
+  },
+),
 ```
 
 - **A partition column is never null and never changes.** Neither do the columns that name a row's parent. A row stays
@@ -64,7 +77,7 @@ receives every new row from then on, and loads older pages when your app request
 <SyncSteps scene="pages" />
 
 Your app can sort and display the rows by any column. Only the page boundaries are fixed. You can read a row's arrival
-number in a query with `arrival(table, actor)`, to sort by it or to track a "read up to here" position. It is null for a
+number in a query with `arrival(table)`, to sort by it or to track a "read up to here" position. It is null for a
 row the actor has not confirmed yet.
 
 `hasOlder` is false once the rows on the device reach back to the first row of the partition. Your app can then show
@@ -105,7 +118,7 @@ ranges of the partition, and `ranges` lists them, the oldest first.
 
 ## Next steps
 
-- Tutorial: [Add channels and messages](/docs/build/channels-and-messages), [Load older messages](/docs/build/older-messages)
+- Tutorial: [Add channels and messages](/docs/build/chat), [Load older messages](/docs/build/chat#load-a-page-and-observe-the-rows)
 - Guide: [Write on the device, or ask the server](/docs/guides/write-or-ask)
 - Reference: [A partition](/docs/reference/client#a-partition), [In React](/docs/reference/client#in-react)
 - Internals: [Where a row belongs](/docs/architecture/placement)

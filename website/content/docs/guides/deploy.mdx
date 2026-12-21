@@ -1,44 +1,46 @@
 ---
 title: Deploy to Cloudflare
-description: What the Worker and the page need in production, and what the first deployment turned up.
+description: Run migrations and check a Worker before connecting clients.
 ---
 
-Your app syncs on your machine, and now you want it at a public address. A Mofu app deploys like any other Worker. This
-guide covers only what is specific to Mofu, plus the two things that worked in development and failed in production the
-one time the example app was deployed.
+## Start with a single actor kind
 
-<Callout title="How far this was tried" type="warn">
-The example app was deployed to Cloudflare once, by hand, in December 2026, with one workspace and one person. Sync,
-files in R2, and the stream to D1 worked. Nothing was measured under load.
-</Callout>
+Notes uses a SQLite Durable Object and a secret for local testing. Choose a unique Worker name. Before sharing a deployment replace its single demo identity with a [session verifier](/docs/guides/sign-in) and add an access policy for each notebook.
 
-## What a deployed Mofu app consists of
+```ts title="notes/cloudflare.config.ts"
+import { bindings, defineConfig, exports } from 'cf/config'
 
-| Part | Required | Details |
-| --- | --- | --- |
-| The app's Worker | Always | `routeSync`, and the app's own routes |
-| A Durable Object class for each kind of sync actor | Always | With SQLite storage |
-| The page | For a browser app | Static assets of the same Worker |
-| An R2 bucket | For [attachments](/docs/concepts/attachments) | |
-| A K2 stream, a second Worker, a D1 database | For [downstream](/docs/concepts/downstream) | |
-| A database for accounts | For the app's own sign-in | The app's, not Mofu's |
-
-A sync actor's own tables need no deployment step. The actor runs its migrations when it starts.
-
-## Route sync requests to the Worker first
-
-When a single-page app is served as assets, Cloudflare may answer a request with the page when the Worker should have
-answered it. Declare which paths belong to the Worker:
-
-```ts title="quickstart/cloudflare.config.ts"
-assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/sync/*'] },
+const name = process.env.MOFU_WORKER ?? 'mofu-notes'
+export default defineConfig({
+  worker: {
+    name,
+    entrypoint: './worker.ts',
+    compatibilityDate: '2026-12-01',
+    workersDev: true,
+    exports: { Notebook: exports.durableObject({ storage: 'sqlite' }) },
+    env: {
+      DEMO_TOKEN: bindings.secret(),
+      NOTEBOOKS: bindings.durableObject({ worker: name, exportName: 'Notebook' }),
+    },
+  },
+})
 ```
 
-## The page is cross-origin isolated
+```sh
+cd examples/notes
+pnpm exec mofu check
+pnpm exec mofu generate --check
+export MOFU_WORKER=my-private-notes-worker
+pnpm exec cf deploy --dry-run
+```
 
-SQLite in a browser persists its database only on a cross-origin isolated page. In development, SQLocal's Vite plugin
-adds the required headers, so you do not notice they are missing until the page is deployed. The example adds them to
-its assets:
+Review the resolved bindings. Configure `DEMO_TOKEN` as a Worker secret using a newly generated value if you are deploying the private demo. Keep it out of source control. Run `pnpm exec cf deploy` with the same name and your secret configuration. Point clients at `https://your-worker-host/sync`. The actor applies pending migrations when it wakes.
+
+The optional `native/test/cloudflare.ts --deploy` smoke test creates a uniquely named, token-protected Worker and cleans it up after testing. Read `native/README.md` before running it against a real account.
+
+## Serve a browser client
+
+A single-page app needs the Worker to receive `/sync/*` before the SPA fallback. Workspace also routes authentication and application endpoints first. The SQLocal browser adapter uses a cross-origin isolated page. Supply the same isolation headers as the development plugin in the deployed assets.
 
 ```text
 /*
@@ -46,40 +48,15 @@ its assets:
   Cross-Origin-Embedder-Policy: require-corp
 ```
 
-This is the file `public/_headers`. With `require-corp`, anything the page loads from another origin must allow it.
+Check `crossOriginIsolated` in the deployed page. Cross-origin resources also need appropriate response headers.
 
-## Deploy the server before the app
+## Add Workspace services
 
-A device reports which sync definition it has, and an actor does not sync with a device whose sync definition it does
-not know. So when a synced table changes, deploy the server first, and have it keep accepting the apps people already
-have ([Change a synced table](/docs/guides/change-tables)). Before you deploy, check what an older app could not handle:
+Review `examples/workspace/web/cloudflare.config.ts`. Provision the actor namespaces, D1 migrations in `server/d1`, separate secrets and a scheduled retry handler for [authentication](/docs/guides/sign-in). Configure R2 for attachments. The search pipeline also expects a separate D1 database, a stream, Workers AI and Vectorize. Remove those application features and their handlers if you only need core sync.
 
-```bash
-pnpm mofu breaking --against <the commit the released app was built at>
-```
+## Roll out safely
 
-## Dry run, then deploy
-
-```bash
-pnpm cf deploy --dry-run
-```
-
-```bash
-pnpm cf deploy
-```
-
-The first command builds and resolves the bindings without sending anything.
-
-## What to watch for
-
-- **A deployed sign-up page is open to anyone.** With attachments, so is your bucket, up to `maxBytes` per file.
-- **Do not roll a sync actor's storage back to an earlier point in time.** Cloudflare can restore a Durable Object to an
-  earlier moment, and version 1 of Mofu does not support it.
-- **K2 was in public beta** when this was tried, and required the Workers Paid plan.
-- **The limits are Cloudflare's.** The largest transaction tried took 12.8 seconds for 200,000 small rows, and everyone
-  else on that actor waited during that time ([Cost](/docs/architecture/cost)).
-
-## Next steps
-
-- [Reach every sync actor, and end one](/docs/guides/reach-every-actor)
-- Internals: [The app's sync actors](/docs/architecture/actors), [Cost](/docs/architecture/cost)
+- Compare the actor manifests against the released commit. Deploy a server that understands the clients you support before distributing a client with a new schema.
+- Test a private account, an unauthorized account and a revoked session. Review which endpoints allow public sign-up and limit storage costs.
+- Verify an offline edit and a second-device pull on HTTPS. Check retries and duplicate delivery with real application data.
+- Avoid rolling an actor's storage back independently of its clients and external revision sources. See [failure assumptions](/docs/architecture/failure-model).

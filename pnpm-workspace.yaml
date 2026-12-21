@@ -1,9 +1,14 @@
 packages:
   - website
+  - native/test
   - packages/*
   - examples/*/*
   - examples/todos
   - examples/quickstart
+  - examples/notes
+  - examples/calendar
+  - examples/fieldbook
+  - examples/inbox
 
 allowBuilds:
   # It runs without its install script: the binary comes as a package of its own.

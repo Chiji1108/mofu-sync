@@ -42,17 +42,13 @@ The rules are in [the protocol](/docs/spec), under [Tombstone expiry](/docs/spec
 ## Column strategies
 
 Each synced column has a **strategy** that determines how it syncs. By
-default, a column is a value that the last write to arrive replaces. Any other strategy is set on the table, under `columnStrategies`:
+default, a column is a value that the last write to arrive replaces. The schema declares a field's representation. The actor configures resolution for ordinary values.
 
-```ts title="server/schema.ts"
-export const tasks = synced(sqliteTable('tasks', columns.task), {
-  columnStrategies: {
-    assignee: resolve.rejectConflict(),
-    done: resolve.any(), // once done, done
-    notes: yjs(), // edits by two people merge
-    votes: counter(),
-  },
-})
+```ts title="server/workspace.ts"
+resolutions: {
+  tasks: { assignee: resolve.rejectConflict(), done: resolve.any() },
+  reads: { readTo: resolve.max() },
+},
 ```
 
 Every change passes through one server, in one order. So a strategy does
@@ -64,7 +60,7 @@ sends:
 | --- | --- | --- | --- |
 | **Value** | the written value, the version it was written on, and the time of the write | the default, or `resolve`: `.rejectConflict()`, `.latestEdit()`, `.first()`, `.max()`, `.min()`, `.any()`, `.all()`, or a function the app supplies | nothing specific to the strategy: a value is a value |
 | **Operation** | what the write did | `counter()`, `set()`, `map()` | Mofu's own code for the strategy, which every client includes |
-| **Payload** | part of a document, in a library's format | `yjs()`, or the app's own format (`custom()`) | the library, in the client's language |
+| **Payload** | part of a document, in a library's format | `bytes({ format: 'yjs' })` with the Yjs plugin | the library, in the client's language |
 
 A strategy has three parts, each with a different owner:
 
@@ -328,43 +324,7 @@ and does not need to. It needs two functions from a library that does:
   provides the two functions works, including Automerge
   ([Integrations](/docs/reference/integrations)).
 
-In [the example app](/docs/build), a task's notes are a Yjs
-document. In the schema, that takes one word next to the counter. Alice's browser gives Mofu the same library (`formats: [yjs()]`), and the
-app binds an editor to the column:
-
-```ts title="web/src/notes.ts"
-const doc = new Y.Doc()
-
-// What is in the column goes into the document: when it is opened, and
-// whenever someone else's edit arrives. Applying the same state twice
-// changes nothing.
-const reading = client
-  .reactiveQuery(db.select({ notes: tasks.notes }).from(tasks).where(eq(tasks.id, taskId)))
-  .subscribe(([task]) => {
-    if (task?.notes) Y.applyUpdate(doc, task.notes, 'arrived')
-  })
-
-// The person's own edits go into the column: an ordinary write of the
-// whole document. Mofu sends only what the server does not have.
-let waiting: ReturnType<typeof setTimeout> | undefined
-let atLatest: ReturnType<typeof setTimeout> | undefined
-const save = async () => {
-  clearTimeout(waiting)
-  clearTimeout(atLatest)
-  waiting = atLatest = undefined
-  // Awaited: a Drizzle query runs only once it is.
-  await db.update(tasks).set({ notes: Y.encodeStateAsUpdate(doc) }).where(eq(tasks.id, taskId))
-}
-doc.on('update', (_update: Uint8Array, origin: unknown) => {
-  if (origin === 'arrived') return
-  // Two seconds after typing stops, and at least every ten.
-  clearTimeout(waiting)
-  waiting = setTimeout(save, 2_000)
-  atLatest ??= setTimeout(save, 10_000)
-})
-```
-
-Costs and limits:
+Workspace uses the [portable Rich Text extension](/docs/sdk/extensions#rich-text). Its operation map can merge concurrent insertions and marks across all four languages. The optional Yjs binary codec is separate and currently restricted to TypeScript.
 
 - **The column grows with the edits made to it.** Yjs keeps a trace of
   what was deleted. This is the one place where app data grows with edits

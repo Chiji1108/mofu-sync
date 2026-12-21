@@ -43,11 +43,7 @@ title: Open questions
 - An atomic transaction is of one sync actor, and a write in it to the rows of another is refused. Writes to the rows of two
   actors that stand or fall together are not there, and nothing here could give them:
   no actor judges what another holds.
-- How an app opens an atomic transaction where the app's own transaction
-  is not handed to it by a call of Mofu's: Room, SwiftData and SeaORM each
-  open theirs in their own way. The mark is a row written inside the
-  transaction, which any of them can write; what the call looks like in each
-  is not settled.
+- How to join an atomic change to a transaction opened by another library. Currently use the generated SDK's atomic API to establish its boundary.
 - A row replaced without a delete being seen (`INSERT OR REPLACE` does
   this unless SQLite is told to run the delete triggers). Seen, it is a
   delete and an insert of a new generation. Unseen, the device must tell

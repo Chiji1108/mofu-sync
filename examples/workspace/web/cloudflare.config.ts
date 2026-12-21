@@ -15,21 +15,35 @@ export default defineConfig(({ mode }) => {
       compatibilityDate: '2026-12-01',
       compatibilityFlags: ['nodejs_compat'], // Better Auth
       // Everything the server answers goes to it first. Any other address is the app's, and the app reads it.
-      assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*', '/sync/*', '/workspaces', '/workspaces/*/members/*', '/workspaces/*/search', '/search', '/search/*'] },
+      assets: {
+        notFoundHandling: 'single-page-application',
+        runWorkerFirst: [
+          '/api/*',
+          '/sync/*',
+          '/workspaces',
+          '/workspaces/*/members/*',
+          '/workspaces/*/search',
+          '/search',
+          '/search/*',
+        ],
+      },
       exports: {
         WorkspaceActor: exports.durableObject({ storage: 'sqlite' }),
+        Sessions: exports.durableObject({ storage: 'sqlite' }),
         PersonActor: exports.durableObject({ storage: 'sqlite' }),
         MeaningIndex: exports.durableObject({ storage: 'sqlite' }),
       },
       env: {
         WORKSPACES: actor('WorkspaceActor'),
+        SESSIONS: actor('Sessions'),
         PEOPLE: actor('PersonActor'),
         MEANING_INDEX: actor('MeaningIndex'),
         // On one's own machine a database is found by an id, and any will do.
         DB: bindings.d1(local ? { id: '00000000-0000-4000-8000-000000000001' } : { name: 'mofu-workspace' }),
         SEARCH: bindings.d1(local ? { id: '00000000-0000-4000-8000-000000000002' } : { name: 'mofu-workspace-search' }),
         FILES: bindings.r2({ name: 'mofu-workspace-files' }),
-        AUTH_SECRET: local ? bindings.text('only for this machine') : bindings.secret(),
+        AUTH_SECRET: local ? bindings.text('workspace-development-only-better-auth-secret') : bindings.secret(),
+        SYNC_SECRET: local ? bindings.text('workspace-development-only-mofu-sync-secret') : bindings.secret(),
         ...(local
           ? { CHANGES: bindings.worker({ worker: name, exportName: 'LocalStream' }) }
           : {

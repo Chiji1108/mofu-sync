@@ -1,0 +1,79 @@
+---
+title: Read and write locally
+description: Insert offline, update selected rows and commit related changes together.
+---
+
+The generated `open` function runs the pending migrations and installs change tracking. This browser app uses one SQLite file per account and simulated device. `storage.ts` owns its lifetime. `sync.ts` passes the file and the account to `open`. We'll cover [the token and the Worker](/docs/build/cloudflare) later.
+
+## Insert and update
+
+```ts title="web/src/tasks.ts"
+export async function addTask(workspace: string, title: string) {
+  // The key is made here, at random, so that it can be made offline.
+  await db.insert(tasks, { id: crypto.randomUUID(), workspace, title })
+}
+// ...
+export async function setDone(id: string, done: boolean) {
+  await db.from(tasks).where({ id }).update({ done })
+}
+// ...
+export async function vote(id: string) {
+  await db
+    .from(tasks)
+    .where({ id })
+    .update({ votes: add(1) })
+}
+// ...
+export async function remove(id: string) {
+  await db.from(tasks).where({ id }).delete()
+}
+```
+
+Generate ids on the device so a task can be created offline. A query's `where` clause filters local rows. The SDK rejects unfiltered updates and deletes. A filter can still match several rows. Use the full key for a single-row edit.
+
+`add(1)` increments the value already in SQLite. The counter declaration tells the server how to combine the changes if two people vote offline.
+
+## Read only what you need
+
+```ts
+const mine = db.from(tasks).where({ workspace: id, assignee: me })
+const count = await mine.count()
+const openTasks = await mine.where({ done: false })
+  .select({ id: tasks.c.id, title: tasks.c.title })
+  .orderBy(tasks.c.title.asc())
+  .all()
+```
+
+These results reflect the local snapshot, including pending edits. If a screen needs data beyond a loaded range, [request the page](/docs/build/chat) before querying it.
+
+## Group related edits
+
+When a message is withdrawn, remove its local draft in the same SQLite transaction.
+
+```ts title="web/src/messages.ts"
+export async function unsend(id: string) {
+  await db.transaction(async (tx) => {
+    await tx.from(messages).where({ id }).delete()
+    await tx.from(unsaved).where({ id }).delete()
+  })
+}
+```
+
+Use the transaction argument for every operation in the body. If the body fails the database rolls back both statements. The `unsaved` table is device-only. For several shared changes requiring one server decision within one actor, see [atomic writes](/docs/sdk/clients#choose-when-to-sync).
+
+## Keep your SQL
+
+A read marker increases monotonically. A bound SQLite upsert expresses the local update directly.
+
+```ts title="web/src/reading.ts"
+export async function markRead(workspace: string, channelId: string, readTo: number) {
+  await db.sql(
+    'INSERT INTO reads(workspace,channelId,userId,readTo) VALUES(?,?,?,?) ON CONFLICT(channelId,userId) DO UPDATE SET readTo=max(readTo,excluded.readTo)',
+    [workspace, channelId, me, readTo],
+  )
+}
+```
+
+The actor uses `resolve.max()` for concurrent changes to this column. [Adopting an existing database](/docs/guides/existing-data) also works when a writer outside this SDK updates the same file.
+
+Next, [keep a list on screen](/docs/build/subscriptions).

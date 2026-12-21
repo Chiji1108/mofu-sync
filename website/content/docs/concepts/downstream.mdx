@@ -31,7 +31,7 @@ as tables in D1, with a column that identifies the actor each row came from:
 export default projection<Env>((env) => ({
   from: { endpoint: env.CHANGES_URL, token: env.CHANGES_TOKEN },
   to: env.SEARCH,
-  definition: workspace,
+  definition: workspace.definition,
   // Whom to ask for everything again, where it is new or has missed some.
   actors: { namespace: env.WORKSPACES, ids: () => liveWorkspaces(env) },
 }))
@@ -57,6 +57,6 @@ within a minute. Nothing was measured under load, and K2 was in public beta.
 
 ## Next steps
 
-- Tutorial: [Send every workspace's rows to a stream](/docs/build/stream-changes-downstream), [Search across workspaces](/docs/build/search-across-workspaces), [Search by meaning](/docs/build/search-by-meaning)
+- Tutorial: [Send every workspace's rows to a stream](/docs/build/search#search-across-workspaces), [Search across workspaces](/docs/build/search#search-across-workspaces), [Search by meaning](/docs/build/search#search-by-meaning)
 - Reference: [`projection(options)`](/docs/reference/server#functions)
 - Internals: [Downstream](/docs/architecture/downstream)

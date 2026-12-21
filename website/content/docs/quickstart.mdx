@@ -1,95 +1,99 @@
 ---
-title: Quickstart
-description: Sync a todo list between two browser tabs on your machine.
+title: Sync two browser tabs
+description: Build a todo list with SQLite, React and a local Cloudflare Worker.
 ---
 
-<Callout title="Not released" type="warn">
-Nothing is on npm yet, so the quickstart runs from the repository. You need Node.js, pnpm and a browser. You do not
-need a Cloudflare account, and nothing is deployed. It was tested with Node.js 26 and pnpm 12, in Chrome.
-</Callout>
+The demo uses two separate SQLite files. Try a write offline and reconnect. You need Node 26, pnpm 12 and Chrome. No Cloudflare account is required. Mofu is pre-release and the packages are in this repository.
 
-## Run the app
-
-```bash
+```sh
 git clone https://github.com/Chiji1108/mofu-sync.git
 cd mofu-sync
-pnpm install
+pnpm install --frozen-lockfile
 pnpm --dir examples/quickstart dev
 ```
 
-Open the URL it prints. You get a todo list stored in SQLite in the browser. The app's server, a Worker and a Durable
-Object, runs locally at the same URL through Cloudflare's Vite plugin.
+Open the printed URL, add a todo and click **Open device b in another tab**. The second tab catches up. Check an item in either tab. Stop the server with Ctrl-C, make another edit and restart it with the same command. Vite may reload the tabs. Both tabs converge from the data on disk.
 
-## Watch it sync
+## 1. Describe the list
 
-<Steps>
-<Step>
+```ts title="quickstart/mofu.schema.ts"
+import { boolean, integer, schema, table, text } from '@mofu-sync/orm/schema'
 
-**Add a todo.** It appears immediately, and a moment later the line under the title says *Up to date*: the server has it.
-
-</Step>
-<Step>
-
-**Open the link at the bottom of the page**, *Open device b in another tab*. That tab uses its own database file, so
-it behaves like a second device. The todo is there.
-
-</Step>
-<Step>
-
-**Put the two tabs side by side** and add, check off or delete todos in either one. The other tab updates.
-
-</Step>
-</Steps>
-
-## Go offline
-
-<Steps>
-<Step>
-
-**Stop the server**: Ctrl-C in the terminal. Both tabs say *Offline: changes are kept, and sent later*.
-
-</Step>
-<Step>
-
-**Add a todo in one tab.** It is on that tab's list and in its database, and the line says *changes to send*. The other
-tab does not have it.
-
-</Step>
-<Step>
-
-**Start the server again** with the same command. Do not reload: Vite loads each tab again when its server is back,
-the todo is sent to the server, and the other tab shows it. Without Vite, in a deployed app, a tab reconnects without
-loading again.
-
-</Step>
-</Steps>
-
-## How the app is wired
-
-The app lives in `examples/quickstart`: a table, an actor, a Worker and a page. Very little of it is Mofu code.
-
-**Define the table once**, on the server, with Drizzle. `synced` marks it as a table that devices hold too.
-
-```ts title="quickstart/server/schema.ts"
-export const todos = synced(sqliteTable('todos', todo))
+export default schema({
+  todos: table(
+    {
+      id: text(),
+      title: text(),
+      done: boolean({ default: false }),
+      createdAt: integer(),
+    },
+    { key: 'id', sync: 'list', indexes: { todos_by_time: ['createdAt'] } },
+  ),
+})
 ```
 
-**A sync actor is a Durable Object** that stores those rows in its own SQLite. Here, one actor is one list. It decides
-who can connect and who can write.
+`sync: 'list'` adds a nullable `list` column on the device. One list id selects one Durable Object. `done` has a default, so callers can omit it. The index is created by the migration.
 
-```ts title="quickstart/server/list.ts"
-export class ListActor extends SyncActor {
-  mofu = mofu(this.ctx, {
-    definition: list,
-    migrate: (db) => migrate(db, migrations),
-    // Who may connect, and who may write each table. Here anyone may, as there is no sign-in.
-    connect: () => 'write',
-    write: { todos: 'anyone' },
-  })
-}
+## 2. Generate the client and server
+
+```ts title="quickstart/mofu.config.ts"
+import { project } from '@mofu-sync/cli'
+import schema from './mofu.schema.ts'
+
+export default project({
+  schema,
+  generate: { typescript: './src/sync.gen.ts', server: './server/schema.ts' },
+})
 ```
 
-**The Worker identifies the caller**, and Mofu routes the WebSocket to the actor.
+The initial migration is already in the example. From `examples/quickstart` run `pnpm exec mofu generate` and `pnpm exec mofu check`. For a fresh project follow [Set up an app](/docs/guides/set-up). The generated files export the table, a typed `open` function on the client and the actor configuration on the server.
+
+## 3. Write to SQLite
+
+```ts title="quickstart/src/db.ts"
+import { sqlocal } from '@mofu-sync/sqlocal'
+import { SQLocal } from 'sqlocal'
+import { open } from './sync.gen.ts'
+
+// Open ?device=b in another tab to try a second, independent SQLite file.
+export const device = new URLSearchParams(location.search).get('device') ?? 'a'
+const client = new SQLocal({ databasePath: `quickstart-${device}.sqlite3`, reactive: true })
+export const db = await open({
+  database: sqlocal(client),
+  identity: 'guest',
+  server: `${location.origin}/sync`,
+  pollInterval: 1_000, // Short for the local demo. The SDK default is 30 seconds.
+})
+```
+
+The Vite configuration includes `sqlocal/vite` for cross-origin isolation and `@cloudflare/vite-plugin` for the Worker. A device id selects the file. Both devices use the same list.
+
+```ts title="quickstart/src/sync.ts"
+import { db } from './db.ts'
+import { list } from './sync.gen.ts'
+
+export const everyone = db.actor(list, 'everyone')
+```
+
+```tsx title="quickstart/src/main.tsx"
+const add = (title: string) => db.insert(todos, { list: everyone.id, id: crypto.randomUUID(), title, createdAt: Date.now() })
+const setDone = (id: string, done: boolean) => db.from(todos).where({ id }).update({ done })
+const remove = (id: string) => db.from(todos).where({ id }).delete()
+```
+
+The promises resolve at the local commit. The SDK stores pending work in the same file. Neither tab needs to be online to edit a row.
+
+## 4. Subscribe to the query
+
+```tsx title="quickstart/src/main.tsx"
+const { data } = useQuery(() => db.from(todos).where({ list: everyone.id }).orderBy(todos.c.createdAt.desc()), [])
+const { connection } = useActor(everyone)
+const waiting = useLive(db.sync!.pending).length > 0
+```
+
+`useQuery` reruns the query when local data changes. `useActor` keeps the list up to date until the component unmounts. This example polls every second over HTTP on localhost. The default interval is 30 seconds.
+
+## 5. Let the Worker coordinate edits
 
 ```ts title="quickstart/server/worker.ts"
 export default {
@@ -97,62 +101,15 @@ export default {
 } satisfies ExportedHandler<{ LISTS: DurableObjectNamespace<ListActor> }>
 ```
 
-**In the browser, the table has one extra column**: the list each row belongs to. That lets a device hold many lists in one database.
-
-```ts title="quickstart/src/schema.ts"
-export const todos = sqliteTable('todos', { list: text(), ...todo })
+```ts title="quickstart/server/list.ts"
+export class ListActor extends SyncActor {
+  mofu = actor(this.ctx, list, {
+    connect: () => 'write',
+    writes: { todos: 'anyone' },
+  })
+}
 ```
 
-**Pass your database to Mofu**, once.
+This demo gives every visitor write access to any list. Before putting private data online, [verify the session](/docs/guides/sign-in) and [authorize the actor](/docs/build/cloudflare).
 
-```ts title="quickstart/src/sync.ts"
-export const sync = await mofu({
-  database: sqlocal(client),
-  migrate,
-  identity: 'guest',
-  schema,
-  definitions: [list],
-  server: `${location.origin}/sync`,
-})
-
-// One list, which everybody who opens this page shares. Holding it keeps its rows on this device and up to date.
-export const everyone = sync.actor(list, 'everyone')
-everyone.hold()
-```
-
-**After that, write as usual.** These are plain Drizzle writes to the app's own SQLite. Mofu's triggers record each
-one, and Mofu sends it.
-
-```tsx title="quickstart/src/main.tsx"
-const add = async (title: string) => void (await db.insert(todos).values({ list: everyone.id, id: crypto.randomUUID(), title, createdAt: Date.now() }))
-const setDone = async (id: string, done: boolean) => void (await db.update(todos).set({ done }).where(eq(todos.id, id)))
-const remove = async (id: string) => void (await db.delete(todos).where(eq(todos.id, id)))
-```
-
-<Callout title="A Drizzle write runs when it is awaited" type="warn">
-`db.insert(…)` builds a query but does not run it. Without `await` or `.then()`, nothing is written, nothing syncs, and
-there is no error. `void db.insert(…)` in an event handler is the usual way to hit this. This is how Drizzle works, not
-something Mofu adds.
-</Callout>
-
-Reads are plain queries too. This one re-runs whenever the table changes, whether the change was local or synced.
-
-```tsx title="quickstart/src/main.tsx"
-  const { data } = useReactiveQuery(client, db.select().from(todos).orderBy(desc(todos.createdAt)))
-```
-
-`list` in the browser's files is generated: `mofu generate` writes the part of the server's definition a device needs
-to `src/sync.gen.ts`, and that file is committed.
-
-## What the quickstart skips
-
-- **Sign-in.** Everyone is `guest` and shares one list. A real app reads who is asking from its own session, in the
-  Worker ([Invite teammates](/docs/build/invite-teammates)).
-- **Conflicts.** When two people change the same todo, the last write to arrive wins, column by column. A table can
-  declare a different rule where it matters ([Edit a task together](/docs/build/edit-together)).
-- **Deployment.** Everything here runs on your machine. Deploying is not part of the quickstart, and this app has not been deployed to Cloudflare.
-
-## Next steps
-
-- [Build Mofu Workspace](/docs/build) builds a larger app one chapter at a time: workspaces, channels, files, search.
-- [How it works](/docs/how-it-works) explains what happened between the two tabs.
+Run `pnpm --dir examples/quickstart test` to repeat the browser test. Next, [generate a native SDK](/docs/sdk) or [build an app with several actors](/docs/build).

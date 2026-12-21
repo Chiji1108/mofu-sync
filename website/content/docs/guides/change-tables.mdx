@@ -1,71 +1,29 @@
 ---
-title: Change a synced table
+title: Change a schema
+description: Review device SQL, actor migrations and the sync contract together.
 ---
 
-Use this guide when a released app needs a new column, or needs to drop one. At any moment, some devices run an older
-version of your app than others, so you make each change in an order that every version in use can handle.
+Edit `mofu.schema.ts` first. For example, add `summary: text({ nullable: true })` to a task. A nullable column gives existing rows a defined value. Use `local(...)` for data that must stay on the device.
 
-<Callout title="Not released" type="warn">
-The code comes from [the example app](/docs/build) and may change before the first release. These steps have not been
-tried as a whole ([what is built](/docs/reference/packages#built)).
-</Callout>
-
-Your app owns its migrations on both sides. Mofu writes none. In the example, Drizzle Kit generates the SQL from the
-tables (`pnpm migrations`), and the files are committed. You tell each side how to run them:
-
-```ts title="server/workspace.ts"
-migrate: (db) => migrate(db, migrations),
+```sh
+pnpm exec mofu migrate --name add_summary
+pnpm exec mofu check
+pnpm exec mofu generate --check
 ```
 
-```ts title="web/src/sync.ts"
-export const sync = await mofu({
-  database: sqlocal(client),
-  migrate,
-```
+Inspect the migration's device SQL and the SQL for each affected actor. Adding a local column should leave actor manifests unchanged. Check in the migration history, Schema IR, manifests and generated SDKs. Never rewrite a migration that has been applied.
 
-Mofu runs the migrations first, before it reads the tables and creates its triggers.
+## Choose an upgrade
 
-## Add a column or a table
+| Change | How to handle it |
+| --- | --- |
+| New table, ordinary index or safe additive column | Review the generated diff. |
+| Existing SQL database | Adopt the [baseline](/docs/sdk/sqlite) before adding synced tables. |
+| Device key change or rebuild | Supply [reviewed device SQL](/docs/guides/existing-data#review-a-custom-rebuild). Test both upgrades and fresh installs. |
+| Incompatible wire type, key, partition or merge rule | Introduce a separate field or table and move data deliberately. A local SQL change cannot migrate every existing actor or pending edit. |
 
-1. Add it on the server, write the migration and deploy. The column must be nullable or have a default.
-2. Run `mofu generate`, add it to the app's tables, write the device's migration, and release. On the server, list the
-   manifest the older apps were built with in `alsoAccept`, so the server keeps accepting them.
+## Check the rollout
 
-That is all. Older apps neither send nor store the column, and they pick it up when they are updated.
+Use `pnpm exec mofu breaking --against HEAD` while the change is uncommitted, or name the commit used by an older app. This compares sync manifests. It cannot verify authorization policies, data conversion or the meaning of existing values.
 
-Before you release, check whether a change is one of these. Run `mofu breaking --against <commit>` with the commit the
-released app was built at. It lists everything that app could not handle. It fails if it finds anything, or if it could
-not read that commit's manifests. It reports a new column that may not be null whether or not the server gives it a
-default, because a manifest does not record server defaults.
-
-## Remove a column or a table
-
-1. Release an app that no longer uses it, with a migration that drops it on the device. The server still has it.
-2. Once the server no longer accepts the older apps' manifest, remove it on the server.
-
-On a device, this migration **must run inside Mofu's `migrate`**, where the triggers are off. Outside it, SQLite drops
-the column but leaves the trigger that names it, and every later write to the table fails.
-
-On Android, Room runs the migrations itself as the database opens. How Mofu's triggers get turned off by then is not
-settled.
-
-## Rename a column, or change its type
-
-You cannot do this in place, because some device always still has the old name.
-
-1. Add the new column, as above.
-2. Copy the values once, on the server, with a write through Mofu (`this.mofu.update`).
-3. Remove the old column, as above.
-
-Mofu does not send what a device's migration writes, so a device migration cannot change values for everyone.
-
-## What you cannot change
-
-- **The key.** A table that needs a different key is a new table.
-- **A column into a counter, or back.**
-
-You can change how a value is resolved at any time. Only the server decides that, so you do not need to release an app.
-
-For the reasoning behind each step, see
-[Changing the tables later](/docs/guides/change-tables) and
-[When the app changes its tables](/docs/architecture/device#when-the-app-changes-its-tables).
+The actor checks the presented contract digest. Deploy a server that understands your clients before distributing them. A compatibility report alone never enables an older digest. Test reconnect with pending changes and an old database. See [compatibility](/docs/spec/versioning) and [the CLI](/docs/reference/cli).

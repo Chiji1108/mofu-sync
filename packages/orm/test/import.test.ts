@@ -1,0 +1,95 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { DatabaseSync } from 'node:sqlite'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { execFileSync } from 'node:child_process'
+import { sqlite } from '../src/node.ts'
+
+test('pull, baseline adoption, a fresh database and an additive migration retain the original rows, constraints and version', async (t) => {
+  const root = mkdtempSync(new URL('../../../examples/notes/import-', import.meta.url).pathname)
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const cli = new URL('../../cli/src/bin.ts', import.meta.url).pathname
+  const run = (...args: string[]) => execFileSync(process.execPath, [cli, ...args], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
+  const dbFile = resolve(root, 'existing.db')
+  const original = new DatabaseSync(dbFile)
+  original.exec(`
+    PRAGMA user_version=82;
+    CREATE TABLE entries (id TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0, score NUMERIC, UNIQUE(label));
+    CREATE INDEX labels ON entries(label);
+    INSERT INTO entries (id,label) VALUES ('a','private data');
+    CREATE TABLE logs (message TEXT);
+    CREATE TRIGGER entries AFTER INSERT ON entries BEGIN INSERT INTO logs VALUES(NEW.label); END;`)
+  original.close()
+  const before = readFileSync(dbFile)
+  const log = run('pull', '--from', 'existing.db')
+  assert.match(log, /NUMERIC/)
+  assert.match(log, /no primary key/)
+  assert.deepEqual(before, readFileSync(dbFile))
+  const file = resolve(root, 'mofu.schema.ts')
+  const get = () => readFileSync(file, 'utf8')
+  assert.doesNotMatch(get(), /private data/)
+  run('generate')
+  run('generate', '--check')
+  const verification = run('check', '--from', 'existing.db')
+  assert.match(verification, /"entries" rows before 1, after 1/)
+  assert.match(verification, /Integrity and foreign keys passed/)
+  assert.doesNotMatch(verification, /private data/)
+  assert.match(run('check', '--from', 'existing.db', '--preserve-data'), /original rows/)
+  assert.throws(() => run('check', '--preserve-data'))
+  assert.deepEqual(before, readFileSync(dbFile))
+  assert.throws(() => run('pull', '--from', 'existing.db'), /exists/)
+  const generated = pathToFileURL(resolve(root, 'generated/mofu.ts')).href
+  const local = await import(generated)
+  const source = sqlite(dbFile)
+  const old = await local.open({ database: source })
+  assert.equal((await old.from(local.entries).first()).label, 'private data')
+  old.close()
+  writeFileSync(
+    file,
+    get()
+      .replace('key: "id",', 'key: "id", sync: "space",')
+      .replace('"score": real(', '"memo": text({ nullable: true }),\n    "score": real('),
+  )
+  assert.throws(() => run('generate', '--check'), /mofu migrate/)
+  run('migrate', '--name', 'allow_sync')
+  run('check')
+  const next = await import(generated + '?new')
+  const upgraded = await next.open({ database: source })
+  assert.equal((await upgraded.sql('PRAGMA user_version'))[0].user_version, 82)
+  assert.deepEqual(await upgraded.from(next.entries).first(), {
+    id: 'a',
+    label: 'private data',
+    count: 0,
+    memo: null,
+    score: null,
+    space: null,
+  })
+  await upgraded.insert(next.entries, { id: 'b', label: 'new' })
+  await assert.rejects(upgraded.insert(next.entries, { id: 'c', label: 'new' }), /UNIQUE/)
+  assert.equal((await upgraded.from(next.logs).first()).message, 'new')
+  upgraded.close()
+  await assert.rejects(local.open({ database: source }), /newer/)
+  await source.close()
+  const fresh = sqlite()
+  const other = await next.open({ database: fresh })
+  assert.deepEqual(await other.from(next.entries).all(), [])
+  other.close()
+  await fresh.close()
+  const unrelated = new DatabaseSync(':memory:')
+  unrelated.exec("CREATE TABLE memo(body TEXT); INSERT INTO memo VALUES ('preserve')")
+  const wrong = sqlite(unrelated)
+  await assert.rejects(next.open({ database: wrong }), /baseline at "entries"/)
+  assert.equal(unrelated.prepare('SELECT body FROM memo').get()?.body, 'preserve')
+  assert.deepEqual(
+    unrelated
+      .prepare('SELECT name FROM sqlite_schema')
+      .all()
+      .map((r) => r.name),
+    ['memo'],
+  )
+  await wrong.close()
+  unrelated.close()
+  assert.doesNotMatch(readFileSync(resolve(root, 'migrations/0000_baseline/device.sql'), 'utf8'), /private data/)
+})

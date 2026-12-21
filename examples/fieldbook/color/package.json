@@ -1,0 +1,9 @@
+{
+  "name": "@example/color",
+  "private": true,
+  "type": "module",
+  "exports": "./index.ts",
+  "dependencies": {
+    "@mofu-sync/orm": "workspace:*"
+  }
+}

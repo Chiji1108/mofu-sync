@@ -5,21 +5,17 @@
   "description": "An app that kept its rows in the browser's SQLite alone, and gains sync. The guide is written from it, and a test opens a database from before in it",
   "scripts": {
     "generate": "mofu generate",
-    "migrations": "drizzle-kit generate --config server/drizzle.config.ts && drizzle-kit generate --config web/drizzle.config.ts",
+    "migrations": "mofu migrate --name",
     "check": "tsc --noEmit && tsc --noEmit -p test && mofu generate --check && mofu check",
     "test": "node --test --test-timeout=120000 'test/*.test.ts'"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261208.1",
     "@mofu-sync/cli": "workspace:*",
-    "@mofu-sync/client": "workspace:*",
-    "@mofu-sync/definition": "workspace:*",
-    "@mofu-sync/drizzle": "workspace:*",
     "@mofu-sync/durable-objects": "workspace:*",
+    "@mofu-sync/orm": "workspace:*",
     "@mofu-sync/sqlocal": "workspace:*",
     "@types/node": "^26.6.12",
-    "drizzle-kit": "0.31.11",
-    "drizzle-orm": "^0.44.0",
     "esbuild": "^0.28.0",
     "sqlocal": "*",
     "typescript": "^7.0.2",

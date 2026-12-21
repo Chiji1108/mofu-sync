@@ -1,0 +1,187 @@
+// Explicit opt-in smoke test. Uses a fresh, authenticated Worker, sends
+// synthetic data only, and removes its deployment and DO namespace.
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import { open, notebook, notes } from '../../examples/notes/generated/mofu.ts'
+import { sqlite } from '../../packages/orm/src/node.ts'
+
+if (!process.argv.includes('--deploy')) throw new Error('Pass --deploy to create a temporary Cloudflare Worker using cf auth.')
+const root = resolve(import.meta.dirname, '../..')
+const cwd = resolve(root, 'examples/notes')
+const name = 'mofu-sdk-smoke-' + randomBytes(10).toString('hex')
+const token = randomBytes(32).toString('hex')
+const redact = (s: string) => s.replaceAll(token, '[redacted]').replaceAll(/\b[0-9a-f]{32}\b/gi, '[id]')
+function cf(...args: string[]) {
+  const result = spawnSync('pnpm', ['exec', 'cf', ...args], {
+    env: { ...process.env, MOFU_WORKER: name, NO_COLOR: '1' },
+    encoding: 'utf8',
+    cwd,
+    timeout: 120_000,
+  })
+  if (result.error) throw result.error
+  return { ok: result.status === 0, log: redact(result.stdout + result.stderr) }
+}
+function command(...args: string[]) {
+  const r = cf(...args)
+  if (!r.ok) throw new Error(r.log.slice(-1300))
+  return r.log
+}
+function missing() {
+  const result = cf('workers', 'get', name)
+  if (result.ok) return false
+  if (!result.log.includes('[10007]')) throw new Error('Could not check test Worker. ' + result.log.slice(-500))
+  return true
+}
+async function check(server: string) {
+  for (let n = 0; ; n++) {
+    const status = await fetch(server + '/notebook/test', {
+      method: 'POST',
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    }).then(
+      (r) => r.status,
+      () => 0,
+    )
+    if (status === 401) break
+    if (n === 19) throw new Error('Worker did not become ready. HTTP ' + status)
+    await delay(1500)
+  }
+  console.log('Unauthenticated requests rejected.')
+  const room = crypto.randomUUID()
+  for (const first of [true, false]) {
+    const database = sqlite()
+    const db = await open({ database, identity: 'demo', server, token: async () => token, pollInterval: false })
+    try {
+      if (first) await db.insert(notes, { id: 'one', title: 'Cloudflare', notebook: room, views: 2 })
+      await db.actor(notebook, room).sync({ signal: AbortSignal.timeout(25_000) })
+      assert.equal((await db.from(notes).first())?.views, 2)
+    } finally {
+      db.close()
+      await database.close()
+    }
+  }
+  console.log('TypeScript HTTPS round trip passed.')
+  const env = {
+    ...process.env,
+    MOFU_TEST_SERVER: server,
+    MOFU_TEST_TOKEN: token,
+    MOFU_TEST_REPORTS: resolve(folder, 'gradle'),
+  }
+  function run(command: string, args: string[], extra: Record<string, string> = {}) {
+    const r = spawnSync(command, args, {
+      cwd: root,
+      env: { ...env, ...extra },
+      encoding: 'utf8',
+      timeout: 240_000,
+      maxBuffer: 20_000_000,
+    })
+    if (r.error) throw r.error
+    const lines = redact(r.stdout + '\n' + r.stderr).split('\n')
+    if (r.status !== 0)
+      throw new Error(
+        command +
+          ' failed\n' +
+          lines
+            .filter((l) => !l.includes('SKIPPED') && l.match(/fail|error|issue|exception|panicked/i))
+            .slice(-25)
+            .map((l) => l.slice(0, 280))
+            .join('\n'),
+      )
+    // The testing frameworks can exit successfully when no matching case ran.
+    if (command === 'gradle') assert.ok(lines.some((line) => line.includes('SyncTest > httpOnly PASSED')))
+    if (command === 'cargo') assert.ok(lines.some((line) => /test .*http_only .* ok/.test(line)))
+    if (command === 'swift') {
+      for (const name of swiftTests)
+        assert.ok(
+          lines.some((line) => line.includes(name + '() passed')),
+          'Missing Swift test ' + name,
+        )
+    }
+    console.log(
+      command + ' passed.',
+      lines.filter((l) => l.match(/Test run with|test result:|SyncTest > .*PASSED|TEST SUCCEEDED/)).join(' '),
+    )
+  }
+  const swiftTests = ['httpOnly', 'widgetReopensOfflineQueue', 'partitions', 'restoredReplica']
+  run('swift', ['test', '--filter', swiftTests.join('|')])
+  run('gradle', ['-p', 'native/kotlin', ':test', '--tests', 'dev.mofusync.SyncTest', '--console=plain'])
+  if (process.argv.includes('--repeat-http')) {
+    for (let i = 0; i < 4; i++)
+      run('gradle', ['-p', 'native/kotlin', ':test', '--rerun', '--tests', 'dev.mofusync.SyncTest.httpOnly', '--console=plain'])
+  }
+  run('cargo', ['test', '--manifest-path', 'native/Cargo.toml', '-p', 'mofu-sync', '--test', 'smoke', 'http_only'])
+  if (process.env.MOFU_WATCH_UDID) {
+    const results = resolve(folder, 'watch.xcresult')
+    run(
+      'xcodebuild',
+      [
+        'test',
+        '-quiet',
+        '-scheme',
+        'MofuSync-Package',
+        '-destination',
+        'id=' + process.env.MOFU_WATCH_UDID,
+        '-parallel-testing-enabled',
+        'NO',
+        '-derivedDataPath',
+        resolve(folder, 'watch'),
+        '-resultBundlePath',
+        results,
+      ],
+      {
+        TEST_RUNNER_MOFU_TEST_SERVER: server,
+        TEST_RUNNER_MOFU_TEST_TOKEN: token,
+      },
+    )
+    type Test = { name: string; nodeType: string; result: string; children?: Test[] }
+    const log = execFileSync('xcrun', ['xcresulttool', 'get', 'test-results', 'tests', '--path', results], {
+      encoding: 'utf8',
+    })
+    const summary: { devices: { deviceId: string; platform: string }[]; testNodes: Test[] } = JSON.parse(log)
+    assert.ok(summary.devices.some((d) => d.deviceId === process.env.MOFU_WATCH_UDID && d.platform === 'watchOS Simulator'))
+    const passed = new Set<string>()
+    function visit(node: Test) {
+      if (node.nodeType === 'Test Case' && node.result === 'Passed') passed.add(node.name)
+      node.children?.forEach(visit)
+    }
+    summary.testNodes.forEach(visit)
+    for (const name of [...swiftTests, 'notebookWalkthrough', 'flushWithoutOpeningScreens'])
+      assert.ok(passed.has(name + '()'), 'Missing watchOS test ' + name)
+    console.log('watchOS HTTPS, offline queue, backup recovery, partial sync and pending write flush passed.')
+  }
+}
+const folder = mkdtempSync(resolve(tmpdir(), 'mofu-https-'))
+let deploying = false
+try {
+  const secrets = resolve(folder, 'secrets.json')
+  writeFileSync(secrets, JSON.stringify({ DEMO_TOKEN: token }), { mode: 0o600 })
+  command('deploy', '--dry-run')
+  const config = JSON.parse(readFileSync(resolve(cwd, '.cloudflare/output/v1/workers/default/worker.config.json'), 'utf8'))
+  assert.equal(config.name, name)
+  assert.equal(config.env.NOTEBOOKS.worker, name)
+  assert.equal(config.env.DEMO_TOKEN.type, 'secret')
+  assert.ok(missing(), 'Refusing to replace a Worker')
+  deploying = true
+  const output = command('deploy', '--prebuilt', '--secrets-file', secrets)
+  const origin = new RegExp('https://' + name + '[.][a-z0-9-]+[.]workers[.]dev', 'i').exec(output)?.[0]
+  if (!origin) throw new Error('Could not find the new Worker URL. ' + output.slice(-500))
+  console.log('Temporary test Worker deployed.')
+  await check(origin + '/sync')
+} finally {
+  rmSync(folder, { recursive: true, force: true })
+  if (deploying) {
+    try {
+      if (!missing()) command('workers', 'delete', name, '--force')
+      assert.ok(missing())
+      console.log('Temporary Worker deleted and absence confirmed.')
+    } catch (error) {
+      console.error('Check cleanup of ' + name)
+      throw error
+    }
+  }
+}

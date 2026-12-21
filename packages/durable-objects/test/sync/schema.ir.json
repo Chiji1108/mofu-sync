@@ -1,0 +1,418 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "name": "members",
+      "columns": [
+        {
+          "name": "user_id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "role",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "app",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "user_id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "app"
+      }
+    },
+    {
+      "name": "tasks",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "title",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "due_at",
+          "kind": "integer",
+          "nullable": true,
+          "local": false
+        },
+        {
+          "name": "labels",
+          "kind": "text",
+          "nullable": false,
+          "local": false,
+          "default": "[]"
+        },
+        {
+          "name": "done",
+          "kind": "boolean",
+          "nullable": false,
+          "local": false,
+          "default": false
+        },
+        {
+          "name": "votes",
+          "kind": "counter",
+          "nullable": false,
+          "local": false,
+          "default": 0
+        },
+        {
+          "name": "notes",
+          "kind": "bytes",
+          "nullable": true,
+          "local": false,
+          "payload": "yjs"
+        },
+        {
+          "name": "size",
+          "kind": "text",
+          "nullable": false,
+          "local": false,
+          "default": "small"
+        },
+        {
+          "name": "tags",
+          "kind": "set",
+          "nullable": false,
+          "local": false,
+          "default": "[]"
+        },
+        {
+          "name": "fields",
+          "kind": "map",
+          "nullable": false,
+          "local": false,
+          "default": "{}"
+        },
+        {
+          "name": "app",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "app"
+      }
+    },
+    {
+      "name": "log",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "line",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "app",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "app"
+      }
+    },
+    {
+      "name": "files",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "file",
+          "kind": "attachment",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "room",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "room"
+      }
+    },
+    {
+      "name": "users",
+      "columns": [
+        {
+          "name": "userId",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "workspace",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "userId"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "workspace"
+      }
+    },
+    {
+      "name": "jobs",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "title",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "done",
+          "kind": "boolean",
+          "nullable": false,
+          "local": false,
+          "default": false
+        },
+        {
+          "name": "assignee",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        },
+        {
+          "name": "workspace",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "workspace"
+      }
+    },
+    {
+      "name": "messages",
+      "columns": [
+        {
+          "name": "id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "channel",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "author",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "body",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "workspace",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "workspace"
+      }
+    },
+    {
+      "name": "talks",
+      "columns": [
+        {
+          "name": "channel",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "userId",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "last",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "unread",
+          "kind": "integer",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "workspace",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "channel",
+        "userId"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "workspace"
+      }
+    },
+    {
+      "name": "my_tasks",
+      "columns": [
+        {
+          "name": "workspace",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "task_id",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "title",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "done",
+          "kind": "boolean",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "person",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "workspace",
+        "task_id"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "person"
+      }
+    },
+    {
+      "name": "my_talks",
+      "columns": [
+        {
+          "name": "workspace",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "channel",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "last",
+          "kind": "text",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "unread",
+          "kind": "integer",
+          "nullable": false,
+          "local": false
+        },
+        {
+          "name": "person",
+          "kind": "text",
+          "nullable": true,
+          "local": false
+        }
+      ],
+      "key": [
+        "workspace",
+        "channel"
+      ],
+      "indexes": [],
+      "sync": {
+        "actor": "person"
+      }
+    }
+  ]
+}

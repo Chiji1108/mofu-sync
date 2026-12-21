@@ -2,7 +2,7 @@
 
 import type { Definition, Reference } from '@mofu-sync/definition'
 import type { Merged } from '@mofu-sync/definition/merge'
-import type { Transactions } from './device.ts'
+import type { Run, Transactions } from './device.ts'
 
 /**
  * A value that changes: what it is now, and a call on each change. It is
@@ -19,7 +19,7 @@ export type Live<T> = {
 
 // ------------------------------------------------------------- tables
 
-/** What is read of a Drizzle table's type. */
+/** What is read of a generated table's type. */
 export type Table = { readonly $inferSelect: object; readonly _: { readonly name: string; readonly columns: object } }
 type TableIn<D extends Definition> = D['manifest']['tables'][number]
 type SyncedName<D extends Definition> = TableIn<D>['name']
@@ -28,15 +28,21 @@ type ActorColumn<D extends Definition> = D['manifest']['actor']
 
 /** Says where the app's tables do not fit the definitions: the columns by name, with the one for the sync actor. */
 type Fits<S, D extends Definition> = {
-  [K in keyof S]: string extends SyncedName<D> ? S[K] // a definition read as data, whose tables the compiler does not know
+  [K in keyof S]: string extends SyncedName<D>
+    ? S[K] // a definition read as data, whose tables the compiler does not know
     : S[K] extends Table
-    ? S[K]['_']['name'] extends SyncedName<D>
-      ? [Misfit<S[K], Holding<D, S[K]['_']['name']>>] extends [never] ? S[K] : { 'does not fit the definition': Misfit<S[K], Holding<D, S[K]['_']['name']>> }
+      ? S[K]['_']['name'] extends SyncedName<D>
+        ? [Misfit<S[K], Holding<D, S[K]['_']['name']>>] extends [never]
+          ? S[K]
+          : { 'does not fit the definition': Misfit<S[K], Holding<D, S[K]['_']['name']>> }
+        : S[K]
       : S[K]
-    : S[K]
 }
 type Holding<D extends Definition, N> = D extends Definition ? (N extends SyncedName<D> ? D : never) : never
-type Misfit<T extends Table, D extends Definition> = Differ<keyof T['_']['columns'], DefinitionOf<D, T>['columns'][number]['name'] | ActorColumn<D>>
+type Misfit<T extends Table, D extends Definition> = Differ<
+  keyof T['_']['columns'],
+  DefinitionOf<D, T>['columns'][number]['name'] | ActorColumn<D>
+>
 type Differ<A, B> = Exclude<A, B> | Exclude<B, A>
 
 // ------------------------------------------------------ what it sits on
@@ -49,6 +55,13 @@ export type Database<X = unknown> = Transactions<X> & {
    * no sooner than they are shown.
    */
   committed(listener: () => void): () => void
+  /** An optional read snapshot that can coexist with WAL writers. */
+  readTransaction?: Transactions<X>['transaction']
+  /** Optional fine-grained notifications for local ORM queries. */
+  observe?(tables: string[], changed: () => void): () => void
+  /** For drivers with table notifications, discover dependencies outside
+   * the installed schema in a raw SELECT. Include tables read by indexes. */
+  readTables?(sql: Run, query: string): Promise<string[]>
   /** Run by one at a time of those that have the database open: the one that sends and receives. It ends when the promise it gives does. */
   alone(run: () => Promise<void>): Promise<void>
   /** What those that have the database open say to one another. One that has it to itself needs none. */
@@ -100,8 +113,13 @@ export type Options<S, D extends readonly Definition[], X = unknown> = {
   schema: S & Fits<S, D[number]>
   /** What `mofu generate` wrote for this app. */
   definitions: D
-  /** Where the app's Worker has `routeSync`. */
+  /** The HTTPS base URL of `routeSync`, or a relative browser path. HTTP is for loopback tests only. */
   server: string
+  /** Use a WebSocket for live updates and presence. By default all sync uses HTTP POST. */
+  realtime?: boolean
+  /** How often to refresh a held actor over HTTP, in milliseconds. Defaults to 30 seconds.
+   * Set to false to refresh only on hold, retry, writes and explicit page requests. */
+  pollInterval?: number | false
   /**
    * What the app's Worker knows the person by, asked for before each
    * connection. Null where nobody is signed in: the actor is then
@@ -196,10 +214,19 @@ export type Partition = {
 }
 
 /** A table that is partitioned or held by the page, and which partition of it. */
-export type PartitionOf<D extends Definition, T extends Table> = [
-  table: DefinitionOf<D, T> extends { readonly partitionBy: string } | { readonly paged: true } ? T : { 'held whole, or not of this actor': T['_']['name'] },
-  ...value: DefinitionOf<D, T> extends { readonly partitionBy: string } ? [value: string | number] : [],
-]
+export type PartitionOf<D extends Definition, T extends Table> =
+  string extends SyncedName<D>
+    ? [table: T, value?: string | number]
+    : [
+        table: [DefinitionOf<D, T>] extends [never]
+          ? never
+          : DefinitionOf<D, T> extends { readonly partitionBy: string } | { readonly paged: true }
+            ? T
+            : { 'held whole, or not of this actor': T['_']['name'] },
+        ...value: DefinitionOf<D, T> extends { readonly partitionBy: infer K extends string }
+          ? [value: K extends keyof T['$inferSelect'] ? T['$inferSelect'][K] & (string | number) : string | number]
+          : [],
+      ]
 
 // --------------------------------------------- what is not in a table
 
@@ -256,6 +283,8 @@ export type Actor<D extends Definition, X = unknown> = {
    * Changes still to send are sent if the server lets the person in.
    */
   retry: () => void
+  /** Refresh and wait for the writes pending at entry. An AbortSignal can bound offline waits. */
+  sync(options?: Waiting): Promise<void>
   /** Of the tables that are held whole. */
   status: Live<Status>
   connection: Live<Connection>
@@ -341,6 +370,8 @@ export type Failure =
 /** What `mofu()` gives back. */
 export type Mofu<S, D extends readonly Definition[], X = unknown> = {
   /** The sync actor of this kind and this id. */
+  /** Cancel connections and release this client's resources. */
+  close(): void
   actor<K extends D[number]>(definition: K, id: string): Actor<K, X>
   /**
    * The changes the server did not apply, one at a time. The listener runs in one transaction with the forgetting of the

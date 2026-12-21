@@ -34,9 +34,38 @@ export function usePartition<D extends Definition, T extends Table>(
 } {
   // A table held by the page and not partitioned has no value.
   const [table, value] = of as unknown[]
-  const partition = useMemo(() => actor.partition(...of), [actor, table, value])
+  const partition = useMemo(() => actor.partition<T>(...of), [actor, table, value])
   useEffect(() => partition.hold(), [partition])
   const { loadNewest, loadOlder, loadNewer, loadAround } = partition
   const ranges = useLive(partition.ranges)
-  return { status: useLive(partition.status), ranges, hasOlder: ranges.at(-1)?.hasOlder ?? false, loadNewest, loadOlder, loadNewer, loadAround, partition }
+  return {
+    status: useLive(partition.status),
+    ranges,
+    hasOlder: ranges.at(-1)?.hasOlder ?? false,
+    loadNewest,
+    loadOlder,
+    loadNewer,
+    loadAround,
+    partition,
+  }
+}
+
+/** Subscribe to a generated query for this component's lifetime. Include
+ * all values used to build it in dependencies, just like useMemo. */
+export function useQuery<T>(
+  query: () => { watch(): Live<{ state: 'loading' } | { state: 'ready'; value: T[] } | { state: 'error'; error: unknown }> },
+  dependencies: readonly unknown[],
+) {
+  const result = useLive(useMemo(() => query().watch(), dependencies))
+  if (result.state === 'error') throw result.error
+  return { data: result.state === 'ready' ? result.value : [], status: result.state }
+}
+
+/** Subscribe to a scalar, joined row or multi-table snapshot. Use an
+ * explicit loading state so a missing row is a successful result. */
+export function useRequest<T>(
+  request: () => { watch(): Live<{ state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; error: unknown }> },
+  dependencies: readonly unknown[],
+) {
+  return useLive(useMemo(() => request().watch(), dependencies))
 }

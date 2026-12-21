@@ -1,14 +1,10 @@
-import { migrate } from 'drizzle-orm/durable-sqlite/migrator'
-import { mofu, SyncActor } from '@mofu-sync/durable-objects'
-import migrations from './drizzle/migrations.js'
-import { person } from './sync.ts'
+import { actor, resolve, SyncActor } from '@mofu-sync/durable-objects'
+import { person } from './schema.ts'
 
-// Named by the person's user id, and theirs alone.
 export class PersonActor extends SyncActor {
-  mofu = mofu(this.ctx, {
-    definition: person,
-    migrate: (db) => migrate(db, migrations),
+  mofu = actor(this.ctx, person, {
     connect: (identity) => (identity === this.ctx.id.name ? 'write' : null),
-    write: { lists: 'anyone', todos: 'anyone' },
+    writes: { lists: 'anyone', todos: 'anyone' },
+    resolutions: { todos: { done: resolve.any() } },
   })
 }

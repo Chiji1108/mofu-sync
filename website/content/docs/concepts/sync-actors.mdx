@@ -15,9 +15,18 @@ sleeps.
 You declare each *kind* of sync actor once, from the tables it contains. The example app has two kinds: a workspace, and
 a person's own data.
 
-```ts title="server/sync.ts"
-export const workspace = define('workspace', schema)
-export const person = define('person', personSchema)
+```ts title="server/mofu.schema.ts"
+const sync = 'workspace'
+// ...
+members: table({ workspace, userId: text(), role: text() }, { key: ['workspace', 'userId'], sync }),
+// ...
+my_tasks: table(
+  { person: text(), workspace, taskId: text(), title: text(), done: boolean() },
+  {
+    key: ['workspace', 'taskId'],
+    sync: 'person',
+  },
+),
 ```
 
 A single actor is a kind plus an id: the workspace `3f9c…`. Your app chooses the id, and the actor exists from the first
@@ -26,7 +35,7 @@ time it is named.
 ## How a device uses an actor
 
 A device names the actors it wants and **holds** them while it displays them. Holding an actor is what connects to it:
-Mofu opens a socket to each held actor and writes its rows into your app's own tables. When you release an actor, its
+Mofu periodically requests changes over HTTPS or uses an optional socket and writes its rows into your app's own tables. When you release an actor, its
 rows stay on the device. To remove them, call `removeFromDevice()`.
 
 ```tsx
@@ -40,7 +49,7 @@ at once: every workspace the person belongs to, plus their own data.
 
 ## Identity
 
-Mofu has no users, groups or roles. It knows only an **identity**: a string that your app's own sign-in provides for
+Mofu uses a stable **identity** from your login system for
 whoever is making the request. Your Worker supplies the identity with each request and routes the request to the right
 actor:
 
@@ -48,7 +57,7 @@ actor:
 app.all('/sync/*', (c) =>
   routeSync(c.req.raw, {
     actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
-    identity: c.get('identity'),
+    authenticate: access(c.env).authenticate,
     bucket: c.env.FILES,
   }),
 )
@@ -82,5 +91,5 @@ A row can't move from one actor to another. To move it, delete it from one actor
 ## Next steps
 
 - Guide: [Reach every sync actor, and end one](/docs/guides/reach-every-actor)
-- Reference: [`mofu(ctx, options)`](/docs/reference/server#mofuctx-options), [a sync actor on a device](/docs/reference/client#a-sync-actor)
+- Reference: [`actor(ctx, project, options)`](/docs/reference/server#functions), [a sync actor on a device](/docs/reference/client#a-sync-actor)
 - Internals: [The app's sync actors](/docs/architecture/actors), [From one sync actor to another](/docs/architecture/actor-to-actor)

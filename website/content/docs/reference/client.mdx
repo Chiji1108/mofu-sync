@@ -1,7 +1,9 @@
 ---
-title: Client API
+title: Sync client
 description: The TypeScript client's API, generated from its types.
 ---
+
+For generated queries, see [the SDK guide](/docs/sdk/clients). This page covers the lower-level TypeScript client used by the generated ORM. Sync defaults to HTTPS POST. Pass `realtime: true` for a full socket with presence and broadcasts. To request a fresh pass without a long-lived hold, call `await actor.sync({ signal })`. Set `pollInterval` in milliseconds or use `false` to disable periodic pulls.
 
 <Callout title="Not released" type="warn">
 These tables are generated from the types of `@mofu-sync/client` and may change before the first release.
@@ -14,15 +16,16 @@ app sees while a write waits is in [Offline and pending](/docs/concepts/offline-
 
 ## Functions
 
+Use [generated `open`](/docs/reference/orm) in an application. These lower-level types also serve custom SQLite adapters.
+
 | Function | Package | Returns |
 | --- | --- | --- |
 | `mofu(options)` | `@mofu-sync/client` | The client, once the app's database is open |
 | `sqlocal(client)` | `@mofu-sync/sqlocal` | The `database` option, from a SQLocal client |
-| `migrations(client, files)` | `@mofu-sync/sqlocal` | A `migrate` for an app that has none of its own. Runs Drizzle Kit's SQL files once each, in order, and counts them in SQLite's `user_version` |
 | `opfs(options)` | `@mofu-sync/opfs` | The `attachments` option: a directory in the browser's own file system |
 | `yjs()` | `@mofu-sync/yjs` | For the `formats` option: the library for columns that merge as Yjs documents |
-| `arrival(table, actor)` | `@mofu-sync/drizzle` | An expression for the app's own queries: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
-| `isPending(table, actor)` | `@mofu-sync/drizzle` | An expression for the app's own queries: whether the server has yet to answer a write to the row ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)) |
+| `arrival(table)` | `@mofu-sync/orm` | An expression for the app's own queries: the order in which rows reached the server ([The order rows arrived in](/docs/architecture/device#the-order-rows-arrived-in)) |
+| `isPending(table)` | `@mofu-sync/orm` | An expression for the app's own queries: whether the server has yet to answer a write to the row ([What the server has not answered](/docs/architecture/device#what-the-server-has-not-answered)) |
 | `usePartition`, `useActor`, `useLive` | `@mofu-sync/react` | [For a React screen](#in-react) |
 | The same three | `@mofu-sync/vue`, `@mofu-sync/svelte`, `@mofu-sync/solid` | [For a screen in Vue, Svelte or Solid](#in-vue-svelte-and-solid) |
 
@@ -61,7 +64,6 @@ await workspace.atomic(async (tx) => {
 })
 ```
 
-- With `@mofu-sync/sqlocal`, `tx` is SQLocal's transaction: `tx.query` runs a statement built with Drizzle, and `tx.sql` runs one written by hand.
 - A write that cannot be kept together with the others fails, and the transaction fails with it:
   - a write to a row of another sync actor;
   - a write to a document (a merging column), or an insert of a row whose document is not empty;

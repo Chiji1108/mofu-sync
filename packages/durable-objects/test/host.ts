@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { createServer, type AddressInfo } from 'node:net'
+import { createInterface } from 'node:readline'
+import type { Readable } from 'node:stream'
 import { buildSync } from 'esbuild'
 import * as workerd from 'workerd'
 import type { Ask, Change, FromDevice, Operation, Page, Result, Value, Welcome } from '@mofu-sync/server'
@@ -22,10 +23,10 @@ const build = (script: Script) => {
   return built.get(script)!
 }
 
-const config = (port: number, actors: [binding: string, name: string][], flags: string[]) => `using Workerd = import "/workerd/workerd.capnp";
+const config = (actors: [binding: string, name: string][], flags: string[]) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [(name = "main", worker = .actor), (name = "disk", disk = (path = "do", writable = true))],
-  sockets = [(name = "http", address = "127.0.0.1:${port}", http = (), service = "main")]
+  sockets = [(name = "http", address = "127.0.0.1:0", http = (), service = "main")]
 );
 const actor :Workerd.Worker = (
   modules = [(name = "actor.js", esModule = embed "actor.js")],
@@ -36,14 +37,6 @@ const actor :Workerd.Worker = (
   bindings = [${actors.map(([binding, name]) => `(name = "${binding}", durableObjectNamespace = "${name}")`).join(', ')}]
 );
 `
-const freePort = () => new Promise<number>((done) => {
-  const s = createServer()
-  s.listen(0, '127.0.0.1', () => {
-    const { port } = s.address() as AddressInfo
-    s.close(() => done(port))
-  })
-})
-
 /** workerd with the test's actor in it, its storage in a folder. */
 export class Host {
   folder: string
@@ -58,22 +51,52 @@ export class Host {
     mkdirSync(`${folder}/do`)
     writeFileSync(`${folder}/actor.js`, build(script))
   }
+  private closed?: Promise<void>
   async start() {
-    const port = await freePort()
-    this.at = `127.0.0.1:${port}`
-    writeFileSync(`${this.folder}/config.capnp`, config(port, this.actors, this.flags))
-    this.process = spawn((workerd as unknown as { default: { default: string } }).default.default, ['serve', 'config.capnp', '--experimental'], { cwd: this.folder, stdio: process.env.LOG ? 'inherit' : 'ignore' })
-    for (let up = false; !up; ) {
-      up = await fetch(`http://${this.at}/up`).then(() => true, () => false)
-      if (!up) await new Promise((r) => setTimeout(r, 20))
+    writeFileSync(`${this.folder}/config.capnp`, config(this.actors, this.flags))
+    // Let workerd bind its own ephemeral port. Probing an unused port and
+    // reopening it races the other suites and can send requests to a peer.
+    const output = process.env.LOG ? 'inherit' : 'ignore'
+    const child = this.process = spawn(
+      (workerd as unknown as { default: { default: string } }).default.default,
+      ['serve', 'config.capnp', '--experimental', '--control-fd=3'],
+      { cwd: this.folder, stdio: ['ignore', output, output, 'pipe'] },
+    )
+    this.closed = new Promise((done) => child.once('close', () => done()))
+    const control = createInterface({ input: child.stdio[3] as Readable })
+    try {
+      this.at = await new Promise<string>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out starting workerd. Use LOG=1 to see its output.')), 15_000)
+        child.once('error', reject)
+        child.once('close', (code, signal) => {
+          clearTimeout(timeout)
+          reject(new Error(`workerd exited during startup (${signal ?? code}). Use LOG=1 to see its output.`))
+        })
+        control.on('line', (line) => {
+          try {
+            const event = JSON.parse(line)
+            if (event.event === 'listen' && event.socket === 'http' && event.port > 0) {
+              clearTimeout(timeout)
+              resolve('127.0.0.1:' + event.port)
+            }
+          } catch (error) {
+            reject(error)
+          }
+        })
+      })
+      return this
+    } catch (error) {
+      await this.stop()
+      throw error
+    } finally {
+      control.close()
     }
-    return this
   }
   async stop() {
-    const ended = new Promise((done) => this.process!.once('exit', done))
     // At once, as when the machine goes.
-    this.process!.kill('SIGKILL')
-    await ended
+    this.process?.kill('SIGKILL')
+    await this.closed
+    this.process = undefined
   }
   async tell(what: string, about: object = {}) {
     return (await fetch(`http://${this.at}/do/${what}`, { method: 'POST', body: JSON.stringify(about) })).json() as Promise<any>

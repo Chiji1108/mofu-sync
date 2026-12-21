@@ -1,0 +1,120 @@
+{
+  "actor": "workspace",
+  "tables": [
+    {
+      "name": "users",
+      "key": [
+        "userId"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "jobs",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "done",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "assignee",
+          "type": "text",
+          "nullable": true,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "messages",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "author",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "talks",
+      "key": [
+        "channel",
+        "userId"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "last",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "unread",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    }
+  ]
+}

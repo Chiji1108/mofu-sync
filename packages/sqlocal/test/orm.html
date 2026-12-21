@@ -1,0 +1,9 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Generated Mofu ORM in a browser</title>
+<pre id="out">running</pre>
+<script type="module">
+  const fail = e => document.querySelector('#out').textContent += '\n' + (e?.stack || e) + '\nfailed'
+  window.addEventListener('unhandledrejection', e => fail(e.reason))
+  import('./orm.ts').catch(fail)
+</script>

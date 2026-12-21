@@ -1,81 +1,49 @@
 ---
 title: CLI
-description: What mofu generate, mofu check and mofu breaking do, their options, and their exit codes.
+description: Initialize a project, adopt an existing file, review migrations and check generated code.
 ---
 
-<Callout title="Not released" type="warn">
-`mofu` is the command that `@mofu-sync/cli` provides. It may change before the first release.
-</Callout>
+Run `pnpm exec mofu` inside a package with `@mofu-sync/cli`. Pass `--config path/to/mofu.config.ts` to use a different project file. The configuration imports your schema in Node. Run it only from trusted code. Output paths resolve relative to the configuration.
 
-All three commands read a single file, `mofu.config.ts`, from the directory you run them in.
+## Commands
 
-| Command | Description |
+| Command | Effect |
 | --- | --- |
-| `mofu generate` | Writes each definition's manifest and the file each client reads |
-| `mofu generate --check` | Writes nothing. Fails if the committed files differ from what it would write |
-| `mofu generate --watch` | Writes them again whenever the configuration, or a file it imports, changes |
-| `mofu check` | Runs the devices' migrations and compares the resulting tables with the definitions |
-| `mofu breaking --against <commit>` | Reports every change that would break an app built at that commit |
+| `mofu init` | Create an editable todo schema and configuration for TypeScript and the server in a fresh folder. |
+| `mofu pull --from file.sqlite` | Read the SQLite schema, report ambiguities and write a [baseline](/docs/sdk/sqlite). Defaults to all targets. |
+| `mofu migrate --name change` | Plan device and actor SQL, record a migration and regenerate SDKs. |
+| `mofu migrate --name change --device-sql upgrade.sql` | Use reviewed SQL for the device side of a [manual migration](/docs/guides/existing-data). |
+| `mofu generate` | Generate selected SDKs, the Schema IR and per-actor contracts. Read the [extension dependency list](/docs/sdk/extensions) when present. |
+| `mofu generate --watch` | Regenerate on changes to the configuration or its imports. |
+| `mofu generate --check` | Compare configured outputs without overwriting them. |
+| `mofu check` | Execute migration history on fresh SQLite and validate the result for the device and every actor. |
+| `mofu check --from app.sqlite` | [Rehearse a device upgrade](/docs/sdk/sqlite#rehearse-the-upgrade) on a temporary SQLite backup. Compare row counts, values against the schema, integrity and foreign keys. |
+| `mofu check --from app.sqlite --preserve-data` | Verify that all original application rows and column values, including duplicates and SQLite storage classes, survive. Use this for additive migrations. |
+| `mofu breaking --against COMMIT` | Compare the current schema's actor manifests against a Git revision. Use the same manifests directory. |
 
-| Option | Description |
-| --- | --- |
-| `--config <file>` | Path to the configuration. Defaults to `mofu.config.ts`. Paths inside it are relative to that file |
-
-## Exit codes
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | Nothing was found |
-| 1 | Something was found: an out-of-date file, a table that differs, a change that breaks an older app |
-| 2 | The command could not check: no configuration, a commit that does not exist, a manifest that cannot be read, an invalid argument |
-
-This lets a script tell "the answer is no" from "there was no answer". In a terminal the output is colored. In a pipe,
-in CI, or with `NO_COLOR` set, it is the same text without color.
+`init` and `pull` accept `--targets server,typescript,swift,kotlin,rust`. Select any subset by name. Neither command installs platform dependencies. `--help` prints usage.
 
 ## Configuration
 
-```ts title="quickstart/mofu.config.ts"
-export default config({ definitions: [list], manifests: './sync', generate: { typescript: './src/sync.gen.ts' }, migrations: ['./drizzle'] })
+```ts title="server/mofu.config.ts"
+import { project } from '@mofu-sync/cli'
+import schema from './mofu.schema.ts'
+
+export default project({
+  schema,
+  manifests: '../sync',
+  generate: {
+    server: './schema.ts',
+    typescript: '../web/src/sync.gen.ts',
+    swift: '../ios/Sources/Workspace/Sync.gen.swift',
+    kotlin: { file: '../android/src/main/kotlin/SyncGen.kt', package: 'dev.mofusync.example.workspace' },
+    rust: '../desktop/src/sync_gen.rs',
+  },
+})
 ```
 
-<auto-type-table path="../../../../packages/cli/src/index.ts" name="Config" />
+The optional `manifests` and `migrations` directories default to `sync` and `migrations`. Keep the schema and generated files in source control. A JSON schema describes codecs and synchronization. Worker authorization and runtime callbacks stay in application code.
 
-## `mofu generate`
+## Continuous integration
 
-Writes one `<actor>.json` per definition into `manifests`, and one file per platform listed in `generate`. A file that
-is already up to date is left untouched. Commit all of them: each client is built from its file, and `mofu breaking`
-reads the manifests of older commits.
-
-`--watch` runs until you stop it. Do not combine it with `--check`.
-
-## `mofu check`
-
-Runs the `.sql` files in each `migrations` directory, in filename order, against an empty database. It then compares
-the resulting tables with the definitions and reports each difference. Use it for a device's migrations. A sync actor's
-migrations are run by the actor.
-
-## `mofu breaking`
-
-```bash
-mofu breaking --against v1.4.0
-```
-
-Reads every manifest committed at that commit and compares each one with the current definition of the same sync
-actor. It reports every change that would break an app built at that commit, and exits with 1 if it finds any.
-
-| Not breaking | Breaking |
-| --- | --- |
-| Adding a table | Removing a table or a column |
-| Adding a nullable column | Adding a column that is not nullable |
-| | Changing a column's type, nullability or kind |
-| | Changing a key, a partition, paging or a parent |
-| | Removing or renaming a sync actor |
-
-- **It reads manifests only.** A manifest does not record how a value is resolved, so a changed `resolve` rule goes
-  undetected.
-- **A non-nullable column is reported even when the server's table has a default**, because a manifest does not record
-  defaults.
-- **A commit with no manifest is an error**, not "nothing to compare".
-
-A sync actor applies the same rule to `alsoAccept`, the older manifests it still accepts
-([Change a synced table](/docs/guides/change-tables)).
+Run `generate --check`, `check`, the compiler for each selected target and the application's integration tests. `breaking` exits with 0 for a compatible comparison, 1 for a breaking change or 2 if the comparison could not be made. It cannot determine whether a policy change is safe. [Change a schema](/docs/guides/change-tables) covers rollout.

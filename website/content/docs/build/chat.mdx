@@ -1,0 +1,91 @@
+---
+title: Page through a conversation
+description: Order messages, load a missing range, and send files and reactions.
+---
+
+A workspace may have years of messages. A device needs only the channels on screen and the pages the reader chooses. Rows such as reactions and file references travel with their parent message.
+
+## Partition and page the table
+
+```ts title="server/mofu.schema.ts"
+const child = { actor: sync, parent: { table: 'messages', by: ['messageId'] as 'messageId'[] } }
+// ...
+messages: table(
+  { workspace, id: text(), channelId: text(), author: text(), body: text() },
+  {
+    key: 'id',
+    sync: { actor: sync, partitionBy: 'channelId', paged: true },
+    indexes: { messages_by_channel: ['channelId'] },
+  },
+),
+// ...
+reactions: table(
+  { workspace, messageId: text(), userId: text(), emoji: text() },
+  {
+    key: ['messageId', 'userId', 'emoji'],
+    sync: child,
+  },
+),
+```
+
+The workspace is the authorization boundary. A partition narrows the data a member requests. Use visibility or a separate actor for private messages.
+
+## Load a page and observe the rows
+
+```tsx title="web/src/Channel.tsx"
+const { status, ranges, hasOlder, loadOlder, loadNewer, partition: channel } = usePartition(workspace, messages, id)
+// ...
+const { data: rows, status: read } = useQuery(
+  () =>
+    db
+      .from(messages)
+      .where({ channelId: id })
+      .orderBy(arrival(messages).asc().nullsLast())
+      .select({ ...messages.c, arrival: arrival(messages), pending: isPending(messages) }),
+  [id],
+)
+```
+
+`usePartition` holds a channel. The screen also calls `openChannel`, which asks for the newest page and, if present, the range around the user's read marker. `ranges` and `hasOlder` describe coverage. A short local result alone cannot tell you whether the server has older messages.
+
+A server arrival number gives an order within the actor. A new offline message has no arrival yet, so it sorts last. `isPending` also covers an edit to an existing message. A confirmed post can leave a device that has no loaded page covering it. Request the page before updating a row by local query.
+
+## Edit or react offline
+
+```ts title="web/src/messages.ts"
+export async function send(workspace: string, channelId: string, body: string) {
+  await db.insert(messages, { id: crypto.randomUUID(), workspace, channelId, author: me, body })
+}
+// ...
+export async function edit(id: string, body: string) {
+  await db.from(messages).where({ id }).update({ body })
+}
+// ...
+export async function react(workspace: string, messageId: string, emoji: string) {
+  // The key is the message, the person and the emoji: the same reaction made on two devices is one row.
+  await db.insert(reactions, { workspace, messageId, userId: me, emoji }, { onConflict: 'ignore' })
+}
+```
+
+The reaction key includes the author and emoji. Inserting the same reaction twice on one device is harmless. The server checks the author of every write. Use [failed changes](/docs/guides/show-sync-status) to preserve text that could not be saved.
+
+## Send an attachment
+
+```ts title="web/src/files.ts"
+const file = await workspace.attachments.create(picked, { meta: media })
+const small = poster && (await workspace.attachments.create(poster))
+const messageId = crypto.randomUUID()
+// The message and its file, as one transaction.
+await db.transaction(async (tx) => {
+  await tx.insert(messages, { id: messageId, workspace: workspace.id, channelId, author: me, body: '' })
+  await tx.insert(files, { id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small })
+})
+```
+
+The browser stores bytes in OPFS. The [attachments protocol](/docs/concepts/attachments) transfers them to R2 separately from the reference. A receiver can see the row while the bytes are still uploading. This local transaction keeps the message and its reference together on the device. Use an atomic change if the server must also accept both or neither.
+
+## Optional live features
+
+Workspace enables a socket for presence and transient broadcasts. The Worker applies its relay policy to the typing indicator. Presence is ephemeral. Save durable information such as the read marker as a normal row.
+
+Continue to [native clients](/docs/build/native-apps).

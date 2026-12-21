@@ -3,9 +3,10 @@ name = "workspace-desktop"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "The example app on a desktop: Dana's. It compiles against the proposed API; nothing runs yet."
+description = "A local SQLite task list for the Workspace Worker"
 
 [dependencies]
-mofu-seaorm = { path = "../../../packages/api/rust" }
-sea-orm = { version = "2.0", features = ["sqlx-sqlite", "runtime-tokio", "macros"] }
-tokio = { version = "1", features = ["sync", "rt", "macros"] }
+futures-util = "0.3"
+mofu-sync = { path = "../../../native/rust" }
+mofu-rich-text = { path = "../../../native/extensions/rich-text" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }

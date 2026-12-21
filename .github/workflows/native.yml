@@ -1,18 +1,6 @@
 name: Native
 
-# The proposed API in Swift, Rust and Kotlin, and the example app written
-# against each, compiled. Nothing runs: there is no client behind them yet.
-on:
-  pull_request:
-    paths:
-      - packages/api/swift/**
-      - packages/api/rust/**
-      - packages/api/kotlin/**
-      - examples/workspace/ios/**
-      - examples/workspace/desktop/**
-      - examples/workspace/android/**
-      - examples/workspace/sync/**
-      - .github/workflows/native.yml
+on: pull_request
 
 concurrency:
   group: native-${{ github.ref }}
@@ -26,32 +14,52 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - name: The API
-        working-directory: packages/api/swift
-        run: swift build
-      - name: The example on an iPhone
-        working-directory: examples/workspace/ios
-        run: swift build
+      - uses: jdx/mise-action@v5
+      - run: pnpm install --frozen-lockfile
+      - run: node native/test/run.ts swift test
+      - run: swift build --package-path examples/workspace/ios
+      - name: Check the watchOS device build for WebSocket dependencies
+        run: |
+          build="$RUNNER_TEMP/mofu-build-watch"
+          xcodebuild build -quiet -scheme MofuSync-Package -configuration Release \
+            -destination 'generic/platform=watchOS' -derivedDataPath "$build" \
+            APPLICATION_EXTENSION_API_ONLY=YES CODE_SIGNING_ALLOWED=NO
+          xcrun nm -u "$build/Build/Products/Release-watchos/MofuSync.o" > "$build/symbols.txt"
+          if grep -i websocket "$build/symbols.txt"; then
+            echo "The watchOS SDK must use HTTPS only."
+            exit 1
+          fi
 
   rust:
     runs-on: ubuntu-latest
-    # No lock file is kept for these, as none is for Swift: they compile against the newest versions their manifests allow.
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
-      - name: The API
-        working-directory: packages/api/rust
-        run: mise exec rust@1.100 -- cargo check
-      - name: The example on a desktop
-        working-directory: examples/workspace/desktop
-        run: mise exec rust@1.100 -- cargo check
+      - run: pnpm install --frozen-lockfile
+      - run: mise exec rust@1.100 -- node native/test/run.ts cargo test --manifest-path native/Cargo.toml --all-features
+      - run: mise exec rust@1.100 -- cargo check --manifest-path examples/workspace/desktop/Cargo.toml
 
   kotlin:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
-      # The API is one file, compiled with the example. The runner has the Android SDK.
-      - name: The API, and the example on Android
-        working-directory: examples/workspace/android
-        run: mise exec java@25 gradle@9.9.4 -- gradle compileDebugKotlin --console=plain
+      - run: pnpm install --frozen-lockfile
+      - run: mise exec java@25 gradle@9.9.4 -- node native/test/run.ts gradle -p native/kotlin test --console=plain
+      - run: mise exec java@25 gradle@9.9.4 -- gradle -p examples/workspace/android assembleDebug lintDebug --console=plain
+      - run: mise exec java@25 gradle@9.9.4 -- gradle -p examples/notes/android assembleDebug assembleDebugAndroidTest lintDebug --console=plain
+
+  interop:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: pnpm install --frozen-lockfile
+      - name: Pass a document and an inventory ledger through four HTTP-only clients
+        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/interop.ts
+      - name: Replay concurrent changes with lost and duplicate responses
+        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/concurrent.ts
+      - name: Verify the same partial calendar on four clients
+        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/calendar.ts
+      - name: Upgrade the same existing app on four clients and sync one selected row
+        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- pnpm --dir examples/notes adopt --native

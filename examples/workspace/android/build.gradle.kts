@@ -1,26 +1,42 @@
-// The example app on Android: Charlie's. It compiles against the proposed
-// API; nothing runs yet. Build with JDK 21 and the Android SDK:
-//   ANDROID_HOME=~/Library/Android/sdk gradle compileDebugKotlin
 plugins {
+    id("org.jetbrains.kotlin.android") version "2.4.21" apply false
     id("com.android.library") version "9.5.3"
-    id("com.google.devtools.ksp") version "2.3.15"
     id("org.jetbrains.kotlin.plugin.compose") version "2.4.21"
 }
 
 android {
     namespace = "dev.mofusync.example.workspace"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig { minSdk = 26 }
     buildFeatures { compose = true }
-    // The proposed API of the Room client, compiled with the example.
-    sourceSets["main"].kotlin.srcDir("../../../packages/api/kotlin")
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
 }
 
 dependencies {
-    implementation("androidx.room3:room3-runtime:3.0.3")
-    implementation("androidx.sqlite:sqlite-bundled:2.7.1")
+    api("dev.mofusync:mofu-sync:0.0.0")
+    api("dev.mofusync:mofu-rich-text:0.0.0")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-    ksp("androidx.room3:room3-compiler:3.0.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    testImplementation("junit:junit:4.13.2")
+}
+
+tasks.withType<Test>().configureEach {
+    inputs.property("server", providers.environmentVariable("MOFU_WORKSPACE_URL").orElse(""))
+    inputs.property("workspace", providers.environmentVariable("MOFU_WORKSPACE").orElse(""))
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    testLogging { events("passed", "failed", "skipped") }
+}
+
+// Host-side tests need the JVM SQLite loader. APKs use the Android AAR.
+configurations.configureEach {
+    if (name.contains("UnitTest")) {
+        resolutionStrategy.dependencySubstitution {
+            substitute(module("androidx.sqlite:sqlite-bundled")).using(module("androidx.sqlite:sqlite-bundled-jvm:2.7.1"))
+            substitute(module("androidx.sqlite:sqlite")).using(module("androidx.sqlite:sqlite-jvm:2.7.1"))
+        }
+    }
 }

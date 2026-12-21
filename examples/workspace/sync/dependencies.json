@@ -1,0 +1,14 @@
+{
+  "typescript": [
+    "@mofu-sync/rich-text"
+  ],
+  "swift": [
+    "MofuRichText"
+  ],
+  "kotlin": [
+    "dev.mofusync:mofu-rich-text"
+  ],
+  "rust": [
+    "mofu-rich-text"
+  ]
+}

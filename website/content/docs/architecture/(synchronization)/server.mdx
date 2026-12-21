@@ -66,7 +66,7 @@ A chat is shown in the order its messages reached the server, and what
 someone has read is a position in that order. Mofu already numbers the
 rows, to split them into pages, and `arrival(table)` gives the app that
 number inside its own queries
-([the tutorial counts unread messages with it](/docs/build/read-and-unread)).
+([the tutorial counts unread messages with it](/docs/build/inbox#advance-a-read-marker)).
 So the app keeps no order of its own that could differ from the order of
 the pages.
 
@@ -200,7 +200,7 @@ This is decided now because changing it later would mean rewriting every
 row in every sync actor, at the cost of the rows written.
 
 **Rows that existed before Mofu are copied in.** A synced table starts empty, and the app's own `insert` writes
-the old rows into it as the actor starts ([Add sync to an app with existing data](/docs/guides/existing-data#on-the-server)).
+the old rows into it as the actor starts ([Add sync to an app with existing data](/docs/guides/existing-data#keep-private-data-until-sign-in)).
 
 - **It needs nothing extra from Mofu.** `mofu()` holds every event back until it has started, with the
   Durable Object's own `blockConcurrencyWhile`, and the app's migrations run inside that. What the app holds back
@@ -239,7 +239,7 @@ reads it, so however long it grows, no device ends up in a different state.
 `onChange` is the last step of the transaction that changed something: after the app's checks and writes, and before
 the commit. It runs in its own savepoint. Each of the `writers` is called in the same savepoint, before it.
 
-The rules are listed for the app in the reference ([When `onChange` is called](/docs/reference/server#when-onchange-is-called)). This is what each one
+The rules are listed for the app in the reference ([When `onChange` is called](/docs/reference/server#actor-options)). This is what each one
 means, and why.
 
 - **What it writes to the actor's database is kept with the change, or not at all.** So for the actor's own rows,

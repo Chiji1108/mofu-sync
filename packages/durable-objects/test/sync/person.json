@@ -1,0 +1,73 @@
+{
+  "actor": "person",
+  "tables": [
+    {
+      "name": "my_tasks",
+      "key": [
+        "workspace",
+        "task_id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "workspace",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "task_id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "title",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "done",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "my_talks",
+      "key": [
+        "workspace",
+        "channel"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "workspace",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "last",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "unread",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    }
+  ]
+}

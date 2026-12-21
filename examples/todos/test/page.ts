@@ -1,21 +1,23 @@
 import { SQLocal } from 'sqlocal'
-import before from '../web/drizzle/0000_before.sql?raw'
+import before from './before.sql?raw'
 import type { app as App } from './app.ts'
 
 const out = document.querySelector('#out')!
 const say = (line: string) => (out.textContent += `\n${line}`)
 const until = async (what: string, test: () => unknown) => {
-  for (const end = Date.now() + 20_000; !(await test()); await new Promise((r) => setTimeout(r, 10))) if (Date.now() > end) throw new Error(`it was waited for in vain: ${what}`)
+  for (const end = Date.now() + 20_000; !(await test()); await new Promise((r) => setTimeout(r, 10)))
+    if (Date.now() > end) throw new Error(`it was waited for in vain: ${what}`)
 }
 const is = (found: unknown, wanted: unknown, what: string) => {
-  if (JSON.stringify(found) !== JSON.stringify(wanted)) throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
+  if (JSON.stringify(found) !== JSON.stringify(wanted))
+    throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
 }
 
 const name = (what: string) => `${what}-${crypto.randomUUID().slice(0, 8)}`
 /** A device whose app has had no sync until now: its file, with what its person wrote there. The numbers are SQLite's own. */
 async function old(file: string, lists: Record<string, string[]>) {
   const was = new SQLocal({ databasePath: file })
-  await was.batch((sql) => before.split('--> statement-breakpoint').map((s) => sql(s)))
+  await was.batch((sql) => before.split('-- mofu:next').map((s) => sql(s)))
   for (const [list, titles] of Object.entries(lists)) {
     const [made] = await was.sql<{ id: number }>`insert into lists (name) values (${list}) returning id`
     await was.sql`insert into todos (listId, title, createdAt) select ${made!.id}, value, key from json_each(${JSON.stringify(titles)})`
@@ -27,14 +29,23 @@ async function old(file: string, lists: Record<string, string[]>) {
 /** A tab with the app in it. */
 async function open(file: string) {
   const frame = document.createElement('iframe')
-  const ready = new Promise<void>((done) => addEventListener('message', function on(e) { if (e.source === frame.contentWindow) removeEventListener('message', on), done() }))
+  const ready = new Promise<void>((done) =>
+    addEventListener('message', function on(e) {
+      if (e.source === frame.contentWindow) (removeEventListener('message', on), done())
+    }),
+  )
   frame.src = `/test/app.html?file=${file}`
   document.querySelector('body')!.appendChild(frame)
   await ready
   const app = (frame.contentWindow as unknown as { app: typeof App }).app
   return Object.assign(app, {
     /** What its screen shows: each todo beneath its list. */
-    shown: async () => (await app.client.sql<{ line: string }>`select lists.name || ': ' || title || iif(done, ' ✓', '') as line from todos join lists on lists.id = todos.listId order by 1`).map((r) => r.line),
+    shown: async () =>
+      (
+        await app.client.sql<{
+          line: string
+        }>`select lists.name || ': ' || title || iif(done, ' ✓', '') as line from todos join lists on lists.id = todos.listId order by 1`
+      ).map((r) => r.line),
     kill: () => frame.remove(),
   })
 }
@@ -60,7 +71,8 @@ const tests: Record<string, () => Promise<string | void>> = {
     await laptop.migrate()
     await (await laptop.startSync(who)).waitForPendingWrites()
     const both = [...here, 'Books: Dune', 'Home: lamp'].sort()
-    for (const device of [phone, laptop]) await until('each shows what both had', async () => JSON.stringify(await device.shown()) === JSON.stringify(both))
+    for (const device of [phone, laptop])
+      await until('each shows what both had', async () => JSON.stringify(await device.shown()) === JSON.stringify(both))
     // What was there before is now a row as any other.
     const [milk] = await laptop.client.sql<{ id: string }>`select id from todos where title = 'milk'`
     await laptop.todos.finish(milk!.id)
@@ -72,7 +84,6 @@ const tests: Record<string, () => Promise<string | void>> = {
     const file = await old(name('phone'), { Home: ['milk', 'bread'] })
     for (let i = 0; i < 3; i++) {
       const phone = await open(file)
-      await phone.migrate()
       await (await phone.startSync(who)).waitForPendingWrites()
       is(await phone.client.sql`select count(*) as n from mofu_outbox`, [{ n: 0 }], 'what is left to send')
       phone.kill()
@@ -99,12 +110,18 @@ const tests: Record<string, () => Promise<string | void>> = {
       const file = await old(name('phone'), { [`List ${ms}`]: many })
       const phone = await open(file)
       let done = false
-      void phone.migrate().then(() => phone.startSync(who)).then((a) => a.waitForPendingWrites()).then(() => (done = true), () => {})
+      void phone
+        .migrate()
+        .then(() => phone.startSync(who))
+        .then((a) => a.waitForPendingWrites())
+        .then(
+          () => (done = true),
+          () => {},
+        )
       await new Promise((r) => setTimeout(r, ms))
       if (!done) killed++
       phone.kill()
       const again = await open(file)
-      await again.migrate()
       await (await again.startSync(who)).waitForPendingWrites()
       again.kill()
     }

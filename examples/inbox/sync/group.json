@@ -1,0 +1,119 @@
+{
+  "actor": "group",
+  "tables": [
+    {
+      "name": "members",
+      "key": [
+        "member"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "member",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "messages",
+      "key": [
+        "id"
+      ],
+      "paged": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "author",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "sentAt",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "reads",
+      "key": [
+        "member"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "member",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "through",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "summaries",
+      "key": [
+        "member"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "member",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "author",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "preview",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "sentAt",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "unread",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    }
+  ]
+}

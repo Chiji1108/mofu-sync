@@ -1,0 +1,482 @@
+import { equalResult } from './equal.ts'
+import { ActorScope } from './scope.ts'
+import { summary, type SyncAttempt } from './summary.ts'
+export type { ActorDelivery, DeliverySummary, SyncAttempt } from './summary.ts'
+import { installRevisions, ReadRequest, type Reader } from './request.ts'
+export type { Page, PageOptions } from './page.ts'
+export type { RecordKey, RecordStatus, DeliveryIssue } from './delivery.ts'
+export { ActorScope, ScopedSession } from './scope.ts'
+export { ReadRequest, type Reader } from './request.ts'
+import { JoinedQuery, type Reference } from './relations.ts'
+export { Reference, JoinedQuery, type Joined, type Related } from './relations.ts'
+import { Projection, type Selected } from './select.ts'
+import {
+  installSchema,
+  type Database,
+  type Definition,
+  type FailedChange,
+  type Files,
+  type Live,
+  type Mofu,
+  type Run,
+} from '@mofu-sync/client'
+import type { Bundle } from '@mofu-sync/definition/schema'
+import {
+  type Column,
+  clause,
+  dependencies,
+  condition,
+  count,
+  type Select,
+  type Condition,
+  type Order,
+  type SQLValue,
+  type Patch,
+  type Insert,
+  type Table,
+  quote,
+} from './table.ts'
+import { migrate } from './migrate.ts'
+import { statement } from './statement.ts'
+export {
+  defineTable,
+  add,
+  type Table,
+  type Filter,
+  type Order,
+  type Column,
+  type SQLValue,
+  type Row,
+  type RowKey,
+  type Condition,
+} from './table.ts'
+export type { Bundle } from '@mofu-sync/definition/schema'
+export type { Element, Scalar } from '@mofu-sync/definition/merge'
+export type Attachment = import('@mofu-sync/definition').Reference<unknown>
+export { PendingChangesError, UnavailableError, AnotherIdentityError } from '@mofu-sync/client'
+
+export type OpenOptions = {
+  database: Database
+  server?: string
+  identity?: string
+  token?(): Promise<string | null>
+  realtime?: boolean
+  pollInterval?: number | false
+  attachments?: Files
+  formats?: import('@mofu-sync/definition/merge').Merged[]
+  keepDays?: number
+}
+type Row = Record<string, unknown>
+type Execute = (sql: string, args?: SQLValue[]) => Promise<Row[]>
+type ObserveRead<T> = (watchExtra: (tables: string[]) => void) => Promise<T>
+type Observe = (tables: string[], changed: () => void, dispose?: () => void) => () => void
+export type Snapshot<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; error: unknown }
+
+/** Share one read across subscribers. Coalesce invalidations while reading
+ * and never publish a result from before the most recent commit. */
+function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?: () => void): Live<Snapshot<T>> {
+  let current: Snapshot<T> = { state: 'loading' }
+  let dirty = false,
+    running = false,
+    unsubscribe: undefined | (() => void)
+  const listeners = new Set<() => void>()
+  let extra: { key: string; release: () => void } | undefined
+  const watchExtra = (names: string[]) => {
+    const key = JSON.stringify(names.sort())
+    if (!listeners.size || key === extra?.key) return
+    const next = names.length ? { key, release: observe(names, refresh) } : undefined
+    extra?.release()
+    extra = next
+  }
+  const refresh = async () => {
+    dirty = true
+    if (running) return
+    running = true
+    try {
+      while (dirty && listeners.size) {
+        dirty = false
+        let next: Snapshot<T>
+        try {
+          next = { state: 'ready', value: await read(watchExtra) }
+          if (current.state === 'ready' && equalResult(next.value, current.value)) continue
+        } catch (error) {
+          next = { state: 'error', error }
+        }
+        if (dirty || !listeners.size) continue
+        current = next
+        for (const listener of listeners) listener()
+      }
+    } finally {
+      running = false
+    }
+  }
+  // Closing an account must also discard cached rows and any read that
+  // finishes after the underlying database observer is detached.
+  const dispose = () => {
+    listeners.clear()
+    dirty = false
+    unsubscribe?.()
+    extra?.release()
+    extra = undefined
+    unsubscribe = undefined
+    current = { state: 'loading' }
+    idle?.()
+  }
+  return {
+    get current() {
+      return current
+    },
+    subscribe(listener) {
+      const wrapped = () => listener()
+      const first = !unsubscribe
+      unsubscribe ??= observe(tables, refresh, dispose)
+      listeners.add(wrapped)
+      if (first) void refresh()
+      return () => {
+        if (listeners.delete(wrapped) && !listeners.size) dispose()
+      }
+    },
+  }
+}
+export class Query<R extends object, D extends keyof R = never, A extends keyof R = never> {
+  private readonly table: Table<R, D>
+  private readonly db: Session
+  private readonly options: Select<R>
+  private readonly scope?: { kind: string; id: string }
+  constructor(db: Session, table: Table<R, D>, options: Select<R> = {}, scope?: { kind: string; id: string }) {
+    this.scope = scope
+    this.db = db
+    this.table = table
+    this.options = options
+  }
+  private selection(): Select<R> {
+    if (!this.scope) return this.options
+    const column = this.scope.kind as keyof R
+    const owner = this.table.c[column].eq(this.scope.id as R[keyof R])
+    return { ...this.options, where: this.options.where ? owner.and(this.options.where) : owner }
+  }
+  include<T extends object, ID>(reference: Reference<R, T, ID>) {
+    if (reference.source.name !== this.table.name) throw new Error('The reference belongs to ' + reference.source.name)
+    return new JoinedQuery(this.db, reference, this.selection())
+  }
+  select<const F extends Selected<R>>(fields: F) {
+    return new Selection(this.db, this.table.name, new Projection<R, F>(this.table.name, fields, this.selection()))
+  }
+  where(input: Condition<R>) {
+    const filter = condition(this.table, input)
+    return new Query<R, D, A>(
+      this.db,
+      this.table,
+      { ...this.options, where: this.options.where?.and(filter) ?? filter },
+      this.scope,
+    )
+  }
+  orderBy(...orders: Order<R>[]) {
+    return new Query<R, D, A>(this.db, this.table, { ...this.options, order: orders }, this.scope)
+  }
+  limit(n: number, offset = 0) {
+    return new Query<R, D, A>(this.db, this.table, { ...this.options, limit: count(n), offset: count(offset) }, this.scope)
+  }
+  private get tables() {
+    return dependencies([this.table.name], this.options)
+  }
+  private clause() {
+    return clause(this.table.name, this.selection())
+  }
+  async all(): Promise<R[]> {
+    const { sql, args } = this.clause()
+    const fields = this.table.spec.columns.map((c) => quote(c.name)).join(',')
+    return (await this.db.query(this.tables, 'SELECT ' + fields + ' FROM ' + quote(this.table.name) + sql, args)).map((row) =>
+      this.table.read(row),
+    )
+  }
+  async first() {
+    return (await this.limit(Math.min(1, this.options.limit ?? 1), this.options.offset).all())[0]
+  }
+  async count() {
+    const { sql, args } = this.clause()
+    return Number(
+      (await this.db.query(this.tables, 'SELECT count(*) AS n FROM (SELECT 1 FROM ' + quote(this.table.name) + sql + ')', args))[0]!
+        .n,
+    )
+  }
+  watch() {
+    return this.db.observe(this.tables, () => this.all())
+  }
+  watchFirst() {
+    return this.db.observe(this.tables, () => this.first())
+  }
+  watchCount() {
+    return this.db.observe(this.tables, () => this.count())
+  }
+  private target() {
+    if (!this.options.where || this.options.limit !== undefined || this.options.order?.length)
+      throw new Error('Use a where filter without limit or orderBy to change rows. For a whole table, use SQL explicitly.')
+    return this.clause()
+  }
+  async update(patch: Patch<R> & { [K in A]?: never }) {
+    if (this.scope && Object.hasOwn(patch, this.scope.kind)) throw new Error('Cannot change actor in an actor scope')
+    const { sql, args } = this.target()
+    const fields = this.table.fields(patch)
+    await this.db.sql(
+      'UPDATE ' +
+        quote(this.table.name) +
+        ' SET ' +
+        fields.map((f) => f.column + ' = ' + (f.plus ? f.column + ' + ' : '') + '?').join(', ') +
+        sql,
+      [...fields.map((f) => f.value), ...args],
+    )
+  }
+  async delete() {
+    const { sql, args } = this.target()
+    await this.db.sql('DELETE FROM ' + quote(this.table.name) + sql, args)
+  }
+}
+
+export class Session {
+  readonly sql: Execute
+  private readonly changes?: Observe
+  private readonly tracking?: (tables: string[], query: string) => void
+  constructor(execute: Execute, observe?: Observe, tracking?: (tables: string[], query: string) => void) {
+    this.tracking = tracking
+    this.sql = execute
+    this.changes = observe
+  }
+  query(tables: string[], sql: string, args?: SQLValue[]) {
+    this.tracking?.(tables, sql)
+    return this.sql(sql, args)
+  }
+  from<R extends object, D extends keyof R>(table: Table<R, D>) {
+    return new Query(this, table)
+  }
+  async insert<R extends object, D extends keyof R>(
+    table: Table<R, D>,
+    values: NoInfer<Insert<R, D>>,
+    options: { onConflict?: 'ignore' } = {},
+  ) {
+    const fields = table.fields(values)
+    await this.sql(
+      'INSERT INTO ' +
+        quote(table.name) +
+        ' (' +
+        fields.map((f) => f.column).join(', ') +
+        ') VALUES (' +
+        fields.map(() => '?').join(', ') +
+        ')' +
+        (options.onConflict === 'ignore' ? ' ON CONFLICT DO NOTHING' : ''),
+      fields.map((f) => f.value),
+    )
+  }
+  observe<T>(tables: string[], read: ObserveRead<T>, idle?: () => void) {
+    if (!this.changes) throw new Error('Subscribe outside a transaction')
+    return live(this.changes, tables, read, idle)
+  }
+}
+
+export class Store<S extends object> extends Session {
+  readonly sync?: Mofu<S, readonly Definition[], Session>
+  readonly tables: S
+  private readonly definitions: readonly Definition[]
+  private readonly db: Database
+  private readonly stop = new Set<() => void>()
+  private closed = false
+  constructor(db: Database, tables: S, definitions: readonly Definition[], sync?: Mofu<S, readonly Definition[], Session>) {
+    super(
+      (q, args) => this.transaction((tx) => tx.sql(q, args)),
+      (tables, changed, dispose) => {
+        if (this.closed) throw new Error('Database closed')
+        const release = db.observe?.(tables, changed) ?? db.committed(changed)
+        const stop = dispose ?? release
+        this.stop.add(stop)
+        return () => {
+          this.stop.delete(stop)
+          release()
+        }
+      },
+    )
+    this.definitions = definitions
+    this.tables = tables
+    this.sync = sync
+    this.db = db
+  }
+  /** Generated SELECTs must coexist with a concurrent SQLite WAL writer. */
+  override query(_tables: string[], query: string, args?: SQLValue[]) {
+    return this.snapshot((sql) => sql(query, args))
+  }
+  snapshot<T>(body: (sql: Run) => Promise<T>): Promise<T> {
+    if (this.closed) throw new Error('Database closed')
+    const run = async (sql: Run) => {
+      let active = true
+      const readOnly = Number((await sql('PRAGMA query_only'))[0]?.query_only) === 1
+      if (!readOnly) await sql('PRAGMA query_only=ON')
+      try {
+        return await body((query, params) => {
+          if (!active) throw new Error('The read transaction ended')
+          return sql(statement(query, true), params)
+        })
+      } finally {
+        active = false
+        if (!readOnly) await sql('PRAGMA query_only=OFF')
+      }
+    }
+    return this.db.readTransaction ? this.db.readTransaction(run) : this.db.transaction(run)
+  }
+  private checkActor(definition: Definition, id: string) {
+    if (
+      !id ||
+      id === '.' ||
+      id === '..' ||
+      id.includes('\0') ||
+      !id.isWellFormed() ||
+      !this.definitions.some((d) => d.digest === definition.digest && d.manifest.actor === definition.manifest.actor)
+    )
+      throw new Error('Expected a generated sync actor and a valid id')
+  }
+  scope<D extends Definition>(definition: D, id: string) {
+    this.checkActor(definition, id)
+    return new ActorScope(this, definition, id)
+  }
+  /** Outstanding writes, file transfers and decisions across this file. */
+  delivery() {
+    return this.request((reader) => summary(reader, null))
+  }
+  /** A connected store already sends in the background. Use this to request
+   * an explicit pass, with a deadline, for actors with work at entry. */
+  async syncPending(options?: { signal?: AbortSignal }): Promise<SyncAttempt[]> {
+    if (!this.sync) throw new Error('Open this database with a server and identity to sync')
+    options?.signal?.throwIfAborted()
+    const outstanding = await this.delivery().get()
+    const attempts: SyncAttempt[] = []
+    for (const actor of outstanding.actors) {
+      if (!actor.needsSync) continue
+      options?.signal?.throwIfAborted()
+      try {
+        const definition = this.definitions.find((d) => d.manifest.actor === actor.kind)
+        if (!definition) throw new Error('Unknown actor ' + actor.kind)
+        await this.actor(definition, actor.id).sync(options)
+        attempts.push({ actor })
+      } catch (error) {
+        options?.signal?.throwIfAborted()
+        attempts.push({ actor, error })
+      }
+    }
+    return attempts
+  }
+  request<T>(read: (reader: Reader) => Promise<T>) {
+    return this.readRequest(read)
+  }
+  readRequest<T, D extends Definition = Definition>(
+    read: (reader: Reader<D>) => Promise<T>,
+    scope?: { definition: D; id: string },
+  ) {
+    return new ReadRequest<T, D>(this, read, scope, this.db.readTables?.bind(this.db), !!this.db.observe)
+  }
+  /** Recover rejected edits in the transaction that consumes their outcome. */
+  onFailedChange(listener: (failed: FailedChange<S>, tx: Session) => unknown) {
+    if (!this.sync) throw new Error('Open this database with a server and identity to receive sync outcomes')
+    return this.sync.onFailedChange(listener)
+  }
+  actor<D extends Definition>(definition: D, id: string) {
+    if (!this.sync) throw new Error('Open this database with a server and identity to sync')
+    return this.sync.actor(definition, id)
+  }
+  transaction<T>(body: (tx: Session) => Promise<T>): Promise<T> {
+    if (this.closed) throw new Error('Database closed')
+    return this.db.transaction(async (sql) => {
+      let active = true
+      try {
+        return await body(
+          new Session((q, args) => {
+            if (!active) throw new Error('Transaction ended')
+            return sql(statement(q), args)
+          }),
+        )
+      } finally {
+        active = false
+      }
+    })
+  }
+  async atomic<T>(definition: Definition, id: string, body: (tx: Session) => Promise<T>) {
+    this.checkActor(definition, id)
+    return this.transaction(async (tx) => {
+      await tx.sql('INSERT INTO mofu_atomic SELECT 1,seq+1,?,0 FROM mofu_client', [definition.manifest.actor + '/' + id])
+      const result = await body(tx)
+      await tx.sql('DELETE FROM mofu_atomic')
+      return result
+    })
+  }
+  close() {
+    this.closed = true
+    this.sync?.close()
+    for (const release of this.stop) release()
+    this.stop.clear()
+  }
+}
+
+export async function openDatabase<S extends object>(bundle: Bundle, tables: S, options: OpenOptions): Promise<Store<S>> {
+  const sync = await installSchema({
+    ...options,
+    database: withSessions(options.database),
+    schema: tables,
+    definitions: bundle.definitions,
+    migrate: (sql) => migrate(sql, bundle),
+    installed: (sql) => installRevisions(sql, bundle),
+  })
+  return new Store(options.database, tables, bundle.definitions, sync)
+}
+export { copy, type Copy, type Bound } from './copy.ts'
+export { sql, countRows, type Expression } from './select.ts'
+export { arrival, isPending } from './status.ts'
+
+export class Selection<R, F extends Selected<R>> {
+  private readonly db: Session
+  private readonly table: string
+  private readonly query: Projection<R, F>
+  constructor(db: Session, table: string, query: Projection<R, F>) {
+    this.db = db
+    this.table = table
+    this.query = query
+  }
+  groupBy(...by: Column<R, any>[]) {
+    return new Selection(this.db, this.table, this.query.grouped(by))
+  }
+  perGroup(n: number, ...by: Column<R, any>[]) {
+    return new Selection(this.db, this.table, this.query.grouped(by, n))
+  }
+  async all() {
+    const { sql, args } = this.query.statement()
+    return this.query.read(await this.db.query(this.query.tables, sql, args))
+  }
+  async first() {
+    return (await this.all())[0]
+  }
+  watch() {
+    return this.db.observe(this.query.tables, () => this.all())
+  }
+}
+
+/** Provide the same query API to sync callbacks as to local transactions. */
+export function withSessions(database: Database): Database<Session> {
+  return {
+    tabs: database.tabs,
+    committed: (fn) => database.committed(fn),
+    alone: (fn) => database.alone(fn),
+    observe: database.observe?.bind(database),
+    readTables: database.readTables?.bind(database),
+    transaction: (body) =>
+      database.transaction(async (sql) => {
+        let active = true
+        const session = new Session((query, args) => {
+          if (!active) throw new Error('Transaction ended')
+          return sql(statement(query), args)
+        })
+        try {
+          return await body(sql, session)
+        } finally {
+          active = false
+        }
+      }),
+  }
+}
+export { syncToken } from './credential.ts'
+export * from './logical.ts'

@@ -1,0 +1,20 @@
+{
+  "name": "@mofu-sync/auth",
+  "private": true,
+  "type": "module",
+  "description": "Revocable sync credentials for Cloudflare Durable Objects",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mofu-sync/durable-objects": "workspace:*",
+    "jose": "^6.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "typescript": "^7.0.2"
+  }
+}

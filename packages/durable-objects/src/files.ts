@@ -1,6 +1,7 @@
 // The bytes of attachments, beside the actor: R2 as the core asks for storage, and what the Worker does with a request for a file.
 // The actor is asked first, and no byte passes through it (website/content/docs/spec/(protocol)/attachments.md).
 
+import type { Session } from './session.ts'
 import type { Status, Storage } from '@mofu-sync/server'
 
 /** R2 says why it refused with a number at the end of the message. These say that the upload is not there, or not of the parts named. */
@@ -15,7 +16,11 @@ export const r2 = (bucket: R2Bucket): Storage => ({
   async complete(name, upload, marks) {
     try {
       // A mark is the part's ETag as the device was sent it, in quotes.
-      return (await bucket.resumeMultipartUpload(name, upload).complete(marks.map((mark, i) => ({ partNumber: i + 1, etag: mark.replace(/^"|"$/g, '') })))).size
+      return (
+        await bucket
+          .resumeMultipartUpload(name, upload)
+          .complete(marks.map((mark, i) => ({ partNumber: i + 1, etag: mark.replace(/^"|"$/g, '') })))
+      ).size
     } catch (e) {
       if (refused(e, NO_UPLOAD, ...NOT_ITS_PARTS)) return undefined
       throw e
@@ -36,8 +41,13 @@ export const r2 = (bucket: R2Bucket): Storage => ({
 })
 
 /** What the Worker asks the actor before it touches the bucket, and tells it where storage has no such upload. */
-export type Asked = { identity: string; id: string } & ({ ask: 'part'; upload: string; part: number; length: number } | { ask: 'complete'; upload: string; marks: unknown } | { ask: 'gone'; upload: string } | { ask: 'read' })
-export type Answered = Status | { name: string; upload: string } | { name: string; type: string; size: number }
+export type Asked = { session?: Session; identity: string; id: string } & (
+  | { ask: 'part'; upload: string; part: number; length: number }
+  | { ask: 'complete'; upload: string; marks: unknown }
+  | { ask: 'gone'; upload: string }
+  | { ask: 'read' }
+)
+export type Answered = 401 | Status | { name: string; upload: string } | { name: string; type: string; size: number }
 type Actor = { attachment(asked: Asked): Promise<Answered> }
 
 const answer = (status: number, headers?: HeadersInit) => new Response(null, { status, headers })
@@ -46,13 +56,25 @@ const answer = (status: number, headers?: HeadersInit) => new Response(null, { s
  * A request for an attachment: a part sent (`PUT`, with the upload and the part's number), an upload completed (`POST`, with the
  * upload), or the bytes read (`GET`, `HEAD`). `path` is what follows `attachments/` in the address.
  */
-export async function file(request: Request, to: { actor: Actor; bucket: R2Bucket; identity: string | null }, [id = '', upload = '', part]: string[]): Promise<Response> {
+export async function file(
+  request: Request,
+  to: { actor: Actor; bucket: R2Bucket; identity: string | null; session?: Session },
+  [id = '', upload = '', part]: string[],
+): Promise<Response> {
   if (to.identity === null) return answer(401)
   const { actor, bucket, identity } = to
   try {
     if (request.method === 'PUT') {
       const number = Number(part)
-      const may = await actor.attachment({ ask: 'part', identity, id, upload, part: number, length: Number(request.headers.get('content-length') ?? NaN) })
+      const may = await actor.attachment({
+        session: to.session,
+        ask: 'part',
+        identity,
+        id,
+        upload,
+        part: number,
+        length: Number(request.headers.get('content-length') ?? NaN),
+      })
       if (typeof may === 'number' || !('upload' in may)) {
         // The part is read to its end all the same: a device that is still sending when the answer comes may see only a connection that broke.
         await request.body?.pipeTo(new WritableStream()).catch(() => {})
@@ -63,17 +85,17 @@ export async function file(request: Request, to: { actor: Actor; bucket: R2Bucke
         return answer(204, { etag: `"${etag}"` })
       } catch (e) {
         if (!refused(e, NO_UPLOAD)) throw e
-        await actor.attachment({ ask: 'gone', identity, id, upload })
+        await actor.attachment({ session: to.session, ask: 'gone', identity, id, upload })
         return answer(409)
       }
     }
     if (request.method === 'POST') {
       const marks = await request.json().catch(() => undefined)
-      return answer((await actor.attachment({ ask: 'complete', identity, id, upload, marks })) as Status)
+      return answer((await actor.attachment({ session: to.session, ask: 'complete', identity, id, upload, marks })) as Status)
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') return answer(405, { allow: 'GET, HEAD, PUT, POST' })
 
-    const where = await actor.attachment({ ask: 'read', identity, id })
+    const where = await actor.attachment({ session: to.session, ask: 'read', identity, id })
     if (typeof where === 'number' || !('type' in where)) return answer(where as Status)
     // Whatever a device sent, from the app's own site: taken for the type it was said to be and for no other, and run as nothing.
     const headers = new Headers({

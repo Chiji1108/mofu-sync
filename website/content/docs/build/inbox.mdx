@@ -1,0 +1,124 @@
+---
+title: Show recent chats and unread counts
+description: Keep a private group summary in each user actor and subscribe to one inbox.
+---
+
+`examples/inbox` implements a chat list. A group owns the messages. For each member the group computes a preview and an unread count, then sends the result to the corresponding user actor. A phone can open the chat list without loading any message pages.
+
+```sh
+pnpm --dir examples/inbox check
+pnpm --dir examples/inbox test
+```
+
+## Compute one row per member
+
+The schema has two summary tables. The group's `summaries` is keyed by member within the group. The user's `inbox` is keyed by group within the user. Both are server-written.
+
+```ts title="inbox/actors.ts"
+const everyone = (db: Db) => db.from(members).all()
+export const views = derived(group, (d) => [
+  d.materialize({
+    into: summaries,
+    touched: {
+      members: (row) => [row],
+      reads: (row) => [{ member: row.member }],
+      messages: (_, db) => everyone(db),
+    },
+// ...
+row({ member }, db) {
+  const [joined] = db.from(members).where({ member }).entries()
+  if (!joined) return
+  const visible = db.from(messages).where(isVisibleTo(messages, member))
+  const last = visible.orderBy(arrival(messages).desc()).first()
+  if (!last) return
+  // Earlier history remains visible. Only messages since this membership
+  // and after the read marker contribute to the badge.
+  const through = db.from(reads).where({ member }).first()?.through ?? 0
+  const unread = visible
+    .where(arrival(messages).gt(Math.max(joined.arrival, through)))
+    .where(messages.c.author.ne(member))
+    .count()
+  return latest(last, unread)
+},
+// ...
+    visibility: ({ member }) => ({ visibleTo: [member] }),
+    all: everyone,
+  }),
+])
+```
+
+`touched` identifies the affected members. `row` is the full computation for one member. `isVisibleTo` applies the actor's row visibility. A hidden message contributes neither a preview nor a count. The latest row is selected by server arrival order. Edits keep that order. The server supplies `sentAt` for sorting across groups, with the group id as a tie breaker.
+
+In this example earlier history remains readable. Unread counts include visible messages by other people after both the membership's start and the read marker. The example also implements an optional fast path for a single append. Edits, deletes and rebuilds use the full computation.
+
+## Advance a read marker
+
+```ts title="inbox/actors.ts"
+markRead(member: string, id: string) {
+  const { db } = this.mofu
+  if (!db.from(members).where({ member }).first()) return false
+  const [message] = db.from(messages).where({ id }).where(isVisibleTo(messages, member)).entries()
+  if (!message) return false
+  const through = message.arrival
+  const prior = db.from(reads).where({ member }).first()
+  if (!prior) this.mofu.insert(reads, { member, through }, { visibleTo: [member] })
+  else if (prior.through < through) this.mofu.update(reads, { member }, { through })
+  return true
+}
+```
+
+This is a private RPC. Resolve the member from the verified session. The group checks membership, looks up a visible message and derives the position itself. A late call cannot move it backwards. A rejected lookup reveals no marker.
+
+## Send just the summary
+
+```ts title="inbox/actors.ts"
+export const toInbox = copy('group-inbox', {
+  from: summaries,
+  into: inbox,
+  actor: 'member',
+  source: 'groupId',
+  columns: { messageId: 'messageId', author: 'author', preview: 'preview', sentAt: 'sentAt', unread: 'unread' },
+})
+```
+
+Register `views` in `writers`, and register `toInbox` with the opposite namespace on each actor. The group checks membership. The user actor checks the account id. On leave, the group removes the marker and membership together. A new snapshot retracts the old group entry.
+
+## Tie the inbox to a login
+
+The example Worker exchanges a Better Auth session at `POST /api/mofu/token`. The [session directory](/docs/guides/sign-in) registers both destinations.
+
+```ts title="inbox/auth.ts"
+export class Sessions extends SessionDirectory<Targets> {
+  protected targets() {
+    return { group: this.env.GROUPS, user: this.env.USERS }
+  }
+}
+```
+
+The credential identifies the person, and the group still checks membership. Authorize `Group.join` and `Group.leave` in trusted application code. The Worker accepts `POST /groups/{id}/read` with a sync bearer credential and a JSON body containing `message`, the visible message id. It derives the member from the token.
+
+D1 profile revisions and group deliveries are independent. `User.profile` applies a complete snapshot with `this.mofu.receive('accounts', revision, …)`. A duplicate or older snapshot cannot overwrite a later update. The example retries failed deliveries on a scheduled trigger. See [the measured request counts](/docs/guides/sign-in#what-happens-on-each-poll) for the cost of session checks.
+
+## Observe the user's inbox
+
+```ts title="inbox/client.ts"
+export function watchInbox(db: Database, identity: string, render: (rows: (typeof inbox.$inferSelect)[]) => void) {
+  const me = db.user(identity)
+  const release = me.hold()
+  const rows = me.from(inbox).orderBy(inbox.c.sentAt.desc(), inbox.c.groupId.asc()).watch()
+  const update = () => {
+    const result = rows.current
+    if (result.state === 'ready') render(result.value)
+  }
+  const unsubscribe = rows.subscribe(update)
+  update()
+  return () => {
+    unsubscribe()
+    release()
+  }
+}
+```
+
+Call the returned function when the screen closes. A live result and an active sync request have separate lifetimes. The test opens a second device which receives just the inbox, then exercises hidden posts, edits, deletions, read markers, leaving and rejoining.
+
+**Cost.** A new message touches each member's summary. The append optimization avoids recounting all history in the common case. Recipient writes and delivery still scale with the member count. Measure fan-out with your group sizes before applying this pattern to a large broadcast channel.

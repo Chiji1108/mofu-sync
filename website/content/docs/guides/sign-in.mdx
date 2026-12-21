@@ -1,97 +1,188 @@
 ---
-title: Sign users in
-description: Tell Mofu who is asking, using the sign-in your app already has.
+title: Authenticate and revoke sessions
+description: Use Better Auth on D1, or verify your own login, while keeping per-actor authorization.
 ---
 
-Your app already has accounts, through whatever library you chose: Better Auth, a provider's SDK, or your own code. Mofu
-has no sign-in of its own and does not need one. It needs one thing from yours: a string that says who is asking, called
-the **identity**. This guide puts that string in the three places that need it.
+The Worker authenticates the request. Each actor still checks membership, visibility and writes. Mofu supplies a provider interface and two optional packages. The runnable example in `examples/workspace` uses both.
 
-## On the Worker: read the identity on each request
+| Choice | What to provide |
+| --- | --- |
+| Direct verification | Pass `authenticate` to `routeSync`. Return a verified `{ identity }` or `null`. Manage expiration and active connection revocation in your provider. |
+| `@mofu-sync/auth` | Provide a login verifier, a separate signing secret and a per-user `SessionDirectory`. Use short-lived credentials and targeted revocation. |
+| `@mofu-sync/better-auth` | Add Better Auth hooks, D1 triggers, retry delivery and optional profile replication. |
 
-Whatever proves a session to your Worker also proves it for sync. The example reads the session with Better Auth and
-passes `routeSync` the user's ID, or null when nobody is signed in:
+## Configure Better Auth
+
+Use the default Better Auth `user` and `session` tables and apply `packages/better-auth/migration.sql` once after them. The example includes the corresponding migrations in `examples/workspace/server/d1`. If you renamed tables or columns, adapt the SQL. The migration enqueues existing profiles. Enable foreign keys and check the migrated schema against your actual Better Auth configuration.
+
+Bind `DB` to D1 and `SESSIONS` to a SQLite Durable Object named by **account id**. Bind each actor kind to its own namespace. Register every kind that accepts the token. Choose a unique issuer for each environment. Store `AUTH_SECRET` and `SYNC_SECRET` as different high-entropy Worker secrets. Generate at least 32 random bytes for the sync secret.
+
+```ts title="server/auth.ts"
+export class Sessions extends SessionDirectory<Actors> {
+  protected targets() {
+    return { person: this.env.PEOPLE, workspace: this.env.WORKSPACES }
+  }
+}
+// ...
+export const access = (env: Env) =>
+  betterAuthSync({
+    database: env.DB,
+    sessions: env.SESSIONS,
+    issuer: 'workspace',
+    secret: env.SYNC_SECRET,
+    profile: (event) => env.PEOPLE.getByName(event.identity).profile(event),
+    onError: (_, revision) => console.warn('Profile or session delivery queued for retry', revision),
+  })
+```
+
+```ts title="server/auth.ts"
+export const auth = (env: Env, baseURL: string, validateSchema = false) =>
+  betterAuth({
+    baseURL,
+    database: env.DB,
+    // Validate the migrated D1 schema in the integration test before
+    // deploying. Avoid introspecting every table on every Worker request.
+    advanced: { database: { validateSchema, joins: true } },
+    databaseHooks: access(env).databaseHooks,
+    secret: env.AUTH_SECRET,
+    emailAndPassword: { enabled: true },
+    plugins: [bearer()],
+  })
+```
+
+In this example Better Auth's schema validation runs in an integration test. Schema validation on every request adds introspection queries. Keep validation enabled until you have an equivalent check for your deployment.
+
+## Exchange the login
 
 ```ts title="server/worker.ts"
-// Who is asking is their user id, and to Mofu it is only a string. Null where nobody is signed in.
-app.use(async (c, next) => {
-  c.set('identity', (await auth(c.env).api.getSession({ headers: credentials(c.req.raw) }))?.user.id ?? null)
-  await next()
+app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
+  const response = await auth(c.env, new URL(c.req.url).origin).handler(c.req.raw)
+  if (c.req.method === 'POST') c.executionCtx.waitUntil(access(c.env).drain())
+  return response
 })
-
-// A device's socket, and its files: /sync/workspace/3f9c… is the workspace 3f9c….
+app.post('/api/mofu/token', (c) => access(c.env).issue(c.req.raw, auth(c.env, new URL(c.req.url).origin)))
 app.all('/sync/*', (c) =>
   routeSync(c.req.raw, {
     actors: { workspace: c.env.WORKSPACES, person: c.env.PEOPLE },
-    identity: c.get('identity'),
+    authenticate: access(c.env).authenticate,
     bucket: c.env.FILES,
   }),
 )
 ```
 
-`credentials(request)` returns the request's headers in the form your sign-in expects: a browser's cookie, or the token
-a client sent.
+A POST to `/api/mofu/token` does a fresh session lookup with the cookie cache disabled. A browser sends a same-origin session cookie. The native examples use Better Auth's bearer plugin and supply the login credential at issuance. The issuer returns `identity`, `token`, `serverTime` and `expiresAt` in a no-store response. The timestamps use milliseconds. Tokens expire within 180 seconds by default and never outlive the login. Configure `lifetimeSeconds` between 1 and 3600.
 
-## In the sync actor: set what the identity may do
-
-```ts title="server/workspace.ts"
-// Whoever has a row in `members`, for as long as it is there.
-connect: memberOf(members.userId),
-```
-
-`connect` and `write` receive the identity and nothing else from the session
-([Access control](/docs/concepts/access-control)).
-
-## On the device: set whose database this is
-
-One database on a device belongs to one person. Tell `mofu()` who that is. The server must agree with it:
+Use one provider per open account so concurrent actors share an in-flight refresh.
 
 ```ts title="web/src/sync.ts"
-export const sync = await mofu({
-  database: sqlocal(client),
-  migrate,
-  identity: me,
-```
-
-- **A browser on the app's own address** sends its cookies with the socket and needs nothing more.
-- **Any other client** passes `mofu()` a `token` function. Mofu calls it before each connection, and null means nobody
-  is signed in.
-
-The example names the database file after the person, so two people who share a browser never open each other's
-database.
-
-## What the user sees when it goes wrong
-
-| `connection` | Meaning | What the app does |
-| --- | --- | --- |
-| `unauthenticated` | Nobody is signed in at the server, or someone other than this database's owner is | Sends the user to sign in, then calls `retry()` |
-| `noAccess` | The user is signed in but not allowed into this sync actor | Says so. The rows stay until the app removes them |
-
-In both cases, anything the user wrote and has not sent yet is kept.
-
-## Signing out
-
-Signing out is your app's job, and the order matters. The example first checks whether anything is still unsent, then
-signs out at the server, and only then deletes the database file and the files stored next to it:
-
-```ts title="web/src/sign-out.ts"
-if (sync.pending.current.length > 0 && !discard) {
-  say('Some changes or files have not reached the server yet')
-  return false
+const token = syncToken({ endpoint: '/api/mofu/token', identity: me })
+// ...
+export function closeAccount() {
+  db.close()
+  token.invalidate()
 }
 ```
 
-Deleting the database deletes anything that was never sent. Nothing can bring it back.
+Keep the provider in memory. It refreshes on demand before expiry, checks the returned identity and accounts for device clock skew. The native equivalents are [in the Workspace clients](/docs/build/native-apps). Use HTTPS. Loopback HTTP is for development. Do not put login credentials in query strings or generated code.
 
-## What to watch for
+## What happens on each poll
 
-- **Mofu trusts the identity as given.** It does not check a session, so a Worker that reads the identity carelessly
-  lets anyone in.
-- **An identity never changes.** Use the account's ID, not an email address or a name.
-- **Do not pass a database from one person to the next.** Give each person their own file.
+The Worker verifies the signature, issuer, audience, token type and expiry, then calls the account's session directory. An admission records the actor destination before forwarding. The directory can reject a revoked login immediately without consulting D1. This adds one Durable Object RPC per request. Directory errors fail closed and should be retried. The receiving actor authorizes the account independently.
 
-## Next steps
+The [Inbox example](/docs/build/inbox) compares both methods on the same Worker. The runner warms each path, alternates between the User and Group actors and balances which method goes first on each actor. It performs 40 incremental HTTPS polls per method, including reading the full response. The counters measure D1 statements, including the statements in batches.
 
-- Tutorial: [Invite teammates](/docs/build/invite-teammates)
-- Reference: [`routeSync`, `credentials`, `memberOf`](/docs/reference/server#functions), [`connection`](/docs/reference/client#connection)
-- Internals: [Access control](/docs/concepts/access-control)
+| Cloudflare run | Method | D1 during issuance | D1 for 40 polls | Median | p95 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Fresh Better Auth session with joins | 0 | 40 | 59.11 ms | 84.90 ms |
+| 1 | Signed token and session directory | 1 | 0 | 51.08 ms | 63.37 ms |
+| 2 | Fresh Better Auth session with joins | 0 | 40 | 36.44 ms | 45.78 ms |
+| 2 | Signed token and session directory | 1 | 0 | 38.50 ms | 46.31 ms |
+
+These are end-to-end measurements from one client to two temporary `workers.dev` deployments on 2026-12-20 UTC. The percentiles exclude login and issuance. In both runs the signed credential removed D1 queries from polling. Median latency fell by 8.03 ms in the first run and rose by 2.06 ms in the second. Measure from your users' regions. Placement of D1 and the directory, warm connections and contention on a single identity affect latency. Login, profile delivery, revocation hooks and application endpoints still use D1.
+
+To repeat the count locally, run either integration test. The local clock measures loopback HTTP to Miniflare.
+
+```sh
+pnpm --dir examples/inbox test
+pnpm --dir examples/workspace/web exec node --test test/auth.test.ts
+```
+
+To repeat the network measurement, use `pnpm --dir examples/inbox run test:cloudflare --deploy` in an account where creating temporary resources is acceptable. This can incur charges. The test creates a random Worker, three Durable Object namespaces and a D1 database. Only synthetic data is sent. The runner removes the Worker and database and verifies their absence. See `examples/inbox/README.md` for setup and instructions after an interrupted run.
+
+
+## End one session
+
+Better Auth's session deletion hook calls `endSession(userId, sessionId)` before deletion. A directory transaction denies subsequent admissions for that session. It sends a close request to each recorded target, including the personal actor and all visited workspace actors. Other logins for the same account keep working. Never recycle a session id.
+
+The actor rejects late requests for that session after receiving the close, including a socket still waiting for its first hello. Socket expiry asks the client to renew. Revocation closes the affected sockets. Delivery is retried by Durable Object alarms. While a target is unreachable an existing socket may survive until delivery or expiry. A request already admitted may finish. A local SQLite file remains available offline.
+
+On sign-out stop subscriptions and sync loops, clear the token provider and close the account's file. Confirm whether to discard unsent changes before erasing it. The [browser example](/docs/guides/keep-browser-data#close-an-account-across-tabs) coordinates tabs. Open a separate file and fresh subscriptions when the account changes.
+
+Call `token.invalidate()` in TypeScript or Kotlin, `await token.invalidate()` in Swift, or `token.invalidate().await` in Rust. This drops the local lease and discards any pending renewal. The next call asks the app for credentials again. Clear the old login from your app's credential store and revoke the server session separately.
+
+## Deliver account changes reliably
+
+D1 triggers queue a revision in the same transaction as a session deletion, profile creation, name or image change, suspension, reinstatement or user deletion. The queue stores identifiers and retry state. A delivery reads a current allowlisted snapshot. Several edits can collapse to the same final state. A null profile represents deletion.
+
+Call `drain()` after authentication mutations and from a scheduled Worker. The default batch is 64. The queue orders ready events by due time and revision so that new events cannot indefinitely delay retries. Monitor `retrying`, `full` and the oldest pending event. Use bounded extra batches for backlogs. A direct D1 edit, bulk deletion or failed hook only reaches the directory after this delivery. Production needs a scheduled retry path even when nobody is making requests.
+
+```ts title="server/person.ts"
+profile(event: ProfileChange) {
+  const { identity: id, revision, profile } = event
+  if (id !== this.ctx.id.name) throw new Error('Wrong profile recipient')
+  return this.mofu.receive('accounts', revision, () => {
+    const existing = this.mofu.db.from(profiles).where({ id }).first()
+    if (profile) {
+      if (existing) this.mofu.update(profiles, { id }, profile)
+      else this.mofu.insert(profiles, { id, ...profile })
+    } else if (existing) this.mofu.delete(profiles, { id })
+  })
+}
+```
+
+`receive` applies a revision and the profile in one actor transaction. Repeated or older revisions cannot bring back deleted data. Use a separate cursor for each independent source. Preserve the D1 revision sequence on restore.
+
+Use `await access(env).suspend(identity)` from an authorized administrator operation. It deletes that user's D1 sessions, blocks new ones and attempts delivery for this account immediately. Check the result for retries. Pass `false` to reinstate. Reinstatement requires a new login. A later snapshot also accounts for a suspension whose delivery failed. This example models suspension in `mofu_suspended`. Integrate other provider-specific ban fields explicitly.
+
+## Bind an installation for Escrow
+
+The optional `installation` callback runs **at token issuance** after Better Auth verifies the session. Return the installation associated with that user and that particular login. Returning `null` or `undefined` permits ordinary sync without consumption rights. The signed credential carries the result to each actor. A request header from a client cannot replace it.
+
+```ts
+const access = betterAuthSync({
+  database: env.DB,
+  sessions: env.SESSIONS,
+  issuer: 'fieldbook',
+  secret: env.SYNC_SECRET,
+  installation: ({ identity, session }) => env.DB
+    .prepare('SELECT installation FROM verified_devices WHERE owner=? AND sid=?')
+    .bind(identity, session.id)
+    .first<string>('installation'),
+})
+```
+
+`verified_devices` is application-owned. Provision it only after verifying the device through a trusted enrollment flow. Store the underlying proof outside transferable backups. Use a new id on restore. End the old session before removing or replacing its binding. A database edit alone cannot invalidate a previously issued credential. If the login can be copied to a second device, waiting for the [actor's confirmation](/docs/sdk/extensions#escrow) is essential before irreversible fulfillment.
+
+The Workspace integration test uses a separate inventory actor with the Fieldbook schema. This lookup adds one D1 statement per issuance and zero per poll. Only the enrolled login can spend. A second login for the same person can still sync after the first signs out.
+
+
+## Use another provider
+
+```ts
+const tokens = syncTokens({
+  issuer: 'my-app',
+  secret: env.SYNC_SECRET,
+  sessions: env.SESSIONS,
+})
+// The application's verifier returns a stable identity and a unique session.
+return tokens.issue(request, async (request) => {
+  const login = await verifyLogin(request)
+  if (!login) return null
+  return {
+    identity: login.userId,
+    session: { id: login.sessionId, expiresAt: login.expiresAt.getTime() },
+  }
+})
+```
+
+Import `syncTokens` from `@mofu-sync/auth`. Use `tokens.authenticate` in the Worker and call `tokens.endSession(identity, sessionId)` on logout and administrative revocation. Disable the underlying login too. Arrange durable retries if the two changes cannot commit together. For [Escrow](/docs/sdk/extensions#escrow), bind a separate verified installation identity to the login. A session id alone does not establish device continuity.

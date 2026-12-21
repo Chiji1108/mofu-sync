@@ -1,0 +1,96 @@
+---
+title: Typed values and relationships
+description: Model calendar dates, ids, enums and references, then join and load data on a partially replicated device.
+---
+
+In `examples/calendar`, a day can refer to a shift pattern on a page the device has never downloaded. The schema names the id types so a day id cannot accidentally be used as a pattern id.
+
+```ts title="calendar/mofu.schema.ts"
+import { dateOnly, enumeration, id, instant, integer, local, ref, schema, table, text, timeOnly } from '@mofu-sync/orm/schema'
+
+export default schema({
+  patterns: table(
+    {
+      id: id('PatternID'),
+      label: text(),
+      start: timeOnly(),
+      kind: enumeration('ShiftKind', ['work', 'leave'], { default: 'work' }),
+    },
+    { key: 'id', sync: { actor: 'account', paged: true } },
+  ),
+  // ...
+})
+```
+
+## Choose the representation
+
+| Declaration | SQLite and wire | TypeScript · Swift · Kotlin · Rust |
+| --- | --- | --- |
+| `id('DayID')` | Nonempty text without NUL | Branded string · tagged `MofuID` · value class · newtype |
+| `ref('patterns')` | Id of the target, optionally nullable | The same `PatternID` type on both sides |
+| `dateOnly()` | Gregorian `YYYY-MM-DD` from year 0001 through 9999 | `DateOnly` · `MofuDate` · `LocalDate` · `DateOnly` |
+| `timeOnly()` | Wall time `HH:mm:ss` with second precision | `TimeOnly` · `MofuTime` · `LocalTime` · `TimeOnly` |
+| `instant()` | Integer milliseconds since the Unix epoch | `Instant` · Foundation `Date` · `java.time.Instant` · `Instant` |
+| `enumeration('ShiftKind', …)` | One of the declared strings | Typed literals and constants · enum · enum class · enum |
+
+A birthday or shift day has no time zone. Store scheduling rules such as an IANA time zone separately if a future wall time must become an instant. Use `dateOnly`, `timeOnly` and `instant` from `@mofu-sync/orm` to construct TypeScript values. The schema functions of the same names come from `@mofu-sync/orm/schema`.
+
+```ts title="calendar/mofu.schema.ts"
+days: table(
+  {
+    id: id('DayID'),
+    date: dateOnly(),
+    pattern: ref('patterns', { nullable: true }),
+    updatedAt: instant(),
+    reminder: local(timeOnly({ nullable: true })),
+  },
+  { key: 'id', sync: 'account', indexes: { days_by_date: ['account', 'date'] } },
+```
+
+## Join what is already on the device
+
+A reference points to a table with one typed id key, optionally preceded by the actor in a composite key. Both tables use the same actor or are local. `include` generates a single left join matching both the referenced id and the actor. Filter, order and limit the source query before calling `include`. Watch the join to observe edits on either side.
+
+```ts
+const account = db.account(userID)
+const query = account.from(days).include(relations.days.pattern)
+const live = query.watch()
+```
+
+A result has `row` and `related`. The three states let a screen tell an intentional absence from an unavailable target.
+
+| TypeScript `state` | Swift | Meaning |
+| --- | --- | --- |
+| `none` | `.none` | The day has no pattern. |
+| `unavailable` | `.unavailable(id)` | The day still has a reference. The pattern can be on another page, deleted or inaccessible. |
+| `loaded` | `.loaded(pattern)` | Both rows are in this SQLite snapshot. |
+
+Keep the id when a target is unavailable. A reference describes how to query the relationship. It does not impose a foreign key, cascade deletes or download a target automatically. For replicated parent and child lifetimes, see [table layout](/docs/concepts/synced-tables).
+
+## Fetch missing targets together
+
+For a paged or partitioned target, pass the visible joined rows to a network-enabled scope. Mofu collects distinct missing keys, skips loaded and null references, and asks the same actor for the rows. It rejects missing references from a different actor. The returned count is the number of distinct keys requested. The server may have no matching row. Observe the join for the result, and avoid retrying indefinitely on a persistent missing id.
+
+```ts
+const rows = await query.all()
+await account.loadMissing(relations.days.pattern, rows, { signal })
+```
+
+```swift
+let rows = try await account.from(Days.table).include(Days.patternRelation).all()
+try await account.loadMissing(Days.patternRelation, in: rows)
+```
+
+```kotlin
+val rows = account.from(Days).include(Days.patternRelation).all()
+account.loadMissing(Days.patternRelation, rows)
+```
+
+```rust
+let rows = account.from(days::TABLE).include(days::PATTERN_RELATION).all()?;
+account.load_missing(days::PATTERN_RELATION, &rows).await?;
+```
+
+Use `loadRows` or Rust `load_keys` for known keys. A key lookup can bring data into SQLite without loading the whole partition. See [page coverage](/docs/sdk/delivery#pages) for deciding when to fetch more.
+
+Run `node native/test/calendar.ts` from the repository root with the [native tools](/docs/project/contributing) to exchange a leap day, a referenced pattern and a device-only reminder between four SDKs. Set `MOFU_APPLE_UDID` to an iOS or watchOS simulator id to run the Swift step there.

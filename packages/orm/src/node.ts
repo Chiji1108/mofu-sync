@@ -1,0 +1,129 @@
+import { constants, DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import type { Database, Run } from '@mofu-sync/client'
+import { statement } from './statement.ts'
+
+// Never replace the host's authorizer on a caller-supplied connection.
+// Preparing a SELECT reports reads in subqueries and views, including
+// count(*) and covering indexes. Do this synchronously on the snapshot.
+function readTables(db: DatabaseSync, query: string): string[] {
+  const names = new Set<string>()
+  db.setAuthorizer((action, name) => {
+    if (action === constants.SQLITE_READ && name) names.add(name)
+    return constants.SQLITE_OK
+  })
+  try {
+    db.prepare(statement(query, true))
+  } finally {
+    db.setAuthorizer(null)
+  }
+  for (const row of db.prepare("SELECT name FROM main.sqlite_schema WHERE type='view'").all()) names.delete(String(row.name))
+  return [...names]
+}
+
+/** Use a new database, a path on disk, or an open connection owned by the app. */
+export function sqlite(
+  source: string | DatabaseSync = ':memory:',
+): Database<DatabaseSync> & { close(): Promise<void>; notify(): void } {
+  const db = typeof source === 'string' ? new DatabaseSync(source) : source
+  db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON')
+  const listeners = new Set<() => void>()
+  let last: Promise<unknown> = Promise.resolve()
+  const changes = db.prepare('SELECT total_changes() AS n')
+  const data = db.prepare('PRAGMA data_version')
+  const schema = db.prepare('PRAGMA schema_version')
+  let previous: unknown
+  let version: unknown
+  let timer: ReturnType<typeof setInterval> | undefined
+  const notify = () => {
+    for (const listener of listeners) listener()
+  }
+  // Reading data_version itself needs a shared lock on a rollback-journal
+  // database. Retry after a competing writer instead of throwing from a timer.
+  const revision = () => {
+    try {
+      // DDL on this connection changes neither total_changes nor data_version.
+      return data.get()!.data_version + '/' + schema.get()!.schema_version
+    } catch (error) {
+      const code = Number((error as { errcode?: number })?.errcode) & 255
+      if (code === 5 || code === 6) return undefined // SQLITE_BUSY, SQLITE_LOCKED
+      throw error
+    }
+  }
+  const poll = () => {
+    if (db.isTransaction || !db.isOpen) return
+    const n = changes.get()!.n
+    const v = revision()
+    if (v === undefined) return
+    if (n === previous && v === version) return
+    previous = n
+    version = v
+    notify()
+  }
+  const committed = (listener: () => void) => {
+    if (!timer) {
+      previous = changes.get()!.n
+      version = revision()
+      // Observe writes by a second connection or the app's own SQL, even
+      // if it never calls notify(). Keep idle databases free of timers.
+      timer = setInterval(poll, 500)
+      timer.unref()
+    }
+    listeners.add(listener)
+    return () => {
+      listeners.delete(listener)
+      if (!listeners.size) {
+        clearInterval(timer)
+        timer = undefined
+      }
+    }
+  }
+  function transaction<T>(begin: string, body: (sql: Run, db: DatabaseSync) => Promise<T>): Promise<T> {
+    const run = last.then(async () => {
+      db.exec(begin)
+      const before = changes.get()!.n
+      let result
+      try {
+        result = await body(async (query, params = []) => {
+          // An ON CONFLICT ROLLBACK constraint can end the transaction
+          // even if the app catches the constraint error and keeps writing.
+          if (!db.isTransaction) throw new Error('SQLite rolled back the transaction')
+          const s = db.prepare(query)
+          if (s.sourceSQL.trim() !== query.trim()) throw new Error('Expected one SQLite statement')
+          const args = params as SQLInputValue[]
+          if (s.columns().length) return s.all(...args)
+          s.run(...args)
+          return []
+        }, db)
+        db.exec('COMMIT')
+      } catch (e) {
+        if (db.isTransaction) db.exec('ROLLBACK')
+        throw e
+      }
+      const after = changes.get()!.n
+      if (after !== before) {
+        previous = after
+        queueMicrotask(notify)
+      }
+      return result
+    })
+    last = run.catch(() => {})
+    return run
+  }
+  return {
+    readTables: typeof source === 'string' ? async (_sql, query) => readTables(db, query) : undefined,
+    transaction: (body) => transaction('BEGIN IMMEDIATE', body),
+    readTransaction: (body) => transaction('BEGIN DEFERRED', body),
+    committed,
+    alone: (run) => run(),
+    notify,
+    async close() {
+      listeners.clear()
+      clearInterval(timer)
+      timer = undefined
+      // Let reads started by an earlier commit queue their final statements.
+      await new Promise<void>((done) => setImmediate(done))
+      await last
+      if (typeof source === 'string') db.close()
+    },
+  }
+}

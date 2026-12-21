@@ -36,3 +36,13 @@ database and the files stored beside it.
 - **Whether Mofu can detect that a database was cleared** is an [open question](/docs/project/open-questions).
 
 For more on a browser as a device, see [In a browser](/docs/architecture/device#in-a-browser).
+
+## Close an account across tabs
+
+Workspace uses a separate SQLite file and attachment directory for each identity. Each tab holds a shared Web Lock while the database is open. To see how the tabs coordinate, open `examples/workspace/web/src/sign-out.ts`.
+
+1. Check for pending writes and uploads before asking the server to [end the login](/docs/guides/sign-in#end-one-session). Let the person choose whether to discard unsent work.
+2. Once sign-out succeeds, remove private views, stop sync and invalidate the in-memory token. Clear the current identity in local storage. Other tabs check that value when they receive a storage event or become visible again.
+3. Wait for the exclusive lock before deleting the SQLite file and attachments. A suspended tab can delay cleanup. The signing-out tab hides the previous account while it waits and reports any failure to remove the files.
+
+Local storage tells the UI when to switch accounts. The Worker still verifies every connection and the actor checks membership. A browser cannot erase an offline copy on another device.

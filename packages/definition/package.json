@@ -7,7 +7,10 @@
     ".": "./src/index.ts",
     "./merge": "./src/merge.ts",
     "./messages": "./src/messages.ts",
-    "./wire": "./src/wire.ts"
+    "./exchange": "./src/exchange.ts",
+    "./schema": "./src/schema.ts",
+    "./wire": "./src/wire.ts",
+    "./mapping": "./src/mapping.ts"
   },
   "scripts": {
     "test": "node --test 'test/*.test.ts'",

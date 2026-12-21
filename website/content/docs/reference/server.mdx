@@ -1,190 +1,47 @@
 ---
-title: Server API
-description: The API on Cloudflare, generated from its types.
+title: Worker and actor API
+description: Route authenticated requests, authorize changes and write through a Durable Object.
 ---
 
-<Callout title="Not released" type="warn">
-These tables are generated from the packages' types and may change before the first release.
-</Callout>
-
-This page lists the API. For how to use it, see [Add Mofu to a new app](/docs/guides/set-up),
-[Sign users in](/docs/guides/sign-in), [Sync actors](/docs/concepts/sync-actors) and
-[Access control](/docs/concepts/access-control). Why the server is built this way is in
-[On the server](/docs/architecture/server).
+Import `SyncActor`, `actor`, `routeSync` and policy helpers from `@mofu-sync/durable-objects`. Use the generated **server** tables. The [Workspace tutorial](/docs/build/cloudflare) includes the full routing and membership setup.
 
 ## Functions
 
-From `@mofu-sync/drizzle`, used next to the server's tables:
-
-| Function | Description |
+| Call | Meaning |
 | --- | --- |
-| `synced(table, sync)` | Declares that a table is synced, and how. Returns the same table |
-| `define(kind, schema)` | Creates the sync definition for one kind of sync actor |
-| `resolve(function)`, `resolve.rejectConflict()`, `.latestEdit()`, `.first()`, `.max()`, `.min()`, `.any()`, `.all()` | Strategies: a value, and how the server resolves a write to it. A column with no strategy takes the value that arrives |
-| `counter()`, `set()`, `map()` | Strategies: the device sends what the write did |
-| `attachment()` | A strategy: a reference to bytes stored outside the row, in a text column |
-| `yjs()` (`@mofu-sync/yjs`), `custom(format)` (`@mofu-sync/durable-objects`) | Strategies: a document, and the format it merges with |
+| `routeSync(request, { actors, authenticate, bucket })` | Map paths to namespaces. Verify before forwarding. The R2 binding is optional. An already verified caller can be supplied as `identity`. |
+| `credentials(request)` | Read request credentials, including the socket subprotocol bearer token. |
+| `actor(ctx, project, options)` | Open this actor's schema, run pending migrations and install policies. Use the result as the `mofu` property of a `SyncActor` subclass. |
+| `memberOf(members.c.userId)` | Require membership and refresh access on membership changes. |
+| `reject(reason)` | Refuse a proposed write with a reason visible to the caller. |
+| `arrival(table)`, `isVisibleTo(table, identity)` | Query server arrival order and row visibility within the actor. |
+| `copy(name, mapping)` | Declare a [cross-actor copy](/docs/build/actors). Also exported by `@mofu-sync/orm`. |
 
-From `@mofu-sync/durable-objects`:
-
-| Function | Where you call it | Description |
-| --- | --- | --- |
-| `SyncActor` | The app's Durable Object extends it | [Receives the calls Cloudflare makes](#syncactor) |
-| `mofu(ctx, options)` | Its `mofu` field | Makes it a sync actor |
-| `memberOf(column)` | The `connect` option | Lets in anyone who has a row in a members table |
-| `reject(reason)` | A check, or a function passed to `resolve` | Refuses a change, with the reason the user is given |
-| `add(amount)` | `mofu.update` | Adds to a counter |
-| `arrival(table)` | One of the app's queries | The order in which rows reached the actor ([The order rows arrived in](/docs/architecture/server#the-order-rows-arrived-in)) |
-| `isVisibleTo(table, identity)` | One of the app's queries | Whether the actor sends a row to this identity ([Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to)) |
-| `isVisibleToEveryone(table)` | One of the app's queries | Whether the actor sends a row to everyone who may connect |
-| `visibility(table)` | One of the app's queries | Who a row is sent to, as declared when the row was inserted |
-| `routeSync(request, to)` | The app's Worker | Forwards a device's request to its sync actor, and answers a request for an attachment |
-| `credentials(request)` | The app's Worker | The request's headers for the app's sign-in to read, with the token a client was given as `Authorization: Bearer` |
-
-Elsewhere:
-
-| Function | Package | Description |
-| --- | --- | --- |
-| `projection(options)` | `@mofu-sync/d1` | A separate Worker: the latest rows of every actor, as tables in D1 ([A projection](/docs/architecture/downstream#a-projection)) |
-| `config(config)` | `@mofu-sync/cli` | What `mofu generate` writes and where (`mofu breaking` reads another commit's manifests from there), and the migrations `mofu check` runs |
-
-## The sync definition
-
-What you pass to `synced` for a table, or a function of the table's columns that returns it:
-
-<auto-type-table path="../../../../packages/drizzle/src/index.ts" name="Sync" />
-
-What `mofu generate` writes, and where:
-
-<auto-type-table path="../../../../packages/cli/src/index.ts" name="Config" />
-
-And the manifest, which each client receives as generated code:
-
-<auto-type-table path="../../../../packages/definition/src/index.ts" name="TableDefinition" />
-
-<auto-type-table path="../../../../packages/definition/src/index.ts" name="ColumnDefinition" />
-
-## `mofu(ctx, options)`
+## Actor options
 
 <auto-type-table path="../../../../packages/durable-objects/src/index.ts" name="Options" />
 
-It returns:
-
-<auto-type-table path="../../../../packages/durable-objects/src/index.ts" name="Mofu" />
-
-A page is 50 rows of a paged table, and 1,000 rows of any other. Neither is an option, and neither is how long a delete
-is remembered.
-
-`mofu.db` reads any table, and writes only the tables that are not synced. A synced table is written with `mofu.insert`,
-`update`, `reset` and `delete`, or no device would hear of the write. Mofu asks no check of these writes. A function given
-to `mofu.transaction` is synchronous, like a check, `connect` and `onChange`: an asynchronous one is refused.
-
-### Who may connect
-
-`connect` is `memberOf(column)`, or a function that returns `'write'`, `'read'` or null for an identity ([Access control](/docs/concepts/access-control)).
-
-## A check
-
-Each table in `write` is `'anyone'`, `'server'`, or a check. A check receives one change, as it would be written:
+`connect` returns `'read'`, `'write'` or `null`. Supply an explicit entry in `writes` for every table. `'anyone'` means admitted writers. `'server'` limits changes to server logic. A function can return a rejection, normalized values and visibility, or nothing. Checks and transaction callbacks must run synchronously.
 
 <auto-type-table path="../../../../packages/durable-objects/src/index.ts" name="Write" />
 
-| Change | `before` | `after` |
-| --- | --- | --- |
-| A row is inserted | null | The row |
-| An insert meets a row another device created | That row | The row with the insert's columns |
-| A row is updated | The row as it is | The row as it would be |
-| A row is deleted | The row as it is | null |
+The optional installation id must come from verified Worker credentials. A row value supplied by a device cannot establish an installation's identity. See [Escrow](/docs/sdk/extensions#escrow).
 
-A check returns nothing to accept the change, `reject(reason)` to refuse it, or `values` to set. When the row is being
-inserted it can also return the row's visibility: `hiddenFrom`, the identities the row is not sent to, or `visibleTo`,
-the only identities it is sent to.
+## Server writes
 
-## What `onChange` receives
+Use `this.mofu.db.from(table)` to read synchronous typed results. Use the following actor methods to mutate synced rows, including in a private RPC. Direct SQL writes on the server bypass sync accounting.
 
-`onChange` is called for each transaction (several times for one larger than 1 MB) with the `version`, `late`, and
-`changes`, one for each row. Its second argument is the actor's `mofu`.
+<auto-type-table path="../../../../packages/durable-objects/src/index.ts" name="Mofu" />
 
-Each of the `writers` receives the same, before `onChange`. A writer writes tables of its own for each change. It
-declares those tables, and the actor does not start unless `write` is `'server'` for each of them. A table belongs to
-one writer, and cannot also be the copy of another actor's table. A writer is called the way `onChange` is: an
-asynchronous one is refused.
+Pass the entire key object to `update`, `delete` and `reset`. `transaction` makes several server writes together. `receive(source, revision, apply)` executes a newer versioned snapshot once. Scope the source to one independently versioned stream.
 
-`late` is `false` when `onChange` is called in the transaction that made the change, and `true` when it is called from
-[the event log](/docs/architecture/server#the-event-log). That covers a change `onChange` threw on, and every change
-added behind that one, even though those are reported for the first time. By then the rows may differ from what the
-change left.
+## Authorization and revocation
 
-| `kind` | `row` | `was` |
-| --- | --- | --- |
-| `insert` | The whole row | |
-| `update` | The whole row | The previous values of the columns that were set |
-| `delete` | The row as it was | |
+A custom access rule must call `recheckAccess(identity)` when its membership facts change. To end one login, use a [session directory](/docs/guides/sign-in) and register every actor namespace. An authenticated user still needs membership in the requested actor.
 
-Each change has its `table`, by the name the schema gives it. `Changes<typeof workspace>` is its type, for use in a
-method of the app.
+## Related interfaces
 
-Versions belong to one actor and say nothing about another's. For the app's own writes to other actors, see
-[From one sync actor to another](/docs/architecture/actor-to-actor).
-
-### When `onChange` is called
-
-- **In the transaction that made the change, as its last step**, after the checks and the writes and before the commit.
-  A transaction that changed more than 1 MB calls it several times, the first of them before all its writes are made.
-- **What it writes to the actor's database is kept with the change, or not at all.**
-- **If it throws, the change stands.** What `onChange` wrote is undone, and Mofu logs the error. `onChange` is called
-  again later with the same change and `late: true`: after the next transaction, at the next alarm, and when the actor
-  next starts. No later change is told before it. To skip a change it cannot handle, `onChange` catches the error itself.
-- **For a late change, read the rows.** They are as they are now, with later changes included.
-- **A delete is told for the row itself**, and not for the rows that followed it, which are deleted with it.
-- **What it writes to synced tables is told in another call**, in the same transaction. An `onChange` that always writes
-  never ends.
-- **Devices are sent the change after the commit.**
-- **Mofu does not retry work outside the actor**, such as a push notification or a call to another actor. Record the
-  work in a row of a table that is not synced, do it from the row, and delete the row when it is done.
-- **It is not called for changes made before it was set.**
-
-The reasoning is in [When `onChange` is called](/docs/architecture/server#when-changed-is-called) and
-[Work outside the actor](/docs/architecture/server#work-outside-the-actor).
-
-## In the app's queries
-
-`arrival(table)` and `isVisibleTo(table, identity)` are Drizzle expressions for the actor's own queries on a synced
-table. They can be selected, ordered by and compared like a column.
-
-- **`arrival`** is a number each row is given when it is inserted. It is greater than that of every row inserted before
-  it in the same actor, and it never changes. The numbers are not consecutive, so count rows and do not subtract. A row
-  that is deleted and inserted again gets a new number.
-- **`isVisibleTo`** is true for the rows the actor sends to that identity. It never changes for a row. It does not say
-  whether the identity may connect, and it does not say whether a device holds the row. No index helps it, so narrow the
-  rows by other conditions first.
-
-The reasoning is in [The order rows arrived in](/docs/architecture/server#the-order-rows-arrived-in) and
-[Who a row is sent to](/docs/architecture/server#who-a-row-is-sent-to).
-
-## `SyncActor`
-
-The class forwards the calls Cloudflare makes to Mofu. It also has two methods that the app's Worker can call:
-
-| Method | Description |
-| --- | --- |
-| `republish()` | Sends every row to `downstream` again. Returns immediately |
-| `destroy()` | Ends this actor permanently ([Ending one](/docs/architecture/actors#ending-one)). Returns once that is recorded |
-
-An app with an alarm of its own calls `super.alarm()` first:
-
-```ts
-override async alarm() {
-  await super.alarm()
-  await this.sendReminders() // the app's own
-}
-```
-
-Mofu and the app share the Durable Object's one alarm, so the app keeps three rules
-([The one alarm](/docs/architecture/server#the-one-alarm)):
-
-- **Move the alarm only to an earlier time.** Read `getAlarm()` first, and call `setAlarm()` only when no alarm is set
-  or the new time is sooner.
-- **Never delete the alarm.** Mofu's own work would wait until the actor next starts.
-- **Check what is due at each wake.** The alarm also fires for Mofu's work, so the app records in its own storage when
-  each of its things is due.
+- [Per-column conflict policies](/docs/concepts/conflicts)
+- [Computed rows and copies](/docs/build/inbox)
+- [Downstream projections](/docs/concepts/downstream)
+- [Attachments](/docs/concepts/attachments)

@@ -34,7 +34,7 @@ downstream: { stream: this.env.CHANGES, tables: { members: true, messages: true 
 | Sync | `@mofu-sync/server`, `@mofu-sync/durable-objects` | the actor | Sync |
 | The K2 stream | none: the `downstream` option | the actor | The actor's rows, for anything outside to follow |
 | A projection | `@mofu-sync/d1` | a Worker on a timer | Tables to query across sync actors |
-| Search by meaning | none: the app's code, shown in [the example](/docs/build/search-by-meaning) | a Worker | Finding text by its meaning, not by its exact words |
+| Search by meaning | none: the app's code, shown in [the example](/docs/build/search#search-by-meaning) | a Worker | Finding text by its meaning, not by its exact words |
 
 Each part knows about the parts above it in this table and none below. A device never notices a stream that
 cannot be reached, a projection that is being rebuilt or a search that is behind.
@@ -116,11 +116,10 @@ are not visible to everyone.
 (`hiddenFrom`, `visibleTo`).
 
 ```ts title="server/reader.ts"
-// A Worker of its own, on a timer: it keeps the messages and the members of every workspace in one database.
 export default projection<Env>((env) => ({
   from: { endpoint: env.CHANGES_URL, token: env.CHANGES_TOKEN },
   to: env.SEARCH,
-  definition: workspace,
+  definition: workspace.definition,
   // Whom to ask for everything again, where it is new or has missed some.
   actors: { namespace: env.WORKSPACES, ids: () => liveWorkspaces(env) },
 }))
@@ -157,7 +156,7 @@ from a newer actor, and stops the reader there until it is deployed again.
 **What it is good for, and what it is not.** It lags the actors slightly, and rows of different actors are not from the same
 moment. It is read-only: a write goes to the actor. And Mofu does not guard
 it: it holds every row, so **whatever answers from it must check whether this person may read the row**
-([Search across workspaces](/docs/build/search-across-workspaces)).
+([Search across workspaces](/docs/build/search#search-across-workspaces)).
 
 ## Beginning, recovering and filling again
 
@@ -208,7 +207,7 @@ seconds, and all of them together for 5.2.
 
 A vector index is one step further downstream: it follows the projection, and knows nothing about actors or the stream.
 It is the app's code, because the app decides which columns carry meaning, which model reads them and how a text is split. The
-example has all of it ([Search by meaning](/docs/build/search-by-meaning)), and these are the parts that are easy to get wrong:
+example has all of it ([Search by meaning](/docs/build/search#search-by-meaning)), and these are the parts that are easy to get wrong:
 
 - **The database records what is still to do.** Triggers on the projection's table record each message that was created, edited or
   deleted. A row that was delivered again unchanged is not recorded.

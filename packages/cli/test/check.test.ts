@@ -1,34 +1,202 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { digest, type Manifest } from '@mofu-sync/definition'
-import { check } from '../src/check.ts'
+import { DatabaseSync } from 'node:sqlite'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { test, type TestContext } from 'node:test'
+import { boolean, integer, schema, table, text } from '@mofu-sync/definition/schema'
+import { checkedHistory, difference, history, writeMigration } from '../src/migrations.ts'
+import { pull } from '../src/pull.ts'
 
-const manifest: Manifest = { actor: 'person', tables: [{ name: 'lists', key: ['id'], columns: [{ name: 'id', type: 'text', nullable: false, representation: 'value' }, { name: 'name', type: 'text', nullable: false, representation: 'value' }], paged: false }] }
-const definitions = [{ format: 1 as const, digest: digest(manifest), manifest }]
-const run = (...sql: string[]) => check(definitions, sql.map((sql, i) => ({ name: `000${i}.sql`, sql })))
+function temp(t: TestContext) {
+  const root = mkdtempSync(tmpdir() + '/mofu-migrate-')
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return root
+}
 
-// As Drizzle Kit 0.31 writes it where a key changes its type and `person` is new.
-const before = 'CREATE TABLE `lists` (`id` integer PRIMARY KEY NOT NULL, `name` text NOT NULL);'
-const anew = (person: string) => `PRAGMA foreign_keys=OFF;--> statement-breakpoint
-CREATE TABLE \`__new_lists\` (\`person\` text, \`id\` text PRIMARY KEY NOT NULL, \`name\` text NOT NULL);
---> statement-breakpoint
-INSERT INTO \`__new_lists\`("person", "id", "name") SELECT ${person}, "id", "name" FROM \`lists\`;--> statement-breakpoint
-DROP TABLE \`lists\`;--> statement-breakpoint
-ALTER TABLE \`__new_lists\` RENAME TO \`lists\`;`
-
-test('a migration that copies a column the old table lacks is found, and with null in its place all is well', () => {
-  assert.match(run(before, anew('"person"')).join(), /^0001\.sql: no such column: "?person/)
-  assert.deepEqual(run(before, anew('null')), [])
+test('adopt a populated SQLite file without touching it. Require explicit SQL to remap old keys', (t) => {
+  const root = temp(t)
+  const file = root + '/notes.sqlite'
+  const db = new DatabaseSync(file)
+  db.exec(
+    "CREATE TABLE lists (id INTEGER PRIMARY KEY,name TEXT NOT NULL); INSERT INTO lists VALUES(1,'Groceries'); PRAGMA user_version=42",
+  )
+  db.close()
+  const before = readFileSync(file)
+  const pulled = pull(file, root + '/mofu.config.ts')
+  assert.match(pulled.warnings.join(), /integer row ID/)
+  assert.deepEqual(readFileSync(file), before)
+  assert.throws(() => pull(file, root + '/mofu.config.ts'), /exists/)
+  const dir = root + '/migrations'
+  const ir = schema({ lists: table({ id: text(), name: text() }, { key: 'id', sync: 'person' }) })
+  assert.throws(() => writeMigration(dir, ir, 'sync'), /Cannot safely migrate/)
+  const sql = (person: string, type = 'text') =>
+    [
+      'ALTER TABLE lists RENAME TO old_lists;',
+      `CREATE TABLE lists (id ${type} PRIMARY KEY NOT NULL,name TEXT NOT NULL,person TEXT);`,
+      `INSERT INTO lists SELECT 'first-'||id, name, ${person} FROM old_lists;`,
+      'DROP TABLE old_lists;',
+    ].join('\n-- mofu:next\n')
+  const write = (script: string) => writeMigration(dir, ir, 'sync', undefined, script)
+  assert.throws(() => write(sql('"person"')), /no such column/)
+  assert.throws(() => write(sql('null', 'integer')), /Different type/)
+  assert.throws(() => write('COMMIT;'), /transaction/)
+  assert.throws(() => write('DROP TABLE lists; CREATE TABLE other(id integer);'), /separate SQL/)
+  assert.equal(existsSync(dir + '/0001_sync'), false)
+  assert.equal(write(sql('null')), '0001_sync')
+  const plan = checkedHistory(dir, ir)
+  assert.equal(plan.device.length, 2)
+  assert.equal(plan.actors.person?.length, 1)
+  const device = new DatabaseSync(file)
+  for (const statement of plan.device[1]!.statements) device.exec(statement)
+  assert.deepEqual({ ...device.prepare('select * from lists').get() }, { id: 'first-1', name: 'Groceries', person: null })
+  assert.equal(device.prepare('PRAGMA user_version').get()?.user_version, 42)
+  device.close()
 })
 
-test('tables that do not fit the definition are told, and columns of the device alone are not', () => {
-  assert.deepEqual(run('create table lists (person text, id text primary key, name text not null, draft text)'), [])
-  assert.deepEqual(run('create table lists (person text not null, id text not null, name text not null, primary key (person, id))'), [])
-  assert.deepEqual(run('create table other (id text)'), ['"lists" is synced by "person", and no migration makes it'])
-  assert.deepEqual(run('create table lists (id integer not null, name text, primary key (id, name))').length, 3)
-  assert.deepEqual(run('create table lists (person text, id text not null, name integer, primary key (person, name))'), [
-    '"lists"."name" is INTEGER, and text in the definition',
-    '"lists" has the key (name), and (id) in the definition',
+test('check device and actor migrations. Simple additions are safe. Altering prior SQL changes the receipt', (t) => {
+  const dir = temp(t)
+  const initial = schema({ tasks: table({ id: text(), done: integer({ default: 0 }) }, { key: 'id', sync: 'room' }) })
+  const next = schema({
+    tasks: table(
+      { id: text(), done: boolean({ default: false }), title: text({ nullable: true }) },
+      { key: 'id', sync: 'room', indexes: { by_title: ['title'] } },
+    ),
+  })
+  assert.deepEqual(difference(initial, next), [
+    'ALTER TABLE "tasks" ADD COLUMN "title" TEXT',
+    'CREATE INDEX "by_title" ON "tasks" ("title")',
   ])
-  assert.deepEqual(run('create table lists (person text, id text primary key, name text)'), ['"lists"."name" may be null, and is not in the definition'])
+  writeMigration(dir, initial, 'initial')
+  assert.throws(() => checkedHistory(dir, next), /schema has changed/)
+  writeMigration(dir, next, 'edit')
+  const receipt = checkedHistory(dir, next).device[1]!.checksum
+  const path = dir + '/0001_edit/device.sql'
+  writeFileSync(path, readFileSync(path, 'utf8') + '\n')
+  assert.notEqual(history(dir).device[1]!.checksum, receipt)
+  writeFileSync(dir + '/0001_edit/actor-room.sql', 'ALTER TABLE tasks ADD COLUMN title TEXT;')
+  assert.throws(() => checkedHistory(dir, next), /index "by_title"/)
+})
+
+test('the preview includes committed WAL frames, rejects unsafe changes and never touches the original database', async (t) => {
+  const { preview } = await import('../src/preview.ts')
+  const root = temp(t)
+  const file = root + '/wal.sqlite'
+  const db = new DatabaseSync(file)
+  t.after(() => db.close())
+  db.exec(`PRAGMA journal_mode=WAL;
+    PRAGMA wal_autocheckpoint=0;
+    PRAGMA user_version=84;
+    CREATE TABLE lists(id TEXT NOT NULL PRIMARY KEY, label TEXT NOT NULL, checked INTEGER NOT NULL);
+    INSERT INTO lists VALUES ('id','private label',1)`)
+  const dir = root + '/migrations'
+  pull(file, root + '/mofu.config.ts')
+  const ir = schema({ lists: table({ id: text(), label: text(), checked: boolean() }, { key: 'id', sync: 'account' }) })
+  writeMigration(dir, ir, 'share')
+  const h = checkedHistory(dir, ir)
+  const blank = root + '/blank.sqlite'
+  new DatabaseSync(blank).close()
+  assert.deepEqual((await preview(blank, h)).applied, ['0000_baseline', '0001_share'])
+  const elsewhere = new DatabaseSync(blank)
+  elsewhere.exec('CREATE TABLE other(id INTEGER PRIMARY KEY)')
+  elsewhere.close()
+  await assert.rejects(preview(blank, h), /baseline at "lists"/)
+  const before = readFileSync(file),
+    log = readFileSync(file + '-wal')
+  const result = await preview(file, h)
+  assert.deepEqual(result, { applied: ['0001_share'], tables: [{ name: 'lists', from: 1, to: 1 }], userVersion: 84 })
+  assert.deepEqual(await preview(file, h, { preserveData: true }), result)
+  assert.deepEqual(readFileSync(file), before)
+  assert.deepEqual(readFileSync(file + '-wal'), log)
+  const modified = structuredClone(h)
+  modified.device[1]!.statements.push('DELETE FROM lists')
+  await assert.rejects(preview(file, modified), /lose 1 row /)
+  const assigned = structuredClone(h)
+  assigned.device[1]!.statements.push("UPDATE lists SET account='one'")
+  await assert.rejects(preview(file, assigned), /already has rows assigned/)
+  db.exec('UPDATE lists SET checked=3')
+  await assert.rejects(preview(file, h), (error) => {
+    assert.match(String(error), /"lists"."checked".*incompatible with boolean/)
+    assert.doesNotMatch(String(error), /private label/)
+    return true
+  })
+  assert.equal(db.prepare('SELECT label FROM lists').get()?.label, 'private label')
+  assert.equal(db.prepare("SELECT * FROM sqlite_schema WHERE name GLOB 'mofu_*'").get(), undefined)
+  db.exec('ALTER TABLE lists ADD COLUMN value TEXT')
+  await assert.rejects(preview(file, h), /baseline at "lists"/)
+})
+
+test('strict rehearsal notices value, storage type and duplicate changes hidden by equal row counts', async (t) => {
+  const { preview } = await import('../src/preview.ts')
+  const root = temp(t)
+  const file = root + '/app.sqlite'
+  const db = new DatabaseSync(file)
+  db.exec(`CREATE TABLE texts(id INTEGER PRIMARY KEY, value TEXT COLLATE NOCASE, data BLOB);
+    CREATE TABLE log("cached value" TEXT, units NUMERIC, generated TEXT AS (upper("cached value")));
+    INSERT INTO texts VALUES(4, 'Private', x'00ff'), (8, 'Other', NULL);
+    INSERT INTO log VALUES('secret', 2), ('secret', 2), ('more', NULL)`)
+  db.close()
+  const before = readFileSync(file)
+  pull(file, root + '/mofu.config.ts')
+  const h = history(root + '/migrations')
+  const check = (...statements: string[]) =>
+    preview(
+      file,
+      {
+        ...h,
+        device: [...h.device, { name: '0001_import', checksum: '', statements }],
+      },
+      { preserveData: true },
+    )
+  await check("INSERT INTO log VALUES ('secret', 2)")
+  await check('ALTER TABLE texts ADD COLUMN new_column TEXT')
+  for (const statement of [
+    'UPDATE texts SET value=lower(value) WHERE id=4',
+    "UPDATE texts SET value=CASE id WHEN 4 THEN 'Other' ELSE 'Private' END",
+    "UPDATE texts SET data=x'00fe' WHERE id=4",
+    'UPDATE log SET "cached value"=\'more\' WHERE rowid=1',
+    'UPDATE log SET units=0 WHERE units IS NULL',
+  ]) {
+    await assert.rejects(check(statement), (error) => {
+      assert.match(String(error), /original row/)
+      assert.doesNotMatch(String(error), /secret|Private|00ff/i)
+      return true
+    })
+  }
+  await assert.rejects(check('ALTER TABLE log DROP COLUMN generated'), /generated/)
+  await assert.rejects(check('ALTER TABLE log RENAME COLUMN units TO n'), /units/)
+  // Numeric affinity stores these as integers. After a REAL rebuild
+  // SQLite considers the values equal but an SDK sees another type.
+  await assert.rejects(
+    check(
+      'ALTER TABLE log RENAME TO previous',
+      'CREATE TABLE log("cached value" TEXT, units REAL, generated TEXT AS (upper("cached value")))',
+      'INSERT INTO log SELECT "cached value", units FROM previous',
+      'DROP TABLE previous',
+    ),
+    /2 original rows/,
+  )
+  assert.deepEqual(readFileSync(file), before)
+})
+
+test('the migration preview checks foreign keys and receipts', async (t) => {
+  const { preview } = await import('../src/preview.ts')
+  const root = temp(t)
+  const file = root + '/items.sqlite'
+  const db = new DatabaseSync(file)
+  t.after(() => db.close())
+  db.exec(`PRAGMA foreign_keys=OFF;
+    CREATE TABLE lists(id TEXT NOT NULL PRIMARY KEY);
+    CREATE TABLE items(id INTEGER PRIMARY KEY DESC,label TEXT UNIQUE,list TEXT REFERENCES lists(id));
+    INSERT INTO items(id,label,list) VALUES (1,'value','missing')`)
+  const { warnings } = pull(file, root + '/mofu.config.ts')
+  assert.match(warnings.join(), /permits NULL/)
+  assert.match(warnings.join(), /UNIQUE/)
+  const h = history(root + '/migrations')
+  await assert.rejects(preview(file, h), /foreign_key_check/)
+  db.exec("INSERT INTO lists VALUES('missing')")
+  assert.equal((await preview(file, h)).applied.length, 0)
+  db.exec(
+    "CREATE TABLE mofu_migrations(name TEXT PRIMARY KEY, checksum TEXT); INSERT INTO mofu_migrations VALUES('other','different')",
+  )
+  await assert.rejects(preview(file, h), /Different migration history/)
 })

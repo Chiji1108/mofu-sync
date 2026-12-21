@@ -1,0 +1,65 @@
+---
+title: Sync files through R2
+description: Stage a file in a native transaction, resume an interrupted upload and cache a download on demand.
+---
+
+Put `attachment()` on a shared table and configure the actor's R2 bucket and maximum size. The [Workspace example](/docs/concepts/attachments) shows the schema, actor and browser storage setup. Use a new attachment id for every file. A row carries a small reference. Its bytes travel separately over HTTPS.
+
+## Stage a native file
+
+Use a scoped transaction to put the bytes and row in the same SQLite commit. In Workspace, one server decision covers the new message and its file reference. Use unique message and file row ids in an app. The fixed ids below belong to a fresh test workspace.
+
+```swift title="ios/Tests/WorkspaceTests/WorkspaceTests.swift"
+let reference = try await scope.atomic { tx in
+  let ref = try tx.createAttachment(bytes, name: "swift.bin")
+  try tx.insertMessages(id: "first", channelId: channel.id, author: me, body: "First")
+  try tx.insertFiles(id: "swift", messageId: "first", kind: "file", file: ref)
+  return ref
+}
+// ...
+#expect(try await scope.localAttachment(reference) == bytes)
+```
+
+```kotlin title="android/src/test/kotlin/WorkspaceTest.kt"
+scope.atomic {
+    val attachment =
+        createAttachment(ByteArray(bytes.size) { 75 }, name = "kotlin.bin")
+    insertMessages("second", channel, user, "Second")
+    insertFiles("kotlin", "second", "file", attachment)
+}
+```
+
+```rust title="desktop/src/lib.rs"
+session.group.atomic(|tx| {
+    let mut file =
+        tx.create_attachment(&vec![82; bytes.len()], "application/octet-stream")?;
+    file.name = Some("rust.bin".into());
+    tx.insert_messages("third", channel, user, "Third")?;
+    tx.insert_files("rust", "third", "file", file)
+})?;
+```
+
+A local rollback also removes the staged bytes. Keep the actor running or call `sync` to start sending. After a connection failure retry with the same file. The SDK stores multipart progress in SQLite. Confirmed parts survive closing and reopening the database. A part whose response was lost can be sent again. Completing a row decision does not guarantee that the bytes will arrive.
+
+## Observe and download
+
+| Task | Swift | Kotlin | Rust |
+| --- | --- | --- | --- |
+| Watch the upload queue | `scope.watchUploads()` | `scope.watchUploads()` | `scope.watch_uploads()` |
+| Check the cache | `localAttachment` | `localAttachment` | `local_attachment` |
+| Download and cache | `download(file, cache: true)` | `download(file, cache = true)` | `download_with(file, options)` |
+| Remove a local copy | `evictAttachment` | `evictAttachment` | `evict_attachment` |
+
+The upload queue reports the file id, size, bytes confirmed and rejection. Treat a size or id refusal as an action for the app. Resolve the affected reference, for example by sending a smaller new attachment. Eviction protects unfinished uploads by default. Explicitly discarding the last pending copy can leave a remote reference with no bytes.
+
+After [native copy recovery](/docs/sdk/sqlite#recover-a-native-copy), an unfinished upload has rejection `restored` (`RESTORED` in Kotlin and `Restored` in Rust). Its bytes stay local and it cannot resume automatically. Check the remote row and file first. If the file still needs publishing, create a new attachment from the local bytes and update the reference in one transaction.
+
+Native APIs return in-memory bytes. The default read limit is 32 MiB. Set `maxBytes` or Rust `DownloadOptions.max_bytes` deliberately for larger buffers. This is separate from the actor's file limit. A download persists locally only when caching is enabled. Manage native cache eviction in the app. Avoid loading a large file inside a widget.
+
+## Exercise recovery
+
+```sh
+pnpm --dir examples/workspace/web run test:native
+```
+
+The test signs in against a local Worker with D1 and R2. It drops a multipart response, reopens a SQLite file, drops a completion response and compares the downloaded bytes across languages. See [native clients](/docs/build/native-apps) for the project layout.

@@ -1,0 +1,781 @@
+{
+  "actor": "workspace",
+  "tables": [
+    {
+      "name": "members",
+      "key": [
+        "userId"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "messages",
+      "key": [
+        "id"
+      ],
+      "paged": true,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "author",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "partitionBy": "channel"
+    },
+    {
+      "name": "reactions",
+      "key": [
+        "messageId",
+        "userId",
+        "emoji"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "emoji",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "parent": {
+        "table": "messages",
+        "by": [
+          "messageId"
+        ]
+      }
+    },
+    {
+      "name": "reads",
+      "key": [
+        "channel",
+        "userId"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "readTo",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "tasks",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "list",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "done",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "scores",
+      "key": [
+        "userId"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "game",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "points",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "laps",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "track",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "ms",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "at",
+          "type": "integer",
+          "nullable": true,
+          "representation": "value"
+        },
+        {
+          "name": "tags",
+          "type": "text",
+          "nullable": true,
+          "representation": "value"
+        },
+        {
+          "name": "day",
+          "type": "integer",
+          "nullable": true,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "reaction_counts",
+      "key": [
+        "messageId",
+        "emoji"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "emoji",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "count",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "parent": {
+        "table": "messages",
+        "by": [
+          "messageId"
+        ]
+      }
+    },
+    {
+      "name": "progress",
+      "key": [
+        "list"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "list",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "done",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "total",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "sizes",
+      "key": [
+        "channel"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "messages",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "talks",
+      "key": [
+        "channel",
+        "userId"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "last",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "unread",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "latest",
+      "key": [
+        "channel"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "author",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "at",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "top",
+      "key": [
+        "game"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "game",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "leader",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "points",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "players",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "strong",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "high",
+      "key": [
+        "game"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "game",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "n",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "rows",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "fastest",
+      "key": [
+        "track"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "track",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "place",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "n",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "records",
+      "key": [
+        "track"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "track",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "holder",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "at",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "seen",
+          "type": "integer",
+          "nullable": true,
+          "representation": "value"
+        },
+        {
+          "name": "tags",
+          "type": "text",
+          "nullable": true,
+          "representation": "value"
+        },
+        {
+          "name": "day",
+          "type": "integer",
+          "nullable": true,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "recent",
+      "key": [
+        "channel",
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "body",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "author",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "at",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "podium",
+      "key": [
+        "track",
+        "lap"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "track",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "lap",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "ms",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "notes",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "text",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "parent": {
+        "table": "messages",
+        "by": [
+          "messageId"
+        ]
+      }
+    },
+    {
+      "name": "last_notes",
+      "key": [
+        "messageId",
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "text",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "parent": {
+        "table": "messages",
+        "by": [
+          "messageId"
+        ]
+      }
+    },
+    {
+      "name": "last_reactions",
+      "key": [
+        "messageId",
+        "userId",
+        "emoji"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "userId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "emoji",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "parent": {
+        "table": "messages",
+        "by": [
+          "messageId"
+        ]
+      }
+    },
+    {
+      "name": "papers",
+      "key": [
+        "id"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "id",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "text",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "parent": {
+        "table": "messages",
+        "by": [
+          "messageId"
+        ]
+      }
+    },
+    {
+      "name": "digests",
+      "key": [
+        "messageId"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "text",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "parent": {
+        "table": "messages",
+        "by": [
+          "messageId"
+        ]
+      }
+    },
+    {
+      "name": "shouts",
+      "key": [
+        "channel"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "channel",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "text",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        }
+      ]
+    },
+    {
+      "name": "digest_marks",
+      "key": [
+        "messageId"
+      ],
+      "paged": false,
+      "columns": [
+        {
+          "name": "messageId",
+          "type": "text",
+          "nullable": false,
+          "representation": "value"
+        },
+        {
+          "name": "digests",
+          "type": "integer",
+          "nullable": false,
+          "representation": "value"
+        }
+      ],
+      "parent": {
+        "table": "messages",
+        "by": [
+          "messageId"
+        ]
+      }
+    }
+  ]
+}

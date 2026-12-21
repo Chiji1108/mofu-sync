@@ -1,0 +1,74 @@
+---
+title: Copy rows between actors
+description: Build a personal task list from assignments in many workspaces.
+---
+
+An actor can keep a selected set of its rows in another actor. For **My tasks**, a workspace owns each task. The person actor holds just enough information to render a list. Edits go to the workspace.
+
+## Describe the destination
+
+```ts title="server/mofu.schema.ts"
+my_tasks: table(
+  { person: text(), workspace, taskId: text(), title: text(), done: boolean() },
+  {
+    key: ['workspace', 'taskId'],
+    sync: 'person',
+  },
+),
+```
+
+Here `person` identifies the destination actor. The row key includes the workspace id so that two sources can send the same task id safely.
+
+## Declare one mapping
+
+```ts title="server/sync.ts"
+export const assigned = copy('assigned', {
+  from: tasks,
+  into: myTasks,
+  actor: 'assignee',
+  source: 'workspace',
+  columns: { taskId: 'id', title: 'title', done: 'done' },
+})
+```
+
+`copy` is exported by `@mofu-sync/orm`. `actor` selects the **source column** naming the recipient. `source` selects the **destination column** receiving the source actor id. The keys in `columns` are destination fields. Values name source fields. The generated types check the mapping. Keep the copy name stable across deployments.
+
+## Register both sides
+
+A workspace sends assignments to the person's namespace.
+
+```ts title="server/workspace.ts"
+copies: [assigned.with(this.env.PEOPLE)],
+```
+
+The person actor accepts copies from workspaces. Only its owner may read the list. Devices cannot directly edit this table.
+
+```ts title="server/person.ts"
+export class PersonActor extends SyncActor<Env> {
+  mofu = actor(this.ctx, person, {
+    connect: (identity) => (identity === this.ctx.id.name ? 'read' : null),
+    writes: { profiles: 'server', my_tasks: 'server' },
+    // The tasks that are this person's, as each workspace has them.
+    copies: [assigned.with(this.env.WORKSPACES)],
+  })
+```
+
+## Read one local table
+
+```tsx title="web/src/MyTasks.tsx"
+export function MyTasks() {
+  useActor(sync.actor(person, me))
+  const { data } = useQuery(() => db.from(myTasks), [])
+```
+
+This screen holds a single actor. Following a link opens the authoritative workspace, where current access is checked again.
+
+## What happens when an assignment changes
+
+1. The workspace commits the change and records which recipients need a refresh. It sends rows that name a recipient and that this identity is authorized to see.
+2. The person actor applies a versioned snapshot for this source and mapping. Replays and earlier versions cannot restore a withdrawn task.
+3. Reassigning, deleting or losing membership can withdraw a row. The source records prior recipients even if it lost a delivery acknowledgement. Failure triggers a retry using a Durable Object alarm.
+
+Delivery is asynchronous. A successful workspace sync can finish before the personal list changes. A recipient may briefly see the previous snapshot. Do not authorize an action from a copy. Offline files can retain previously delivered content until a device catches up or erases it. Keep each copy small because a changed source can resend the whole recipient slice.
+
+For a computed row per member, continue to [a private group inbox](/docs/build/inbox). For aggregating many actors into a separate search service, see [downstream](/docs/concepts/downstream).

@@ -16,7 +16,8 @@ export function Search({ channels }: { channels: { id: string; name: string }[] 
   const [typed, setTyped] = useState('')
   const [composing, setComposing] = useState(false)
   const words = typed.trim()
-  const { hits, server } = useSearch(id, words, composing)
+  const { hits, server, channelNames } = useSearch(id, words, composing)
+  const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? channelNames.get(id) ?? 'Unknown channel'
 
   return (
     <search className="flex flex-col gap-2 text-sm">
@@ -39,7 +40,7 @@ export function Search({ channels }: { channels: { id: string; name: string }[] 
                   // Opened at it already, the address does not change, and it may have been scrolled away from.
                   onClick={() => document.getElementById(hit.id)?.scrollIntoView({ block: 'center' })}
                 >
-                  # {channels.find((channel) => channel.id === hit.channelId)?.name} <b>{hit.author}</b> {hit.excerpt}
+                  # {channelName(hit.channelId)} <b>{hit.author}</b> {hit.excerpt}
                 </Link>
               </li>
             ))}

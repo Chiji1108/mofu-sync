@@ -1,0 +1,9 @@
+/target/
+/kotlin/build/
+/kotlin/.gradle/
+/kotlin/.kotlin/
+/kotlin/local.properties
+/kotlin/*/build/
+/extensions/*/kotlin/build/
+/extensions/*/kotlin/.gradle/
+/extensions/*/kotlin/.kotlin/

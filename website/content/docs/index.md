@@ -1,40 +1,30 @@
 ---
 title: Documentation
-description: Local-first sync between your app's SQLite and Cloudflare Durable Objects.
+description: Build local-first apps with SQLite, Cloudflare Durable Objects and one schema for four languages.
 ---
 
-Mofu Sync keeps the SQLite database on a device in sync with the SQLite of a Durable Object, from inside the data
-library your app already uses.
+Mofu gives your app typed SQLite queries, live results and offline writes. A Durable Object coordinates changes for each shared notebook, workspace or account. Define the tables once in TypeScript and generate the SDKs you need.
 
-**Nothing is released yet.** The Durable Objects server and the browser client are built and tested. The iOS, Android
-and desktop clients are designed but not built ([Project status](/docs/project/status)).
+**Pre-release.** The packages are in the repository. Start with [two local devices](/docs/sdk). The example needs no Cloudflare account.
 
-## Where to start
+## Build an app
 
-| If you want to | Read |
+| Goal | Guide |
 | --- | --- |
-| Learn what Mofu is and whether it fits | [Introduction](/docs/introduction) |
-| See it sync on your machine | [Quickstart](/docs/quickstart) |
-| Understand what happens between two devices | [How it works](/docs/how-it-works) |
-| Learn by building an app | [Build Mofu Workspace](/docs/build), in 22 chapters |
-| Get one task done | Guides, starting with [Add Mofu to a new app](/docs/guides/set-up) |
-| Understand one part of Mofu and what it guarantees | Concepts, starting with [Sync actors](/docs/concepts/sync-actors) |
-| Look up an API | API reference: [Packages](/docs/reference/packages), [Client API](/docs/reference/client), [Server API](/docs/reference/server), [CLI](/docs/reference/cli), [Limits](/docs/reference/limits) |
-| See how Mofu is designed and what goes over the wire | Internals: Architecture, starting with [The sync definition](/docs/architecture/definition), and [the protocol specification](/docs/spec) |
-| Check where the project stands | [Roadmap](/docs/project/roadmap), [Decisions](/docs/project/decisions), [Open questions](/docs/project/open-questions) |
+| Decide whether Mofu fits | [Introduction](/docs/introduction) and [How it works](/docs/how-it-works) |
+| Define tables and a Worker | [Generate your first SDK](/docs/sdk) |
+| Query local SQLite, subscribe and sync | [TypeScript, Swift, Kotlin and Rust](/docs/sdk/clients) |
+| Keep existing SQLite data | [Import and migrate](/docs/sdk/sqlite) |
+| Read or write from a widget, sync from Apple Watch | [Widgets and watchOS](/docs/sdk/widgets) |
+| Add inventory limits, shared rich text, ordering or maps | [Optional sync types](/docs/sdk/extensions) |
+| Implement a new type | [Extension API](/docs/sdk/custom) |
+| Develop in a browser | [Browser quickstart](/docs/quickstart), [existing data](/docs/guides/existing-data) and [Mofu Workspace](/docs/build) |
+| Authenticate clients and revoke a session | [Better Auth with D1 or your own provider](/docs/guides/sign-in) |
+| Show shared data on a personal screen | [Copy assignments](/docs/build/actors) and [aggregate a private chat inbox](/docs/build/inbox) |
 
-## How the docs are organized
+## Look up a detail
 
-Each section answers one kind of question. A topic such as partial sync appears in several sections, each time from a
-different angle.
-
-- **Getting started** is three pages to read in order: why Mofu, a running example, and how it works.
-- **Build Mofu Workspace** is a tutorial. You build one app step by step, for example opening a channel and loading its
-  newest messages.
-- **Guides** each cover one task: set up a project, sign people in, deploy.
-- **Concepts** each explain one part of Mofu from an app developer's point of view: what a conflict is, and what your
-  app decides about it.
-- **API reference** is for lookups, such as the options `mofu()` takes. It is generated from the packages' own types,
-  so it changes when they do.
-- **Internals** is for people who work on Mofu or write a client: how a device applies incoming changes, the exact wire
-  format, and what is decided and what is still open.
+- [Sync actors](/docs/concepts/sync-actors), [conflicts](/docs/concepts/conflicts) and [access control](/docs/concepts/access-control) describe the shared model.
+- [Packages](/docs/reference/packages), [CLI](/docs/reference/cli), [limits](/docs/reference/limits), [low-level client](/docs/reference/client) and [server](/docs/reference/server) cover the individual interfaces.
+- [HTTPS exchange](/docs/spec/http) and the [protocol specification](/docs/spec) describe the wire format and recovery rules.
+- [Status](/docs/project/status), [roadmap](/docs/project/roadmap) and [contributing](/docs/project/contributing) explain what works and how to check it.

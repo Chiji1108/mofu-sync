@@ -3,14 +3,14 @@ title: How it works
 description: Two SQLite databases with the same tables, and how changes move between them.
 ---
 
-In the [quickstart](/docs/quickstart), a Drizzle write on one device showed up on another. This page explains what
+In the [quickstart](/docs/quickstart), a SQLite write on one device showed up on another. This page explains what
 happened in between. It is deliberately short: each topic links to a page with the details.
 
 ## Two databases, same tables
 
 A device stores your app's rows in the app's own SQLite. A **sync actor** stores the same tables in its own SQLite on
 the server. Each actor is one Durable Object for one unit of data you choose, such as a list, a workspace or a person.
-A device connects only to the actors it holds, with one WebSocket per actor.
+A device can pull and push over [HTTPS alone](/docs/spec/http). The browser quickstart polls on localhost. Workspace enables a WebSocket for live presence.
 
 ```mermaid
 flowchart LR

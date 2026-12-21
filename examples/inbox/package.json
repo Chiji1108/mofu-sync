@@ -1,0 +1,33 @@
+{
+  "name": "@mofu-sync/example-inbox",
+  "private": true,
+  "type": "module",
+  "description": "A user's private inbox from group actors, including read markers and membership changes",
+  "scripts": {
+    "generate": "mofu generate",
+    "check": "mofu generate --check && mofu check && tsc --noEmit",
+    "test": "node --test --test-timeout=30000 'test/*.test.ts'",
+    "test:cloudflare": "node test/network/deploy.ts",
+    "build": "cf build"
+  },
+  "dependencies": {
+    "@mofu-sync/orm": "workspace:*",
+    "@mofu-sync/durable-objects": "workspace:*",
+    "@mofu-sync/derived": "workspace:*",
+    "@mofu-sync/auth": "workspace:*",
+    "@mofu-sync/better-auth": "workspace:*",
+    "better-auth": "^1.7.0"
+  },
+  "devDependencies": {
+    "@mofu-sync/cli": "workspace:*",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2",
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "cf": "^1.0.0",
+    "@mofu-sync/definition": "workspace:*",
+    "esbuild": "^0.28.0",
+    "miniflare": "^5.20261208.0",
+    "@cloudflare/vite-plugin": "^2.0.2",
+    "vite": "^8.4.2"
+  }
+}

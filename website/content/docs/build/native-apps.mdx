@@ -1,288 +1,90 @@
 ---
-title: "19. Add iPhone, Android and desktop apps"
-description: "The same workspace with SQLiteData, Room and SeaORM."
+title: Open Workspace on three native platforms
+description: Use one account, two actors and the generated schema on Apple, Android and desktop.
 ---
 
-<Callout title="Not built yet" type="warn">
-The Mofu features this chapter uses are not built, so you cannot run it yet. The code comes from [the app](/docs/build), is
-checked by the compiler, and may change before the first release ([Packages](/docs/reference/packages#built)).
-</Callout>
+Workspace includes native client modules and example screens. They take an authenticated login provider from the host application. Sign-in UI and secure credential storage belong to the host. The browser version also includes search and administration.
 
-## Goal
-
-Bob opens the workspace on an iPhone, Charlie on an Android phone, and
-Dana in a desktop app. Each app keeps the data library it already uses.
-The server does not change, and it does not know which client is which.
-
-<Callout type="warn">
-None of the three clients is built, and they come after the browser
-client ([Roadmap](/docs/project/roadmap)). The Swift, Kotlin and Rust code
-here compiles against declarations.
-</Callout>
-
-## Build
-
-**Setup is the same everywhere**, and the same as in chapter 2: your app
-opens its database, then gives Mofu the database and the sync definition.
-The definition is the one from chapter 2. `mofu generate` writes it out
-for each language, and the output is committed, so these builds need
-neither Node nor that command. Your app only says which of its tables
-belong to the definition. Each table has a column named `workspace`, as
-the browser's tables do.
-
-<Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
-<Tab value="iPhone">
-
-With SQLiteData. `Sync.workspace` comes from the generated `Sync.gen.swift`:
+## Apple platforms
 
 ```swift title="ios/Sources/Workspace/App.swift"
-$0.defaultMofu = try! Mofu(
-  for: $0.defaultDatabase,
-  identity: me,
-  server: URL(string: "https://workspace.example/sync")!,
-  token: sessionToken,
-  tables: [SyncedTables(Sync.workspace, Task.self, Message.self, Reaction.self, File.self)],
-  // Where this device keeps the bytes of photos, videos and documents.
-  attachments: AttachmentFiles(directory: .applicationSupportDirectory.appending(path: "files-\(me)"))
-)
+public init(origin: URL, identity: String, file: URL?, login: @escaping TokenProvider) throws {
+  let token = try SyncToken(endpoint: origin.appending(path: "api/mofu/token"), identity: identity, credential: login)
+  self.identity = identity
+  db = try MofuDatabase(schema: Sync.schema, file: file, identity: identity)
+  client = try MofuClient(database: db, server: origin.appending(path: "sync"), token: token.provider)
+  person = try client.actor(Sync.person, identity)
+}
+// ...
+public func messages(workspace: String, channel: String) throws -> MofuRows<MessagesRow> {
+  try db.workspace(workspace).from(Messages.table)
+    .where(Messages.channelId.eq(channel))
+    .orderBy(Messages.table.byArrival(), Messages.id.asc)
+}
+// ...
+public func send(_ body: String, workspace: String, channel: String) async throws {
+  try await db.workspace(workspace).insertMessages(
+    id: UUID().uuidString, channelId: channel, author: identity, body: body)
+}
 ```
 
-</Tab>
-<Tab value="Android">
+Pass a different application-support file for each account. Swift uses system SQLite and SwiftProtobuf. The screen can render local rows while `loadNewest` fetches the current page. [WidgetKit and watchOS](/docs/sdk/widgets) use the same core.
 
-With Room. `Sync.workspace` comes from the generated `SyncGen.kt`:
+## Android
 
 ```kotlin title="android/src/main/kotlin/Sync.kt"
-val mofu = Mofu.start(
+suspend fun open(
+    origin: String,
+    identity: String,
+    file: File?,
+    login: suspend () -> String?,
+): WorkspaceSession {
+    val base = origin.trimEnd('/')
+    val token = SyncToken("$base/api/mofu/token", identity, session = login)
+    val db = MofuDatabase.open(Sync.schema, file, identity)
+    return WorkspaceSession(db, MofuClient(db, "$base/sync", token = token), identity)
+}
+// ...
+fun messages(workspace: String, channel: String) =
+    db.workspace(workspace)
+        .from(Messages)
+        .where(Messages.channelId eq channel)
+        .orderBy(Messages.byArrival(), Messages.id.asc())
+// ...
+suspend fun send(workspace: String, channel: String, body: String) {
+    db.workspace(workspace)
+        .insertMessages(UUID.randomUUID().toString(), channel, identity, body)
+}
+```
+
+Collect `watch()` in a lifecycle-bound coroutine. Close the session when leaving the account. The Android module includes a Compose channel screen and a JVM integration test.
+
+## Rust
+
+```rust title="desktop/src/lib.rs"
+let token = SyncToken::new(&format!("{base}/api/mofu/token"), identity, login)?;
+let client = Client::new(db.clone(), &format!("{base}/sync"), token.provider())?;
+Ok(Self {
     db,
-    identity = me,
-    server = "https://workspace.example/sync",
-    token = ::sessionToken,
-    tables = listOf(SyncedTables(Sync.workspace, TaskEntity::class, MessageEntity::class, ReactionEntity::class, FileEntity::class)),
-    // Where this device keeps the bytes of photos, videos and documents.
-    attachments = AttachmentFiles(File(context.filesDir, "files-$me")),
-)
-```
-
-</Tab>
-<Tab value="Desktop">
-
-With SeaORM. `WORKSPACE` comes from the generated `sync_gen.rs`:
-
-```rust title="desktop/src/main.rs"
-async fn start(db: DatabaseConnection, me: &str) -> Result<Mofu, mofu_seaorm::Error> {
-    // The app has opened its database and run its migrations: a file of the person's own, `me`.
-    Mofu::builder(db)
-        .identity(me)
-        .server("https://workspace.example/sync")
-        .token(session_token)
-        .tables(
-            SyncedTables::of(&sync_gen::WORKSPACE)
-                .table(task::Entity)
-                .table(message::Entity)
-                .table(reaction::Entity)
-                .table(file::Entity),
-        )
-        // Where this machine keeps the bytes of photos, videos and documents.
-        .attachments("files", None)
-        .start()
-        .await
+    person: client.actor(PERSON, identity)?,
+    group: client.workspace(id)?,
+})
+// ...
+pub fn messages(&self, channel: &str) -> Query<messages::Row> {
+    self.group
+        .from(messages::TABLE)
+        .filter(messages::CHANNEL_ID.eq(channel))
+        .order_by(messages::TABLE.by_arrival())
+        .order_by(messages::ID.asc())
 }
 ```
 
-</Tab>
-</Tabs>
+The desktop client has a Tokio command-line reader. Watch the query for changes and cancel the sync loop when the screen closes.
 
-**Write with your data library**, as in the browser. You call nothing
-from Mofu:
+## Test the clients together
 
-<Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
-<Tab value="iPhone">
-
-```swift title="ios/Sources/Workspace/ChannelView.swift"
-func send(_ body: String) {
-  // An ordinary write. A trigger records it in the same transaction, and
-  // Mofu sends it when it can. Nothing of Mofu's is called.
-  try? database.write { db in
-    try Message.insert {
-      Message(
-        id: UUID().uuidString,
-        workspace: workspace.id,
-        channelID: channelID,
-        author: "bob",
-        body: body
-      )
-    }
-    .execute(db)
-  }
-}
+```sh
+pnpm --dir examples/workspace/web run test:native
 ```
 
-</Tab>
-<Tab value="Android">
-
-```kotlin title="android/src/main/kotlin/Sync.kt"
-suspend fun send(db: AppDatabase, body: String) {
-    // An ordinary write. A trigger records it in the same transaction, and
-    // Mofu sends it when it can. Nothing of Mofu's is called.
-    db.messages().insert(
-        MessageEntity(
-            id = UUID.randomUUID().toString(),
-            workspace = "design-team",
-            channelId = "development",
-            author = "charlie",
-            body = body,
-        )
-    )
-}
-```
-
-</Tab>
-<Tab value="Desktop">
-
-```rust title="desktop/src/main.rs"
-async fn write_offline(db: &DatabaseConnection) -> Result<(), sea_orm::DbErr> {
-    // An ordinary write. A trigger records it in the same transaction, and
-    // Mofu sends it when it can. Nothing of Mofu's is called.
-    message::ActiveModel {
-        id: Set("m-41c7".to_owned()), // made here, at random
-        workspace: Set("design-team".to_owned()),
-        channel_id: Set("development".to_owned()),
-        author: Set("dana".to_owned()),
-        body: Set("Sounds good!".to_owned()),
-    }
-    .insert(db)
-    .await?;
-    Ok(())
-}
-```
-
-</Tab>
-</Tabs>
-
-**Hold a channel for as long as it is on screen**, using whatever the
-platform provides for that:
-
-<Tabs groupId="device" persist items={['iPhone', 'Android', 'Desktop']}>
-<Tab value="iPhone">
-
-```swift title="ios/Sources/Workspace/ChannelView.swift"
-// For as long as the view is there.
-.task { await channel.hold() }
-```
-
-</Tab>
-<Tab value="Android">
-
-In Compose, use `LaunchedEffect(channel) { channel.hold() }`. Outside a
-screen, use any coroutine; the channel is held until it is cancelled:
-
-```kotlin title="android/src/main/kotlin/Sync.kt"
-val channel = mofu.actor(Sync.workspace, "design-team").partition<MessageEntity>("development")
-val held = launch { channel.hold() }
-
-// The person scrolls up.
-if (channel.ranges.value.firstOrNull()?.hasOlder == true) channel.loadOlder()
-
-// The person leaves the channel.
-held.cancel()
-```
-
-</Tab>
-<Tab value="Desktop">
-
-```rust title="desktop/src/main.rs"
-// The newest page now, and every new message, until `_held` is dropped.
-let _held = channel.hold();
-channel.load_newest().await?;
-```
-
-</Tab>
-</Tabs>
-
-**Send and show a file as in [chapter 11](/docs/build/photos-and-files).**
-Each client keeps the bytes in one of the app's directories, and `create`
-and `location` are the same two calls. The code is in
-[Attachments](/docs/architecture/attachments).
-
-**Read with your data library too.** `@FetchAll` in SwiftUI, a `Flow`
-from a Room DAO, a SeaORM query: each sees what Mofu writes into the
-tables the same way it sees any other write.
-
-## What happens under the hood
-
-This chapter has no figure, because nothing differs from chapters 2 to 4:
-there is one protocol, and the server cannot tell a phone from a browser.
-What differs is how each client hooks into its data library:
-
-| | Browser | iPhone | Android | Desktop |
-| --- | --- | --- | --- | --- |
-| Records the app's writes | triggers | triggers | triggers | triggers |
-| Tells Mofu about a commit | SQLocal | GRDB | Room | SeaORM's connection |
-| Tells the screen about Mofu's writes | SQLocal's reactive queries | GRDB's observation | Room's invalidation | the app's own query |
-| One sender at a time | one tab | one process | one process | one process |
-
-The rule for applying a change is written once per language and checked
-against the same test vectors
-([Test vectors](/docs/spec/test-vectors)).
-
-## What if something goes wrong?
-
-<Accordions multiple>
-<Accordion title="The app is put in the background.">
-
-A phone closes the socket. Writes are still recorded, and they are sent
-the next time the app is in the foreground, or when the system gives it
-time to run.
-
-</Accordion>
-<Accordion title="A push notification arrives for a message the device does not have yet.">
-
-The app requests the row by its key before showing it.
-
-</Accordion>
-<Accordion title="Two processes open one database: the app and its widget.">
-
-That is the next chapter, and it will not be written until this has been
-tried on a device.
-
-</Accordion>
-<Accordion title="An older version of the app is still installed.">
-
-When it connects, it says which definition it was built with, and the
-server says whether it still accepts that one. A device does not write, or
-keep, a column it does not have.
-
-</Accordion>
-<Accordion title="Room.">
-
-Two things are not known until they are tried: whether an app may add
-triggers to Room's tables, and whether Room's `Flow` sees a write made
-outside its DAOs ([Open questions](/docs/project/open-questions)).
-
-</Accordion>
-</Accordions>
-
-## Check your understanding
-
-<Quiz
-  questions={[
-    {"question": "Does the server know that Bob is on an iPhone and Alice in a browser?", "options": ["Yes: each client has its own protocol.", "No. Every client speaks the one protocol, and the server is told only who is asking.", "Only for tables that are paged."], "correct": 1, "explanation": "A client is the protocol plus the one rule for applying a change, inside a data library.", "related": "/docs/reference/packages"},
-    {"question": "Bob's app writes a message with SQLiteData. Which Mofu function does it call?", "options": ["mofu.send, with the row.", "Nothing. A trigger records the write in the same transaction.", "mofu.commit, after the write."], "correct": 1, "explanation": "This is the same on all four clients."},
-    {"question": "What makes sure that four clients in four languages apply a change the same way?", "options": ["They share one library, compiled for each platform.", "Each is checked against the same test vectors, which define the expected result of each case.", "The server corrects a device that gets it wrong."], "correct": 1, "explanation": "The vectors are the reference; a client is right when it agrees with them.", "related": "/docs/spec/test-vectors"},
-    {"question": "Last year's version of an Android app connects, and the tasks table has gained a column since. What happens to that column on this device?", "options": ["The device is refused.", "This device neither keeps nor writes it; the rest of the row syncs.", "The device adds the column to its table."], "correct": 1, "explanation": "Unless the server no longer accepts that definition at all, in which case the app is told that it needs an update.", "related": "/docs/architecture/device"},
-  ]}
-/>
-
-## Go deeper
-
-<Cards>
-  <Card title="On the device" href="/docs/architecture/device">
-  </Card>
-  <Card title="Packages" href="/docs/reference/packages">
-    And what a data library has to provide
-  </Card>
-  <Card title="Integrations" href="/docs/reference/integrations">
-    What else Mofu could run inside
-  </Card>
-</Cards>
+The integration test starts a local Worker, D1 and R2 and signs in multiple devices. Swift, Kotlin, Rust and TypeScript exchange messages, files and task updates. It also interrupts [attachment uploads](/docs/sdk/files) and verifies recovery. See the [development tools](/docs/project/contributing) and the smaller [Notes walkthrough](/docs/sdk/clients).

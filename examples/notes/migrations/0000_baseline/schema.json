@@ -1,0 +1,49 @@
+{
+  "schema": {
+    "version": 1,
+    "tables": [
+      {
+        "name": "notes",
+        "columns": [
+          {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          }
+        ],
+        "key": [
+          "id"
+        ],
+        "indexes": [
+          {
+            "name": "notes_by_title",
+            "columns": [
+              "title"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "baseline": [
+    {
+      "name": "notes",
+      "sql": "CREATE TABLE notes (id TEXT PRIMARY KEY NOT NULL, title TEXT NOT NULL)"
+    },
+    {
+      "name": "notes_by_title",
+      "sql": "CREATE INDEX notes_by_title ON notes(title)"
+    },
+    {
+      "name": "old_titles",
+      "sql": "CREATE VIEW old_titles AS SELECT id, title FROM notes"
+    }
+  ]
+}

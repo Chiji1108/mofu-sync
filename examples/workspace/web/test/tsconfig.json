@@ -1,8 +1,26 @@
 {
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["@cloudflare/workers-types", "vite/client", "node"]
+    "types": [
+      "@cloudflare/workers-types",
+      "vite/client",
+      "node"
+    ]
   },
-  "include": ["page.ts", "signed-in.ts", "signed-in.test.ts", "instead", "actor.ts", "browser.test.ts", "server.test.ts", "worker.ts", "workerd.d.ts", "../../server/drizzle.d.ts"],
+  "include": [
+    "page.ts",
+    "signed-in.ts",
+    "signed-in.test.ts",
+    "instead",
+    "actor.ts",
+    "auth-worker.ts",
+    "types.ts",
+    "auth.test.ts",
+    "native.ts",
+    "browser.test.ts",
+    "server.test.ts",
+    "worker.ts",
+    "workerd.d.ts"
+  ],
   "exclude": []
 }

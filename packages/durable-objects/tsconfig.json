@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["src", "test/actor.ts", "test/app.ts", "cloudflare/worker.ts", "cloudflare.config.ts", "vite.config.ts"]
+  "include": ["src", "test/actor.ts", "test/app.ts", "test/copies.ts", "test/files.ts", "test/mofu.config.ts", "cloudflare/worker.ts", "cloudflare.config.ts", "vite.config.ts"]
 }

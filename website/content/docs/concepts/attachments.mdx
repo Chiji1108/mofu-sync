@@ -13,11 +13,17 @@ and whatever your app adds.
 
 ## Declare an attachment column
 
-```ts title="server/schema.ts"
-export const files = synced(sqliteTable('files', columns.file), (t) => ({
-  parent: { table: messages, by: t.messageId },
-  columnStrategies: { file: attachment(), poster: attachment() },
-}))
+```ts title="server/mofu.schema.ts"
+const child = { actor: sync, parent: { table: 'messages', by: ['messageId'] as 'messageId'[] } }
+// ...
+files: table(
+  { workspace, id: text(), messageId: text(), kind: text(), file: attachment(), poster: attachment({ nullable: true }) },
+  {
+    key: 'id',
+    sync: child,
+    indexes: { files_by_message: ['messageId'] },
+  },
+),
 ```
 
 A column stores one reference. A message with five photos is five rows in a table whose parent is `messages`.
@@ -30,7 +36,7 @@ attachments: { bucket: this.env.FILES, maxBytes: 2 * 1024 ** 3 },
 ```
 
 ```ts title="web/src/sync.ts"
-attachments: opfs({ directory: `files-${me}`, maxBytes: 1024 ** 3 }),
+attachments: opfs({ directory: 'files-' + me, maxBytes: 1024 ** 3 }),
 ```
 
 ## Send an attachment
@@ -39,15 +45,14 @@ Your app creates the attachment, which copies the bytes into the device's store 
 that reference to a row like any other value:
 
 ```ts title="web/src/files.ts"
-// Copied into this browser's store. Nothing waits for the server.
 const file = await workspace.attachments.create(picked, { meta: media })
 const small = poster && (await workspace.attachments.create(poster))
 const messageId = crypto.randomUUID()
 // The message and its file, as one transaction.
-await db.batch([
-  db.insert(messages).values({ id: messageId, workspace: workspace.id, channelId, author: me, body: '' }),
-  db.insert(files).values({ id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small }),
-])
+await db.transaction(async (tx) => {
+  await tx.insert(messages, { id: messageId, workspace: workspace.id, channelId, author: me, body: '' })
+  await tx.insert(files, { id: crypto.randomUUID(), workspace: workspace.id, messageId, kind, file, poster: small })
+})
 ```
 
 The rows sync like any other rows. The bytes follow in 8 MiB parts, and if a part fails, only that part is sent again.
@@ -85,6 +90,6 @@ asking, and the actor is asked first.
 
 ## Next steps
 
-- Tutorial: [Send photos and files](/docs/build/photos-and-files)
+- Tutorial: [Send photos and files](/docs/build/chat#send-an-attachment)
 - Reference: [Attachments](/docs/reference/client#attachments)
 - Internals: [Attachments](/docs/architecture/attachments), [the protocol](/docs/spec/attachments)

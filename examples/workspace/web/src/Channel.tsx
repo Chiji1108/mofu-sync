@@ -1,11 +1,10 @@
-import { arrival, isPending } from '@mofu-sync/drizzle'
+import { arrival, isPending } from '@mofu-sync/orm'
 import { useLive, usePartition } from '@mofu-sync/react'
-import { eq, getTableColumns, sql } from 'drizzle-orm'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { useReactiveQuery } from 'sqlocal/react'
+import { useQuery } from '@mofu-sync/react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { client, db } from './db.ts'
+import { db } from './db.ts'
 import { useDrafts } from './drafts.ts'
 import { FileOf } from './FileOf.tsx'
 import { sendFile } from './files.ts'
@@ -33,7 +32,9 @@ export function Channel({ id, at }: { id: string; at?: number }) {
   const body = useDrafts((s) => s.drafts[id] ?? '')
   const write = useDrafts((s) => s.write)
   const presence = useMemo(() => presenceOf(workspace), [workspace])
-  const typing = useLive(presence.others).filter((o) => o.value.channel === id && o.value.typing).map((o) => o.identity)
+  const typing = useLive(presence.others)
+    .filter((o) => o.value.channel === id && o.value.typing)
+    .map((o) => o.identity)
 
   // The message the channel is opened at: the one that was searched for, or where
   // the new messages begin, as it was then. It does not move as they are read.
@@ -58,19 +59,19 @@ export function Channel({ id, at }: { id: string; at?: number }) {
 
   // Reading is the app's own: whatever of the channel is in the table, in the
   // order it reached the server, and last what the server has not confirmed.
-  const arrived = arrival(messages, messages.workspace)
-  const { data: rows, status: read } = useReactiveQuery(
-    client,
-    db
-      .select({ ...getTableColumns(messages), arrival: arrived.as('arrival'), pending: isPending(messages, messages.workspace).as('pending') })
-      .from(messages)
-      .where(eq(messages.channelId, id))
-      .orderBy(sql`${arrived} nulls last`),
+  const { data: rows, status: read } = useQuery(
+    () =>
+      db
+        .from(messages)
+        .where({ channelId: id })
+        .orderBy(arrival(messages).asc().nullsLast())
+        .select({ ...messages.c, arrival: arrival(messages), pending: isPending(messages) }),
+    [id],
   )
-  const { data: marks } = useReactiveQuery(client, db.select().from(reactions))
+  const { data: marks } = useQuery(() => db.from(reactions), [])
   const liked = new Set(marks.filter((mark) => mark.userId === me && mark.emoji === '👍').map((mark) => mark.messageId))
-  const { data: sent } = useReactiveQuery(client, db.select().from(files))
-  const { data: copies } = useReactiveQuery(client, db.select().from(unsaved))
+  const { data: sent } = useQuery(() => db.from(files), [])
+  const { data: copies } = useQuery(() => db.from(unsaved), [])
 
   // What has been on the screen is read, and the end of the list is the last
   // of it. The browser says nothing of a tab that is not being looked at.
@@ -83,11 +84,15 @@ export function Channel({ id, at }: { id: string; at?: number }) {
   }, [start, rows])
   useEffect(() => {
     if (!last || !shown) return
+    let active = true
     const looking = new IntersectionObserver(([it]) => {
-      if (it?.isIntersecting) void markRead(workspace.id, id, last)
+      if (active && it?.isIntersecting) void markRead(workspace.id, id, last)
     })
     looking.observe(end.current!)
-    return () => looking.disconnect()
+    return () => {
+      active = false
+      looking.disconnect()
+    }
   }, [workspace, id, last, shown])
 
   // After which message something is missing: the last of each stretch but the newest.
@@ -107,7 +112,7 @@ export function Channel({ id, at }: { id: string; at?: number }) {
         </Button>
       )}
       {/* What is here is shown, whatever else is so. Only where there is nothing is it said why. */}
-      {read === 'ok' && rows.length === 0 && <p className="text-muted-foreground">{nothing[status]}</p>}
+      {read === 'ready' && rows.length === 0 && <p className="text-muted-foreground">{nothing[status]}</p>}
       {/* Turned over, a list stays at its end as it grows. */}
       <div className="flex max-h-[60vh] flex-col-reverse overflow-y-auto">
         <ul className="flex flex-col gap-1">
@@ -136,11 +141,17 @@ export function Channel({ id, at }: { id: string; at?: number }) {
                 ) : (
                   message.body
                 )}{' '}
-                {sent.filter((file) => file.messageId === message.id).map((file) => (
-                  <FileOf key={file.id} row={file} />
-                ))}
+                {sent
+                  .filter((file) => file.messageId === message.id)
+                  .map((file) => (
+                    <FileOf key={file.id} row={file} />
+                  ))}
                 {marks.filter((mark) => mark.messageId === message.id).map((mark) => mark.emoji)}
-                <Button variant="ghost" size="sm" onClick={() => void (liked.has(message.id) ? unreact : react)(workspace.id, message.id, '👍')}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void (liked.has(message.id) ? unreact : react)(workspace.id, message.id, '👍')}
+                >
                   {liked.has(message.id) ? 'Take 👍 back' : '👍'}
                 </Button>
                 {message.author !== me && (
@@ -159,9 +170,11 @@ export function Channel({ id, at }: { id: string; at?: number }) {
                   </>
                 )}
                 <Sending pending={message.pending} arrival={message.arrival} connection={connection} />
-                {copies.filter((copy) => copy.id === message.id && copy.channelId === null).map((copy) => (
-                  <Unsaved key={copy.id} copy={copy} />
-                ))}
+                {copies
+                  .filter((copy) => copy.id === message.id && copy.channelId === null)
+                  .map((copy) => (
+                    <Unsaved key={copy.id} copy={copy} />
+                  ))}
               </li>
               {gaps.has(message.id) && (
                 <li>

@@ -20,17 +20,13 @@ Mofu resolves a row column by column. Edits to different columns of the same row
 ## Conflict strategies per column
 
 By default, a column with no strategy takes the last write to arrive at the actor. For other columns, you set a strategy
-next to the table:
+in `resolutions` on the actor. The schema itself declares `counter()`, `richText()` and other types that affect what clients send.
 
-```ts title="server/schema.ts"
-export const tasks = synced(sqliteTable('tasks', columns.task), {
-  columnStrategies: {
-    assignee: resolve.rejectConflict(),
-    done: resolve.any(), // once done, done
-    notes: yjs(), // edits by two people merge
-    votes: counter(),
-  },
-})
+```ts title="server/workspace.ts"
+resolutions: {
+  tasks: { assignee: resolve.rejectConflict(), done: resolve.any() },
+  reads: { readTo: resolve.max() },
+},
 ```
 
 | Strategy | Behavior | Use case |
@@ -41,10 +37,10 @@ export const tasks = synced(sqliteTable('tasks', columns.task), {
 | `resolve.first()` | The first value wins, once the column is not null | Who claimed a request |
 | `resolve.max()`, `resolve.min()` | The greater value, or the lesser | How far someone has read |
 | `resolve.any()`, `resolve.all()` | True if either value is true; true only if both are | A flag such as done, which stays set once set |
-| `resolve(function)` | Whatever your function returns, unless it rejects the write | Anything else |
-| `counter()` | Every addition is applied | Votes; a stock count |
+| A custom resolution function | Whatever your function returns, unless it rejects the write | Anything else |
+| `counter()` | Every addition is applied | Votes |
 | `set()`, `map()` | Each element or key is added or removed independently | Tags; named settings |
-| `yjs()` | Both people's text, merged | Collaborative notes |
+| `richText()` | Both people's text, merged | Collaborative notes |
 
 You write a counter the way you normally would, `votes + 1`. Mofu sends "add one" instead of the new total, so votes
 from two people are both counted.
@@ -79,6 +75,6 @@ counter, a set, a document), because that is part of the
 
 ## Next steps
 
-- Tutorial: [Edit a task together](/docs/build/edit-together), [Write notes together](/docs/build/notes-together)
-- Reference: [Functions of `@mofu-sync/drizzle`](/docs/reference/server#functions)
+- Tutorial: [Edit a task together](/docs/build/local), [Write notes together](/docs/build/subscriptions#observe-one-field-outside-react)
+- Reference: [Actor options](/docs/reference/server#actor-options)
 - Internals: [Conflict resolution](/docs/architecture/conflicts)

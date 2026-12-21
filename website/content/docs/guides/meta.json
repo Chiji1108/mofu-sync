@@ -1,20 +1,14 @@
 {
   "title": "Guides",
   "pages": [
-    "---Start---",
     "set-up",
     "existing-data",
-    "---Build---",
+    "change-tables",
     "sign-in",
     "show-sync-status",
     "write-or-ask",
-    "---Change and run---",
-    "change-tables",
     "deploy",
     "reach-every-actor",
-    "keep-browser-data",
-    "---Native clients, not built yet---",
-    "swiftui",
-    "compose"
+    "keep-browser-data"
   ]
 }

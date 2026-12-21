@@ -20,23 +20,15 @@ both actors. In order:
 3. In one transaction, the person's sync actor makes its rows of that workspace match what it was sent: new rows are inserted,
    rows that differ are updated, and rows that are not in the set are deleted. Only the differences are written, and sent to the person's devices.
 
-<Callout title="Experimental" type="warn">
-`copy` is experimental, and is not yet part of what Mofu promises: its name and its shape may change, or it may be removed.
-</Callout>
-
-<Callout title="Not released" type="warn">
-The code comes from [the example app](/docs/build) and may change before the first release. The TypeScript version is built, except
-for [what is listed as missing](/docs/reference/packages#not-there-yet). Nothing is built in Swift, Kotlin or Rust.
-</Callout>
+The [assignment tutorial](/docs/build/actors) and [chat inbox](/docs/build/inbox) show the pre-release implementation. Each recipient has a retry deadline and attempt count. The sender retains delivery state across restarts and records a possible delivery before making the RPC. A lost acknowledgement followed by a withdrawal therefore still sends an empty snapshot.
 
 ```ts title="server/sync.ts"
-// A person's tasks, out of every workspace, in their own actor: `tasks.assignee` names it.
 export const assigned = copy('assigned', {
   from: tasks,
   into: myTasks,
-  actor: tasks.assignee,
-  source: myTasks.workspace,
-  columns: { taskId: tasks.id, title: tasks.title, done: tasks.done },
+  actor: 'assignee',
+  source: 'workspace',
+  columns: { taskId: 'id', title: 'title', done: 'done' },
 })
 ```
 
