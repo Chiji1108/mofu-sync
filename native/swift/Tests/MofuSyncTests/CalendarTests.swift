@@ -106,3 +106,20 @@ private let calendarServer = ProcessInfo.processInfo.environment["MOFU_CALENDAR"
   }
   try await account.sync()
 }
+
+@Test func numericChecksApplyToComputedResults() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  let id = RepeatID.random()
+  let item = Repeats.input(id: id, pattern: .random(), first: try MofuDate("2026-01-01"), intervalDays: 2)
+  _ = try await db.insert(item)
+  let repeatRow = db.from(Repeats.table).where(Repeats.id.eq(id))
+  try await repeatRow.update(Repeats.intervalDays.add(-1))
+  do {
+    _ = try await repeatRow.updateReturning(Repeats.intervalDays.add(-1))
+    Issue.record("Expected exclusiveMinimum")
+  } catch let error as MofuValidationError {
+    #expect(error.issues.first?.code == "exclusiveMinimum")
+    #expect(error.issues.first?.limit == 0)
+  }
+  #expect(try await repeatRow.first()?.intervalDays == 1)
+}

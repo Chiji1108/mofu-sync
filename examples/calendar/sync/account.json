@@ -19,7 +19,8 @@
           "name": "label",
           "type": "text",
           "nullable": false,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/text//minLength=1,maxLength=80"
         },
         {
           "name": "start",
@@ -128,7 +129,8 @@
           "name": "intervalDays",
           "type": "integer",
           "nullable": false,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/integer//exclusiveMinimum=0"
         }
       ]
     },

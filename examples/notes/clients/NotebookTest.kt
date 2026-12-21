@@ -5,6 +5,7 @@ import java.io.File
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
@@ -54,6 +55,14 @@ class NotebookTest {
 }
 
 class LocalNotebookTest {
+    @Test
+    fun validateNote() {
+        val input = Notes.input("a", "Tea").set(Notes.rating, 6.0)
+        val problem = assertFailsWith<MofuValidationException> { input.validate() }
+        assertEquals("rating", problem.issues.single().field)
+        assertEquals("maximum", problem.issues.single().code)
+    }
+
     @Test
     fun localNotebook() = runBlocking {
         MofuDatabase.open(Sync.schema).use { db ->

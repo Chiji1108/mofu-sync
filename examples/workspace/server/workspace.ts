@@ -6,7 +6,6 @@ import {
   isVisibleTo,
   memberOf,
   reject,
-  resolve,
   sql,
   SyncActor,
   type Changes,
@@ -79,10 +78,6 @@ type Env = { CHANGES: Stream; PEOPLE: DurableObjectNamespace<PersonActor>; FILES
 
 export class WorkspaceActor extends SyncActor<Env> {
   mofu = actor(this.ctx, workspace, {
-    resolutions: {
-      tasks: { assignee: resolve.rejectConflict(), done: resolve.any() },
-      reads: { readTo: resolve.max() },
-    },
     // Whoever has a row in `members`, for as long as it is there.
     connect: memberOf(members.c.userId),
     writes: {

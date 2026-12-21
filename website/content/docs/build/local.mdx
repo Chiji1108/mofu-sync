@@ -74,6 +74,6 @@ export async function markRead(workspace: string, channelId: string, readTo: num
 }
 ```
 
-The actor uses `resolve.max()` for concurrent changes to this column. [Adopting an existing database](/docs/guides/existing-data) also works when a writer outside this SDK updates the same file.
+The schema declares `.resolve('max')` to keep the highest read marker, even if a lower one arrives later. [Adopting an existing database](/docs/guides/existing-data) also works when a writer outside this SDK updates the same file.
 
 Next, [keep a list on screen](/docs/build/subscriptions).

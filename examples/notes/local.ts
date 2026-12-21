@@ -15,3 +15,12 @@ assert.equal(changed[0]?.views, 1)
 const note = await home.find(notes, 'a')
 assert.equal(note?.title, 'Espresso')
 console.log(note?.title, note?.views)
+
+const form = notes.insertSchema.pick('title', 'rating')
+const result = form.validate({ title: 'Tea', rating: 6 })
+assert.equal(result.issues?.[0]?.code, 'maximum')
+assert.deepEqual(result.issues?.[0]?.path, ['rating'])
+
+const patch = notes.updateSchema.pick('rating').parse({ rating: null })
+await home.byKey(notes, 'a').update(patch)
+assert.deepEqual(form['~standard'].jsonSchema.input({ target: 'draft-2020-12' }), form.jsonSchema())

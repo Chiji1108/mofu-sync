@@ -1,3 +1,4 @@
+import { constraintErrors } from './constraints.ts'
 import { constants, copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -148,9 +149,17 @@ export async function preview(path: string, history: History, { preserveData = f
         for (const row of db.prepare("SELECT name FROM sqlite_schema WHERE type='trigger' AND name GLOB 'mofu_*'").all())
           db.exec('DROP TRIGGER ' + quote(String(row.name)))
       }
-      verifyDatabase(db, history.schema, pending)
+      try {
+        verifyDatabase(db, history.schema, pending)
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('mofu:')) {
+          const errors = constraintErrors(db, history.schema)
+          if (errors.length) throw new Error('The migration preview found problems\n' + errors.join('\n'), { cause: error })
+        }
+        throw error
+      }
       const after = rows(db)
-      const errors = examine(db, history.schema, installed)
+      const errors = [...examine(db, history.schema, installed), ...constraintErrors(db, history.schema)]
       if (userVersion !== scalar(db, 'PRAGMA user_version') || applicationID !== scalar(db, 'PRAGMA application_id'))
         errors.push('The migration changed user_version or application_id')
       if (db.prepare('PRAGMA integrity_check(1)').get()?.integrity_check !== 'ok') errors.push('SQLite integrity_check failed')

@@ -14,7 +14,10 @@
           "name": "title",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "constraints": {
+            "maxLength": 200
+          }
         },
         {
           "name": "starred",
@@ -54,13 +57,20 @@
           "name": "rating",
           "kind": "real",
           "nullable": true,
-          "local": false
+          "local": false,
+          "constraints": {
+            "minimum": 0,
+            "maximum": 5
+          }
         },
         {
           "name": "draft",
           "kind": "text",
           "nullable": true,
-          "local": true
+          "local": true,
+          "constraints": {
+            "maxLength": 2000
+          }
         },
         {
           "name": "notebook",
@@ -178,7 +188,11 @@
           "name": "value",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "constraints": {
+            "minLength": 1,
+            "maxLength": 50
+          }
         }
       ],
       "key": [

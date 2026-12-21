@@ -98,6 +98,9 @@ export type Options = {
    * function of the two values: the one edited later stands, by the times the actor keeps for it.
    */
   resolutions?: Record<string, Record<string, Resolution | 'latestEdit'>>
+  /** Scalar domain checks are independent of writer access or conflict resolution.
+   * Reject invalid input before a resolver can mask it and check its result as well. */
+  validators?: ReadonlyMap<string, ReadonlyMap<string, (value: Value) => Rejected | undefined>>
   /** The library for each format a payload column names. */
   formats?: Merged[]
   /** The app's checks of what is relayed. Anyone may say anything, where one is left out. */
@@ -726,6 +729,8 @@ export class Core {
           throw new Error(`"${c}" cannot be restarted at that value`)
       const ver = this.version + 1
       for (const [c, value] of Object.entries(values)) {
+        const invalid = this.options.validators?.get(table)?.get(c)?.(value)
+        if (invalid) throw new Error(invalid.reason)
         const held = this.merge(t, c, null, value)
         if (held instanceof Rejected) throw new Error(`"${c}" cannot be restarted at that value`)
         row.values[c] = held
@@ -846,8 +851,11 @@ export class Core {
         if (!after || !column || !(c in changed.values) || t.places(c) || (row && column.representation !== 'value')) {
           if (v !== after?.[c])
             this.failed(`mofu: the check of "${t.name}" set "${c}", which the change does not carry: it was passed over`)
-        } else if (fits(column, v)) after[c] = v
-        else return this.fault(`the check of "${t.name}" gave "${c}" a value it cannot hold`)
+        } else if (fits(column, v)) {
+          const invalid = this.options.validators?.get(t.name)?.get(c)?.(v)
+          if (invalid) return invalid
+          after[c] = v
+        } else return this.fault(`the check of "${t.name}" gave "${c}" a value it cannot hold`)
       }
       return answer
     }
@@ -862,6 +870,13 @@ export class Core {
         return rejected('not values of this table')
       const values: Values = { ...op.values, ...Object.fromEntries(t.key.map((c, i) => [c, op.key[i]!])) }
       if (hidden) return gone
+      const validate = this.options.validators?.get(t.name)
+      if (validate) {
+        for (const [c, v] of Object.entries(values)) {
+          const invalid = validate.get(c)?.(v)
+          if (invalid) return rejected(invalid.reason)
+        }
+      }
       const parent = t.parent && t.parentOf(values)
       if (t.parent && (!parent || (identity !== null && !(sees(parent.visibility, identity) && parent.gens.includes(op.parent!)))))
         return gone
@@ -1049,6 +1064,8 @@ export class Core {
         !(representation === 'counter' ? Number.isSafeInteger(arriving) : fits(column, arriving))
       )
         return rejected('not a value of this column')
+      const invalid = this.options.validators?.get(t.name)?.get(c)?.(arriving)
+      if (invalid) return rejected(invalid.reason)
       if (t.places(c)) {
         if (arriving !== row.values[c]) return rejected('a row stays where it was made')
         continue
@@ -1155,6 +1172,10 @@ export class Core {
     const value = identity === null ? incoming : resolution({ current: row.values[column]!, incoming, conflict })
     if (value instanceof Rejected) return value
     if (!fits(t.columns.get(column)!, value)) return new Rejected('the resolution gave no value of this column')
+    if (value !== incoming) {
+      const invalid = this.options.validators?.get(t.name)?.get(column)?.(value)
+      if (invalid) return invalid
+    }
     // A time is of the value it was kept with.
     if (value !== row.values[column]) delete next.edited[column]
     return value

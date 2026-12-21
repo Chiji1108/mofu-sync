@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "local",
+    "validation",
     "browser",
     "clients",
     "requests",

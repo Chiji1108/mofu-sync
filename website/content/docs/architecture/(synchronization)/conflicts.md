@@ -42,13 +42,15 @@ The rules are in [the protocol](/docs/spec), under [Tombstone expiry](/docs/spec
 ## Column strategies
 
 Each synced column has a **strategy** that determines how it syncs. By
-default, a column is a value that the last write to arrive replaces. The schema declares a field's representation. The actor configures resolution for ordinary values.
+default, a column is a value that the last write to arrive replaces. The schema declares a field's representation and optional built-in resolution. The actor applies that policy.
 
-```ts title="server/workspace.ts"
-resolutions: {
-  tasks: { assignee: resolve.rejectConflict(), done: resolve.any() },
-  reads: { readTo: resolve.max() },
-},
+```ts title="server/mofu.schema.ts"
+assignee: text().nullable().resolve('rejectConflict'),
+notes: richText(),
+done: boolean().default(false).resolve('any'),
+votes: counter(),
+// ...
+reads: table({ workspace, channelId: text(), userId: text(), readTo: integer().resolve('max') }, { key: ['channelId', 'userId'], sync }),
 ```
 
 Every change passes through one server, in one order. So a strategy does
@@ -71,9 +73,7 @@ A strategy has three parts, each with a different owner:
   follows from the representation and never loses anything: amounts add
   up, a document's edits become one payload, and **values are not combined
   at all**. Every write of a value is sent, in order.
-- **Resolution**: what the server does with an arriving value. It belongs
-  to the server alone. No device is told the resolution, and it can change
-  without a client release.
+- **Resolution** is the actor's decision on an arriving value. A built-in policy in `mofu.schema.ts` is part of the contract. Custom functions passed to `actor()` live only on the server.
 
 This last split is what a central server makes possible. A device does not
 need to know that a column keeps the greater of two values. It sends
@@ -91,11 +91,11 @@ of the other. That is a **conflict**.
 | Strategy | The server writes | Use case |
 | --- | --- | --- |
 | default | the arriving value | most columns |
-| `resolve.rejectConflict()` | the arriving value, unless there is a conflict: then the current value stays, and the device is notified | who a task is assigned to; booking a slot |
-| `resolve.latestEdit()` | the arriving value, unless there is a conflict and the current value was edited later: then the current value stays, and the device is notified | values that several people, or one person's devices, set while offline, where the most recent edit should win |
-| `resolve.first()` | the arriving value, only if the column is null | who took a request; when an invitation was accepted; who a message is from |
-| `resolve.max()`, `resolve.min()` | the greater, or the lesser, of the current value and the arriving value | how far someone has read; the earliest time seen |
-| `resolve.any()`, `resolve.all()` | true if either is; true only if both are | done, once done; allowed, as long as no one objects |
+| `.resolve('rejectConflict')` | the arriving value, unless there is a conflict: then the current value stays, and the device is notified | who a task is assigned to; booking a slot |
+| `.resolve('latestEdit')` | the arriving value, unless there is a conflict and the current value was edited later: then the current value stays, and the device is notified | values that several people, or one person's devices, set while offline, where the most recent edit should win |
+| `.resolve('first')` | the arriving value, only if the column is null | who took a request; when an invitation was accepted; who a message is from |
+| `.resolve('max')`, `.resolve('min')` | the greater, or the lesser, of the current value and the arriving value | how far someone has read; the earliest time seen |
+| `.resolve('any')`, `.resolve('all')` | true if either is; true only if both are | done, once done; allowed, as long as no one objects |
 | `resolve(function)` | what the app's function returns, unless it rejects the write | anything else the app can express as a function of two values |
 
 All of these are the same thing: **a function of the current value, the arriving value and whether they conflict, which returns the value to store
@@ -118,11 +118,10 @@ exception: it needs the time of each edit, which the server stores for the colum
   any other, and it does not undo writes still in transit: a device that
   wrote 40 while offline will raise the column again. To start over,
   restart the column ([Restarting a column](#restarting-a-column)).
-- **An app-supplied function is written where the column is named**, alongside the other strategies. It still
-  belongs to the server alone: the code generated for devices contains none of it.
+- **Custom functions live on the Worker.** Use the `resolutions` option on `actor()` and omit the schema policy for that field.
 
   ```ts
-  columnStrategies: { priority: resolve(({ current, incoming, conflict }) => (conflict ? Math.max(current, incoming) : incoming)) }
+  resolutions: { tasks: { priority: ({ current, incoming, conflict }) => conflict ? Math.max(current, incoming) : incoming } }
   ```
 
   The function receives only values, and must return the same result for
@@ -134,8 +133,7 @@ exception: it needs the time of each edit, which the server stores for the colum
   with every value received. They are the server's numbers, so no device
   clock is involved in detecting a conflict, and they make the test exact no matter when the edit was made, even
   partway through catching up.
-- **Mofu does not implement a text CRDT.** A column can hold one that a
-  library implements ([Columns that merge](#columns-that-merge)).
+- Use the [Rich Text extension](/docs/sdk/extensions#rich-text) for collaborative edits, or supply a custom [merge format](#columns-that-merge).
 - **A rule about what the row contains is a check**, not a resolution: "no more
   than ten members", "a booked slot cannot be booked". The check ([Access control](/docs/concepts/access-control)) reads the tables and rejects. Resolutions concern only one column's values.
 
@@ -145,9 +143,9 @@ Under `first()`, a column is filled once. Later writes from devices change nothi
 
 ```ts
 // In `requests`: null until someone takes it.
-columnStrategies: { takenBy: resolve.first() }
+takenBy: text().nullable().resolve('first'),
 // In `messages`: never null, so it is whoever made the row.
-columnStrategies: { author: resolve.first() }
+author: text().resolve('first'),
 ```
 
 - **First means first to reach the server**, just as *last* does by default. For the

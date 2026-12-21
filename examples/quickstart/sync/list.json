@@ -18,7 +18,8 @@
           "name": "title",
           "type": "text",
           "nullable": false,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/text//minLength=1,maxLength=200"
         },
         {
           "name": "done",

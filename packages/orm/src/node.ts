@@ -23,7 +23,7 @@ function readTables(db: DatabaseSync, query: string): string[] {
 /** Use a new database, a path on disk, or an open connection owned by the app. */
 export function sqlite(
   source: string | DatabaseSync = ':memory:',
-): Database<DatabaseSync> & { close(): Promise<void>; notify(): void } {
+): Database<DatabaseSync> & AsyncDisposable & { close(): Promise<void>; notify(): void } {
   const db = typeof source === 'string' ? new DatabaseSync(source) : source
   db.exec('PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON')
   const listeners = new Set<() => void>()
@@ -59,7 +59,10 @@ export function sqlite(
     version = v
     notify()
   }
+  let closing: Promise<void> | undefined
+  let closed = false
   const committed = (listener: () => void) => {
+    if (closing) throw new Error('Database closed')
     if (!timer) {
       previous = changes.get()!.n
       version = revision()
@@ -78,6 +81,7 @@ export function sqlite(
     }
   }
   function transaction<T>(begin: string, body: (sql: Run, db: DatabaseSync) => Promise<T>): Promise<T> {
+    if (closed) return Promise.reject(new Error('Database closed'))
     const run = last.then(async () => {
       db.exec(begin)
       const before = changes.get()!.n
@@ -109,6 +113,18 @@ export function sqlite(
     last = run.catch(() => {})
     return run
   }
+  async function drain() {
+    listeners.clear()
+    clearInterval(timer)
+    timer = undefined
+    // Allow internal reads queued by an earlier commit to finish on the
+    // borrowed connection before the application closes it.
+    await new Promise<void>((done) => setImmediate(done))
+    closed = true
+    await last
+    if (typeof source === 'string') db.close()
+  }
+  const close = () => closing ??= drain()
   return {
     readTables: typeof source === 'string' ? async (_sql, query) => readTables(db, query) : undefined,
     transaction: (body) => transaction('BEGIN IMMEDIATE', body),
@@ -116,14 +132,7 @@ export function sqlite(
     committed,
     alone: (run) => run(),
     notify,
-    async close() {
-      listeners.clear()
-      clearInterval(timer)
-      timer = undefined
-      // Let reads started by an earlier commit queue their final statements.
-      await new Promise<void>((done) => setImmediate(done))
-      await last
-      if (typeof source === 'string') db.close()
-    },
+    close,
+    [Symbol.asyncDispose]: close,
   }
 }

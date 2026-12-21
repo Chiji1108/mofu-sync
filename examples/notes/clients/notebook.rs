@@ -64,3 +64,13 @@ fn local_notebook() -> Result<()> {
     assert_eq!(note.unwrap().title, "Espresso");
     Ok(())
 }
+
+#[test]
+fn validate_note() {
+    let input = notes::input("a", "Tea").set(notes::RATING, Some(6.0));
+    let Err(mofu_sync::Error::Validation(problem)) = input.validate() else {
+        panic!("expected a rating error")
+    };
+    assert_eq!(problem.issues[0].field, "rating");
+    assert_eq!(problem.issues[0].code, "maximum");
+}

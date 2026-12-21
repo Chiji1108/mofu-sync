@@ -191,3 +191,27 @@ async fn calendar_round_trip() -> Result<()> {
     account.sync().await?;
     Ok(())
 }
+
+#[test]
+fn computed_updates_check_the_result() -> Result<()> {
+    use calendar::{RepeatID, repeats};
+    let db = SCHEMA.in_memory()?;
+    let id = RepeatID::random();
+    db.insert_returning(repeats::input(
+        id.clone(),
+        PatternID::random(),
+        "2026-01-01".parse()?,
+        2,
+    ))?;
+    let row = db.from(repeats::TABLE).filter(repeats::ID.eq(id));
+    row.update([repeats::INTERVAL_DAYS + -1])?;
+    let Err(mofu_sync::Error::Validation(error)) =
+        row.update_returning([repeats::INTERVAL_DAYS + -1])
+    else {
+        panic!("expected exclusiveMinimum")
+    };
+    assert_eq!(error.issues[0].code, "exclusiveMinimum");
+    assert_eq!(error.issues[0].limit, Some(0.0));
+    assert_eq!(row.first()?.unwrap().interval_days, 1);
+    Ok(())
+}

@@ -35,7 +35,7 @@ message Column {
   ColumnType type = 2;
   bool nullable = 3;
   Representation representation = 4;
-  // For REPRESENTATION_PAYLOAD: the name of the format.
+  // Payload codec name, extension id, or scalar/<...> domain and policy.
   optional string format = 5;
   // The column holds a reference to an attachment. It is text, and a value column.
   bool attachment = 6;

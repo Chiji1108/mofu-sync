@@ -66,7 +66,8 @@
           "name": "assignee",
           "type": "text",
           "nullable": true,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/text/rejectConflict/"
         },
         {
           "name": "notes",
@@ -79,7 +80,8 @@
           "name": "done",
           "type": "integer",
           "nullable": false,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/boolean/any/"
         },
         {
           "name": "votes",
@@ -251,7 +253,8 @@
           "name": "readTo",
           "type": "integer",
           "nullable": false,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/integer/max/"
         }
       ]
     },

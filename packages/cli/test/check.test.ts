@@ -200,3 +200,59 @@ test('the migration preview checks foreign keys and receipts', async (t) => {
   )
   await assert.rejects(preview(file, h), /Different migration history/)
 })
+
+test('portable CHECKs and incremental guards preserve app objects and diagnose existing rows privately', async t => {
+  const { preview } = await import('../src/preview.ts')
+  const root = temp(t)
+  const dir = root + '/migrations'
+  const file = root + '/work.sqlite'
+  const db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE items (id TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, qty INTEGER);
+    CREATE INDEX app_label ON items(label);
+    CREATE VIEW titles AS SELECT label FROM items;
+    CREATE TRIGGER touch AFTER INSERT ON items BEGIN UPDATE items SET label=trim(label) WHERE id=NEW.id; END;
+    INSERT INTO items VALUES ('a','private name',NULL),('b','another secret',1),('c','🐈🐈',0);
+  `)
+  db.close()
+  pull(file, root + '/mofu.config.ts')
+  const before = readFileSync(file)
+  const imported = history(dir).schema
+  const withRules = (max: number) => schema({ items: table({
+    id: text(), label: text().min(1).max(max), qty: integer().positive().nullable(),
+  }, { key: 'id', indexes: { app_label: ['label'] } }) })
+  const guarded = withRules(5)
+  writeMigration(dir, guarded, 'guards')
+  const h = checkedHistory(dir, guarded)
+  await assert.rejects(preview(file, h), e => {
+    assert.match(String(e), /"items"."label" violates maxLength in 2 rows/)
+    assert.match(String(e), /"qty" violates exclusiveMinimum in 1 row/)
+    assert.doesNotMatch(String(e), /private|secret/)
+    return true
+  })
+  assert.deepEqual(readFileSync(file), before)
+  const edit = new DatabaseSync(file)
+  edit.exec("UPDATE items SET label='猫', qty=1")
+  edit.close()
+  const good = readFileSync(file)
+  assert.deepEqual((await preview(file, h, { preserveData: true })).applied, ['0001_guards'])
+  assert.deepEqual(readFileSync(file), good)
+  for (const mode of ['existing', 'new']) {
+    using db = new DatabaseSync(mode === 'new' ? ':memory:' : file)
+    const statements = mode === 'new' ? difference({ version: 1, tables: [] }, guarded) : difference(imported, guarded)
+    for (const statement of statements) db.exec(statement)
+    if (mode === 'existing') {
+      assert.equal(db.prepare('SELECT count(*) AS n FROM titles').get()?.n, 3)
+      assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name IN ('touch','app_label')").get()?.n, 2)
+    } else assert.match(statements[0]!, /CONSTRAINT "mofu:maxLength:items.label" CHECK/)
+    db.exec("INSERT INTO items VALUES ('test','🐈🐈🐈🐈🐈',NULL)")
+    assert.throws(() => db.exec("UPDATE items SET label='🐈🐈🐈🐈🐈🐈'"), /mofu:maxLength:items.label/)
+    assert.throws(() => db.exec("INSERT INTO items VALUES ('n','ok',0)"), /mofu:exclusiveMinimum:items.qty/)
+    assert.throws(() => db.exec("UPDATE items SET label=char(0)"), /mofu:unicode:items.label/)
+    assert.throws(() => db.exec("UPDATE items SET qty=1.25"), /mofu:type:items.qty/)
+    db.exec("UPDATE items SET label='new'")
+    for (const statement of difference(guarded, withRules(3))) db.exec(statement)
+    assert.throws(() => db.exec("INSERT INTO items VALUES ('f','four',2)"), /mofu:maxLength/)
+  }
+  assert.throws(() => difference(guarded, withRules(6)), /reviewed table rebuild/)
+})

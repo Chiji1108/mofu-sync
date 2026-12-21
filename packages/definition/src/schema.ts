@@ -1,3 +1,7 @@
+import { defineExtension, specOf, text, type Declaration } from './field.ts'
+export { text, integer, real, boolean, id, ref, enumeration, dateOnly, timeOnly, instant, bytes, counter, set, map, attachment, local, defineExtension } from './field.ts'
+import { scalarPolicy, validatePolicy, type Constraints, type Resolution } from './constraints.ts'
+export { ValidationError, issue, keywords, violation, scalarPolicy, type Constraints, type Resolution, type ValidationIssue, type ValidationCode } from './constraints.ts'
 import { logicalFormat, validLogical, type Logical } from './logical.ts'
 export { logicalFormat, validLogical, type Logical } from './logical.ts'
 import { extensionFormat, portableData, validateExtension, type ExtensionIR } from './extensions.ts'
@@ -21,78 +25,19 @@ export type ColumnIR = {
   extension?: ExtensionIR
   logical?: Logical
   payload?: string
+  constraints?: Constraints
+  resolve?: Resolution
   nullable: boolean
   local: boolean
   default?: string | number | boolean
 }
 type Sync<C extends string> = { actor: string; partitionBy?: C; paged?: boolean; parent?: { table: string; by: C[] } }
-type Options<T> = { nullable?: boolean; default?: T }
-type Column = Omit<ColumnIR, 'name'>
 type Table = Omit<TableIR, 'name'>
-
-const column = (kind: ColumnKind, options: Options<string | number | boolean> = {}): Column => ({
-  kind,
-  nullable: options.nullable ?? false,
-  local: false,
-  ...(options.default !== undefined && { default: options.default }),
-})
-export const text = (options?: Options<string>) => column('text', options)
-/** A nominal, nonempty text id. Use one name per identity domain. */
-export const id = (name: string): Column => ({ ...text(), logical: { type: 'id', name } })
-/** The referenced key type is resolved once all tables are known. This is
- * a relationship, not a SQL foreign key: the parent may be on another page. */
-export const ref = (table: string, options?: Options<never>): Column => ({
-  ...text(options),
-  logical: { type: 'ref', table, name: '' },
-})
-export const enumeration = <const V extends readonly string[]>(
-  name: string,
-  values: V,
-  options?: Options<NoInfer<V[number]>>,
-): Column => ({ ...text(options), logical: { type: 'enum', name, values: [...values] } })
-/** Gregorian YYYY-MM-DD without a time zone. */
-export const dateOnly = (options?: Options<never>): Column => ({ ...text(options), logical: { type: 'date' } })
-/** A wall clock time HH:mm:ss, independent of time zone and calendar date. */
-export const timeOnly = (options?: Options<never>): Column => ({ ...text(options), logical: { type: 'time' } })
-/** UTC milliseconds since the Unix epoch. */
-export const instant = (options?: Options<never>): Column => ({ ...column('integer', options), logical: { type: 'instant' } })
-export const integer = (options?: Options<number>) => column('integer', options)
-export const real = (options?: Options<number>) => column('real', options)
-export const boolean = (options?: Options<boolean>) => column('boolean', options)
-/** A named binary merge format is supplied separately by TypeScript hosts. */
-export const bytes = (options?: Options<never> & { format?: string }): Column => ({
-  ...column('bytes', options),
-  ...(options?.format !== undefined && { payload: options.format }),
-})
-/** Adds the difference made on each device. */
-export const counter = () => column('counter', { default: 0 })
-/** A JSON array of distinct strings and numbers. Changes sync per element. */
-export const set = () => column('set', { default: '[]' })
-/** A JSON object of scalar values. Changes sync per entry. */
-export const map = () => column('map', { default: '{}' })
-export const attachment = (options?: Options<never>) => column('attachment', options)
-/**
- * A portable type built on Mofu's merge rules. Implement the codec in the
- * named modules. A schema declaring no such column imports none of them.
- */
-export function defineExtension(spec: ExtensionIR) {
-  portableData(spec)
-  validateExtension(spec)
-  const extension: ExtensionIR = structuredClone(spec)
-  return (options: { nullable?: boolean } = {}): Column => {
-    const kind = extension.storage === 'operations' ? 'map' : extension.storage === 'value' ? 'text' : extension.storage
-    const base = column(kind, { nullable: options.nullable, ...(extension.empty && { default: kind === 'set' ? '[]' : '{}' }) })
-    return { ...base, extension }
-  }
-}
-
-/** Kept when a remote write changes the row, absent from actor storage and the wire. */
-export const local = (type: Column): Column => ({ ...type, local: true })
 
 /** A synced table has a TEXT column named after its actor. A NULL there
  * leaves a row on this device, including rows imported from another app. */
 export function table<C extends string, const A extends string = never>(
-  columns: Record<C, Column>,
+  columns: Record<C, Declaration>,
   options: {
     key: NoInfer<C> | NoInfer<C>[]
     indexes?: Record<string, NoInfer<C | A>[]>
@@ -100,8 +45,8 @@ export function table<C extends string, const A extends string = never>(
   },
 ): Table {
   const sync = typeof options.sync === 'string' ? { actor: options.sync } : options.sync
-  const fields = Object.entries<Column>(columns).map(([name, c]) => ({ name, ...c }))
-  if (sync && !fields.some((c) => c.name === sync.actor)) fields.push({ name: sync.actor, ...text({ nullable: true }) })
+  const fields = Object.entries<Declaration>(columns).map(([name, c]) => ({ name, ...specOf(c) }))
+  if (sync && !fields.some((c) => c.name === sync.actor)) fields.push({ name: sync.actor, ...text().nullable().spec })
   return {
     columns: fields,
     key: Array.isArray(options.key) ? options.key : [options.key],
@@ -228,7 +173,7 @@ export function validateSchema(ir: SchemaIR) {
       if (c.extension) {
         const e = c.extension
         validateExtension(e)
-        const expected = defineExtension(e)({ nullable: c.nullable })
+        const expected = defineExtension(e)({ nullable: c.nullable }).spec
         if (c.kind !== expected.kind || v !== expected.default) fail('storage does not match extension ' + e.id)
         if (e.root && t.sync?.parent) fail(e.id + ' must not be deleted through a parent')
         const seen = extensions.get(e.id)
@@ -255,6 +200,7 @@ export function validateSchema(ir: SchemaIR) {
               : storage(c) === 'text' && typeof v === 'string' && !v.includes('\0'))
       )
         fail(`unsupported default on "${c.name}"`)
+      validatePolicy(t, c)
       if (['counter', 'set', 'map'].includes(c.kind) && c.nullable) fail(`"${c.name}" cannot be nullable`)
     }
     const sync = t.sync
@@ -320,6 +266,7 @@ export function definitions(ir: SchemaIR): Definition[] {
           type: storage(c),
           nullable: c.nullable,
           representation: c.payload ? 'payload' : c.kind === 'counter' || c.kind === 'set' || c.kind === 'map' ? c.kind : 'value',
+          ...((c.constraints || c.resolve) && { format: scalarPolicy(c) }),
           ...(c.payload && { format: c.payload }),
           ...(c.logical && { format: logicalFormat(c.logical) }),
           ...(c.extension && { format: extensionFormat(c.extension) }),

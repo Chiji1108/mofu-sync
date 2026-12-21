@@ -34,7 +34,7 @@ const ENDING = 'mofu-ending'
 
 export type ActorOptions = Pick<
   Options,
-  'resolutions' | 'formats' | 'relay' | 'connect' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'
+  'resolutions' | 'validators' | 'formats' | 'relay' | 'connect' | 'check' | 'takes' | 'pageSize' | 'partBytes' | 'partTimeout' | 'copiesMaxBytes'
 > & {
   manifest: Manifest
   /** How long a delete is remembered, in milliseconds. */

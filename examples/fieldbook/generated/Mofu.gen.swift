@@ -85,7 +85,15 @@ public struct PagesRow: MofuRecord {
 }
 
 public enum Pages {
-  public static let table = MofuTable<PagesRow>("pages", columns: ["id", "title", "body", "checklist", "location", "accent", "space"], key: ["id"], actor: "space")
+  public static let table = MofuTable<PagesRow>("pages", columns: ["id", "title", "body", "checklist", "location", "accent", "space"], key: ["id"], actor: "space", rules: [
+    .init("id", required: true, nullable: false),
+    .init("title", required: true, nullable: false),
+    .init("body", required: false, nullable: false),
+    .init("checklist", required: false, nullable: false),
+    .init("location", required: false, nullable: true),
+    .init("accent", required: false, nullable: true),
+    .init("space", required: false, nullable: true),
+  ])
   public static func input(id: String, title: String) -> MofuInput<PagesRow> {
     MofuInput(Self.table)
       .set(Self.id, id)
@@ -130,7 +138,11 @@ public struct StockRow: MofuRecord {
 }
 
 public enum Stock {
-  public static let table = MofuTable<StockRow>("stock", columns: ["id", "quantity", "space"], key: ["id"], actor: "space")
+  public static let table = MofuTable<StockRow>("stock", columns: ["id", "quantity", "space"], key: ["id"], actor: "space", rules: [
+    .init("id", required: true, nullable: false),
+    .init("quantity", required: true, nullable: false),
+    .init("space", required: false, nullable: true),
+  ])
   public static func input(id: String, quantity: Escrow) -> MofuInput<StockRow> {
     MofuInput(Self.table)
       .set(Self.id, id)

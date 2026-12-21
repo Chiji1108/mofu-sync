@@ -17,7 +17,7 @@ import { sdkFiles } from './project.ts'
 import type { Project } from './index.ts'
 import { note, ok, stop, verdict, wrong } from './say.ts'
 
-const usage = `mofu init              start a schema and project configuration
+const usage = `mofu init [--local]    start a schema and project configuration, optionally without sync
 mofu pull --from <db>  read SQLite and write an editable schema and a baseline
 mofu migrate --name <change> [--device-sql <file>]
                        write a migration for the device and each actor and generate SDKs
@@ -37,6 +37,7 @@ const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     targets: { type: 'string' },
+    local: { type: 'boolean', default: false },
     help: { type: 'boolean', short: 'h' },
     'device-sql': { type: 'string' },
     from: { type: 'string' },
@@ -55,6 +56,7 @@ if (values.help) {
 }
 if (
   positionals.length !== 1 ||
+  (values.local && positionals[0] !== 'init') ||
   (values['device-sql'] !== undefined && positionals[0] !== 'migrate') ||
   (values.targets !== undefined && !['pull', 'init'].includes(positionals[0]!)) ||
   !['init', 'pull', 'migrate', 'generate', 'check', 'breaking'].includes(positionals[0]!) ||
@@ -80,7 +82,7 @@ function attempt<T>(run: () => T): T {
   }
 }
 if (positionals[0] === 'init') {
-  attempt(() => init(file, values.targets))
+  attempt(() => init(file, values.targets, values.local))
   ok('Wrote mofu.schema.ts and ' + values.config)
   note('Edit the schema, then run `mofu migrate --name initial` to generate the SQL and SDKs.')
   process.exit(0)

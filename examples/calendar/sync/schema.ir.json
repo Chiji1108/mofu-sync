@@ -18,7 +18,11 @@
           "name": "label",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "constraints": {
+            "minLength": 1,
+            "maxLength": 80
+          }
         },
         {
           "name": "start",
@@ -206,7 +210,10 @@
           "name": "intervalDays",
           "kind": "integer",
           "nullable": false,
-          "local": false
+          "local": false,
+          "constraints": {
+            "exclusiveMinimum": 0
+          }
         },
         {
           "name": "account",

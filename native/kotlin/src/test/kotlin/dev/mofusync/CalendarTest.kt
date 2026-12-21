@@ -128,4 +128,17 @@ class CalendarTest {
             account.sync()
         }
     }
+
+    @Test
+    fun computedUpdatesCheckTheResult() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            val id = RepeatID.random()
+            db.insert(Repeats.input(id, PatternID.random(), LocalDate.of(2026, 1, 1), 2))
+            val row = db.from(Repeats).where(Repeats.id eq id)
+            row.update(Repeats.intervalDays.add(-1))
+            val error = assertFailsWith<MofuValidationException> { row.updateReturning(Repeats.intervalDays.add(-1)) }
+            assertEquals(MofuValidationIssue("repeats", "intervalDays", "exclusiveMinimum", 0.0), error.issues.single())
+            assertEquals(1L, row.first()?.intervalDays)
+        }
+    }
 }

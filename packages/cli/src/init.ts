@@ -43,16 +43,18 @@ ${outputs.join('\n')}
   return { migrations, write }
 }
 
-export function init(config: string, targets?: string) {
-  projectFiles(config, targets).write(`import { boolean, integer, schema, table, text } from '@mofu-sync/orm/schema'
+export function init(config: string, targets?: string, local = false) {
+  if (local && targets?.split(',').some(t => t.trim() === 'server'))
+    throw new Error('A local project does not need a server target. Add it when you declare an actor.')
+  projectFiles(config, targets ?? (local ? 'typescript' : undefined)).write(`import { boolean, integer, schema, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   todos: table({
     id: text(),
-    title: text(),
-    done: boolean({ default: false }),
+    title: text().min(1).max(200),
+    done: boolean().default(false),
     createdAt: integer(),
-  }, { key: 'id', sync: 'list', indexes: { todos_by_time: ['createdAt'] } }),
+  }, { key: 'id', ${local ? '' : "sync: 'list', "}indexes: { todos_by_time: ['createdAt'] } }),
 })
 `)
 }

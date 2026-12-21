@@ -54,7 +54,15 @@ pub mod pages {
         }
     }
 
-    pub const TABLE: Table<Row> = Table::new("pages", &["id", "title", "body", "checklist", "location", "accent", "space"], &["id"], Some("space"));
+    pub const TABLE: Table<Row> = Table::new("pages", &["id", "title", "body", "checklist", "location", "accent", "space"], &["id"], Some("space")).with_rules(&[
+        mofu_sync::FieldRule { name: "id", required: true, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "title", required: true, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "body", required: false, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "checklist", required: false, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "location", required: false, nullable: true, limits: &[] },
+        mofu_sync::FieldRule { name: "accent", required: false, nullable: true, limits: &[] },
+        mofu_sync::FieldRule { name: "space", required: false, nullable: true, limits: &[] },
+    ]);
     #[allow(clippy::too_many_arguments)]
     pub fn input(id: impl Into<String>, title: impl Into<String>) -> mofu_sync::Input<Row> {
         mofu_sync::Input::new(TABLE)
@@ -112,7 +120,11 @@ pub mod stock {
         }
     }
 
-    pub const TABLE: Table<Row> = Table::new("stock", &["id", "quantity", "space"], &["id"], Some("space"));
+    pub const TABLE: Table<Row> = Table::new("stock", &["id", "quantity", "space"], &["id"], Some("space")).with_rules(&[
+        mofu_sync::FieldRule { name: "id", required: true, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "quantity", required: true, nullable: false, limits: &[] },
+        mofu_sync::FieldRule { name: "space", required: false, nullable: true, limits: &[] },
+    ]);
     #[allow(clippy::too_many_arguments)]
     pub fn input(id: impl Into<String>, quantity: mofu_escrow::Escrow) -> mofu_sync::Input<Row> {
         mofu_sync::Input::new(TABLE)

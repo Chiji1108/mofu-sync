@@ -31,7 +31,7 @@ For your own app, follow the [SQLite import guide](../../website/content/docs/sd
 
 Run `pnpm --dir examples/notes/web dev` from the repository root for a local notebook. Choose [React](web/react/Notes.tsx), [Vue](web/vue/Notes.vue), [Svelte](web/svelte/Notes.svelte) or [Solid](web/solid/Notes.tsx). Open two tabs and edit a note in either one. Each view uses the same generated SDK, SQLite file and query for the totals. Switch notebooks to change scope. Close the notebook to pause both subscriptions. The [SwiftUI view](clients/NotesList.swift) takes a notebook through the environment.
 
-Run `pnpm --dir examples/notes test` to exercise the React view with real SQLite in Chrome. The test inserts a note, increments a counter, writes through SQL and switches notebooks. The Swift command below also compiles the SwiftUI view. Only that view needs the optional `MofuSwiftUI` product.
+Run `pnpm --dir examples/notes/web test` to exercise all four views with real SQLite in Chrome. The test inserts a note, increments a counter, writes through SQL and switches notebooks. The Swift command below also compiles the SwiftUI view. Only that view needs the optional `MofuSwiftUI` product.
 
 ## Run a native client
 

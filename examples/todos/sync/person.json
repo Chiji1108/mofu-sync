@@ -51,7 +51,8 @@
           "name": "done",
           "type": "integer",
           "nullable": false,
-          "representation": "value"
+          "representation": "value",
+          "format": "scalar/v1/boolean/any/"
         },
         {
           "name": "createdAt",

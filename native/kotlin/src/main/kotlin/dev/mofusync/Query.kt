@@ -10,8 +10,10 @@ abstract class MofuTable<R>(
     val columnsOfTable: List<String>,
     val keyOfTable: List<String>,
     val actorOfTable: String? = null,
+    rules: List<MofuFieldRule> = emptyList(),
 ) {
-    protected fun <T> column(name: String, codec: Codec<T>) = MofuColumn<R, T>(name, codec)
+    internal val fieldRules = rules
+    protected fun <T> column(name: String, codec: Codec<T>) = MofuColumn<R, T>(nameOfTable, name, codec)
 
     abstract fun read(row: MofuRow): R
 
@@ -82,19 +84,28 @@ internal constructor(
 class Order<R> internal constructor(internal val sql: String)
 
 class Assignment<R>
-internal constructor(internal val name: String, increment: Boolean, internal val value: Any?) {
+internal constructor(internal val name: String, internal val increment: Boolean, internal val value: Any?) {
     private val expression = if (increment) quote(name) + " + ?" else "?"
     internal val sql = quote(name) + " = " + expression
     internal val changed = quote(name) + " COLLATE BINARY IS NOT ($expression)"
 }
 
-class MofuColumn<R, T> internal constructor(val name: String, private val codec: Codec<T>) {
+class MofuColumn<R, T> internal constructor(
+    private val tableName: String,
+    val name: String,
+    private val codec: Codec<T>,
+) {
     /** Use in a typed extension. Only bound arguments contain values. */
     fun predicate(sql: String, args: List<Any?>) = MofuFilter<R>(sql, args, external = true)
 
     fun read(row: MofuRow, index: Int): T = codec.decode(row.values[index])
 
-    fun bind(value: T) = codec.encode(value)
+    fun bind(value: T): Any? {
+        if (value is Double && !value.isFinite()) {
+            throw MofuValidationException(listOf(MofuValidationIssue(tableName, name, "type")))
+        }
+        return codec.encode(value)
+    }
 
     private fun test(op: String, value: T) =
         MofuFilter<R>(quote(name) + " $op ?", listOf(bind(value)))
@@ -243,6 +254,7 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
             }
             values[i] = it.id
         }
+        table.validateFields(table.columnsOfTable.zip(values).toMap(), inserting = true)
         execute(table.insertSql, values)
     }
 
@@ -288,11 +300,12 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
         query.scope?.let { key ->
             require(edits.none { it.name == key.kind.name }) { "Cannot change actor in an actor scope" }
         }
+        query.table.validate(*edits)
         val values = edits.map { it.value }
         val filter = query.target().removePrefix(" WHERE ")
         val changed = edits.joinToString(" OR ") { it.changed }
         val update = "UPDATE $table SET " + edits.joinToString(",") { it.sql }
         val statement = "$update WHERE ($filter) AND ($changed)$suffix"
-        return sql(statement, values + query.args + values).map(query.table::read)
+        return query.table.reportChecks { sql(statement, values + query.args + values).map(query.table::read) }
     }
 }

@@ -54,4 +54,32 @@ class WriteTest {
             assertEquals(3, db.read("SELECT 1 FROM mofu_outbox").size)
         }
     }
+
+    @Test
+    fun formValidation() = runBlocking {
+        val first = Preferences.input(1, "🍵".repeat(50))
+        val invalid = Preferences.input(2, "🍵".repeat(49) + "e\u0301")
+        first.validate()
+        val issue = assertFailsWith<MofuValidationException> { invalid.validate() }.issues.single()
+        assertEquals(MofuValidationIssue("preferences", "value", "maxLength", 50.0), issue)
+        for (value in listOf("\u0000", "\udfff")) {
+            val problem = assertFailsWith<MofuValidationException> { Preferences.input(1, value).validate() }
+            assertEquals("unicode", problem.issues.single().code)
+        }
+        assertFailsWith<MofuValidationException> { MofuInput(Preferences).validate() }
+        assertFailsWith<MofuValidationException> { Preferences.validate(Preferences.value.set("")) }
+        Notes.input("one", "Tea").set(Notes.rating, null).validate()
+        assertFailsWith<MofuValidationException> { Notes.validate(NotesRow("x", "Tea", rating = Double.NaN)) }
+        MofuDatabase.open(Sync.schema).use { db ->
+            assertFailsWith<MofuValidationException> { db.insertMany(listOf(first, invalid)) }
+            assertEquals(0L, db.from(Preferences).count())
+            val home = db.notebook("home")
+            val row = home.insert(Notes.input("one", "Tea").set(Notes.rating, 5.0))
+            assertFailsWith<MofuValidationException> {
+                home.from(Notes).where(Notes.id eq "one").update(Notes.rating.set(5.1))
+            }
+            assertFailsWith<MofuValidationException> { home.insert(Notes, NotesRow("two", "Coffee", rating = -1.0)) }
+            assertEquals(row, home.find(Notes.key("one")))
+        }
+    }
 }

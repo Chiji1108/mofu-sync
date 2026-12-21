@@ -5,7 +5,6 @@ import { breaks, digest, type Definition, type Manifest } from '@mofu-sync/defin
 import { mapping, type Column as MappedColumn } from '@mofu-sync/definition/mapping'
 import { fromBase64, toBase64 } from '@mofu-sync/definition/merge'
 import {
-  Increment,
   type Column,
   type AnyTable,
   type Bound,
@@ -19,7 +18,7 @@ import { type Answered, type Asked } from './files.ts'
 import { SyncActor as Host, type ActorOptions, type Entry, type Key, type Stream, type Value, type Values } from './actor.ts'
 import { Copies } from './copy.ts'
 import { Db, type Visibility } from './query.ts'
-import { guards, migrate } from './validate.ts'
+import { guards, migrate, validators } from './validate.ts'
 
 export { Db, arrival, isVisibleTo, isVisibleToEveryone, type Visibility } from './query.ts'
 export { NotApplied, Rejected, type Access } from '@mofu-sync/server'
@@ -177,6 +176,15 @@ class Mapped {
         }),
     )
   }
+  prepare(input: object, mode: 'insert' | 'update') {
+    const values: Values = {}
+    const amounts: Record<string, number> = {}
+    for (const { name, value, plus } of this.table.fields(input, mode)) {
+      if (plus) amounts[name] = value as number
+      else values[name] = value instanceof Uint8Array ? toBase64(value) : value
+    }
+    return { values, amounts }
+  }
   keyOf(input: object): Key {
     const values = this.values(input),
       key = this.table.spec.key
@@ -211,8 +219,22 @@ function contracts(project: Project, older: readonly (Manifest | Definition)[]) 
 }
 
 function rules(project: Project, rules: Options<Schema>['resolutions']): ActorOptions['resolutions'] {
+  const policies = new Map<string, Record<string, Resolution<any> | undefined>>()
+  for (const [name, custom] of Object.entries(rules ?? {})) {
+    if (!Object.hasOwn(project.tables, name)) fail('Unknown resolution table ' + name)
+    policies.set(name, { ...custom })
+  }
+  for (const table of Object.values(project.tables)) {
+    for (const c of table.spec.columns) {
+      if (!c.resolve) continue
+      const policy = policies.get(table.name) ?? {}
+      if (Object.hasOwn(policy, c.name)) fail('Resolution already declared in the schema for ' + table.name + '.' + c.name)
+      policy[c.name] = resolve[c.resolve]()
+      policies.set(table.name, policy)
+    }
+  }
   return Object.fromEntries(
-    Object.entries(rules ?? {}).map(([table, policy]) => {
+    [...policies].map(([table, policy]) => {
       const columns = project.tables[table]![mapping].columns
       return [
         table,
@@ -312,6 +334,7 @@ export function actor<S extends Schema>(ctx: DurableObjectState, project: Projec
       tables: Object.fromEntries(Object.entries(options.downstream.tables).flatMap(([k, v]) => (v ? [[k, v] as const] : []))),
     },
     formats: options.formats,
+    validators: validators(project),
     resolutions: rules(project, options.resolutions),
     delivery: copies,
     ending: copies && (() => copies.end()),
@@ -367,18 +390,16 @@ export function actor<S extends Schema>(ctx: DurableObjectState, project: Projec
   const made: Mofu<S> = {
     db,
     insert(table, row, visibility = {}) {
-      host.insert(table.name, mappedOf(table).values(row), visibilityOf(visibility))
+      host.insert(table.name, mappedOf(table).prepare(row, 'insert').values, visibilityOf(visibility))
     },
     update(table, key, values) {
       const of = mappedOf(table)
-      const entries = Object.entries(values)
-      const amounts = Object.fromEntries(entries.flatMap(([k, v]) => (v instanceof Increment ? [[k, v.amount]] : [])))
-      const set = Object.fromEntries(entries.filter(([, v]) => !(v instanceof Increment)))
-      host.update(table.name, of.keyOf(key), of.values(set), amounts)
+      const { values: set, amounts } = of.prepare(values, 'update')
+      host.update(table.name, of.keyOf(key), set, amounts)
     },
     reset(table, key, values) {
       const of = mappedOf(table)
-      host.restartColumns(table.name, of.keyOf(key), of.values(values))
+      host.restartColumns(table.name, of.keyOf(key), of.prepare(values, 'update').values)
     },
     delete(table, key) {
       host.delete(table.name, mappedOf(table).keyOf(key))

@@ -55,3 +55,14 @@ func notebookWalkthrough() async throws {
   let note = try await home.find(Notes.key(id: "a"))
   #expect(note?.title == "Espresso")
 }
+
+@Test func validateNote() throws {
+  let input = Notes.input(id: "a", title: "Tea").set(Notes.rating, 6)
+  do {
+    try input.validate()
+    Issue.record("Expected a rating error")
+  } catch let problem as MofuValidationError {
+    #expect(problem.issues.first?.field == "rating")
+    #expect(problem.issues.first?.code == "maximum")
+  }
+}

@@ -1,17 +1,17 @@
-import { boolean, bytes, counter, integer, local, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
+import { boolean, bytes, counter, integer, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table(
     {
       id: text(),
-      title: text(),
-      starred: boolean({ default: false }),
+      title: text().max(200),
+      starred: boolean().default(false),
       views: counter(),
       tags: set(),
       attributes: map(),
       preview: bytes({ nullable: true }),
-      rating: real({ nullable: true }),
-      draft: local(text({ nullable: true })),
+      rating: real().min(0).max(5).nullable(),
+      draft: text().max(2000).nullable().local(),
     },
     { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } },
   ),
@@ -34,7 +34,7 @@ export default schema({
   preferences: table(
     {
       id: integer(),
-      value: text(),
+      value: text().min(1).max(50),
     },
     { key: 'id' },
   ),

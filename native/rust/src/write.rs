@@ -25,6 +25,16 @@ impl<R: Record> Input<R> {
             .insert(column.name, value.sql_value().map_err(|e| e.to_string()));
         self
     }
+    /// Validate a form locally. A scope supplies the actor at write time.
+    pub fn validate(&self) -> Result<()> {
+        for (&name, value) in &self.values {
+            if let Err(message) = value {
+                return Err(self.table.field_error(name, Error::Value(message.clone())));
+            }
+        }
+        self.table
+            .validate_fields(true, true, |name| self.values.get(name)?.as_ref().ok())
+    }
     fn save(self, db: &Database, scope: Option<&ScopeKey>, upsert: bool) -> Result<R> {
         let table = self.table;
         let mut values = self
@@ -34,7 +44,10 @@ impl<R: Record> Input<R> {
                 if !table.columns.contains(&name) {
                     return Err(Error::Schema(format!("unknown input column {name}")));
                 }
-                Ok((name, value.map_err(Error::Value)?))
+                Ok((
+                    name,
+                    value.map_err(|e| table.field_error(name, Error::Value(e)))?,
+                ))
             })
             .collect::<Result<BTreeMap<_, _>>>()?;
         if let Some(scope) = scope {
@@ -49,6 +62,7 @@ impl<R: Record> Input<R> {
             }
             values.insert(name, owner);
         }
+        table.validate_fields(true, false, |name| values.get(name))?;
         let target = quote(table.name);
         let fields = table.fields();
         let names = values.keys().map(|name| quote(name)).collect::<Vec<_>>();

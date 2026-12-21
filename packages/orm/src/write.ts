@@ -71,13 +71,13 @@ export async function write<T extends AnyTable>(
       if (owner != null && owner !== scope.id) throw new Error('Cannot insert into a different actor')
       input = { ...value, [scope.kind]: scope.id }
     }
-    const fields = table.fields(input)
-    if (fields.some(field => field.plus)) throw new Error('Use add() in an update')
+    const fields = table.fields(input, 'insert')
     const args = fields.map(field => field.value)
     const names = fields.map(field => field.column).join(',')
-    let statement = 'INSERT INTO ' + target + ' (' + names + ') VALUES (' + fields.map(() => '?').join(',') + ')'
+    let statement = (mode === 'ignore' && !fields.length ? 'INSERT OR IGNORE INTO ' : 'INSERT INTO ') + target +
+      (fields.length ? ' (' + names + ') VALUES (' + fields.map(() => '?').join(',') + ')' : ' DEFAULT VALUES')
     const encoded = new Map(fields.map(f => [f.name, f.value]))
-    if (mode === 'ignore') statement += ' ON CONFLICT DO NOTHING'
+    if (mode === 'ignore' && fields.length) statement += ' ON CONFLICT DO NOTHING'
     if (mode === 'upsert') {
       if (!key.length || key.some(k => encoded.get(k) == null)) throw new Error('Upsert requires the complete primary key of ' + table.name)
       const mutable = fields.filter(f => f.name !== actor && !key.includes(f.name))

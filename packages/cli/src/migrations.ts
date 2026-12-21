@@ -1,3 +1,4 @@
+import { columnChecks, constrain, verifyChecks } from './constraints.ts'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -38,12 +39,13 @@ export function logicalCheck(c: ColumnIR) {
   return text + check
 }
 
-function field(c: ColumnIR): string {
+function field(table: string, c: ColumnIR): string {
   const sql = [quote(c.name), storage(c).toUpperCase()]
   if (!c.nullable) sql.push('NOT NULL')
   const v = c.default
   if (v !== undefined) sql.push('DEFAULT', typeof v === 'string' ? "'" + v.replaceAll("'", "''") + "'" : String(+v))
   if (c.logical) sql.push(`CHECK (${quote(c.name)} IS NULL OR (${logicalCheck(c)}))`)
+  sql.push(...columnChecks(table, c))
   return sql.join(' ')
 }
 const list = (keys: string[]) => '(' + keys.map(quote).join(', ') + ')'
@@ -89,19 +91,20 @@ export function difference(before: SchemaIR, after: SchemaIR): string[] {
     for (const c of from.columns) {
       const next = to!.columns.find((i) => i.name === c.name)
       if (!next || !equal(column(c), column(next))) refuse(quote(from.name) + '.' + quote(c.name))
+      statements.push(...constrain(from.name, c, next!))
     }
   }
   for (const to of after.tables) {
     const from = before.tables.find((t) => t.name === to.name)
     if (!from) {
-      const fields = to.columns.map(field)
+      const fields = to.columns.map(c => field(to.name, c))
       if (to.key.length) fields.push('PRIMARY KEY ' + list(to.key))
       statements.push(`CREATE TABLE ${quote(to.name)} (\n  ${fields.join(',\n  ')}\n)`)
     } else
       for (const c of to.columns) {
         if (from.columns.some((old) => old.name === c.name)) continue
         if (!c.nullable && c.default === undefined) refuse(quote(to.name) + '.' + quote(c.name) + ' without a default')
-        statements.push('ALTER TABLE ' + quote(to.name) + ' ADD COLUMN ' + field(c))
+        statements.push('ALTER TABLE ' + quote(to.name) + ' ADD COLUMN ' + field(to.name, c))
       }
   }
   for (const [name, v] of changed)
@@ -249,6 +252,7 @@ export function verifyDatabase(db: DatabaseSync, schema: SchemaIR, steps: Migrat
       throw new Error(`Migrations do not create the key of "${t.name}"`)
     for (const col of t.columns) {
       const found = fields.find((c) => c.name === col.name)
+      verifyChecks(db, t.name, col)
       if (!found) throw new Error(`Migrations do not create "${t.name}"."${col.name}"`)
       const declared = String(found.type).toUpperCase()
       const rowID =

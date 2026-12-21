@@ -762,3 +762,60 @@ fn bulk_rollback_and_result_order() -> Result<()> {
     assert_eq!(db.sql("SELECT 1 FROM mofu_outbox", [])?.len(), 3);
     Ok(())
 }
+
+#[test]
+fn form_validation_checks_unicode_and_omitted_fields() -> Result<()> {
+    use generated::{MofuScopes, preferences};
+    let first = preferences::input(1, "🍵".repeat(50));
+    let too_long = preferences::input(2, "🍵".repeat(49) + "e\u{0301}");
+    first.validate()?;
+    let Err(Error::Validation(error)) = too_long.validate() else {
+        panic!("expected maxLength");
+    };
+    let issue = &error.issues[0];
+    assert_eq!(
+        (issue.table, issue.field, issue.code, issue.limit),
+        ("preferences", "value", "maxLength", Some(50.0))
+    );
+    assert!(
+        mofu_sync::Input::new(preferences::TABLE)
+            .validate()
+            .is_err()
+    );
+    assert!(preferences::input(1, "\0").validate().is_err());
+    assert!(
+        preferences::TABLE
+            .validate(&preferences::Row::new(1, ""))
+            .is_err()
+    );
+    notes::input("n", "Tea")
+        .set(notes::RATING, None)
+        .validate()?;
+    let db = SCHEMA.in_memory()?;
+    assert!(matches!(
+        db.upsert_many([first, too_long]),
+        Err(Error::Validation(_))
+    ));
+    assert_eq!(db.from(preferences::TABLE).count()?, 0);
+    let home = db.notebook("home")?;
+    let row = home.insert_returning(notes::input("n", "Tea").set(notes::RATING, Some(5.0)))?;
+    assert!(matches!(
+        home.from(notes::TABLE)
+            .filter(notes::ID.eq("n"))
+            .update([notes::RATING.set(Some(5.1))]),
+        Err(Error::Validation(_))
+    ));
+    assert_eq!(home.find(notes::key("n"))?, Some(row));
+    let mut bad = notes::Row::new("bad", "Coffee");
+    bad.rating = Some(f64::NAN);
+    assert!(matches!(
+        notes::TABLE.validate(&bad),
+        Err(Error::Validation(_))
+    ));
+    bad.rating = Some(-1.0);
+    assert!(matches!(
+        home.insert(notes::TABLE, &bad),
+        Err(Error::Validation(_))
+    ));
+    Ok(())
+}

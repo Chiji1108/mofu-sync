@@ -19,24 +19,25 @@ Mofu resolves a row column by column. Edits to different columns of the same row
 
 ## Conflict strategies per column
 
-By default, a column with no strategy takes the last write to arrive at the actor. For other columns, you set a strategy
-in `resolutions` on the actor. The schema itself declares `counter()`, `richText()` and other types that affect what clients send.
+By default the actor accepts the last value to arrive. Use `.resolve()` to choose a built-in policy on a shared field. For example, once a task is done, a stale edit cannot reopen it. A later read marker always wins. A concurrent assignment can fail.
 
-```ts title="server/workspace.ts"
-resolutions: {
-  tasks: { assignee: resolve.rejectConflict(), done: resolve.any() },
-  reads: { readTo: resolve.max() },
-},
+```ts title="server/mofu.schema.ts"
+assignee: text().nullable().resolve('rejectConflict'),
+notes: richText(),
+done: boolean().default(false).resolve('any'),
+votes: counter(),
+// ...
+reads: table({ workspace, channelId: text(), userId: text(), readTo: integer().resolve('max') }, { key: ['channelId', 'userId'], sync }),
 ```
 
 | Strategy | Behavior | Use case |
 | --- | --- | --- |
 | none | The last write to arrive wins | Most columns |
-| `resolve.rejectConflict()` | On a conflict, the actor keeps its current value and notifies the writer | A task's assignee; booking a slot |
-| `resolve.latestEdit()` | On a conflict, the edit made later according to the devices' clocks wins. The writer is notified if their edit lost | A field that one person edits on two devices |
-| `resolve.first()` | The first value wins, once the column is not null | Who claimed a request |
-| `resolve.max()`, `resolve.min()` | The greater value, or the lesser | How far someone has read |
-| `resolve.any()`, `resolve.all()` | True if either value is true; true only if both are | A flag such as done, which stays set once set |
+| `.resolve('rejectConflict')` | On a conflict, the actor keeps its current value and notifies the writer | A task's assignee; booking a slot |
+| `.resolve('latestEdit')` | On a conflict, the edit made later according to the devices' clocks wins. The writer is notified if their edit lost | A field that one person edits on two devices |
+| `.resolve('first')` | The first value wins, once the column is not null | Who claimed a request |
+| `.resolve('max')`, `.resolve('min')` | The greater value, or the lesser | How far someone has read |
+| `.resolve('any')`, `.resolve('all')` | True if either value is true; true only if both are | A flag such as done, which stays set once set |
 | A custom resolution function | Whatever your function returns, unless it rejects the write | Anything else |
 | `counter()` | Every addition is applied | Votes |
 | `set()`, `map()` | Each element or key is added or removed independently | Tags; named settings |
@@ -59,10 +60,9 @@ Until the actor responds, a device shows what its app wrote. If the strategy pro
 to the actor's value. If the write was rejected, Mofu notifies your app through `onFailedChange` with the values that
 were written. See [Offline and pending](/docs/concepts/offline-and-pending).
 
-How a value is resolved (the `resolve` strategies) is known only to the server. Devices don't know these strategies, so
-you can change one by deploying the server, without updating any app. Both sides do know what kind of column it is (a
-counter, a set, a document), because that is part of the
-[sync definition](/docs/concepts/synced-tables#one-definition-for-both-sides).
+A declared strategy and its [validation rules](/docs/sdk/validation) are part of the generated sync contract. Regenerate the SDK and actor together after changing either. The actor makes the decision even when the device is offline at the time of the edit.
+
+For custom logic, leave `.resolve()` off that field and supply `resolutions` to `actor()` in the Worker. Worker-only functions stay out of the shared contract. Declaring both for one field fails when the actor starts. Keep authorization in `connect` and `writes`.
 
 ## What it does not do
 

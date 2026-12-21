@@ -5,6 +5,27 @@ description: Find rows by primary key, save only supplied fields and return chan
 
 The generated SDK runs migrations and observes local commits without a server or login. To keep a table private, omit `sync` in the [schema](/docs/sdk). To work offline on a shared table, select its actor as you would on a connected client.
 
+## Start from an empty directory
+
+In a workspace with `@mofu-sync/orm` and `@mofu-sync/cli` linked from this checkout, run the following commands. The packages are unpublished.
+
+```sh
+pnpm exec mofu init --local
+pnpm exec mofu migrate --name initial
+```
+
+`--local` creates a local `todos` table and a TypeScript target. Use `--targets typescript,swift,kotlin,rust` with `init` for all four SDKs. Edit `mofu.schema.ts` before migrating if you want a different model. The first `open` applies the SQL. The generated table already includes [input validation](/docs/sdk/validation).
+
+```ts
+import { open, todos } from './generated/mofu.ts'
+
+await using db = await open('tasks.sqlite')
+const todo = await db.upsert(todos, { id: 'a', title: 'Buy tea', createdAt: Date.now() })
+console.log(todo.done)
+```
+
+To share rows later, add `sync: 'list'` to the table options, set `generate.server` to `'./generated/server.ts'` and run `pnpm exec mofu migrate --name share`. Existing rows stay private until you assign their `list`. See [Cloudflare setup](/docs/build/cloudflare) for authentication and deployment.
+
 ## Run the example
 
 Run `pnpm --dir examples/notes local` from the checkout. The script opens a temporary database, saves two notes and changes one title without losing the draft. The native examples run as tests against the same generated schema.

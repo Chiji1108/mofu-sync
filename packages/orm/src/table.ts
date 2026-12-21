@@ -1,3 +1,7 @@
+import { isScalar } from '@mofu-sync/definition/merge'
+import { ValidationError } from '@mofu-sync/definition/schema'
+import { Increment, InputSchema, prepare } from './validation.ts'
+export { Increment } from './validation.ts'
 import { mapping, type Mapping } from '@mofu-sync/definition/mapping'
 import { validLogical, storage, type Bundle, type ExtensionCodec, type ColumnIR, type TableIR } from '@mofu-sync/definition/schema'
 
@@ -5,6 +9,8 @@ export type SQLValue = string | number | Uint8Array | null
 export const quote = (s: string) => '"' + s.replaceAll('"', '""') + '"'
 function encode(c: ColumnIR, value: unknown, codec?: ExtensionCodec<unknown>): SQLValue {
   const bad = (): never => {
+    if (c.kind === 'set') throw new TypeError('is a set. Provide a list of unique strings and numbers.')
+    if (c.kind === 'map') throw new TypeError('is a map. Provide an object of scalar values.')
     throw new TypeError('Expected ' + c.kind + ' for "' + c.name + '"')
   }
   if (value === null) return c.nullable ? null : bad()
@@ -23,9 +29,18 @@ function encode(c: ColumnIR, value: unknown, codec?: ExtensionCodec<unknown>): S
     case 'bytes':
       return value instanceof Uint8Array ? value : bad()
     case 'set':
+      return Array.isArray(value) && new Set(value).size === value.length &&
+        [...value].every(x => typeof x === 'string' || (typeof x === 'number' && Number.isFinite(x)))
+        ? JSON.stringify(value) : bad()
     case 'map':
-    case 'attachment':
-      return typeof value === 'object' ? JSON.stringify(value) : bad()
+      return typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
+        && Object.values(value).every(isScalar) ? JSON.stringify(value) : bad()
+    case 'attachment': {
+      if (typeof value !== 'object') return bad()
+      const { id, size, type, name } = value as Partial<Attachment>
+      return typeof id === 'string' && /^[0-9a-f]{32}$/.test(id) && Number.isSafeInteger(size) && size! > 0 &&
+        typeof type === 'string' && (name === undefined || typeof name === 'string') ? JSON.stringify(value) : bad()
+    }
   }
 }
 function decode(c: ColumnIR, value: unknown, codec?: ExtensionCodec<unknown>): unknown {
@@ -174,19 +189,13 @@ export class Column<R, T> {
     return new Order<R>(this.table, quote(this.field.name) + ' DESC', [], 'row')
   }
 }
-export class Increment {
-  readonly amount: number
-  constructor(amount: number) {
-    this.amount = amount
-  }
-}
 export const add = (amount: number) => new Increment(amount)
 export type Patch<R> = { [P in keyof R]?: R[P] | (number extends R[P] ? (R[P] extends number ? Increment : never) : never) }
 export type Insert<R, D extends keyof R> = Omit<R, D> & Partial<Pick<R, D>>
 
 /** A generated table also carries the codecs needed by partition keys and
  * the failed-change listener in the sync engine. */
-export class Table<R extends object, D extends keyof R = never, N extends string = string, K extends keyof R = keyof R> {
+export class Table<R extends object, D extends keyof R = never, N extends string = string, K extends keyof R = keyof R, A extends keyof R = never> {
   declare readonly $inferSelect: R
   declare readonly $key: K
   declare readonly $inferInsert: Insert<R, D>
@@ -196,6 +205,8 @@ export class Table<R extends object, D extends keyof R = never, N extends string
   readonly spec: TableIR
   readonly c: { readonly [P in keyof R]: Column<R, R[P]> }
   readonly name: N
+  readonly insertSchema: InputSchema<Insert<R, D>>
+  readonly updateSchema: InputSchema<Partial<Omit<R, K | A>>>
   private readonly codecs: Record<string, ExtensionCodec<unknown>>
   constructor(schema: Bundle | TableIR, name: N, codecs: Partial<{ [P in keyof R]: ExtensionCodec<NonNullable<R[P]>> }> = {}) {
     const spec = 'schema' in schema ? schema.schema.tables.find((t) => t.name === name) : schema
@@ -206,6 +217,9 @@ export class Table<R extends object, D extends keyof R = never, N extends string
         throw new Error('Missing ' + c.extension.id + ' codec for ' + name + '.' + c.name)
     this.spec = spec
     this.name = name
+    const store = (field: ColumnIR, value: unknown) => encode(field, value, this.codec(field))
+    this.insertSchema = new InputSchema(spec, false, store)
+    this.updateSchema = new InputSchema({ name, columns: spec.columns.filter(c => !spec.key.includes(c.name) && c.name !== spec.sync?.actor) }, true, store)
     this.c = Object.fromEntries(spec.columns.map((c) => [c.name, new Column(name, c, this.codec(c))])) as typeof this.c
     this[mapping] = {
       name,
@@ -230,27 +244,21 @@ export class Table<R extends object, D extends keyof R = never, N extends string
   codec(c: ColumnIR) {
     return c.extension ? this.codecs[c.name] : undefined
   }
-  fields(input: object) {
-    const entries = Object.entries(input)
-    if (!entries.length) throw new Error('No columns given for "' + this.name + '"')
-    return entries.map(([k, v]) => {
-      const field = this.spec.columns.find((c) => c.name === k)
-      if (!field) throw new Error('Unknown column "' + k + '" in "' + this.name + '"')
-      const plus = v instanceof Increment
-      if (plus && (field.logical || !['integer', 'counter', 'real'].includes(field.kind)))
-        throw new Error('Cannot increment "' + k + '"')
-      return { name: k, column: quote(k), plus, value: encode(field, plus ? v.amount : v, this.codec(field)) }
-    })
+  fields(input: object, mode: 'insert' | 'update' | 'key' = 'key') {
+    const { fields, issues } = prepare(this.name, this.spec.columns, mode !== 'insert',
+      (field, value) => encode(field, value, this.codec(field)), input, mode === 'update')
+    if (issues.length) throw new ValidationError(issues)
+    return fields.map(f => ({ ...f, column: quote(f.name) }))
   }
   read(row: Record<string, unknown>): R {
     return Object.fromEntries(this.spec.columns.map((c) => [c.name, decode(c, row[c.name], this.codec(c))])) as R
   }
 }
-export const defineTable = <R extends object, D extends keyof R, N extends string, K extends keyof R = keyof R>(
+export const defineTable = <R extends object, D extends keyof R, N extends string, K extends keyof R = keyof R, A extends keyof R = never>(
   schema: Bundle,
   name: N,
   codecs?: Partial<{ [P in keyof R]: ExtensionCodec<NonNullable<R[P]>> }>,
-) => new Table<R, D, N, K>(schema, name, codecs)
+) => new Table<R, D, N, K, A>(schema, name, codecs)
 
 /** Only columns stored by this actor appear in the server type. */
 export const serverTable = <R extends object, D extends keyof R, N extends string, K extends keyof R = keyof R>(

@@ -1,0 +1,137 @@
+---
+title: Validate input
+description: Reuse field constraints in forms, local writes, SQLite migrations and Durable Objects.
+---
+
+In [Notes](/docs/sdk), a rating can be missing, null or a number from 0 to 5. A private draft can contain up to 2,000 Unicode characters. Declare the rules in `mofu.schema.ts`.
+
+```ts title="notes/mofu.schema.ts"
+rating: real().min(0).max(5).nullable(),
+draft: text().max(2000).nullable().local(),
+```
+
+Run `pnpm exec mofu migrate --name field_rules` after changing a declaration. The CLI generates SDKs and SQLite guards. No database, network request or authentication is required to check a form.
+
+## Show a field error
+
+These examples reject a rating of 6 before executing any SQL.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/local.ts"
+const form = notes.insertSchema.pick('title', 'rating')
+const result = form.validate({ title: 'Tea', rating: 6 })
+assert.equal(result.issues?.[0]?.code, 'maximum')
+assert.deepEqual(result.issues?.[0]?.path, ['rating'])
+```
+
+Pass `form` directly to a [Standard Schema](https://standardschema.dev/schema) consumer. `form.validate(value)` returns either `{ value }` or `{ issues }` synchronously. `form.parse(value)` throws `ValidationError` with the same issues. The object returned by validation contains only the supplied properties.
+
+</Tab>
+<Tab value="Swift">
+
+```swift title="notes/clients/Notebook.swift"
+let input = Notes.input(id: "a", title: "Tea").set(Notes.rating, 6)
+do {
+  try input.validate()
+  Issue.record("Expected a rating error")
+} catch let problem as MofuValidationError {
+  #expect(problem.issues.first?.field == "rating")
+  #expect(problem.issues.first?.code == "maximum")
+}
+```
+
+In a view, associate the issue with the control named by `field`. `try Notes.table.validate(Notes.rating.set(4))` checks an assignment in isolation.
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="notes/clients/NotebookTest.kt"
+val input = Notes.input("a", "Tea").set(Notes.rating, 6.0)
+val problem = assertFailsWith<MofuValidationException> { input.validate() }
+assertEquals("rating", problem.issues.single().field)
+assertEquals("maximum", problem.issues.single().code)
+```
+
+A form can catch `MofuValidationException` and group the issues by field. `Notes.validate(Notes.rating.set(4.0))` checks an assignment.
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="notes/clients/notebook.rs"
+let input = notes::input("a", "Tea").set(notes::RATING, Some(6.0));
+let Err(mofu_sync::Error::Validation(problem)) = input.validate() else {
+    panic!("expected a rating error")
+};
+assert_eq!(problem.issues[0].field, "rating");
+assert_eq!(problem.issues[0].code, "maximum");
+```
+
+`input.validate()?` borrows the input so that the validated value can be saved. `notes::TABLE.validate(&row)?` checks an entire record.
+
+</Tab>
+</Tabs>
+
+Use the issue's `table`, `field`, `code` and optional `limit` to render a message in the user's language. Typed inserts, bulk writes and updates apply the same constraints. A failed batch rolls back local rows and pending changes together.
+
+## Missing, null and defaulted values
+
+| Input | Insert a new row | Update or upsert an existing row |
+| --- | --- | --- |
+| Omit an optional field | Use its SQLite default or null | Keep the current value |
+| Assign null | Clear a nullable field | Clear a nullable field |
+| Supply a value | Check and store it | Check the assignment and write only changes |
+
+An upsert still needs all required insert fields because the row may be new. Omit an optional field from a generated input to preserve it. Constructing a complete record supplies all its values, including defaults. A scope supplies the actor when writing.
+
+```ts title="notes/local.ts"
+const patch = notes.updateSchema.pick('rating').parse({ rating: null })
+await home.byKey(notes, 'a').update(patch)
+```
+
+TypeScript treats an optional `undefined` as omitted. The update form excludes the key and actor, rejects unknown properties and requires at least one change. Input schemas do no string-to-number coercion. Parse text from an HTML number input before validation.
+
+## Portable rules
+
+| Declaration | Meaning | Issue codes |
+| --- | --- | --- |
+| `text().min(1).max(50)` | Inclusive length in Unicode scalar values | `minLength`, `maxLength` |
+| `real().min(0).max(5)` | Inclusive range | `minimum`, `maximum` |
+| `integer().gt(0).lt(10)` | Strict range | `exclusiveMinimum`, `exclusiveMaximum` |
+| `integer().positive()` | Greater than zero | `exclusiveMinimum` |
+| `boolean().default(false).resolve('any')` | False initially. Once true, the actor keeps true across device edits. | See [conflicts](/docs/concepts/conflicts) |
+
+One emoji such as 🍵 counts as one scalar. An `e` followed by a combining accent counts as two. Constrained strings reject NUL and malformed Unicode at input. Treat binary data as `bytes()`. SQLite checks stored values after applying affinity. A computed edit such as `add(-1)` is checked against each resulting row. It can fail at write time even if all inputs were valid.
+
+## Standard Schema and JSON Schema
+
+Standard Schema runs the validator. The separate [Standard JSON Schema](https://standardschema.dev/json-schema) interface describes JSON-compatible fields. The generated converter supports `draft-07` and `draft-2020-12`.
+
+```ts title="notes/local.ts"
+assert.deepEqual(form['~standard'].jsonSchema.input({ target: 'draft-2020-12' }), form.jsonSchema())
+```
+
+Use `pick()` to omit binary, attachment and extension fields from JSON export. A JSON document cannot capture all runtime checks, including invalid Unicode, calendar semantics and extension codecs. The generated validator remains authoritative for application input.
+
+If an existing form uses a specific library, link the optional package and its peer from this checkout.
+
+```ts
+import { toZod } from '@mofu-sync/zod'
+import { toTypeBox } from '@mofu-sync/typebox'
+
+const fields = notes.insertSchema.pick('title', 'rating')
+const zodForm = toZod(fields)
+const typeBoxForm = toTypeBox(fields)
+```
+
+`toZod` creates a Zod 4 transform with field paths and Mofu error codes under `params.code`. `toTypeBox` creates a TypeBox 1 schema for JSON-compatible fields with a runtime refinement. Extra form logic stays in the form. Arbitrary callbacks never enter the portable schema.
+
+## Protect existing data and remote writes
+
+Before deploying tighter bounds, run `pnpm exec mofu check --from app.sqlite --preserve-data` on a representative file. The command checks a private copy and reports affected columns and counts without printing field values. See [existing SQLite](/docs/sdk/sqlite).
+
+- New columns use named SQLite `CHECK` constraints. Tightening an existing column scans its data in the migration transaction and installs insert and update triggers. Review the cost for large tables. Relaxing existing checks needs a reviewed rebuild.
+- A typed SDK reports field errors. Raw SQL uses the SQLite driver's error and includes the generated constraint name. SQLite guards protect ordinary SQL writers. The Durable Object validates incoming values independently.
+- A shared constraint or built-in resolver changes the sync contract. Regenerate the clients and Worker together. Keep membership checks and custom authorization in the Worker. An actor can reject a locally valid edit.
+- Local validation cannot guarantee cross-device uniqueness or a global inventory lower bound. Use a server decision or [Escrow rights](/docs/sdk/extensions#escrow) for bounded consumption.

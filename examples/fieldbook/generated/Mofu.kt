@@ -46,6 +46,15 @@ data class PagesRow(
 
 object Pages : MofuTable<PagesRow>(
     "pages", listOf("id", "title", "body", "checklist", "location", "accent", "space"), listOf("id"), "space",
+    rules = listOf(
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("title", required = true, nullable = false),
+        MofuFieldRule("body", required = false, nullable = false),
+        MofuFieldRule("checklist", required = false, nullable = false),
+        MofuFieldRule("location", required = false, nullable = true),
+        MofuFieldRule("accent", required = false, nullable = true),
+        MofuFieldRule("space", required = false, nullable = true),
+    ),
 ) {
     val id = column("id", Codecs.text)
     val title = column("title", Codecs.text)
@@ -86,6 +95,11 @@ data class StockRow(
 
 object Stock : MofuTable<StockRow>(
     "stock", listOf("id", "quantity", "space"), listOf("id"), "space",
+    rules = listOf(
+        MofuFieldRule("id", required = true, nullable = false),
+        MofuFieldRule("quantity", required = true, nullable = false),
+        MofuFieldRule("space", required = false, nullable = true),
+    ),
 ) {
     val id = column("id", Codecs.text)
     val quantity = column("quantity", Escrow.codec)

@@ -4,7 +4,7 @@ export default schema({
   patterns: table(
     {
       id: id('PatternID'),
-      label: text(),
+      label: text().min(1).max(80),
       start: timeOnly(),
       kind: enumeration('ShiftKind', ['work', 'leave'], { default: 'work' }),
     },
@@ -22,7 +22,7 @@ export default schema({
   ),
   patternOrder: table({ pattern: ref('patterns'), position: integer() }, { key: 'pattern', sync: 'account' }),
   repeats: table(
-    { id: id('RepeatID'), pattern: ref('patterns'), first: dateOnly(), intervalDays: integer() },
+    { id: id('RepeatID'), pattern: ref('patterns'), first: dateOnly(), intervalDays: integer().positive() },
     { key: 'id', sync: 'account' },
   ),
   coworkers: table({ id: id('CoworkerID'), name: text() }, { key: 'id', sync: 'account' }),

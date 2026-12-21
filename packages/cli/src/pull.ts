@@ -121,8 +121,9 @@ export function declaration(ir: SchemaIR) {
     ...ir.tables.flatMap((t) => [
       `  ${entry(t.name)}: table({`,
       ...t.columns.map((c) => {
-        const options = [c.nullable && 'nullable: true', c.default !== undefined && 'default: ' + q(c.default)].filter(Boolean)
-        return `    ${entry(c.name)}: ${c.kind}(${options.length ? '{ ' + options.join(', ') + ' }' : ''}),`
+        const nullable = c.nullable ? '.nullable()' : ''
+        const initial = c.default === undefined ? '' : '.default(' + q(c.default) + ')'
+        return `    ${entry(c.name)}: ${c.kind}()${nullable}${initial},`
       }),
       '  }, {',
       `    key: ${q(t.key.length === 1 ? t.key[0] : t.key)},`,

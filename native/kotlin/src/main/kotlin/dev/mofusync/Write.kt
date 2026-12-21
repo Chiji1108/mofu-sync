@@ -13,6 +13,9 @@ private constructor(
         return MofuInput(table, values + (column.name to column.bind(value)))
     }
 
+    /** Before saving a form. An actor scope supplies the actor at write time. */
+    fun validate() = table.validateFields(values, inserting = true, implicitActor = true)
+
     internal fun encoded(scope: ScopeKey?): Map<String, Any?> {
         if (scope == null) return values
         scope.validate(table)
@@ -73,6 +76,7 @@ internal fun <R> MofuTransaction.save(input: MofuInput<R>, upsert: Boolean): R {
     val key = table.keyOfTable
     val target = quote(table.nameOfTable)
     val values = input.encoded(scope)
+    table.validateFields(values, inserting = true)
     val names = table.columnsOfTable.filter { it in values }
     val statement = buildString {
         append("INSERT INTO ").append(target)

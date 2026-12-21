@@ -1,4 +1,5 @@
-import { validLogical } from '@mofu-sync/definition/schema'
+import { validLogical, violation } from '@mofu-sync/definition/schema'
+import type { ActorOptions, Value } from './actor.ts'
 import type { Project } from './index.ts'
 import { Rejected, type Write } from '@mofu-sync/server'
 const reject = (reason: string) => new Rejected(reason)
@@ -20,13 +21,28 @@ export function migrate(storage: DurableObjectStorage, migrations: Project['migr
   })
 }
 
+export function validators(project: Project): ActorOptions['validators'] {
+  const tables = Object.values(project.tables)
+  return new Map(tables.flatMap(table => {
+    const checks = table.spec.columns.flatMap(field => {
+      if (!field.constraints && !field.logical && field.kind !== 'boolean') return []
+      return [[field.name, (v: Value) => {
+        if (v == null) return
+        if (field.kind === 'boolean' && v !== 0 && v !== 1) return reject('Expected a boolean for ' + field.name)
+        if (field.logical && !validLogical(field.logical, v)) return reject('Invalid ' + field.logical.type + ' for ' + field.name)
+        const bad = violation(table.name, field, v)
+        if (bad) return reject(bad.code + ': ' + bad.message)
+      }] as const]
+    })
+    return checks.length ? [[table.name, new Map(checks)] as const] : []
+  }))
+}
+
 export function guards(project: Project) {
   const checks = new Map<string, (write: Write) => Rejected | undefined>()
   for (const table of project.definition.manifest.tables) {
     const model = project.tables[table.name]
     if (!model) throw new Error('Missing generated table ' + table.name)
-    const logical = model.spec.columns.filter((c) => c.logical)
-    const booleans = model.spec.columns.filter((c) => c.kind === 'boolean')
     const guarded = table.columns.flatMap((c) => {
       if (!c.format?.startsWith('mofu/') || c.representation === 'payload') return []
       const field = model.spec.columns.find((f) => f.name === c.name)
@@ -35,20 +51,8 @@ export function guards(project: Project) {
         throw new Error('Missing extension validator for ' + table.name + '.' + c.name)
       return [{ codec, column: c.name, operations: c.format.startsWith('mofu/operations/') }]
     })
-    if (!guarded.length && !booleans.length && !logical.length) continue
+    if (!guarded.length) continue
     checks.set(table.name, (write) => {
-      if (write.after)
-        for (const field of booleans) {
-          const v = write.after[field.name]
-          if (v != null && v !== 0 && v !== 1) return reject('Expected a boolean for ' + field.name)
-        }
-      if (write.after) {
-        for (const field of logical) {
-          const value = write.after[field.name]
-          if (value != null && !validLogical(field.logical!, value))
-            return reject('Invalid ' + field.logical!.type + ' for ' + field.name)
-        }
-      }
       for (const { codec, column, operations } of guarded) {
         const before = write.before?.[column] ?? null
         const after = write.after?.[column] ?? null

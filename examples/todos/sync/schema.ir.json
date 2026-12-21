@@ -57,7 +57,8 @@
           "kind": "boolean",
           "nullable": false,
           "local": false,
-          "default": false
+          "default": false,
+          "resolve": "any"
         },
         {
           "name": "createdAt",

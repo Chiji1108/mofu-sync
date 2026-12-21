@@ -1,3 +1,4 @@
+import { writeError } from './validation.ts'
 import { byPrimaryKey, returning, write, Writer, type PrimaryKey } from './write.ts'
 export type { PrimaryKey } from './write.ts'
 import { ActiveReads, first, project, rows, total } from './observe.ts'
@@ -54,7 +55,8 @@ export {
   type RowKey,
   type Condition,
 } from './table.ts'
-export type { Bundle } from '@mofu-sync/definition/schema'
+export { ValidationError, type ValidationIssue, type ValidationCode, type Bundle } from '@mofu-sync/definition/schema'
+export type { InputSchema } from './validation.ts'
 export type { Element, Scalar } from '@mofu-sync/definition/merge'
 export type Attachment = import('@mofu-sync/definition').Reference<unknown>
 export { PendingChangesError, UnavailableError, AnotherIdentityError } from '@mofu-sync/client'
@@ -244,14 +246,18 @@ export class Query<R extends object, D extends keyof R = never, A extends keyof 
   async update(patch: Patch<R> & { [K in A]?: never }, options?: { returning: true }) {
     if (this.scope && Object.hasOwn(patch, this.scope.kind)) throw new Error('Cannot change actor in an actor scope')
     const { sql, args } = this.target()
-    const fields = this.table.fields(patch)
+    const fields = this.table.fields(patch, 'update')
     const values = fields.map(f => f.value)
     const value = (field: typeof fields[number]) => field.plus ? field.column + ' + ?' : '?'
     const changes = fields.map(f => f.column + ' = ' + value(f))
     const different = fields.map(f => f.column + ' COLLATE BINARY IS NOT (' + value(f) + ')')
     const query = 'UPDATE ' + quote(this.table.name) + ' SET ' + changes.join(', ') +
       ' WHERE (' + sql + ') AND (' + different.join(' OR ') + ')'
-    return this.modify(query, [...values, ...args, ...values], options)
+    try {
+      return await this.modify(query, [...values, ...args, ...values], options)
+    } catch (error) {
+      throw writeError(error, this.table.spec)
+    }
   }
   delete(): Promise<void>
   delete(options: { returning: true }): Promise<R[]>

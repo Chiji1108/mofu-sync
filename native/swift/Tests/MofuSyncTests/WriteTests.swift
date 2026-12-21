@@ -57,3 +57,35 @@ import Testing
   #expect(titles == ["Tea", "Coffee", "Chai"])
   #expect(try await db.read("SELECT 1 FROM mofu_outbox").count == 3)
 }
+
+@Test func formChecksMatchLocalWritesAndCountUnicodeScalars() async throws {
+  let first = Preferences.input(id: 1, value: String(repeating: "🍵", count: 50))
+  let tooLong = Preferences.input(id: 2, value: String(repeating: "🍵", count: 49) + "e\u{301}")
+  try first.validate()
+  do {
+    try tooLong.validate()
+    Issue.record("Expected maxLength")
+  } catch let bad as MofuValidationError {
+    #expect(bad.issues.map(\.code) == ["maxLength"])
+    #expect(bad.issues.first?.table == "preferences")
+    #expect(bad.issues.first?.field == "value")
+    #expect(bad.issues.first?.limit == 50)
+  }
+  #expect(throws: MofuValidationError.self) { try Preferences.table.validate(Preferences.value.set("")) }
+  #expect(throws: MofuValidationError.self) { try Preferences.input(id: 1, value: "\0").validate() }
+  #expect(throws: MofuValidationError.self) { try MofuInput(Preferences.table).validate() }
+  try Notes.input(id: "one", title: "Tea").set(Notes.rating, nil).validate()
+  #expect(throws: MofuValidationError.self) { try Notes.table.validate(NotesRow(id: "x", title: "Tea", rating: .nan)) }
+  let db = try MofuDatabase(schema: Sync.schema)
+  await #expect(throws: MofuValidationError.self) { try await db.upsertMany([first, tooLong]) }
+  #expect(try await db.from(Preferences.table).count() == 0)
+  let home = try db.notebook("home")
+  let row = try await home.insert(Notes.input(id: "one", title: "Tea").set(Notes.rating, 5))
+  await #expect(throws: MofuValidationError.self) {
+    try await home.from(Notes.table).where(Notes.id.eq("one")).update(Notes.rating.set(5.01))
+  }
+  #expect(try await home.find(Notes.key(id: "one")) == row)
+  await #expect(throws: MofuValidationError.self) {
+    try await home.insert(NotesRow(id: "two", title: "Coffee", rating: -1), into: Notes.table)
+  }
+}

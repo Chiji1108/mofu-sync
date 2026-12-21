@@ -16,8 +16,14 @@ public struct MofuInput<Row: MofuRecord>: Sendable {
     return copy
   }
 
-  func encoded(in scope: ScopeKey?) throws -> [String: SQLValue] {
-    var values = try fields.mapValues { try $0.sqlValue() }
+  /// Check a form before saving it. An actor scope supplies the actor at write time.
+  public func validate() throws {
+    _ = try encoded(in: nil, implicitActor: true)
+  }
+
+  func encoded(in scope: ScopeKey?, implicitActor: Bool = false) throws -> [String: SQLValue] {
+    var values: [String: SQLValue] = [:]
+    for (name, value) in fields { values[name] = try table.encode(value, field: name) }
     guard values.keys.allSatisfy(table.columns.contains) else { throw MofuError.schema("Unknown input column.") }
     if let scope {
       try scope.validate(table)
@@ -27,6 +33,7 @@ public struct MofuInput<Row: MofuRecord>: Sendable {
       }
       values[column] = .text(scope.id)
     }
+    try table.validateFields(values, inserting: true, implicitActor: implicitActor)
     return values
   }
 }

@@ -1,22 +1,22 @@
 <Stage n="1" title="Define a notebook once">
 
-In the [Notes example](/docs/sdk), each notebook syncs separately. The title, view count and tags travel with a note. Its draft stays on this device.
+In the [Notes example](/docs/sdk), each notebook syncs separately. The title, view count and tags travel with a note. Its draft stays on this device. [Validate a form](/docs/sdk/validation) with the same field rules that protect SQLite and the actor.
 
 ```ts title="notes/mofu.schema.ts"
-import { boolean, bytes, counter, integer, local, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
+import { boolean, bytes, counter, integer, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table(
     {
       id: text(),
-      title: text(),
-      starred: boolean({ default: false }),
+      title: text().max(200),
+      starred: boolean().default(false),
       views: counter(),
       tags: set(),
       attributes: map(),
       preview: bytes({ nullable: true }),
-      rating: real({ nullable: true }),
-      draft: local(text({ nullable: true })),
+      rating: real().min(0).max(5).nullable(),
+      draft: text().max(2000).nullable().local(),
     },
     { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } },
   ),

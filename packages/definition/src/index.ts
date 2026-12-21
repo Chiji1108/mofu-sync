@@ -6,8 +6,8 @@
 //
 // The contract says how a change to each column is represented: that is
 // what a device needs to record a write, to send it, and to show it over
-// what is confirmed. How the actor resolves what arrives is no part of
-// it: that is the server's alone, and may change with no device knowing.
+// what is confirmed. It includes declared scalar rules. The actor runs
+// conflict resolution. Worker functions and authorization stay private.
 //
 // The manifest is the protobuf message of proto/mofu/v1/manifest.proto. Its digest is
 // taken of that message's bytes, written here by hand: the message is
@@ -50,7 +50,7 @@ export type ColumnDefinition = {
    * of the column's format.
    */
   representation: (typeof representations)[number]
-  /** The payload codec name or versioned extension contract. */
+  /** The payload codec name, scalar domain and policy, or versioned extension contract. */
   format?: string
   /** The column holds a reference to an attachment: bytes kept outside the row. It is text, and a `value` column. */
   attachment?: boolean

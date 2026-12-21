@@ -12,6 +12,7 @@ pub struct Table<R> {
     pub columns: &'static [&'static str],
     pub key: &'static [&'static str],
     pub actor: Option<&'static str>,
+    pub(crate) rules: &'static [crate::FieldRule],
     marker: PhantomData<fn() -> R>,
 }
 impl<R> Clone for Table<R> {
@@ -32,6 +33,7 @@ impl<R> Table<R> {
             columns,
             key,
             actor,
+            rules: &[],
             marker: PhantomData,
         }
     }
@@ -236,6 +238,7 @@ impl Database {
         table: Table<R>,
         values: Vec<SqlValue>,
     ) -> Result<()> {
+        table.validate_row(&values)?;
         let marks = vec!["?"; table.columns.len()].join(",");
         let sql = format!(
             "INSERT INTO {} ({}) VALUES ({marks})",
@@ -368,6 +371,7 @@ impl<R: Record> Query<R> {
         let mut seen = std::collections::HashSet::new();
         let mut values = Vec::new();
         let mut changed = Vec::new();
+        let mut fields = std::collections::BTreeMap::new();
         for Assignment(name, increment, v, _) in edits {
             if self
                 .scope
@@ -387,11 +391,16 @@ impl<R: Record> Query<R> {
             };
             columns.push(format!("{col} = {value}"));
             changed.push(format!("{col} COLLATE BINARY IS NOT ({value})"));
-            values.push(v?);
+            if !increment {
+                fields.insert(name, values.len());
+            }
+            values.push(v.map_err(|e| self.table.field_error(name, e))?);
         }
         if columns.is_empty() {
             return Err(Error::Value("update needs a column".into()));
         }
+        self.table
+            .validate_fields(false, false, |name| fields.get(name).map(|&i| &values[i]))?;
         let mut bound = values.clone();
         bound.extend(args);
         bound.extend(values);
@@ -406,7 +415,9 @@ impl<R: Record> Query<R> {
     }
     pub fn update(&self, edits: impl IntoIterator<Item = Assignment<R>>) -> Result<usize> {
         let (sql, values) = self.changes(edits)?;
-        self.db.execute(&sql, params_from_iter(values))
+        self.db
+            .execute(&sql, params_from_iter(values))
+            .map_err(|e| self.table.check_error(e))
     }
     pub fn update_returning(
         &self,
@@ -414,6 +425,7 @@ impl<R: Record> Query<R> {
     ) -> Result<Vec<R>> {
         let (sql, args) = self.changes(edits)?;
         self.returned(sql, args)
+            .map_err(|e| self.table.check_error(e))
     }
     pub fn delete_returning(&self) -> Result<Vec<R>> {
         let (tail, args) = self.target()?;

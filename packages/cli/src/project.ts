@@ -7,6 +7,7 @@ import {
   type SchemaIR,
   type TableIR,
 } from '@mofu-sync/definition/schema'
+import { fieldRules } from './field-rules.ts'
 import { actorSchema, checkedHistory, type History } from './migrations.ts'
 import type { Project } from './index.ts'
 
@@ -92,6 +93,7 @@ function model(t: TableIR, server = false) {
       q(t.name) +
       ', ' +
       (t.key.map(q).join(' | ') || 'never') +
+      (t.sync ? ', ' + q(t.sync.actor) : '') +
       '>' +
       '(' +
       args +
@@ -199,12 +201,16 @@ function swift(t: TableIR, tables: TableIR[]) {
     '  }',
     '',
     '  public func mofuValues() throws -> [SQLValue] {',
-    `    try [${col.map((c) => 'self.' + member(c.name) + '.sqlValue()').join(', ')}]`,
+    `    try [${col.map((c) => c.kind === 'real' && c.constraints
+      ? modelType(t.name) + '.table.encode(self.' + member(c.name) + ', field: ' + sw(c.name) + ')'
+      : 'self.' + member(c.name) + '.sqlValue()').join(', ')}]`,
     '  }',
     '}',
     '',
     `public enum ${modelType(t.name)} {`,
-    `  public static let table = MofuTable<${row}>(${sw(t.name)}, columns: [${col.map((c) => sw(c.name)).join(', ')}], key: [${t.key.map(sw).join(', ')}]${t.sync ? ', actor: ' + sw(t.sync.actor) : ''})`,
+    `  public static let table = MofuTable<${row}>(${sw(t.name)}, columns: [${col.map((c) => sw(c.name)).join(', ')}], key: [${t.key.map(sw).join(', ')}]${t.sync ? ', actor: ' + sw(t.sync.actor) : ''}, rules: [`,
+    ...fieldRules(t, 'swift'),
+    '  ])',
     `  public static func input(${requiredInput(t).map(c => member(c.name) + ': ' + type(c, 1)).join(', ')}) -> MofuInput<${row}> {`,
     '    MofuInput(Self.table)',
     ...requiredInput(t).map(c => `      .set(Self.${member(c.name)}, ${member(c.name)})`),
@@ -341,6 +347,9 @@ function kotlin(t: TableIR, tables: TableIR[]) {
     '',
     `object ${modelType(t.name)} : MofuTable<${row}>(`,
     `    ${kt(t.name)}, listOf(${col.map((c) => kt(c.name)).join(', ')}), listOf(${t.key.map(kt).join(', ')})${t.sync ? ', ' + kt(t.sync.actor) : ''},`,
+    '    rules = listOf(',
+    ...fieldRules(t, 'kotlin'),
+    '    ),',
     ') {',
     ...kotlinRelations(t, tables),
     ...col.map((c) => `    val ${member(c.name)} = column(${kt(c.name)}, ${codec(c)})`),
@@ -426,7 +435,9 @@ function rust(t: TableIR, tables: TableIR[]) {
     '        }',
     '    }',
     '',
-    `    pub const TABLE: Table<Row> = Table::new(${sw(t.name)}, &[${col.map((c) => sw(c.name)).join(', ')}], &[${t.key.map(sw).join(', ')}], ${t.sync ? 'Some(' + sw(t.sync.actor) + ')' : 'None'});`,
+    `    pub const TABLE: Table<Row> = Table::new(${sw(t.name)}, &[${col.map((c) => sw(c.name)).join(', ')}], &[${t.key.map(sw).join(', ')}], ${t.sync ? 'Some(' + sw(t.sync.actor) + ')' : 'None'}).with_rules(&[`,
+    ...fieldRules(t, 'rust'),
+    '    ]);',
     '    #[allow(clippy::too_many_arguments)]',
     `    pub fn input(${requiredInput(t).map(rustParameter).join(', ')}) -> mofu_sync::Input<Row> {`,
     '        mofu_sync::Input::new(TABLE)',
@@ -465,7 +476,8 @@ function rust(t: TableIR, tables: TableIR[]) {
     '            })',
     '        }',
     '        fn values(&self) -> Result<Vec<SqlValue>> {',
-    `            Ok(vec![${col.map((c) => 'self.' + rustMember(c.name) + '.sql_value()?').join(', ')}])`,
+    `            Ok(vec![${col.map((c) => 'self.' + rustMember(c.name) + '.sql_value()' +
+      (c.kind === 'real' && c.constraints ? '.map_err(|e| TABLE.field_error(' + sw(c.name) + ', e))' : '') + '?').join(', ')}])`,
     '        }',
     '    }',
     '}',

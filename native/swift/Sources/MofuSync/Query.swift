@@ -10,7 +10,9 @@ public struct MofuTable<Row: MofuRecord>: Hashable, Sendable {
   public let columns: [String]
   public let key: [String]
   public let actor: String?
-  public init(_ name: String, columns: [String], key: [String], actor: String? = nil) {
+  let rules: [MofuFieldRule]
+  public init(_ name: String, columns: [String], key: [String], actor: String? = nil, rules: [MofuFieldRule] = []) {
+    self.rules = rules
     self.name = name
     self.columns = columns
     self.key = key
@@ -235,7 +237,7 @@ public struct MofuRows<Row: MofuRecord>: Sendable {
       guard Set(assignments.map(\.name)).count == assignments.count else {
         throw MofuError.value("Assign a column only once.")
       }
-      let values = try assignments.map { try $0.value.sqlValue() }
+      let values = try table.encoded(assignments)
       let sql = "UPDATE " + quoted(table.name) + " SET " + assignments.map(\.sql).joined(separator: ",")
         + " WHERE (" + predicate.sql + ") AND (" + assignments.map(\.changed).joined(separator: " OR ") + ")"
       return (sql, values + args + values)
@@ -244,12 +246,12 @@ public struct MofuRows<Row: MofuRecord>: Sendable {
   }
   public func update(_ assignments: MofuAssignment<Row>...) async throws {
     let (sql, args) = try modify(assignments)
-    try await store.write { tx in try tx.execute(sql, args) }
+    try await store.write { tx in try table.reportingChecks { try tx.execute(sql, args) } }
   }
   public func updateReturning(_ assignments: MofuAssignment<Row>...) async throws -> [Row] {
     let (query, args) = try modify(assignments)
     return try await store.write { tx in
-      try tx.sql(query + " RETURNING " + table.fields, args).map(Row.init(mofuRow:))
+      try table.reportingChecks { try tx.sql(query + " RETURNING " + table.fields, args).map(Row.init(mofuRow:)) }
     }
   }
   public func deleteReturning() async throws -> [Row] {
@@ -329,6 +331,7 @@ public final class MofuTransaction {
       }
       values[i] = .text(scope.id)
     }
+    try table.validateRow(values)
     try execute(table.insertSQL, values)
   }
   public func all<R: MofuRecord>(_ query: MofuRows<R>) throws -> [R] {
@@ -337,11 +340,11 @@ public final class MofuTransaction {
   }
   public func update<R: MofuRecord>(_ query: MofuRows<R>, _ assignments: MofuAssignment<R>...) throws {
     let (sql, args) = try validated(query).modify(assignments)
-    try execute(sql, args)
+    try query.table.reportingChecks { try execute(sql, args) }
   }
   public func updateReturning<R>(_ query: MofuRows<R>, _ assignments: MofuAssignment<R>...) throws -> [R] {
     let (text, args) = try validated(query).modify(assignments)
-    return try sql(text + " RETURNING " + query.table.fields, args).map(R.init(mofuRow:))
+    return try query.table.reportingChecks { try sql(text + " RETURNING " + query.table.fields, args).map(R.init(mofuRow:)) }
   }
   public func deleteReturning<R>(_ query: MofuRows<R>) throws -> [R] {
     let (text, args) = try validated(query).modify(nil)

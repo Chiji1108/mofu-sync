@@ -25,6 +25,8 @@ mod scope;
 mod store;
 pub use scope::{Scope, Scoped};
 mod sync;
+mod validation;
+pub use validation::{FieldRule, ValidationError, ValidationIssue};
 mod values;
 mod wire;
 pub use sync::{
@@ -70,6 +72,8 @@ pub enum Error {
     Hold(#[source] std::sync::Arc<Error>),
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Validation(#[from] ValidationError),
     #[error(transparent)]
     Json(#[from] serde_json::Error),
     #[error(transparent)]

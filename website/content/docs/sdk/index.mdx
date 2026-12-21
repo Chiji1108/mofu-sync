@@ -17,20 +17,20 @@ The phone writes a note before signing in. The laptop subscribes to its own SQLi
 Open `examples/notes/mofu.schema.ts`. Column types describe both the local value and what to do when devices disagree.
 
 ```ts title="notes/mofu.schema.ts"
-import { boolean, bytes, counter, integer, local, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
+import { boolean, bytes, counter, integer, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table(
     {
       id: text(),
-      title: text(),
-      starred: boolean({ default: false }),
+      title: text().max(200),
+      starred: boolean().default(false),
       views: counter(),
       tags: set(),
       attributes: map(),
       preview: bytes({ nullable: true }),
-      rating: real({ nullable: true }),
-      draft: local(text({ nullable: true })),
+      rating: real().min(0).max(5).nullable(),
+      draft: text().max(2000).nullable().local(),
     },
     { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } },
   ),
@@ -44,12 +44,14 @@ export default schema({
 | `counter()` | Integer starting at zero | Merge increments and decrements. For inventory with a lower bound use [Escrow](/docs/sdk/extensions#escrow). |
 | `set()` | Array of distinct numbers or strings | Merge changes to individual elements. |
 | `map()` | Object with scalar values | Merge changes to individual entries. A null value differs from an absent key. |
-| `local(type)` | A column with a default or a nullable column | Omit it from the actor database and wire contract. Keep it across ordinary remote updates. |
+| `type.local()` | A column with a default or a nullable column | Omit it from the actor database and wire contract. Keep it across ordinary remote updates. |
 | No `sync` on a table | An ordinary SQLite table | Keep all its rows on this device. |
 
 Each `notebook` id addresses one Durable Object. Mofu adds a nullable text column called `notebook` to the device table. Set it when inserting a shared note or leave it null for a private note. Choose ids that are unique on the device. If two notebooks can contain the same note id, declare a required `notebook: text()` column and use `key: ['notebook', 'id']`.
 
 Use a stable primary key. For large histories, look at the example's `comments` table. It partitions rows by note and loads them by page. A `reactions` row follows its comment. [Queries and sync](/docs/sdk/clients) shows how to load a page.
+
+The limits on `rating` and `title` apply on the client, in SQLite and on the actor. Use the [generated input schemas](/docs/sdk/validation) to show errors before saving.
 
 For domain-specific values, see [typed ids, dates, times, enums and references](/docs/sdk/relationships).
 
