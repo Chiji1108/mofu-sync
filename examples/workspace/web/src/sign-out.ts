@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { client, letGo, open } from './db.ts'
 import { say } from './notices.ts'
 import { authClient, me } from './session.ts'
-import { closeAccount, sync } from './sync.ts'
+import { closeAccount, database, sync } from './sync.ts'
 
 export const useExitMessage = create<string | null>(() => null)
 
@@ -14,15 +14,23 @@ function leave() {
   closeAccount()
 }
 
+/** Drop this tab's UI, subscriptions and SQLite connection without deleting the file. */
+export async function closeTab({ discardUncommitted = false } = {}) {
+  leave()
+  // Remote sign-out must also release a tab blocked by an unfinished
+  // application transaction. Terminating its worker rolls that transaction back.
+  if (discardUncommitted) await client.destroy(true)
+  else await database.close()
+}
+
 // Signed out in another tab, or someone else signed in there: this one shows nothing of theirs any more.
 // A tab the browser had stopped may not have been told, and looks again as it is shown.
 const look = async () => {
   if (!useExitMessage.getState() && localStorage.getItem('me') !== me) {
-    leave()
     // An unload can release the Web Lock before the SQLite worker closes
     // its OPFS handles. Keep the shared lock until that worker has exited.
     try {
-      await client.destroy(true)
+      await closeTab({ discardUncommitted: true })
     } catch {
       // Navigating away also terminates a failed SQLite worker.
     }

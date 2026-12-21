@@ -46,12 +46,29 @@ async function inTransaction<T>(tx: Transaction, body: (run: Run, connection: Tr
 
 /**
  * The client is the app's own SQLocal, made with `reactive: true`: that is how a commit is heard of, in this tab or another.
- * Of the tabs that have one database open, one sends and receives; the others write, and see what arrives.
+ * Close the store first. If you own this SQLocal client, call the adapter's
+ * close() outside transactions to drain queued work and stop its worker.
  */
-export function sqlocal(client: SQLocal): Database<Transaction> {
+export function sqlocal(client: SQLocal): Database<Transaction> & { close(): Promise<void> } {
+  const active = new Set<Promise<unknown>>()
+  let closing: Promise<void> | undefined
   return {
     tabs: tabs(client),
-    transaction: (body) => client.transaction((tx) => inTransaction(tx, body)),
+    async transaction(body) {
+      if (closing) throw new Error('SQLocal adapter closed')
+      const task = client.transaction((tx) => inTransaction(tx, body))
+      active.add(task)
+      try {
+        return await task
+      } finally {
+        active.delete(task)
+      }
+    },
+    close() {
+      // SQLocal can otherwise close its worker mid-transaction. Skip the
+      // optional PRAGMA optimize, which can need a write lock during teardown.
+      return (closing ??= Promise.allSettled(active).then(() => client.destroy(true)))
+    },
     // tables_used comes from SQLocal's SQLite build. A covering index
     // can be the only object opened, even for a SELECT through a view.
     readTables: async (sql, query) => {
@@ -97,13 +114,9 @@ function tabs(client: SQLocal): Tabs {
   const at = client
     .getDatabaseInfo()
     .then(({ databasePath, storageType }) => `mofu:${storageType === 'memory' ? crypto.randomUUID() : databasePath}:`)
-  const channel = at.then((name) => {
-    const c = new BroadcastChannel(name)
-    c.onmessage = (e) => {
-      for (const l of [...own]) l(e.data)
-    }
-    return c
-  })
+  // A local-only store never listens. Reopening sync on the same adapter
+  // needs a fresh channel after the last listener closed the previous one.
+  let channel: Promise<BroadcastChannel> | undefined
   // Asked for and let go of in order: what is said of a hold is said when it is there.
   let last: Promise<unknown> = at
   const mine = new Set<() => void>()
@@ -127,20 +140,32 @@ function tabs(client: SQLocal): Tabs {
       )
     },
     say(what) {
+      const target = channel
+      if (!target) return
       void last.then(async () => {
-        // Closed: there is nobody here to say it.
-        if (own.size === 0) return
-        ;(await channel).postMessage(what)
+        const active = await target
+        // Never forward a queued notification into a reopened store.
+        if (target !== channel) return
+        active.postMessage(what)
         for (const l of [...own]) l(what)
       })
     },
     listen(listener) {
+      const target = (channel ??= at.then((name) => {
+        const c = new BroadcastChannel(name)
+        c.onmessage = (e) => {
+          if (channel !== target) return
+          for (const l of [...own]) l(e.data)
+        }
+        return c
+      }))
       own.add(listener)
       return () => {
-        own.delete(listener)
-        if (own.size > 0) return
+        if (channel !== target || !own.delete(listener) || own.size > 0) return
         for (const release of mine) release()
-        void channel.then((c) => c.close())
+        mine.clear()
+        void target.then((c) => c.close())
+        channel = undefined
       }
     },
   }

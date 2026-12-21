@@ -264,6 +264,7 @@ export class Mofu {
   close() {
     this.closed = true
     this.lifetime.abort()
+    this.showing.clear()
     this.sends = false
     for (const a of this.actors.values()) a.dispose()
     for (const stop of this.stop.splice(0)) stop()
@@ -375,8 +376,10 @@ export class Mofu {
       while (this.again && !this.closed) {
         this.again = false
         const pending = await this.device.pending()
+        if (this.closed) return
         // A file the server is not known to have is on this device alone, as a change it has not answered is.
         const files = await this.device.filesWaiting()
+        if (this.closed) return
         this.waits.set([...new Set([...pending.keys(), ...files.keys()])].map(refOf))
         this.held = await this.tabs.held()
         if (this.closed) return
@@ -408,10 +411,16 @@ export class Mofu {
               parts.filter((p) => p.actor === name),
             )
         }
-        for (const w of [...this.waiting]) await w()
+        for (const w of [...this.waiting]) {
+          if (this.closed) return
+          await w()
+        }
         if (this.shown) {
           this.shown = false
-          for (const w of [...this.showing]) await w()
+          for (const w of [...this.showing]) {
+            if (this.closed) return
+            if (this.showing.has(w)) await w()
+          }
         }
         void this.tell()
       }
@@ -425,7 +434,11 @@ export class Mofu {
   /** @internal What is found of the rows, and again each time the app's queries are told of a commit. */
   watch<T>(first: T, find: () => Promise<T>): Live<T> {
     const found = new Watched<T>(first)
-    const look = async () => found.set(await find())
+    const look = async () => {
+      if (this.closed) return
+      const value = await find()
+      if (!this.closed) found.set(value)
+    }
     let n = 0
     return {
       get current() {
@@ -455,6 +468,7 @@ export class Mofu {
       }
       const aborted = () => (end(), reject(signal.reason))
       const look = async () => {
+        if (signal.aborted) return
         try {
           const found = await find()
           if (found !== undefined) (end(), resolve(found))
@@ -1163,7 +1177,9 @@ export class Partition {
   readonly hold = (): (() => void) => {
     const { actor, table, partition } = this.part
     const release = this.mofu.hold([JSON.stringify([actor, table, partition])])
-    const touch = () => void this.mofu.device.touch([this.part], this.mofu.timing.now()).catch(report)
+    const touch = () => {
+      if (!this.mofu.lifetime.signal.aborted) void this.mofu.device.touch([this.part], this.mofu.timing.now()).catch(report)
+    }
     touch()
     return () => (release(), touch())
   }

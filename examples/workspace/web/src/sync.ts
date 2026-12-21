@@ -6,8 +6,9 @@ import { me } from './session.ts'
 import { open } from './sync.gen.ts'
 
 const token = syncToken({ endpoint: '/api/mofu/token', identity: me })
+export const database = sqlocal(client)
 export const db = await open({
-  database: sqlocal(client),
+  database,
   identity: me,
   server: location.origin + '/sync',
   token,

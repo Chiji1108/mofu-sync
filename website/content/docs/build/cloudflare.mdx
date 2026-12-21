@@ -72,8 +72,9 @@ The Worker maintains a D1 directory for enumerating workspaces. Its write and th
 
 ```ts title="web/src/sync.ts"
 const token = syncToken({ endpoint: '/api/mofu/token', identity: me })
+export const database = sqlocal(client)
 export const db = await open({
-  database: sqlocal(client),
+  database,
   identity: me,
   server: location.origin + '/sync',
   token,

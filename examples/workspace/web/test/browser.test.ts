@@ -49,11 +49,16 @@ if (process.env.OPEN) {
     await host.stop()
     rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   })
-  test('the example in a browser', { timeout: 110_000 }, async () => {
-    const page = new URL('test/page.html', at)
-    if (process.env.MOFU_BROWSER_CASE) page.searchParams.set('case', process.env.MOFU_BROWSER_CASE)
-    const shown = await inChrome(page.href, folder)
-    console.log(shown)
-    assert.match(shown, /all passed$/)
-  })
+  // Give each group a clean browser profile and its own timeout on slower CI hosts.
+  const filter = process.env.MOFU_BROWSER_CASE
+  for (const group of filter ? [''] : ['messages', 'collaboration', 'searchAndAccounts']) {
+    test(`the example in a browser (${filter || group})`, { timeout: 110_000 }, async () => {
+      const page = new URL('test/page.html', at)
+      if (filter) page.searchParams.set('case', filter)
+      else page.searchParams.set('group', group)
+      const shown = await inChrome(page.href, mkdtempSync(`${folder}/chrome-`))
+      console.log(shown)
+      assert.match(shown, /all passed$/)
+    })
+  }
 }

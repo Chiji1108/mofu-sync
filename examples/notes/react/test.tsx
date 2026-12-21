@@ -20,7 +20,8 @@ async function expectRows(...expected: string[]) {
 
 async function verify() {
   const file = new SQLocal({ databasePath: 'notes.sqlite', reactive: true })
-  const db = await open({ database: sqlocal(file) })
+  const database = sqlocal(file)
+  const db = await open({ database })
   const home = db.notebook('home')
   const work = db.notebook('work')
   const root = createRoot(main)
@@ -41,7 +42,7 @@ async function verify() {
   } finally {
     root.unmount()
     db.close()
-    await file.destroy()
+    await database.close()
   }
 }
 

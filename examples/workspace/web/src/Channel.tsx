@@ -84,11 +84,15 @@ export function Channel({ id, at }: { id: string; at?: number }) {
   }, [start, rows])
   useEffect(() => {
     if (!last || !shown) return
+    let active = true
     const looking = new IntersectionObserver(([it]) => {
-      if (it?.isIntersecting) void markRead(workspace.id, id, last)
+      if (active && it?.isIntersecting) void markRead(workspace.id, id, last)
     })
     looking.observe(end.current!)
-    return () => looking.disconnect()
+    return () => {
+      active = false
+      looking.disconnect()
+    }
   }, [workspace, id, last, shown])
 
   // After which message something is missing: the last of each stretch but the newest.

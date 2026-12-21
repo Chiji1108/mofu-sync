@@ -63,6 +63,18 @@ The demo uses a local Worker and a test token. Supply your signed-in account and
 
 For a browser use [SQLocal](/docs/build/local) with its Vite plugin and cross-origin isolation. A Web Lock elects one tab to sync the file. Use [React subscriptions](/docs/build/subscriptions) to drive the component from SQLite.
 
+Keep the adapter if the screen owns the SQLocal worker. Stop subscriptions and finish any SQL you issued directly through the SQLocal client. Then close the store and await the adapter outside a transaction.
+
+```ts
+const database = sqlocal(client)
+const db = await open({ database })
+// Use the local store.
+db.close()
+await database.close()
+```
+
+`db.close()` leaves the underlying file open. `database.close()` rejects new transactions, waits for transactions already submitted through this adapter and shuts down the SQLocal worker. Await each write to handle its own errors. If other code still uses the same client, let its owner close it after all stores finish.
+
 ## Swift
 
 Add the repository as a local Swift package and link `MofuSync`. Add `generated/Mofu.gen.swift` to the app or a shared schema module. Targets start at iOS 17, macOS 14 and watchOS 10. Supply an optional SQLite file URL, the HTTPS URL ending in `/sync` and a `TokenProvider`. The test checks the initial empty result and the local edit.

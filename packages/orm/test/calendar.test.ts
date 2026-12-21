@@ -199,6 +199,43 @@ test('a partial replica keeps the ref until the target page arrives over HTTP', 
   assert.equal((await writer.from(days).first())?.reminder, '06:30:00')
 })
 
+test('closing an account forgets cached rows and suppresses snapshots still being read', async (t) => {
+  const database = sqlite()
+  const db = await open({ database })
+  const entered = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  t.after(async () => {
+    resume.resolve()
+    db.close()
+    await database.close()
+  })
+  const account = db.account('first')
+  await account.insert(days, day)
+  const rows = account.from(days).watch()
+  const stopRows = rows.subscribe(() => {})
+  await until(() => rows.current.state === 'ready')
+  let delivered = 0
+  const request = account
+    .request(async (reader) => {
+      const result = await reader.from(days).all()
+      entered.resolve()
+      await resume.promise
+      return result
+    })
+    .watch()
+  const stop = request.subscribe(() => delivered++)
+  await entered.promise
+  db.close()
+  resume.resolve()
+  await database.transaction(async (sql) => sql('SELECT 1'))
+  assert.deepEqual(rows.current, { state: 'loading' })
+  assert.deepEqual(request.current, { state: 'loading' })
+  assert.equal(delivered, 0)
+  assert.throws(() => request.subscribe(() => {}), /Database closed/)
+  stop()
+  stopRows()
+})
+
 test('a custom predicate tracks nested reads, shares work and forgets idle results', async (t) => {
   const database = sqlite()
   const db = await open({ database })

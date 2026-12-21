@@ -16,7 +16,7 @@ const is = (found: unknown, wanted: unknown, what: string) => {
     throw new Error(`${what}: ${JSON.stringify(found)}, not ${JSON.stringify(wanted)}`)
 }
 
-type App = Window & { sync: typeof sync & { close(): void }; sqlite: SQLocal; network(on: boolean, late?: number): void }
+type App = Window & { sync: typeof sync; sqlite: SQLocal; network(on: boolean, late?: number): void }
 class Device {
   frame = document.createElement('iframe')
   id: string
@@ -115,8 +115,8 @@ class Device {
     this.app.dispatchEvent(new Event('focus'))
   }
   async close() {
-    this.app.sync.close()
-    await this.app.sqlite.destroy()
+    const { closeTab } = await this.module<typeof import('../src/sign-out.ts')>('sign-out.ts')
+    await closeTab()
     this.frame.remove()
   }
 }
@@ -177,7 +177,8 @@ async function bytes(device: string) {
   return n
 }
 
-const tests: Record<string, () => Promise<void>> = {
+type Cases = Record<string, () => Promise<void>>
+const messages: Cases = {
   async 'from one channel to another and back: each shows its own messages, and what is written goes to the one on the screen'() {
     const w = await workspace()
     await w.tell('channel', { channelId: 'random' })
@@ -452,7 +453,7 @@ const tests: Record<string, () => Promise<void>> = {
   },
 }
 
-Object.assign(tests, {
+const collaboration: Cases = {
   async 'who is typing is seen by the others in every tab, not by those they blocked, and is gone with the tab'() {
     const w = await workspace()
     await w.say(0, 3)
@@ -689,6 +690,9 @@ Object.assign(tests, {
     is((await w.reactions()).length, 1, 'those of the server')
     for (const d of [alice, bob]) await d.close()
   },
+}
+
+const searchAndAccounts: Cases = {
   async 'search: the server finds what this device has not, nothing of it is kept, and a result opens the channel there and reads nothing'() {
     const w = await workspace()
     await w.tell('channel', { channelId: 'random' })
@@ -910,14 +914,21 @@ Object.assign(tests, {
     )
     await again.close()
   },
-} satisfies typeof tests)
+}
 
 let failed = 0
 out.textContent = navigator.userAgent
-const filter = new URLSearchParams(location.search).get('case')
-const selected = Object.entries(tests).filter(([name]) => !filter || name.includes(filter))
+const params = new URLSearchParams(location.search)
+const filter = params.get('case')
+const group = params.get('group')
+const groups = { messages, collaboration, searchAndAccounts }
+const selected = Object.entries(groups)
+  .filter(([key]) => !group || key === group)
+  .flatMap(([, tests]) => Object.entries(tests))
+  .filter(([name]) => !filter || name.includes(filter))
 if (selected.length === 0) say('No matching case')
 for (const [name, run] of selected) {
+  say(`run   ${name}`)
   try {
     const from = performance.now()
     await run()

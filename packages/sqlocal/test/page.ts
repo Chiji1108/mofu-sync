@@ -39,11 +39,12 @@ async function tab(file: string, as: string, token?: () => Promise<string | null
   await client.sql`create table if not exists kept (id text primary key not null, state text)`
   let ws: WebSocket | undefined
   let away = false
+  const database = sqlocal(client)
   const sync = await mofu(
     {
       identity: as,
       realtime: true,
-      database: withSessions(sqlocal(client)),
+      database: withSessions(database),
       schema,
       definitions: [workspace],
       server: '/sync',
@@ -69,6 +70,7 @@ async function tab(file: string, as: string, token?: () => Promise<string | null
   const db = new Session((query, args) => client.sql(query, ...(args ?? [])))
   const it = {
     client,
+    database,
     db,
     sync,
     one,
@@ -96,6 +98,50 @@ const locks = async (file: string) =>
   (await navigator.locks.query()).held!.filter((l) => l.name!.includes(`${visit}-${file}.sqlite3:hold:`)).length
 
 const tests: Record<string, () => Promise<string | void>> = {
+  async 'close drains running and queued transactions before releasing a browser file'() {
+    const databasePath = `${visit}-closing.sqlite3`
+    const file = new SQLocal({ databasePath, reactive: true })
+    const database = sqlocal(file)
+    const entered = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    const first = database.transaction(async (sql) => {
+      await sql('CREATE TABLE notes (title TEXT NOT NULL)')
+      entered.resolve()
+      await resume.promise
+      await sql("INSERT INTO notes VALUES ('Coffee')")
+    })
+    await entered.promise
+    const queued = database.transaction((sql) => sql("INSERT INTO notes VALUES ('Tea')"))
+    const closing = database.close()
+    is(closing === database.close(), true, 'repeated close waits for the same worker')
+    resume.resolve()
+    await Promise.all([first, queued, closing])
+    const late = await database.transaction((sql) => sql('DELETE FROM notes')).then(
+      () => 'ran',
+      (error: Error) => error.message,
+    )
+    is(late, 'SQLocal adapter closed', 'a new transaction after close')
+    const reopened = new SQLocal({ databasePath })
+    try {
+      is(await reopened.sql`SELECT title FROM notes ORDER BY rowid`, [{ title: 'Coffee' }, { title: 'Tea' }], 'committed writes')
+    } finally {
+      await reopened.destroy(true)
+    }
+  },
+  async 'a local store can resume tab communication after the previous listener closes'() {
+    const database = sqlocal(new SQLocal({ databasePath: ':memory:' }))
+    const tabs = database.tabs!
+    const received: unknown[] = []
+    const first = tabs.listen((message) => received.push(message))
+    tabs.say({ status: 'previous' })
+    first()
+    const second = tabs.listen((message) => received.push(message))
+    tabs.say({ status: 'reopened' })
+    await until('the second listener receives the message', () => received.length > 0)
+    is(received, [{ status: 'reopened' }], 'one active subscriber')
+    second()
+    await database.close()
+  },
   async 'two devices: what one writes the other shows, and its query runs again by itself'() {
     const [a, b] = [await tab('a', 'alice'), await tab('b', 'bob')]
     const id = `t-${visit}`
@@ -113,7 +159,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await Promise.all([a.one.waitForPendingWrites(), b.one.waitForPendingWrites()])
     is((await tell('state')).rows.find((r: { id: string }) => r.id === id).votes, 20, 'the votes on the server')
     stop.unsubscribe()
-    for (const x of [a, b]) (close(x.sync), await x.client.destroy())
+    for (const x of [a, b]) (close(x.sync), await x.database.close())
   },
   async 'two tabs of one file: one is connected, both write, and the second takes over'() {
     const first = await tab('c', 'alice')
@@ -125,12 +171,12 @@ const tests: Record<string, () => Promise<string | void>> = {
     await second.client.sql`insert into tasks (id, title, workspace) values (${id}, 'x', 'one')`
     await second.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     close(first.sync)
-    await first.client.destroy()
+    await first.database.close()
     await second.client.sql`update tasks set votes = 7 where id = ${id}`
     await second.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     is((await tell('state')).rows.find((r: { id: string }) => r.id === id).votes, 7, 'the votes on the server')
     close(second.sync)
-    await second.client.destroy()
+    await second.database.close()
   },
   async 'a tab that is not the one connected takes a room by the page, and both tabs show it'() {
     const [first, second] = [await tab('e', 'alice'), await tab('e', 'alice')]
@@ -152,7 +198,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     release()
     is(shown.length, 120, 'what is kept')
     stop.unsubscribe()
-    for (const x of [second, first]) (close(x.sync), await x.client.destroy())
+    for (const x of [second, first]) (close(x.sync), await x.database.close())
   },
   async 'removed from the device by the tab that is not connected: it is gone in both, and does not come back by itself'() {
     const [first, second] = [await tab('r', 'alice'), await tab('r', 'alice')]
@@ -172,7 +218,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     const release = first.one.partition(lines, room).hold()
     await until('it is here again', async () => (await here()) === 15)
     release()
-    for (const x of [second, first]) (close(x.sync), await x.client.destroy())
+    for (const x of [second, first]) (close(x.sync), await x.database.close())
   },
   async 'a frame that holds is taken away without a word: the browser gives its lock back, and the connection ends'() {
     const first = await tab('c', 'alice')
@@ -184,7 +230,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until('it is let go', () => first.status === 'connecting')
     is(await locks('c'), 0, 'the locks')
     close(first.sync)
-    await first.client.destroy()
+    await first.database.close()
     return `after ${Math.round(performance.now() - from)} ms, looking every 500 and lingering 300`
   },
   async 'a frame that is connected is taken away without a word: the other goes on'() {
@@ -199,7 +245,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await until('it goes on', async () => (await second.client.sql`select 1 from lines where room = ${room}`).length === 4)
     release()
     close(second.sync)
-    await second.client.destroy()
+    await second.database.close()
   },
   async 'a write that is refused outlives the tab: it is told with what was written when the app is opened again'() {
     const [a, b] = [await tab('f', 'alice'), await tab('g', 'bob')]
@@ -216,7 +262,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await b.one.waitForPendingWrites({ signal: AbortSignal.timeout(10_000) })
     is(await state(), 'done', 'the row')
     close(b.sync)
-    await b.client.destroy()
+    await b.database.close()
     const again = await tab('g', 'bob')
     const told: unknown[] = []
     // What the listener writes is in the transaction that forgets the change.
@@ -230,20 +276,20 @@ const tests: Record<string, () => Promise<string | void>> = {
     )
     is(told, [[id, 'update', { state: 'doing' }, 'rejected']], 'what is told')
     is(await again.client.sql`select state from kept where id = ${id}`, [{ state: 'doing' }], 'what the listener wrote')
-    for (const x of [a, again]) (close(x.sync), await x.client.destroy())
+    for (const x of [a, again]) (close(x.sync), await x.database.close())
   },
   async 'where nothing is kept, each tab is connected for itself'() {
     const tabs = [await tab(':memory:', 'alice'), await tab(':memory:', 'alice')]
     for (const t of tabs) t.one.hold()
     await until('both are synced', () => tabs.every((t) => t.status === 'synced'))
-    for (const t of tabs) (close(t.sync), await t.client.destroy())
+    for (const t of tabs) (close(t.sync), await t.database.close())
   },
   async 'a tab given a token is let in by it: the browser keeps a socket whose protocol the server took'() {
     const a = await tab(':memory:', 'alice', async () => 'alice')
     a.one.hold()
     await until('it is synced', () => a.status === 'synced')
     close(a.sync)
-    await a.client.destroy()
+    await a.database.close()
   },
   async 'an atomic transaction written with the generated table API: the actor applies all of it or none, and the device ends with what the actor holds'() {
     const [a, b] = [await tab('atomic-a', 'alice'), await tab('atomic-b', 'bob')]
@@ -294,7 +340,7 @@ const tests: Record<string, () => Promise<string | void>> = {
     await b.one.waitForPendingWrites()
     is(mine((await tell('state')).rows), [r, s], 'what the actor holds')
     await until('the other has them', async () => mine(await a.rows()).length === 2)
-    for (const x of [a, b]) (close(x.sync), await x.client.destroy())
+    for (const x of [a, b]) (close(x.sync), await x.database.close())
   },
   async 'migrations: each file is run once, in order, and one added later is run alone'() {
     const client = new SQLocal({ databasePath: `${visit}-migrations.sqlite3` })
@@ -338,7 +384,7 @@ const tests: Record<string, () => Promise<string | void>> = {
       'the rows',
     )
     close(a.sync)
-    await a.client.destroy()
+    await a.database.close()
     return `${rows.length} rows in ${took} ms`
   },
 }

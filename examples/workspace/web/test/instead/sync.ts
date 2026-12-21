@@ -24,8 +24,9 @@ function previous() {
 }
 
 const build = sessionStorage.getItem('build') === 'old' ? previous() : { bundle: schema, tables }
+export const database = sqlocal(client)
 export const db = await openDatabase(build.bundle, build.tables, {
-  database: sqlocal(client),
+  database,
   identity: me,
   realtime: true,
   server: location.origin + '/sync',

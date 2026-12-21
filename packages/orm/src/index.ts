@@ -69,7 +69,7 @@ export type OpenOptions = {
 type Row = Record<string, unknown>
 type Execute = (sql: string, args?: SQLValue[]) => Promise<Row[]>
 type ObserveRead<T> = (watchExtra: (tables: string[]) => void) => Promise<T>
-type Observe = (tables: string[], changed: () => void) => () => void
+type Observe = (tables: string[], changed: () => void, dispose?: () => void) => () => void
 export type Snapshot<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; error: unknown }
 
 /** Share one read across subscribers. Coalesce invalidations while reading
@@ -110,27 +110,30 @@ function live<T>(observe: Observe, tables: string[], read: ObserveRead<T>, idle?
       running = false
     }
   }
+  // Closing an account must also discard cached rows and any read that
+  // finishes after the underlying database observer is detached.
+  const dispose = () => {
+    listeners.clear()
+    dirty = false
+    unsubscribe?.()
+    extra?.release()
+    extra = undefined
+    unsubscribe = undefined
+    current = { state: 'loading' }
+    idle?.()
+  }
   return {
     get current() {
       return current
     },
     subscribe(listener) {
       const wrapped = () => listener()
+      const first = !unsubscribe
+      unsubscribe ??= observe(tables, refresh, dispose)
       listeners.add(wrapped)
-      if (!unsubscribe) {
-        unsubscribe = observe(tables, refresh)
-        void refresh()
-      }
+      if (first) void refresh()
       return () => {
-        if (!listeners.delete(wrapped)) return
-        if (!listeners.size) {
-          unsubscribe?.()
-          extra?.release()
-          extra = undefined
-          unsubscribe = undefined
-          current = { state: 'loading' }
-          idle?.()
-        }
+        if (listeners.delete(wrapped) && !listeners.size) dispose()
       }
     },
   }
@@ -280,12 +283,13 @@ export class Store<S extends object> extends Session {
   constructor(db: Database, tables: S, definitions: readonly Definition[], sync?: Mofu<S, readonly Definition[], Session>) {
     super(
       (q, args) => this.transaction((tx) => tx.sql(q, args)),
-      (tables, changed) => {
+      (tables, changed, dispose) => {
         if (this.closed) throw new Error('Database closed')
         const release = db.observe?.(tables, changed) ?? db.committed(changed)
-        this.stop.add(release)
+        const stop = dispose ?? release
+        this.stop.add(stop)
         return () => {
-          this.stop.delete(release)
+          this.stop.delete(stop)
           release()
         }
       },
