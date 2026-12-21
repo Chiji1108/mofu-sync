@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync, constants as sqlite } from 'node:sqlite'
 import { storage, type ColumnIR, type SchemaIR, type TableIR } from '@mofu-sync/definition/schema'
 import { type History, verifyDatabase } from './migrations.ts'
+import { sqlTokens } from './sql-tokens.ts'
 import { distinct, member, modelType, rustMember, top } from './names.ts'
 
 export type SqlField = { name: string; type: ColumnIR; table?: string }
@@ -31,8 +32,7 @@ function lex(sql: string) {
   const tokens: Token[] = []
   const hints: string[][] = []
   let depth = 0
-  const scan = /\s+|--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|:[a-zA-Z_][a-zA-Z_0-9]*|[a-zA-Z_\u0080-\uffff][\w$\u0080-\uffff]*|>=|<=|==|!=|<>|./g
-  for (const found of sql.matchAll(scan)) {
+  for (const found of sqlTokens(sql)) {
     const [raw] = found
     if (/^--\s*@/.test(raw)) {
       if (tokens.length) throw new Error('Place SQL annotations before the statement')

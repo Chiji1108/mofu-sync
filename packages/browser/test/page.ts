@@ -17,6 +17,11 @@ async function run() {
     return (await sql('INSERT INTO notes VALUES (?, ?) RETURNING *', ['id', '☕️']))[0]
   })
   check(row?.body === '☕️', 'returning')
+  const constraint = await a.transaction(sql => sql("INSERT INTO notes VALUES('id','duplicate')")).then(
+    () => 0, error => Number(error.errcode) & 255,
+  )
+  check(constraint === 19, 'SQLite constraint errors need a portable code for sync')
+
   say('created in ' + Math.round(performance.now()-start) + 'ms')
   const seen = Promise.withResolvers<void>()
   const stop = b.observe!(['notes'], seen.resolve)

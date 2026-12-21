@@ -365,17 +365,33 @@ private constructor(
         info: JsonObject,
         changes: JsonArray,
         more: Boolean = false,
-    ) = transaction {
-        val cursor =
-            run("SELECT cursor FROM mofu_actors WHERE name=?", listOf(name)).firstOrNull()
-                ?: throw OutOfStep()
-        if (
-            mode == "changes" && cursor["cursor"] != info.optLong("after") ||
-                mode == "page" && cursor["cursor"] != info.long("version")
-        )
-            throw OutOfStep()
-        run(script("stage"), listOf(name, changes.toString()))
-        if (!more) applyPass(name, mode, info)
+    ) = try {
+        transaction {
+            val cursor =
+                run("SELECT cursor FROM mofu_actors WHERE name=?", listOf(name)).firstOrNull()
+                    ?: throw OutOfStep()
+            if (
+                mode == "changes" && cursor["cursor"] != info.optLong("after") ||
+                    mode == "page" && cursor["cursor"] != info.long("version")
+            )
+                throw OutOfStep()
+            run(script("stage"), listOf(name, changes.toString()))
+            if (!more) applyPass(name, mode, info)
+        }
+    } catch (e: RuntimeException) {
+        // BundledSQLiteDriver throws androidx.sqlite.SQLiteException on JVM
+        // and android.database.SQLException on Android. Both expose the
+        // extended SQLite result code only in the driver message prefix.
+        val code =
+            e.message
+                ?.takeIf { it.startsWith("Error code: ") }
+                ?.removePrefix("Error code: ")
+                ?.substringBefore(", message: ", "")
+                ?.toIntOrNull()
+        if (code != null && (code and 0xff) == 19) {
+            throw SyncException(SyncStatus.LOCAL_CONFLICT).also { it.initCause(e) }
+        }
+        throw e
     }
 
     private fun applyPass(

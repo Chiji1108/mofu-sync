@@ -809,5 +809,13 @@ impl Database {
             }
             Ok(())
         })
+        .map_err(|error| match error {
+            Error::Sqlite(ref e)
+                if e.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation) =>
+            {
+                Error::LocalConflict
+            }
+            other => other,
+        })
     }
 }

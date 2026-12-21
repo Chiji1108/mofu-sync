@@ -160,6 +160,28 @@ const tests: Record<string, () => Promise<string | void>> = {
     stop()
     for (const x of [a, b]) (close(x.sync), await x.database.close())
   },
+  async 'a receiving constraint pauses both tabs and another tab can fix it and retry'() {
+    const remote = await tab('sender', 'bob')
+    const first = await tab('constraint', 'alice')
+    const second = await tab('constraint', 'alice')
+    const id = `unique-${visit}`
+    const title = `tea-${visit}`
+    await first.db.sql("CREATE UNIQUE INDEX only_tea ON tasks(title) WHERE title GLOB 'tea-*'")
+    await first.db.sql("INSERT INTO tasks(id,title) VALUES('private',?)", [title])
+    for (const x of [first, second, remote]) x.one.hold()
+    await until('caught up before the conflict', () => [first, second, remote].every(x => x.status === 'synced'))
+    await remote.db.sql("INSERT INTO tasks(id,title,workspace) VALUES(?,?,'one')", [id, title])
+    await remote.one.waitForPendingWrites()
+    await until('paused in both tabs', () => [first, second].every(x => x.status === 'localConflict'))
+    const named = () => first.db.sql('SELECT id FROM tasks WHERE title=?', [title])
+    is(await named(), [{ id: 'private' }], 'no replacement or partial apply')
+    await second.db.sql("UPDATE tasks SET title='personal' WHERE id='private'")
+    second.one.retry()
+    await until('retry propagated to the connected tab', () => [first, second].every(x => x.status === 'synced'))
+    is(await named(), [{ id }], 'received the change')
+    is(await second.db.sql("SELECT title FROM tasks WHERE id='private'"), [{ title: 'personal' }], 'kept the draft')
+    for (const x of [remote, first, second]) (close(x.sync), await x.database.close())
+  },
   async 'two tabs of one file: one is connected, both write, and the second takes over'() {
     const first = await tab('c', 'alice')
     const second = await tab('c', 'alice')

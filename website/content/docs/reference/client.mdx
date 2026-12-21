@@ -85,10 +85,11 @@ The state of this device's connection to the actor.
 | `unauthenticated` | No one is signed in at the server, or the signed-in identity is not this database's | No |
 | `noAccess` | The user may not connect to this sync actor | No |
 | `deleted` | The sync actor no longer exists | No |
+| `localConflict` | SQLite rejected an incoming change. [Resolve the conflict](/docs/sdk/delivery#resolve-a-local-constraint) before retrying | No |
 | `removed` | The app removed it from this device, in this tab or another | No |
 
-Where Mofu does not retry on its own, nothing happens until the app calls `retry()`. At `removed`, nothing is left on
-the device. At the other three, the rows, the changes and the files are kept
+After fixing the cause, call `retry()` on a held actor or await `sync()` for a single pass. At `removed` the app has
+cleared that actor's local data. The other stopped states keep the rows, changes and files
 ([After access is revoked](/docs/architecture/device#after-access-is-revoked)).
 
 ### `status`
@@ -118,7 +119,7 @@ One rule applies to `loadNewest`, `loadOlder`, `loadNewer`, `loadAround`, `loadR
 | The requested data is already here | Resolves immediately, connected or not |
 | `connecting`, `offline`, `incompatible` | Waits until the app ends the wait with `signal` |
 | `syncing`, `synced` | Resolves once the rows are in the app's table, or the answers have arrived |
-| `unauthenticated`, `noAccess`, `deleted`, `removed`, at the time of the call or while it waits | Rejects with `UnavailableError`, whose `reason` is that value |
+| `unauthenticated`, `noAccess`, `deleted`, `localConflict`, `removed`, at the time of the call or while it waits | Rejects with `UnavailableError`, whose `reason` is that value |
 
 So a call fails exactly where Mofu has stopped retrying. Whatever was loaded before the failure stays. `retry()` does not
 start a failed call again: the app calls it again.

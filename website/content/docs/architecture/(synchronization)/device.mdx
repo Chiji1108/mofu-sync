@@ -287,9 +287,9 @@ API](/docs/reference/client#connection).
   or 5 minutes while the server answers `incompatible`. It also retries when the browser reports that it is online
   again.
 - **A server that does not answer counts as `offline` after ten seconds.** Mofu goes on trying.
-- **In four states Mofu has stopped**: `unauthenticated`, `noAccess`, `deleted` and `removed`. The server said no, or
-  the app removed the actor, and asking again would get the same answer. Mofu tries again when the app calls `retry()`,
-  or when the actor is held again after everything had released it and nothing waits to be sent. A screen that
+- **Sync stops** at `unauthenticated`, `noAccess`, `deleted`, `localConflict` and `removed`. The server refused access,
+  the app removed the actor or a local database constraint blocked an incoming change. Mofu tries again when the app
+  calls `retry()` or `sync()`, or when the actor is held again after everything had released it and nothing waits to be sent. A screen that
   immediately follows another does not count.
 - **A call that waits for the actor fails exactly where Mofu has stopped** ([Calls that wait for the
   actor](/docs/reference/client#calls-that-wait-for-the-actor)).

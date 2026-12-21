@@ -80,7 +80,11 @@ export async function write<T extends AnyTable>(
     const fields = table.fields(input, 'insert')
     const args = fields.map(field => field.value)
     const names = fields.map(field => field.column).join(',')
-    let statement = (mode === 'ignore' && !fields.length ? 'INSERT OR IGNORE INTO ' : 'INSERT INTO ') + target +
+    // A legacy UNIQUE ... ON CONFLICT REPLACE could delete a different
+    // actor's row (and its local-only values) before trigger capture.
+    const insert = mode === 'ignore' && !fields.length ? 'INSERT OR IGNORE INTO ' :
+      actor ? 'INSERT OR ABORT INTO ' : 'INSERT INTO '
+    let statement = insert + target +
       (fields.length ? ' (' + names + ') VALUES (' + fields.map(() => '?').join(',') + ')' : ' DEFAULT VALUES')
     const encoded = new Map(fields.map(f => [f.name, f.value]))
     if (mode === 'ignore' && fields.length) statement += ' ON CONFLICT DO NOTHING'

@@ -106,6 +106,7 @@ pub enum Status {
     AccessDenied,
     Ended,
     Incompatible,
+    LocalConflict,
 }
 struct Visit {
     page: Option<pb::Page>,
@@ -195,6 +196,7 @@ impl Actor {
             Err(Error::AccessDenied) => Status::AccessDenied,
             Err(Error::Ended) => Status::Ended,
             Err(Error::Incompatible) => Status::Incompatible,
+            Err(Error::LocalConflict) => Status::LocalConflict,
             Err(Error::OutOfStep) => {
                 self.local(|db, name| {
                     db.execute("UPDATE mofu_actors SET cursor=NULL WHERE name=?", [name])

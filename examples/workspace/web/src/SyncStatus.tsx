@@ -16,6 +16,7 @@ const words: Record<Connection, string> = {
   unauthenticated: 'Sign in again to sync. Your changes are kept.',
   noAccess: 'You no longer have access to this workspace',
   deleted: 'This workspace was deleted',
+  localConflict: 'A local database constraint blocked sync. Resolve it and try again.',
   removed: 'This workspace was removed from this device',
 }
 
@@ -24,9 +25,8 @@ export function SyncStatus() {
   const navigate = useNavigate()
   const [sure, setSure] = useState(false)
   const connection = useLive(workspace.connection)
-  // What the server has said is not tried again by itself, and nothing is removed by itself: both are for the person to say.
   const gone = connection === 'noAccess' || connection === 'deleted'
-  const stopped = gone || connection === 'unauthenticated' || connection === 'removed'
+  const stopped = gone || connection === 'unauthenticated' || connection === 'removed' || connection === 'localConflict'
   return (
     <div className="flex items-center gap-2">
       <Badge role="status" variant={connection === 'synced' ? 'secondary' : 'outline'}>

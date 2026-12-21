@@ -257,6 +257,30 @@ test('portable CHECKs and incremental guards preserve app objects and diagnose e
   assert.throws(() => difference(guarded, withRules(6)), /reviewed table rebuild/)
 })
 
+test('pull calls out conflicting policies on imported tables and preserves their original DDL', t => {
+  const dir = temp(t)
+  const file = dir + '/conflicts.sqlite'
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE terms (
+      id TEXT PRIMARY KEY ON /* key */ CONFLICT replace NOT NULL,
+      term TEXT NOT NULL ON CONFLICT IGNORE UNIQUE ON CONFLICT REPLACE
+    );
+    CREATE TABLE emails (
+      id TEXT PRIMARY KEY NOT NULL,
+      value TEXT DEFAULT 'on conflict replace' -- ON CONFLICT REPLACE
+    );
+    INSERT INTO terms VALUES ('first','Tea');
+  `)
+  const { warnings } = pull(file, dir + '/mofu.config.ts')
+  const matches = warnings.filter(w => w.includes('OR ABORT'))
+  assert.equal(matches.length, 2)
+  assert.match(matches[0]!, /"terms" uses ON CONFLICT REPLACE/)
+  assert.match(matches[1]!, /"terms" uses ON CONFLICT IGNORE/)
+  assert.match(readFileSync(dir + '/migrations/0000_baseline/device.sql', 'utf8'), /UNIQUE ON CONFLICT REPLACE/)
+  assert.equal(db.prepare('SELECT term FROM terms').get()?.term, 'Tea')
+})
+
 test('pull explains when an existing primary key has different equality from sync', t => {
   const dir = temp(t)
   const file = dir + '/no-case.sqlite'

@@ -67,6 +67,14 @@ async function check(server: string) {
         assert.equal((await home.delivery().get()).needsSync, true)
       }
       const sync = () => home.sync({ signal: AbortSignal.timeout(25_000) })
+      if (!first) {
+        await db.sql('CREATE UNIQUE INDEX one_title ON notes(title)')
+        await db.insert(notes, { id: 'local', title: 'Cloudflare', draft: 'untouched' })
+        await assert.rejects(sync(), { reason: 'localConflict' })
+        assert.equal(await home.find(notes, 'one'), undefined)
+        assert.equal((await db.find(notes, 'local'))?.draft, 'untouched')
+        await db.byKey(notes, 'local').update({ title: 'Personal' })
+      }
       await sync()
       const copy = await home.find(notes, 'one')
       assert.equal(copy?.title, 'Cloudflare')
@@ -120,7 +128,9 @@ async function check(server: string) {
       )
     // The testing frameworks can exit successfully when no matching case ran.
     if (command === 'gradle') assert.ok(lines.some((line) => line.includes('SyncTest > httpOnly PASSED')))
-    if (command === 'cargo') assert.ok(lines.some((line) => /test .*http_only .* ok/.test(line)))
+    if (command === 'cargo') {
+      for (const name of rustTests) assert.ok(lines.some(line => line.includes(name + ' ... ok')), 'Missing Rust test ' + name)
+    }
     if (command === 'swift') {
       for (const name of swiftTests)
         assert.ok(
@@ -133,14 +143,15 @@ async function check(server: string) {
       lines.filter((l) => l.match(/Test run with|test result:|SyncTest > .*PASSED|TEST SUCCEEDED/)).join(' '),
     )
   }
-  const swiftTests = ['httpOnly', 'widgetReopensOfflineQueue', 'partitions', 'restoredReplica']
+  const swiftTests = ['httpOnly', 'widgetReopensOfflineQueue', 'partitions', 'restoredReplica', 'localConstraintStopsSyncUntilRepaired']
+  const rustTests = ['http_only', 'local_constraint_stops_sync_until_repaired']
   run('swift', ['test', '--filter', swiftTests.join('|')])
   run('gradle', ['-p', 'native/kotlin', ':test', '--tests', 'dev.mofusync.SyncTest', '--console=plain'])
   if (process.argv.includes('--repeat-http')) {
     for (let i = 0; i < 4; i++)
       run('gradle', ['-p', 'native/kotlin', ':test', '--rerun', '--tests', 'dev.mofusync.SyncTest.httpOnly', '--console=plain'])
   }
-  run('cargo', ['test', '--manifest-path', 'native/Cargo.toml', '-p', 'mofu-sync', '--test', 'smoke', 'http_only'])
+  run('cargo', ['test', '--manifest-path', 'native/Cargo.toml', '-p', 'mofu-sync', '--test', 'smoke', '--', ...rustTests])
   if (process.env.MOFU_WATCH_UDID) {
     const results = resolve(folder, 'watch.xcresult')
     run(
@@ -178,7 +189,7 @@ async function check(server: string) {
     summary.testNodes.forEach(visit)
     for (const name of [...swiftTests, 'notebookWalkthrough', 'flushWithoutOpeningScreens'])
       assert.ok(passed.has(name + '()'), 'Missing watchOS test ' + name)
-    console.log('watchOS HTTPS, offline queue, backup recovery, partial sync and pending write flush passed.')
+    console.log('watchOS HTTPS, offline queue, local conflicts, backup recovery, partial sync and pending write flush passed.')
   }
 }
 const folder = mkdtempSync(resolve(tmpdir(), 'mofu-https-'))

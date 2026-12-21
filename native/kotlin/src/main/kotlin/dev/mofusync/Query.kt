@@ -68,8 +68,12 @@ abstract class MofuTable<R>(
         )
 
     internal val fields = columnsOfTable.joinToString(",") { quote(it) }
+    // Override imported conflict policies on shared tables. REPLACE can
+    // otherwise remove a row owned by a different actor.
+    internal val insertInto = if (actorOfTable == null) "INSERT INTO " else "INSERT OR ABORT INTO "
+    internal val updatePrefix = if (actorOfTable == null) "UPDATE " else "UPDATE OR ABORT "
     internal val insertSql =
-        "INSERT INTO " +
+        insertInto +
             quote(nameOfTable) +
             " (" +
             fields +
@@ -319,7 +323,7 @@ internal constructor(private val db: MofuDatabase, private val storage: Storage)
         val values = edits.map { it.value }
         val filter = query.target().removePrefix(" WHERE ")
         val changed = edits.joinToString(" OR ") { it.changed }
-        val update = "UPDATE $table SET " + edits.joinToString(",") { it.sql }
+        val update = query.table.updatePrefix + "$table SET " + edits.joinToString(",") { it.sql }
         val statement = "$update WHERE ($filter) AND ($changed)$suffix"
         return query.table.reportChecks { sql(statement, values + query.args + values).map(query.table::read) }
     }

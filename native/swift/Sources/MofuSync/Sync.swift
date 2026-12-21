@@ -156,7 +156,7 @@ public actor SyncedActor {
       case .outOfStep:
         try await store.resetCursor(name)
         status = .offline
-      case .notSignedIn, .accessDenied, .ended, .differentAccount, .incompatible:
+      case .notSignedIn, .accessDenied, .ended, .differentAccount, .incompatible, .localConflict:
         status = .stopped(failure)
       default: status = .offline
       }

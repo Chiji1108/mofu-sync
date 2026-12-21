@@ -21,6 +21,7 @@ const words: Record<Connection, string> = {
   unauthenticated: 'Sign in again to sync. Your changes are kept.',
   noAccess: 'You no longer have access to this workspace',
   deleted: 'This workspace was deleted',
+  localConflict: 'A local database constraint blocked sync. Resolve it and try again.',
   removed: 'This workspace was removed from this device',
 }
 ```
@@ -29,8 +30,8 @@ const words: Record<Connection, string> = {
 const connection = useLive(workspace.connection)
 ```
 
-Mofu retries on its own while the state is `connecting`, `offline` or `incompatible`. At `unauthenticated`, `noAccess`
-and `deleted` it has stopped, and nothing happens until the app calls `retry()`. Give those states a button:
+Mofu retries on its own while the state is `connecting`, `offline` or `incompatible`.
+For the stopped states, offer a way to try again. At `localConflict`, [resolve the local constraint](/docs/sdk/delivery#resolve-a-local-constraint) first.
 
 ```tsx title="web/src/SyncStatus.tsx"
 {stopped && (

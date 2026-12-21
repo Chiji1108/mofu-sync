@@ -272,7 +272,8 @@ export class Query<R extends object, D extends keyof R = never, A extends keyof 
     const value = (field: typeof fields[number]) => field.plus ? field.column + ' + ?' : '?'
     const changes = fields.map(f => f.column + ' = ' + value(f))
     const different = fields.map(f => f.column + ' COLLATE BINARY IS NOT (' + value(f) + ')')
-    const query = 'UPDATE ' + quote(this.table.name) + ' SET ' + changes.join(', ') +
+    const update = this.table.spec.sync ? 'UPDATE OR ABORT ' : 'UPDATE '
+    const query = update + quote(this.table.name) + ' SET ' + changes.join(', ') +
       ' WHERE (' + sql + ') AND (' + different.join(' OR ') + ')'
     try {
       return await this.modify(query, [...values, ...args, ...values], options)

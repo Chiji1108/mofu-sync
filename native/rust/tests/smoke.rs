@@ -315,6 +315,44 @@ async fn http_only() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test]
+async fn local_constraint_stops_sync_until_repaired() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes};
+    use mofu_sync::Status;
+    let Ok(server) = std::env::var("MOFU_TEST_SERVER") else {
+        return Ok(());
+    };
+    let space = uuid::Uuid::new_v4().to_string();
+    let create = || -> Result<_> {
+        let db = Database::in_memory(SCHEMA, "demo")?;
+        let client = mofu_sync::Client::new(db.clone(), &server, || async {
+            Ok(std::env::var("MOFU_TEST_TOKEN").unwrap_or_else(|_| "local-test".into()))
+        })?;
+        Ok((db, client.actor(NOTEBOOK, &space)?))
+    };
+    let (a, first) = create()?;
+    let (b, second) = create()?;
+    a.notebook(&space)?.insert_notes("remote", "Tea")?;
+    first.sync().await?;
+    b.execute("CREATE UNIQUE INDEX one_title ON notes(title)", [])?;
+    b.execute(
+        "INSERT INTO notes(id,title,draft) VALUES('local','Tea','private')",
+        [],
+    )?;
+    let stopped = tokio::time::timeout(Duration::from_secs(10), second.hold(Duration::from_secs(300)))
+        .await
+        .expect("a constraint violation must stop background sync");
+    assert!(matches!(stopped, Err(Error::LocalConflict)));
+    assert_eq!(*second.status().borrow(), Status::LocalConflict);
+    assert_eq!(b.from(notes::TABLE).count()?, 1);
+    assert_eq!(b.from(notes::TABLE).first()?.unwrap().draft.as_deref(), Some("private"));
+    b.execute("UPDATE notes SET title='Coffee' WHERE id='local'", [])?;
+    second.sync().await?;
+    assert_eq!(b.from(notes::TABLE).count()?, 2);
+    assert_eq!(*second.status().borrow(), Status::Synced);
+    Ok(())
+}
+
 #[cfg(feature = "realtime")]
 #[tokio::test]
 async fn realtime() -> Result<()> {
@@ -1062,5 +1100,39 @@ fn local_row_ids() -> Result<()> {
     assert_eq!(saved.iter().map(|row| row.id).collect::<Vec<_>>(), [2, 1, 0]);
     let row = db.find(preferences::key(first.id))?.unwrap();
     assert_eq!(row.value, "dark");
+    Ok(())
+}
+
+#[test]
+fn scoped_writes_cannot_replace_another_notebook() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes, comments};
+    let db = SCHEMA.in_memory()?;
+    db.execute(
+        "CREATE TEMP TABLE comments(
+            id TEXT PRIMARY KEY ON CONFLICT REPLACE, note TEXT,
+            body TEXT UNIQUE ON CONFLICT REPLACE, notebook TEXT)",
+        [],
+    )?;
+    let home = db.notebook("home")?;
+    let other = db.notebook("HOME")?;
+    other.insert_comments("A", "n", "keep")?;
+    home.insert_returning(comments::input("a", "n", "first"))?;
+    assert!(matches!(
+        home.insert_comments("A", "n", "taken"),
+        Err(Error::Sqlite(_))
+    ));
+    assert!(matches!(
+        home.upsert(comments::input("b", "n", "keep")),
+        Err(Error::Sqlite(_))
+    ));
+    let row = home
+        .from(comments::TABLE)
+        .filter(comments::ID.eq("a".to_owned()));
+    assert!(matches!(
+        row.update([comments::BODY.set("keep".to_owned())]),
+        Err(Error::Sqlite(_))
+    ));
+    assert_eq!(row.first()?.unwrap().body, "first");
+    assert_eq!(other.from(comments::TABLE).first()?.unwrap().body, "keep");
     Ok(())
 }

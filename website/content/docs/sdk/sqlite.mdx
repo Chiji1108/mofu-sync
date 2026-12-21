@@ -116,6 +116,12 @@ Mofu compares actor ids, synced keys, references and page partition ids with SQL
 
 `mofu pull` flags primary keys with a different collation. The original unique index still applies. If it treats two distinct wire keys as equal, the device cannot store both. Keep identifiers canonical across devices or migrate to a binary key before sharing the table. Check index use on large imported tables. Explicit SQL filters use the comparisons you write.
 
+Also check `UNIQUE` constraints on ordinary fields. A single device can enforce a rule locally while two offline devices independently accept the same value. Use actor-specific constraints where appropriate and enforce shared business rules on the server.
+
+`mofu pull` flags conflict policies such as `UNIQUE ON CONFLICT REPLACE` and keeps the original DDL. On shared tables Mofu uses `OR ABORT` for ORM inserts and updates and for received rows. This prevents an implicit replacement from deleting a different actor's row or silently skipping a change. Explicit ORM upserts and conflict targets still apply. If SQLite rejects an incoming change, [repair the local conflict](/docs/sdk/delivery#resolve-a-local-constraint) before retrying.
+
+Review trigger bodies, foreign-key actions and any raw SQL that writes the table, including `@database` statements. SQLite can apply the outer statement's conflict policy inside a trigger. Direct SQL and other writers remain responsible for preserving ownership and device-only columns. Rehearse on a copy with representative data.
+
 ## Add one shared table
 
 Suppose `entries` already has `id TEXT PRIMARY KEY NOT NULL` and `title TEXT NOT NULL`. Add an actor to its declaration, leaving the rest of the imported schema intact.

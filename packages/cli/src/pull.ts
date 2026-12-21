@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { member, upper } from './names.ts'
 import { projectFiles } from './init.ts'
 import { validateSchema, type ColumnIR, type Migration, type SchemaIR } from '@mofu-sync/definition/schema'
+import { sqlTokens } from './sql-tokens.ts'
 import { writeMigration } from './migrations.ts'
 
 // SQLite folds only ASCII when resolving table and column identifiers.
@@ -77,6 +78,19 @@ export function introspect(path: string) {
       if (/^CREATE VIRTUAL/i.test(String(row.sql))) {
         warnings.push(`"${name}" is a virtual table. Its DDL is preserved and it stays available through SQL.`)
         continue
+      }
+      const ddl = Array.from(sqlTokens(String(row.sql)), ([raw]) => raw)
+        .filter(raw => !/^(?:\s|--|\/\*)/.test(raw))
+      const policies = new Set<string>()
+      for (const [i, word] of ddl.entries()) {
+        if (word.toUpperCase() !== 'ON' || ddl[i + 1]?.toUpperCase() !== 'CONFLICT') continue
+        const policy = ddl[i + 2]?.toUpperCase()
+        if (policy && /^(REPLACE|IGNORE|FAIL|ROLLBACK)$/.test(policy)) policies.add(policy)
+      }
+      for (const policy of policies) {
+        warnings.push(
+          `"${name}" uses ON CONFLICT ${policy}. Mofu uses OR ABORT on shared inserts and updates. Review keys, triggers and raw SQL before sync.`,
+        )
       }
       const fields = db.prepare('SELECT * FROM pragma_table_xinfo(?) ORDER BY cid').all(name)
       const key = fields

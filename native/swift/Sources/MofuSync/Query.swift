@@ -47,8 +47,12 @@ public struct MofuTable<Row: MofuRecord>: Hashable, Sendable {
   }
 
   var fields: String { columns.map(quoted).joined(separator: ", ") }
+  // An imported REPLACE policy must never silently delete another
+  // actor's row on a primary key or secondary UNIQUE conflict.
+  var insertInto: String { actor == nil ? "INSERT INTO " : "INSERT OR ABORT INTO " }
+  var updatePrefix: String { actor == nil ? "UPDATE " : "UPDATE OR ABORT " }
   var insertSQL: String {
-    "INSERT INTO " + quoted(name) + " (" + fields + ") VALUES ("
+    insertInto + quoted(name) + " (" + fields + ") VALUES ("
       + Array(repeating: "?", count: columns.count).joined(separator: ",") + ")"
   }
 }
@@ -244,7 +248,8 @@ public struct MofuRows<Row: MofuRecord>: Sendable {
         throw MofuError.value("Assign a column only once.")
       }
       let values = try table.encoded(assignments)
-      let sql = "UPDATE " + quoted(table.name) + " SET " + assignments.map(\.sql).joined(separator: ",")
+      let sql =
+        table.updatePrefix + quoted(table.name) + " SET " + assignments.map(\.sql).joined(separator: ",")
         + " WHERE (" + predicate.sql + ") AND (" + assignments.map(\.changed).joined(separator: " OR ") + ")"
       return (sql, values + args + values)
     }

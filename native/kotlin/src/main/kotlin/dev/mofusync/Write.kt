@@ -81,7 +81,7 @@ internal fun <R> MofuTransaction.save(input: MofuInput<R>, upsert: Boolean): R {
     val merge = upsert && (table.rowIdOfTable == null || table.rowIdOfTable in values)
     val names = table.columnsOfTable.filter { it in values }
     val statement = buildString {
-        append("INSERT INTO ").append(target)
+        append(table.insertInto).append(target)
         if (names.isEmpty()) append(" DEFAULT VALUES")
         else {
             append(" (").append(names.joinToString(",", transform = ::quote))

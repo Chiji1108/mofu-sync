@@ -63,9 +63,9 @@ export const schema = {
     },
   ],
 }
-export function database(file = ':memory:') {
+export function database(file = ':memory:', titleConstraint = '') {
   const db = new DatabaseSync(file)
-  db.exec(`create table tasks (workspace text, id text primary key not null, title text not null, done integer not null default 0, score integer not null default 0, tags text not null default '[]', details text not null default '{}', data blob, draft text);
+  db.exec(`create table tasks (workspace text, id text primary key not null, title text not null ${titleConstraint}, done integer not null default 0, score integer not null default 0, tags text not null default '[]', details text not null default '{}', data blob, draft text);
     create table notes (workspace text, id text not null, locale text not null, content text not null, primary key(workspace,id,locale));`)
   const plans = install(db, schema)
   return { db, plans }

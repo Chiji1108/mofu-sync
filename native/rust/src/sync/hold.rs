@@ -161,6 +161,7 @@ impl Actor {
             Error::AccessDenied => Error::AccessDenied,
             Error::Ended => Error::Ended,
             Error::Incompatible => Error::Incompatible,
+            Error::LocalConflict => Error::LocalConflict,
             Error::DifferentAccount => Error::DifferentAccount,
             _ => Error::Hold(e),
         })

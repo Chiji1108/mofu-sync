@@ -9,6 +9,7 @@ public enum MofuError: Error, Sendable, Equatable, LocalizedError {
   case http(status: Int, requestID: String?, retryAfter: String?)
   case invalidResponse(String)
   case notSignedIn, accessDenied, ended, incompatible, differentAccount, outOfStep
+  case localConflict
   case replicaChanged
   case pending(writes: Int, uploads: Int)
   case readOnly
@@ -24,6 +25,7 @@ public enum MofuError: Error, Sendable, Equatable, LocalizedError {
     case .ended: "The actor was deleted."
     case .incompatible: "The server does not accept this schema."
     case .differentAccount: "This database belongs to another account. Use a file per account."
+    case .localConflict: "SQLite rejected a received change. Check local constraints and existing keys, then retry sync."
     case .replicaChanged:
       "The replica marker is missing or different. Keep a backup and open with recoverCopy: true to quarantine pending writes."
     case .outOfStep: "The actor changed while syncing. Refresh to take a new snapshot."

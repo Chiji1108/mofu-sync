@@ -76,3 +76,95 @@ test('page membership compares partition identifiers byte for byte on a legacy t
   assert.deepEqual(page.rows.map(c => c.body), ['Lower'])
   assert.equal((await home.page(comments, { size: 1, partition: 'Room' }).get()).hasMoreLocal, false)
 })
+
+// A legacy constraint can ask SQLite to delete a conflicting row. That
+// policy must not capture another notebook's or an unassigned row.
+const conflictSchema = (policy: 'REPLACE' | 'IGNORE') => ({
+  ...schema,
+  migrations: schema.migrations.map(step => ({
+    ...step,
+    statements: step.statements.map(sql => sql
+      .replace('id TEXT PRIMARY KEY NOT NULL', `id TEXT PRIMARY KEY ON CONFLICT ${policy} NOT NULL`)
+      .replace('title TEXT NOT NULL', `title TEXT NOT NULL UNIQUE ON CONFLICT ${policy}`)),
+  })),
+})
+const replaceOnConflict = conflictSchema('REPLACE')
+
+for (const policy of ['REPLACE', 'IGNORE'] as const) {
+  test(`imported ${policy} policies cannot mask an actor conflict on ORM writes`, async () => {
+    await using db = await openDatabase(conflictSchema(policy), tables, { file: ':memory:' })
+    const home = db.scope(notebook, 'home')
+    const away = db.scope(notebook, 'away')
+    await away.insert(notes, { id: 'a', title: 'Tea', draft: 'keep' })
+    await db.insert(notes, { id: 'b', title: 'Milk', draft: 'secret' })
+    await home.insert(notes, { id: 'c', title: 'Coffee' })
+    await assert.rejects(home.insert(notes, { id: 'a', title: 'Other' }), /UNIQUE/)
+    await assert.rejects(home.upsert(notes, { id: 'd', title: 'Tea' }), /UNIQUE/)
+    await assert.rejects(home.byKey(notes, 'c').update({ title: 'Milk' }), /UNIQUE/)
+    await assert.rejects(home.insertMany(notes, [{ id: 'e', title: 'Water' }, { id: 'f', title: 'Tea' }]), /UNIQUE/)
+    assert.equal(await home.insert(notes, { id: 'a', title: 'Coffee' }, { onConflict: 'ignore' }), undefined)
+    assert.equal((await away.find(notes, 'a'))?.draft, 'keep')
+    assert.equal((await db.find(notes, 'b'))?.draft, 'secret')
+    assert.deepEqual((await home.from(notes).all()).map(row => row.title), ['Coffee'])
+  })
+}
+
+test('a conflicting remote snapshot or delta rolls back including the cursor and can be retried after repair', async t => {
+  const host = await testServer()
+  t.after(() => host.close())
+  const config = {
+    file: ':memory:', server: host.server, identity: 'demo',
+    token: async () => 'local-test', realtime: false, pollInterval: false,
+  } as const
+  await using peer = await openDatabase(schema, tables, config)
+  await using db = await openDatabase(replaceOnConflict, tables, config)
+  const remote = peer.scope(notebook, 'home')
+  const home = db.scope(notebook, 'home')
+  const signal = AbortSignal.timeout(10_000)
+  await db.insert(notes, { id: 'private', title: 'Tea', draft: 'keep' })
+  await remote.insert(notes, { id: 'a', title: 'Tea' })
+  await remote.sync({ signal })
+  await assert.rejects(home.sync({ signal }), { reason: 'localConflict', message: /SQLite rejected/ })
+  assert.equal((await db.find(notes, 'private'))?.draft, 'keep')
+  assert.equal(await home.find(notes, 'a'), undefined)
+  await db.byKey(notes, 'private').update({ title: 'Original' })
+  await home.sync({ signal })
+  assert.equal((await home.find(notes, 'a'))?.title, 'Tea')
+  await remote.byKey(notes, 'a').update({ title: 'Original' })
+  await remote.sync({ signal })
+  await assert.rejects(home.sync({ signal }), { reason: 'localConflict', message: /SQLite rejected/ })
+  assert.equal((await db.find(notes, 'private'))?.draft, 'keep')
+  assert.equal((await home.find(notes, 'a'))?.title, 'Tea')
+  await db.byKey(notes, 'private').update({ title: 'Coffee' })
+  await home.sync({ signal })
+  assert.equal((await home.find(notes, 'a'))?.title, 'Original')
+  assert.equal((await db.find(notes, 'private'))?.draft, 'keep')
+})
+
+test('a realtime connection pauses on a local constraint until the application retries', async t => {
+  const host = await testServer()
+  t.after(() => host.close())
+  const config = {
+    file: ':memory:', server: host.server, identity: 'demo',
+    token: async () => 'local-test', pollInterval: false,
+  } as const
+  await using peer = await openDatabase(schema, tables, config)
+  await using db = await openDatabase(replaceOnConflict, tables, { ...config, realtime: true })
+  const signal = AbortSignal.timeout(10_000)
+  const remote = peer.scope(notebook, 'home')
+  const home = db.scope(notebook, 'home')
+  await db.insert(notes, { id: 'private', title: 'Tea' })
+  await remote.insert(notes, { id: 'a', title: 'Tea' })
+  await remote.sync({ signal })
+  const release = home.hold()
+  try {
+    await assert.rejects(home.sync({ signal }), { reason: 'localConflict' })
+    assert.equal(home.actor.connection.current, 'localConflict')
+    assert.equal((await db.find(notes, 'private'))?.title, 'Tea')
+    await db.byKey(notes, 'private').update({ title: 'Coffee' })
+    await home.sync({ signal })
+    assert.equal((await home.find(notes, 'a'))?.title, 'Tea')
+  } finally {
+    release()
+  }
+})

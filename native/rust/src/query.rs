@@ -103,6 +103,15 @@ impl<R> Table<R> {
             marker: PhantomData,
         }
     }
+    // Override REPLACE on shared tables, including secondary UNIQUE keys.
+    pub(crate) fn conflict_policy(&self) -> &'static str {
+        if self.actor.is_some() {
+            " OR ABORT"
+        } else {
+            ""
+        }
+    }
+
     pub(crate) fn fields(self) -> String {
         self.columns
             .iter()
@@ -269,7 +278,8 @@ impl Database {
         table.validate_row(&values)?;
         let marks = vec!["?"; table.columns.len()].join(",");
         let sql = format!(
-            "INSERT INTO {} ({}) VALUES ({marks})",
+            "INSERT{} INTO {} ({}) VALUES ({marks})",
+            table.conflict_policy(),
             quote(table.name),
             table.fields()
         );
@@ -470,7 +480,8 @@ impl<R: Record> Query<R> {
         bound.extend(values);
         let q = quote(self.table.name);
         let sql = format!(
-            "UPDATE {q} SET {}{} AND ({})",
+            "UPDATE{} {q} SET {}{} AND ({})",
+            self.table.conflict_policy(),
             columns.join(","),
             &tail[q.len()..],
             changed.join(" OR ")

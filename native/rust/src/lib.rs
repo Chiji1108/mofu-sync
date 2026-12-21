@@ -128,6 +128,8 @@ pub enum Error {
     Ended,
     #[error("This schema is incompatible with the server.")]
     Incompatible,
+    #[error("SQLite rejected a received change. Check local constraints and existing keys, then retry sync.")]
+    LocalConflict,
     #[error("This device needs a new snapshot.")]
     OutOfStep,
     #[error("There are {writes} unconfirmed writes and {uploads} uploads on this device.")]

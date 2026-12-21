@@ -66,11 +66,12 @@ impl<R: Record> Input<R> {
         let target = quote(table.name);
         let fields = table.fields();
         let names = values.keys().map(|name| quote(name)).collect::<Vec<_>>();
+        let policy = table.conflict_policy();
         let mut sql = if names.is_empty() {
-            format!("INSERT INTO {target} DEFAULT VALUES")
+            format!("INSERT{policy} INTO {target} DEFAULT VALUES")
         } else {
             format!(
-                "INSERT INTO {target} ({}) VALUES ({})",
+                "INSERT{policy} INTO {target} ({}) VALUES ({})",
                 names.join(","),
                 vec!["?"; names.len()].join(",")
             )

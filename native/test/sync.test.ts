@@ -160,3 +160,25 @@ test('native snapshots, deltas and cascades isolate identical keys under NOCASE 
   assert.equal(home.push(), undefined)
   db.close()
 })
+
+test('applying remote rows cannot replace a private row or advance its cursor on a local conflict', () => {
+  const { db, hello, full, receive } = device(database(':memory:', 'UNIQUE ON CONFLICT REPLACE'))
+  db.exec("INSERT INTO tasks(id, title, draft) VALUES('local', 'first', 'private')")
+  const before = hello().cursor
+  assert.throws(() => full([insert]), /UNIQUE/)
+  assert.equal(hello().cursor, before)
+  assert.equal(db.prepare("SELECT draft FROM tasks WHERE id='local'").get()?.draft, 'private')
+  db.exec("UPDATE tasks SET title='mine' WHERE id='local'")
+  full([insert])
+  assert.equal(hello().cursor, 1)
+  const change = { ...update({ title: 'mine' }), versions: { title: 2 } }
+  assert.throws(() => receive([change], 2), /UNIQUE/)
+  assert.equal(hello().cursor, 1)
+  assert.equal(db.prepare("SELECT title FROM tasks WHERE id='a'").get()?.title, 'first')
+  db.exec("UPDATE tasks SET title='kept' WHERE id='local'")
+  receive([change], 2)
+  assert.equal(hello().cursor, 2)
+  assert.equal(db.prepare("SELECT title FROM tasks WHERE id='a'").get()?.title, 'mine')
+  assert.equal(db.prepare("SELECT draft FROM tasks WHERE id='local'").get()?.draft, 'private')
+  db.close()
+})

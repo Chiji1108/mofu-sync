@@ -93,7 +93,7 @@ extension MofuTransaction {
     let columns = names.map(quoted).joined(separator: ",")
     let placeholders = Array(repeating: "?", count: names.count).joined(separator: ",")
     let target = quoted(table.name)
-    var text = "INSERT INTO " + target
+    var text = table.insertInto + target
     text += names.isEmpty ? " DEFAULT VALUES" : " (" + columns + ") VALUES (" + placeholders + ")"
     let merge = upsert && (table.rowID.map { values[$0] != nil } ?? true)
     if merge {

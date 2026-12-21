@@ -1,5 +1,6 @@
 import Foundation
 import MofuStorage
+import SQLite3
 
 /// Generated from the app's schema and migration history.
 public struct MofuSchema: Sendable {
@@ -384,18 +385,22 @@ extension Store {
     _ name: String, rows: [Mofu_V1_Change], names: [Mofu_V1_Names], mode: String, info: JSONValue, more: Bool = false
   ) throws {
     let changes = try JSONValue.array(rows.map { try $0.json(names) }).parameter()
-    try db.transaction {
-      guard let state = try db.run(scripts["snapshot"][0], [.text(name)]).first?["message"].string else {
-        throw MofuError.outOfStep
+    do {
+      try db.transaction {
+        guard let state = try db.run(scripts["snapshot"][0], [.text(name)]).first?["message"].string else {
+          throw MofuError.outOfStep
+        }
+        let snapshot = try JSONValue(state)
+        if mode == "changes" && snapshot["version"] != info["after"]
+          || mode == "page" && snapshot["version"] != info["version"]
+        {
+          throw MofuError.outOfStep
+        }
+        try db.run(scripts["stage"][0], [.text(name), changes])
+        if !more { try apply(db, scripts, plans, name, mode: mode, info: info) }
       }
-      let snapshot = try JSONValue(state)
-      if mode == "changes" && snapshot["version"] != info["after"]
-        || mode == "page" && snapshot["version"] != info["version"]
-      {
-        throw MofuError.outOfStep
-      }
-      try db.run(scripts["stage"][0], [.text(name), changes])
-      if !more { try apply(db, scripts, plans, name, mode: mode, info: info) }
+    } catch MofuError.sqlite(let code, _) where code & 0xff == SQLITE_CONSTRAINT {
+      throw MofuError.localConflict
     }
     if !more { notify() }
   }

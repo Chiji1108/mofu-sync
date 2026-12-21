@@ -44,7 +44,7 @@ export type Internals = {
 /** How long a connection is kept after the last who held it, how often it is looked what is still held, how often a connection is asked whether it is there, the clock, and how long the app's part of a transaction may take before it is said. */
 type Timing = { linger: number; look: number; beat: number; now(): number; slow: number }
 
-const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed'])
+const stops = new Set<string>(['unauthenticated', 'noAccess', 'deleted', 'removed', 'localConflict'])
 class Watched<T> {
   value: T
   constructor(value: T) {
@@ -585,7 +585,7 @@ export class Actor {
   // Given to others on their own, these need no `this`.
   /** Keeps it connected, from now until the function it gives is called. Nothing to wait for. */
   readonly hold = (): (() => void) => this.mofu.hold([JSON.stringify([this.name])])
-  /** Tries again, where the server said no. */
+  /** Tries again after a refusal or after resolving a local conflict. */
   readonly retry = (): void => {
     // What is asked for from here on does not fail for what was so before.
     if (stops.has(this.state.value)) this.state.set('connecting')
@@ -1029,6 +1029,22 @@ export class Actor {
     await this.accept(fromActor(new Uint8Array(data)), this.session!, ws)
   }
   private async accept(m: ReturnType<typeof fromActor>, session: Session, ws?: WebSocket) {
+    try {
+      return await this.applyMessage(m, session, ws)
+    } catch (error) {
+      // A failed SQLite constraint (including extended codes) rolls back
+      // the apply transaction. Polling harder cannot repair the same row.
+      // Only send the category to other tabs, never row values or SQL.
+      const { errcode, code } = (error ?? {}) as { errcode?: number; code?: string }
+      const constraint = (typeof errcode === 'number' && (errcode & 255) === 19) ||
+        (typeof code === 'string' && /^SQLITE_CONSTRAINT(?:_|$)/.test(code))
+      if (!constraint || session !== this.session) throw error
+      this.stopped = true
+      this.tries = 0
+      this.drop('localConflict')
+    }
+  }
+  private async applyMessage(m: ReturnType<typeof fromActor>, session: Session, ws?: WebSocket) {
     const { device } = this.mofu
     if (m.type === 'attached') return this.attachments.attached(m)
     if (m.type === 'stored') {

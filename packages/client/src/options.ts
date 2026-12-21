@@ -7,7 +7,9 @@ export class AnotherIdentityError extends Error {}
 export class UnavailableError extends Error {
   readonly reason: Stopped
   constructor(reason: Stopped) {
-    super(`it cannot come: ${reason}`)
+    super(reason === 'localConflict'
+      ? 'SQLite rejected a received change. Check local constraints and existing keys, then retry sync.'
+      : `it cannot come: ${reason}`)
     this.reason = reason
   }
 }

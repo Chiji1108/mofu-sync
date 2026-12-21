@@ -40,6 +40,7 @@ enum class SyncStatus {
     ACCESS_DENIED,
     ENDED,
     INCOMPATIBLE,
+    LOCAL_CONFLICT,
 }
 
 class SyncException(val status: SyncStatus) : IOException("Sync stopped ($status)")

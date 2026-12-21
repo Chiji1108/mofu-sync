@@ -175,11 +175,13 @@ export class Table {
   }
   /** Given the actor, and JSON: for each row its values in the order of the columns. */
   get insert() {
-    return `insert into ${this.t} (${[this.def.actor, ...this.columns].map(name).join(', ')}) select ${this.id('?')}, ${this.columns.map((c) => this.given('value', c)).join(', ')} from json_each(?)`
+    // Imported conflict policies must not replace a different actor or
+    // ignore a remote row while advancing the cursor.
+    return `insert or abort into ${this.t} (${[this.def.actor, ...this.columns].map(name).join(', ')}) select ${this.id('?')}, ${this.columns.map((c) => this.given('value', c)).join(', ')} from json_each(?)`
   }
   get update() {
     const is = (c: string) => `${name(c)} = ${this.given('k.value', c)}`
-    return `update ${this.t} set ${this.columns
+    return `update or abort ${this.t} set ${this.columns
       .filter((c) => !this.def.key.includes(c))
       .map(is)
       .join(
