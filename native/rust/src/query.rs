@@ -278,7 +278,7 @@ impl<R: Record> Query<R> {
         let mut query = self.clone();
         if let Some(column) = field {
             query = query.filter(Filter {
-                sql: format!("{} IS ?", quote(column)),
+                sql: format!("{} COLLATE BINARY IS ?", quote(column)),
                 args: vec![Ok(value)],
                 marker: PhantomData,
             });

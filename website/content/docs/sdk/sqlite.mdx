@@ -87,7 +87,7 @@ Check views, triggers and older app versions after any rename. SQLite can update
 
 ## Check key comparisons
 
-Mofu compares actor ids and synced primary keys with SQLite `BINARY`. A database imported with `COLLATE NOCASE` can still search titles case-insensitively. A change from `Tea` to `TEA` is a real edit for sync. The actor scopes `home` and `HOME` have separate rows.
+Mofu compares actor ids, synced keys, references and page partition ids with SQLite `BINARY`. A database imported with `COLLATE NOCASE` can still search titles case-insensitively. A change from `Tea` to `TEA` is a real edit for sync. The actor scopes `home` and `HOME` have separate rows. The same rule keeps pages for `Room` and `room` separate inside one actor.
 
 `mofu pull` flags primary keys with a different collation. The original unique index still applies. If it treats two distinct wire keys as equal, the device cannot store both. Keep identifiers canonical across devices or migrate to a binary key before sharing the table. Check index use on large imported tables. Explicit SQL filters use the comparisons you write.
 

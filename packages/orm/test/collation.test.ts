@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { notes as testServer } from '../../../native/test/host.ts'
-import { notes, notebook, queries, schema, tables } from '../../../examples/notes/generated/mofu.ts'
+import { comments, notes, notebook, queries, schema, tables } from '../../../examples/notes/generated/mofu.ts'
 import { openDatabase } from '../src/index.ts'
 
 // Imported applications can have a non-BINARY default on an actor, key or
@@ -11,6 +11,7 @@ const legacy = {
   migrations: schema.migrations.map(step => ({
     ...step,
     statements: step.statements.map(sql => sql.replaceAll('"notebook" TEXT', '"notebook" TEXT COLLATE NOCASE')
+      .replace('"note" TEXT NOT NULL', '"note" TEXT COLLATE NOCASE NOT NULL')
       .replace('id TEXT PRIMARY KEY', 'id TEXT COLLATE NOCASE PRIMARY KEY')
       .replace('title TEXT NOT NULL', 'title TEXT COLLATE NOCASE NOT NULL')),
   })),
@@ -61,4 +62,17 @@ test('an imported NOCASE actor never aliases a second scope, including upserts, 
   await reader.sync({ signal })
   assert.equal(await reader.from(notes).count(), 0)
   assert.equal((await other.find(notes, 'b'))!.title, 'Milk')
+})
+
+test('page membership compares partition identifiers byte for byte on a legacy table', async () => {
+  await using db = await openDatabase(legacy, tables, { file: ':memory:' })
+  const home = db.scope(notebook, 'home')
+  await home.insertMany(comments, [
+    { id: 'a', note: 'Room', body: 'Upper' },
+    { id: 'b', note: 'room', body: 'Lower' },
+  ])
+  assert.equal(await home.from(comments).where({ note: 'room' }).count(), 2)
+  const page = await home.page(comments, { size: 5, partition: 'room' }).get()
+  assert.deepEqual(page.rows.map(c => c.body), ['Lower'])
+  assert.equal((await home.page(comments, { size: 1, partition: 'Room' }).get()).hasMoreLocal, false)
 })

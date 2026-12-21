@@ -819,3 +819,24 @@ fn form_validation_checks_unicode_and_omitted_fields() -> Result<()> {
     ));
     Ok(())
 }
+
+#[test]
+fn pages_use_exact_partition_ids_on_legacy_columns() -> Result<()> {
+    use generated::{MofuScopes, comments};
+    let db = SCHEMA.in_memory()?;
+    db.execute(
+        "CREATE TEMP TABLE comments(id TEXT, note TEXT COLLATE NOCASE, body TEXT, notebook TEXT)",
+        [],
+    )?;
+    db.execute(
+        "INSERT INTO comments VALUES('1','Room','Upper','home'),('2','room','Lower','home')",
+        [],
+    )?;
+    let page = db
+        .notebook("home")?
+        .from(comments::TABLE)
+        .page(1, "room".to_owned())?;
+    assert_eq!(page.rows[0].body, "Lower");
+    assert!(!page.has_more_local);
+    Ok(())
+}

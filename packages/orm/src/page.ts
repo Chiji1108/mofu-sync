@@ -1,7 +1,7 @@
 import type { Definition, HeldRange } from '@mofu-sync/client'
 import type { Reader } from './request.ts'
 import { arrival } from './status.ts'
-import type { AnyTable, Condition, Order, Row } from './table.ts'
+import { Filter, quote, type AnyTable, type Condition, type Order, type Row } from './table.ts'
 
 type Spec<D extends Definition, T extends AnyTable> = Extract<D['manifest']['tables'][number], { readonly name: T['name'] }>
 export type PageOptions<D extends Definition, T extends AnyTable> = {
@@ -36,7 +36,15 @@ export async function page<D extends Definition, T extends AnyTable>(
     throw new Error('Check the partition key for ' + table.name)
   const key = spec.partitionBy
   let query = db.from(table)
-  if (key) query = query.where(table.c[key]!.eq(options.partition))
+  if (key) {
+    // The partition id must agree with the exact key in mofu_partitions,
+    // even for a legacy column declared with a non-binary collation.
+    query = query.where(new Filter<Row<T>>({
+      table: table.name,
+      sql: quote(key) + ' COLLATE BINARY IS ?',
+      args: [table.c[key]!.bind(options.partition)],
+    }))
+  }
   if (options.where) query = query.where(options.where)
   const order = options.orderBy?.length ? options.orderBy : [arrival(table).desc().nullsFirst()]
   const keys = table.spec.key.map((k) => table.c[k]!.asc())

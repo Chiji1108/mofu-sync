@@ -400,3 +400,13 @@ func flushWithoutOpeningScreens() async throws {
   let final = try await db.fetch(request)
   #expect(!final.needsSync && final.actors.map(\.id) == [b.id] && final.failures == 1)
 }
+
+@Test func pagesUseExactPartitionIDsOnLegacyColumns() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  try await db.execute("CREATE TEMP TABLE comments(id TEXT, note TEXT COLLATE NOCASE, body TEXT, notebook TEXT)")
+  try await db.execute("INSERT INTO comments VALUES('1','Room','Upper','home'),('2','room','Lower','home')")
+  let home = try db.notebook("home")
+  let page = try await home.fetch(Comments.table.all.page(size: 1, partition: "room"))
+  #expect(page.rows.first?.body == "Lower")
+  #expect(!page.hasMoreLocal)
+}

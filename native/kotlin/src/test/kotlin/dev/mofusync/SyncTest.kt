@@ -10,6 +10,17 @@ import kotlinx.coroutines.flow.*
 import org.junit.Assume.assumeTrue
 
 class SyncTest {
+    @Test
+    fun pagesUseExactPartitionIdsOnLegacyColumns() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            db.execute("CREATE TEMP TABLE comments(id TEXT, note TEXT COLLATE NOCASE, body TEXT, notebook TEXT)")
+            db.execute("INSERT INTO comments VALUES('1','Room','Upper','home'),('2','room','Lower','home')")
+            val page = db.notebook("home").from(Comments).page(1, "room")
+            assertEquals("Lower", page.rows.single().body)
+            assertFalse(page.hasMoreLocal)
+        }
+    }
+
     private val base = System.getenv("MOFU_TEST_SERVER")
     private val space = "team/東京 " + UUID.randomUUID()
 

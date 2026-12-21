@@ -46,7 +46,7 @@ public struct MofuPageRequest<Row: MofuRecord>: MofuRequest {
       throw MofuError.value("Check the partition key for " + table.name)
     }
     var query = selection
-    if let field { query = query.where(.init(sql: quoted(field) + " IS ?", bound: [partition])) }
+    if let field { query = query.where(.init(sql: quoted(field) + " COLLATE BINARY IS ?", bound: [partition])) }
     if query.order.isEmpty { query.order.append(table.byArrival(newestFirst: true)) }
     for key in table.key { query.order.append(.init(sql: quoted(key) + " ASC")) }
     let values = try db.all(query.limit(size + 1))
