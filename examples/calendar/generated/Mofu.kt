@@ -304,3 +304,22 @@ object Coworkers : MofuTable<CoworkersRow>(
         account.bind(row.account),
     )
 }
+
+object Queries {
+    data class AgendaRow(
+        val id: DayID,
+        val date: java.time.LocalDate,
+        val pattern: PatternID?,
+        val reminder: java.time.LocalTime?,
+    )
+    fun agenda(start: java.time.LocalDate, end: java.time.LocalDate): MofuRequest<List<AgendaRow>> = {
+        querySQL("WITH \"days\" AS (SELECT * FROM main.\"days\" WHERE \"account\" COLLATE BINARY IS ?) SELECT d.id, d.date, d.pattern, d.reminder\nFROM days AS d\nWHERE d.date >= ? AND d.date <= ?\nORDER BY d.date, d.id;", listOf(Codecs.dateOnly.toSql(start), Codecs.dateOnly.toSql(end)), "account", 1, listOf("days")).map { row ->
+            AgendaRow(
+                DayID.codec.fromSql(row.values[0]),
+                Codecs.dateOnly.fromSql(row.values[1]),
+                PatternID.codec.nullable().fromSql(row.values[2]),
+                Codecs.timeOnly.nullable().fromSql(row.values[3]),
+            )
+        }
+    }
+}

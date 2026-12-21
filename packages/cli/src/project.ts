@@ -1,3 +1,5 @@
+import { queries } from './sql.ts'
+import { kotlinSQL, rustSQL, swiftSQL, typescriptSQL } from './sql-codegen.ts'
 import { resolve } from 'node:path'
 import {
   definitions,
@@ -7,6 +9,7 @@ import {
   type SchemaIR,
   type TableIR,
 } from '@mofu-sync/definition/schema'
+import { type, codec } from './codecs.ts'
 import { fieldRules } from './field-rules.ts'
 import { actorSchema, checkedHistory, type History } from './migrations.ts'
 import type { Project } from './index.ts'
@@ -17,8 +20,6 @@ import {
   checkDomains,
   enumCase,
   logicalImports,
-  logicalType,
-  kotlinCodec,
   swiftDomains,
   kotlinDomains,
   rustDomains,
@@ -35,27 +36,6 @@ function extensions(b: Bundle) {
 }
 const codecs = (t: TableIR) => t.columns.filter((c) => c.extension).map((c) => q(c.name) + ': ' + c.extension!.type)
 const importsFor = (b: Bundle) => extensions(b).map((e) => 'import { ' + e.type + ' } from ' + q(e.typescript))
-const types = {
-  text: ['string', 'String', 'String', 'String'],
-  integer: ['number', 'Int64', 'Long', 'i64'],
-  real: ['number', 'Double', 'Double', 'f64'],
-  boolean: ['boolean', 'Bool', 'Boolean', 'bool'],
-  bytes: ['Uint8Array', 'Data', 'ByteArray', 'Vec<u8>'],
-  counter: ['number', 'Int64', 'Long', 'i64'],
-  set: ['Element[]', 'MofuSet', 'List<MofuElement>', 'Vec<mofu_sync::Element>'],
-  map: ['Record<string, Scalar>', 'MofuMap', 'Map<String, MofuScalar>', 'std::collections::BTreeMap<String, mofu_sync::Scalar>'],
-  attachment: ['Attachment', 'MofuAttachment', 'MofuAttachment', 'mofu_sync::Attachment'],
-} as const
-function type(c: ColumnIR, n: 0 | 1 | 2 | 3) {
-  const e = c.extension
-  const name = c.logical
-    ? logicalType(c.logical, n)
-    : e
-      ? (n === 3 ? e.rust.replaceAll('-', '_') + '::' : '') + e.type
-      : types[c.kind][n]
-  return !c.nullable ? name : n === 3 ? 'Option<' + name + '>' : name + (n === 0 ? ' | null' : '?')
-}
-
 function initial(c: ColumnIR, lang: 'kt' | 'swift') {
   if (c.extension?.empty) return ' = ' + c.extension.type + '()'
   const v = c.default
@@ -134,7 +114,7 @@ function serverFile(b: Bundle, history: History) {
   ].join('\n')
 }
 
-function typescript(b: Bundle) {
+function typescript(b: Bundle, hasQueries: boolean) {
   const tables = b.schema.tables
   const uses = new Set(tables.flatMap((t) => t.columns.map((c) => c.kind)))
   const imports = [
@@ -148,6 +128,7 @@ function typescript(b: Bundle) {
   ]
   return [
     header,
+    ...(hasQueries ? ["import * as mofuSql from '@mofu-sync/orm/sql'"] : []),
     `import { defineTable, openDatabase, ${imports.join(', ')} } from '@mofu-sync/orm'`,
     '',
     ...importsFor(b),
@@ -336,9 +317,6 @@ function kotlin(t: TableIR, tables: TableIR[]) {
   const row = modelType(t.name) + 'Row'
   const col = t.columns
   const key = t.key.filter((k) => k !== t.sync?.actor).map((n) => col.find((c) => c.name === n)!)
-  const codec = (c: ColumnIR) =>
-    (c.logical ? kotlinCodec(c.logical) : c.extension ? c.extension.type + '.codec' : 'Codecs.' + c.kind) +
-    (c.nullable ? '.nullable()' : '')
   return [
     '',
     `data class ${row}(`,
@@ -518,6 +496,7 @@ export function sdkFiles(config: Project, dir: string): Map<string, string> {
   const { schema, generate: to } = config
   const history = checkedHistory(resolve(dir, config.migrations ?? 'migrations'), schema)
   const bundle: Bundle = { schema, definitions: definitions(schema), migrations: history.device }
+  const plans = queries(dir, config.queries, history)
   const files = new Map<string, string>()
   const put = (path: string, content: string) => {
     if ([...files.keys()].some((p) => resolve(dir, p) === resolve(dir, path))) throw new Error('Duplicate output ' + path)
@@ -562,10 +541,16 @@ export function sdkFiles(config: Project, dir: string): Map<string, string> {
     throw new Error(
       'Binary merge formats require a TypeScript codec. Use a portable extension such as richText() to generate native SDKs.',
     )
-  if (to.typescript) put(to.typescript, typescript(bundle))
-  if (to.swift) put(to.swift, swiftFile(bundle))
-  if (to.kotlin) put(to.kotlin.file, kotlinFile(bundle, to.kotlin.package))
-  if (to.rust) put(to.rust, rustFile(bundle))
+  if (plans.length) {
+    if (to.rust && schema.tables.some(t => rustMember(t.name) === 'queries'))
+      throw new Error('A generated Rust module named queries already exists')
+    put(out + '/queries.ir.json', JSON.stringify({ generator: 'mofu', version: 1, queries: plans }, null, 2) + '\n')
+  }
+  const append = (program: string, code: string[]) => code.length ? program + code.join('\n') + '\n' : program
+  if (to.typescript) put(to.typescript, append(typescript(bundle, !!plans.length), typescriptSQL(plans, name => actorName(bundle, name))))
+  if (to.swift) put(to.swift, append(swiftFile(bundle), swiftSQL(plans)))
+  if (to.kotlin) put(to.kotlin.file, append(kotlinFile(bundle, to.kotlin.package), kotlinSQL(plans)))
+  if (to.rust) put(to.rust, append(rustFile(bundle), rustSQL(plans)))
   if (to.server) put(to.server, serverFile(bundle, history))
   return files
 }

@@ -1,0 +1,87 @@
+use crate::{Database, Error, Result, Scope, SqlRow, SqlValue, Subscription};
+use rusqlite::params_from_iter;
+
+/// A generated SELECT with all parameter values bound. The same statement
+/// can be fetched once or repeatedly inside a tracked SQLite snapshot.
+#[derive(Clone)]
+pub struct SqlQuery<R> {
+    db: Database,
+    sql: &'static str,
+    args: std::result::Result<Vec<SqlValue>, String>,
+    tables: &'static [&'static str],
+    decode: fn(&SqlRow) -> Result<R>,
+}
+
+impl<R: PartialEq + Clone + Send + 'static> SqlQuery<R> {
+    pub fn new(
+        db: &Database,
+        sql: &'static str,
+        args: Result<Vec<SqlValue>>,
+        tables: &'static [&'static str],
+        decode: fn(&SqlRow) -> Result<R>,
+    ) -> Self {
+        Self {
+            db: db.clone(),
+            sql,
+            args: args.map_err(|e| e.to_string()),
+            tables,
+            decode,
+        }
+    }
+
+    pub fn scoped(
+        scope: &Scope,
+        actor: &str,
+        bindings: usize,
+        sql: &'static str,
+        args: Result<Vec<SqlValue>>,
+        tables: &'static [&'static str],
+        decode: fn(&SqlRow) -> Result<R>,
+    ) -> Self {
+        let args = args.and_then(|args| {
+            if scope.kind().name() != actor {
+                return Err(Error::Schema(format!("expected a {actor} scope")));
+            }
+            let mut all = vec![SqlValue::Text(scope.id().to_owned()); bindings];
+            all.extend(args);
+            Ok(all)
+        });
+        Self::new(scope.database(), sql, args, tables, decode)
+    }
+
+    pub fn all(&self) -> Result<Vec<R>> {
+        let args = self
+            .args
+            .as_ref()
+            .map_err(|message| Error::Value(message.clone()))?;
+        self.db.depend_on(self.tables);
+        self.db
+            .sql(self.sql, params_from_iter(args))?
+            .iter()
+            .map(self.decode)
+            .collect()
+    }
+
+    pub fn watch(&self) -> Subscription<Vec<R>> {
+        let query = self.clone();
+        self.db.watch(move |_| query.all())
+    }
+}
+
+impl Database {
+    /// Keep RETURNING decoding inside the transaction. Reuse an existing
+    /// write transaction when executing several generated statements.
+    pub fn returning_as<R>(
+        &self,
+        sql: &str,
+        args: Vec<SqlValue>,
+        decode: fn(&SqlRow) -> Result<R>,
+    ) -> Result<Vec<R>> {
+        self.with_write(|db| {
+            db.returning(sql, params_from_iter(args))?
+                .iter()
+                .map(decode)
+                .collect()
+        })
+    }
+}

@@ -142,6 +142,9 @@ export class Column<R, T> {
     this.field = field
     this.codec = codec
   }
+  bind(value: T): SQLValue {
+    return encode(this.field, value, this.codec)
+  }
   read(value: unknown): T {
     return decode(this.field, value, this.codec) as T
   }

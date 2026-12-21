@@ -274,3 +274,114 @@ public enum Preferences {
   public static let id = MofuColumn<PreferencesRow, Int64>("id")
   public static let value = MofuColumn<PreferencesRow, String>("value")
 }
+
+public enum Queries {
+  public struct ByTitle: MofuRequest {
+    public struct Row: Equatable, Sendable {
+      public let id: String
+      public let title: String
+      public let rating: Double?
+    }
+    public let term: String?
+    public init(term: String?) {
+      self.term = term
+    }
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+      lhs.term.map(SQLValue.text) == rhs.term.map(SQLValue.text)
+    }
+    public func fetch(_ reader: MofuReader) throws -> [Row] {
+      try reader.querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;", [self.term.sqlValue(), self.term.sqlValue()], actor: "notebook", bindings: 1, tables: ["notes"]).map { row in
+        Row(
+          id: try row.decode(0),
+          title: try row.decode(1),
+          rating: try row.decode(2)
+        )
+      }
+    }
+  }
+  public struct NoteStats: MofuRequest {
+    public struct Row: Equatable, Sendable {
+      public let id: String
+      public let title: String
+      public let replies: Int64
+    }
+    public let minimum: Int64
+    public let limit: Int64
+    public init(minimum: Int64, limit: Int64) {
+      self.minimum = minimum
+      self.limit = limit
+    }
+    public func fetch(_ reader: MofuReader) throws -> [Row] {
+      try reader.querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;", [self.minimum.sqlValue(), self.limit.sqlValue()], actor: "notebook", bindings: 2, tables: ["comments", "notes"]).map { row in
+        Row(
+          id: try row.decode(0),
+          title: try row.decode(1),
+          replies: try row.decode(2)
+        )
+      }
+    }
+  }
+  public struct RemovePreference: MofuMutation {
+    public let id: Int64
+    public init(id: Int64) {
+      self.id = id
+    }
+    public func execute(_ transaction: MofuTransaction) throws -> Void {
+      _ = try transaction.databaseSQL("DELETE FROM preferences WHERE id = ?;", [self.id.sqlValue()])
+    }
+  }
+  public struct SavePreference: MofuMutation {
+    public struct Row: Equatable, Sendable {
+      public let id: Int64
+      public let value: String
+    }
+    public let id: Int64
+    public let value: String
+    public init(id: Int64, value: String) {
+      self.id = id
+      self.value = value
+    }
+    public func execute(_ transaction: MofuTransaction) throws -> [Row] {
+      try transaction.databaseSQL("INSERT INTO preferences (id, value)\nVALUES (?, ?)\nON CONFLICT (id) DO UPDATE SET value = excluded.value\nRETURNING id, value;", [self.id.sqlValue(), self.value.sqlValue()]).map { row in
+        Row(
+          id: try row.decode(0),
+          value: try row.decode(1)
+        )
+      }
+    }
+  }
+  public struct Settings: MofuRequest {
+    public struct Row: Equatable, Sendable {
+      public let id: Int64
+      public let value: String
+    }
+    public init() {
+    }
+    public func fetch(_ reader: MofuReader) throws -> [Row] {
+      try reader.querySQL("SELECT id, value FROM preferences ORDER BY id;", [], actor: nil, bindings: 0, tables: ["preferences"]).map { row in
+        Row(
+          id: try row.decode(0),
+          value: try row.decode(1)
+        )
+      }
+    }
+  }
+  public struct ViewBuckets: MofuRequest {
+    public struct Row: Equatable, Sendable {
+      public let bucket: Int64
+      public let total: Int64
+    }
+    public let through: Int64
+    public init(through: Int64) {
+      self.through = through
+    }
+    public func fetch(_ reader: MofuReader) throws -> [Row] {
+      try reader.querySQL("WITH RECURSIVE \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), series(bucket) AS (\n  SELECT 0\n  UNION ALL\n  SELECT bucket + 1 FROM series WHERE bucket < ?\n)\nSELECT series.bucket, count(n.id) AS total\nFROM series\nLEFT JOIN notes AS n ON n.views = series.bucket\nGROUP BY series.bucket\nORDER BY series.bucket;", [self.through.sqlValue()], actor: "notebook", bindings: 1, tables: ["notes"]).map { row in
+        Row(
+          bucket: try row.decode(0),
+          total: try row.decode(1)
+        )
+      }
+    }
+  }
+}

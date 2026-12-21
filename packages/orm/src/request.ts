@@ -51,6 +51,7 @@ export class Reader<D extends Definition = Definition> {
   private readonly session: Session
   private readonly scoped?: ScopedSession<D>
   readonly actorID?: string
+  readonly actorKind?: string
   private readonly reads = new Set<string>()
   private inspectNext = false
   private incomplete = false
@@ -82,6 +83,7 @@ export class Reader<D extends Definition = Definition> {
     )
     if (scope) this.scoped = new ScopedSession(this.session, scope.definition, scope.id)
     this.actorID = scope?.id
+    this.actorKind = scope?.definition.manifest.actor
   }
 
   from<R extends object, O extends keyof R, N extends D['manifest']['tables'][number]['name']>(

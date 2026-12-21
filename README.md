@@ -34,6 +34,7 @@ A row with a null `notebook` stays local. Assign a notebook id to share it. SQLi
 
 - [Define a schema, generate SDKs and deploy a Worker](website/content/docs/sdk/index.mdx) with the [Notes example](examples/notes).
 - [Open an existing SQLite database](website/content/docs/sdk/sqlite.mdx) with `mofu pull --from app.sqlite`. Try `pnpm --dir examples/notes adopt` to migrate a temporary app, keep two notes and share just one.
+- [Generate typed SQL](website/content/docs/sdk/sql.mdx) from [named queries](examples/notes/queries). Use joins, recursive CTEs and `RETURNING` across all four clients.
 - [Query, observe and sync](website/content/docs/sdk/clients.mdx) with TypeScript, Swift, Kotlin or Rust. Each SDK performs full and incremental sync, sends offline edits and recovers lost responses over HTTPS. Realtime WebSockets are optional.
 - [Observe a complete screen](website/content/docs/sdk/requests.mdx) in one transaction. The [Calendar example](examples/calendar) combines typed dates and references, a partial join, a SwiftUI editor and scoped subscriptions.
 - [Track per-record delivery and pages](website/content/docs/sdk/delivery.mdx), or [send files through R2](website/content/docs/sdk/files.mdx).

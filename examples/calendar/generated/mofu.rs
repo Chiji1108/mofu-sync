@@ -456,3 +456,26 @@ pub mod coworkers {
         }
     }
 }
+
+pub mod queries {
+    use mofu_sync::{Result, SqlValue, ValueCodec};
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct AgendaRow {
+        pub id: super::DayID,
+        pub date: mofu_sync::DateOnly,
+        pub pattern: Option<super::PatternID>,
+        pub reminder: Option<mofu_sync::TimeOnly>,
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn agenda(_mofu_db: &mofu_sync::Scope, start: mofu_sync::DateOnly, end: mofu_sync::DateOnly) -> mofu_sync::SqlQuery<AgendaRow> {
+        let _mofu_args = [start.sql_value(), end.sql_value()].into_iter().collect::<Result<Vec<SqlValue>>>();
+        mofu_sync::SqlQuery::scoped(_mofu_db, "account", 1, "WITH \"days\" AS (SELECT * FROM main.\"days\" WHERE \"account\" COLLATE BINARY IS ?) SELECT d.id, d.date, d.pattern, d.reminder\nFROM days AS d\nWHERE d.date >= ? AND d.date <= ?\nORDER BY d.date, d.id;", _mofu_args, &["days"], |_mofu_row| {
+            Ok(AgendaRow {
+                id: _mofu_row.decode(0)?,
+                date: _mofu_row.decode(1)?,
+                pattern: _mofu_row.decode(2)?,
+                reminder: _mofu_row.decode(3)?,
+            })
+        })
+    }
+}

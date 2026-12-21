@@ -27,6 +27,10 @@ Run `pnpm --dir examples/notes adopt` at the repository root. Add `--native` to 
 
 For your own app, follow the [SQLite import guide](../../website/content/docs/sdk/sqlite.mdx) with a backup in a new project.
 
+## Write one SQL query for four clients
+
+Run `pnpm --dir examples/notes queries` from the repository root. [queries.ts](queries.ts) opens in-memory SQLite, observes a [scoped join](queries/noteStats.sql), counts views with a [recursive CTE](queries/viewBuckets.sql) and saves a [local preference](queries/savePreference.sql) with `RETURNING`. The tests in [clients](clients) use those same files. See [typed SQL](../../website/content/docs/sdk/sql.mdx) for parameter types and actor filtering.
+
 ## Show the same list in two apps
 
 Run `pnpm --dir examples/notes/web dev` from the repository root for a local notebook. Choose [React](web/react/Notes.tsx), [Vue](web/vue/Notes.vue), [Svelte](web/svelte/Notes.svelte) or [Solid](web/solid/Notes.tsx). Open two tabs and edit a note in either one. Each view uses the same generated SDK, SQLite file and query for the totals. Switch notebooks to change scope. Close the notebook to pause both subscriptions. The [SwiftUI view](clients/NotesList.swift) takes a notebook through the environment.

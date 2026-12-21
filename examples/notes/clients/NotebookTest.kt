@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 
@@ -77,6 +78,40 @@ class LocalNotebookTest {
             assertEquals(1, changed.single().views)
             val note = home.find(Notes.key("a"))
             assertEquals("Espresso", note?.title)
+        }
+    }
+}
+
+class CheckedSqlTest {
+    @Test
+    fun queryAndWrite() = runBlocking {
+        MofuDatabase.open(Sync.schema).use { db ->
+            val home = db.notebook("home")
+            val away = db.notebook("away")
+            home.insert(Notes.input("tea", "Tea"))
+            away.insert(Comments.input("outside", "tea", "Private"))
+
+            val request = Queries.noteStats(minimum = 0, limit = 5)
+            val updates = home.watch(request).produceIn(this)
+            assertEquals(0, updates.receive().size)
+            home.insert(Comments.input("one", "tea", "Hello"))
+            assertEquals(1L, updates.receive().single().replies)
+            updates.cancel()
+            val stats = home.fetch(request)
+            assertEquals("Tea", stats.single().title)
+
+            assertEquals(1, home.fetch(Queries.byTitle(term = null)).size)
+            assertEquals(0, home.fetch(Queries.byTitle(term = "Coffee")).size)
+            val buckets = home.fetch(Queries.viewBuckets(through = 2))
+            assertEquals(listOf(1L, 0L, 0L), buckets.map { it.total })
+            assertFailsWith<IllegalArgumentException> { db.fetch(request) }
+            assertFailsWith<IllegalArgumentException> { home.fetch(Queries.settings()) }
+            db.write(Queries.savePreference(1, "light"))
+            val saved = db.write(Queries.savePreference(1, "dark"))
+            assertEquals("dark", saved.single().value)
+            assertEquals("dark", db.fetch(Queries.settings()).single().value)
+            db.write(Queries.removePreference(1))
+            assertEquals(0, db.fetch(Queries.settings()).size)
         }
     }
 }

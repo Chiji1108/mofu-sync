@@ -346,6 +346,10 @@ impl Database {
         let db = self.clone();
         tokio::task::spawn_blocking(move || f(&db)).await?
     }
+    pub(crate) fn depend_on(&self, tables: &[&str]) {
+        self.inner.lock().tracker.depend_on(tables);
+    }
+
     pub fn sql(&self, sql: &str, args: impl Params) -> Result<Vec<SqlRow>> {
         self.rows(sql, args, true)
     }

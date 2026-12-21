@@ -9,7 +9,8 @@
     "demo": "node ../../native/test/run.ts node demo.ts",
     "adopt": "node ../../native/test/run.ts node adopt.ts",
     "local": "node local.ts",
-    "test": "node local.ts && node ../../native/test/run.ts node adopt.ts",
+    "queries": "node queries.ts",
+    "test": "node local.ts && node queries.ts && node ../../native/test/run.ts node adopt.ts",
     "build": "cf build"
   },
   "dependencies": {

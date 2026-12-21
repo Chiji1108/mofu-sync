@@ -1,0 +1,310 @@
+{
+  "generator": "mofu",
+  "version": 1,
+  "queries": [
+    {
+      "name": "byTitle",
+      "sql": "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;",
+      "bindings": [
+        "__mofu_actor",
+        "term",
+        "term"
+      ],
+      "actor": "notebook",
+      "write": false,
+      "parameters": [
+        {
+          "name": "term",
+          "type": {
+            "name": "",
+            "kind": "text",
+            "nullable": true,
+            "local": true
+          }
+        }
+      ],
+      "result": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          "table": "notes"
+        },
+        {
+          "name": "title",
+          "type": {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "constraints": {
+              "maxLength": 200
+            }
+          },
+          "table": "notes"
+        },
+        {
+          "name": "rating",
+          "type": {
+            "name": "rating",
+            "kind": "real",
+            "nullable": true,
+            "local": false,
+            "constraints": {
+              "minimum": 0,
+              "maximum": 5
+            }
+          },
+          "table": "notes"
+        }
+      ],
+      "reads": [
+        "notes"
+      ]
+    },
+    {
+      "name": "noteStats",
+      "sql": "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;",
+      "bindings": [
+        "__mofu_actor",
+        "__mofu_actor",
+        "minimum",
+        "limit"
+      ],
+      "actor": "notebook",
+      "write": false,
+      "parameters": [
+        {
+          "name": "minimum",
+          "type": {
+            "name": "views",
+            "kind": "counter",
+            "nullable": false,
+            "local": false,
+            "default": 0
+          },
+          "table": "notes"
+        },
+        {
+          "name": "limit",
+          "type": {
+            "name": "",
+            "kind": "integer",
+            "nullable": false,
+            "local": true
+          }
+        }
+      ],
+      "result": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false
+          },
+          "table": "notes"
+        },
+        {
+          "name": "title",
+          "type": {
+            "name": "title",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "constraints": {
+              "maxLength": 200
+            }
+          },
+          "table": "notes"
+        },
+        {
+          "name": "replies",
+          "type": {
+            "name": "",
+            "kind": "integer",
+            "nullable": false,
+            "local": true
+          }
+        }
+      ],
+      "reads": [
+        "comments",
+        "notes"
+      ]
+    },
+    {
+      "name": "removePreference",
+      "sql": "DELETE FROM preferences WHERE id = ?;",
+      "bindings": [
+        "id"
+      ],
+      "write": true,
+      "parameters": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          "table": "preferences"
+        }
+      ],
+      "result": [],
+      "reads": [
+        "preferences"
+      ]
+    },
+    {
+      "name": "savePreference",
+      "sql": "INSERT INTO preferences (id, value)\nVALUES (?, ?)\nON CONFLICT (id) DO UPDATE SET value = excluded.value\nRETURNING id, value;",
+      "bindings": [
+        "id",
+        "value"
+      ],
+      "write": true,
+      "parameters": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          "table": "preferences"
+        },
+        {
+          "name": "value",
+          "type": {
+            "name": "value",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "constraints": {
+              "minLength": 1,
+              "maxLength": 50
+            }
+          },
+          "table": "preferences"
+        }
+      ],
+      "result": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          "table": "preferences"
+        },
+        {
+          "name": "value",
+          "type": {
+            "name": "value",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "constraints": {
+              "minLength": 1,
+              "maxLength": 50
+            }
+          },
+          "table": "preferences"
+        }
+      ],
+      "reads": [
+        "preferences"
+      ]
+    },
+    {
+      "name": "settings",
+      "sql": "SELECT id, value FROM preferences ORDER BY id;",
+      "bindings": [],
+      "write": false,
+      "parameters": [],
+      "result": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "integer",
+            "nullable": false,
+            "local": false
+          },
+          "table": "preferences"
+        },
+        {
+          "name": "value",
+          "type": {
+            "name": "value",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "constraints": {
+              "minLength": 1,
+              "maxLength": 50
+            }
+          },
+          "table": "preferences"
+        }
+      ],
+      "reads": [
+        "preferences"
+      ]
+    },
+    {
+      "name": "viewBuckets",
+      "sql": "WITH RECURSIVE \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), series(bucket) AS (\n  SELECT 0\n  UNION ALL\n  SELECT bucket + 1 FROM series WHERE bucket < ?\n)\nSELECT series.bucket, count(n.id) AS total\nFROM series\nLEFT JOIN notes AS n ON n.views = series.bucket\nGROUP BY series.bucket\nORDER BY series.bucket;",
+      "bindings": [
+        "__mofu_actor",
+        "through"
+      ],
+      "actor": "notebook",
+      "write": false,
+      "parameters": [
+        {
+          "name": "through",
+          "type": {
+            "name": "",
+            "kind": "integer",
+            "nullable": false,
+            "local": true
+          }
+        }
+      ],
+      "result": [
+        {
+          "name": "bucket",
+          "type": {
+            "name": "",
+            "kind": "integer",
+            "nullable": false,
+            "local": true
+          }
+        },
+        {
+          "name": "total",
+          "type": {
+            "name": "",
+            "kind": "integer",
+            "nullable": false,
+            "local": true
+          }
+        }
+      ],
+      "reads": [
+        "notes"
+      ]
+    }
+  ]
+}

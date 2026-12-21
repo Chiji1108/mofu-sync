@@ -3,7 +3,8 @@
 // in (or the file `--config` names); paths in it are from that file.
 
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { watch } from 'node:fs'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -13,6 +14,7 @@ import { checkedHistory, writeMigration } from './migrations.ts'
 import { init } from './init.ts'
 import { pull } from './pull.ts'
 import { preview } from './preview.ts'
+import { queries } from './sql.ts'
 import { sdkFiles } from './project.ts'
 import type { Project } from './index.ts'
 import { note, ok, stop, verdict, wrong } from './say.ts'
@@ -23,7 +25,7 @@ mofu migrate --name <change> [--device-sql <file>]
                        write a migration for the device and each actor and generate SDKs
 mofu generate          write the manifests and each platform's file
 mofu generate --check  fail if generated files are stale
-mofu generate --watch  write them again whenever the configuration, or a file it imports, changes
+mofu generate --watch  regenerate when the configuration, imports or SQL files change
 mofu check [--from <db> [--preserve-data]]
                        verify migrations, optionally on a private copy of an existing SQLite file
                        --preserve-data requires every original row and value to survive
@@ -105,7 +107,7 @@ if (values.watch) {
   const again = spawn(
     process.execPath,
     ['--watch', '--watch-preserve-output', fileURLToPath(import.meta.url), 'generate', '--config', file],
-    { stdio: 'inherit' },
+    { stdio: 'inherit', env: { ...process.env, MOFU_WATCH_QUERIES: '1' } },
   )
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => again.kill(signal))
   process.exit(await new Promise<number>((done) => again.on('exit', (code) => done(code ?? 0))))
@@ -128,6 +130,8 @@ if (values.name) {
 }
 if (positionals[0] === 'check') {
   const h = attempt(() => checkedHistory(resolve(dir, app.migrations ?? 'migrations'), app.schema))
+  const plans = attempt(() => queries(dir, app.queries, h))
+  if (plans.length) ok('Checked ' + plans.length + ' SQL statements against the migrated schema')
   const actors = Object.keys(h.actors).length
   ok(
     `Verified ${h.device.length} device migration${h.device.length === 1 ? '' : 's'} and schemas for ${actors} actor${actors === 1 ? '' : 's'}`,
@@ -201,36 +205,75 @@ if (positionals[0] === 'breaking') {
   process.exit(failed ? 1 : 0)
 }
 
-const stale: string[] = []
-for (const [path, text] of attempt(() => sdkFiles(app, dir))) {
-  if (path.endsWith('/dependencies.json') && !values.check) {
-    for (const [target, items] of Object.entries<string[]>(JSON.parse(text))) {
-      if (target in app.generate || (target === 'typescript' && app.generate.server))
-        note(target + ' dependencies — ' + items.join(', '))
+async function generate(project: Project) {
+  const files = sdkFiles(project, dir)
+  const stale: string[] = []
+
+  for (const [path, text] of files) {
+    if (path.endsWith('/dependencies.json') && !values.check) {
+      for (const [target, items] of Object.entries<string[]>(JSON.parse(text))) {
+        if (target in project.generate || (target === 'typescript' && project.generate.server))
+          note(target + ' dependencies — ' + items.join(', '))
+      }
+    }
+    const to = resolve(dir, path)
+    if (values.check) {
+      if ((await readFile(to, 'utf8').catch(() => null)) !== text) stale.push(shown(to))
+      else ok(shown(to))
+    } else if ((await readFile(to, 'utf8').catch(() => null)) === text) {
+      // Left as it is: a file written again with what it holds would wake whatever watches it, this command among them.
+      ok(shown(to))
+    } else {
+      await mkdir(dirname(to), { recursive: true })
+      await writeFile(to, text)
+      ok(`wrote ${shown(to)}`)
     }
   }
-  const to = resolve(dirname(file), path)
+
+  // Remove only the query IR this generator owns. A missing SQL directory
+  // or a compilation error aborts before we touch the previous outputs.
+  const manifest = resolve(dir, config.manifests, 'queries.ir.json')
+  if (![...files.keys()].some(path => resolve(dir, path) === manifest)) {
+    const previous = await readFile(manifest, 'utf8').then(text => JSON.parse(text)).catch(() => null)
+    if (previous?.generator === 'mofu' && previous.version === 1 && Array.isArray(previous.queries)) {
+      if (values.check) stale.push(shown(manifest))
+      else {
+        await rm(manifest)
+        ok('removed ' + shown(manifest))
+      }
+    }
+  }
+
   if (values.check) {
-    if ((await readFile(to, 'utf8').catch(() => null)) !== text) stale.push(shown(to))
-    else ok(shown(to))
-  } else if ((await readFile(to, 'utf8').catch(() => null)) === text) {
-    // Left as it is: a file written again with what it holds would wake whatever watches it, this command among them.
-    ok(shown(to))
-  } else {
-    await mkdir(dirname(to), { recursive: true })
-    await writeFile(to, text)
-    ok(`wrote ${shown(to)}`)
+    for (const path of stale) wrong(path)
+    verdict(
+      stale.length > 0,
+      stale.length > 0
+        ? 'What is committed is not what `mofu generate` would write.'
+        : 'What is committed is what `mofu generate` writes.',
+      stale.length > 0 ? 'Run `mofu generate` and commit the result.' : '',
+    )
+    process.exit(stale.length > 0 ? 1 : 0)
   }
 }
 
-if (values.check) {
-  for (const path of stale) wrong(path)
-  verdict(
-    stale.length > 0,
-    stale.length > 0
-      ? 'What is committed is not what `mofu generate` would write.'
-      : 'What is committed is what `mofu generate` writes.',
-    stale.length > 0 ? 'Run `mofu generate` and commit the result.' : '',
-  )
-  process.exit(stale.length > 0 ? 1 : 0)
+// Node watches all imported modules. Raw .sql files are read by the
+// generator, so observe their directory as well (including adds/deletes).
+// Serializing runs keeps an older, slower write from winning a race.
+if (process.env.MOFU_WATCH_QUERIES === '1' && app.queries && positionals[0] === 'generate') {
+  const folder = resolve(dir, app.queries)
+  let pending = Promise.resolve()
+  let timer: NodeJS.Timeout | undefined
+  const run = () => {
+    pending = pending.then(() => generate(app)).catch(error => { wrong((error as Error).message) })
+  }
+  const watcher = attempt(() => watch(folder, (_event, name) => {
+    if (name && !name.endsWith('.sql')) return
+    clearTimeout(timer)
+    timer = setTimeout(run, 80)
+  }))
+  watcher.on('error', error => stop(error.message))
+  run()
+} else {
+  await generate(app).catch((error: Error) => stop(error.message))
 }

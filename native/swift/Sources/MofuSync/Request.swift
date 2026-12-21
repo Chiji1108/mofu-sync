@@ -11,6 +11,7 @@ public protocol MofuRequest<Value>: Hashable, Sendable {
 /// the request's fetch method. Read dependencies are collected by SQLite.
 public final class MofuReader {
   private var connection: SQLite?
+  var dependencies: Set<String> = []
   let scope: ScopeKey?
 
   init(_ connection: SQLite, scope: ScopeKey?) {
@@ -50,7 +51,8 @@ public final class MofuReader {
   ) throws -> (R.Value, Set<String>) {
     let reader = MofuReader(db, scope: scope)
     defer { reader.connection = nil }
-    return try db.tracking { try request.fetch(reader) }
+    let (value, reads) = try db.tracking { try request.fetch(reader) }
+    return (value, reads.union(reader.dependencies))
   }
 }
 

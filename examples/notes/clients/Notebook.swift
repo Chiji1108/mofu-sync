@@ -66,3 +66,33 @@ func notebookWalkthrough() async throws {
     #expect(problem.issues.first?.code == "maximum")
   }
 }
+
+@Test(.timeLimit(.minutes(1))) func checkedSQL() async throws {
+  let db = try MofuDatabase(schema: Sync.schema)
+  let home = try db.notebook("home")
+  let away = try db.notebook("away")
+  _ = try await home.insert(Notes.input(id: "tea", title: "Tea"))
+  _ = try await away.insert(Comments.input(id: "outside", note: "tea", body: "Private"))
+
+  let request = Queries.NoteStats(minimum: 0, limit: 5)
+  var updates = home.watch(request).makeAsyncIterator()
+  #expect(try await updates.next()?.isEmpty == true)
+  _ = try await home.insert(Comments.input(id: "one", note: "tea", body: "Hello"))
+  #expect(try await updates.next()?.first?.replies == 1)
+  let stats = try await home.fetch(request)
+  #expect(stats.first?.title == "Tea")
+
+  #expect(try await home.fetch(Queries.ByTitle(term: nil)).count == 1)
+  #expect(try await home.fetch(Queries.ByTitle(term: "Coffee")).isEmpty)
+  #expect(Queries.ByTitle(term: "é") != Queries.ByTitle(term: "e\u{301}"))
+  let buckets = try await home.fetch(Queries.ViewBuckets(through: 2))
+  #expect(buckets.map(\.total) == [1, 0, 0])
+  await #expect(throws: MofuError.self) { try await db.fetch(request) }
+  await #expect(throws: MofuError.self) { try await home.fetch(Queries.Settings()) }
+  _ = try await db.execute(Queries.SavePreference(id: 1, value: "light"))
+  let saved = try await db.execute(Queries.SavePreference(id: 1, value: "dark"))
+  #expect(saved.first?.value == "dark")
+  #expect(try await db.fetch(Queries.Settings()).first?.value == "dark")
+  try await db.execute(Queries.RemovePreference(id: 1))
+  #expect(try await db.fetch(Queries.Settings()).isEmpty)
+}

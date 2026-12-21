@@ -38,6 +38,7 @@ function rehearse() {
 
   // Reproduce the edits in this example. New fields have defaults or allow null.
   for (const file of ['mofu.schema.ts', 'mofu.config.ts']) copyFileSync(join(project, file), join(scratch, file))
+  cpSync(join(project, 'queries'), join(scratch, 'queries'), { recursive: true })
   if (migrations.length === 2) {
     cli('migrate', '--name', 'share_notes')
   } else {

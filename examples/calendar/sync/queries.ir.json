@@ -1,0 +1,105 @@
+{
+  "generator": "mofu",
+  "version": 1,
+  "queries": [
+    {
+      "name": "agenda",
+      "sql": "WITH \"days\" AS (SELECT * FROM main.\"days\" WHERE \"account\" COLLATE BINARY IS ?) SELECT d.id, d.date, d.pattern, d.reminder\nFROM days AS d\nWHERE d.date >= ? AND d.date <= ?\nORDER BY d.date, d.id;",
+      "bindings": [
+        "__mofu_actor",
+        "start",
+        "end"
+      ],
+      "actor": "account",
+      "write": false,
+      "parameters": [
+        {
+          "name": "start",
+          "type": {
+            "name": "date",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "date"
+            }
+          },
+          "table": "days"
+        },
+        {
+          "name": "end",
+          "type": {
+            "name": "date",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "date"
+            }
+          },
+          "table": "days"
+        }
+      ],
+      "result": [
+        {
+          "name": "id",
+          "type": {
+            "name": "id",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "id",
+              "name": "DayID"
+            }
+          },
+          "table": "days"
+        },
+        {
+          "name": "date",
+          "type": {
+            "name": "date",
+            "kind": "text",
+            "nullable": false,
+            "local": false,
+            "logical": {
+              "type": "date"
+            }
+          },
+          "table": "days"
+        },
+        {
+          "name": "pattern",
+          "type": {
+            "name": "pattern",
+            "kind": "text",
+            "nullable": true,
+            "local": false,
+            "logical": {
+              "type": "ref",
+              "table": "patterns",
+              "name": "PatternID"
+            }
+          },
+          "table": "days"
+        },
+        {
+          "name": "reminder",
+          "type": {
+            "name": "reminder",
+            "kind": "text",
+            "nullable": true,
+            "local": true,
+            "logical": {
+              "type": "time"
+            }
+          },
+          "table": "days"
+        }
+      ],
+      "reads": [
+        "days"
+      ]
+    }
+  ]
+}

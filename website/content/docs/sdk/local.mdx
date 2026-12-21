@@ -26,6 +26,8 @@ console.log(todo.done)
 
 To share rows later, add `sync: 'list'` to the table options, set `generate.server` to `'./generated/server.ts'` and run `pnpm exec mofu migrate --name share`. Existing rows stay private until you assign their `list`. See [Cloudflare setup](/docs/build/cloudflare) for authentication and deployment.
 
+For joins, recursive CTEs and updates with `RETURNING`, [generate typed SQL](/docs/sdk/sql) from one file for all four SDKs.
+
 ## Run the example
 
 Run `pnpm --dir examples/notes local` from the checkout. The script opens a temporary database, saves two notes and changes one title without losing the draft. The native examples run as tests against the same generated schema.

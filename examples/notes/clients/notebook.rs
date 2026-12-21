@@ -74,3 +74,34 @@ fn validate_note() {
     assert_eq!(problem.issues[0].field, "rating");
     assert_eq!(problem.issues[0].code, "maximum");
 }
+
+#[tokio::test]
+async fn checked_sql() -> Result<()> {
+    use crate::generated::queries;
+
+    let db = SCHEMA.in_memory()?;
+    let home = db.notebook("home")?;
+    let away = db.notebook("away")?;
+    home.insert_notes("tea", "Tea")?;
+    away.insert_comments("outside", "tea", "Private")?;
+
+    let request = queries::note_stats(&home, 0, 5);
+    let mut updates = request.watch();
+    assert!(updates.next().await?.is_empty());
+    home.insert_comments("one", "tea", "Hello")?;
+    assert_eq!(updates.next().await?[0].replies, 1);
+    let stats = request.all()?;
+    assert_eq!(stats[0].title, "Tea");
+
+    assert_eq!(queries::by_title(&home, None).all()?.len(), 1);
+    assert!(queries::by_title(&home, Some("Coffee".into())).all()?.is_empty());
+    let buckets = queries::view_buckets(&home, 2).all()?;
+    assert_eq!(buckets.iter().map(|b| b.total).collect::<Vec<_>>(), [1, 0, 0]);
+    queries::save_preference(&db, 1, "light")?;
+    let saved = queries::save_preference(&db, 1, "dark")?;
+    assert_eq!(saved[0].value, "dark");
+    assert_eq!(queries::settings(&db).all()?[0].value, "dark");
+    queries::remove_preference(&db, 1)?;
+    assert!(queries::settings(&db).all()?.is_empty());
+    Ok(())
+}

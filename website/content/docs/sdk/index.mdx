@@ -63,6 +63,7 @@ import schema from './mofu.schema.ts'
 
 export default project({
   schema,
+  queries: './queries',
   generate: {
     server: './generated/server.ts',
     typescript: './generated/mofu.ts',
@@ -82,7 +83,7 @@ pnpm exec mofu generate --check
 pnpm exec mofu check
 ```
 
-Commit the schema, configuration, migrations, manifests and generated files. Native builds use the generated code directly. The generator reads plain JSON data, called the **Schema IR**, from the TypeScript declaration. You can inspect the result in `sync/schema.ir.json`. It drives the SDKs, device and actor SQL, indexes, change tracking and the digest each client presents at sync time. [Custom types](/docs/sdk/custom) can extend that data without shipping JavaScript functions to devices.
+The optional `queries` folder holds [typed SQL statements](/docs/sdk/sql). Omit that option if you only use the query builder. Commit the schema, configuration, queries, migrations, manifests and generated files. Native builds use the generated code directly. The generator reads plain JSON data, called the **Schema IR**, from the TypeScript declaration. You can inspect the result in `sync/schema.ir.json`. It drives the SDKs, device and actor SQL, indexes, change tracking and the digest each client presents at sync time. [Custom types](/docs/sdk/custom) can extend that data without shipping JavaScript functions to devices.
 
 ## Give the actor its rules
 

@@ -44,3 +44,23 @@ internal fun String.checkStatement(read: Boolean = false) {
         require(end > 0 && skipTrivia(end + 1) == length) { "Expected one SQLite statement" }
     }
 }
+
+/** Called by generated queries. The compiler inspects the base tables
+ * with SQLite before emitting the dependency set and actor CTEs. */
+fun MofuReader.querySQL(
+    text: String,
+    args: List<Any?>,
+    actor: String?,
+    bindings: Int,
+    tables: List<String>,
+): List<MofuRow> {
+    require(scope?.kind?.name == actor) { "Wrong actor scope for SQL request" }
+    text.checkStatement(read = true)
+    val owners = List(bindings) { requireNotNull(actorID) }
+    return metadata(text, owners + args, *tables.toTypedArray())
+}
+
+fun MofuTransaction.databaseSQL(text: String, args: List<Any?>): List<MofuRow> {
+    require(scope == null) { "Run a whole-file statement outside the actor scope" }
+    return sql(text, args)
+}

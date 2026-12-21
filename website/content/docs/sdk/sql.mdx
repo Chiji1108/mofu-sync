@@ -1,0 +1,174 @@
+---
+title: Generate typed SQL
+description: Write a SQLite statement once and get typed arguments, result rows and subscriptions in four languages.
+---
+
+A list of popular notes needs a join, a count and a limit. Write it in SQLite and let Mofu check the query against the migrations. The generated device SDKs bind the parameters and decode the same result. This works offline, including in an app with no sync configuration.
+
+Run the example from the repository root with Node 26 and pnpm 12.
+
+```sh
+pnpm --dir examples/notes check
+pnpm --dir examples/notes queries
+```
+
+## Add a query
+
+Set `queries: './queries'` in `mofu.config.ts`. Create the folder next to the config. Put one statement in each `.sql` file at the top level. The file name becomes the method name.
+
+```sql title="notes/queries/noteStats.sql"
+-- @actor notebook
+SELECT n.id, n.title, count(*) AS replies
+FROM notes AS n
+JOIN comments AS c ON c.note = n.id
+WHERE n.views >= :minimum
+GROUP BY n.id, n.title
+ORDER BY replies DESC, n.id
+LIMIT :limit;
+```
+
+Run `pnpm exec mofu generate` in the project. Use `--watch` during development. Use `mofu check` to check the SQL without writing files and `mofu generate --check` to catch stale outputs in CI. The CLI applies your migrations to a fresh in-memory SQLite database and prepares the statements. It never runs your queries against a user's file. Inspect the SQL, binding order, result columns and read dependencies in `sync/queries.ir.json`.
+
+## Choose a scope
+
+| Data used by the statement | Annotation | Run on |
+| --- | --- | --- |
+| Only device tables | None required | Database |
+| Shared rows for one actor, optionally joined to device tables | `-- @actor notebook` | Notebook scope |
+| Shared rows across the whole file, including unassigned rows | `-- @database` | Database |
+
+For an actor read, Mofu injects a filtered common table expression for each shared table. Both sides of the join above use the same notebook id. Keep names unqualified. The compiler rejects mixed actor kinds, qualified table names and views where it cannot verify the filter. A device-only table has no actor column and remains visible in full. A partially synced table contributes only its local rows.
+
+**Use the scoped ORM for ordinary shared writes.** Generated mutations of a shared table require `-- @database`. They can affect every actor in the file. A raw `db.sql` string also needs its own predicates. A local filter never grants access on the server. Keep Worker authentication and actor authorization in place.
+
+## Read and observe
+
+Each example starts with a note named Tea and a comment in a different notebook. The first result is empty. Adding a comment in the selected notebook produces one row with `replies` equal to one.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/queries.ts"
+import assert from 'node:assert/strict'
+import { comments, notes, open, queries } from './generated/mofu.ts'
+
+await using db = await open(':memory:')
+const home = db.notebook('home')
+const away = db.notebook('away')
+await home.insert(notes, { id: 'tea', title: 'Tea' })
+await away.insert(comments, { id: 'outside', note: 'tea', body: 'Private' })
+
+const request = queries.noteStats(home, { minimum: 0, limit: 5 })
+assert.deepEqual(await request.all(), [])
+const live = request.watch()
+const stop = live.subscribe(() => {
+  if (live.current.state === 'ready') console.table(live.current.value)
+})
+await home.insert(comments, { id: 'one', note: 'tea', body: 'Hello' })
+const stats = await request.all()
+assert.equal(stats[0]?.replies, 1)
+stop()
+```
+
+Use `.first()` or `.watchFirst()` for the first result. Add `LIMIT 1` to the SQL if SQLite should compute only one row. Pass the generated selection directly to [a framework binding](/docs/sdk/browser). In a [multi-table request](/docs/sdk/requests), use `queries.noteStats.read(reader, { minimum: 0, limit: 5 })` to share the reader's snapshot.
+
+</Tab>
+<Tab value="Swift">
+
+```swift title="notes/clients/Notebook.swift"
+let request = Queries.NoteStats(minimum: 0, limit: 5)
+var updates = home.watch(request).makeAsyncIterator()
+#expect(try await updates.next()?.isEmpty == true)
+_ = try await home.insert(Comments.input(id: "one", note: "tea", body: "Hello"))
+#expect(try await updates.next()?.first?.replies == 1)
+let stats = try await home.fetch(request)
+#expect(stats.first?.title == "Tea")
+```
+
+The generated value conforms to `MofuRequest`. Use it with `@MofuQuery` in a notebook [environment](/docs/sdk/requests) or with `reader.fetch` inside another request.
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="notes/clients/NotebookTest.kt"
+val request = Queries.noteStats(minimum = 0, limit = 5)
+val updates = home.watch(request).produceIn(this)
+assertEquals(0, updates.receive().size)
+home.insert(Comments.input("one", "tea", "Hello"))
+assertEquals(1L, updates.receive().single().replies)
+updates.cancel()
+val stats = home.fetch(request)
+assertEquals("Tea", stats.single().title)
+```
+
+`home.watch(request)` returns a Flow. The test uses `produceIn` to check the initial and changed results in order.
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="notes/clients/notebook.rs"
+let request = queries::note_stats(&home, 0, 5);
+let mut updates = request.watch();
+assert!(updates.next().await?.is_empty());
+home.insert_comments("one", "tea", "Hello")?;
+assert_eq!(updates.next().await?[0].replies, 1);
+let stats = request.all()?;
+assert_eq!(stats[0].title, "Tea");
+```
+
+The generated selection owns its arguments. Drop the subscription to stop observing.
+
+</Tab>
+</Tabs>
+
+## Describe a computed result
+
+Use `:name` for values. Repeat the name to bind the same argument more than once. Use `AS` for every computed result and give each column a distinct name. Mofu can infer direct columns, common comparisons, insert positions, limits and simple aggregates. A column reference keeps its date, id, enum or other logical type. In the following recursive query SQLite has no source column for `bucket`.
+
+```sql title="notes/queries/viewBuckets.sql"
+-- @actor notebook
+-- @param through integer
+-- @result bucket integer
+WITH RECURSIVE series(bucket) AS (
+  SELECT 0
+  UNION ALL
+  SELECT bucket + 1 FROM series WHERE bucket < :through
+)
+SELECT series.bucket, count(n.id) AS total
+FROM series
+LEFT JOIN notes AS n ON n.views = series.bucket
+GROUP BY series.bucket
+ORDER BY series.bucket;
+```
+
+Place annotations before the first SQL token.
+
+| Annotation | Meaning |
+| --- | --- |
+| `-- @param through integer` | Supply a parameter type. Use a scalar for parameters. |
+| `-- @result start days.date` | Use the named schema column's codec. |
+| `-- @result average real?` | Allow SQL NULL. A nullable argument still needs an explicit value. |
+| `-- @result title notes.title!` | Require a non-null result, for example when a predicate rules out NULL. |
+| `-- @reads notes comments` | Add dependencies to the base tables reported by SQLite. |
+
+Scalar types are `text`, `integer`, `real`, `boolean` and `bytes`. For outer joins and compound statements, inferred column results conservatively allow NULL. An annotation is a promise about runtime values. SQLite can return different storage classes from different branches of one expression. Use `CAST`, `coalesce` or an explicit nullable result when needed. The CLI catches unknown names, ambiguous inputs and obvious type conflicts. Exercise each branch on the target SQLite versions, especially when using optional functions or extensions.
+
+## Write and return rows
+
+`preferences` is device-only. This statement updates a single field on conflict and returns the stored value.
+
+```sql title="notes/queries/savePreference.sql"
+INSERT INTO preferences (id, value)
+VALUES (:id, :value)
+ON CONFLICT (id) DO UPDATE SET value = excluded.value
+RETURNING id, value;
+```
+
+| Language | Write |
+| --- | --- |
+| TypeScript | `await queries.savePreference(db, { id: 1, value: 'dark' })` |
+| Swift | `try await db.execute(Queries.SavePreference(id: 1, value: "dark"))` |
+| Kotlin | `db.write(Queries.savePreference(1, "dark"))` |
+| Rust | `queries::save_preference(&db, 1, "dark")?` |
+
+A statement with `RETURNING` decodes its rows inside the write transaction. A decoding failure that escapes the transaction rolls it back. Mutations run once. Subscribe to a SELECT to observe the committed result. SQL writes use SQLite constraints and triggers. Use the [input schemas](/docs/sdk/validation) for form validation and field-level messages before writing.

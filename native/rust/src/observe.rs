@@ -105,6 +105,12 @@ impl Tracker {
         }
     }
 
+    pub(crate) fn depend_on(&self, tables: &[&str]) {
+        if let Policy::Reading(active) = &mut *self.0.lock() {
+            active.extend(tables.iter().map(|name| (*name).to_owned()));
+        }
+    }
+
     pub(crate) fn track<T>(
         &self,
         body: impl FnOnce() -> Result<T>,

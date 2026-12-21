@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./schema": "./src/schema.ts",
     "./node": "./src/node.ts",
+    "./sql": "./src/sql.ts",
     "./select": "./src/select.ts",
     "./table": "./src/table.ts",
     "./live": "./src/live.ts"

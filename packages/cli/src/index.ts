@@ -6,6 +6,8 @@ export type Project = {
   schema: SchemaIR
   manifests?: string
   migrations?: string
+  /** Folder of named, checked .sql statements, one per file. */
+  queries?: string
   generate: {
     server?: string
     typescript?: string

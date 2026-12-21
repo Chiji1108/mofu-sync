@@ -211,3 +211,74 @@ object Preferences : MofuTable<PreferencesRow>(
         value.bind(row.value),
     )
 }
+
+object Queries {
+    data class ByTitleRow(
+        val id: String,
+        val title: String,
+        val rating: Double?,
+    )
+    fun byTitle(term: String?): MofuRequest<List<ByTitleRow>> = {
+        querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;", listOf(Codecs.text.nullable().toSql(term), Codecs.text.nullable().toSql(term)), "notebook", 1, listOf("notes")).map { row ->
+            ByTitleRow(
+                Codecs.text.fromSql(row.values[0]),
+                Codecs.text.fromSql(row.values[1]),
+                Codecs.real.nullable().fromSql(row.values[2]),
+            )
+        }
+    }
+    data class NoteStatsRow(
+        val id: String,
+        val title: String,
+        val replies: Long,
+    )
+    fun noteStats(minimum: Long, limit: Long): MofuRequest<List<NoteStatsRow>> = {
+        querySQL("WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;", listOf(Codecs.counter.toSql(minimum), Codecs.integer.toSql(limit)), "notebook", 2, listOf("comments", "notes")).map { row ->
+            NoteStatsRow(
+                Codecs.text.fromSql(row.values[0]),
+                Codecs.text.fromSql(row.values[1]),
+                Codecs.integer.fromSql(row.values[2]),
+            )
+        }
+    }
+    fun removePreference(id: Long): MofuTransaction.() -> Unit = {
+        databaseSQL("DELETE FROM preferences WHERE id = ?;", listOf(Codecs.integer.toSql(id)))
+        Unit
+    }
+    data class SavePreferenceRow(
+        val id: Long,
+        val value: String,
+    )
+    fun savePreference(id: Long, value: String): MofuTransaction.() -> List<SavePreferenceRow> = {
+        databaseSQL("INSERT INTO preferences (id, value)\nVALUES (?, ?)\nON CONFLICT (id) DO UPDATE SET value = excluded.value\nRETURNING id, value;", listOf(Codecs.integer.toSql(id), Codecs.text.toSql(value))).map { row ->
+            SavePreferenceRow(
+                Codecs.integer.fromSql(row.values[0]),
+                Codecs.text.fromSql(row.values[1]),
+            )
+        }
+    }
+    data class SettingsRow(
+        val id: Long,
+        val value: String,
+    )
+    fun settings(): MofuRequest<List<SettingsRow>> = {
+        querySQL("SELECT id, value FROM preferences ORDER BY id;", listOf(), null, 0, listOf("preferences")).map { row ->
+            SettingsRow(
+                Codecs.integer.fromSql(row.values[0]),
+                Codecs.text.fromSql(row.values[1]),
+            )
+        }
+    }
+    data class ViewBucketsRow(
+        val bucket: Long,
+        val total: Long,
+    )
+    fun viewBuckets(through: Long): MofuRequest<List<ViewBucketsRow>> = {
+        querySQL("WITH RECURSIVE \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), series(bucket) AS (\n  SELECT 0\n  UNION ALL\n  SELECT bucket + 1 FROM series WHERE bucket < ?\n)\nSELECT series.bucket, count(n.id) AS total\nFROM series\nLEFT JOIN notes AS n ON n.views = series.bucket\nGROUP BY series.bucket\nORDER BY series.bucket;", listOf(Codecs.integer.toSql(through)), "notebook", 1, listOf("notes")).map { row ->
+            ViewBucketsRow(
+                Codecs.integer.fromSql(row.values[0]),
+                Codecs.integer.fromSql(row.values[1]),
+            )
+        }
+    }
+}

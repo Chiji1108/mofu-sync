@@ -351,3 +351,30 @@ public enum Coworkers {
   public static let name = MofuColumn<CoworkersRow, String>("name")
   public static let account = MofuColumn<CoworkersRow, String?>("account")
 }
+
+public enum Queries {
+  public struct Agenda: MofuRequest {
+    public struct Row: Equatable, Sendable {
+      public let id: DayID
+      public let date: MofuDate
+      public let pattern: PatternID?
+      public let reminder: MofuTime?
+    }
+    public let start: MofuDate
+    public let end: MofuDate
+    public init(start: MofuDate, end: MofuDate) {
+      self.start = start
+      self.end = end
+    }
+    public func fetch(_ reader: MofuReader) throws -> [Row] {
+      try reader.querySQL("WITH \"days\" AS (SELECT * FROM main.\"days\" WHERE \"account\" COLLATE BINARY IS ?) SELECT d.id, d.date, d.pattern, d.reminder\nFROM days AS d\nWHERE d.date >= ? AND d.date <= ?\nORDER BY d.date, d.id;", [self.start.sqlValue(), self.end.sqlValue()], actor: "account", bindings: 1, tables: ["days"]).map { row in
+        Row(
+          id: try row.decode(0),
+          date: try row.decode(1),
+          pattern: try row.decode(2),
+          reminder: try row.decode(3)
+        )
+      }
+    }
+  }
+}

@@ -2,6 +2,9 @@ import type { Live } from '@mofu-sync/client'
 import type { Session, Snapshot } from './index.ts'
 import type { SQLValue } from './table.ts'
 
+// Only generated, already scoped statements can access the underlying session.
+export const querySession = Symbol()
+
 type Rows = Record<string, unknown>[]
 type Statement = { sql: string; args: SQLValue[] }
 type Source = Live<Snapshot<Rows>>
@@ -81,10 +84,10 @@ export function project<T>(source: Source, decoder: (rows: Rows) => T, identity:
   }
 }
 
-export function rows<T>(source: Source, decoder: Decoder<T>) {
-  return project(source, values => values.map(row => decoder.read(row)), decoder)
+export function rows<T>(source: Source, decoder: Decoder<T>, identity: object = decoder) {
+  return project(source, values => values.map(row => decoder.read(row)), identity)
 }
-export function first<T>(source: Source, decoder: Decoder<T>) {
-  return project(source, values => values.length ? decoder.read(values[0]!) : undefined)
+export function first<T>(source: Source, decoder: Decoder<T>, identity?: object) {
+  return project(source, values => values.length ? decoder.read(values[0]!) : undefined, identity)
 }
 export const total = (rows: Rows) => Number(rows[0]!.n)

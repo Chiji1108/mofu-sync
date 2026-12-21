@@ -3,6 +3,7 @@ import schema from './mofu.schema.ts'
 
 export default project({
   schema,
+  queries: './queries',
   generate: {
     server: './generated/server.ts',
     typescript: './generated/mofu.ts',

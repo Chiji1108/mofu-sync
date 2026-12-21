@@ -1,3 +1,4 @@
+import { querySession } from './observe.ts'
 import type { Joined, Reference } from './relations.ts'
 import type { Actor, Definition, Waiting } from '@mofu-sync/client'
 import { Query, type Store, type Session } from './index.ts'
@@ -29,6 +30,9 @@ export class ScopedSession<D extends Definition> extends Writer<Names<D>, Kind<D
     this.kind = definition.manifest.actor
     this.id = id
   }
+
+  /** @internal */
+  get [querySession]() { return this.session }
 
   protected validate(table: Table<any, any>) {
     if (table.spec.sync?.actor !== this.kind || !this.definition.manifest.tables.some((t) => t.name === table.name))

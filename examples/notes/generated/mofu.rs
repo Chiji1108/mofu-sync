@@ -288,3 +288,93 @@ pub mod preferences {
         }
     }
 }
+
+pub mod queries {
+    use mofu_sync::{Result, SqlValue, ValueCodec};
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct ByTitleRow {
+        pub id: String,
+        pub title: String,
+        pub rating: Option<f64>,
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn by_title(_mofu_db: &mofu_sync::Scope, term: Option<String>) -> mofu_sync::SqlQuery<ByTitleRow> {
+        let _mofu_args = [term.sql_value(), term.sql_value()].into_iter().collect::<Result<Vec<SqlValue>>>();
+        mofu_sync::SqlQuery::scoped(_mofu_db, "notebook", 1, "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT id, title, rating FROM notes\nWHERE ? IS NULL OR title = ?\nORDER BY title, id;", _mofu_args, &["notes"], |_mofu_row| {
+            Ok(ByTitleRow {
+                id: _mofu_row.decode(0)?,
+                title: _mofu_row.decode(1)?,
+                rating: _mofu_row.decode(2)?,
+            })
+        })
+    }
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct NoteStatsRow {
+        pub id: String,
+        pub title: String,
+        pub replies: i64,
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn note_stats(_mofu_db: &mofu_sync::Scope, minimum: i64, limit: i64) -> mofu_sync::SqlQuery<NoteStatsRow> {
+        let _mofu_args = [minimum.sql_value(), limit.sql_value()].into_iter().collect::<Result<Vec<SqlValue>>>();
+        mofu_sync::SqlQuery::scoped(_mofu_db, "notebook", 2, "WITH \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), \"comments\" AS (SELECT * FROM main.\"comments\" WHERE \"notebook\" COLLATE BINARY IS ?) SELECT n.id, n.title, count(*) AS replies\nFROM notes AS n\nJOIN comments AS c ON c.note = n.id\nWHERE n.views >= ?\nGROUP BY n.id, n.title\nORDER BY replies DESC, n.id\nLIMIT ?;", _mofu_args, &["comments", "notes"], |_mofu_row| {
+            Ok(NoteStatsRow {
+                id: _mofu_row.decode(0)?,
+                title: _mofu_row.decode(1)?,
+                replies: _mofu_row.decode(2)?,
+            })
+        })
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn remove_preference(_mofu_db: &mofu_sync::Database, id: i64) -> Result<()> {
+        let _mofu_args = [id.sql_value()].into_iter().collect::<Result<Vec<SqlValue>>>()?;
+        _mofu_db.execute("DELETE FROM preferences WHERE id = ?;", mofu_sync::params_from_iter(_mofu_args))?;
+        Ok(())
+    }
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct SavePreferenceRow {
+        pub id: i64,
+        pub value: String,
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_preference(_mofu_db: &mofu_sync::Database, id: i64, value: impl Into<String>) -> Result<Vec<SavePreferenceRow>> {
+        let value: String = value.into();
+        let _mofu_args = [id.sql_value(), value.sql_value()].into_iter().collect::<Result<Vec<SqlValue>>>()?;
+        _mofu_db.returning_as("INSERT INTO preferences (id, value)\nVALUES (?, ?)\nON CONFLICT (id) DO UPDATE SET value = excluded.value\nRETURNING id, value;", _mofu_args, |_mofu_row| {
+            Ok(SavePreferenceRow {
+                id: _mofu_row.decode(0)?,
+                value: _mofu_row.decode(1)?,
+            })
+        })
+    }
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct SettingsRow {
+        pub id: i64,
+        pub value: String,
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn settings(_mofu_db: &mofu_sync::Database) -> mofu_sync::SqlQuery<SettingsRow> {
+        let _mofu_args = Result::<Vec<SqlValue>>::Ok(Vec::new());
+        mofu_sync::SqlQuery::new(_mofu_db, "SELECT id, value FROM preferences ORDER BY id;", _mofu_args, &["preferences"], |_mofu_row| {
+            Ok(SettingsRow {
+                id: _mofu_row.decode(0)?,
+                value: _mofu_row.decode(1)?,
+            })
+        })
+    }
+    #[derive(Debug, Clone, PartialEq)]
+    pub struct ViewBucketsRow {
+        pub bucket: i64,
+        pub total: i64,
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn view_buckets(_mofu_db: &mofu_sync::Scope, through: i64) -> mofu_sync::SqlQuery<ViewBucketsRow> {
+        let _mofu_args = [through.sql_value()].into_iter().collect::<Result<Vec<SqlValue>>>();
+        mofu_sync::SqlQuery::scoped(_mofu_db, "notebook", 1, "WITH RECURSIVE \"notes\" AS (SELECT * FROM main.\"notes\" WHERE \"notebook\" COLLATE BINARY IS ?), series(bucket) AS (\n  SELECT 0\n  UNION ALL\n  SELECT bucket + 1 FROM series WHERE bucket < ?\n)\nSELECT series.bucket, count(n.id) AS total\nFROM series\nLEFT JOIN notes AS n ON n.views = series.bucket\nGROUP BY series.bucket\nORDER BY series.bucket;", _mofu_args, &["notes"], |_mofu_row| {
+            Ok(ViewBucketsRow {
+                bucket: _mofu_row.decode(0)?,
+                total: _mofu_row.decode(1)?,
+            })
+        })
+    }
+}

@@ -22,6 +22,8 @@ mod query;
 mod replica;
 pub use replica::ReplicaOptions;
 mod scope;
+mod statement;
+pub use statement::SqlQuery;
 mod store;
 pub use scope::{Scope, Scoped};
 mod sync;
@@ -36,7 +38,7 @@ pub use sync::{
 
 mod write;
 pub use query::{Assignment, Column, Filter, Order, Query, Table};
-pub use rusqlite::{params, types::Value as SqlValue};
+pub use rusqlite::{params, params_from_iter, types::Value as SqlValue};
 pub use store::{Database, FailedChange, Failure, HeldRange, Pending};
 pub use values::{Attachment, Element, Record, Scalar, SqlRow, ValueCodec};
 pub use write::Input;

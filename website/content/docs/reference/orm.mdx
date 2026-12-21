@@ -15,7 +15,7 @@ Use `@mofu-sync/orm/schema` in `mofu.schema.ts`. Import tables, `open` and actor
 
 A generated accessor such as `const group = db.workspace(id)` binds an actor id for the lifetime of an operation or screen. Use `group.from(tasks)` and `group.insert(tasks, { id, title })` to read and write inside that scope. `group.transaction` and `group.atomic` pass a scoped transaction to the callback. `group.sync({ signal })`, `group.hold()` and `group.partition(messages, channelId)` use the same actor. These operations require a store opened with the server and identity. Local operations also work with only a database.
 
-Use the underlying `db` for cross-actor and local-only tables. Include the actor predicate in raw SQL.
+Use the underlying `db` for cross-actor and local-only tables. Include the actor predicate in raw SQL. For [checked SQL files](/docs/sdk/sql), use `-- @actor` on scoped SELECTs. The generated query supplies the id.
 
 ## Look up a primary key
 

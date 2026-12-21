@@ -14,7 +14,7 @@ Run `pnpm exec mofu` inside a package with `@mofu-sync/cli`. Pass `--config path
 | `mofu migrate --name change` | Plan device and actor SQL, record a migration and regenerate SDKs. |
 | `mofu migrate --name change --device-sql upgrade.sql` | Use reviewed SQL for the device side of a [manual migration](/docs/guides/existing-data). |
 | `mofu generate` | Generate selected SDKs, the Schema IR and per-actor contracts. Read the [extension dependency list](/docs/sdk/extensions) when present. |
-| `mofu generate --watch` | Regenerate on changes to the configuration or its imports. |
+| `mofu generate --watch` | Regenerate on configuration, import and `.sql` changes. |
 | `mofu generate --check` | Compare configured outputs without overwriting them. |
 | `mofu check` | Execute migration history on fresh SQLite and validate the result for the device and every actor. |
 | `mofu check --from app.sqlite` | [Rehearse a device upgrade](/docs/sdk/sqlite#rehearse-the-upgrade) on a temporary SQLite backup. Compare row counts, values against the schema, integrity and foreign keys. |
@@ -45,5 +45,7 @@ export default project({
 The optional `manifests` and `migrations` directories default to `sync` and `migrations`. Keep the schema and generated files in source control. A JSON schema describes codecs and synchronization. Worker authorization and runtime callbacks stay in application code.
 
 ## Continuous integration
+
+To check [named queries](/docs/sdk/sql), set `queries` to a folder relative to the configuration. `mofu check` prepares each SQL statement against the migrated device database. `mofu generate` emits `queries.ir.json` beside `schema.ir.json` and adds typed queries to each device target.
 
 Run `generate --check`, `check`, the compiler for each selected target and the application's integration tests. `breaking` exits with 0 for a compatible comparison, 1 for a breaking change or 2 if the comparison could not be made. It cannot determine whether a policy change is safe. [Change a schema](/docs/guides/change-tables) covers rollout.

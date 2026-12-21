@@ -65,6 +65,10 @@ private fun JsonElement.scalar(): MofuScalar {
 }
 
 class Codec<T> constructor(internal val encode: (T) -> Any?, internal val decode: (Any?) -> T) {
+    fun toSql(value: T): Any? = encode(value)
+
+    fun fromSql(value: Any?): T = decode(value)
+
     fun nullable() = Codec<T?>({ v -> v?.let(encode) }, { v -> v?.let(decode) })
 }
 
