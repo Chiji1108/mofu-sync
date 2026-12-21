@@ -15,7 +15,7 @@ cd ../tasks
 pnpm start
 ```
 
-Add `--native` to `pnpm starter ../tasks` for Swift, Kotlin and Rust too. The starter runs `mofu init --local` and `mofu migrate --name initial`. In an existing package linked to `@mofu-sync/orm` and `@mofu-sync/cli`, run these two commands directly to choose your own schema before migrating.
+Add `--native` to `pnpm starter ../tasks` to [run the same app in Swift, Kotlin and Rust](/docs/guides/set-up#run-the-native-clients). The starter runs `mofu init --local` and `mofu migrate --name initial`. In an existing package linked to `@mofu-sync/orm` and `@mofu-sync/cli`, run these two commands directly to choose your own schema before migrating.
 
 ```ts title="starter/local.ts"
 import { open, todos } from './generated/mofu.ts'

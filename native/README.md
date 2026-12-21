@@ -4,6 +4,8 @@ All four clients consume the same generated schema. Swift, Kotlin and Rust each 
 
 ## Use the checkout
 
+From the installed checkout, run `pnpm starter ../tasks --native`. From `../tasks` use `pnpm swift`, `pnpm kotlin` or `pnpm rust`. The build files link to this checkout. Each command runs a local SQLite app with a separate database. With `--from ../app.sqlite` the entry points show the imported schema in memory. See [setup](../website/content/docs/guides/set-up.mdx#run-the-native-clients).
+
 Start with [the Notes schema](../examples/notes/mofu.schema.ts) and [output configuration](../examples/notes/mofu.config.ts). From that directory run `pnpm exec mofu generate`. Use `mofu migrate --name …` for a schema change. With an [existing SQLite file](../website/content/docs/sdk/sqlite.mdx), import a backup using `mofu pull --from app.sqlite`, review the generated definitions and run `mofu check --from app.sqlite --preserve-data` before an additive upgrade.
 
 | Target | Library | Include in the app |
@@ -35,6 +37,7 @@ node --test native/test/*.test.ts
 node native/test/run.ts swift test
 node native/test/run.ts gradle -p native/kotlin test --console=plain
 node native/test/run.ts cargo test --manifest-path native/Cargo.toml --all-features
+node native/test/starter.ts
 node native/test/interop.ts
 node native/test/concurrent.ts
 node native/test/calendar.ts

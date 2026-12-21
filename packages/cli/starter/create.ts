@@ -4,13 +4,14 @@ import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
+import { nativeFiles } from './native.ts'
 
 const help = `pnpm starter <new-directory> [--native] [--ui react|vue|svelte|solid | --from <db>]
 
 Start a local TypeScript project with SQLite. Link this Mofu checkout,
 install dependencies with pnpm, and generate the SDK. The default app runs
 in Node. --ui starts a browser project. --native also generates Swift,
-Kotlin and Rust. --from imports schema only and checks a temporary copy.`
+Kotlin and Rust with runnable projects. --from imports schema only and checks a temporary copy.`
 const root = realpathSync(join(import.meta.dirname, '../../..'))
 const cli = join(root, 'packages/cli/src/bin.ts')
 const web = join(root, 'examples/notes/web')
@@ -46,6 +47,7 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
     name: 'local-app', private: true, type: 'module', packageManager: json(join(root, 'package.json')).packageManager,
     scripts: {
       ...(ui ? { dev: 'vite', build: 'vite build' } : { start: 'node main.ts' }),
+      ...(native && { swift: 'swift run LocalApp', kotlin: 'gradle --quiet run', rust: 'cargo run --quiet' }),
       generate: 'mofu generate',
       check: 'mofu generate --check && mofu check && ' + check,
     },
@@ -69,13 +71,18 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
     },
     include: ['*.ts', 'generated/*.ts', ...(ui ? ['*.tsx', '*.vue', '*.svelte'] : [])],
   })
-  write('.gitignore', 'node_modules/\ndist/\n*.sqlite\n*.sqlite-*\n*.mofu-replica\n.env*\n.dev.vars*\n')
+  write('.gitignore', 'node_modules/\ndist/\n*.sqlite\n*.sqlite-*\n*.mofu-replica\n.env*\n.dev.vars*\n'
+    + (native ? '.build/\n.swiftpm/\n.gradle/\n.kotlin/\nbuild/\ntarget/\n' : ''))
   // Don't install in a parent workspace, even when creating a nested project.
   write('pnpm-workspace.yaml', 'packages: []\n')
   if (ui) {
     files('web')
     files(ui)
   } else cpSync(join(import.meta.dirname, source ? 'import.ts' : 'local.ts'), join(dir, 'main.ts'))
+  if (native) {
+    files(source ? 'imported' : 'tasks')
+    nativeFiles(relative(dir, root).split(sep).join('/'), write)
+  }
   const targets = native ? 'typescript,swift,kotlin,rust' : 'typescript'
   if (source) mofu('pull', '--from', source, '--targets', targets)
   else mofu('init', '--local', '--targets', targets)
@@ -114,6 +121,7 @@ function main() {
   console.log('\nReady in ' + positionals[0])
   console.log('cd ' + "'" + positionals[0].replaceAll("'", "'\\''") + "'")
   console.log(values.ui ? 'pnpm dev' : 'pnpm start')
+  if (values.native) console.log('Try a native client with pnpm swift, pnpm kotlin or pnpm rust.')
   if (values.from) console.log('The app opens an empty, in-memory database. Your source data was left in place.')
 }
 

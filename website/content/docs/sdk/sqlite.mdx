@@ -5,7 +5,7 @@ description: Infer a schema, preserve the existing file and turn on sync in stag
 
 Start with a consistent backup and run the first upgrade on a disposable copy. If the app uses WAL, use SQLite's online backup facility or close all writers and checkpoint first. Copying just the main file can omit recent commits.
 
-To try your own database outside the checkout, run [`pnpm starter ../imported --from ../app.sqlite`](/docs/guides/set-up#choose-a-starter) from the installed repository. It runs `pull`, verifies the baseline on a temporary copy and generates a local TypeScript project. Add `--native` to include all four clients.
+To try your own database outside the checkout, run [`pnpm starter ../imported --from ../app.sqlite`](/docs/guides/set-up#choose-a-starter) from the installed repository. It runs `pull`, verifies the baseline on a temporary copy and generates a local TypeScript project. Add `--native` to [run all four clients](/docs/guides/set-up#run-the-native-clients) against the imported schema in memory.
 
 ## Try a populated file
 

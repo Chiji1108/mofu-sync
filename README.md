@@ -15,7 +15,7 @@ cd ../tasks
 pnpm start
 ```
 
-This saves a task to SQLite without login or a server. Add `--native` to generate Swift, Kotlin and Rust too. For a browser app, use `pnpm starter ../board --ui vue` and run `pnpm dev` inside the new directory. [Choose React, Vue, Svelte, Solid or an existing SQLite file](website/content/docs/guides/set-up.mdx). Keep the checkout alongside the app while packages are linked locally.
+This saves a task to SQLite without login or a server. Add `--native` to generate runnable SwiftPM, Gradle and Cargo projects too. In the new directory, run `pnpm swift`, `pnpm kotlin` or `pnpm rust` with the corresponding [toolchain](native/README.md). For a browser app, use `pnpm starter ../board --ui vue` and run `pnpm dev` inside the new directory. [Choose React, Vue, Svelte, Solid or an existing SQLite file](website/content/docs/guides/set-up.mdx). Keep the checkout alongside the app while packages are linked locally.
 
 ## Try two devices
 

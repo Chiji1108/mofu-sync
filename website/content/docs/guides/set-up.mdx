@@ -44,13 +44,102 @@ Run one command from the Mofu checkout. Each creates a **new directory**, instal
 | `pnpm starter ../board --ui solid` | Solid and `@mofu-sync/solid` | `pnpm dev` |
 | `pnpm starter ../imported --from ../app.sqlite` | [Existing SQLite schema and a baseline](/docs/sdk/sqlite) | `pnpm start` |
 
-Add `--native` to any command to also generate Swift, Kotlin and Rust. Follow [native setup](/docs/sdk/clients) to add the runtime and generated file to your application. Choose package names and output paths in `mofu.config.ts`. Relative paths resolve from that file.
+Add `--native` to any command to [run Swift, Kotlin and Rust](#run-the-native-clients) from the same schema. Choose package names and output paths in `mofu.config.ts`. Relative paths resolve from that file.
 
 The [browser starters](/docs/sdk/browser) open a database by filename. Try adding a task, changing its checkbox and reloading the page. Look in `tasks.ts` for the insert and partial update. The component observes the ordered query with `useQuery`. Use `pnpm build` for a static build. Browser storage belongs to the origin. Applications on the same host and port should use different filenames if they have different schemas.
 
 `--from` reads the existing schema and runs `mofu check --from … --preserve-data` on a temporary copy. It creates a Node project whose entry point opens the imported schema in memory with no rows. The original file stays in place. Review the imported SQL, warnings and inferred types before opening a backup with the generated SDK.
 
 Keep the checkout at the same relative path as the app. The `link:` dependencies in `package.json` refer to it. Use the same revision on other machines, or update the links and reinstall after moving a folder. To run the CLI in an existing TypeScript package, link `@mofu-sync/orm` from `packages/orm` and `@mofu-sync/cli` from `packages/cli`. Start with `pnpm exec mofu init --local` or [`mofu pull`](/docs/sdk/sqlite).
+
+## Run the native clients
+
+```sh
+pnpm starter ../tasks --native
+cd ../tasks
+```
+
+Run just the client you want. Each entry point opens its own database, saves the task by primary key and prints the pending titles. Run it again to see a single “Buy tea”. A local run needs no network after the build dependencies are cached.
+
+| Command | Build tools used in this checkout | File |
+| --- | --- | --- |
+| `pnpm start` | Node 26 and pnpm 12 | `tasks.sqlite` |
+| `pnpm swift` | SwiftPM with Swift 6.1+ on macOS 14+ | `tasks-swift.sqlite` |
+| `pnpm kotlin` | Gradle 9.9.4 and JDK 25 | `tasks-kotlin.sqlite` |
+| `pnpm rust` | Cargo and Rust 1.100 | `tasks-rust.sqlite` |
+
+<Tabs items={['Swift', 'Kotlin', 'Rust']}>
+<Tab value="Swift">
+
+```swift title="starter/tasks/swift/main.swift"
+import AppModels
+import Foundation
+import MofuSync
+
+let db = try MofuDatabase(schema: Sync.schema, file: URL(fileURLWithPath: "tasks-swift.sqlite"))
+let now = Int64(Date().timeIntervalSince1970 * 1000)
+let task = try await db.upsert(Todos.input(id: "a", title: "Buy tea", createdAt: now))
+print(task.done)
+
+let pending = db.from(Todos.table).where(Todos.done.eq(false)).orderBy(Todos.createdAt.asc)
+for row in try await pending.all() {
+  print(row.title)
+}
+```
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin title="starter/tasks/kotlin/Main.kt"
+import app.generated.Sync
+import app.generated.Todos
+import dev.mofusync.*
+import java.io.File
+
+suspend fun main() {
+    MofuDatabase.open(Sync.schema, File("tasks-kotlin.sqlite")).use { db ->
+        val task = db.upsert(Todos.input("a", "Buy tea", System.currentTimeMillis()))
+        println(task.done)
+
+        val pending = db.from(Todos).where(Todos.done eq false).orderBy(Todos.createdAt.asc())
+        for (row in pending.all()) println(row.title)
+    }
+}
+```
+
+</Tab>
+<Tab value="Rust">
+
+```rust title="starter/tasks/rust/main.rs"
+#[path = "../generated/mofu.rs"]
+mod generated;
+
+use generated::{SCHEMA, todos};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let db = SCHEMA.open("tasks-rust.sqlite")?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+    let task = db.upsert(todos::input("a", "Buy tea", now.try_into()?))?;
+    println!("{}", task.done);
+
+    let pending = db
+        .from(todos::TABLE)
+        .filter(todos::DONE.eq(false))
+        .order_by(todos::CREATED_AT.asc());
+    for row in pending.all()? {
+        println!("{}", row.title);
+    }
+    Ok(())
+}
+```
+
+</Tab>
+</Tabs>
+
+For an existing SQLite app use `pnpm starter ../imported --native --from ../app.sqlite`. In that project the same commands recreate the schema in memory and print its table names. They never open the original file. Follow [the import guide](/docs/sdk/sqlite) to test a populated backup.
+
+The native examples are command-line programs. For an app or widget, [link the runtime and generated models](/docs/sdk/clients) in your project. Keep the checkout at the same relative path or update the local paths in `Package.swift`, `settings.gradle.kts` and `Cargo.toml`.
 
 ## Evolve the schema
 
