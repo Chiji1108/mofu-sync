@@ -187,6 +187,27 @@ pub struct Filter<R> {
     marker: PhantomData<R>,
 }
 impl<R> Filter<R> {
+    /// Used by generated full-text filters. Never interpolate a user's
+    /// string as FTS syntax. Trigrams require at least three scalar values.
+    #[doc(hidden)]
+    pub fn search(term: &str, sql: &str, short: Option<(&str, usize)>) -> Self {
+        let build = |sql: &str, args| Self {
+            sql: sql.into(),
+            args,
+            marker: PhantomData,
+        };
+        if term.is_empty() || term.contains('\0') {
+            return build("0", vec![]);
+        }
+        if let Some((fallback, count)) = short
+            && term.chars().take(3).count() < 3
+        {
+            return build(fallback, vec![Ok(SqlValue::Text(term.into())); count]);
+        }
+        let suffix = if short.is_some() { "" } else { "*" };
+        let phrase = format!("\"{}\"{suffix}", term.replace('"', "\"\""));
+        build(sql, vec![Ok(SqlValue::Text(phrase))])
+    }
     fn combine(mut self, op: &str, other: Self) -> Self {
         self.sql = format!("({} {op} {})", self.sql, other.sql);
         self.args.extend(other.args);

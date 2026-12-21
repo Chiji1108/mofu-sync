@@ -840,3 +840,56 @@ fn pages_use_exact_partition_ids_on_legacy_columns() -> Result<()> {
     assert!(!page.has_more_local);
     Ok(())
 }
+
+#[tokio::test]
+async fn full_text_search_reopens_and_tracks_external_changes() -> Result<()> {
+    use generated::{MofuInserts, MofuScopes};
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("search.db");
+    let writer = SCHEMA.open(&file)?;
+    let home = writer.notebook("home")?;
+    home.insert_notes("one", "東京駅前")?;
+    writer.notebook("work")?.insert_notes("other", "東京駅")?;
+    home.from(notes::TABLE)
+        .filter(notes::ID.eq("one".to_string()))
+        .update([notes::DRAFT.set(Some("🦊A".into()))])?;
+    let reader = SCHEMA.open(&file)?;
+    let mine = reader.notebook("home")?;
+    let mut stream = mine
+        .from(notes::TABLE)
+        .filter(notes::search("東京駅"))
+        .watch();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let original = stream.next().await?;
+        assert_eq!(original.len(), 1);
+        assert_eq!(original[0].id, "one");
+        for term in ["東", "東京", "🦊a"] {
+            assert_eq!(
+                mine.from(notes::TABLE)
+                    .filter(notes::search(term))
+                    .count()?,
+                1
+            );
+        }
+        for term in ["", "東京駅\" OR \"", "\0"] {
+            assert_eq!(
+                mine.from(notes::TABLE)
+                    .filter(notes::search(term))
+                    .count()?,
+                0
+            );
+        }
+        let row = home
+            .from(notes::TABLE)
+            .filter(notes::ID.eq("one".to_string()));
+        row.update([notes::TITLE.set("Tea".to_string())])?;
+        assert!(stream.next().await?.is_empty());
+        writer.execute("UPDATE notes SET draft='東京駅' WHERE id='one'", [])?;
+        assert_eq!(stream.next().await?[0].title, "Tea");
+        row.delete()?;
+        assert!(stream.next().await?.is_empty());
+        Ok(())
+    })
+    .await
+    .unwrap()
+}

@@ -1,0 +1,109 @@
+---
+title: Full-text search
+description: Search local text with SQLite FTS5, including private columns that never sync.
+---
+
+Use `search` for a table whose text should be searchable offline. The Notes example matches the shared title and the device-only draft. A search reads the current SQLite snapshot. It never issues a network request.
+
+## Define the index
+
+```ts title="notes/mofu.schema.ts"
+notes: table(
+  {
+    id: text(),
+    title: text().max(200),
+    // ...
+    draft: text().max(2000).nullable().local(),
+  },
+  {
+    key: 'id',
+    sync: 'notebook',
+    indexes: { notes_by_title: ['title'] },
+    search: { columns: ['title', 'draft'], tokenizer: 'trigram' },
+  },
+),
+```
+
+The same option works on a local table without `sync`. Each table accepts one search index over one or more plain text columns. It requires a non-null primary key. Composite keys and `WITHOUT ROWID` tables work.
+
+Run `mofu migrate --name add_search` from your project. Mofu generates the index, fills it from existing rows and installs triggers to maintain it on insert, update and delete. It also generates a typed filter in each client SDK. Inspect the plan with `mofu migrate --dry-run` before applying it. Changing the tokenizer or indexed columns rebuilds the search index, which takes time and additional disk space.
+
+## Choose what counts as a match
+
+| Tokenizer | Input | Matches |
+| --- | --- | --- |
+| `unicode61` (default) | `cafe cen` | A phrase with a prefix on the last word, such as `Café Central` |
+| `trigram` | `東京駅` | A substring anywhere in a field, such as `新東京駅前` |
+| `trigram` | `東京` | A one- or two-scalar substring using a scan of the selected rows |
+
+A phrase must match within one column. Quotation marks and operators in the input are treated as text. Empty strings and strings containing NUL match nothing. Omit the filter to display every row when the search box is empty. For short trigram queries, SQLite `lower` folds ASCII case. No language-specific word segmentation or Unicode normalization runs in the SDK.
+
+## Observe results
+
+Run `pnpm --dir examples/notes search` for a local example or [open the notebook in four frameworks](/docs/sdk/browser). The selected notebook limits the results even if another notebook contains the same words.
+
+<Tabs items={['TypeScript', 'Swift', 'Kotlin', 'Rust']}>
+<Tab value="TypeScript">
+
+```ts title="notes/search.ts"
+const matches = home.from(notes).where(notes.search('東京駅')).orderBy(notes.c.title.asc())
+assert.deepEqual((await matches.all()).map(n => n.id), ['a'])
+
+const results = matches.watch()
+const stop = results.subscribe(() => {
+  if (results.current.state === 'ready') console.log(results.current.value.map(n => n.title))
+})
+```
+
+Call `stop()` when the consumer is finished.
+
+</Tab>
+<Tab value="Swift">
+
+```swift
+let request = Notes.table.where(Notes.search("東京駅"))
+for try await matches in home.watch(request) {
+  print(matches.map(\.title))
+}
+```
+
+A SwiftUI view can replace the request when its input changes.
+
+```swift title="notes/clients/NotesList.swift"
+private struct Results: View {
+  @MofuQuery private var notes: [NotesRow]
+
+  init(_ term: String) {
+    let rows = Notes.table.orderBy(Notes.title.asc)
+    _notes = MofuQuery(term.isEmpty ? rows : rows.where(Notes.search(term)))
+  }
+  // ...
+}
+```
+
+</Tab>
+<Tab value="Kotlin">
+
+```kotlin
+val matches = home.from(Notes).where(Notes.search("東京駅"))
+matches.watch().collect { rows -> println(rows.map { it.title }) }
+```
+
+</Tab>
+<Tab value="Rust">
+
+```rust
+let mut matches = home.from(notes::TABLE).filter(notes::search("東京駅")).watch();
+let rows = matches.next().await?;
+```
+
+</Tab>
+</Tabs>
+
+A filter composes with `where`, sorting, projections and pagination. Choose an explicit sort order for a stable list. If the table syncs partially, the result covers only the rows present on this device.
+
+## Check your SQLite build
+
+Every process writing this database needs [SQLite FTS5](https://www.sqlite.org/fts5.html), including any older app, widget or SQL tool that writes indexed rows. The trigram tokenizer also has to be present when selected. A build without the required SQLite features cannot apply the migration. Projects that omit `search` create no FTS tables.
+
+The index stores another copy of the indexed text in the database. Treat backups and exports with the same care as the original data. Use regular `UPDATE` or `ON CONFLICT DO UPDATE` for writes through another ORM. SQLite `REPLACE` can delete a different row without firing its delete triggers. Avoid manipulating Mofu's internal index tables directly.

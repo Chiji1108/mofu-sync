@@ -1,6 +1,6 @@
 <Stage n="1" title="Define a notebook once">
 
-In the [Notes example](/docs/sdk), each notebook syncs separately. The title, view count and tags travel with a note. Its draft stays on this device. [Validate a form](/docs/sdk/validation) with the same field rules that protect SQLite and the actor.
+In the [Notes example](/docs/sdk), each notebook syncs separately. The title, view count and tags travel with a note. Its draft stays on this device and appears in [local searches](/docs/sdk/search). [Validate a form](/docs/sdk/validation) with the same field rules that protect SQLite and the actor.
 
 ```ts title="notes/mofu.schema.ts"
 import { boolean, bytes, counter, integer, map, real, schema, set, table, text } from '@mofu-sync/orm/schema'
@@ -18,7 +18,12 @@ export default schema({
       rating: real().min(0).max(5).nullable(),
       draft: text().max(2000).nullable().local(),
     },
-    { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } },
+    {
+      key: 'id',
+      sync: 'notebook',
+      indexes: { notes_by_title: ['title'] },
+      search: { columns: ['title', 'draft'], tokenizer: 'trigram' },
+    },
   ),
   // ...
 })
@@ -129,7 +134,9 @@ Change the selected notebook and the view follows it. Each framework reads the s
 ```tsx title="notes/web/react/Notes.tsx"
 const [book, select] = useState('home')
 const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
-const { data, status } = useQuery(home?.from(notes).orderBy(notes.c.title.asc()))
+const [term, search] = useState('')
+const rows = home?.from(notes).orderBy(notes.c.title.asc())
+const { data, status } = useQuery(term ? rows?.where(notes.search(term)) : rows)
 const summary = useRequest(() => home?.request(overview), [home])
 ```
 
@@ -145,7 +152,20 @@ import NotesSchema
 import SwiftUI
 
 struct NotesList: View {
-  @MofuQuery(Notes.table.orderBy(Notes.title.asc)) private var notes
+  @State private var term = ""
+
+  var body: some View {
+    Results(term).searchable(text: $term)
+  }
+}
+
+private struct Results: View {
+  @MofuQuery private var notes: [NotesRow]
+
+  init(_ term: String) {
+    let rows = Notes.table.orderBy(Notes.title.asc)
+    _notes = MofuQuery(term.isEmpty ? rows : rows.where(Notes.search(term)))
+  }
 
   var body: some View {
     if let error = $notes.error {
@@ -161,7 +181,7 @@ struct NotesList: View {
 }
 ```
 
-Pass the notebook through the environment with `NotesList().mofu(home)`. Link the optional `MofuSwiftUI` product in the app.
+Pass the notebook through the environment with `NotesList().mofu(home).id(home)`. Link the optional `MofuSwiftUI` product in the app.
 
 </Tab>
 <Tab value="Vue">
@@ -170,7 +190,9 @@ Pass the notebook through the environment with `NotesList().mofu(home)`. Link th
 const props = defineProps<{ db: Database }>()
 const book = ref('home')
 const home = computed(() => book.value ? props.db.notebook(book.value) : null)
-const { data, status } = useQuery(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
+const term = ref('')
+const rows = computed(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
+const { data, status } = useQuery(() => term.value ? rows.value?.where(notes.search(term.value)) : rows.value)
 const summary = useRequest(() => home.value?.request(overview))
 ```
 
@@ -183,7 +205,9 @@ Read `data.value` in script, or `data` in the template. Vue follows the computed
 const { db }: { db: Database } = $props()
 let book = $state('home')
 const home = $derived(book ? db.notebook(book) : null)
-const list = useQuery(() => home?.from(notes).orderBy(notes.c.title.asc()))
+let term = $state('')
+const rows = $derived(home?.from(notes).orderBy(notes.c.title.asc()))
+const list = useQuery(() => term ? rows?.where(notes.search(term)) : rows)
 const summary = useRequest(() => home?.request(overview))
 ```
 
@@ -195,7 +219,9 @@ Use `list.data` and `list.status` in the template. Each getter reads the current
 ```tsx title="notes/web/solid/Notes.tsx"
 const [book, select] = createSignal('home')
 const home = createMemo(() => book() ? props.db.notebook(book()) : null)
-const { data, status } = useQuery(() => home()?.from(notes).orderBy(notes.c.title.asc()))
+const [term, search] = createSignal('')
+const rows = createMemo(() => home()?.from(notes).orderBy(notes.c.title.asc()))
+const { data, status } = useQuery(() => term() ? rows()?.where(notes.search(term())) : rows())
 const summary = useRequest(() => home()?.request(overview))
 ```
 

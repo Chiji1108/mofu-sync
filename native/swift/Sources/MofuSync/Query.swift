@@ -356,3 +356,15 @@ public final class MofuTransaction {
     try execute(sql, args)
   }
 }
+
+extension MofuFilter {
+  /// Called by a generated table with a local FTS5 index.
+  public static func search(_ term: String, matching sql: String, short: String? = nil, columns: Int = 1) -> Self {
+    guard !term.isEmpty && !term.utf8.contains(0) else { return .init(sql: "0", bound: []) }
+    if let short, term.unicodeScalars.prefix(3).count < 3 {
+      return .init(sql: short, bound: Array(repeating: .text(term), count: columns))
+    }
+    let phrase = "\"" + term.replacingOccurrences(of: "\"", with: "\"\"") + (short == nil ? "\"*" : "\"")
+    return .init(sql: sql, bound: [.text(phrase)])
+  }
+}

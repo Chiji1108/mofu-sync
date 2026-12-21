@@ -15,6 +15,17 @@ abstract class MofuTable<R>(
     internal val fieldRules = rules
     protected fun <T> column(name: String, codec: Codec<T>) = MofuColumn<R, T>(nameOfTable, name, codec)
 
+    /** Called by a generated table with a local FTS5 index. */
+    protected fun fullText(
+        term: String, match: String, short: String? = null, columns: Int = 1,
+    ): MofuFilter<R> {
+        if (term.isEmpty() || '\u0000' in term) return MofuFilter("0", emptyList())
+        if (short != null && term.length < 6 && term.codePointCount(0, term.length) < 3)
+            return MofuFilter(short, List(columns) { term })
+        val phrase = "\"" + term.replace("\"", "\"\"") + if (short == null) "\"*" else "\""
+        return MofuFilter(match, listOf(phrase))
+    }
+
     abstract fun read(row: MofuRow): R
 
     abstract fun write(row: R): List<Any?>

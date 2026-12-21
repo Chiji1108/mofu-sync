@@ -4,6 +4,7 @@
     "index",
     "local",
     "sql",
+    "search",
     "validation",
     "browser",
     "clients",

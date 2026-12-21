@@ -13,7 +13,12 @@ export default schema({
       rating: real().min(0).max(5).nullable(),
       draft: text().max(2000).nullable().local(),
     },
-    { key: 'id', sync: 'notebook', indexes: { notes_by_title: ['title'] } },
+    {
+      key: 'id',
+      sync: 'notebook',
+      indexes: { notes_by_title: ['title'] },
+      search: { columns: ['title', 'draft'], tokenizer: 'trigram' },
+    },
   ),
   comments: table(
     {

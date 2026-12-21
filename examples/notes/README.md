@@ -9,6 +9,8 @@ pnpm --dir examples/notes demo
 
 Run both commands at the repository root. The demo starts a temporary local Durable Object and opens separate SQLite databases for a phone and a laptop. Both finish with five views. Only the phone has the draft. No cloud credentials are required.
 
+Try [full-text search](search.ts) with `pnpm --dir examples/notes search`. The search box in the browser and SwiftUI examples looks in both the title and the private draft. The search index and draft stay on this device.
+
 ## Follow a write
 
 1. Edit [mofu.schema.ts](mofu.schema.ts). The [project](mofu.config.ts) selects the Worker and four client targets. The migration history and generated clients are included.

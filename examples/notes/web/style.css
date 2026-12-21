@@ -19,6 +19,7 @@ select { margin: 1.25rem 0 1rem; }
 form { gap: .5rem; }
 form button { background: var(--green); color: Canvas; font-weight: 600; padding-inline: 1.25rem; }
 input { flex: 1; min-width: 0; }
+input[type="search"] { display: block; box-sizing: border-box; width: 100%; margin-top: .75rem; }
 output, footer { display: block; color: var(--muted); font-size: .9rem; margin-top: 1.25rem; }
 ul { list-style: none; margin: .5rem 0; padding: 0; }
 li { border-bottom: 1px solid var(--line); }

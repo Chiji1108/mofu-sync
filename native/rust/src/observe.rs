@@ -73,6 +73,11 @@ impl Tracker {
                     tables.insert(table_name.to_owned());
                     Authorization::Allow
                 }
+                // FTS5 reads data_version on first use after reopening the file.
+                AuthAction::Pragma {
+                    pragma_name: "data_version",
+                    pragma_value: None,
+                } => Authorization::Allow,
                 AuthAction::Select | AuthAction::Function { .. } | AuthAction::Recursive => {
                     Authorization::Allow
                 }

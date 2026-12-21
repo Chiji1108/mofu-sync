@@ -1,3 +1,4 @@
+import { searchPlan } from './search.ts'
 import { queries } from './sql.ts'
 import { kotlinSQL, rustSQL, swiftSQL, typescriptSQL } from './sql-codegen.ts'
 import { resolve } from 'node:path'
@@ -53,6 +54,7 @@ function initial(c: ColumnIR, lang: 'kt' | 'swift') {
 function model(t: TableIR, server = false) {
   const row = modelType(t.name) + 'Row'
   const defaults = t.columns.filter((c) => c.nullable || c.default !== undefined).map((c) => q(c.name))
+  const search = !server && t.search ? searchPlan(t) : undefined
   const table = server ? 'serverTable' : 'defineTable'
   const args = server ? q(t) : 'schema, ' + q(t.name)
   const extra = codecs(t)
@@ -64,6 +66,7 @@ function model(t: TableIR, server = false) {
     'export const ' +
       top(t.name) +
       ' = ' +
+      (search ? 'searchable(' : '') +
       table +
       '<' +
       row +
@@ -78,7 +81,8 @@ function model(t: TableIR, server = false) {
       '(' +
       args +
       (extra.length ? ', { ' + extra.join(', ') + ' }' : '') +
-      ')',
+      ')' +
+      (search ? ', ' + q(search.match) + (search.short ? ', ' + q(search.short) + ', ' + search.count : '') + ')' : ''),
   ]
 }
 
@@ -114,6 +118,25 @@ function serverFile(b: Bundle, history: History) {
   ].join('\n')
 }
 
+function searchMethod(t: TableIR, language: 'swift' | 'kotlin' | 'rust') {
+  if (!t.search) return []
+  const { match, short, count } = searchPlan(t)
+  const row = modelType(t.name) + 'Row'
+  if (language === 'swift')
+    return [
+      `  public static func search(_ term: String) -> MofuFilter<${row}> {`,
+      `    .search(term, matching: ${sw(match)}${short ? ', short: ' + sw(short) + ', columns: ' + count : ''})`,
+      '  }',
+    ]
+  if (language === 'kotlin')
+    return [`    fun search(term: String) = fullText(term, ${kt(match)}${short ? ', ' + kt(short) + ', ' + count : ''})`]
+  return [
+    '    pub fn search(term: &str) -> mofu_sync::Filter<Row> {',
+    `        mofu_sync::Filter::search(term, ${sw(match)}, ${short ? 'Some((' + sw(short) + ', ' + count + '))' : 'None'})`,
+    '    }',
+  ]
+}
+
 function typescript(b: Bundle, hasQueries: boolean) {
   const tables = b.schema.tables
   const uses = new Set(tables.flatMap((t) => t.columns.map((c) => c.kind)))
@@ -128,6 +151,7 @@ function typescript(b: Bundle, hasQueries: boolean) {
   ]
   return [
     header,
+    ...(tables.some(t => t.search) ? ["import { searchable } from '@mofu-sync/orm/search'"] : []),
     ...(hasQueries ? ["import * as mofuSql from '@mofu-sync/orm/sql'"] : []),
     `import { defineTable, openDatabase, ${imports.join(', ')} } from '@mofu-sync/orm'`,
     '',
@@ -203,6 +227,7 @@ function swift(t: TableIR, tables: TableIR[]) {
           '  }',
         ]
       : []),
+    ...searchMethod(t, 'swift'),
     ...swiftRelations(t, tables),
     ...col.map((c) => `  public static let ${member(c.name)} = MofuColumn<${row}, ${type(c, 1)}>(${sw(c.name)})`),
     '}',
@@ -329,6 +354,7 @@ function kotlin(t: TableIR, tables: TableIR[]) {
     ...fieldRules(t, 'kotlin'),
     '    ),',
     ') {',
+    ...searchMethod(t, 'kotlin'),
     ...kotlinRelations(t, tables),
     ...col.map((c) => `    val ${member(c.name)} = column(${kt(c.name)}, ${codec(c)})`),
     `    fun input(${requiredInput(t).map(c => member(c.name) + ': ' + type(c, 2)).join(', ')}) = MofuInput(this)`,
@@ -441,6 +467,7 @@ function rust(t: TableIR, tables: TableIR[]) {
           '    }',
         ]
       : []),
+    ...searchMethod(t, 'rust'),
     ...rustRelations(t, tables),
     ...col.map(
       (c) =>

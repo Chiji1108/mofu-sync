@@ -6,7 +6,9 @@ import { overview, save, visit, type Database } from '../notebook.ts'
 export function Notes({ db }: { db: Database }) {
   const [book, select] = useState('home')
   const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
-  const { data, status } = useQuery(home?.from(notes).orderBy(notes.c.title.asc()))
+  const [term, search] = useState('')
+  const rows = home?.from(notes).orderBy(notes.c.title.asc())
+  const { data, status } = useQuery(term ? rows?.where(notes.search(term)) : rows)
   const summary = useRequest(() => home?.request(overview), [home])
   return (
     <>
@@ -19,6 +21,7 @@ export function Notes({ db }: { db: Database }) {
         <input aria-label="Note title" placeholder="Write a note" disabled={!home} required />
         <button disabled={!home}>Add</button>
       </form>
+      <input type="search" aria-label="Search notes" placeholder="Search title or draft" value={term} onChange={e => search(e.currentTarget.value)} disabled={!home} />
       <output>{summary.state === 'ready' ? summary.value : summary.state}</output>
       <ul data-status={status}>
         {data.map(note => (

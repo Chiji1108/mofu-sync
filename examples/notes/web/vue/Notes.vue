@@ -7,7 +7,9 @@ import { overview, save, visit, type Database } from '../notebook.ts'
 const props = defineProps<{ db: Database }>()
 const book = ref('home')
 const home = computed(() => book.value ? props.db.notebook(book.value) : null)
-const { data, status } = useQuery(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
+const term = ref('')
+const rows = computed(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
+const { data, status } = useQuery(() => term.value ? rows.value?.where(notes.search(term.value)) : rows.value)
 const summary = useRequest(() => home.value?.request(overview))
 </script>
 
@@ -21,6 +23,7 @@ const summary = useRequest(() => home.value?.request(overview))
     <input aria-label="Note title" placeholder="Write a note" :disabled="!home" required />
     <button :disabled="!home">Add</button>
   </form>
+  <input type="search" aria-label="Search notes" placeholder="Search title or draft" v-model="term" :disabled="!home" />
   <output>{{ summary.state === 'ready' ? summary.value : summary.state }}</output>
   <ul :data-status="status">
     <li v-for="note in data" :key="note.id">

@@ -15,7 +15,7 @@ pnpm --dir examples/notes exec mofu generate
 pnpm --dir examples/notes/web dev
 ```
 
-Open the URL printed by Vite. Add a note in **React**. Open **Vue** in another tab and click the same note. Both tabs show one more view. Switch to **Work** to change notebooks, or **Close notebook** to pause the queries. Reload to see the saved rows.
+Open the URL printed by Vite. Add a note in **React**. Open **Vue** in another tab and click the same note. Both tabs show one more view. Search the title or a private draft with the [local index](/docs/sdk/search). The counts still cover the whole notebook. Switch to **Work** to change notebooks, or **Close notebook** to pause the queries. Reload to see the saved rows.
 
 ## Open a file
 
@@ -54,7 +54,9 @@ import { useQuery, useRequest } from '@mofu-sync/react'
 // ...
 const [book, select] = useState('home')
 const home = useMemo(() => book ? db.notebook(book) : null, [db, book])
-const { data, status } = useQuery(home?.from(notes).orderBy(notes.c.title.asc()))
+const [term, search] = useState('')
+const rows = home?.from(notes).orderBy(notes.c.title.asc())
+const { data, status } = useQuery(term ? rows?.where(notes.search(term)) : rows)
 const summary = useRequest(() => home?.request(overview), [home])
 ```
 
@@ -69,7 +71,9 @@ import { useQuery, useRequest } from '@mofu-sync/vue'
 const props = defineProps<{ db: Database }>()
 const book = ref('home')
 const home = computed(() => book.value ? props.db.notebook(book.value) : null)
-const { data, status } = useQuery(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
+const term = ref('')
+const rows = computed(() => home.value?.from(notes).orderBy(notes.c.title.asc()))
+const { data, status } = useQuery(() => term.value ? rows.value?.where(notes.search(term.value)) : rows.value)
 const summary = useRequest(() => home.value?.request(overview))
 ```
 
@@ -84,7 +88,9 @@ import { useQuery, useRequest } from '@mofu-sync/svelte'
 const { db }: { db: Database } = $props()
 let book = $state('home')
 const home = $derived(book ? db.notebook(book) : null)
-const list = useQuery(() => home?.from(notes).orderBy(notes.c.title.asc()))
+let term = $state('')
+const rows = $derived(home?.from(notes).orderBy(notes.c.title.asc()))
+const list = useQuery(() => term ? rows?.where(notes.search(term)) : rows)
 const summary = useRequest(() => home?.request(overview))
 ```
 
@@ -98,7 +104,9 @@ import { useQuery, useRequest } from '@mofu-sync/solid'
 // ...
 const [book, select] = createSignal('home')
 const home = createMemo(() => book() ? props.db.notebook(book()) : null)
-const { data, status } = useQuery(() => home()?.from(notes).orderBy(notes.c.title.asc()))
+const [term, search] = createSignal('')
+const rows = createMemo(() => home()?.from(notes).orderBy(notes.c.title.asc()))
+const { data, status } = useQuery(() => term() ? rows()?.where(notes.search(term())) : rows())
 const summary = useRequest(() => home()?.request(overview))
 ```
 

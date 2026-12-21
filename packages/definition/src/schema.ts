@@ -17,6 +17,7 @@ export type TableIR = {
   key: string[]
   indexes: { name: string; columns: string[] }[]
   sync?: Sync<string>
+  search?: { columns: string[]; tokenizer: 'unicode61' | 'trigram' }
 }
 export type ColumnKind = 'text' | 'integer' | 'real' | 'boolean' | 'bytes' | 'counter' | 'set' | 'map' | 'attachment'
 export type ColumnIR = {
@@ -41,6 +42,8 @@ export function table<C extends string, const A extends string = never>(
   options: {
     key: NoInfer<C> | NoInfer<C>[]
     indexes?: Record<string, NoInfer<C | A>[]>
+    /** Optional local full-text index. No search data is copied to an actor. */
+    search?: { columns: NoInfer<C>[]; tokenizer?: 'unicode61' | 'trigram' }
     sync?: A | (Sync<NoInfer<C>> & { actor: A })
   },
 ): Table {
@@ -51,6 +54,7 @@ export function table<C extends string, const A extends string = never>(
     columns: fields,
     key: Array.isArray(options.key) ? options.key : [options.key],
     indexes: Object.entries(options.indexes ?? {}).map(([name, columns]) => ({ name, columns })),
+    ...(options.search && { search: { columns: options.search.columns, tokenizer: options.search.tokenizer ?? 'unicode61' } }),
     ...(sync && { sync }),
   }
 }
@@ -122,6 +126,21 @@ export function validateSchema(ir: SchemaIR) {
     for (const names of [t.key, ...t.indexes.map((i) => i.columns)]) {
       distinct(names, t.name)
       names.forEach(field)
+    }
+    if (t.search !== undefined) {
+      const search = t.search
+      if (!search || !Array.isArray(search.columns) || !search.columns.length ||
+          !['unicode61', 'trigram'].includes(search.tokenizer) ||
+          Object.keys(search).some(key => key !== 'columns' && key !== 'tokenizer'))
+        fail('search requires one or more text columns and a unicode61 or trigram tokenizer')
+      if (!t.key.length || t.key.some(k => field(k).nullable))
+        fail('full-text search requires a non-null primary key')
+      distinct(search.columns, t.name + ' search')
+      for (const name of search.columns) {
+        const c = field(name)
+        if (name === t.sync?.actor || c.kind !== 'text' || c.extension || c.logical)
+          fail('search column "' + name + '" must contain plain text')
+      }
     }
     for (const i of t.indexes) if (!i.columns.length || /^_?mofu_|^sqlite_/i.test(i.name)) fail(`invalid index "${i.name}"`)
     for (const c of t.columns) {

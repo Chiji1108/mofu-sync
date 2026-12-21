@@ -1,3 +1,4 @@
+import { searchChanges, verifySearch } from './search.ts'
 import { renamePlan, type Rename } from './rename.ts'
 import { columnChecks, constrain, verifyChecks } from './constraints.ts'
 import { createHash } from 'node:crypto'
@@ -78,6 +79,8 @@ function tupleIndexes(ir: SchemaIR) {
  * missing name. A migration that could lose rows needs an explicit plan. */
 export function difference(original: SchemaIR, after: SchemaIR, renames: Rename[] = []): string[] {
   const { previous: before, statements } = renamePlan(original, after, renames)
+  const search = searchChanges(original, after)
+  statements.unshift(...search.drop)
   const refuse = (object: string) => {
     throw new Error(
       `Cannot safely migrate ${object}. For a local rename use --rename old=new or --rename table.old=new. Otherwise add a new nullable column or table, migrate its values explicitly and keep the original until verified. For a device rebuild you can supply reviewed SQL with --device-sql <file>.`,
@@ -116,6 +119,7 @@ export function difference(original: SchemaIR, after: SchemaIR, renames: Rename[
     next = tupleIndexes(after)
   for (const [name, v] of old) if (next.get(name) !== v) statements.push('DROP INDEX ' + quote(name))
   for (const [name, v] of next) if (old.get(name) !== v) statements.push(v)
+  statements.push(...search.create)
   return statements
 }
 
@@ -275,6 +279,7 @@ export function verifyDatabase(db: DatabaseSync, schema: SchemaIR, steps: Migrat
       throw new Error('Migrations do not create expression index ' + name)
   }
   for (const t of schema.tables) {
+    verifySearch(db, t)
     const fields = db.prepare('SELECT * FROM pragma_table_info(?) ORDER BY pk').all(t.name)
     if (
       !equal(

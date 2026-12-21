@@ -205,6 +205,8 @@ Select a single column or a tuple of two to six fields. This query yields `(bool
 
 Include each plain selected column in `groupBy` when aggregating. Repeat the grouping method for multiple keys in Swift or Rust. Mofu checks the built-in expressions when preparing the query. Use [typed SQL](/docs/sdk/sql) for wider named results, computed grouping keys or `HAVING`.
 
+For fast local text matching across multiple fields, declare a [search index](/docs/sdk/search).
+
 ## Add sync later
 
 Changes to scoped rows are tracked in the local transaction even without a client connection. A row with a null actor stays private. Choose the account, [assign existing rows intentionally](/docs/guides/existing-data) and open a [connected client](/docs/sdk/clients). Use a separate file for each account. A local transaction can sync as several changes. Use the scope's `atomic` operation when all shared changes need one server decision.

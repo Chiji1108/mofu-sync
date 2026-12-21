@@ -90,6 +90,13 @@
           ]
         }
       ],
+      "search": {
+        "columns": [
+          "title",
+          "draft"
+        ],
+        "tokenizer": "trigram"
+      },
       "sync": {
         "actor": "notebook"
       }

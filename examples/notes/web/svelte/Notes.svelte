@@ -6,7 +6,9 @@
   const { db }: { db: Database } = $props()
   let book = $state('home')
   const home = $derived(book ? db.notebook(book) : null)
-  const list = useQuery(() => home?.from(notes).orderBy(notes.c.title.asc()))
+  let term = $state('')
+  const rows = $derived(home?.from(notes).orderBy(notes.c.title.asc()))
+  const list = useQuery(() => term ? rows?.where(notes.search(term)) : rows)
   const summary = useRequest(() => home?.request(overview))
 </script>
 
@@ -19,6 +21,7 @@
   <input aria-label="Note title" placeholder="Write a note" disabled={!home} required />
   <button disabled={!home}>Add</button>
 </form>
+<input type="search" aria-label="Search notes" placeholder="Search title or draft" bind:value={term} disabled={!home} />
 <output>{summary.current.state === 'ready' ? summary.current.value : summary.current.state}</output>
 <ul data-status={list.status}>
   {#each list.data as note (note.id)}

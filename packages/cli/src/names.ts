@@ -72,6 +72,7 @@ export const top = (s: string) =>
     'tables',
     'bundle',
     'defineTable',
+    'searchable',
     'openDatabase',
     'actors',
     'serverTable',

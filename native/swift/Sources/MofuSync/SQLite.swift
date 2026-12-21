@@ -54,6 +54,9 @@ private func recordReads(
     let tables = Unmanaged<TablesRead>.fromOpaque(context).takeUnretainedValue()
     tables.names.insert(String(cString: first))
     return SQLITE_OK
+  // FTS5 checks this read-only pragma when it opens a virtual table.
+  case SQLITE_PRAGMA where second == nil && first.map({ String(cString: $0) }) == "data_version":
+    return SQLITE_OK
   case SQLITE_SELECT, SQLITE_FUNCTION, SQLITE_RECURSIVE:
     return SQLITE_OK
   default:

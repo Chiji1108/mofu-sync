@@ -17,6 +17,14 @@ const pages = frameworks.map(name => {
     matches: (expected: string[], count = 0) =>
       JSON.stringify(rows()) === JSON.stringify(expected) && status() === 'ready' &&
       summary() === `${expected.length} notes · ${count} comments`,
+    filtered: (expected: string[]) => JSON.stringify(rows()) === JSON.stringify(expected) && status() === 'ready',
+    search: (term: string) => {
+      const input = frame.contentDocument!.querySelector<HTMLInputElement>('input[type=search]')!
+      // Use the browser setter, even for a React-controlled input.
+      const view = frame.contentDocument!.defaultView!
+      Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, 'value')!.set!.call(input, term)
+      input.dispatchEvent(new view.Event('input', { bubbles: true }))
+    },
     idle: () => !rows().length && status() === 'idle' && summary() === 'idle',
     add: (title: string) => {
       element('input')!.value = title
@@ -56,6 +64,17 @@ async function run() {
     await home.insert(comments, { id: 'c1', note: '1', body: 'Good' })
     all.unshift('Apple 0')
     await until('raw SQL and a second table', () => pages.every(page => page.matches(all, 1)))
+    for (const page of pages) page.search('ppl')
+    await until('FTS5 search on each tab', () => pages.every(page => page.filtered(['Apple 0'])))
+    for (const page of pages) page.search('東京')
+    await until('short search starts empty', () => pages.every(page => page.filtered([])))
+    await db.sql`UPDATE notes SET draft = ${'東京駅前'} WHERE id = ${'1'}`
+    await until('local draft updates short matches', () => pages.every(page => page.filtered(['Apple 0'])))
+    for (const page of pages) page.search('東京駅')
+    await db.sql`UPDATE notes SET draft = NULL WHERE id = ${'1'}`
+    await until('trigram removal in all views', () => pages.every(page => page.filtered([])))
+    for (const page of pages) page.search('')
+    await until('clear search', () => pages.every(page => page.matches(all, 1)))
     for (const page of pages) {
       page.select('work')
       await until(page.name + ' changes scope', () => page.matches([]))

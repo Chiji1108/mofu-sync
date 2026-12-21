@@ -7,7 +7,9 @@ import { overview, save, visit, type Database } from '../notebook.ts'
 export function Notes(props: { db: Database }) {
   const [book, select] = createSignal('home')
   const home = createMemo(() => book() ? props.db.notebook(book()) : null)
-  const { data, status } = useQuery(() => home()?.from(notes).orderBy(notes.c.title.asc()))
+  const [term, search] = createSignal('')
+  const rows = createMemo(() => home()?.from(notes).orderBy(notes.c.title.asc()))
+  const { data, status } = useQuery(() => term() ? rows()?.where(notes.search(term())) : rows())
   const summary = useRequest(() => home()?.request(overview))
   const label = createMemo(() => {
     const current = summary()
@@ -24,6 +26,7 @@ export function Notes(props: { db: Database }) {
         <input aria-label="Note title" placeholder="Write a note" disabled={!home()} required />
         <button disabled={!home()}>Add</button>
       </form>
+      <input type="search" aria-label="Search notes" placeholder="Search title or draft" value={term()} onInput={e => search(e.currentTarget.value)} disabled={!home()} />
       <output>{label()}</output>
       <ul data-status={status()}>
         <For each={data()}>{note => (
