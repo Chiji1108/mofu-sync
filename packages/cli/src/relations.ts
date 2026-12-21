@@ -1,4 +1,5 @@
 import type { TableIR } from '@mofu-sync/definition/schema'
+import { codec, type } from './codecs.ts'
 import { kt, member, modelType, q, rustMember, sw, top, upper } from './names.ts'
 
 const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"'
@@ -8,9 +9,11 @@ const names = (t: TableIR) => t.columns.map((c) => c.name)
  * remain unambiguous (including self-references), so SQLite can apply the
  * original WHERE, ORDER BY, LIMIT and OFFSET to a single indexed query. */
 export function relations(table: TableIR, tables: TableIR[]) {
-  return table.columns.flatMap(({ name, logical }, column) => {
-    if (logical?.type !== 'ref') return []
-    const target = tables.find((t) => t.name === logical.table)!
+  return table.columns.flatMap((field, column) => {
+    const { name, logical, references } = field
+    const relatedTable = logical?.type === 'ref' ? logical.table : references
+    if (relatedTable === undefined) return []
+    const target = tables.find((t) => t.name === relatedTable)!
     const key = target.key.find((k) => k !== target.sync?.actor)!
     const source = names(table)
     const fields = names(target)
@@ -38,7 +41,7 @@ export function relations(table: TableIR, tables: TableIR[]) {
     return [
       {
         name,
-        type: logical.name,
+        id: { ...field, nullable: false },
         sql,
         column,
         index,
@@ -59,7 +62,7 @@ export function tsRelations(tables: TableIR[]) {
       '  ' + top(t.name) + ': {',
       ...refs.map(
         (r) =>
-          `    ${member(r.name)}: new Reference<${r.row}, ${r.related}, ${r.type}>(${top(t.name)}, ${top(r.target)}, ${q(r.name)}, ${r.index}, ${q(r.prefix)}, ${q(r.sql)}),`,
+          `    ${member(r.name)}: new Reference<${r.row}, ${r.related}, ${type(r.id, 0)}>(${top(t.name)}, ${top(r.target)}, ${q(r.name)}, ${r.index}, ${q(r.prefix)}, ${q(r.sql)}),`,
       ),
       '  },',
     ]
@@ -70,20 +73,20 @@ export function tsRelations(tables: TableIR[]) {
 export function swiftRelations(t: TableIR, tables: TableIR[]) {
   return relations(t, tables).map(
     (r) =>
-      `  public static let ${member(r.name)}Relation = MofuReference<${r.row}, ${r.related}, ${r.type}>(${sw(r.sql)}, column: ${r.column}, key: ${r.index}, source: table, target: ${modelType(r.target)}.table)`,
+      `  public static let ${member(r.name)}Relation = MofuReference<${r.row}, ${r.related}, ${type(r.id, 1)}>(${sw(r.sql)}, column: ${r.column}, key: ${r.index}, source: table, target: ${modelType(r.target)}.table)`,
   )
 }
 
 export function kotlinRelations(t: TableIR, tables: TableIR[]) {
   return relations(t, tables).map(
     (r) =>
-      `    val ${member(r.name)}Relation get() = MofuReference<${r.row}, ${r.related}, ${r.type}>(${kt(r.sql)}, ${r.column}, ${r.index}, this, ${modelType(r.target)}, ${r.type}.codec)`,
+      `    val ${member(r.name)}Relation get() = MofuReference<${r.row}, ${r.related}, ${type(r.id, 2)}>(${kt(r.sql)}, ${r.column}, ${r.index}, this, ${modelType(r.target)}, ${codec(r.id)})`,
   )
 }
 
 export function rustRelations(t: TableIR, tables: TableIR[]) {
   return relations(t, tables).map(
     (r) =>
-      `    pub const ${upper(r.name)}_RELATION: mofu_sync::Reference<Row, super::${rustMember(r.target)}::Row, super::${r.type}> = mofu_sync::Reference::new(${sw(r.sql)}, ${r.column}, ${r.index}, TABLE, super::${rustMember(r.target)}::TABLE);`,
+      `    pub const ${upper(r.name)}_RELATION: mofu_sync::Reference<Row, super::${rustMember(r.target)}::Row, ${type(r.id, 3)}> = mofu_sync::Reference::new(${sw(r.sql)}, ${r.column}, ${r.index}, TABLE, super::${rustMember(r.target)}::TABLE);`,
   )
 }

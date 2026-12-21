@@ -5,7 +5,24 @@ description: Infer a schema, preserve the existing file and turn on sync in stag
 
 Start with a consistent backup and run the first upgrade on a disposable copy. If the app uses WAL, use SQLite's online backup facility or close all writers and checkpoint first. Copying just the main file can omit recent commits.
 
-To try your own database outside the checkout, run [`pnpm starter ../imported --from ../app.sqlite`](/docs/guides/set-up#choose-a-starter) from the installed repository. It runs `pull`, verifies the baseline on a temporary copy and generates a local TypeScript project. Add `--native` to [run all four clients](/docs/guides/set-up#run-the-native-clients) against the imported schema in memory.
+## Preview your own data
+
+From the installed checkout, create a project next to your app file. Adjust both paths to match your workspace.
+
+```sh
+pnpm starter ../imported --from ../app.sqlite --native
+cd ../imported
+pnpm start
+pnpm preview --from ../app.sqlite
+```
+
+Omit `--native` for a TypeScript project. The [starter](/docs/guides/set-up#choose-a-starter) runs `pull`, verifies the baseline on a temporary copy and generates an editable query in each selected language. The sample reads up to 20 rows from a table in your schema. If Mofu detects a compatible foreign key, it also joins the parent using `include`. Open `main.ts` to change the query.
+
+- `pnpm start` runs against an empty in-memory database. The native commands `pnpm swift`, `pnpm kotlin` and `pnpm rust` do the same.
+- `pnpm preview --from ../app.sqlite` opens the source read-only and uses SQLite's backup API to create a temporary database with committed data. It runs the TypeScript entry point on that copy. Add `--client swift`, `--client kotlin` or `--client rust` for a [native client](/docs/guides/set-up#run-the-native-clients).
+- The starter prints table names and sample counts. The preview process removes its temporary directory on exit through normal error handling. Allow space for the copy. Use a trusted project and a protected temporary directory for sensitive data. The entry point has access to actual row values, and a force quit can leave a copy behind.
+
+If the typed query fails on a legacy value, review the column's storage classes and [inferred type](#review-the-inferred-types) before opening a production file.
 
 ## Try a populated file
 
@@ -43,7 +60,13 @@ The first open compares the stored DDL with the baseline. On a matching file Mof
 | Boolean, timestamp, enum, JSON or application codec | Inspect what the app actually stores. Select the corresponding storage type or provide a codec. The declared type alone cannot tell a counter from an ordinary integer. |
 | Database expression, trigger, constraint, partial or expression index | The original SQL remains in the baseline. Review side effects during incoming sync. Model a server-side constraint or policy separately. |
 | Virtual table or generated column | Query it with SQL. Make sure every device running the baseline has the required SQLite modules. |
-| Foreign key | Check insertion and deletion order. A local foreign key alone does not define how rows travel together. Use `parent` for that. |
+| Foreign key | Review the inferred [references](#keep-sqlite-relationships), insertion order and deletion behavior. Set `parent` separately when rows should travel together. |
+
+## Keep SQLite relationships
+
+When a foreign key points to a single non-null integer or text primary key with binary comparison, `pull` can generate a [typed relationship](/docs/sdk/relationships). Both columns must use the same storage type. For example, `folder INTEGER REFERENCES folders(id)` becomes `folder: ref("folders").nullable()` when `folders.id` is an integer primary key. The SDK keeps the original integer and can distinguish a missing reference from a reference to row zero.
+
+Composite keys, other unique indexes, mixed types, non-binary collations, nullable target keys and ambiguous links need review. The CLI explains which relationships remain available through SQL. Write a [checked SQL query](/docs/sdk/sql) for joins with custom conditions. The baseline retains the original constraints, including delete actions. Adding `ref` later describes a join and does not add a SQLite constraint.
 
 Use a single owner for each migration once you adopt the file. An existing ORM can continue using ordinary SQL and observing the app tables. Review how it validates schema versions and triggers. Keep it from rebuilding synced tables or deleting `mofu_*` objects.
 

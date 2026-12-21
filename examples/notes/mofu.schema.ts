@@ -1,4 +1,4 @@
-import { boolean, bytes, counter, map, real, rowId, schema, set, table, text } from '@mofu-sync/orm/schema'
+import { boolean, bytes, counter, map, real, ref, rowId, schema, set, table, text } from '@mofu-sync/orm/schema'
 
 export default schema({
   notes: table(
@@ -23,14 +23,14 @@ export default schema({
   comments: table(
     {
       id: text(),
-      note: text(),
+      note: ref('notes'),
       body: text(),
     },
     { key: 'id', sync: { actor: 'notebook', partitionBy: 'note', paged: true } },
   ),
   reactions: table(
     {
-      comment: text(),
+      comment: ref('comments'),
       author: text(),
       emoji: text(),
     },

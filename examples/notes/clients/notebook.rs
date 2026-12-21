@@ -102,7 +102,7 @@ fn validate_note() {
 
 #[tokio::test]
 async fn checked_sql() -> Result<()> {
-    use crate::generated::queries;
+    use crate::generated::{comments, queries};
 
     let db = SCHEMA.in_memory()?;
     let home = db.notebook("home")?;
@@ -117,6 +117,23 @@ async fn checked_sql() -> Result<()> {
     assert_eq!(updates.next().await?[0].replies, 1);
     let stats = request.all()?;
     assert_eq!(stats[0].title, "Tea");
+
+    let thread = home
+        .from(notes::TABLE)
+        .include_many(comments::NOTE_RELATION)
+        .first()?
+        .unwrap();
+    assert_eq!(thread.children.len(), 1);
+    assert_eq!(thread.children[0].id, "one");
+    let outside = away
+        .from(comments::TABLE)
+        .include(comments::NOTE_RELATION)
+        .first()?
+        .unwrap();
+    assert_eq!(
+        outside.related,
+        mofu_sync::Related::Unavailable("tea".into())
+    );
 
     assert_eq!(queries::by_title(&home, None).all()?.len(), 1);
     assert!(

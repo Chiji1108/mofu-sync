@@ -79,6 +79,7 @@ export function renamePlan(before: SchemaIR, after: SchemaIR, renames: Rename[])
       const next = column(c.name)
       if (old !== table || c.name !== next) statements.push(...renamedChecks(old, c, table, next))
       c.name = next
+      if (c.references !== undefined) c.references = renamed(c.references, [renames]).table
       if (c.logical?.type === 'ref') c.logical.table = renamed(c.logical.table, [renames]).table
     }
   }

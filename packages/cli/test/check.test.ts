@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { test, type TestContext } from 'node:test'
 import { boolean, integer, rowId, schema, table, text } from '@mofu-sync/definition/schema'
 import { checkedHistory, difference, history, verifyDatabase, writeMigration } from '../src/migrations.ts'
-import { pull } from '../src/pull.ts'
+import { introspect, pull } from '../src/pull.ts'
 
 function temp(t: TestContext) {
   const root = mkdtempSync(tmpdir() + '/mofu-migrate-')
@@ -290,4 +290,52 @@ test('pull only recognizes a SQLite rowid alias and rejects false claims in revi
     const mismatch = schema({ [name]: table({ id: rowId() }, { key: 'id' }) })
     assert.throws(() => verifyDatabase(db, mismatch, []), /alias for SQLite rowid/)
   }
+})
+
+test('pull infers single-column references from SQLite without changing keys or database constraints', t => {
+  const root = temp(t)
+  const file = root + '/reading.sqlite'
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE reviews(id INTEGER PRIMARY KEY, writer TEXT NOT NULL DEFAULT 'anon' REFERENCES users(name),
+      book INTEGER REFERENCES Books ON DELETE CASCADE);
+    CREATE TABLE books(id INTEGER PRIMARY KEY, previous INTEGER REFERENCES books(id));
+    CREATE TABLE users(name TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID;
+    INSERT INTO books VALUES(0, NULL);
+    INSERT INTO users VALUES('anon');
+    INSERT INTO reviews(book) VALUES(0);
+  `)
+  const before = readFileSync(file)
+  pull(file, root + '/mofu.config.ts')
+  assert.deepEqual(readFileSync(file), before)
+  const text = readFileSync(root + '/mofu.schema.ts', 'utf8')
+  assert.match(text, /"book": ref\("books"\)\.nullable\(\)/)
+  assert.match(text, /"writer": ref\("users"\)\.default\("anon"\)/)
+  assert.match(text, /"previous": ref\("books"\)\.nullable\(\)/)
+  const baseline = history(root + '/migrations')
+  assert.match(baseline.device[0]!.statements.join(), /ON DELETE CASCADE/)
+  assert.equal(baseline.schema.tables[0]?.columns[2]?.kind, 'integer')
+  assert.equal(baseline.schema.tables[0]?.columns[2]?.references, 'books')
+  assert.equal(db.prepare('SELECT book FROM reviews').get()?.book, 0)
+})
+
+test('pull explains foreign keys that need review and leaves their DDL intact', t => {
+  const file = temp(t) + '/related.sqlite'
+  using db = new DatabaseSync(file)
+  db.exec(`
+    CREATE TABLE categories(id TEXT NOT NULL COLLATE NOCASE PRIMARY KEY);
+    CREATE TABLE names(id TEXT PRIMARY KEY);
+    CREATE TABLE sections(a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY(a,b));
+    CREATE TABLE books(id INTEGER PRIMARY KEY, code TEXT UNIQUE);
+    CREATE TABLE links(id INTEGER PRIMARY KEY, a TEXT, b TEXT,
+      code TEXT REFERENCES books(code), title TEXT REFERENCES names(id),
+      category TEXT REFERENCES categories, wrong TEXT REFERENCES books(id),
+      twice INTEGER REFERENCES books REFERENCES books,
+      FOREIGN KEY(a,b) REFERENCES sections(a,b));
+  `)
+  const { schema, warnings, baseline } = introspect(file)
+  assert.equal(schema.tables.at(-1)!.columns.some(c => c.references !== undefined), false)
+  for (const reason of [/composite/i, /multiple foreign keys/i, /collation/i, /nullable/i, /storage/i, /single primary key/i])
+    assert.match(warnings.join('\n'), reason)
+  assert.match(baseline.at(-1)!.sql, /REFERENCES sections/)
 })

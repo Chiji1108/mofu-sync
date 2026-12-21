@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { comments, notes, open, queries } from './generated/mofu.ts'
+import { comments, notes, open, queries, relations } from './generated/mofu.ts'
 
 await using db = await open(':memory:')
 const home = db.notebook('home')
@@ -17,6 +17,11 @@ await home.insert(comments, { id: 'one', note: 'tea', body: 'Hello' })
 const stats = await request.all()
 assert.equal(stats[0]?.replies, 1)
 stop()
+
+const thread = await home.from(notes).includeMany(relations.comments.note).first()
+assert.deepEqual(thread?.children.map(c => c.id), ['one'])
+const outside = await away.from(comments).include(relations.comments.note).first()
+assert.deepEqual(outside?.related, { state: 'unavailable', id: 'tea' })
 
 const selected = queries.pickedNotes(home, { ids: ['tea', 'cake'], minimum: 0, maximum: 5 })
 assert.deepEqual((await selected.all()).map(note => note.title), ['Tea'])

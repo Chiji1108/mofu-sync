@@ -26,6 +26,8 @@ export type ColumnIR = {
   generated?: 'rowid'
   extension?: ExtensionIR
   logical?: Logical
+  /** A join on a plain SQLite key. It does not change the column codec or DDL. */
+  references?: string
   payload?: string
   constraints?: Constraints
   resolve?: Resolution
@@ -76,20 +78,32 @@ export const storage = (c: ColumnIR) => kinds[c.kind]
 export const requiredOnInsert = (c: ColumnIR) => !c.nullable && !c.generated && c.default === undefined
 export function schema(tables: Record<string, Table>): SchemaIR {
   const ir: SchemaIR = { version: 1, tables: Object.entries(tables).map(([name, t]) => ({ name, ...t })) }
+  // Resolve from the original declarations so table order and self-references
+  // have the same meaning. Nominal ids retain their wire format. A plain
+  // integer or text key needs only local join metadata.
+  const targets = new Map(ir.tables.map(t => [t.name, referenceKey(t)]))
   for (const t of ir.tables) {
     t.columns = t.columns.map((c) => {
       if (c.logical?.type !== 'ref') return c
-      const ref = c.logical
-      const target = ir.tables.find((candidate) => candidate.name === ref.table)
-      const key = target?.key.filter((k) => k !== target.sync?.actor)
-      const id = target?.columns.find((column) => column.name === key?.[0])?.logical
-      if (key?.length !== 1 || id?.type !== 'id')
-        throw new Error(t.name + '.' + c.name + ': reference requires a single id() key on ' + ref.table)
-      return { ...c, logical: { ...ref, name: id.name } }
+      const { logical, ...column } = c
+      const target = targets.get(logical.table)
+      if (target?.logical?.type === 'id')
+        return { ...c, logical: { ...logical, name: target.logical.name } }
+      if (!target || !plainKey(target) || target.nullable)
+        throw new Error(t.name + '.' + c.name + ': reference requires a single non-null id(), text(), integer() or rowId() key on ' + logical.table)
+      return { ...column, kind: target.kind, references: logical.table }
     })
   }
   validateSchema(ir)
   return ir
+}
+
+function referenceKey(table: TableIR) {
+  const keys = table.key.filter(name => name !== table.sync?.actor)
+  return keys.length === 1 ? table.columns.find(c => c.name === keys[0]) : undefined
+}
+function plainKey(c: ColumnIR) {
+  return (c.kind === 'text' || c.kind === 'integer') && !c.extension && !c.logical && !c.payload && c.references === undefined
 }
 
 function distinct(names: string[], what: string) {
@@ -160,6 +174,15 @@ export function validateSchema(ir: SchemaIR) {
         (c.kind !== 'bytes' || c.local || !t.sync || !/^[a-zA-Z][a-zA-Z0-9._-]{0,63}$/.test(c.payload))
       )
         fail('invalid binary merge format')
+      if (c.references !== undefined) {
+        const other = byName.get(c.references)
+        const target = other && referenceKey(other)
+        if (!other || !target || !plainKey(target) || target.nullable || target.kind !== c.kind ||
+            c.logical || c.extension || c.generated || c.name === t.sync?.actor)
+          fail('reference ' + c.name + ' must match the single non-null text or integer key of ' + c.references)
+        if (other!.sync?.actor !== t.sync?.actor)
+          fail('references must stay within one actor kind. Use a copy for another actor.')
+      }
       const v = c.default
       if (c.logical) {
         const l = c.logical
@@ -187,9 +210,8 @@ export function validateSchema(ir: SchemaIR) {
         }
         if (l.type === 'ref') {
           const other = byName.get(l.table)
-          const key = other?.key.filter((name) => name !== other.sync?.actor)
-          const target = other?.columns.find((k) => k.name === key?.[0])
-          if (!other || key?.length !== 1 || target?.logical?.type !== 'id' || target.logical.name !== l.name || target.nullable)
+          const target = other && referenceKey(other)
+          if (!other || target?.logical?.type !== 'id' || target.logical.name !== l.name || target.nullable || c.name === t.sync?.actor)
             fail('reference ' + c.name + ' must match the id() key of ' + l.table)
           if (other!.sync?.actor !== t.sync?.actor)
             fail('references must stay within one actor kind. Use a copy for another actor.')

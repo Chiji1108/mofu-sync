@@ -51,9 +51,41 @@ test('a starter can adopt a schema and check real data without retaining a file 
   assert.doesNotMatch(output, /private-row/)
   assert.match(output, /All original rows/)
   assert.match(run('start'), /saved/)
+  const sample = run('preview', '--from', path)
+  assert.match(sample, /Sample rows 1/)
+  assert.doesNotMatch(sample, /private-row/)
   assert.deepEqual(readdirSync(join(dir, 'migrations')), ['0000_baseline'])
   assert.deepEqual(readFileSync(path), before)
   assert.ok(!readdirSync(dir).some(f => f.endsWith('.sqlite')))
+})
+
+test('preview includes committed WAL pages and keeps uncommitted writes private', t => {
+  const { cwd, dir, create, run } = project(t)
+  const path = join(cwd, 'reading list.sqlite')
+  using source = new DatabaseSync(path)
+  source.exec(`
+    PRAGMA journal_mode=WAL;
+    PRAGMA wal_autocheckpoint=0;
+    CREATE TABLE folders(id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+    CREATE TABLE books(id INTEGER PRIMARY KEY, folder INTEGER REFERENCES folders);
+    PRAGMA wal_checkpoint(TRUNCATE);
+    INSERT INTO folders VALUES (0,'Private folder');
+    INSERT INTO books VALUES (1,0), (2,NULL);
+  `)
+  create('--from', path)
+  assert.match(readFileSync(join(dir, 'main.ts'), 'utf8'), /include\(model.relations.books.folder\)/)
+  const before = readFileSync(path)
+  const wal = readFileSync(path + '-wal')
+  source.exec('BEGIN IMMEDIATE; INSERT INTO books VALUES(3,0)')
+  const output = run('preview', '--from', path)
+  assert.doesNotMatch(output, /Private folder/)
+  assert.match(output, /Sample rows 2/)
+  assert.match(output, /Related rows 1/)
+  assert.deepEqual(readFileSync(path), before)
+  assert.deepEqual(readFileSync(path + '-wal'), wal)
+  assert.equal(source.prepare('SELECT count(*) AS n FROM books').get()?.n, 3)
+  source.exec('ROLLBACK')
+  assert.equal(source.prepare("SELECT count(*) AS n FROM sqlite_schema WHERE name LIKE 'mofu_%'").get()?.n, 0)
 })
 
 test('invalid options or a failed import cannot overwrite the destination or leave a partial app', t => {

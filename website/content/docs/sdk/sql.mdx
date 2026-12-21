@@ -50,7 +50,7 @@ Each example starts with a note named Tea and a comment in a different notebook.
 
 ```ts title="notes/queries.ts"
 import assert from 'node:assert/strict'
-import { comments, notes, open, queries } from './generated/mofu.ts'
+import { comments, notes, open, queries, relations } from './generated/mofu.ts'
 
 await using db = await open(':memory:')
 const home = db.notebook('home')

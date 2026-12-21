@@ -185,3 +185,39 @@ test('an installed local project can rename a table and a constrained column, pr
   await upgraded.close()
   assert.match(run('check', '--from', file, '--preserve-data'), /0 pending migrations/)
 })
+
+test('pulled references preserve zero keys and observe parent writes and legacy delete actions', { timeout: 15_000 }, async t => {
+  const cwd = mkdtempSync(new URL('../../../examples/notes/links-', import.meta.url).pathname)
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const cli = new URL('../../cli/src/bin.ts', import.meta.url).pathname
+  const run = (...args: string[]) => execFileSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' })
+  const path = resolve(cwd, 'library.sqlite')
+  {
+    using original = new DatabaseSync(path)
+    original.exec(`
+      CREATE TABLE lists (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+      CREATE TABLE books (id INTEGER PRIMARY KEY, list INTEGER REFERENCES lists ON DELETE SET NULL);
+      INSERT INTO lists VALUES (0,'Library');
+      INSERT INTO books VALUES (42,0);
+    `)
+  }
+  run('pull', '--from', path, '--targets', 'typescript')
+  run('generate')
+  const { open, books, lists, relations } = await import(pathToFileURL(resolve(cwd, 'generated/mofu.ts')).href)
+  await using db = await open(path)
+  const link = relations.books.list
+  const updates = db.from(books).include(link).watchFirst().values({ signal: AbortSignal.timeout(10_000) })
+  try {
+    const first = (await updates.next()).value
+    assert.deepEqual(first.related, { state: 'loaded', value: { id: 0, name: 'Library' } })
+    assert.deepEqual((await db.from(lists).includeMany(link).first()).children, [{ id: 42, list: 0 }])
+    await db.byKey(lists, 0).update({ name: 'Reading' })
+    assert.equal((await updates.next()).value.related.value.name, 'Reading')
+    await db.byKey(lists, 0).delete()
+    assert.deepEqual((await updates.next()).value, { row: { id: 42, list: null }, related: { state: 'none' } })
+    await assert.rejects(db.insert(books, { list: 0 }), /FOREIGN KEY/)
+    assert.deepEqual(await db.sql('PRAGMA foreign_key_check'), [])
+  } finally {
+    await updates.return()
+  }
+})

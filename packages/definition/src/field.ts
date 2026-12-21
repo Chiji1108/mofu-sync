@@ -66,9 +66,10 @@ export const boolean = (options?: Options<boolean>) => new Field<'boolean', bool
 /** A nominal, nonempty text id. Use one name per identity domain. */
 export const id = (name: string) => new Field<'logical'>({ ...column('text'), logical: { type: 'id', name } })
 
-/** A relationship whose target may be on a different page. */
-export const ref = (table: string, options?: Options<never>) =>
-  new Field<'logical'>({ ...column('text', options), logical: { type: 'ref', table, name: '' } })
+/** Infer the target's single id, text or integer key when schema() runs.
+ * Defaults are validated against that key. Nominal ids require explicit values. */
+export const ref = (table: string, options?: Options<string | number>) =>
+  new Field<'logical', string | number>({ ...column('text', options), logical: { type: 'ref', table, name: '' } })
 
 export const enumeration = <const V extends readonly string[]>(
   name: string, values: V, options?: Options<NoInfer<V[number]>>,

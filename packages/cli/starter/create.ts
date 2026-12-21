@@ -1,9 +1,10 @@
 // Checkout-only bootstrap while the packages are unpublished. Keep init,
 // pull, migration planning and SDK generation on the normal CLI path.
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
+import { samples } from './samples.ts'
 import { nativeFiles } from './native.ts'
 
 const help = `pnpm starter <new-directory> [--native] [--ui react|vue|svelte|solid | --from <db>]
@@ -47,6 +48,7 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
     name: 'local-app', private: true, type: 'module', packageManager: json(join(root, 'package.json')).packageManager,
     scripts: {
       ...(ui ? { dev: 'vite', build: 'vite build' } : { start: 'node main.ts' }),
+      ...(source && { preview: 'node preview.ts' }),
       ...(native && { swift: 'swift run LocalApp', kotlin: 'gradle --quiet run', rust: 'cargo run --quiet' }),
       generate: 'mofu generate',
       check: 'mofu generate --check && mofu check && ' + check,
@@ -78,9 +80,9 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
   if (ui) {
     files('web')
     files(ui)
-  } else cpSync(join(import.meta.dirname, source ? 'import.ts' : 'local.ts'), join(dir, 'main.ts'))
+  } else if (!source) cpSync(join(import.meta.dirname, 'local.ts'), join(dir, 'main.ts'))
   if (native) {
-    files(source ? 'imported' : 'tasks')
+    if (!source) files('tasks')
     nativeFiles(relative(dir, root).split(sep).join('/'), write)
   }
   const targets = native ? 'typescript,swift,kotlin,rust' : 'typescript'
@@ -90,6 +92,14 @@ function project(dir: string, ui?: UI, source?: string, native?: boolean) {
   if (source) {
     mofu('check', '--from', source, '--preserve-data')
     mofu('generate')
+    cpSync(join(import.meta.dirname, 'preview.ts'), join(dir, 'preview.ts'))
+    for (const [path, lines] of Object.entries(samples(json(join(dir, 'sync/schema.ir.json'))))) {
+      if (path !== 'main.ts' && !native) continue
+      const input = path === 'main.ts' ? 'import.ts' : 'imported/' + path
+      const template = readFileSync(join(import.meta.dirname, input), 'utf8')
+      mkdirSync(dirname(join(dir, path)), { recursive: true })
+      write(path, template.replace(/^ *\/\/ sample$/m, () => lines.join('\n')))
+    }
   } else mofu('migrate', '--name', 'initial')
   run('pnpm', 'run', 'check')
 }
@@ -122,7 +132,10 @@ function main() {
   console.log('cd ' + "'" + positionals[0].replaceAll("'", "'\\''") + "'")
   console.log(values.ui ? 'pnpm dev' : 'pnpm start')
   if (values.native) console.log('Try a native client with pnpm swift, pnpm kotlin or pnpm rust.')
-  if (values.from) console.log('The app opens an empty, in-memory database. Your source data was left in place.')
+  if (values.from) {
+    console.log('The app opens an empty, in-memory database. Your source data was left in place.')
+    console.log('To run the typed sample on a temporary copy, use pnpm preview --from <file> inside the app.')
+  }
 }
 
 try { main() } catch (error) {

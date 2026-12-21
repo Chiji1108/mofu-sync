@@ -123,7 +123,7 @@ export function rustDomains(tables: TableIR[]) {
         '    pub fn random() -> Self { Self(mofu_sync::new_id()) }',
         '    pub fn as_str(&self) -> &str { &self.0 }',
         '}',
-        `impl mofu_sync::Id for ${name} { fn as_str(&self) -> &str { &self.0 } }`,
+        `impl mofu_sync::Id for ${name} {}`,
         `impl mofu_sync::ValueCodec for ${name} {`,
         '    fn decode(value: &mofu_sync::SqlValue) -> mofu_sync::Result<Self> {',
         '        Self::new(<String as mofu_sync::ValueCodec>::decode(value)?)',

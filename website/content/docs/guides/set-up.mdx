@@ -48,7 +48,7 @@ Add `--native` to any command to [run Swift, Kotlin and Rust](#run-the-native-cl
 
 The [browser starters](/docs/sdk/browser) open a database by filename. Try adding a task, changing its checkbox and reloading the page. Look in `tasks.ts` for the insert and partial update. The component observes the ordered query with `useQuery`. Use `pnpm build` for a static build. Browser storage belongs to the origin. Applications on the same host and port should use different filenames if they have different schemas.
 
-`--from` reads the existing schema and runs `mofu check --from … --preserve-data` on a temporary copy. It creates a Node project whose entry point opens the imported schema in memory with no rows. The original file stays in place. Review the imported SQL, warnings and inferred types before opening a backup with the generated SDK.
+`--from` reads the existing schema and runs `mofu check --from … --preserve-data` on a temporary copy. It creates a Node project whose entry point opens the imported schema in memory with no rows. Review the imported SQL, warnings and inferred types. Run `pnpm preview --from ../app.sqlite` inside the project to try its typed query on a temporary copy of your data.
 
 Keep the checkout at the same relative path as the app. The `link:` dependencies in `package.json` refer to it. Use the same revision on other machines, or update the links and reinstall after moving a folder. To run the CLI in an existing TypeScript package, link `@mofu-sync/orm` from `packages/orm` and `@mofu-sync/cli` from `packages/cli`. Start with `pnpm exec mofu init --local` or [`mofu pull`](/docs/sdk/sqlite).
 
@@ -137,7 +137,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 </Tab>
 </Tabs>
 
-For an existing SQLite app use `pnpm starter ../imported --native --from ../app.sqlite`. In that project the same commands recreate the schema in memory and print its table names. They never open the original file. Follow [the import guide](/docs/sdk/sqlite) to test a populated backup.
+For an existing SQLite app use `pnpm starter ../imported --native --from ../app.sqlite`. In that project the same commands run a typed query against the imported schema in memory. Try `pnpm preview --from ../app.sqlite --client swift` to query a [populated copy](/docs/sdk/sqlite#preview-your-own-data), or choose `kotlin` or `rust`.
 
 The native examples are command-line programs. For an app or widget, [link the runtime and generated models](/docs/sdk/clients) in your project. Keep the checkout at the same relative path or update the local paths in `Package.swift`, `settings.gradle.kts` and `Cargo.toml`.
 

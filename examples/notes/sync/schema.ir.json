@@ -114,7 +114,8 @@
           "name": "note",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "references": "notes"
         },
         {
           "name": "body",
@@ -146,7 +147,8 @@
           "name": "comment",
           "kind": "text",
           "nullable": false,
-          "local": false
+          "local": false,
+          "references": "comments"
         },
         {
           "name": "author",

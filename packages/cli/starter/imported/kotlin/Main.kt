@@ -1,9 +1,11 @@
 import app.generated.Sync
 import dev.mofusync.MofuDatabase
+import java.io.File
 
-// Recreate the imported schema in memory. The original stays in place.
+// pnpm preview supplies a temporary SQLite backup. pnpm kotlin uses memory.
 suspend fun main() {
-    MofuDatabase.open(Sync.schema).use { db ->
+    val snapshot = System.getenv("MOFU_PREVIEW_SNAPSHOT")?.let(::File)
+    MofuDatabase.open(Sync.schema, snapshot).use { db ->
         val tables = db.read(
             """
             SELECT name FROM sqlite_schema WHERE type = 'table'
@@ -12,5 +14,7 @@ suspend fun main() {
             """.trimIndent()
         )
         for (table in tables) println(table.text("name"))
+
+        // sample
     }
 }

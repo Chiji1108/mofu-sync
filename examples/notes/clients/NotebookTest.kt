@@ -127,6 +127,11 @@ class CheckedSqlTest {
             val stats = home.fetch(request)
             assertEquals("Tea", stats.single().title)
 
+            val thread = home.from(Notes).includeMany(Comments.noteRelation).first()
+            assertEquals(listOf("one"), thread?.children?.map { it.id })
+            val outside = away.from(Comments).include(Comments.noteRelation).first()
+            assertEquals(Related.Unavailable("tea"), outside?.related)
+
             assertEquals(1, home.fetch(Queries.byTitle(term = null)).size)
             assertEquals(0, home.fetch(Queries.byTitle(term = "Coffee")).size)
             val selectionIDs = mutableListOf("tea", "cake")

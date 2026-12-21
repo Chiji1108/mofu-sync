@@ -1,7 +1,8 @@
-import { open } from './generated/mofu.ts'
+import * as model from './generated/mofu.ts'
 
-// Try the imported schema without changing the source file. After
-// reviewing the baseline, test open() on a backup of your existing file.
-await using db = await open(':memory:')
+// pnpm preview supplies a temporary SQLite backup. pnpm start uses memory.
+await using db = await model.open(process.env.MOFU_PREVIEW_SNAPSHOT ?? ':memory:')
 const tables = await db.sql("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name")
 console.table(tables.filter(row => !/^(sqlite_|_?mofu_)/i.test(String(row.name))))
+
+// sample

@@ -49,7 +49,7 @@ days: table(
 
 ## Join what is already on the device
 
-A reference points to a table with one typed id key, optionally preceded by the actor in a composite key. Both tables use the same actor or are local. `include` generates a single left join matching both the referenced id and the actor. Filter, order and limit the source query before calling `include`. Watch the join to observe edits on either side.
+A reference takes its type from the target’s single non-null key. Use `id("PatternID")` for a distinct ID type or keep an existing `text()`, `integer()` or local `rowId()` key. A composite key can also include the actor. Both tables use the same actor or are local. `include` generates a single left join matching both the referenced id and the actor. Filter, order and limit the source query before calling `include`. Watch the join to observe edits on either side.
 
 ```ts
 const account = db.account(userID)
@@ -66,6 +66,19 @@ A result has `row` and `related`. The three states let a screen tell an intentio
 | `loaded` | `.loaded(pattern)` | Both rows are in this SQLite snapshot. |
 
 Keep the id when a target is unavailable. A reference describes how to query the relationship. It does not impose a foreign key, cascade deletes or download a target automatically. For replicated parent and child lifetimes, see [table layout](/docs/concepts/synced-tables).
+
+## Keep a plain key
+
+In Notes, `comments.note` uses `ref('notes')` and `notes.id` is plain text. A join in another notebook cannot match the entry in `home`, even when the comment contains exactly the same id.
+
+```ts title="notes/queries.ts"
+const thread = await home.from(notes).includeMany(relations.comments.note).first()
+assert.deepEqual(thread?.children.map(c => c.id), ['one'])
+const outside = await away.from(comments).include(relations.comments.note).first()
+assert.deepEqual(outside?.related, { state: 'unavailable', id: 'tea' })
+```
+
+[Importing SQLite](/docs/sdk/sqlite#keep-sqlite-relationships) detects compatible foreign keys. Integer references use `number` in TypeScript, `Int64` in Swift, `Long` in Kotlin and `i64` in Rust. Check [portable integer ranges](/docs/reference/limits) when JavaScript also reads the file.
 
 ## Load a collection
 

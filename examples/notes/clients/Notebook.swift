@@ -106,6 +106,11 @@ func watchLocalNotebook() async throws {
   let stats = try await home.fetch(request)
   #expect(stats.first?.title == "Tea")
 
+  let thread = try await home.from(Notes.table).includeMany(Comments.noteRelation).first()
+  #expect(thread?.children.map(\.id) == ["one"])
+  let outside = try await away.from(Comments.table).include(Comments.noteRelation).first()
+  #expect(outside?.related == .unavailable("tea"))
+
   #expect(try await home.fetch(Queries.ByTitle(term: nil)).count == 1)
   #expect(try await home.fetch(Queries.ByTitle(term: "Coffee")).isEmpty)
   #expect(Queries.ByTitle(term: "é") != Queries.ByTitle(term: "e\u{301}"))

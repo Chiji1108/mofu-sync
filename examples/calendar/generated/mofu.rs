@@ -19,7 +19,7 @@ impl PatternID {
     pub fn random() -> Self { Self(mofu_sync::new_id()) }
     pub fn as_str(&self) -> &str { &self.0 }
 }
-impl mofu_sync::Id for PatternID { fn as_str(&self) -> &str { &self.0 } }
+impl mofu_sync::Id for PatternID {}
 impl mofu_sync::ValueCodec for PatternID {
     fn decode(value: &mofu_sync::SqlValue) -> mofu_sync::Result<Self> {
         Self::new(<String as mofu_sync::ValueCodec>::decode(value)?)
@@ -58,7 +58,7 @@ impl DayID {
     pub fn random() -> Self { Self(mofu_sync::new_id()) }
     pub fn as_str(&self) -> &str { &self.0 }
 }
-impl mofu_sync::Id for DayID { fn as_str(&self) -> &str { &self.0 } }
+impl mofu_sync::Id for DayID {}
 impl mofu_sync::ValueCodec for DayID {
     fn decode(value: &mofu_sync::SqlValue) -> mofu_sync::Result<Self> {
         Self::new(<String as mofu_sync::ValueCodec>::decode(value)?)
@@ -79,7 +79,7 @@ impl RepeatID {
     pub fn random() -> Self { Self(mofu_sync::new_id()) }
     pub fn as_str(&self) -> &str { &self.0 }
 }
-impl mofu_sync::Id for RepeatID { fn as_str(&self) -> &str { &self.0 } }
+impl mofu_sync::Id for RepeatID {}
 impl mofu_sync::ValueCodec for RepeatID {
     fn decode(value: &mofu_sync::SqlValue) -> mofu_sync::Result<Self> {
         Self::new(<String as mofu_sync::ValueCodec>::decode(value)?)
@@ -100,7 +100,7 @@ impl CoworkerID {
     pub fn random() -> Self { Self(mofu_sync::new_id()) }
     pub fn as_str(&self) -> &str { &self.0 }
 }
-impl mofu_sync::Id for CoworkerID { fn as_str(&self) -> &str { &self.0 } }
+impl mofu_sync::Id for CoworkerID {}
 impl mofu_sync::ValueCodec for CoworkerID {
     fn decode(value: &mofu_sync::SqlValue) -> mofu_sync::Result<Self> {
         Self::new(<String as mofu_sync::ValueCodec>::decode(value)?)

@@ -19,7 +19,7 @@ const env = { ...process.env, CARGO_TARGET_DIR: join(temp, 'build') }
 function app(name: string, ...flags: string[]) {
   const cwd = join(temp, name)
   execFileSync(process.execPath, [starter, cwd, '--native', ...flags], { cwd: temp, env })
-  return (script: string) => execFileSync('pnpm', ['run', script], { cwd, env, encoding: 'utf8' })
+  return (script: string, ...args: string[]) => execFileSync('pnpm', ['run', script, ...args], { cwd, env, encoding: 'utf8' })
 }
 
 try {
@@ -36,8 +36,13 @@ try {
   const source = join(temp, 'old app.sqlite')
   {
     using db = new DatabaseSync(source)
-    db.exec(`CREATE TABLE bookmarks(url TEXT NOT NULL, owner TEXT NOT NULL, rating INTEGER, PRIMARY KEY(owner, url)) WITHOUT ROWID;
-      INSERT INTO bookmarks VALUES('private-url', 'user', 3)`)
+    db.exec(`CREATE TABLE bookmarks(url TEXT NOT NULL, folder INTEGER REFERENCES folders,
+        owner TEXT NOT NULL REFERENCES people(name), rating INTEGER, PRIMARY KEY(owner, url)) WITHOUT ROWID;
+      CREATE TABLE people(name TEXT PRIMARY KEY NOT NULL);
+      CREATE TABLE folders(id INTEGER PRIMARY KEY, parent INTEGER REFERENCES folders(id));
+      INSERT INTO people VALUES('user');
+      INSERT INTO folders VALUES(0, NULL);
+      INSERT INTO bookmarks VALUES('private-url', 0, 'user', 3), ('no-folder', NULL, 'user', 0)`)
   }
   const original = readFileSync(source)
   const imported = app('From SQLite', '--from', source)
@@ -45,9 +50,14 @@ try {
     const result = imported(language)
     assert.match(result, /bookmarks/)
     assert.doesNotMatch(result, /private-url/)
+    assert.match(result, /Sample rows 0/)
+    const preview = imported('preview', '--from', source, '--client', language === 'start' ? 'typescript' : language)
+    assert.match(preview, /Sample rows 2/)
+    assert.match(preview, /Related rows 1/)
+    assert.doesNotMatch(preview, /private-url/)
     assert.deepEqual(readFileSync(source), original)
     assert(!readdirSync(join(temp, 'From SQLite')).some(name => name.includes('.sqlite')))
-    console.log(language, 'opened the imported schema in memory')
+    console.log(language, 'read the imported schema in memory and joined real rows on a temporary copy')
   }
 } finally {
   rmSync(temp, { force: true, recursive: true, maxRetries: 4 })
