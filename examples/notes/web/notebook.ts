@@ -15,7 +15,12 @@ const noteForm = notes.insertSchema.pick('title')
 export async function save(event: Pick<Event, 'preventDefault' | 'currentTarget'>, home: Notebook | null) {
   event.preventDefault()
   if (!home || !(event.currentTarget instanceof HTMLFormElement)) return
-  const input = event.currentTarget.querySelector('input')!
+  const form = event.currentTarget
+  if (form.ariaBusy === 'true') return
+  const input = form.querySelector('input')!
+  const button = form.querySelector('button')!
+  const alert = form.querySelector('[role=alert]')!
+  alert.textContent = ''
   const title = input.value.trim()
   const issue = noteForm.validate({ title }).issues?.[0]
   if (!title || issue) {
@@ -24,9 +29,18 @@ export async function save(event: Pick<Event, 'preventDefault' | 'currentTarget'
     input.reportValidity()
     return
   }
-  await home.insert(notes, { id: crypto.randomUUID(), title })
-  if (input.value.trim() === title) input.value = ''
-  input.focus()
+  form.ariaBusy = 'true'
+  button.disabled = true
+  try {
+    await home.insert(notes, { id: crypto.randomUUID(), title })
+    if (input.value.trim() === title) input.value = ''
+    if (form.isConnected && (document.activeElement === document.body || form.contains(document.activeElement))) input.focus()
+  } catch (error) {
+    alert.textContent = String(error)
+  } finally {
+    form.ariaBusy = 'false'
+    button.disabled = false
+  }
 }
 
 export function visit(home: Notebook | null, id: string) {

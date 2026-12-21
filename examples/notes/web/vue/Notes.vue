@@ -14,14 +14,15 @@ const summary = useRequest(() => home.value?.request(overview))
 </script>
 
 <template>
-  <select v-model="book" aria-label="Notebook">
+  <select v-model="book" @change="term = ''" aria-label="Notebook">
     <option value="home">Home</option>
     <option value="work">Work</option>
     <option value="">Close notebook</option>
   </select>
-  <form @submit="save($event, home)">
-    <input aria-label="Note title" placeholder="Write a note" :disabled="!home" required />
-    <button :disabled="!home">Add</button>
+  <form v-if="home" :key="book" @submit="save($event, home)">
+    <input aria-label="Note title" placeholder="Write a note" required />
+    <button>Add</button>
+    <p role="alert"></p>
   </form>
   <input type="search" aria-label="Search notes" placeholder="Search title or draft" v-model="term" :disabled="!home" />
   <output>{{ summary.state === 'ready' ? summary.value : summary.state }}</output>

@@ -26,10 +26,13 @@ const pages = frameworks.map(name => {
       input.dispatchEvent(new view.Event('input', { bubbles: true }))
     },
     idle: () => !rows().length && status() === 'idle' && summary() === 'idle',
-    add: (title: string) => {
+    add: (title: string, twice = false) => {
       element('input')!.value = title
       element('form')!.requestSubmit()
+      if (twice) element('form')!.requestSubmit()
     },
+    draft: (title: string) => { element('input')!.value = title },
+    cleared: () => Array.from(frame.contentDocument!.querySelectorAll('input')).every(input => !input.value && !input.validity.customError),
     visit: () => element('li')!.querySelector('button')!.click(),
     select: (book: string) => {
       const select = element('select')!
@@ -51,9 +54,9 @@ async function until(label: string, check: () => boolean) {
 
 async function run() {
   await until('four live notebooks', () => pages.every(page => page.matches([])))
-  for (const page of pages) page.add(page.name)
+  for (const page of pages) page.add(page.name, true)
   const all = frameworks.toSorted().map(name => name + ' 0')
-  await until('insert in each tab', () => pages.every(page => page.matches(all)))
+  await until('one insert per double submit in each tab', () => pages.every(page => page.matches(all)))
   for (const page of pages) page.visit()
   all[0] = 'React 4'
   await until('all increments survive', () => pages.every(page => page.matches(all)))
@@ -76,10 +79,17 @@ async function run() {
     for (const page of pages) page.search('')
     await until('clear search', () => pages.every(page => page.matches(all, 1)))
     for (const page of pages) {
+      page.draft('Only for Home')
+      page.search('ppl')
+      await until(page.name + ' private query', () => page.filtered(['Apple 0']))
       page.select('work')
       await until(page.name + ' changes scope', () => page.matches([]))
+      if (!page.cleared()) throw Error(page.name + ' kept private form state across notebooks')
+      page.draft('Only for Work')
+      page.search('private')
       page.select('')
       await until(page.name + ' pauses', () => page.idle())
+      if (!page.cleared()) throw Error(page.name + ' kept private fields after closing')
     }
     await db.sql`UPDATE notes SET views = 3 WHERE id = ${'1'}`
     all[0] = 'Apple 3'

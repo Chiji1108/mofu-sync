@@ -12,15 +12,18 @@ export function Notes({ db }: { db: Database }) {
   const summary = useRequest(() => home?.request(overview), [home])
   return (
     <>
-      <select aria-label="Notebook" value={book} onChange={e => select(e.target.value)}>
+      <select aria-label="Notebook" value={book} onChange={e => { search(''); select(e.target.value) }}>
         <option value="home">Home</option>
         <option value="work">Work</option>
         <option value="">Close notebook</option>
       </select>
-      <form onSubmit={e => save(e, home)}>
-        <input aria-label="Note title" placeholder="Write a note" disabled={!home} required />
-        <button disabled={!home}>Add</button>
-      </form>
+      {home && (
+        <form key={book} onSubmit={e => save(e, home)}>
+          <input aria-label="Note title" placeholder="Write a note" required />
+          <button>Add</button>
+          <p role="alert" />
+        </form>
+      )}
       <input type="search" aria-label="Search notes" placeholder="Search title or draft" value={term} onChange={e => search(e.currentTarget.value)} disabled={!home} />
       <output>{summary.state === 'ready' ? summary.value : summary.state}</output>
       <ul data-status={status}>

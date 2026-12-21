@@ -119,6 +119,8 @@ Read `data()`, `status()` and `summary()` in the reactive context. The binding u
 
 `useQuery` returns an empty list during the initial read. Use `status` to distinguish `loading`, `ready` and `idle`. A null or undefined source pauses the subscription and hides the previous rows. Read failures propagate to the framework's error handler. Use `useRequest` for explicit `error` snapshots, [multi-table reads](/docs/sdk/requests), `watchFirst()` or `watchCount()`.
 
+The [Notes app](https://github.com/Chiji1108/mofu-sync/tree/main/examples/notes/web) also resets the search term and mounts a fresh form for each notebook. This clears the old draft and validation errors, even if an earlier save finishes after a switch. Apply the same rule when changing accounts. Key the whole signed-in view by account id and close the previous store.
+
 A live query observes local commits, including raw SQL and changes received from another tab. Identical queries on the same open store share the underlying read while they have subscribers. Server rendering holds no actors and starts no observations. Open the browser file on the client and pass the store to the views once it is ready.
 
 ## Add sync

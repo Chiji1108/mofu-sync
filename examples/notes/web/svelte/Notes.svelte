@@ -12,15 +12,20 @@
   const summary = useRequest(() => home?.request(overview))
 </script>
 
-<select bind:value={book} aria-label="Notebook">
+<select bind:value={book} onchange={() => term = ''} aria-label="Notebook">
   <option value="home">Home</option>
   <option value="work">Work</option>
   <option value="">Close notebook</option>
 </select>
-<form onsubmit={e => save(e, home)}>
-  <input aria-label="Note title" placeholder="Write a note" disabled={!home} required />
-  <button disabled={!home}>Add</button>
-</form>
+{#key home}
+  {#if home}
+    <form onsubmit={e => save(e, home)}>
+      <input aria-label="Note title" placeholder="Write a note" required />
+      <button>Add</button>
+      <p role="alert"></p>
+    </form>
+  {/if}
+{/key}
 <input type="search" aria-label="Search notes" placeholder="Search title or draft" bind:value={term} disabled={!home} />
 <output>{summary.current.state === 'ready' ? summary.current.value : summary.current.state}</output>
 <ul data-status={list.status}>

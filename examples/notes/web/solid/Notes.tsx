@@ -1,6 +1,6 @@
 /** @jsxImportSource @solidjs/web */
 import { useQuery, useRequest } from '@mofu-sync/solid'
-import { createMemo, createSignal, For } from 'solid-js'
+import { createMemo, createSignal, For, Show } from 'solid-js'
 import { notes } from '../../generated/mofu.ts'
 import { overview, save, visit, type Database } from '../notebook.ts'
 
@@ -17,15 +17,18 @@ export function Notes(props: { db: Database }) {
   })
   return (
     <>
-      <select aria-label="Notebook" value={book()} onChange={e => select(e.currentTarget.value)}>
+      <select aria-label="Notebook" value={book()} onChange={e => { search(''); select(e.currentTarget.value) }}>
         <option value="home">Home</option>
         <option value="work">Work</option>
         <option value="">Close notebook</option>
       </select>
-      <form onSubmit={e => save(e, home())}>
-        <input aria-label="Note title" placeholder="Write a note" disabled={!home()} required />
-        <button disabled={!home()}>Add</button>
-      </form>
+      <Show keyed when={home()}>{notebook => (
+        <form onSubmit={e => save(e, notebook)}>
+          <input aria-label="Note title" placeholder="Write a note" required />
+          <button>Add</button>
+          <p role="alert" />
+        </form>
+      )}</Show>
       <input type="search" aria-label="Search notes" placeholder="Search title or draft" value={term()} onInput={e => search(e.currentTarget.value)} disabled={!home()} />
       <output>{label()}</output>
       <ul data-status={status()}>

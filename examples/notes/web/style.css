@@ -16,7 +16,9 @@ input, select, button { font: inherit; background: Canvas; color: inherit; borde
 button, select { cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 select { margin: 1.25rem 0 1rem; }
-form { gap: .5rem; }
+form { gap: .5rem; flex-wrap: wrap; }
+form [role=alert] { margin: 0; width: 100%; overflow-wrap: anywhere; }
+form [role=alert]:empty { display: none; }
 form button { background: var(--green); color: Canvas; font-weight: 600; padding-inline: 1.25rem; }
 input { flex: 1; min-width: 0; }
 input[type="search"] { display: block; box-sizing: border-box; width: 100%; margin-top: .75rem; }
