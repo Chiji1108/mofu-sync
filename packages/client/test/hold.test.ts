@@ -69,6 +69,7 @@ class World {
   made = 0
   tabs: Tab[] = []
   locks: { tab: Tab; name: string }[] = []
+  beforeGrant?: Promise<void>
   queue: Tab[] = []
   constructor() {
     worlds.push(this)
@@ -165,8 +166,10 @@ class Tab {
       // A lock is asked for, and granted a moment later.
       hold: (name) => {
         const lock = { tab: this, name }
-        setImmediate(() => !over && this.alive && world.locks.push(lock))
         let over = false
+        const grant = () => !over && this.alive && world.locks.push(lock)
+        if (world.beforeGrant) void world.beforeGrant.then(grant)
+        else setImmediate(grant)
         return () => {
           over = true
           world.locks = world.locks.filter((l) => l !== lock)
@@ -576,14 +579,38 @@ test('one screen after another, held twice, and let go of and held again at once
   first()
   await rest()
   assert.equal(w.sockets.size, 1)
+  // A lock request from the next screen can still be queued when the
+  // previous screen releases its last lock. Local demand is already known.
+  const grant = Promise.withResolvers<void>()
+  w.beforeGrant = grant.promise
   again()
   const next = b.hold()
   next()
   const last = b.hold()
-  await new Promise((r) => setTimeout(r, 40))
+  await until('the next room arrives before the lock is granted', () => w.local('one', 'b').length === 2 || !w.sockets.size)
+  assert.equal(w.sockets.size, 1, 'the connection stays open while the next lock is queued')
+  grant.resolve()
+  await until('the last hold is registered', () => w.locks.length === 1)
   assert.deepEqual([w.opened, w.sockets.size], [1, 1])
   last()
   await until('it is let go', () => w.sockets.size === 0)
+})
+
+test('closing a store releases both active and queued locks without closing the browser tab', async () => {
+  const { w, tab, a, b, actor } = await steady()
+  const first = a.hold()
+  actor.presence().set('typing')
+  await until('the room and presence are held', () => w.locks.length === 2)
+  const grant = Promise.withResolvers<void>()
+  w.beforeGrant = grant.promise
+  const next = b.hold()
+  tab.sync.close()
+  grant.resolve()
+  actor.broadcast().send('late')
+  await rest()
+  assert.deepEqual([w.locks.length, w.sockets.size], [0, 0])
+  first()
+  next()
 })
 
 test('a load with no network waits, ends with its signal and no sooner, and holds nothing after that; one that is not ended comes', async () => {
@@ -628,15 +655,14 @@ test('a room whose days are over is held again just as it would leave: it stays,
   ;(release(), stop(), stay())
 })
 
-const ended = async (p: Promise<unknown>) => {
-  let how: string | undefined
-  void p.then(
-    () => (how = 'came'),
-    (e) => (how = e instanceof UnavailableError ? e.reason : String(e)),
+const ended = (p: Promise<unknown>) =>
+  p.then(
+    () => 'came',
+    (e) => {
+      if (e instanceof UnavailableError) return e.reason
+      throw e
+    },
   )
-  await new Promise((r) => setTimeout(r, 40))
-  return how
-}
 
 test('access is taken while a load waits: it ends in every tab, what is here stays, can be read and written, and goes on once access is back', async () => {
   const { w, tab, actor, a, b } = await steady()
@@ -651,16 +677,11 @@ test('access is taken while a load waits: it ends in every tab, what is here sta
     second.sync.actor(definition, 'one').partition(lines, 'b').loadNewest(),
     actor.loadRows(lines, [{ id: 'b0' }]),
   ].map(ended)
-  assert.deepEqual(await Promise.all(waiting), [undefined, undefined, undefined], 'with no network they wait')
-  const later = [
-    b.loadNewest(),
-    second.sync.actor(definition, 'one').partition(lines, 'b').loadNewest(),
-    actor.loadRows(lines, [{ id: 'b0' }]),
-  ]
+  assert.equal(await Promise.race([...waiting, rest()]), undefined, 'with no network they wait')
   w.may = false
   w.online = true
   globalThis.dispatchEvent(new Event('online'))
-  assert.deepEqual(await Promise.all(later.map(ended)), ['noAccess', 'noAccess', 'noAccess'])
+  assert.deepEqual(await Promise.all(waiting), ['noAccess', 'noAccess', 'noAccess'])
   for (const t of [tab, second]) assert.equal(t.sync.actor(definition, 'one').connection.current, 'noAccess')
   // What is here is not waited for, and what is not is said at once.
   assert.deepEqual([await ended(a.loadNewest()), await ended(b.loadNewest())], ['came', 'noAccess'])
@@ -691,9 +712,10 @@ for (const [says, reason] of [
   [{ type: 'refused', reason: 'unauthenticated' }, 'unauthenticated'],
 ] as const)
   test(`a load of an actor that is ${reason} ends with that`, async () => {
-    const { w, a } = await steady()
+    const { w, actor, a } = await steady()
     w.says = says
     assert.equal(await ended(a.loadNewest()), reason)
+    await until('the failed load has released the actor', () => !w.locks.length && actor.connection.current === 'connecting')
     w.says = undefined
     // Nobody holds it any more: asked again, it is tried again.
     assert.equal(await ended(a.loadNewest()), 'came')
@@ -702,12 +724,13 @@ for (const [says, reason] of [
 test('a load waits while the server does not take this build, and comes once it does', async () => {
   const { w, actor, a } = await steady()
   w.says = { type: 'incompatible' }
-  const load = a.loadNewest()
-  assert.equal(await ended(load), undefined)
+  const load = ended(a.loadNewest())
+  await until('the server has rejected the build', () => actor.connection.current === 'incompatible')
+  assert.equal(await Promise.race([load, rest()]), undefined)
   assert.deepEqual([actor.connection.current, a.status.current], ['incompatible', 'unavailable'])
   w.says = undefined
   globalThis.dispatchEvent(new Event('online'))
-  assert.equal(await ended(load), 'came')
+  assert.equal(await load, 'came')
 })
 
 for (const by of ['that connects', 'that does not'] as const)

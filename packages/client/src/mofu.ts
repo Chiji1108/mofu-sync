@@ -267,6 +267,9 @@ export class Mofu {
     this.showing.clear()
     this.sends = false
     for (const a of this.actors.values()) a.dispose()
+    for (const release of this.localHolds.keys()) release()
+    this.here?.()
+    this.here = undefined
     for (const stop of this.stop.splice(0)) stop()
   }
 
@@ -326,6 +329,7 @@ export class Mofu {
   /** @internal This tab, among those that share the connection. */
   readonly tab = crypto.randomUUID()
   private here?: () => void
+  private readonly localHolds = new Map<() => void, readonly string[]>()
   /** A tab says how it is connected, or asks, or something is held or let go there. */
   private hear(m: Heard) {
     for (const [name, c] of (!this.sends && m.connection) || []) this.named(name).heard(c)
@@ -351,20 +355,23 @@ export class Mofu {
   }
   /** @internal Something is said of this tab: the one that connects says it for as long as this one is here. */
   speak(name: string, what: Spoken) {
+    if (this.closed) return
     this.here ??= this.tabs.hold(`tab:${this.tab}`)
     this.tabs.say({ speak: [name, this.tab, what] } satisfies Heard)
   }
   /** @internal */
   hold(names: string[]): () => void {
+    if (this.closed) return () => {}
     const held = names.map((n) => this.tabs.hold(n))
-    this.tabs.say({ held: true })
-    let over = false
-    return () => {
-      if (over) return
-      over = true
-      for (const release of held) release()
-      this.tabs.say({ held: true })
+    const release = () => {
+      if (!this.localHolds.delete(release)) return
+      for (const drop of held) drop()
+      if (!this.closed) this.tabs.say({ held: true })
     }
+    this.localHolds.set(release, names)
+    this.tabs.say({ held: true })
+    if (this.sends) this.look()
+    return release
   }
   /** @internal Something was written, or was answered: it is sent, and who waits for it is told. */
   look() {
@@ -381,8 +388,12 @@ export class Mofu {
         const files = await this.device.filesWaiting()
         if (this.closed) return
         this.waits.set([...new Set([...pending.keys(), ...files.keys()])].map(refOf))
-        this.held = await this.tabs.held()
+        const held = await this.tabs.held()
         if (this.closed) return
+        // Web Locks are granted asynchronously. When screens switch, the
+        // old lock can disappear before this tab's next one becomes visible.
+        this.held = new Set(held)
+        for (const names of this.localHolds.values()) for (const name of names) this.held.add(name)
         // Connected are those that are held, and those with something to send.
         if (this.sends) {
           for (const a of this.actors.values()) a.silence((tab) => !this.held.has(`tab:${tab}`))
@@ -1110,6 +1121,8 @@ export class Actor {
   }
   /** @internal */
   dispose() {
+    clearTimeout(this.mine.timer)
+    this.mine = { value: null, at: 0 }
     clearTimeout(this.linger)
     this.linger = undefined
     this.wanted = false
