@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   swift:
+    name: Swift, watchOS and interoperability
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,6 +30,14 @@ jobs:
             echo "The watchOS SDK must use HTTPS only."
             exit 1
           fi
+      - name: Pass a document and an inventory ledger through four HTTP-only clients
+        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/interop.ts
+      - name: Replay concurrent changes with lost and duplicate responses
+        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/concurrent.ts
+      - name: Verify the same partial calendar on four clients
+        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/calendar.ts
+      - name: Upgrade the same existing app on four clients and sync one selected row
+        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- pnpm --dir examples/notes adopt --native
 
   rust:
     runs-on: ubuntu-latest
@@ -49,18 +58,3 @@ jobs:
       - run: mise exec java@25 gradle@9.9.4 -- gradle -p examples/workspace/android assembleDebug lintDebug --console=plain
       - run: mise exec java@25 gradle@9.9.4 -- gradle -p native/compose assembleDebugAndroidTest lintDebug --console=plain
       - run: mise exec java@25 gradle@9.9.4 -- gradle -p examples/notes/android assembleDebug assembleDebugAndroidTest lintDebug --console=plain
-
-  interop:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v5
-      - run: pnpm install --frozen-lockfile
-      - name: Pass a document and an inventory ledger through four HTTP-only clients
-        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/interop.ts
-      - name: Replay concurrent changes with lost and duplicate responses
-        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/concurrent.ts
-      - name: Verify the same partial calendar on four clients
-        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- node native/test/calendar.ts
-      - name: Upgrade the same existing app on four clients and sync one selected row
-        run: mise exec java@25 gradle@9.9.4 rust@1.100 -- pnpm --dir examples/notes adopt --native
